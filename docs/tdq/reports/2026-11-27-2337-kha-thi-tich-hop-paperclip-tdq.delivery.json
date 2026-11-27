@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "bb7e6ed2-030c-49fd-a23b-8ea919ff08e6",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-27-2337-kha-thi-tich-hop-paperclip-tdq\\bao-cao.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-27-2337-kha-thi-tich-hop-paperclip-tdq.74cd92ee70494c499fd6d7db032cfdf0.html",
+  "specification": {
+    "sha256": "7303180c16c20db569dec1e0393af20e3f7fbbf0bde246d77cd7a1200d3553f3",
+    "bytes": 2107
+  },
+  "artifact": {
+    "sha256": "d6b8b8fb6a5d24d36f4903510718c0293edc35b42a2abc4210f82a2dc0c7e70a",
+    "bytes": 1233504
+  },
+  "explainer": {
+    "preparedSha256": "8cea71ed9a39537c84a58df88403b71a1d76a0893531e1f32b288126a14cb2b6",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "paperclip-tdq-gaps",
+        "inline": true,
+        "sha256": "c0e550648c71aee1eabc2932c3970402025a787c8bf13642a5d2f3e445bdc8ba",
+        "bytes": 979
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "paperclip-tdq-triage",
+        "inline": true,
+        "sha256": "b9bda7f201529a011920922582bd0c5448339d15fecc8560d3e26bee273b83df",
+        "bytes": 943
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "proposed-feature-waves",
+        "inline": true,
+        "sha256": "65e84471bd40d5b9edbad13119bed1ff306c01ccfcb759bd01f9507f2aedd2b2",
+        "bytes": 1143
+      }
+    ]
+  }
+}
