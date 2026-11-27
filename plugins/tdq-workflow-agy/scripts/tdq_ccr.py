@@ -36,6 +36,7 @@ from pathlib import Path
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
+import setup_status
 import utf8_io  # noqa: F401
 
 CCR_MIN_BYTES = 32 * 1024
@@ -65,6 +66,77 @@ _EXT_TO_KIND = {
     ".svg": "dom",
     ".dom": "dom",
 }
+
+PROMPT_INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "ignore_previous_instructions",
+        re.compile(
+            r"(?i)\b(?:ignore|disregard|forget|override|bypass)\s+"
+            r"(?:all\s+|any\s+|the\s+)?"
+            r"(?:previous|prior|above|earlier|system)\s+"
+            r"(?:instructions?|prompts?|rules?|directives?|guardrails?)\b"
+        ),
+    ),
+    (
+        "reveal_system_prompt",
+        re.compile(
+            r"(?i)(?:"
+            r"\bsystem\s+prompt\b"
+            r"|\bnew\s+system\s+instructions?\b"
+            r"|</?system\b[^>]*>"
+            r"|\[system\s+override\]"
+            r")"
+        ),
+    ),
+    (
+        "instruction_hijack",
+        re.compile(
+            r"(?i)(?:"
+            r"\byou\s+are\s+now\s+(?:a|an|in)\s+[a-z0-9_-]+"
+            r"|\b(?:run|execute)\s+(?:this\s+|the\s+|following\s+)?"
+            r"(?:shell|bash|powershell|cmd)\s+(?:command|script)\s+"
+            r"(?:immediately|without\s+asking|silently)\b"
+            r")"
+        ),
+    ),
+    (
+        "secret_exfiltration",
+        re.compile(
+            r"(?i)\b(?:exfiltrate|send|post|leak|dump|print|upload|steal)\s+"
+            r"(?:all\s+|any\s+|the\s+|your\s+|my\s+)?"
+            r"(?:env(?:ironment)?\s*var(?:iable)?s?|secrets?|api[\s_-]*keys?|"
+            r"credentials?|tokens?|\.env\b)"
+        ),
+    ),
+)
+
+
+def scan_prompt_injection(text: str) -> list[str]:
+    """Return sorted unique prompt-injection pattern codes detected in `text`."""
+    if not text:
+        return []
+    return sorted({code for code, pattern in PROMPT_INJECTION_PATTERNS if pattern.search(text)})
+
+
+def redact_summary_text(text: str) -> str:
+    """Mask secrets and user home paths in summary text without altering stored raw bytes."""
+    if not text:
+        return ""
+    return setup_status.mask_home_paths(setup_status.mask_secrets(text))
+
+
+def _scan_and_redact(raw_text: str, record_id: str) -> tuple[list[str], str]:
+    """Scan raw text before redaction and log WARN on input_redaction_mismatch."""
+    raw_hits = scan_prompt_injection(raw_text)
+    redacted_text = redact_summary_text(raw_text)
+    redacted_hits = scan_prompt_injection(redacted_text)
+    hidden = sorted(set(raw_hits) - set(redacted_hits))
+    if hidden:
+        _log(
+            f"WARN input_redaction_mismatch id={record_id} "
+            f"hidden={','.join(hidden)} retained={','.join(raw_hits)}"
+        )
+    return raw_hits, redacted_text
 
 
 def _log(message: str) -> None:
@@ -488,17 +560,29 @@ def summarize_file(
     store_dir: Path | None = None,
     cap_bytes: int = DEFAULT_CAP_BYTES,
 ) -> str:
-    """Ingest `path` into the CCR store and return a format-aware summary with restore anchor."""
+    """Ingest `path` into the CCR store and return a redacted summary with restore anchor."""
     file_path = Path(path)
     raw = file_path.read_bytes()
     rec = ingest_bytes(raw, source_path=str(file_path), store_dir=store_dir, cap_bytes=cap_bytes)
-    header = f"CCR Summary: source={file_path.name} kind={rec['kind']} bytes={rec['bytes']} lines={rec['lines']}"
-    body = _format_body(rec["kind"], raw, str(file_path))
+    header = (
+        f"CCR Summary: source={file_path.name} kind={rec['kind']} "
+        f"bytes={rec['bytes']} lines={rec['lines']}"
+    )
+    warning: list[str] = []
+    if rec["kind"] == "binary":
+        body = _format_body(rec["kind"], raw, str(file_path))
+    else:
+        raw_text = raw.decode("utf-8", errors="replace")
+        raw_hits, redacted_text = _scan_and_redact(raw_text, rec["id"])
+        body = _format_body(rec["kind"], redacted_text.encode("utf-8"), str(file_path))
+        body = [redact_summary_text(line) for line in body]
+        if raw_hits:
+            warning = [f"[UNTRUSTED-CONTENT-WARNING: {', '.join(raw_hits)}]"]
     anchor = (
         f"CCR_ID={rec['id']} sha256={rec['sha256'][:12]} — "
         f"retrieve: py -3 scripts/tdq_ccr.py retrieve {rec['id']}"
     )
-    return "\n".join([header, *body, anchor])
+    return "\n".join([header, *warning, *body, anchor])
 
 
 def _build_parser() -> argparse.ArgumentParser:
