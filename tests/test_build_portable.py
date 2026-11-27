@@ -82,6 +82,11 @@ APPROVED_RELEASE_DOCS = {
     "scripts/defaults/domains/ops-checklist.json",
     # Approved 2026-11-26-2321-p2-paperclip-cli-bridge default bridge config
     "scripts/defaults/paperclip-bridge.default.json",
+    # Approved 2026-11-28-0256-tich-hop-paperclip-gio-12 expanded default domain packs
+    "scripts/defaults/domains/security.json",
+    "scripts/defaults/domains/devops.json",
+    "scripts/defaults/domains/designer.json",
+    "scripts/defaults/domains/cto.json",
 }
 
 
