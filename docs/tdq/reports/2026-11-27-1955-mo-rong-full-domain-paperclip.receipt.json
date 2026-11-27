@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "explainer",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-27-1955-mo-rong-full-domain-paperclip\\bao-cao.archify.md",
+    "sha256": "72d6bf8359b07e57dd94e4dc2d6f37d994cda221a36f696395836300735e5ff8",
+    "bytes": 1921
+  },
+  "artifact": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-27-1955-mo-rong-full-domain-paperclip.de1f52eac02a47c6a35bb3bff3dc407e.html",
+    "sha256": "b5d274e24e59c09576c427490ef1e144528676e019a24da82c22cda0230de3f8",
+    "bytes": 1219761
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "not-run"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-27-1955-mo-rong-full-domain-paperclip.de1f52eac02a47c6a35bb3bff3dc407e.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-27-1955-mo-rong-full-domain-paperclip.de1f52eac02a47c6a35bb3bff3dc407e.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2426,
+  "browserCheck": {
+    "requested": false,
+    "ran": false
+  }
+}
