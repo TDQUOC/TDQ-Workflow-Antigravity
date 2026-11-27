@@ -82,18 +82,45 @@ DUONG_DAN_RA = os.path.join(ROOT, "setup_status.html")
 # Query parameters whose VALUE is a credential. Matched case-insensitively on the parameter
 # name, so `tavilyApiKey` is caught by the `key` fragment without naming every vendor.
 _TU_KHOA_BI_MAT = ("key", "token", "secret", "password", "passwd", "pwd", "credential", "auth")
+_JSON_SECRET_KEYS = (
+    r"api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|"
+    r"secret[_-]?key|private[_-]?key|secret|token|password|passwd|authorization"
+)
+_JSON_KEY_PATTERN = rf"(?:[a-z0-9_-]*[_-])?(?:{_JSON_SECRET_KEYS})"
 
+_RE_PEM_PRIVATE_KEY = re.compile(
+    r"-----BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY-----[^\"']*?-----END [A-Z0-9 ]{0,32}PRIVATE KEY-----"
+)
+_RE_ESCAPED_JSON_SECRET = re.compile(
+    rf'(?i)(\\"{_JSON_KEY_PATTERN}\\"\s*:\s*\\")((?:[^"\\]|\\[^"])+)(\\")'
+)
+_RE_JSON_SECRET = re.compile(
+    rf'(?i)((?<!\\)"{_JSON_KEY_PATTERN}"\s*:\s*")((?:[^"\\]|\\.)+)(")'
+)
+_RE_ASSIGN_SECRET = re.compile(
+    rf'(?i)\b({_JSON_KEY_PATTERN}\s*=\s*")((?:[^"\\]|\\.)+)(")'
+)
 _RE_THAM_SO = re.compile(
-    r"(?i)([?&][^=&\s]*(?:" + "|".join(_TU_KHOA_BI_MAT) + r")[^=&\s]*=)([^&\s]+)")
-_RE_HEADER = re.compile(r"(?i)\b(authorization\s*:\s*(?:bearer|basic|token)?\s*)(\S+)")
+    r"(?i)([?&][^=&\s]*(?:" + "|".join(_TU_KHOA_BI_MAT) + r")[^=&\s]*=)([^&\s\"']+)")
+_RE_HEADER_DIGEST = re.compile(
+    r'(?i)\b(authorization\s*:\s*digest\s+)'
+    r'((?:[a-z0-9_-]+=(?:\\?"(?:[^"\\\r\n]|\\[^"\r\n])*\\?"|[^\s,"\'\\\r\n]+)'
+    r'(?:\s*,\s*[a-z0-9_-]+=(?:\\?"(?:[^"\\\r\n]|\\[^"\r\n])*\\?"|[^\s,"\'\\\r\n]+))*)'
+    r'|[^\s"\'&\r\n]+)')
+_RE_HEADER = re.compile(
+    r"(?i)\b(authorization\s*:\s*(?:(?:bearer|basic|token|api-?key|digest)\s+)?)([^\s\"'&]+)")
 # A key does not only travel in a URL: a stdio MCP server takes it as a command-line flag
 # (`--api-key=...`) and Claude Code passes others through the server's `env` block
 # (`TAVILY_API_KEY=...`). Both shapes reach this page, so both are fenced here.
 _RE_CO_LENH = re.compile(
-    r"(?i)(--?[\w.-]*(?:" + "|".join(_TU_KHOA_BI_MAT) + r")[\w.-]*[=\s])([^\s&]+)")
+    r"(?i)(--?[\w.-]*(?:" + "|".join(_TU_KHOA_BI_MAT) + r")[\w.-]*[=\s])([^\s&\"']+)")
 _RE_BIEN_MT = re.compile(
     r"\b([A-Z][A-Z0-9_]*(?:" + "|".join(k.upper() for k in _TU_KHOA_BI_MAT)
-    + r")[A-Z0-9_]*=)([^\s&]+)")
+    + r")[A-Z0-9_]*=)([^\s&\"']+)")
+_RE_JWT = re.compile(
+    r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![A-Za-z0-9_-])"
+)
+_RE_WIN_DRIVE = re.compile(r"^[A-Za-z]:")
 
 
 # ----------------------------------------------------------------- log service
@@ -111,7 +138,17 @@ def _log(message):
 
 # ------------------------------------------------------------------- masking
 
-def mask_secrets(text):
+def _mask_quoted_group(match: re.Match[str]) -> str:
+    """Keep surrounding key/quotes while replacing the inner secret value with MASK."""
+    return match.group(1) + MASK + match.group(3)
+
+
+def _mask_prefix_group(match: re.Match[str]) -> str:
+    """Keep key/flag/header prefix while replacing the secret value with MASK."""
+    return match.group(1) + MASK
+
+
+def mask_secrets(text: str | None) -> str:
     """Replace every credential value in `text` with `***`.
 
     This is the LAST fence before a string reaches the HTML file: `claude mcp list` prints the
@@ -120,9 +157,44 @@ def mask_secrets(text):
     """
     if not text:
         return ""
+    masked = _RE_PEM_PRIVATE_KEY.sub(MASK, str(text))
+    for regex in (_RE_ESCAPED_JSON_SECRET, _RE_JSON_SECRET, _RE_ASSIGN_SECRET):
+        masked = regex.sub(_mask_quoted_group, masked)
+    for regex in (_RE_THAM_SO, _RE_CO_LENH, _RE_BIEN_MT, _RE_HEADER_DIGEST, _RE_HEADER):
+        masked = regex.sub(_mask_prefix_group, masked)
+    return _RE_JWT.sub(MASK, masked)
+
+
+def _home_path_variants() -> list[str]:
+    """Collect normalized user home directory path variants (len >= 4), longest first."""
+    raw_dirs = (
+        os.path.expanduser("~"),
+        os.environ.get("HOME", ""),
+        os.environ.get("USERPROFILE", ""),
+    )
+    variants: set[str] = set()
+    for raw_dir in raw_dirs:
+        cleaned = (raw_dir or "").strip().rstrip("/\\")
+        if len(cleaned) < 4 or cleaned == "~":
+            continue
+        fwd = cleaned.replace("\\", "/")
+        bwd = cleaned.replace("/", "\\")
+        variants.add(fwd)
+        variants.add(bwd)
+        if "\\" in bwd:
+            variants.add(bwd.replace("\\", "\\\\"))
+    return sorted(variants, key=len, reverse=True)
+
+
+def mask_home_paths(text: str | None) -> str:
+    """Replace current user home directory paths (forward and backslash forms) with `~`."""
+    if not text:
+        return ""
     masked = str(text)
-    for regex in (_RE_THAM_SO, _RE_CO_LENH, _RE_BIEN_MT, _RE_HEADER):
-        masked = regex.sub(lambda m: m.group(1) + MASK, masked)
+    for variant in _home_path_variants():
+        flags = re.IGNORECASE if os.name == "nt" or _RE_WIN_DRIVE.match(variant) else 0
+        pattern = re.compile(re.escape(variant) + r"(?![A-Za-z0-9._-])", flags)
+        masked = pattern.sub("~", masked)
     return masked
 
 
