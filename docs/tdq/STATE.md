@@ -1,19 +1,19 @@
 # TDQ STATE (generated — do not hand-edit)
-Updated: 2026-11-27T12:41:44+07:00 · Project: C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity · schema 3
+Updated: 2026-11-27T23:37:25+07:00 · Project: C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity · schema 3
 
 | Field | Value |
 |---|---|
-| Request | 2026-11-27-0157-nang-version-release-commit-push |
-| Work kind | build |
+| Request | 2026-11-27-1955-mo-rong-full-domain-paperclip |
+| Work kind | investigate |
 | Lane | full |
 | Phase | idle |
-| Spec | docs/tdq/spec/2026-11-27-0157-nang-version-release-commit-push.md — ✔ approved |
-| Plan | docs/tdq/plan/2026-11-27-0157-nang-version-release-commit-push.md — ✔ approved |
+| Spec | docs/tdq/spec/2026-11-27-1955-mo-rong-full-domain-paperclip.md — ✔ approved |
+| Plan | docs/tdq/plan/2026-11-27-1955-mo-rong-full-domain-paperclip.md — ✔ approved |
 | Quick approval | (not applicable) |
 | Doc language | vi |
 | Lean level | full |
-| QC level | full |
-| Run mode | subagent |
+| QC level | ultra |
+| Run mode | main |
 
 ## Where we are
 Finished, or no request opened yet. Forbidden: Overwriting an unfinished request without asking the user.
