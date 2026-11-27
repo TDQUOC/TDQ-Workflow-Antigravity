@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "explainer",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-27-2337-kha-thi-tich-hop-paperclip-tdq\\bao-cao.archify.md",
+    "sha256": "7303180c16c20db569dec1e0393af20e3f7fbbf0bde246d77cd7a1200d3553f3",
+    "bytes": 2107
+  },
+  "artifact": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-27-2337-kha-thi-tich-hop-paperclip-tdq.74cd92ee70494c499fd6d7db032cfdf0.html",
+    "sha256": "d6b8b8fb6a5d24d36f4903510718c0293edc35b42a2abc4210f82a2dc0c7e70a",
+    "bytes": 1233504
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "not-run"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-27-2337-kha-thi-tich-hop-paperclip-tdq.74cd92ee70494c499fd6d7db032cfdf0.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-27-2337-kha-thi-tich-hop-paperclip-tdq.74cd92ee70494c499fd6d7db032cfdf0.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2252,
+  "browserCheck": {
+    "requested": false,
+    "ran": false
+  }
+}
