@@ -46,6 +46,37 @@ _LIST_POLICY_KEYS: tuple[str, ...] = (
     "read_prefixes",
     "write_prefixes",
 )
+_APPEND_POLICY_KEYS: tuple[tuple[str, str], ...] = (
+    ("append_trusted_servers", "trusted_servers"),
+    ("append_read_prefixes", "read_prefixes"),
+    ("append_write_prefixes", "write_prefixes"),
+)
+MCP_PRESETS: dict[str, dict[str, Any]] = {
+    "sonarqube": {
+        "servers": ["sonarqube"],
+        "description": "SonarQube read-only code quality and security analysis.",
+    },
+    "orca-security": {
+        "servers": ["orca-security", "orca"],
+        "description": "Orca Security read-only cloud alerts and CVE queries.",
+    },
+    "harness": {
+        "servers": ["harness"],
+        "description": "Harness read-only CI/CD pipeline inspection and diagnostics.",
+    },
+    "arize": {
+        "servers": ["arize", "arize-ax"],
+        "description": "Arize read-only tracing, datasets, and eval inspection.",
+    },
+    "figma": {
+        "servers": ["figma"],
+        "description": "Figma read-only design context and component inspection.",
+    },
+    "stripe": {
+        "servers": ["stripe"],
+        "description": "Stripe read-only billing and account lookup tools.",
+    },
+}
 _BUILTIN_DEFAULT_POLICY: dict[str, Any] = {
     "schema_version": 1,
     "mode": "balanced",
@@ -207,6 +238,41 @@ def _merge_list_overrides(
     return True
 
 
+def _append_unique_strings(existing: list[Any], additions: list[str]) -> list[Any]:
+    result = list(existing)
+    seen = {
+        item.strip().lower()
+        for item in result
+        if isinstance(item, str) and item.strip()
+    }
+    for raw in additions:
+        cleaned = raw.strip()
+        norm = cleaned.lower()
+        if not norm or norm in seen:
+            continue
+        seen.add(norm)
+        result.append(cleaned)
+    return result
+
+
+def _merge_append_overrides(
+    merged: dict[str, Any], override: dict[str, Any]
+) -> bool:
+    for append_key, target_key in _APPEND_POLICY_KEYS:
+        if append_key not in override:
+            continue
+        raw_items = override[append_key]
+        if not isinstance(raw_items, list) or not all(
+            isinstance(item, str) for item in raw_items
+        ):
+            _log(f"WARN invalid {append_key!r} list in project mcp-policy.json")
+            return False
+        base_items = merged.get(target_key)
+        existing = base_items if isinstance(base_items, list) else []
+        merged[target_key] = _append_unique_strings(existing, raw_items)
+    return True
+
+
 def _merge_policy(
     baseline: dict[str, Any], override: dict[str, Any]
 ) -> tuple[dict[str, Any], bool]:
@@ -218,6 +284,8 @@ def _merge_policy(
             return copy.deepcopy(baseline), True
         merged["mode"] = raw_mode.strip().lower()
     if not _merge_list_overrides(merged, override):
+        return copy.deepcopy(baseline), True
+    if not _merge_append_overrides(merged, override):
         return copy.deepcopy(baseline), True
     if "approved_tools" in override:
         approved = override["approved_tools"]
@@ -380,6 +448,20 @@ def _evaluate_approved_entry(
     return _allow_result("approved_baseline_match", tier, sha256)
 
 
+def _is_balanced_fast_path(
+    policy: dict[str, Any], server: str, tier: str
+) -> bool:
+    if tier == "read":
+        return True
+    srv = _normalize_server(server).lower()
+    if "lsp" in srv:
+        return True
+    trusted = set(_lower_list(policy.get("trusted_servers")))
+    baseline_trusted = set(_lower_list(_load_baseline().get("trusted_servers")))
+    full_trusted = baseline_trusted & trusted
+    return srv in full_trusted
+
+
 def evaluate_tool_call(
     cwd: str | Path,
     server: str,
@@ -398,9 +480,7 @@ def evaluate_tool_call(
         _log(f"allow server={server!r} tool={tool_name!r} reason=mcp_quarantine_disabled")
         return _allow_result("mcp_quarantine_disabled", tier, sha256)
 
-    srv = _normalize_server(server).lower()
-    trusted = set(_lower_list(policy.get("trusted_servers")))
-    if mode == "balanced" and (srv in trusted or "lsp" in srv or tier == "read"):
+    if mode == "balanced" and _is_balanced_fast_path(policy, server, tier):
         _log(f"allow server={server!r} tool={tool_name!r} tier={tier} fast_path=1")
         return _allow_result("balanced_read_or_trusted", tier, sha256)
 
@@ -571,6 +651,50 @@ def reset_policy(
     }
 
 
+def list_presets() -> dict[str, dict[str, Any]]:
+    """Return a copy of all supported read-only Marketplace MCP presets."""
+    return copy.deepcopy(MCP_PRESETS)
+
+
+def _read_append_trusted(doc: dict[str, Any], project_path: Path) -> list[str]:
+    raw = doc.get("append_trusted_servers")
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
+        raise ValueError(f"Invalid append_trusted_servers in project policy file: {project_path}")
+    return list(raw)
+
+
+def apply_preset(cwd: str | Path, preset_name: str) -> dict[str, Any]:
+    """Append a read-only Marketplace preset into docs/tdq/mcp-policy.json under sidecar lock."""
+    key = (preset_name or "").strip().lower()
+    preset = MCP_PRESETS.get(key)
+    if preset is None:
+        available = ", ".join(sorted(MCP_PRESETS))
+        raise ValueError(f"Unknown MCP preset {preset_name!r}; available: {available}")
+
+    project_path = Path(cwd) / POLICY_PROJECT_REL
+    preset_servers = list(preset["servers"])
+    with tdq_lease.acquire_sidecar_lock(project_path):
+        doc = _read_existing_project_doc(project_path)
+        before = _read_append_trusted(doc, project_path)
+        after = _append_unique_strings(before, preset_servers)
+        added = after[len(before) :]
+        doc.setdefault("schema_version", 1)
+        doc["append_trusted_servers"] = after
+        _atomic_write_json(project_path, doc)
+
+    _log(f"preset applied={key} added={added} path={project_path}")
+    return {
+        "ok": True,
+        "preset": key,
+        "servers": preset_servers,
+        "added": added,
+        "append_trusted_servers": after,
+        "policy_path": str(project_path),
+    }
+
+
 def _resolve_cli_cwd(raw_cwd: str | None) -> Path:
     if raw_cwd is not None:
         return Path(raw_cwd)
@@ -633,6 +757,42 @@ def _cmd_check(args: argparse.Namespace) -> int:
     return 0 if result["decision"] == "allow" else 1
 
 
+def _cmd_preset(args: argparse.Namespace) -> int:
+    if args.preset_action == "list":
+        presets = list_presets()
+        _log(f"preset list count={len(presets)}")
+        lines = [
+            f"{name}: {', '.join(info['servers'])} - {info['description']}"
+            for name, info in presets.items()
+        ]
+        _emit_output(
+            {"ok": True, "count": len(presets), "presets": presets},
+            args.json,
+            "\n".join(lines),
+        )
+        return 0
+    result = apply_preset(_resolve_cli_cwd(args.cwd), args.name)
+    summary = (
+        f"preset {result['preset']} applied "
+        f"servers={','.join(result['servers'])} added={len(result['added'])}"
+    )
+    _emit_output(result, args.json, summary)
+    return 0
+
+
+def _add_preset_parser(subparsers: Any) -> None:
+    preset_cmd = subparsers.add_parser("preset", help="List or apply read-only MCP presets.")
+    preset_sub = preset_cmd.add_subparsers(dest="preset_action", required=True)
+
+    list_cmd = preset_sub.add_parser("list", help="List available read-only MCP presets.")
+    list_cmd.add_argument("--json", action="store_true", help="Emit JSON output.")
+
+    apply_cmd = preset_sub.add_parser("apply", help="Apply a read-only MCP preset.")
+    apply_cmd.add_argument("name", help="Marketplace preset name.")
+    apply_cmd.add_argument("--cwd", default=None, help="Project working directory.")
+    apply_cmd.add_argument("--json", action="store_true", help="Emit JSON output.")
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Manage and evaluate TDQ MCP tool policy.")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -657,11 +817,13 @@ def _build_parser() -> argparse.ArgumentParser:
     chk_cmd.add_argument("--cwd", default=None, help="Project working directory.")
     chk_cmd.add_argument("--schema-json", default=None, help="Tool schema JSON string.")
     chk_cmd.add_argument("--json", action="store_true", help="Emit JSON output.")
+
+    _add_preset_parser(subparsers)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entry point for approve, reset, and check commands."""
+    """CLI entry point for approve, reset, check, and preset commands."""
     args = _build_parser().parse_args(argv)
     try:
         if args.command == "approve":
@@ -670,6 +832,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_reset(args)
         if args.command == "check":
             return _cmd_check(args)
+        if args.command == "preset":
+            return _cmd_preset(args)
     except ValueError as exc:
         _log(f"ERROR {exc}")
         print(f"error: {exc}", file=sys.stderr)
