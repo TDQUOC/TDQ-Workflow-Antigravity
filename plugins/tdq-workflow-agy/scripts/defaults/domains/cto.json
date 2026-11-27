@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "domain_id": "cto",
+  "title": "Technical Strategy, Architecture Decisions and RFCs",
+  "default_work_kind": "investigate",
+  "allow_downgrade": false,
+  "escalate_on_code_edit": true,
+  "preferred_lane": "full",
+  "default_muc_qc": "full",
+  "priority": 0,
+  "preferred_skills": [
+    "tdq-intake",
+    "tdq-spec",
+    "tdq-plan",
+    "tdq-lean"
+  ],
+  "keywords_en": [
+    "cto",
+    "tech strategy",
+    "adr",
+    "rfc",
+    "scalability",
+    "tech debt",
+    "tradeoff",
+    "governance",
+    "technical vision",
+    "platform modernization"
+  ],
+  "keywords_vi_ascii": [
+    "chien luoc ky thuat",
+    "quyet dinh cong nghe",
+    "no ky thuat",
+    "kha nang mo rong",
+    "dinh huong ky thuat"
+  ]
+}
