@@ -516,6 +516,109 @@ class TestPythonHooksSecurity(unittest.TestCase):
         self.assertNotIn("TDQ:UNFINISHED", out_sg)
         self.assertNotIn("TDQ:TICK", out_sg)
 
+    def test_subagent_stop_claim_vs_proof_records_needs_verify(self):
+        state_file = self.cwd / "docs" / "tdq" / "state.json"
+        state_file.write_text(
+            json.dumps({
+                "active_request": "2026-11-28-claim-proof",
+                "lane": "full",
+                "phase": "implement",
+                "spec_approved": True,
+                "plan_approved": True,
+                "plan_file": "docs/tdq/plan/2026-11-28-claim-proof.md",
+            }),
+            encoding="utf-8",
+        )
+        bb_path = self.cwd / ".tdq-runtime" / "blackboard" / "2026-11-28-claim-proof.json"
+
+        # 1. Non-writer (research/explorer) with free-form text must NOT create needs_verify
+        rc_nw, out_nw, err_nw = self._run_hook(
+            "subagent_stop.py",
+            {
+                "cwd": str(self.cwd),
+                "session_id": "sub-exp-1",
+                "agent_type": "tdq-explorer",
+                "last_assistant_message": "Finished reading codebase for T1.4.",
+            },
+        )
+        self.assertEqual(rc_nw, 0, err_nw + out_nw)
+        self.assertFalse(bb_path.exists(), "non-writer should not trigger needs_verify")
+        self.assertEqual(err_nw, "")
+
+        # 2. Writer claiming done with invalid/missing handoff -> needs_verify + advisory
+        rc_inv, out_inv, err_inv = self._run_hook(
+            "subagent_stop.py",
+            {
+                "cwd": str(self.cwd),
+                "session_id": "sub-w1",
+                "agent_type": "tdq-implementer",
+                "last_assistant_message": "Completed T1.4 successfully without structured handoff.",
+            },
+        )
+        self.assertEqual(rc_inv, 0, err_inv + out_inv)
+        self.assertEqual(err_inv, "")
+        self.assertIn("needs_verify", out_inv)
+        self.assertIn("[TDQ:BLACKBOARD]", out_inv)
+        self.assertTrue(bb_path.is_file(), "blackboard must record needs_verify on invalid handoff")
+        bb = json.loads(bb_path.read_text(encoding="utf-8"))
+        self.assertEqual(len(bb["entries"]), 1)
+        self.assertEqual(bb["entries"][-1]["status"], "needs_verify")
+        self.assertEqual(bb["entries"][-1]["task_id"], "T1.4")
+
+        # 3. Writer claiming completed with blank test_result -> needs_verify + TDQ_LOG=1 emits stderr
+        empty_test_handoff = json.dumps({
+            "task_id": "T1.5",
+            "status": "completed",
+            "files": ["scripts/demo.py"],
+            "test_result": "   ",
+            "branch": "tdq/demo/t1.5",
+            "merge_ready": True,
+            "tick_ready": True,
+            "notes": "scripts/demo.py:1 — fn — done",
+        })
+        rc_emp, out_emp, err_emp = self._run_hook(
+            "subagent_stop.py",
+            {
+                "cwd": str(self.cwd),
+                "session_id": "sub-w2",
+                "agent_type": "tdq-build-resolver",
+                "last_assistant_message": empty_test_handoff,
+            },
+            extra_env={"TDQ_LOG": "1"},
+        )
+        self.assertEqual(rc_emp, 0, err_emp + out_emp)
+        self.assertIn("needs_verify", out_emp)
+        self.assertIn("needs_verify", err_emp)
+        bb = json.loads(bb_path.read_text(encoding="utf-8"))
+        self.assertEqual(len(bb["entries"]), 2)
+        self.assertEqual(bb["entries"][-1]["status"], "needs_verify")
+        self.assertEqual(bb["entries"][-1]["task_id"], "T1.5")
+
+        # 4. Writer with valid handoff AND non-empty test_result -> NO extra needs_verify entry
+        valid_handoff = json.dumps({
+            "task_id": "T1.6",
+            "status": "done",
+            "files": ["scripts/demo.py"],
+            "test_result": "pytest -> 4 passed",
+            "branch": "tdq/demo/t1.6",
+            "merge_ready": True,
+            "tick_ready": True,
+            "notes": "scripts/demo.py:1 — fn — verified",
+        })
+        rc_ok, out_ok, err_ok = self._run_hook(
+            "subagent_stop.py",
+            {
+                "cwd": str(self.cwd),
+                "session_id": "sub-w3",
+                "agent_type": "tdq-implementer",
+                "last_assistant_message": valid_handoff,
+            },
+        )
+        self.assertEqual(rc_ok, 0, err_ok + out_ok)
+        self.assertNotIn("needs_verify", out_ok)
+        bb = json.loads(bb_path.read_text(encoding="utf-8"))
+        self.assertEqual(len(bb["entries"]), 2, "valid handoff with proof must not add needs_verify")
+
 
 def _write_text(path: Path, content: str) -> Path:
     """Write UTF-8 text to path creating parent directories."""
