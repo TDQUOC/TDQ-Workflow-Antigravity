@@ -379,10 +379,10 @@
     "semantic_hash": "385b79cb32f3c01dd21927693f01a0c0"
   },
   "scripts/setup_status.py": {
-    "mtime": 1795368217.7605436,
-    "seen": 1795450658.8262892,
-    "ast_hash": "e3f11a27b72e3086a56d4bd4ea9a26f3",
-    "semantic_hash": "e3f11a27b72e3086a56d4bd4ea9a26f3"
+    "mtime": 1795812070.0564938,
+    "seen": 1795812285.6538596,
+    "ast_hash": "6689124e513a346d33a2744b68b4d526",
+    "semantic_hash": "6689124e513a346d33a2744b68b4d526"
   },
   "scripts/setup_status_render.py": {
     "mtime": 1794595257.3644524,
@@ -1345,10 +1345,10 @@
     "semantic_hash": "b38636045e840ee978bc63bbb267b753"
   },
   "scripts/tdq_ccr.py": {
-    "mtime": 1795100827.3475542,
-    "seen": 1795116774.8139675,
-    "ast_hash": "1e15a977724c3e634622f79610b3f8bb",
-    "semantic_hash": "1e15a977724c3e634622f79610b3f8bb"
+    "mtime": 1795812070.0570195,
+    "seen": 1795812285.6548092,
+    "ast_hash": "f10cb1baf19c81557e16a5ddf6632430",
+    "semantic_hash": "f10cb1baf19c81557e16a5ddf6632430"
   },
   "scripts/tdq_mcp_shrink.py": {
     "mtime": 1794984052.8354063,
@@ -1423,10 +1423,10 @@
     "semantic_hash": "fb72489d5219e181252f6fe2d3cfd483"
   },
   "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs": {
-    "mtime": 1795709843.5873535,
-    "seen": 1795751240.9301288,
-    "ast_hash": "f49023ad5711598df47c4572a768d278",
-    "semantic_hash": "f49023ad5711598df47c4572a768d278"
+    "mtime": 1795812231.8275456,
+    "seen": 1795812285.6266954,
+    "ast_hash": "a0c2f9a457b696d7704e63b62690dbf1",
+    "semantic_hash": "a0c2f9a457b696d7704e63b62690dbf1"
   },
   "hooks/rust/tdq-dispatch/src/events/session_start.rs": {
     "mtime": 1795227491.459285,
@@ -1471,10 +1471,10 @@
     "semantic_hash": "bdf35bc0c7a1f6ef179cc37364f21069"
   },
   "hooks/rust/tdq-dispatch/src/storage.rs": {
-    "mtime": 1795709843.5888584,
-    "seen": 1795751240.9311347,
-    "ast_hash": "a09ef676c41de0f704c4e2a79c57301d",
-    "semantic_hash": "a09ef676c41de0f704c4e2a79c57301d"
+    "mtime": 1795812234.6697648,
+    "seen": 1795812285.6278088,
+    "ast_hash": "70d4ba8ca788a83fa5f95e2108d7105a",
+    "semantic_hash": "70d4ba8ca788a83fa5f95e2108d7105a"
   },
   "plugins/tdq-workflow-agy/hooks/scripts/gate_guidance.json": {
     "mtime": 1795751975.8853152,
@@ -1657,10 +1657,10 @@
     "semantic_hash": "930fcb414124467c832077808d4dc3bd"
   },
   "scripts/mcp_policy.py": {
-    "mtime": 1795633542.5887442,
-    "seen": 1795635421.6430824,
-    "ast_hash": "26ee1088656b43eb70af3802c606665d",
-    "semantic_hash": "26ee1088656b43eb70af3802c606665d"
+    "mtime": 1795812061.9701314,
+    "seen": 1795812285.653192,
+    "ast_hash": "ef8509632600731df3a2db3bedc4e42e",
+    "semantic_hash": "ef8509632600731df3a2db3bedc4e42e"
   },
   "scripts/tdq_lease.py": {
     "mtime": 1795633542.5903242,
@@ -1711,10 +1711,10 @@
     "semantic_hash": "3e9626eed0d14fe32652ac0c28f79b68"
   },
   "scripts/tdq_domains.py": {
-    "mtime": 1795709843.6184273,
-    "seen": 1795751240.949583,
-    "ast_hash": "ea414849f0d7b1841091da0336cb0aec",
-    "semantic_hash": "ea414849f0d7b1841091da0336cb0aec"
+    "mtime": 1795812008.9625986,
+    "seen": 1795812285.6556182,
+    "ast_hash": "2d2409100350999790548b1fb4fe3d63",
+    "semantic_hash": "2d2409100350999790548b1fb4fe3d63"
   },
   "plugins/tdq-workflow-agy/scripts/defaults/domains/code-build.json": {
     "mtime": 1795709843.6154232,
@@ -1769,5 +1769,29 @@
     "seen": 1795751240.9512084,
     "ast_hash": "4129e106148500bb177c1d7e5a6b0a15",
     "semantic_hash": "4129e106148500bb177c1d7e5a6b0a15"
+  },
+  "scripts/defaults/domains/cto.json": {
+    "mtime": 1795812008.9607236,
+    "seen": 1795812285.651437,
+    "ast_hash": "e9469cf7885dc601bbf0ace2a6453dc1",
+    "semantic_hash": "e9469cf7885dc601bbf0ace2a6453dc1"
+  },
+  "scripts/defaults/domains/designer.json": {
+    "mtime": 1795812008.9607236,
+    "seen": 1795812285.6514385,
+    "ast_hash": "d48e57d631090f336d6a4947b9f96e6c",
+    "semantic_hash": "d48e57d631090f336d6a4947b9f96e6c"
+  },
+  "scripts/defaults/domains/devops.json": {
+    "mtime": 1795812008.9612594,
+    "seen": 1795812285.6514401,
+    "ast_hash": "114d615c9f91ad2dff7658b25232a2e9",
+    "semantic_hash": "114d615c9f91ad2dff7658b25232a2e9"
+  },
+  "scripts/defaults/domains/security.json": {
+    "mtime": 1795812008.9612594,
+    "seen": 1795812285.6519244,
+    "ast_hash": "59cc76d2ebe64dbafba4be46806dd9f9",
+    "semantic_hash": "59cc76d2ebe64dbafba4be46806dd9f9"
   }
 }

@@ -705,6 +705,68 @@ pub fn append_jsonl_record(log_path: &Path, record: &Value) -> Result<(), String
 pub const CCR_BYTE_LIMIT: usize = 32 * 1024;
 pub const CCR_LINE_LIMIT: usize = 200;
 
+struct SecretRule {
+    regex: Regex,
+    replacement: &'static str,
+}
+
+fn ccr_secret_rules() -> &'static [SecretRule] {
+    static RULES: OnceLock<Vec<SecretRule>> = OnceLock::new();
+    RULES.get_or_init(|| {
+        let specs: &[(&str, &str)] = &[
+            (
+                r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+                "***",
+            ),
+            (
+                r#"(?i)(\\"(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key|secret|token|password|passwd|authorization)\\"\s*:\s*\\")([^"\\\r\n]+)(\\")"#,
+                "${1}***${3}",
+            ),
+            (
+                r#"(?i)("(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key|secret|token|password|passwd|authorization)"\s*:\s*")([^"\\\r\n]+)(")"#,
+                "${1}***${3}",
+            ),
+            (
+                r#"(?i)\b(authorization\s*:\s*(?:(?:bearer|basic|token|api-?key|digest)\s+)?)([^\s"'&\r\n]+)"#,
+                "${1}***",
+            ),
+            (
+                r#"(?i)([?&](?:api[_-]?key|access[_-]?token|token|secret|password|key)=)([^&\s"'#]+)"#,
+                "${1}***",
+            ),
+            (
+                r#"(?i)\b([A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|PASSWD)[A-Z0-9_]*=)([^\s&"'\r\n]+)"#,
+                "${1}***",
+            ),
+            (
+                r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b",
+                "***",
+            ),
+        ];
+        specs
+            .iter()
+            .filter_map(|(pat, rep)| {
+                Regex::new(pat).ok().map(|regex| SecretRule {
+                    regex,
+                    replacement: rep,
+                })
+            })
+            .collect()
+    })
+}
+
+/// Redact credentials and tokens from CCR cache text before writing `.txt` to disk.
+pub fn redact_ccr_secrets(content: &str) -> String {
+    let mut current = std::borrow::Cow::Borrowed(content);
+    for rule in ccr_secret_rules() {
+        if let std::borrow::Cow::Owned(replaced) = rule.regex.replace_all(&current, rule.replacement)
+        {
+            current = std::borrow::Cow::Owned(replaced);
+        }
+    }
+    current.into_owned()
+}
+
 /// Store large response in CCR store and return reference marker if threshold exceeded.
 pub fn check_and_store_ccr(content: &str, workspace_root: &Path) -> Option<String> {
     let bytes_len = content.len();
@@ -725,7 +787,8 @@ pub fn check_and_store_ccr(content: &str, workspace_root: &Path) -> Option<Strin
     let _ = fs::create_dir_all(&ccr_dir);
     let ccr_file = ccr_dir.join(format!("{}.txt", hash_id));
 
-    let _ = atomic_write_file(&ccr_file, content.as_bytes());
+    let redacted = redact_ccr_secrets(content);
+    let _ = atomic_write_file(&ccr_file, redacted.as_bytes());
 
     Some(format!(
         "[CCR:{} bytes={} lines={}]",
@@ -989,5 +1052,45 @@ mod tests {
         let parsed_legacy: TdqState = serde_json::from_str(legacy).unwrap();
         assert_eq!(parsed_legacy.domain_id, None);
         assert_eq!(parsed_legacy.downgrade_locked, None);
+    }
+
+    #[test]
+    fn test_ccr_redacts_secrets_before_writing_txt() {
+        let tmp = std::env::temp_dir().join(format!("tdq_ccr_redact_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signature12345";
+        let secret_block = format!(
+            "Authorization: Bearer sk-live-999\n\
+             {{\"api_key\": \"secret-json-val-123\", \"ok\": \"visible\"}}\n\
+             {{\\\"token\\\": \\\"escaped-tok-456\\\"}}\n\
+             jwt={}\n\
+             https://api.example.com/v1?api_key=url-key-789&x=1\n\
+             OPENAI_API_KEY=env-key-000\n",
+            jwt
+        );
+        let padding = "normal log line without secrets\n".repeat(1200);
+        let payload = format!("{}{}", secret_block, padding);
+        assert!(payload.len() > CCR_BYTE_LIMIT);
+
+        let marker = check_and_store_ccr(&payload, &tmp).expect("must offload >32KB payload");
+        let hash_id = marker
+            .strip_prefix("[CCR:")
+            .and_then(|s| s.split_whitespace().next())
+            .expect("valid CCR marker");
+        let saved_path = get_runtime_dir(&tmp).join("ccr").join(format!("{}.txt", hash_id));
+        let saved = fs::read_to_string(&saved_path).expect("saved .txt must exist");
+
+        assert!(!saved.contains("sk-live-999"), "Bearer secret leaked");
+        assert!(!saved.contains("secret-json-val-123"), "JSON secret leaked");
+        assert!(!saved.contains("escaped-tok-456"), "Escaped JSON secret leaked");
+        assert!(!saved.contains(jwt), "JWT leaked");
+        assert!(!saved.contains("url-key-789"), "URL query secret leaked");
+        assert!(!saved.contains("env-key-000"), "ENV secret leaked");
+        assert!(saved.contains("Authorization: Bearer ***"));
+        assert!(saved.contains("\"ok\": \"visible\""));
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

@@ -301,6 +301,10 @@ static EMBEDDED_DOMAIN_PACKS: &[&str] = &[
     include_str!("../../../../../scripts/defaults/domains/research-rca.json"),
     include_str!("../../../../../scripts/defaults/domains/pm-ba-content.json"),
     include_str!("../../../../../scripts/defaults/domains/ops-checklist.json"),
+    include_str!("../../../../../scripts/defaults/domains/security.json"),
+    include_str!("../../../../../scripts/defaults/domains/devops.json"),
+    include_str!("../../../../../scripts/defaults/domains/designer.json"),
+    include_str!("../../../../../scripts/defaults/domains/cto.json"),
 ];
 
 const DESTRUCTIVE_VERBS: &[&str] = &[
@@ -763,6 +767,54 @@ fn load_mcp_baseline(workspace_root: &Path) -> Value {
     serde_json::from_str::<Value>(EMBEDDED_MCP_POLICY_JSON).unwrap_or_else(|_| Value::Object(Default::default()))
 }
 
+fn append_unique_json_strings(existing: &[Value], additions: &[Value]) -> Result<Vec<Value>, ()> {
+    let mut out = existing.to_vec();
+    let mut seen: std::collections::HashSet<String> = out
+        .iter()
+        .filter_map(|v| v.as_str().map(str::trim))
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    for item in additions {
+        let Some(raw) = item.as_str() else {
+            return Err(());
+        };
+        let cleaned = raw.trim();
+        let norm = cleaned.to_ascii_lowercase();
+        if norm.is_empty() || !seen.insert(norm) {
+            continue;
+        }
+        out.push(Value::String(cleaned.to_string()));
+    }
+    Ok(out)
+}
+
+fn merge_append_overrides(
+    merged: &mut serde_json::Map<String, Value>,
+    ov: &serde_json::Map<String, Value>,
+) -> Result<(), ()> {
+    for (append_key, target_key) in [
+        ("append_trusted_servers", "trusted_servers"),
+        ("append_read_prefixes", "read_prefixes"),
+        ("append_write_prefixes", "write_prefixes"),
+    ] {
+        let Some(raw_v) = ov.get(append_key) else {
+            continue;
+        };
+        let Some(additions) = raw_v.as_array() else {
+            return Err(());
+        };
+        let existing = merged
+            .get(target_key)
+            .and_then(|v| v.as_array())
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let combined = append_unique_json_strings(existing, additions)?;
+        merged.insert(target_key.to_string(), Value::Array(combined));
+    }
+    Ok(())
+}
+
 fn merge_policy_override(baseline: &Value, override_val: &Value) -> Result<Value, ()> {
     let mut merged = baseline.as_object().cloned().unwrap_or_default();
     let Some(ov) = override_val.as_object() else {
@@ -782,6 +834,7 @@ fn merge_policy_override(baseline: &Value, override_val: &Value) -> Result<Value
             merged.insert(key.to_string(), v.clone());
         }
     }
+    merge_append_overrides(&mut merged, ov)?;
     if let Some(app_v) = ov.get("approved_tools") {
         let Some(app_obj) = app_v.as_object() else {
             return Err(());
@@ -1050,7 +1103,11 @@ pub(crate) fn evaluate_non_lsp_mcp_rust(
     let mode = effective_mcp_mode(workspace_root, &policy);
     let srv_low = server.trim().to_ascii_lowercase();
     let trusted = json_lower_list(&policy, "trusted_servers");
-    if mode == "balanced" && (trusted.iter().any(|t| t == &srv_low) || srv_low.contains("lsp") || tier == "read") {
+    let baseline = load_mcp_baseline(workspace_root);
+    let baseline_trusted = json_lower_list(&baseline, "trusted_servers");
+    let is_full_trusted =
+        trusted.iter().any(|t| t == &srv_low) && baseline_trusted.iter().any(|b| b == &srv_low);
+    if mode == "balanced" && (is_full_trusted || srv_low.contains("lsp") || tier == "read") {
         return None;
     }
     if corrupt {
@@ -2383,6 +2440,91 @@ mod tests {
         assert_eq!(parse_bool_flag("0"), Some(false));
         assert_eq!(parse_bool_flag("TRUE"), Some(true));
         assert_eq!(parse_bool_flag("invalid"), None);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_embedded_8_domain_packs_and_zero_downgrade_parity() {
+        assert_eq!(EMBEDDED_DOMAIN_PACKS.len(), 8);
+        let tmp = std::env::temp_dir().join(format!("tdq_8packs_rust_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        assert!(domain_requires_code_escalation(&tmp, "security"));
+        assert!(domain_requires_code_escalation(&tmp, "designer"));
+        assert!(domain_requires_code_escalation(&tmp, "cto"));
+        assert!(!domain_requires_code_escalation(&tmp, "devops"));
+        assert!(!domain_requires_code_escalation(&tmp, "code-build"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_mcp_policy_append_keys_and_preset_write_gate() {
+        let tmp = std::env::temp_dir().join(format!("tdq_mcp_append_rust_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq")).unwrap();
+
+        let baseline = load_mcp_baseline(&tmp);
+        let ov = json!({
+            "append_trusted_servers": ["sonarqube", "TDQ-LSP", "stripe"],
+            "append_read_prefixes": ["audit_", "get_"],
+            "append_write_prefixes": ["mutate_"]
+        });
+        let merged = merge_policy_override(&baseline, &ov).expect("valid append_* must merge");
+        let trusted = json_lower_list(&merged, "trusted_servers");
+        assert!(trusted.iter().any(|s| s == "tdq-lsp"));
+        assert!(trusted.iter().any(|s| s == "sonarqube"));
+        assert!(trusted.iter().any(|s| s == "stripe"));
+        assert_eq!(trusted.iter().filter(|s| s.as_str() == "tdq-lsp").count(), 1);
+        let reads = json_lower_list(&merged, "read_prefixes");
+        assert!(reads.iter().any(|s| s == "audit_"));
+        let writes = json_lower_list(&merged, "write_prefixes");
+        assert!(writes.iter().any(|s| s == "mutate_"));
+
+        // Invalid non-array or non-string append_* fails closed -> Err(())
+        assert!(merge_policy_override(&baseline, &json!({"append_trusted_servers": "bad"})).is_err());
+        assert!(merge_policy_override(&baseline, &json!({"append_read_prefixes": [123]})).is_err());
+
+        // Write tool on appended preset server MUST be denied (Option A), custom read allowed, baseline click allowed
+        fs::write(
+            tmp.join("docs/tdq/mcp-policy.json"),
+            json!({"append_trusted_servers": ["sonarqube", "stripe"]}).to_string(),
+        )
+        .unwrap();
+
+        let sonar_read = HookPayload {
+            tool_name: Some("mcp__sonarqube__analyze_file".to_string()),
+            tool_input: Some(json!({})),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use(&sonar_read, &tmp),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow
+        ));
+
+        let stripe_write = HookPayload {
+            tool_name: Some("mcp__stripe__create_invoice".to_string()),
+            tool_input: Some(json!({})),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use(&stripe_write, &tmp),
+            RouteOutcome::Decided(ref d)
+                if d.decision == DecisionKind::Deny
+                && d.reason.as_deref().unwrap_or("").contains("[TDQ:READONLY]")
+        ));
+
+        let chrome_click = HookPayload {
+            tool_name: Some("mcp__chrome-devtools__click".to_string()),
+            tool_input: Some(json!({})),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use(&chrome_click, &tmp),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow
+        ));
 
         let _ = fs::remove_dir_all(&tmp);
     }
