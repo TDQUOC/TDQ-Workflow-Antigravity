@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "602964e3-04fa-4dcb-a2d6-3758dd21ba94",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-28-1537-uu-tien-interface-question-ui\\bao-cao.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-1537-uu-tien-interface-question-ui.58e733c01bd745cfad7b13654967f52c.html",
+  "specification": {
+    "sha256": "739f88ec28fb3a4a79e87be3ac337b1fda6d4072fa9ae7bcfa724d1268a43d0d",
+    "bytes": 3222
+  },
+  "artifact": {
+    "sha256": "85110fc4fc0464fe7295b7f9ca1bfd461628563d2579095fce54c2f86a4c2442",
+    "bytes": 1610622
+  },
+  "explainer": {
+    "preparedSha256": "0f15090845dfde1155ddd1b65254635e4364c2e57b323bc9a48cc1e6933cb919",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "report-hooks-before",
+        "inline": true,
+        "sha256": "0dab45c72d05b7d4545389f87378392e9160050d4779334300dcbb8cc55e473c",
+        "bytes": 1232
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "report-hooks-after",
+        "inline": true,
+        "sha256": "5f6184c8e4feb41b2cb5a168228de1fad52838889fa1fef984434c21dcf064b8",
+        "bytes": 1248
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "report-ux-before",
+        "inline": true,
+        "sha256": "926894be52195df6c76ceb5e6f74a3434816c21a01759972f8c780846f90a946",
+        "bytes": 1115
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "report-ux-after",
+        "inline": true,
+        "sha256": "2b025818e91e3b7e56fc5564b3906da716f5d384ebb325f31c55318e12924c14",
+        "bytes": 1132
+      }
+    ]
+  }
+}

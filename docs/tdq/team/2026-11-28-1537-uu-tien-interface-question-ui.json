@@ -1,0 +1,103 @@
+{
+  "slug": "2026-11-28-1537-uu-tien-interface-question-ui",
+  "plan_file": "docs\\tdq\\plan\\2026-11-28-1537-uu-tien-interface-question-ui.md",
+  "plan_sha": "c8ee7e7360a8f1b03fa30cf42292a6746e02fb09db2249d730b11b9ee71bb03b",
+  "projection_version": "v1",
+  "projection_mode": "explicit",
+  "plan_assignment_sha": "e90a4785c5e77c2398c0264eb66e5666dc942349c85cb9e59f8f7e2ebe36b8ed",
+  "tasks": {
+    "T1.1": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "tools/patches/gate_guidance.json",
+        "tools/patches/gate_guidance.py",
+        "hooks/scripts/_common.py",
+        "hooks/scripts/ask_gate.py",
+        "tools/patches/agy_hooks.py",
+        "tests/test_gate_guidance.py",
+        "tests/test_ask_gate.py"
+      ],
+      "dot": 1
+    },
+    "T1.2": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/protocol.rs",
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+        "bin/tdq-dispatch.exe"
+      ],
+      "dot": 2
+    },
+    "T1.3": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "skills/tdq-conventions/SKILL.md",
+        "skills/tdq-conventions/references/user-facing-block.md",
+        "skills/tdq-conventions/references/approval.md",
+        "skills/tdq-conventions/references/reminder-codes.md",
+        "skills/tdq-intake/references/interview.md",
+        "skills/tdq-spec/SKILL.md",
+        "skills/tdq-plan/SKILL.md",
+        "docs/tdq/token-budget.json",
+        "tests/test_luat_gate_chat.py"
+      ],
+      "dot": 1
+    },
+    "T1.4": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "scripts/tdq_setup.py",
+        "docs/claude-md-mau.md",
+        "tools/patches/agy_manifests.py",
+        "tests/test_agy_host_setup.py",
+        "tests/test_claude_md_core.py"
+      ],
+      "dot": 1
+    },
+    "T2.1": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "vung-khoa",
+      "vung_file": [],
+      "dot": 3
+    },
+    "T2.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "tests/test_hooks_dual_protocol.py",
+        "tests/test_rust_dispatch_parity.py",
+        "tests/test_hook_dispatch_r1_r3.py",
+        "tests/test_hook_windows.py"
+      ],
+      "dot": 4
+    },
+    "T2.3": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/workinglog/2026-11-28.md"
+      ],
+      "dot": 5
+    },
+    "T3.1": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/scripts/ask_gate.py"
+      ],
+      "dot": 5
+    },
+    "T3.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/token-budget.json"
+      ],
+      "dot": 6
+    }
+  }
+}

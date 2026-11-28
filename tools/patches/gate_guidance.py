@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """4-part Antigravity guidance dictionary and dual-channel formatters.
 
-Provides the canonical 22 retained AGY gate codes, 7 removed lean codes,
+Provides the canonical 23 retained AGY gate codes, 7 removed lean codes,
 Vietnamese 4-part user cards (What / Why / Next / Bypass), and concise English
 model hints. Pure stdlib so build scripts can copy it straight to hooks/.
 
@@ -18,7 +18,6 @@ HARD_DENY_CODES: tuple[str, ...] = (
     "STATE",
     "READONLY",
     "VUNG",
-    "ZERO-POPUP",
     "SUBAGENT",
     "UNFINISHED",
 )
@@ -39,6 +38,7 @@ GUIDANCE_CODES: tuple[str, ...] = (
     "DOD",
     "INTAKE",
     "PLAIN",
+    "ASK",
 )
 
 ALL_AGY_CODES: tuple[str, ...] = tuple(
@@ -46,7 +46,7 @@ ALL_AGY_CODES: tuple[str, ...] = tuple(
 )
 
 LEAN_REMOVED_CODES: tuple[str, ...] = (
-    "ASK",
+    "ZERO-POPUP",
     "DEVTOOL",
     "FEEDBACK",
     "GATE",
@@ -79,13 +79,13 @@ GUIDANCE_TABLE: dict[str, dict[str, str]] = {
         ),
     },
     "GIT": {
-        "chuyen_gi": "Tên nhánh/worktree mở đầu bằng tên AI hoặc commit mang trailer AI.",  # i18n-allow
-        "vi_sao": "Lịch sử Git phải thuần kỹ thuật và theo quy ước `<loại>/<mô-tả>`.",  # i18n-allow
-        "lam_gi": "Đổi tên nhánh theo công việc và bỏ `Co-Authored-By:` khỏi commit.",  # i18n-allow
-        "bo_qua": "Không có ngoại lệ cho tiền tố AI ở đầu nhánh hoặc trailer AI.",  # i18n-allow
+        "chuyen_gi": "Thao tác git được bảo vệ (chưa có duyệt lượt hiện tại) hoặc nhánh/commit mang dấu vết AI.",  # i18n-allow
+        "vi_sao": "Giữ lịch sử Git thuần kỹ thuật và chặn lệnh đẩy, xóa ngoài ý muốn của người dùng.",  # i18n-allow
+        "lam_gi": "Xin người dùng duyệt rõ trong chat (với push/reset/clean) hoặc bỏ tiền tố nhánh và trailer AI.",  # i18n-allow
+        "bo_qua": "Chỉ mở push thường, reset --hard, clean -f trong lượt được duyệt; luôn chặn force-push, nhánh AI và Co-Authored-By:.",  # i18n-allow
         "model_hint": (
-            "Rename branch/worktree away from AI prefixes (claude/antigravity/gemini/codex) "
-            "and strip AI trailers from commits."
+            "Ask user approval in chat for push/reset/clean; never force-push, "
+            "use AI branch prefixes, or add Co-Authored-By."
         ),
     },
     "TEAM": {
@@ -128,14 +128,14 @@ GUIDANCE_TABLE: dict[str, dict[str, str]] = {
             "assigned paths or ask leader to widen scope."
         ),
     },
-    "ZERO-POPUP": {
-        "chuyen_gi": "Hệ thống vừa gọi popup hỏi người dùng trong lúc yêu cầu TDQ đang mở.",  # i18n-allow
-        "vi_sao": "Mọi câu hỏi `1a 2b 3c` và dấu duyệt phải nằm trực tiếp trong luồng chat.",  # i18n-allow
-        "lam_gi": "Bỏ công cụ popup; viết câu hỏi đánh số kèm phương án và dòng `➤` trong chat.",  # i18n-allow
-        "bo_qua": "Chỉ dùng công cụ hỏi popup khi chưa có yêu cầu TDQ nào đang mở.",  # i18n-allow
+    "ASK": {
+        "chuyen_gi": "Hệ thống vừa gọi công cụ hỏi người dùng trong lúc đang thực hiện (`implement`) hoặc kiểm thử (`qc`) mà chưa khai báo tạm dừng.",  # i18n-allow
+        "vi_sao": "Ngưỡng chưa đạt hay vướng nhỏ nên áp dụng dự phòng §6 và ghi `lech add` thay vì ngắt quãng giữa chừng.",  # i18n-allow
+        "lam_gi": "Áp dụng phương án dự phòng §6 và ghi `lech add`; chỉ hỏi khi rơi vào 4 ca bất khả kháng sau khi chạy `pause --loai`.",  # i18n-allow
+        "bo_qua": "Chỉ nhắc mềm một lần mỗi lượt và không chặn; tự im lặng ngoài pha `implement`/`qc` hoặc khi đã khai `pause --loai`.",  # i18n-allow
         "model_hint": (
-            "Popup question tools are banned during an active TDQ request; ask numbered "
-            "options (1a 2b) directly in chat."
+            "Do not ask mid-implement/qc for minor drift: apply section 6 fallback "
+            "and lech add, or declare pause --loai for genuine blockers."
         ),
     },
     "SUBAGENT": {

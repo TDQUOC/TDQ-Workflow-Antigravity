@@ -30,7 +30,7 @@
 ## 6. TDQ Workflow — mặc định tuyệt đối
 - **Mọi prompt mới → skill `tdq-intake`**, kể cả câu hỏi nhỏ; message thuộc request đang
   mở thì không tính. Thấy `[TDQ:INTAKE]` → mở intake trước mọi việc.
-- Chỉ NGƯỜI DÙNG duyệt, bằng chat thường. Câu chữ mơ hồ → HỎI lại, cấm tự suy diễn duyệt.
+- Chỉ NGƯỜI DÙNG duyệt (qua giao diện hỏi native hoặc chat). Câu chữ mơ hồ → HỎI lại, cấm tự suy diễn duyệt.
 - Ghi duyệt/state CHỈ qua `scripts/tdq_state.py`; cấm sửa `docs/tdq/state.json` trực tiếp.
 - Gộp gate: duyệt spec → viết plan ngay turn đó; duyệt plan → hỏi cách chạy
   (main | subagent), chọn xong build luôn. Duyệt đã nói sẵn mode → build thẳng.
@@ -73,7 +73,7 @@ Chi tiết: skill `mem0-memory`.
 - Tự phục hồi môi trường (Self-healing): lỗi 'Python was not found' thì dùng Python đã cài (`python` hoặc `py -3`). Công cụ đã cài sẵn ở thư mục Scripts/bin mức người dùng nhưng thiếu trong `PATH` thì được phép tự thêm vào User `PATH`. Không chạy setup toàn phần nếu sẽ cài mới hoặc đổi permission/host ngoài phạm vi.
 - Skill báo `Unknown skill` → plugin chưa bật ở project này: đọc `<đường dẫn thư mục cài TDQ-Workflow>/skills/tdq-intake/SKILL.md`, thay `${CLAUDE_PLUGIN_ROOT}` bằng `<đường dẫn thư mục cài TDQ-Workflow>`, làm theo; nhắc người dùng chạy lệnh setup ở trên để bật plugin.
 - Không được tự ý đổi mode làm việc hiện tại (`EnterPlanMode`, `ExitPlanMode`...).
-- Mọi câu hỏi, lựa chọn option và duyệt gate PHẢI trao đổi trực tiếp trong chat (dạng `1a 2b 3c`, "duyệt spec", "duyệt plan", "duyệt nhanh" hoặc câu tự nhiên). Tuyệt đối CẤM mở popup question UI (`AskUserQuestion`) của agent code.
+- Mọi câu hỏi, lựa chọn option và duyệt gate ƯU TIÊN mở giao diện câu hỏi native (`AskUserQuestion`); với cổng tài liệu dài hãy in tóm tắt ngắn kèm link trước khi mở UI; chỉ fallback sang chat đánh số (`1a 2b 3c`, "duyệt spec", "duyệt plan") khi host không có tool UI.
 
 ## Nguyên tắc Ưu tiên MCP & Bộ kỹ năng MCP (MCP-First)
 

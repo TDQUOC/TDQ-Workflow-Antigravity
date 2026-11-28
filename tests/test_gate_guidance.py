@@ -21,7 +21,6 @@ EXPECTED_HARD_DENY = (
     "STATE",
     "READONLY",
     "VUNG",
-    "ZERO-POPUP",
     "SUBAGENT",
     "UNFINISHED",
 )
@@ -40,8 +39,9 @@ EXPECTED_GUIDANCE = (
     "DOD",
     "INTAKE",
     "PLAIN",
+    "ASK",
 )
-EXPECTED_REMOVED = ("ASK", "DEVTOOL", "FEEDBACK", "GATE", "QC", "RULE", "STUCK")
+EXPECTED_REMOVED = ("ZERO-POPUP", "DEVTOOL", "FEEDBACK", "GATE", "QC", "RULE", "STUCK")
 FOUR_PART_LABELS = (
     "Chuyện gì",  # i18n-allow
     "Vì sao",  # i18n-allow
@@ -60,9 +60,9 @@ class TestGateGuidanceConstants(unittest.TestCase):
         self.assertEqual(gate_guidance.GUIDANCE_CODES, EXPECTED_GUIDANCE)
         self.assertEqual(gate_guidance.LEAN_REMOVED_CODES, EXPECTED_REMOVED)
 
-        self.assertEqual(len(gate_guidance.HARD_DENY_CODES), 9)
+        self.assertEqual(len(gate_guidance.HARD_DENY_CODES), 8)
         self.assertEqual(len(gate_guidance.OVERWRITE_CODES), 2)
-        self.assertEqual(len(gate_guidance.GUIDANCE_CODES), 13)
+        self.assertEqual(len(gate_guidance.GUIDANCE_CODES), 14)
         self.assertEqual(len(gate_guidance.LEAN_REMOVED_CODES), 7)
 
         union_codes = (
@@ -147,7 +147,7 @@ class TestNormalizeAndFormatters(unittest.TestCase):
             "approve": "APPROVE",
             "[TDQ:APPROVE]": "APPROVE",
             "TDQ:SEARCH": "SEARCH",
-            "  [tdq:zero-popup]  ": "ZERO-POPUP",
+            "  [tdq:ask]  ": "ASK",
             "[DOC]": "DOC",
             "tdq: subagent": "SUBAGENT",
             "": "",

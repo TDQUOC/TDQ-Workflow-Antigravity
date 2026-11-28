@@ -40,7 +40,7 @@ AGY_CODES = (
     "STATE",
     "READONLY",
     "VUNG",
-    "ZERO-POPUP",
+    "ASK",
     "SUBAGENT",
     "UNFINISHED",
     "LSP",
@@ -1796,40 +1796,8 @@ def _detect_new_user_turn(cwd, payload, sid):
 
 
 def _patch_ask_gate(hooks_scripts_dir: Path) -> None:
-    """Keep ZERO-POPUP hard block while dropping TDQ:ASK on Antigravity."""
-    ask_path = hooks_scripts_dir / "ask_gate.py"
-    ask_text = read_utf8(ask_path)
-    if "ZERO-POPUP" not in ask_text:
-        ask_text = ask_text.replace(
-            "def main():",
-            "from _common import block, payload_cwd, read_payload\n"
-            "from tdq_state import load\n\n\n"
-            "def _agy_zero_popup_main():\n"
-            "    payload = read_payload()\n"
-            '    tname = payload.get("tool_name") or ""\n'
-            '    if tname not in ("ask_question", "ask_user_question", "AskUserQuestion"):\n'
-            "        return\n"
-            "    cwd = payload_cwd(payload)\n"
-            "    st = load(cwd, heal=False) or {}\n"
-            '    if st.get("active_request"):\n'
-            '        block(cwd, payload, "ZERO-POPUP", [\n'
-            '            "Popup question UI is banned during an active TDQ request.",\n'
-            '            "Ask numbered options (1a 2b 3c) directly in chat instead.",\n'
-            "        ])\n\n\n"
-            "def main():\n"
-            "    _agy_zero_popup_main()",
-            1,
-        )
-        write_utf8(ask_path, ask_text)
-    replace_exact(
-        ask_path,
-        '    phase = effective_phase(state, warn=False) if isinstance(state, dict) else None',
-        '    if _common.is_agy():\n'
-        '        sys.exit(0)\n'
-        '    phase = effective_phase(state, warn=False) if isinstance(state, dict) else None',
-        label="ask_gate_drop_agy_ask",
-        sentinel="if _common.is_agy():\n        sys.exit(0)",
-    )
+    """Keep ask_gate.py non-blocking across hosts with unified TDQ:ASK soft reminder."""
+    _ = hooks_scripts_dir
 
 
 _BASH_GIT_HELPER = r'''

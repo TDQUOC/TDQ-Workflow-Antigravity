@@ -1,5 +1,5 @@
 //! PreToolUse Hybrid Hot-path handler in pure Rust.
-//! Enforces hard gates (`READONLY`, `STATE`, `GIT`, `VUNG`, `ZERO-POPUP`, `APPROVE`, `TICK`),
+//! Enforces hard gates (`READONLY`, `STATE`, `GIT`, `VUNG`, `APPROVE`, `TICK`) and non-blocking `ASK`,
 //! handles `start_lsp` overwrite and concept ledger writes, and delegates Cold-path edge cases.
 
 use crate::command_parser::{
@@ -2062,6 +2062,60 @@ fn handle_mcp_tool(workspace_root: &Path, norm: &NormalizedToolCall, sid: &str, 
     RouteOutcome::Decided(HookDecision::allow())
 }
 
+fn has_active_pause(pause: Option<&Value>) -> bool {
+    match pause {
+        Some(Value::Object(map)) => !map.is_empty(),
+        Some(Value::String(s)) => !s.trim().is_empty(),
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Null) | None => false,
+        Some(_) => true,
+    }
+}
+
+fn log_ask_gate(phase: &str, host: HostKind, action: &str) {
+    if tdq_log_enabled() {
+        let host_lbl = if host == HostKind::Agy { "agy" } else { "claude" };
+        eprintln!("[{}] ask_gate: phase={} host={} action={}", now_iso_utc(), phase, host_lbl, action);
+    }
+}
+
+fn emit_ask_soft_remind(workspace_root: &Path, host: HostKind, sid: &str) -> RouteOutcome {
+    let line1 = "An unmet spec threshold is no reason to ask: apply the §6 fallback, `lech add`, carry on.";
+    let line2 = "Ask only for mat-truy-cap · pha-huy · dau-vao-user · tran-qc, after `pause --loai`.";
+    if host == HostKind::Agy {
+        let detail = format!("{} {}", line1, line2);
+        queue_remind_once(workspace_root, sid, "ASK", &detail);
+        return RouteOutcome::Decided(HookDecision::allow());
+    }
+    let row = serde_json::json!({
+        "ts": now_iso_utc(),
+        "kind": "remind",
+        "event": "remind",
+        "session": sid,
+        "code": "ASK",
+        "source_event": "PreToolUse",
+    });
+    append_turn_row(workspace_root, sid, &row);
+    RouteOutcome::Decided(HookDecision::inject_no_decide(format!("[TDQ:ASK] {}\n{}", line1, line2)))
+}
+
+fn handle_ask_tool(ctx: &InvocationContext, host: HostKind, sid: &str) -> RouteOutcome {
+    let Some(state) = ctx.state() else {
+        return RouteOutcome::Decided(HookDecision::allow());
+    };
+    let active = state.active_request.as_deref().map(str::trim).is_some_and(|s| !s.is_empty());
+    let phase = effective_phase(state);
+    if !active || !matches!(phase, "implement" | "qc") || has_active_pause(state.implement_pause.as_ref()) {
+        log_ask_gate(phase, host, "allow_silent");
+        return RouteOutcome::Decided(HookDecision::allow());
+    }
+    if already_reminded(ctx.workspace_root(), sid, "ASK") {
+        return RouteOutcome::Decided(HookDecision::allow());
+    }
+    log_ask_gate(phase, host, "remind_ask");
+    emit_ask_soft_remind(ctx.workspace_root(), host, sid)
+}
+
 /// Handle Antigravity PreToolUse event with host-aware protocol handling.
 pub fn handle_pre_tool_use_for_host(
     payload: &HookPayload,
@@ -2074,16 +2128,13 @@ pub fn handle_pre_tool_use_for_host(
     let ctx = InvocationContext::new(workspace_root);
     let role_opt = detect_subagent_role(payload, workspace_root, &sid);
 
-    if matches!(
-        tname,
-        "ask_question" | "ask_user_question" | "AskUserQuestion"
-    ) {
-        return deny_with_block(
-            workspace_root,
-            &sid,
-            "ZERO-POPUP",
-            "Ask numbered choices in chat; popup UI is blocked.",
-        );
+    if !norm.is_mcp_wrapper
+        && matches!(
+            tname,
+            "ask_question" | "ask_user_question" | "AskUserQuestion"
+        )
+    {
+        return handle_ask_tool(&ctx, host, &sid);
     }
     if matches!(
         tname,
@@ -3126,6 +3177,137 @@ mod tests {
             RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("[TDQ:LSP]")
         ));
 
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_ask_tool_allows_and_soft_reminds_only_mid_implement_qc() {
+        let tmp = std::env::temp_dir().join(format!("tdq_ask_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq")).unwrap();
+
+        // 1. Outside implement/qc (spec) -> allow silently on both AGY and Claude
+        fs::write(
+            tmp.join("docs").join("tdq").join("state.json"),
+            r#"{"active_request":"req-ask","phase":"spec","lane":"full"}"#,
+        )
+        .unwrap();
+        let ask_agy = HookPayload {
+            conversation_id: Some("ask-spec".to_string()),
+            tool_name: Some("ask_question".to_string()),
+            ..Default::default()
+        };
+        match handle_pre_tool_use_for_host(&ask_agy, &tmp, HostKind::Agy) {
+            RouteOutcome::Decided(d) => assert_eq!(d.decision, DecisionKind::Allow),
+            RouteOutcome::DelegatePython => panic!("ask_question must be handled in Rust"),
+        }
+        assert!(
+            !crate::storage::pending_reminders_path(&tmp, "ask-spec").exists(),
+            "spec phase must not queue TDQ:ASK"
+        );
+        let ask_claude_spec = HookPayload {
+            conversation_id: Some("ask-claude-spec".to_string()),
+            tool_name: Some("AskUserQuestion".to_string()),
+            ..Default::default()
+        };
+        match handle_pre_tool_use_for_host(&ask_claude_spec, &tmp, HostKind::Claude) {
+            RouteOutcome::Decided(d) => assert_eq!(d.to_claude_json("PreToolUse"), "{}"),
+            RouteOutcome::DelegatePython => panic!("AskUserQuestion must be handled in Rust"),
+        }
+
+        // 2. Inside implement with empty {} pause -> AGY allows + queues ASK once; Claude emits [TDQ:ASK] without permissionDecision
+        fs::write(
+            tmp.join("docs").join("tdq").join("state.json"),
+            r#"{"active_request":"req-ask","phase":"implement","lane":"full","implement_pause":{}}"#,
+        )
+        .unwrap();
+        let ask_impl = HookPayload {
+            conversation_id: Some("ask-impl-agy".to_string()),
+            tool_name: Some("ask_question".to_string()),
+            ..Default::default()
+        };
+        match handle_pre_tool_use_for_host(&ask_impl, &tmp, HostKind::Agy) {
+            RouteOutcome::Decided(d) => assert_eq!(d.decision, DecisionKind::Allow),
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        }
+        let queued = crate::storage::pop_pending_reminders(&tmp, "ask-impl-agy");
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0].code, "ASK");
+        // Second call in same session must not re-queue
+        let _ = handle_pre_tool_use_for_host(&ask_impl, &tmp, HostKind::Agy);
+        assert!(crate::storage::pop_pending_reminders(&tmp, "ask-impl-agy").is_empty());
+
+        let ask_claude = HookPayload {
+            conversation_id: Some("ask-impl-claude".to_string()),
+            tool_name: Some("AskUserQuestion".to_string()),
+            ..Default::default()
+        };
+        match handle_pre_tool_use_for_host(&ask_claude, &tmp, HostKind::Claude) {
+            RouteOutcome::Decided(d) => {
+                let raw = d.to_claude_json("PreToolUse");
+                let v: Value = serde_json::from_str(&raw).unwrap();
+                let hso = &v["hookSpecificOutput"];
+                assert!(hso.get("permissionDecision").is_none(), "must omit permissionDecision: {}", raw);
+                let ctx = hso["additionalContext"].as_str().unwrap_or("");
+                assert!(ctx.contains("[TDQ:ASK]"), "{}", raw);
+                assert!(ctx.contains("lech add"), "{}", raw);
+                assert!(ctx.contains("pause --loai"), "{}", raw);
+            }
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        }
+        // Second call on Claude in same session returns silent {}
+        match handle_pre_tool_use_for_host(&ask_claude, &tmp, HostKind::Claude) {
+            RouteOutcome::Decided(d) => assert_eq!(d.to_claude_json("PreToolUse"), "{}"),
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        }
+
+        // 3. Inside qc with declared pause -> allow silently
+        fs::write(
+            tmp.join("docs").join("tdq").join("state.json"),
+            r#"{"active_request":"req-ask","phase":"qc","lane":"full","implement_pause":{"loai":"dau-vao-user"}}"#,
+        )
+        .unwrap();
+        let ask_paused = HookPayload {
+            conversation_id: Some("ask-paused".to_string()),
+            tool_name: Some("AskUserQuestion".to_string()),
+            ..Default::default()
+        };
+        match handle_pre_tool_use_for_host(&ask_paused, &tmp, HostKind::Claude) {
+            RouteOutcome::Decided(d) => assert_eq!(d.to_claude_json("PreToolUse"), "{}"),
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        }
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_mcp_wrapper_named_ask_question_hits_mcp_quarantine() {
+        let tmp = std::env::temp_dir().join(format!("tdq_mcp_ask_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq")).unwrap();
+        fs::write(
+            tmp.join("docs").join("tdq").join("state.json"),
+            r#"{"active_request":"req-mcp","phase":"implement","lane":"full"}"#,
+        )
+        .unwrap();
+        let wrapped = HookPayload {
+            conversation_id: Some("ask-mcp-wrap".to_string()),
+            tool_name: Some("call_mcp_tool".to_string()),
+            tool_input: Some(serde_json::json!({
+                "ServerName": "untrusted-srv",
+                "ToolName": "ask_question",
+                "Arguments": {}
+            })),
+            ..Default::default()
+        };
+        match handle_pre_tool_use_for_host(&wrapped, &tmp, HostKind::Agy) {
+            RouteOutcome::Decided(d) => {
+                assert_eq!(d.decision, DecisionKind::Deny);
+                assert!(d.reason.as_deref().unwrap_or("").contains("READONLY"));
+            }
+            RouteOutcome::DelegatePython => panic!("wrapped MCP call must stay in Rust quarantine"),
+        }
+        assert!(!crate::storage::pending_reminders_path(&tmp, "ask-mcp-wrap").exists());
         let _ = fs::remove_dir_all(&tmp);
     }
 }

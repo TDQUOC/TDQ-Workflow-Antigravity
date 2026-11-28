@@ -15,6 +15,8 @@
     "Source file modified: hooks/rust/tdq-dispatch/src/main.rs",
     "Source file modified: hooks/rust/tdq-dispatch/src/protocol.rs",
     "Source file modified: hooks/rust/tdq-dispatch/src/storage.rs",
+    "Source file modified: hooks/scripts/_common.py",
+    "Source file modified: hooks/scripts/ask_gate.py",
     "Source file modified: hooks/scripts/subagent_stop.py",
     "Source file modified: scripts/archify_artifacts.py",
     "Source file modified: scripts/build_portable.py",
@@ -31,6 +33,13 @@
     "Source file modified: scripts/tdq_transcript.py",
     "Source file modified: scripts/tdq_transcript_cache.py",
     "Source file modified: scripts/token_budget.py",
+    "Source file modified: skills/tdq-conventions/SKILL.md",
+    "Source file modified: skills/tdq-conventions/references/approval.md",
+    "Source file modified: skills/tdq-conventions/references/reminder-codes.md",
+    "Source file modified: skills/tdq-conventions/references/user-facing-block.md",
+    "Source file modified: skills/tdq-intake/references/interview.md",
+    "Source file modified: skills/tdq-plan/SKILL.md",
+    "Source file modified: skills/tdq-spec/SKILL.md",
     "Source file added: hooks/rust/tdq-dispatch/build.rs",
     "Source file added: hooks/rust/tdq-dispatch/src/cli/ccr_hash.rs",
     "Source file added: hooks/rust/tdq-dispatch/src/cli/mod.rs",
@@ -43,5 +52,5 @@
     "Source file added: scripts/tdq_claude_hook_launcher.mjs",
     "Source file added: scripts/tdq_rust_cli.py"
   ],
-  "checked_at": "2026-11-28T08:35:49Z"
+  "checked_at": "2026-11-28T10:53:51Z"
 }

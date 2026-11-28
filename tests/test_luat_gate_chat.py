@@ -63,7 +63,7 @@ def cau_next_step(noi_dung):
 
 
 class CamPopupTest(unittest.TestCase):
-    """Luật 1 — mọi câu hỏi cho user hỏi bằng chat, không dùng tool popup."""
+    """Luật 1 — mọi câu hỏi cho user ưu tiên giao diện câu hỏi native, tự fallback chat trên CLI."""
 
     def test_popup_khong_xuat_hien_ngoai_hai_file_viet_luat(self):
         pham = []
@@ -75,13 +75,32 @@ class CamPopupTest(unittest.TestCase):
                 pham.append(tuong_doi)
         self.assertEqual(pham, [], f"{TEN_TOOL} xuất hiện ngoài hai file viết luật: {pham}")
 
-    def test_popup_luat_cam_nam_o_tang_conventions_va_phu_moi_cau_hoi(self):
+    def test_popup_uu_tien_native_ui_va_du_phong_chat(self):
         noi_dung = doc(KHOI)
-        self.assertIn(TEN_TOOL, noi_dung, "mất câu cấm ở user-facing-block.md")
-        self.assertIn("is banned", noi_dung)
-        # Phạm vi phải là MỌI câu hỏi, không riêng bảy cổng — đây là điểm user chốt (1a).
+        self.assertIn(TEN_TOOL, noi_dung, "mất tên công cụ hỏi native ở user-facing-block.md")
+        self.assertNotIn(f"`{TEN_TOOL}` is banned", noi_dung)
+        self.assertNotIn("never a popup dialog", noi_dung.lower())
+        self.assertNotIn("popup tool banned", noi_dung.lower())
+        self.assertIn("Prefer", noi_dung)
         self.assertIn("EVERY question", noi_dung,
-                      "câu cấm phải nói rõ áp cho mọi câu hỏi, không chỉ ở cổng")
+                      "luật phải áp dụng cho mọi câu hỏi và cổng duyệt")
+        self.assertIn("Xem đầy đủ tại:", noi_dung)  # i18n-allow
+        self.assertIn("fall back", noi_dung.lower())
+
+        interview = doc(os.path.join(SKILLS, "tdq-intake", "references", "interview.md"))
+        self.assertIn(TEN_TOOL, interview)
+        self.assertNotIn("no popup tool", interview.lower())
+        self.assertIn("fall back", interview.lower())
+
+        for rel in (
+            os.path.join("tdq-conventions", "SKILL.md"),
+            os.path.join("tdq-conventions", "references", "approval.md"),
+            os.path.join("tdq-spec", "SKILL.md"),
+            os.path.join("tdq-plan", "SKILL.md"),
+        ):
+            van = doc(os.path.join(SKILLS, rel)).lower()
+            for banned in ("popup tool banned", "no popup", "dialog is banned"):
+                self.assertNotIn(banned, van, f"{rel} still contains old ban '{banned}'")
 
 
 class NextStepTest(unittest.TestCase):

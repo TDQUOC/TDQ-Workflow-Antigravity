@@ -89,8 +89,12 @@ APPROVED_RELEASE_DOCS = {
     "scripts/defaults/domains/devops.json",
     "scripts/defaults/domains/designer.json",
     "scripts/defaults/domains/cto.json",
-    # Approved 2026-11-28-1257-toi-uu-rust-va-he-thong-tdq Claude Rust hook launcher
+    # Approved 2026-11-28-1257-toi-uu-rust-va-he-thong-tdq Claude Rust hook launcher & prebuilt bin/
     "scripts/tdq_claude_hook_launcher.mjs",
+    "bin/tdq-dispatch.exe",
+    "bin/tdq-dispatch-linux-x86_64",
+    "bin/tdq-dispatch-darwin-arm64",
+    "bin/tdq-dispatch-darwin-x64",
 }
 
 

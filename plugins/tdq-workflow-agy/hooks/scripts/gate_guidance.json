@@ -6,7 +6,6 @@
     "STATE",
     "READONLY",
     "VUNG",
-    "ZERO-POPUP",
     "SUBAGENT",
     "UNFINISHED"
   ],
@@ -27,7 +26,8 @@
     "ANCHOR",
     "DOD",
     "INTAKE",
-    "PLAIN"
+    "PLAIN",
+    "ASK"
   ],
   "all_agy_codes": [
     "APPROVE",
@@ -36,7 +36,6 @@
     "STATE",
     "READONLY",
     "VUNG",
-    "ZERO-POPUP",
     "SUBAGENT",
     "UNFINISHED",
     "LSP",
@@ -52,10 +51,11 @@
     "ANCHOR",
     "DOD",
     "INTAKE",
-    "PLAIN"
+    "PLAIN",
+    "ASK"
   ],
   "lean_removed_codes": [
-    "ASK",
+    "ZERO-POPUP",
     "DEVTOOL",
     "FEEDBACK",
     "GATE",
@@ -106,12 +106,12 @@
       "bo_qua": "Chỉ mở sau khi leader cập nhật `VÙNG FILE` trong kế hoạch và giao lại.",
       "model_hint": "Target path is outside allowed VUNG FILE or inside locked zone; edit only assigned paths or ask leader to widen scope."
     },
-    "ZERO-POPUP": {
-      "chuyen_gi": "Hệ thống vừa gọi popup hỏi người dùng trong lúc yêu cầu TDQ đang mở.",
-      "vi_sao": "Mọi câu hỏi `1a 2b 3c` và dấu duyệt phải nằm trực tiếp trong luồng chat.",
-      "lam_gi": "Bỏ công cụ popup; viết câu hỏi đánh số kèm phương án và dòng `➤` trong chat.",
-      "bo_qua": "Chỉ dùng công cụ hỏi popup khi chưa có yêu cầu TDQ nào đang mở.",
-      "model_hint": "Popup question tools are banned during an active TDQ request; ask numbered options (1a 2b) directly in chat."
+    "ASK": {
+      "chuyen_gi": "Hệ thống vừa gọi công cụ hỏi người dùng trong lúc đang thực hiện (`implement`) hoặc kiểm thử (`qc`) mà chưa khai báo tạm dừng.",
+      "vi_sao": "Ngưỡng chưa đạt hay vướng nhỏ nên áp dụng dự phòng §6 và ghi `lech add` thay vì ngắt quãng giữa chừng.",
+      "lam_gi": "Áp dụng phương án dự phòng §6 và ghi `lech add`; chỉ hỏi khi rơi vào 4 ca bất khả kháng sau khi chạy `pause --loai`.",
+      "bo_qua": "Chỉ nhắc mềm một lần mỗi lượt và không chặn; tự im lặng ngoài pha `implement`/`qc` hoặc khi đã khai `pause --loai`.",
+      "model_hint": "Do not ask mid-implement/qc for minor drift: apply section 6 fallback and lech add, or declare pause --loai for genuine blockers."
     },
     "SUBAGENT": {
       "chuyen_gi": "Lệnh subagent sai chế độ `swarm` hoặc lệch `Workspace` khi có `WORKTREE:`.",

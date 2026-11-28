@@ -61,7 +61,7 @@ One workflow, three kinds of reader, so three language rules. They never mix.
 BEFORE/AFTER example are in the tier-1 sibling
 [references/user-facing-block-vi-du.md](references/user-facing-block-vi-du.md).
    Its shape: an opening line directly in chat, full file paths, separator rule, bold answer block last,
-   no emoji. Chat only: user answers (e.g. `1a 2b 3c`) and approves in chat; popup tool banned.
+   no emoji. Prefer native question UI for questions and gates (print summary + link first on doc gates); fall back to numbered chat options (`1a 2b 3c`) on CLI hosts without popup UI.
 
 7. **Never end a turn while the plan still has tasks** — stopping with a `[ ]` task left is abandoning the job,
    however good the progress report looks. Only **four force-majeure kinds**, declared with `pause --loai`, stop one:
@@ -143,11 +143,11 @@ three sections — verbatim request · understanding & knowledge · Q&A. The hea
 - **Never** commit or push before the user asks. Sole exception: a TDQ build hits a technical
   block only a commit clears → commit it with a proper message, do **NOT** push, list it in the report.
 - No git in the project yet → you may init git or a worktree; check the worktree merges back.
-- **A request branch is named `<loại>/<mô tả>`** — forward slash only, because
-  `git check-ref-format --branch` rejects the backslash form; `<mô tả>` is kebab-case,
+- **A request branch is named `<loại>/<mô tả>`** — forward slash only, because <!-- i18n-allow -->
+  `git check-ref-format --branch` rejects the backslash form; `<mô tả>` is kebab-case, <!-- i18n-allow -->
   no accents. Five types: `feature/login-gui`, `bugfix/state-mat-nhanh-goc`,
   `hotfix/hook-treo-turn`, `chore/bump-phien-ban`, `docs/kien-truc-module`. Lane `full`
-  and `quick` open one, tier `nhỏ` none; it merges back `--no-ff` then is deleted. Rule:
+  and `quick` open one, tier `nhỏ` none; it merges back `--no-ff` then is deleted. Rule: <!-- i18n-allow -->
   [../tdq-intake/references/nhanh-request.md](../tdq-intake/references/nhanh-request.md).
 
 ## 8. Research
@@ -200,7 +200,7 @@ before/after carry-cost measurement scenario: [references/measure-scenario.md](r
 
 ## 11. Quality
 
-- Soul — the rule above every rule: quality > runtime > context cost. Always present information in a simple, easy-to-understand, concise, yet visual and complete style (`đơn giản, dễ hiểu, ngắn gọn`, `trực quan, đầy đủ thông tin`). Writing or changing a rule, rules that contradict each other, or a plan to cut steps → open [references/soul.md](references/soul.md).
+- Soul — the rule above every rule: quality > runtime > context cost. Always present information in a simple, easy-to-understand, concise, yet visual and complete style (`đơn giản, dễ hiểu, ngắn gọn`, `trực quan, đầy đủ thông tin`). Writing or changing a rule, rules that contradict each other, or a plan to cut steps → open [references/soul.md](references/soul.md). <!-- i18n-allow -->
 - Clean code is standing behaviour, not a gate you ask about. Every time you write or change code, shape the project,
   scripts, functions and classes as cleanly as the five SOLID principles allow. Two-reader table, RIGHT/WRONG examples,
   five-question checklist: [references/clean-code.md](references/clean-code.md).
