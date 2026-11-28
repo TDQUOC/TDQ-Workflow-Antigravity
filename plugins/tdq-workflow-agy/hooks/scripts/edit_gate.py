@@ -205,8 +205,9 @@ def main():
     log_dir = os.path.realpath(os.path.join(cwd, "docs", "workinglog"))
     is_log = within(abs_target, log_dir)
 
-    # (1) observe — always written, even when no request is open
-    observe(cwd, payload, "edit", path=rel_target)
+    # (1) observe — always written for in-repo paths, even when no request is open
+    if within(abs_target, os.path.realpath(cwd)):
+        observe(cwd, payload, "edit", path=rel_target)
     if is_log:
         observe(cwd, payload, "log_written", path=rel_target)
 
