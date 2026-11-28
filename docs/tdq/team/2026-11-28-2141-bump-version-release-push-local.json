@@ -1,0 +1,79 @@
+{
+  "slug": "2026-11-28-2141-bump-version-release-push-local",
+  "plan_file": "docs\\tdq\\plan\\2026-11-28-2141-bump-version-release-push-local.md",
+  "plan_sha": "2e23f449fd09611f7999062deee9ae515a8a3b68671414ee4c3328eff6751949",
+  "projection_version": "v1",
+  "projection_mode": "explicit",
+  "plan_assignment_sha": "4140e0b48caa783a4c14c699be83fab4ad820ff421984452205a21514e763c8e",
+  "tasks": {
+    "T1.1": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        ".claude-plugin/plugin.json",
+        ".codex-plugin/plugin.json",
+        "docs/tdq/.tdq-phat-hanh.json",
+        "scripts/tdq_rust_cli.py",
+        "hooks/rust/tdq-dispatch/Cargo.toml",
+        "hooks/rust/tdq-dispatch/Cargo.lock",
+        "bin/tdq-dispatch.exe",
+        "tests/test_agy_plugin_validate.py"
+      ],
+      "dot": 1
+    },
+    "T1.2": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "vung-khoa",
+      "vung_file": [],
+      "dot": 2
+    },
+    "T2.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "tools/patches/agy_manifests.py",
+        "tools/patches/__init__.py",
+        "tools/build_agy_plugin.py"
+      ],
+      "dot": 3
+    },
+    "T2.2": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "vung-khoa",
+      "vung_file": [],
+      "dot": 2
+    },
+    "T2.3": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "vung-khoa",
+      "vung_file": [],
+      "dot": 4
+    },
+    "T3.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-11-28-2141-bump-version-release-push-local/log-verify.json"
+      ],
+      "dot": 5,
+      "worktree_required": false
+    },
+    "T3.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/verification_evidence.json"
+      ],
+      "dot": 6
+    },
+    "T4.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-11-28-2141-bump-version-release-push-local/release-receipt.json"
+      ],
+      "dot": 7,
+      "worktree_required": false
+    }
+  }
+}

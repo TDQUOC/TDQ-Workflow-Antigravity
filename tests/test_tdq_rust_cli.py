@@ -24,7 +24,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 def _write_fake_binary(
     tmp_path: Path,
     *,
-    version_out: str = "tdq-dispatch 0.108.0 (abc1234)",
+    version_out: str | None = None,
     version_rc: int = 0,
     cli_rc: int = 0,
     cli_stdout: str = "",
@@ -33,6 +33,10 @@ def _write_fake_binary(
     record_log: Path | None = None,
 ) -> Path:
     """Create a real executable wrapper in tmp_path backed by Python."""
+    if version_out is None:
+        import tdq_rust_cli
+
+        version_out = f"tdq-dispatch {tdq_rust_cli.DEFAULT_PLUGIN_VERSION} (abc1234)"
     py_script = tmp_path / "fake_tdq_dispatch.py"
     py_script.write_text(
         textwrap.dedent(
@@ -231,10 +235,12 @@ def test_happy_path_and_version_cache(
 ) -> None:
     import tdq_rust_cli
 
+    ver = tdq_rust_cli.DEFAULT_PLUGIN_VERSION
+    expected_prefix = ".".join(ver.split(".")[:2])
     record_log = tmp_path / "calls.jsonl"
     bin_path = _write_fake_binary(
         tmp_path,
-        version_out="tdq-dispatch 0.108.0 (abc1234)\n",
+        version_out=f"tdq-dispatch {ver} (abc1234)\n",
         cli_rc=0,
         cli_stdout="__ECHO__",
         cli_stderr="diag-err\n",
@@ -255,7 +261,7 @@ def test_happy_path_and_version_cache(
     assert Path(data["cwd"]).resolve() == tmp_path.resolve()
 
     second = tdq_rust_cli.try_run_rust_cli(
-        "state-get", ["phase"], expected_version="0.108", repo_root=tmp_path
+        "state-get", ["phase"], expected_version=expected_prefix, repo_root=tmp_path
     )
     assert second is not None and second[0] == 0
 

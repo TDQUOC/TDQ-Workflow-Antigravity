@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "aba74ede-374c-4380-9d8a-3367808e9ec3",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-28-2141-bump-version-release-push-local\\truoc-sau.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-28-2141-bump-version-release-push-local-preview.30d23dd872604d47b7ffce30ff27c7c3.html",
+  "specification": {
+    "sha256": "fcd315410d73503c2e02c52efd668636aa9163ef4ab2da1ac4ad6a9bd794416f",
+    "bytes": 3239
+  },
+  "artifact": {
+    "sha256": "f593c7878c8b7d02d4c7e8ff9babd61ad835ec9cbf3a28f343260581c05f8738",
+    "bytes": 1600914
+  },
+  "explainer": {
+    "preparedSha256": "f1ae1f0abdf3a7ea6051690cea6592e6133bda013b96fd3f664f29140b0917c8",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "rust-before",
+        "inline": true,
+        "sha256": "066b8658a05d56671734625d78d546f9f135075ed7f5f286d7716af96077148b",
+        "bytes": 1066
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "rust-after",
+        "inline": true,
+        "sha256": "ea3329be75b7a73f222a3c2b149dc4f18fecb1c75f384d6ec53a34a2c3da4ec8",
+        "bytes": 1107
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "rel-before",
+        "inline": true,
+        "sha256": "7d43890e15ec63a44a98dfa0972309d5020064ec505b84da72993089959fd0b0",
+        "bytes": 1092
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "rel-after",
+        "inline": true,
+        "sha256": "059b6187c4d1818906a915c622b585582534367989dfadd2ab1a95723fb8637b",
+        "bytes": 1127
+      }
+    ]
+  }
+}
