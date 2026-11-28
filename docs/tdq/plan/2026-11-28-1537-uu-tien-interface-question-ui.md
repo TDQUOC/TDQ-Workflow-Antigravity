@@ -3,7 +3,7 @@
 Ngày: 2026-11-28 · Spec: ../spec/2026-11-28-1537-uu-tien-interface-question-ui.md (bản 1.0, ĐÃ DUYỆT)
 Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-conventions/references/soul.md
 Mode thực thi: subagent — đo bằng tdq_bench.py simulate (đội 12,3 phút so với main 18,3 phút, chênh 6,1 phút trên 9 task và 4 đợt với hệ số agent 1,5) (ĐÃ CHỐT: subagent)
-Trạng thái plan: ĐÃ DUYỆT (đã xong Đợt 1-4, xử lý 2 phát hiện bảo mật trước Đợt 5)
+Trạng thái plan: HOÀN THÀNH
 
 > **Tóm tắt dễ hiểu:** Kế hoạch chia việc nâng cấp giao diện câu hỏi thành ba đợt gọn nhẹ với chín tác vụ kiểm chứng độc lập. Đợt đầu sửa đồng thời bốn nhánh tách biệt gồm bảng mã và hook Python, lõi hook Rust trên Windows, bảy tệp luật skill và khối ghim cấu hình toàn cục. Đợt hai biên dịch thêm bản Rust cho Linux và macOS rồi đóng gói lại plugin Antigravity. Sau đó các bộ kiểm thử hai nền tảng được cập nhật trước khi đồng bộ máy cục bộ có sao lưu. Đợt ba chốt log chạy mặc định và chạy trọn bộ kiểm thử.
 
@@ -132,7 +132,7 @@ Trạng thái plan: ĐÃ DUYỆT (đã xong Đợt 1-4, xử lý 2 phát hiện 
   - Logic cốt lõi: Đổi `ZERO-POPUP` sang `ASK` trong tập 23 mã kiểm thử; ở EC-10 và `_case_ask_soft_remind` kiểm 3 tình huống: (1) `analyze`/`spec` → `allow` im lặng, (2) `implement` không `pause` → `allow` + `ASK` pending/additionalContext (Claude không `permissionDecision`), (3) `implement` đã `pause` → `allow` im lặng
   - Ca góc hiểm & Assert: Parity phải khớp từng khóa JSON giữa `run_rust_hook` và `run_python_hook` ở cả `PreToolUse` lẫn `PostInvocation`; `assert out["decision"] == "allow"` và `assert "[TDQ:ASK]" in post_msg`
 
-- [ ] **T2.3** (e5m) Đồng bộ cấu hình cục bộ theo xác nhận `3a`: cập nhật `<!-- TDQ:TOOLS -->` trong `~/.gemini/GEMINI.md`, `~/.claude/CLAUDE.md` và cài lại plugin `~/.gemini/config/plugins/tdq-workflow-agy/` — Test: `py -3 -X utf8 -c "import pathlib; g=pathlib.Path(r'C:/Users/admin/.gemini/GEMINI.md').read_text('utf-8'); c=pathlib.Path(r'C:/Users/admin/.claude/CLAUDE.md').read_text('utf-8'); a=pathlib.Path(r'C:/Users/admin/.gemini/config/plugins/tdq-workflow-agy/rules/AGENTS.md').read_text('utf-8'); assert 'CẤM mở popup' not in g and 'CẤM mở popup' not in c and 'Zero-Popup' not in a; assert 'ask_question' in g and 'AskUserQuestion' not in g and 'AskUserQuestion' in c; print('LOCAL_SYNC_OK')"`
+- [x] **T2.3** (e5m) Đồng bộ cấu hình cục bộ theo xác nhận `3a`: cập nhật `<!-- TDQ:TOOLS -->` trong `~/.gemini/GEMINI.md`, `~/.claude/CLAUDE.md` và cài lại plugin `~/.gemini/config/plugins/tdq-workflow-agy/` — Test: `py -3 -X utf8 -c "import pathlib; g=pathlib.Path(r'C:/Users/admin/.gemini/GEMINI.md').read_text('utf-8'); c=pathlib.Path(r'C:/Users/admin/.claude/CLAUDE.md').read_text('utf-8'); a=pathlib.Path(r'C:/Users/admin/.gemini/config/plugins/tdq-workflow-agy/rules/AGENTS.md').read_text('utf-8'); assert 'CẤM mở popup' not in g and 'CẤM mở popup' not in c and 'Zero-Popup' not in a; assert 'ask_question' in g and 'AskUserQuestion' not in g and 'AskUserQuestion' in c; print('LOCAL_SYNC_OK')"`
   - Req: `§2 #4, §6 Q4` · Ngoài phạm vi: Không sửa phần nội dung người dùng tự viết nằm ngoài khối `<!-- TDQ:TOOLS -->`; giữ bản sao lưu `.bak.*` trước khi ghi
   - Chạm: `docs/workinglog/2026-11-28.md`
   - Cần: `T2.2`
@@ -147,7 +147,7 @@ Trạng thái plan: ĐÃ DUYỆT (đã xong Đợt 1-4, xử lý 2 phát hiện 
 
 ## P3 — Log & test bắt buộc
 
-- [ ] **T3.1** (e4m) Xác minh log service bật mặc định có timestamp ISO-8601 (`TDQ_LOG=1`) và im lặng hoàn toàn (`TDQ_LOG=0`) cho cả Rust `tdq-dispatch` và Python `ask_gate.py` — Test: `py -3 -X utf8 -m pytest tests/test_ask_gate.py -k log -q ; py -3 -X utf8 -c "import json, os, subprocess; p=json.dumps({'tool_name':'ask_question','tool_input':{'questions':[]},'session_id':'log-chk','cwd':'.'}); r0=subprocess.run(['bin/tdq-dispatch.exe','--event','PreToolUse'],input=p,text=True,capture_output=True,env=dict(os.environ,TDQ_LOG='0')); r1=subprocess.run(['bin/tdq-dispatch.exe','--event','PreToolUse'],input=p,text=True,capture_output=True,env=dict(os.environ,TDQ_LOG='1')); assert r0.returncode==0 and r0.stderr=='' and r1.returncode==0 and json.loads(r1.stdout)['decision']=='allow'; print('LOG_CHECK_OK')"`
+- [x] **T3.1** (e4m) Xác minh log service bật mặc định có timestamp ISO-8601 (`TDQ_LOG=1`) và im lặng hoàn toàn (`TDQ_LOG=0`) cho cả Rust `tdq-dispatch` và Python `ask_gate.py` — Test: `py -3 -X utf8 -m pytest tests/test_ask_gate.py -k log -q ; py -3 -X utf8 -c "import json, os, subprocess; p=json.dumps({'tool_name':'ask_question','tool_input':{'questions':[]},'session_id':'log-chk','cwd':'.'}); r0=subprocess.run(['bin/tdq-dispatch.exe','--event','PreToolUse'],input=p,text=True,capture_output=True,env=dict(os.environ,TDQ_LOG='0')); r1=subprocess.run(['bin/tdq-dispatch.exe','--event','PreToolUse'],input=p,text=True,capture_output=True,env=dict(os.environ,TDQ_LOG='1')); assert r0.returncode==0 and r0.stderr=='' and r1.returncode==0 and json.loads(r1.stdout)['decision']=='allow'; print('LOG_CHECK_OK')"`
   - Req: `§4, §6 Q1` · Ngoài phạm vi: Không sửa logic nghiệp vụ, chỉ khóa hợp đồng log runtime
   - Chạm: `hooks/scripts/ask_gate.py`
   - Cần: `T2.2`
@@ -158,7 +158,7 @@ Trạng thái plan: ĐÃ DUYỆT (đã xong Đợt 1-4, xử lý 2 phát hiện 
   - Logic cốt lõi: Xác nhận trực tiếp trên binary biên dịch thật và hook Python không dùng mock
   - Ca góc hiểm & Assert: Kiểm tra cả trường hợp không đặt biến `TDQ_LOG` (mặc định bật) lẫn `TDQ_LOG=0`; `assert r0.stderr == ""` và `assert json.loads(r1.stdout)["decision"] == "allow"`
 
-- [ ] **T3.2** (e8m) Chạy trọn bộ kiểm thử đơn vị Python, kiểm tra `smoke-e2e --changed` và `i18n_check.py` xác nhận 0 hồi quy trước khi vào vòng QC độc lập `full` — Test: `py -3 -X utf8 scripts/tdq_test.py tron-bo ; py -3 -X utf8 scripts/tdq_test.py smoke-e2e --changed`
+- [x] **T3.2** (e8m) Chạy trọn bộ kiểm thử đơn vị Python, kiểm tra `smoke-e2e --changed` và `i18n_check.py` xác nhận 0 hồi quy trước khi vào vòng QC độc lập `full` — Test: `py -3 -X utf8 scripts/tdq_test.py tron-bo ; py -3 -X utf8 scripts/tdq_test.py smoke-e2e --changed`
   - Req: `§4, §6 Q6` · Ngoài phạm vi: Không tự đóng pha `qc`; nhiệm vụ của T3.2 là đảm bảo mã nguồn xanh 100% trước khi bàn giao sang vòng QC độc lập
   - Chạm: `docs/tdq/token-budget.json`
   - Cần: `T2.3`, `T3.1`
@@ -190,9 +190,9 @@ Chia đợt theo phụ thuộc `Cần:` và tập `Chạm:` hoàn toàn tách r�
 ## Definition of Done
 Trỏ về §6 của spec `docs/tdq/spec/2026-11-28-1537-uu-tien-interface-question-ui.md` (6 hạng mục kiểm định, mức QC `full`):
 
-- [ ] Q1 Hành vi `PreToolUse` không chặn công cụ hỏi và nhắc mềm `[TDQ:ASK]` nhất quán giữa Rust và Python trên 2 host (kèm log `TDQ_LOG=1/0`) — `py -3 -X utf8 -m pytest tests/test_ask_gate.py tests/test_rust_dispatch_parity.py -q`
-- [ ] Q2 Hợp đồng bảng mã 23 mã (`hard_deny` 8 mã, `guidance` 14 mã gồm `ASK`, `lean_removed` 7 mã gồm `ZERO-POPUP`) và gói plugin AGY vượt meta-gate — `py -3 -X utf8 -m pytest tests/test_gate_guidance.py tests/test_hooks_dual_protocol.py -q ; py -3 -X utf8 scripts/tdq_meta_gate.py --plugin plugins/tdq-workflow-agy`
-- [ ] Q3 Tầng luật skill ưu tiên native UI + dự phòng chat, đạt chuẩn tiếng Anh và ngân sách `<= 3.500` token — `py -3 -X utf8 -m pytest tests/test_luat_gate_chat.py -q ; py -3 -X utf8 scripts/i18n_check.py ; py -3 -X utf8 scripts/token_budget.py`
-- [ ] Q4 Khối ghim toàn cục tách biệt host, `docs/claude-md-mau.md <= 12.500` byte và 3 tệp máy cục bộ cập nhật sạch có sao lưu — `py -3 -X utf8 -m pytest tests/test_agy_host_setup.py tests/test_claude_md_core.py -q`
-- [ ] Q5 Bộ kiểm thử Rust xanh 100% và đồng bộ đủ 3 binary thật (Windows, Linux musl, macOS arm64) vào `bin/` và plugin AGY — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked ; py -3 -X utf8 tools/build_agy_plugin.py --allow-host-only-skew`
-- [ ] Q6 Hồi quy toàn hệ thống mức `full` xanh 100% (trọn bộ test Python + smoke-e2e nhánh thay đổi) — `py -3 -X utf8 scripts/tdq_test.py tron-bo ; py -3 -X utf8 scripts/tdq_test.py smoke-e2e --changed`
+- [x] Q1 Hành vi `PreToolUse` không chặn công cụ hỏi và nhắc mềm `[TDQ:ASK]` nhất quán giữa Rust và Python trên 2 host (kèm log `TDQ_LOG=1/0`) — `py -3 -X utf8 -m pytest tests/test_ask_gate.py tests/test_rust_dispatch_parity.py -q`
+- [x] Q2 Hợp đồng bảng mã 23 mã (`hard_deny` 8 mã, `guidance` 14 mã gồm `ASK`, `lean_removed` 7 mã gồm `ZERO-POPUP`) và gói plugin AGY vượt meta-gate — `py -3 -X utf8 -m pytest tests/test_gate_guidance.py tests/test_hooks_dual_protocol.py -q ; py -3 -X utf8 scripts/tdq_meta_gate.py --plugin plugins/tdq-workflow-agy`
+- [x] Q3 Tầng luật skill ưu tiên native UI + dự phòng chat, đạt chuẩn tiếng Anh và ngân sách `<= 3.500` token — `py -3 -X utf8 -m pytest tests/test_luat_gate_chat.py -q ; py -3 -X utf8 scripts/i18n_check.py ; py -3 -X utf8 scripts/token_budget.py`
+- [x] Q4 Khối ghim toàn cục tách biệt host, `docs/claude-md-mau.md <= 12.500` byte và 3 tệp máy cục bộ cập nhật sạch có sao lưu — `py -3 -X utf8 -m pytest tests/test_agy_host_setup.py tests/test_claude_md_core.py -q`
+- [x] Q5 Bộ kiểm thử Rust xanh 100% và đồng bộ đủ 3 binary thật (Windows, Linux musl, macOS arm64) vào `bin/` và plugin AGY — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked ; py -3 -X utf8 tools/build_agy_plugin.py --allow-host-only-skew`
+- [x] Q6 Hồi quy toàn hệ thống mức `full` xanh 100% (trọn bộ test Python + smoke-e2e nhánh thay đổi) — `py -3 -X utf8 scripts/tdq_test.py tron-bo ; py -3 -X utf8 scripts/tdq_test.py smoke-e2e --changed`
