@@ -2,7 +2,7 @@
   "name": "tdq-workflow-agy",
   "version": "0.109.0",
   "host": "antigravity",
-  "upstream_commit": "b57b03e3",
+  "upstream_commit": "2a209f58",
   "scripts": [
     "archify_artifacts.py",
     "archify_delivery.py",

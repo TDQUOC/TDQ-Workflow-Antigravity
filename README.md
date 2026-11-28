@@ -1,7 +1,7 @@
 # TDQ-Workflow — Hệ Điều Hành Spec-Driven & Kiến Trúc Tương Tác Cho AI Coding Agents
 
 ![Version](https://img.shields.io/badge/version-0.109.0-2563eb?style=for-the-badge)
-![Tests](https://img.shields.io/badge/tests-5127%20passed-16a34a?style=for-the-badge)
+![Tests](https://img.shields.io/badge/tests-5128%20passed-16a34a?style=for-the-badge)
 ![Search](https://img.shields.io/badge/search-3--tier%20LSP%20%C2%B7%20Graphify%20%C2%B7%20Grep-0d9488?style=for-the-badge)
 ![Visual BA](https://img.shields.io/badge/archify-2--tier%20Personal%20BA%20%26%20Master%20Map-7c3aed?style=for-the-badge)
 ![Hosts](https://img.shields.io/badge/hosts-Claude%20%C2%B7%20Codex%20%C2%B7%20OpenCode%20%C2%B7%20Antigravity-ea580c?style=for-the-badge)
@@ -244,7 +244,7 @@ Hệ thống gồm 13 hooks lắng nghe trên 6 sự kiện vòng đời, kết 
 | `scripts/` (73) | Tầng CLI lõi: `tdq_state.py`, `tdq_finish.py`, `tdq_test.py`, `tdq_team.py`, `tdq_archify.py`, `archify_delivery.py`, `archify_model.py`, `archify_artifacts.py`, `tdq_lsp.py`, `tdq_setup.py`, `doc_lint.py`, `token_budget.py`, `build_portable.py`... |
 | `docs/architecture/` | Cổng thông tin **Master Map** (`index.html`, 4 bản đồ tương tác `.html` và `manifest.json`) |
 | `docs/tdq/` | Hồ sơ theo từng request (`brief/`, `spec/`, `plan/`, `qc/`, `reports/`, `state.json`, `token-budget.json`) |
-| `tests/` | Hơn 5.000 bài kiểm tự động (`5.127 passed`) khóa toàn bộ hợp đồng CLI, Hooks, Archify, Đa nền tảng và Luật ngôn ngữ |
+| `tests/` | Hơn 5.000 bài kiểm tự động (`5.128 passed`) khóa toàn bộ hợp đồng CLI, Hooks, Archify, Đa nền tảng và Luật ngôn ngữ |
 
 ---
 
