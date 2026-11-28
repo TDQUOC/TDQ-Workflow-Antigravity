@@ -48,6 +48,8 @@ APPROVED_RUNTIME_MODULES = PHASE1_RUNTIME_MODULES | {
     "skill_router", "tdq_domains",
     # Approved 2026-11-26-2321-p2-paperclip-cli-bridge one-way Paperclip CLI bridge
     "tdq_paperclip_bridge",
+    # Approved 2026-11-28-1257-toi-uu-rust-va-he-thong-tdq Rust CLI shim
+    "tdq_rust_cli",
 }
 APPROVED_RELEASE_DOCS = {
     "skills/tdq-build/references/skill-eval.md",
@@ -87,6 +89,8 @@ APPROVED_RELEASE_DOCS = {
     "scripts/defaults/domains/devops.json",
     "scripts/defaults/domains/designer.json",
     "scripts/defaults/domains/cto.json",
+    # Approved 2026-11-28-1257-toi-uu-rust-va-he-thong-tdq Claude Rust hook launcher
+    "scripts/tdq_claude_hook_launcher.mjs",
 }
 
 
@@ -585,6 +589,9 @@ class TestSinhNhanhRelease(TempDest):
             "scripts/luat_phan_loai.py",
             "scripts/tdq_eval.py",
             "scripts/tdq_knowledge.py",
+            "bin/junk.txt",
+            "bin/SHA256SUMS",
+            "bin/sub/tdq-dispatch",
         )
         for duong in bi_loai:
             self.assertFalse(build_portable.la_duong_dan_release(duong),
@@ -608,6 +615,13 @@ class TestSinhNhanhRelease(TempDest):
             "scripts/defaults/domains/code-build.json",
             "scripts/tdq_paperclip_bridge.py",
             "scripts/defaults/paperclip-bridge.default.json",
+            "scripts/tdq_rust_cli.py",
+            "scripts/tdq_claude_hook_launcher.mjs",
+            "bin/tdq-dispatch",
+            "bin/tdq-dispatch.exe",
+            "bin/tdq-dispatch-linux-x86_64",
+            "bin/tdq-dispatch-darwin-arm64",
+            "bin/tdq-dispatch-darwin-x64",
         )
         for duong in duoc_giu:
             self.assertTrue(build_portable.la_duong_dan_release(duong),
@@ -889,6 +903,60 @@ class TestSinhNhanhRelease(TempDest):
         )
         self.assertEqual(ma_off, 0)
         self.assertEqual(err_off.strip(), "")
+
+    def test_release_bin_allowlist_mode_normalization_and_fail_closed(self):
+        approved_bins = (
+            "bin/tdq-dispatch",
+            "bin/tdq-dispatch.exe",
+            "bin/tdq-dispatch-linux-x86_64",
+            "bin/tdq-dispatch-darwin-arm64",
+            "bin/tdq-dispatch-darwin-x64",
+        )
+        raw = b"".join(
+            f"100644 blob {'a' * 40}\t{p}\0".encode()
+            for p in (*approved_bins, "scripts/tdq_claude_hook_launcher.mjs", "scripts/tdq_rust_cli.py")
+        )
+        kept = [e.decode("utf-8") for e in build_portable.loc_muc_ls_tree(raw)]
+        for bin_path in approved_bins:
+            self.assertIn(f"100755 blob {'a' * 40}\t{bin_path}", kept)
+        self.assertIn(f"100755 blob {'a' * 40}\tscripts/tdq_claude_hook_launcher.mjs", kept)
+        self.assertIn(f"100644 blob {'a' * 40}\tscripts/tdq_rust_cli.py", kept)
+
+        raw_junk = raw + f"100644 blob {'b' * 40}\tbin/junk.txt\0".encode()
+        with self.assertRaisesRegex(RuntimeError, "bin/junk.txt"):
+            build_portable.loc_muc_ls_tree(raw_junk)
+
+        agy_junk = (
+            f"100644 blob {'a' * 40}\tplugins/tdq-workflow-agy/plugin.json\0"
+            f"100644 blob {'b' * 40}\tplugins/tdq-workflow-agy/bin/junk.txt\0"
+        ).encode()
+        with self.assertRaisesRegex(RuntimeError, "bin/junk.txt"):
+            build_portable.loc_muc_agy_release(agy_junk)
+
+        repo = self._tao_repo_dev_gia()
+        bin_dir = os.path.join(repo, "bin")
+        os.makedirs(bin_dir, exist_ok=True)
+        for rel in approved_bins:
+            with open(os.path.join(repo, *rel.split("/")), "wb") as f:
+                f.write(b"stub-bin")
+        self._git(repo, "add", "bin")
+        self._git(repo, "commit", "-m", "add approved bins")
+
+        kq = build_portable.sinh_nhanh_main(repo, nguon="dev", nhanh_dich="main", dry_run=False)
+        self.assertTrue(kq["changed"])
+        ls_main = self._git(repo, "ls-tree", "-r", "main").splitlines()
+        for rel in approved_bins:
+            self.assertTrue(
+                any(ln.startswith("100755 blob ") and ln.endswith(f"\t{rel}") for ln in ls_main),
+                f"{rel} must have mode 100755 on main",
+            )
+
+        with open(os.path.join(bin_dir, "unapproved.txt"), "w", encoding="utf-8") as f:
+            f.write("junk")
+        self._git(repo, "add", "bin/unapproved.txt")
+        self._git(repo, "commit", "-m", "add unapproved bin junk")
+        with self.assertRaisesRegex(RuntimeError, "bin/unapproved.txt"):
+            build_portable.sinh_nhanh_main(repo, nguon="dev", nhanh_dich="main", dry_run=False)
 
 
 if __name__ == "__main__":

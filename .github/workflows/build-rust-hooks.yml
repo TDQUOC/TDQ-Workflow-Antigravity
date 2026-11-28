@@ -48,15 +48,110 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: hooks/rust/tdq-dispatch
+
       - name: Run Rust unit tests
         run: cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked
 
       - name: Build release binary
+        env:
+          TDQ_GIT_SHA: ${{ github.sha }}
         run: cargo build --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked --release --target ${{ matrix.target }}
+
+      - name: Set up Python and pytest
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install pytest
+        run: python -m pip install --upgrade pytest
+
+      - name: Run Rust dispatch parity tests on native OS binary
+        shell: bash
+        run: |
+          mkdir -p plugins/tdq-workflow-agy/bin
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            TEST_BIN="plugins/tdq-workflow-agy/bin/tdq-dispatch.exe"
+          else
+            TEST_BIN="plugins/tdq-workflow-agy/bin/tdq-dispatch"
+          fi
+          cp "${{ matrix.binary_src }}" "$TEST_BIN"
+          chmod +x "$TEST_BIN"
+          if "$TEST_BIN" --version >/dev/null 2>&1; then
+            python -X utf8 -m pytest tests/test_rust_dispatch_parity.py -q
+          else
+            echo "Host runner cannot execute ${{ matrix.target }} natively; skipping parity run"
+          fi
+
+      - name: Generate SHA256SUMS and bin-versions.json
+        shell: bash
+        run: |
+          python -X utf8 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          import shutil
+          import subprocess
+          import tomllib
+          from pathlib import Path
+
+          bin_src = Path("${{ matrix.binary_src }}")
+          bin_name = "${{ matrix.binary_name }}"
+          target = "${{ matrix.target }}"
+          out_dir = Path("artifact")
+          out_dir.mkdir(parents=True, exist_ok=True)
+          staged_bin = out_dir / bin_name
+          shutil.copy2(bin_src, staged_bin)
+          if os.name != "nt":
+              os.chmod(staged_bin, 0o755)
+
+          digest = hashlib.sha256(staged_bin.read_bytes()).hexdigest()
+          (out_dir / "SHA256SUMS").write_text(f"{digest}  {bin_name}\n", encoding="utf-8")
+
+          cargo = tomllib.loads(Path("hooks/rust/tdq-dispatch/Cargo.toml").read_text(encoding="utf-8"))
+          cargo_ver = str(cargo["package"]["version"])
+          version_output = f"tdq-dispatch {cargo_ver} (cargo)"
+          parsed_version = cargo_ver
+          try:
+              proc = subprocess.run(
+                  [str(staged_bin), "--version"],
+                  input="",
+                  capture_output=True,
+                  text=True,
+                  encoding="utf-8",
+                  timeout=10,
+                  check=False,
+              )
+              if proc.returncode == 0 and proc.stdout.strip():
+                  first_line = proc.stdout.strip().splitlines()[0].strip()
+                  match = re.search(r"\b(\d+\.\d+(?:\.\d+)*)\b", first_line)
+                  if match:
+                      version_output = first_line
+                      parsed_version = match.group(1)
+          except OSError:
+              pass
+
+          metadata = {
+              bin_name: {
+                  "version": parsed_version,
+                  "version_output": version_output,
+                  "sha256": digest,
+                  "target": target,
+              }
+          }
+          (out_dir / "bin-versions.json").write_text(
+              json.dumps(metadata, indent=2, ensure_ascii=False) + "\n",
+              encoding="utf-8",
+          )
+          PY
 
       - name: Upload binary artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.binary_name }}
-          path: ${{ matrix.binary_src }}
+          path: artifact/
           if-no-files-found: error
