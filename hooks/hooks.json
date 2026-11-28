@@ -41,7 +41,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/edit_gate.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/edit_gate.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/edit_gate.py\""
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/tdq_claude_hook_launcher.mjs\" --event PreToolUse --fallback edit_gate.py || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/edit_gate.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/edit_gate.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/edit_gate.py\""
           }
         ]
       },
@@ -50,7 +50,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/read_gate.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/read_gate.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/read_gate.py\""
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/tdq_claude_hook_launcher.mjs\" --event PreToolUse --fallback read_gate.py || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/read_gate.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/read_gate.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/read_gate.py\""
           }
         ]
       },
@@ -59,34 +59,25 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/bash_gate.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/bash_gate.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/bash_gate.py\""
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/tdq_claude_hook_launcher.mjs\" --event PreToolUse --fallback bash_gate.py,search_gate.py || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/bash_gate.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/bash_gate.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/bash_gate.py\""
           }
         ]
       },
       {
-        "matcher": "Bash|Grep|PowerShell",
+        "matcher": "Grep",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/search_gate.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/search_gate.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/search_gate.py\""
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/tdq_claude_hook_launcher.mjs\" --event PreToolUse --fallback search_gate.py || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/search_gate.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/search_gate.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/search_gate.py\""
           }
         ]
       },
       {
-        "matcher": "mcp__.*|call_mcp_tool",
+        "matcher": "mcp__.*|call_mcp_tool|search_web",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/lsp_gate.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/lsp_gate.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/lsp_gate.py\""
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__(plugin_tdq-workflow_)?lsp__.*|search_web",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/search_observe.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/search_observe.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/search_observe.py\""
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/tdq_claude_hook_launcher.mjs\" --event PreToolUse --fallback lsp_gate.py,search_observe.py || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/lsp_gate.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/lsp_gate.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/lsp_gate.py\""
           }
         ]
       },
@@ -95,7 +86,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/ask_gate.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/ask_gate.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/ask_gate.py\""
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/tdq_claude_hook_launcher.mjs\" --event PreToolUse --fallback ask_gate.py || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/ask_gate.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/ask_gate.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/ask_gate.py\""
           }
         ]
       },
@@ -104,7 +95,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/subagent_stop.py\" --event PreToolUse || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/subagent_stop.py\" --event PreToolUse || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/subagent_stop.py\" --event PreToolUse"
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/tdq_claude_hook_launcher.mjs\" --event PreToolUse --fallback subagent_stop.py --fallback-args \"--event PreToolUse\" || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/subagent_stop.py\" --event PreToolUse || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/subagent_stop.py\" --event PreToolUse || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/subagent_stop.py\" --event PreToolUse"
           }
         ]
       }
@@ -115,7 +106,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/search_observe.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/search_observe.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/search_observe.py\""
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/tdq_claude_hook_launcher.mjs\" --event PostToolUse --fallback search_observe.py || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/search_observe.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/search_observe.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/search_observe.py\""
           }
         ]
       },
@@ -124,7 +115,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/subagent_stop.py\" --event PostToolUse || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/subagent_stop.py\" --event PostToolUse || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/subagent_stop.py\" --event PostToolUse"
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/tdq_claude_hook_launcher.mjs\" --event PostToolUse --fallback subagent_stop.py --fallback-args \"--event PostToolUse\" || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/subagent_stop.py\" --event PostToolUse || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/subagent_stop.py\" --event PostToolUse || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/subagent_stop.py\" --event PostToolUse"
           }
         ]
       }
@@ -155,7 +146,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/stop_gate.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/stop_gate.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/stop_gate.py\""
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/tdq_claude_hook_launcher.mjs\" --event Stop --fallback stop_gate.py || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/stop_gate.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/stop_gate.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/stop_gate.py\""
           }
         ]
       }

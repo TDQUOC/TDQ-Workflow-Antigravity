@@ -94,7 +94,7 @@ def plan_mode(cwd, state):
 AGY_CODES = (
     "EDIT", "TEST", "TICK", "DIRTY", "LOG", "READ", "SEARCH", "NO-PLAN-MODE",
     "LSP", "LSP-WAIT", "COMPACT", "GON", "UNFINISHED", "PAUSE", "LECH",
-    "SETUP", "SUBAGENT", "VUNG", "GATE", "ANCHOR", "ZERO-POPUP", "READONLY",
+    "SETUP", "SUBAGENT", "VUNG", "GATE", "ANCHOR", "ASK", "READONLY",
     "SCOPE", "FEEDBACK", "PLAIN",
 )
 CODES = ("TDQ:NEXT", "TDQ:APPROVE", "TDQ:LOG", "TDQ:STATE", "TDQ:GIT", "TDQ:GON",

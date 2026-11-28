@@ -3,7 +3,7 @@
   Two-Tier Presentation Standard (Layer 1 vs Layer 2)=18-30 · Table of contents=31-39 ·
   The seven places this shape is mandatory=40-44 · The six components (all six, in order)=45-73 ·
   The eight decoration rules=74-113 · Hard rules=114-141 · Plain-Language Narrative Rule=142-158 ·
-  Bảng ký hiệu và ví dụ TRƯỚC/SAU=159
+  Bảng ký hiệu và ví dụ TRƯỚC/SAU=159 (i18n-allow)
 -->
 
 Applies to **every** place where TDQ asks a question or presents a result to the user. The reader
@@ -90,7 +90,7 @@ content to be changed, removed or added.
    only inside the content part, never on the `- A (đề xuất): ` part itself. <!-- i18n-allow: sample string of the default language -->
 7. The `➤` line keeps every byte as it is and is always the last line of the block.
 8. **Every question carrying an option list is numbered.** The question line opens with
-   `<số>. ` — `1.`, `2.`, `3.` — counting continuously across the whole block, and the numbering
+   `<số>. ` — `1.`, `2.`, `3.` — counting continuously across the whole block, and the numbering <!-- i18n-allow -->
    applies even when the block holds exactly ONE question. No exception for the single-question
    case: the user answers by pairing the number with the letter (`1a`, `2b`), and a letter with
    no number in front of it is ambiguous the moment a second question appears. Sample shape,
@@ -113,13 +113,13 @@ content to be changed, removed or added.
 
 ## Hard rules
 
-- **Every question to the user is asked in chat, never through a popup tool.** The tool
-  `AskUserQuestion` is banned — not only at the seven gates above, but at EVERY question TDQ puts
-  to the user, gate or not. Two reasons. First, the user reads all the options at once and can
-  answer with anything, including a sentence no option covers. Second, the hosts this workflow has
-  to run on (Gemini CLI, GitHub Copilot CLI, Aider) have no such tool at all, so a question shaped
-  around one is a question they cannot ask. User answers in chat (`1a 2b 3c`), never a popup dialog.
-  Print the block, then **end the turn** and wait for reply in chat. Recording: [approval.md](approval.md).
+- **Prefer the native question UI (`AskUserQuestion`) for EVERY question and approval gate.**
+  Applies across pipeline, interview, QC level, mode, spec/plan/quick, deviation, and commit.
+  - **Document gates (brief, spec, plan, report):** print the plain-language summary and
+    `Xem đầy đủ tại:` link in chat first. Then open `AskUserQuestion` with concise choices. <!-- i18n-allow: canonical lead-in label -->
+  - **CLI fallback:** hosts without a native UI tool (Gemini CLI, Copilot CLI, Codex CLI, Aider)
+    automatically fall back to numbered chat options (`1.` + `- A (đề xuất): ...` + `➤`), <!-- i18n-allow: sample option template in the default language -->
+    then **end the turn** and wait for reply in chat. Recording: [approval.md](approval.md).
 - **No emoji** in any component. The `➤` character stays; it is not an emoji.
 - Several options → **exactly one line per option**, shaped `- A (đề xuất): nội dung`. <!-- i18n-allow: sample string of the default language -->
   Merging options into a paragraph is banned.
@@ -148,7 +148,7 @@ the top blockquote (`> **Tóm tắt dễ hiểu:**` only — never `Tóm tắt n
    what changed, why, and what works in 10–15 seconds without asking "tóm tắt lại dễ hiểu hơn". <!-- i18n-allow: sample user follow-up phrase -->
 2. **Tell the story arc (`Trước` → `Sau` → `Kết quả`):** Start with plain cause-and-effect <!-- i18n-allow: canonical narrative arc markers -->
    prose: what pain existed before (`Trước đây:`), what changes now (`Sau khi làm xong:`), and <!-- i18n-allow: sample narrative lead-ins in the default language -->
-   the outcome (`Kết quả`). Keep internal jargon explained inline when first named.
+   the outcome (`Kết quả`). Keep internal jargon explained inline when first named. <!-- i18n-allow -->
 3. **Breathe, never pack middle-dot (`·`) walls:** Give each main point one clear bullet with
    a plain-language label (`**Nhãn ngắn:**`). Express key numbers naturally in prose instead of <!-- i18n-allow: sample label formatting -->
    compressing 4–5 facts onto one middle-dot (`·`) line. Keep long paths, CLI flags, and dense
@@ -156,9 +156,9 @@ the top blockquote (`> **Tóm tắt dễ hiểu:**` only — never `Tóm tắt n
 4. **Two-tier `.md` structure:** Put the short plain summary immediately under the document `#`
    title, and keep all machine-checked tables and headings intact underneath.
 
-## Bảng ký hiệu và ví dụ TRƯỚC/SAU
+## Bảng ký hiệu và ví dụ TRƯỚC/SAU <!-- i18n-allow -->
 
-Tách sang file em tầng 1 [user-facing-block-vi-du.md](user-facing-block-vi-du.md) ngày 2026-10-02:
-965 token. Cả hai phần đều là TRA CỨU. Bảng ký hiệu chỉ mở khi không chắc một dấu có được dùng;
-ví dụ chỉ mở khi muốn so khối mình vừa viết với một khối đúng.
+Tách sang file em tầng 1 [user-facing-block-vi-du.md](user-facing-block-vi-du.md) ngày 2026-10-02: <!-- i18n-allow -->
+965 token. Cả hai phần đều là TRA CỨU. Bảng ký hiệu chỉ mở khi không chắc một dấu có được dùng; <!-- i18n-allow -->
+ví dụ chỉ mở khi muốn so khối mình vừa viết với một khối đúng. <!-- i18n-allow -->
 

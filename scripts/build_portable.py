@@ -58,6 +58,8 @@ EXCLUDE_FILES = frozenset({
     # `CLAUDE_PLUGIN_ROOT` variable for the child processes of a measured session — a rewrite would
     # change the very constant it needs kept intact.
     "tdq_eval.py",
+    # Claude Code hook launcher references CLAUDE_PLUGIN_ROOT; Antigravity uses its own launcher.
+    "tdq_claude_hook_launcher.mjs",
 })
 
 RELEASE_EXCLUDE_DIRS = frozenset({
@@ -78,6 +80,13 @@ RELEASE_EXCLUDE_SCRIPTS = frozenset({
     "canvas_layout_apply.py", "canvas_move_block.py", "check_canvas_layout.py",
     "doc_dup.py", "doc_index.py", "i18n_check.py", "luat_phan_loai.py",
     "tdq_eval.py", "tdq_knowledge.py",
+})
+APPROVED_BIN_FILES = frozenset({
+    "tdq-dispatch",
+    "tdq-dispatch.exe",
+    "tdq-dispatch-linux-x86_64",
+    "tdq-dispatch-darwin-arm64",
+    "tdq-dispatch-darwin-x64",
 })
 
 # The skill that only means something on the TARGET machine (`tdq-checkportable`) lives here and
@@ -646,6 +655,8 @@ def la_duong_dan_release(rel_path):
         return False
     if parts[0] == "hooks" and len(parts) > 2 and parts[1] == "rust":
         return False
+    if parts[0] == "bin":
+        return len(parts) == 2 and parts[1] in APPROVED_BIN_FILES
     if parts[0] == "scripts":
         if len(parts) > 2 and parts[1] == "samples":
             return False
@@ -698,15 +709,37 @@ def tinh_bao_dong_import(scripts_dir, diem_vao=None):
     return bao_dong
 
 
+def _validate_bin_relpath(rel_path):
+    """Fail closed when an unapproved file appears under bin/."""
+    parts = rel_path.replace("\\", "/").strip("/").split("/")
+    if parts[0] == "bin" and (len(parts) != 2 or parts[1] not in APPROVED_BIN_FILES):
+        raise RuntimeError(f"Unapproved file in bin/: {rel_path}")
+
+
+def _normalize_release_mode(meta, rel_path):
+    """Force git file mode 100755 for approved binaries and executable launchers."""
+    parts = rel_path.split("/")
+    is_exec_bin = parts[0] == "bin" and len(parts) == 2 and parts[1] in APPROVED_BIN_FILES
+    is_exec_script = parts[0] == "scripts" and rel_path.endswith((".mjs", ".sh"))
+    if not (is_exec_bin or is_exec_script):
+        return meta
+    mode_and_rest = meta.split(b" ", 1)
+    if len(mode_and_rest) == 2 and mode_and_rest[0] in (b"100644", b"100755"):
+        return b"100755 " + mode_and_rest[1]
+    return meta
+
+
 def loc_muc_ls_tree(raw_bytes):
     """Filter NUL-delimited `git ls-tree -r -z` output, keeping only release paths."""
     kept = []
     for entry in raw_bytes.split(b"\0"):
         if not entry or b"\t" not in entry:
             continue
-        rel_path = entry.split(b"\t", 1)[1].decode("utf-8")
+        meta, raw_rel = entry.split(b"\t", 1)
+        rel_path = raw_rel.decode("utf-8")
+        _validate_bin_relpath(rel_path)
         if la_duong_dan_release(rel_path):
-            kept.append(entry)
+            kept.append(_normalize_release_mode(meta, rel_path) + b"\t" + raw_rel)
     return kept
 
 
@@ -750,10 +783,8 @@ def loc_muc_agy_release(raw_bytes, prefix="plugins/tdq-workflow-agy/"):
         parts = inner.split("/")
         if not inner or "__pycache__" in parts or inner.endswith((".pyc", ".pyo")):
             continue
-        if parts[0] == "bin" or (parts[0] == "scripts" and inner.endswith((".mjs", ".sh"))):
-            mode_and_rest = meta.split(b" ", 1)
-            if len(mode_and_rest) == 2 and mode_and_rest[0] in (b"100644", b"100755"):
-                meta = b"100755 " + mode_and_rest[1]
+        _validate_bin_relpath(inner)
+        meta = _normalize_release_mode(meta, inner)
         kept.append(meta + b"\t" + inner.encode("utf-8"))
     return kept
 

@@ -14,7 +14,9 @@ import argparse
 import copy
 import json
 import os
+import re
 import sys
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -24,12 +26,32 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
 import tdq_config
+import tdq_rust_cli
 import utf8_io
 
 DEFAULT_DOMAIN_ID = "code-build"
 DEFAULT_DOMAINS_DIR = Path(__file__).resolve().parent / "defaults" / "domains"
 PROJECT_DOMAINS_REL = Path("docs") / "tdq" / "domains"
 STATE_REL = Path("docs") / "tdq" / "state.json"
+
+REQUIRED_PACK_KEYS: tuple[str, ...] = (
+    "schema_version",
+    "domain_id",
+    "title",
+    "default_work_kind",
+    "allow_downgrade",
+    "escalate_on_code_edit",
+    "preferred_lane",
+    "default_muc_qc",
+    "preferred_skills",
+    "keywords_en",
+    "keywords_vi_ascii",
+)
+
+_VALID_WORK_KINDS = frozenset({"build", "investigate"})
+_VALID_LANES = frozenset({"quick", "full"})
+_VALID_MUC_QC = frozenset({"lite", "standard", "full", "ultra"})
+_SLUG_RE = re.compile(r"\A[a-z0-9][a-z0-9-]*\Z", re.ASCII)
 
 _BOOL_MAP: dict[str, bool] = {
     "1": True,
@@ -51,6 +73,7 @@ _BUILTIN_CODE_BUILD: dict[str, Any] = {
     "escalate_on_code_edit": False,
     "preferred_lane": "full",
     "default_muc_qc": "standard",
+    "priority": 0,
     "preferred_skills": ["tdq-intake", "tdq-spec", "tdq-plan", "tdq-build"],
     "keywords_en": ["implement", "fix", "refactor", "feature", "bug", "test", "api", "script"],
     "keywords_vi_ascii": ["sua loi", "tinh nang", "viet code", "nang cap", "tai cau truc"],
@@ -84,6 +107,49 @@ def _parse_bool_flag(raw: Any, default: bool, label: str) -> bool:
     return default
 
 
+def _is_strict_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_str_list(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _is_enum(value: Any, allowed: frozenset[str]) -> bool:
+    return isinstance(value, str) and value.strip().lower() in allowed
+
+
+_FIELD_RULES: dict[str, tuple[Callable[[Any], bool], str]] = {
+    "schema_version": (lambda v: _is_strict_int(v) and v >= 1, "positive int"),
+    "domain_id": (lambda v: isinstance(v, str) and bool(v.strip()), "non-empty str"),
+    "title": (lambda v: isinstance(v, str), "str"),
+    "default_work_kind": (lambda v: _is_enum(v, _VALID_WORK_KINDS), "build|investigate"),
+    "allow_downgrade": (lambda v: isinstance(v, bool), "bool"),
+    "escalate_on_code_edit": (lambda v: isinstance(v, bool), "bool"),
+    "preferred_lane": (lambda v: _is_enum(v, _VALID_LANES), "quick|full"),
+    "default_muc_qc": (lambda v: _is_enum(v, _VALID_MUC_QC), "lite|standard|full|ultra"),
+    "preferred_skills": (_is_str_list, "list[str]"),
+    "keywords_en": (_is_str_list, "list[str]"),
+    "keywords_vi_ascii": (_is_str_list, "list[str]"),
+    "priority": (_is_strict_int, "int"),
+}
+
+
+def _validate_pack_fields(raw: dict[str, Any], *, require_all: bool = False) -> list[str]:
+    """Validate present pack field types and required keys when require_all is True."""
+    errors: list[str] = []
+    if require_all:
+        for key in REQUIRED_PACK_KEYS:
+            if key not in raw:
+                errors.append(f"missing required key '{key}'")
+    elif "domain_id" not in raw:
+        errors.append("missing required key 'domain_id'")
+    for key, (check, expected) in _FIELD_RULES.items():
+        if key in raw and not check(raw[key]):
+            errors.append(f"invalid '{key}': expected {expected}")
+    return errors
+
+
 def _read_pack_file(path: Path, source_label: str) -> dict[str, Any] | None:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
@@ -93,12 +159,12 @@ def _read_pack_file(path: Path, source_label: str) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         _log(f"WARN {source_label} domain pack at {path} is not a JSON object")
         return None
-    domain_id = raw.get("domain_id")
-    if not isinstance(domain_id, str) or not domain_id.strip():
-        _log(f"WARN {source_label} domain pack at {path} missing domain_id; skipping")
+    errors = _validate_pack_fields(raw, require_all=False)
+    if errors:
+        _log(f"WARN invalid {source_label} domain pack at {path}: {'; '.join(errors)}; skipping")
         return None
     normalized = copy.deepcopy(raw)
-    normalized["domain_id"] = domain_id.strip()
+    normalized["domain_id"] = raw["domain_id"].strip()
     return normalized
 
 
@@ -221,6 +287,21 @@ def _resolve_route_inputs(
     return ("" if prompt is None else str(prompt)), _resolve_cwd(cwd)
 
 
+def _pack_priority(pack: dict[str, Any]) -> int:
+    raw = pack.get("priority", 0)
+    return raw if _is_strict_int(raw) else 0
+
+
+def _break_priority_tie(
+    packs: dict[str, dict[str, Any]], leaders: list[str]
+) -> tuple[str, str]:
+    top_prio = max(_pack_priority(packs[did]) for did in leaders)
+    prio_leaders = [did for did in leaders if _pack_priority(packs[did]) == top_prio]
+    if len(prio_leaders) == 1:
+        return prio_leaders[0], "priority_tie_break"
+    return DEFAULT_DOMAIN_ID, "ambiguous_tie_fallback"
+
+
 def _select_best_pack(
     packs: dict[str, dict[str, Any]], prompt: str
 ) -> tuple[str, str, dict[str, int]]:
@@ -237,9 +318,10 @@ def _select_best_pack(
     if top_score <= 0:
         return DEFAULT_DOMAIN_ID, "no_keyword_match_fallback", scores
     leaders = [did for did, val in scores.items() if val == top_score]
-    if len(leaders) > 1:
-        return DEFAULT_DOMAIN_ID, "ambiguous_tie_fallback", scores
-    return leaders[0], f"keyword_score={top_score}", scores
+    if len(leaders) == 1:
+        return leaders[0], f"keyword_score={top_score}", scores
+    selected, reason = _break_priority_tie(packs, leaders)
+    return selected, reason, scores
 
 
 def _route_domain_detail(
@@ -421,6 +503,135 @@ def _cmd_check_edit(args: argparse.Namespace) -> int:
     return 1 if blocked else 0
 
 
+def _validate_pack_file(
+    path: Path, source_label: str, default_ids: set[str] | None
+) -> tuple[str | None, list[str]]:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        _log(f"WARN unreadable {source_label} domain pack at {path}: {exc}")
+        return None, [f"unreadable JSON: {exc}"]
+    if not isinstance(raw, dict):
+        _log(f"WARN {source_label} domain pack at {path} is not a JSON object")
+        return None, ["root value must be a JSON object"]
+    raw_id = raw.get("domain_id")
+    did = raw_id.strip() if isinstance(raw_id, str) and raw_id.strip() else None
+    is_override = default_ids is not None and did is not None and did in default_ids
+    errors = _validate_pack_fields(raw, require_all=not is_override)
+    if errors:
+        _log(f"WARN invalid {source_label} domain pack at {path}: {'; '.join(errors)}")
+    return did, errors
+
+
+def _validate_dir_packs(
+    directory: Path,
+    source_label: str,
+    default_ids: set[str] | None,
+    valid_ids: list[str],
+    failures: list[dict[str, Any]],
+) -> int:
+    if not directory.is_dir():
+        return 0
+    checked = 0
+    for path in sorted(directory.glob("*.json")):
+        checked += 1
+        did, errors = _validate_pack_file(path, source_label, default_ids)
+        if errors:
+            failures.append(
+                {"path": str(path), "source": source_label, "domain_id": did, "errors": errors}
+            )
+        elif did is not None:
+            valid_ids.append(did)
+    return checked
+
+
+def validate_domain_packs(cwd: str | Path | None = None) -> dict[str, Any]:
+    """Validate default and project domain packs, enforcing full schema on non-overrides."""
+    valid_defaults: list[str] = []
+    valid_project: list[str] = []
+    failures: list[dict[str, Any]] = []
+    checked = _validate_dir_packs(DEFAULT_DOMAINS_DIR, "default", None, valid_defaults, failures)
+    default_ids = set(valid_defaults)
+    project_dir = _resolve_cwd(cwd) / PROJECT_DOMAINS_REL
+    checked += _validate_dir_packs(project_dir, "project", default_ids, valid_project, failures)
+    return {
+        "valid": not failures,
+        "checked": checked,
+        "packs": valid_defaults + valid_project,
+        "errors": failures,
+    }
+
+
+def _build_pack_template(domain_id: str) -> dict[str, Any]:
+    title_words = " ".join(part.capitalize() for part in domain_id.split("-"))
+    phrase = domain_id.replace("-", " ")
+    return {
+        "schema_version": 1,
+        "domain_id": domain_id,
+        "title": f"{title_words} Domain Pack",
+        "default_work_kind": "investigate",
+        "allow_downgrade": False,
+        "escalate_on_code_edit": True,
+        "preferred_lane": "full",
+        "default_muc_qc": "standard",
+        "priority": 0,
+        "preferred_skills": ["tdq-intake", "tdq-spec", "tdq-plan"],
+        "keywords_en": [phrase],
+        "keywords_vi_ascii": [phrase],
+    }
+
+
+def init_domain_pack(
+    domain_id: str, cwd: str | Path | None = None, *, force: bool = False
+) -> Path:
+    """Create a pure-ASCII project domain pack template under docs/tdq/domains/."""
+    if not isinstance(domain_id, str) or not _SLUG_RE.match(domain_id) or len(domain_id) > 64:
+        raise ValueError(f"Invalid domain_id {domain_id!r}: must match ^[a-z0-9][a-z0-9-]*$")
+    domains_dir = _resolve_cwd(cwd) / PROJECT_DOMAINS_REL
+    target = domains_dir / f"{domain_id}.json"
+    if target.resolve().parent != domains_dir.resolve():
+        raise ValueError(f"Invalid domain_id path outside domains dir: {domain_id!r}")
+    if target.exists() and not force:
+        raise FileExistsError(f"Domain pack already exists at {target}; pass --force to overwrite")
+    domains_dir.mkdir(parents=True, exist_ok=True)
+    content = json.dumps(_build_pack_template(domain_id), indent=2, ensure_ascii=True) + "\n"
+    target.write_text(content, encoding="utf-8")
+    _log(f"init-pack created={target} force={force}")
+    return target
+
+
+def _cmd_validate(args: argparse.Namespace) -> int:
+    report = validate_domain_packs(_resolve_cwd(args.cwd))
+    _log(f"validate checked={report['checked']} errors={len(report['errors'])}")
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=True))
+    elif report["valid"]:
+        print(f"ok: validated {report['checked']} domain pack(s)")
+    else:
+        print(f"invalid: {len(report['errors'])} of {report['checked']} domain pack(s) failed")
+        for item in report["errors"]:
+            print(f"- {item['path']}: {'; '.join(item['errors'])}")
+    return 0 if report["valid"] else 1
+
+
+def _cmd_init_pack(args: argparse.Namespace) -> int:
+    try:
+        path = init_domain_pack(args.domain_id, _resolve_cwd(args.cwd), force=args.force)
+    except FileExistsError as exc:
+        _log(f"WARN {exc}")
+        if args.json:
+            print(json.dumps({"created": False, "error": str(exc)}, indent=2, ensure_ascii=True))
+        else:
+            print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        payload = {"created": True, "domain_id": args.domain_id, "path": str(path)}
+        print(json.dumps(payload, indent=2, ensure_ascii=True))
+    else:
+        print(f"created: {path}")
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Inspect and route TDQ domain packs.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -447,6 +658,16 @@ def _build_parser() -> argparse.ArgumentParser:
     ed_cmd.add_argument("--cwd", default=None, help="Project directory.")
     ed_cmd.add_argument("--state-file", default=None, help="Optional state JSON path.")
     ed_cmd.add_argument("--json", action="store_true", help="Emit JSON output.")
+
+    val_cmd = sub.add_parser("validate", help="Validate default and project domain packs.")
+    val_cmd.add_argument("--cwd", default=None, help="Project directory.")
+    val_cmd.add_argument("--json", action="store_true", help="Emit JSON output.")
+
+    init_cmd = sub.add_parser("init-pack", help="Scaffold a project domain pack template.")
+    init_cmd.add_argument("domain_id", help="Safe slug matching ^[a-z0-9][a-z0-9-]*$.")
+    init_cmd.add_argument("--cwd", default=None, help="Project directory.")
+    init_cmd.add_argument("--force", action="store_true", help="Overwrite existing file.")
+    init_cmd.add_argument("--json", action="store_true", help="Emit JSON output.")
     return parser
 
 
@@ -460,8 +681,21 @@ def main(argv: list[str] | None = None) -> int:
         "route": _cmd_route,
         "check-transition": _cmd_check_transition,
         "check-edit": _cmd_check_edit,
+        "validate": _cmd_validate,
+        "init-pack": _cmd_init_pack,
     }
     try:
+        if args.command == "route" and (
+            args.prompt is not None or args.prompt_pos is not None or args.explicit
+        ):
+            raw_argv = list(sys.argv[1:] if argv is None else argv)
+            if args.cwd is None:
+                raw_argv.extend(["--cwd", str(_resolve_cwd(args.cwd))])
+            res = tdq_rust_cli.try_run_rust_cli("domains-route", raw_argv)
+            if res is not None:
+                sys.stderr.write(res[2])
+                sys.stdout.write(res[1])
+                return res[0]
         return handlers[args.command](args)
     except ValueError as exc:
         _log(f"ERROR {exc}")

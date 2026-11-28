@@ -22,6 +22,7 @@ import re
 import subprocess
 import sys
 import time
+import zlib
 from datetime import datetime
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -117,6 +118,125 @@ def _base_branch(repo_root: str) -> str | None:
         return None
 
 
+def _git_dirs(repo_root: str) -> tuple[str, str] | None:
+    """Resolve `(git_dir, common_dir)` for standard repos and linked worktrees."""
+    dot_git = os.path.join(repo_root, ".git")
+    if os.path.isdir(dot_git):
+        git_dir = dot_git
+    elif os.path.isfile(dot_git):
+        try:
+            with open(dot_git, encoding="utf-8", errors="replace") as fh:
+                first = fh.readline().strip()
+        except OSError:
+            return None
+        if not first.startswith("gitdir:"):
+            return None
+        raw_dir = first[7:].strip()
+        git_dir = raw_dir if os.path.isabs(raw_dir) else os.path.abspath(os.path.join(repo_root, raw_dir))
+    else:
+        return None
+    commondir = os.path.join(git_dir, "commondir")
+    common_dir = git_dir
+    if os.path.isfile(commondir):
+        try:
+            with open(commondir, encoding="utf-8", errors="replace") as fh:
+                rel = fh.readline().strip()
+            if rel:
+                common_dir = rel if os.path.isabs(rel) else os.path.abspath(os.path.join(git_dir, rel))
+        except OSError:
+            return None
+    return git_dir, common_dir
+
+
+def _is_hex_oid(text: str) -> bool:
+    return len(text) in (40, 64) and all(ch in "0123456789abcdefABCDEF" for ch in text)
+
+
+def _read_packed_ref(common_dir: str, ref_name: str) -> str | None:
+    packed = os.path.join(common_dir, "packed-refs")
+    if not os.path.isfile(packed):
+        return None
+    try:
+        with open(packed, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if not line or line[0] in ("#", "^"):
+                    continue
+                cols = line.strip().split(" ", 1)
+                if len(cols) == 2 and cols[1] == ref_name and _is_hex_oid(cols[0]):
+                    return cols[0]
+    except OSError:
+        return None
+    return None
+
+
+def _resolve_ref_oid(git_dir: str, common_dir: str, ref_name: str, depth: int = 0) -> str | None:
+    """Resolve a git ref name to its hex OID from loose refs or packed-refs."""
+    if depth > 4:
+        return None
+    parts = ref_name.split("/")
+    for base_dir in (git_dir, common_dir):
+        ref_path = os.path.join(base_dir, *parts)
+        if os.path.isfile(ref_path):
+            try:
+                with open(ref_path, encoding="utf-8", errors="replace") as fh:
+                    raw = fh.read().strip()
+            except OSError:
+                return None
+            if raw.startswith("ref: "):
+                return _resolve_ref_oid(git_dir, common_dir, raw[5:].strip(), depth + 1)
+            return raw if _is_hex_oid(raw) else None
+    return _read_packed_ref(common_dir, ref_name)
+
+
+def _resolve_head_ref_oid(git_dir: str, common_dir: str) -> tuple[str | None, str | None]:
+    """Return `(head_ref, head_oid)` where `head_oid` is None on an unborn branch."""
+    head_path = os.path.join(git_dir, "HEAD")
+    try:
+        with open(head_path, encoding="utf-8", errors="replace") as fh:
+            raw = fh.read().strip()
+    except OSError:
+        return None, None
+    if raw.startswith("ref: "):
+        ref_name = raw[5:].strip()
+        return ref_name, _resolve_ref_oid(git_dir, common_dir, ref_name)
+    return None, (raw if _is_hex_oid(raw) else None)
+
+
+def _read_loose_commit_msg(common_dir: str, oid: str) -> str | None:
+    """Read commit message directly from loose git object; return None if packed/unreadable."""
+    obj_path = os.path.join(common_dir, "objects", oid[:2], oid[2:])
+    if not os.path.isfile(obj_path):
+        return None
+    try:
+        with open(obj_path, "rb") as fh:
+            data = zlib.decompress(fh.read())
+    except (OSError, zlib.error):
+        return None
+    if b"\0" not in data:
+        return None
+    header, body = data.split(b"\0", 1)
+    if not header.startswith(b"commit "):
+        return None
+    text = body.decode("utf-8", errors="replace")
+    return text.split("\n\n", 1)[1] if "\n\n" in text else ""
+
+
+def _base_matches_head(repo_root: str, base: str) -> bool:
+    """Return True when HEAD is unborn or points to the exact same ref/OID as `base`."""
+    dirs = _git_dirs(repo_root)
+    if dirs is None:
+        return False
+    git_dir, common_dir = dirs
+    head_ref, head_oid = _resolve_head_ref_oid(git_dir, common_dir)
+    if head_oid is None:
+        return True
+    target_ref = base if base.startswith("refs/") else f"refs/heads/{base}"
+    if head_ref == target_ref:
+        return True
+    base_oid = _resolve_ref_oid(git_dir, common_dir, target_ref)
+    return base_oid is not None and base_oid == head_oid
+
+
 def _git_changed_files(repo_root: str) -> list[str]:
     """Collect modified/untracked files via git status plus branch diff against `nhanh_goc`."""
     if not os.path.exists(os.path.join(repo_root, ".git")):
@@ -126,7 +246,7 @@ def _git_changed_files(repo_root: str) -> list[str]:
     if status and status.returncode == 0:
         found.update(_parse_porcelain_z(status.stdout, repo_root))
     base = _base_branch(repo_root)
-    if base:
+    if base and not _base_matches_head(repo_root, base):
         diff = _run_git(repo_root, ["diff", "--name-only", f"{base}...HEAD"])
         if diff and diff.returncode == 0:
             for rel in diff.stdout.splitlines():
@@ -285,9 +405,15 @@ def _check_co_authored_by(repo_root: str, git_msg_file: str | None) -> tuple[str
                 if CO_AUTHOR_RE.search(line):
                     errors.append(f"{msg_path}:{idx}: forbidden Co-Authored-By trailer")
     elif os.path.exists(os.path.join(repo_root, ".git")):
-        head = _run_git(repo_root, ["log", "-1", "--pretty=%B"])
-        if head and head.returncode == 0 and CO_AUTHOR_RE.search(head.stdout):
-            errors.append("HEAD commit message contains forbidden Co-Authored-By trailer")
+        dirs = _git_dirs(repo_root)
+        head_oid = _resolve_head_ref_oid(*dirs)[1] if dirs else None
+        if dirs is None or head_oid is not None:
+            msg = _read_loose_commit_msg(dirs[1], head_oid) if (dirs and head_oid) else None
+            if msg is None:
+                head = _run_git(repo_root, ["log", "-1", "--pretty=%B"])
+                msg = head.stdout if (head and head.returncode == 0) else ""
+            if msg and CO_AUTHOR_RE.search(msg):
+                errors.append("HEAD commit message contains forbidden Co-Authored-By trailer")
     _log(f"git_co_author: errors={len(errors)}")
     return "git_co_author", not errors, errors
 

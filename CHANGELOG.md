@@ -2,6 +2,15 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 0.109.0 — 2026-11-28
+
+Hợp nhất 2 cột mốc nâng cấp hiệu năng Rust/Python (`2026-11-28-1257`) và ưu tiên Native Question UI (`2026-11-28-1537`), đồng bộ phát hành `0.109.0` trên Antigravity, Claude Code và bộ binary đa nền tảng.
+
+- **Tối ưu Python lõi & gỡ bọc Node (`scripts/tdq_transcript.py`, `scripts/tdq_timing.py`, `scripts/tdq_state.py`, `scripts/tdq_test.py`, `scripts/tdq_rust_cli.py`, `install.py`):** Lọc `mtime`, bỏ quét trùng `chunks/` và `transcript_full.jsonl`, nén `docs/tdq/timing.jsonl` từ `52,49 MB` còn `0,52 MB` (`tdq_timing.py show` `< 1s`), tắt `find_shadow_states` ở nhánh đọc và thêm cache đồ thị AST. Gọi trực tiếp `tdq-dispatch` không qua lớp bọc Node (`-62 ms`), đồng thời nối `tdq_rust_cli.py` cho `7` CLI shim nóng (`7–10 ms`) với chế độ rơi Python `TDQ_RUST_CLI=0`.
+- **Lõi Rust đa lệnh, Claude Code & Đóng gói 4 OS (`hooks/rust/tdq-dispatch/`, `scripts/tdq_claude_hook_launcher.mjs`, `scripts/build_portable.py`, `.github/workflows/build-rust-hooks.yml`):** Port `9` nhánh `DelegatePython` nóng và `8` lệnh `cli/` (`state-get`, `state-next`, `mcp-policy`, `domains-route`, `i18n-check`, `token-budget`, `ccr`, `archify-hash`) vào cùng binary duy nhất. Bổ sung `--host claude`, CI `4 OS` (gồm `darwin-x64`) và khóa đối chiếu phiên bản binary tại `tools/build_agy_plugin.py`.
+- **Ưu tiên Native Question UI (`pre_tool_use.rs`, `protocol.rs`, `hooks/scripts/ask_gate.py`, `tools/patches/gate_guidance.json`, `skills/`, `scripts/tdq_setup.py`):** Gỡ chặn cứng `ZERO-POPUP` để luôn mở `ask_question`, `ask_user_question`, `AskUserQuestion` kèm nhắc mềm `[TDQ:ASK]` một lần mỗi lượt giữa `implement`/`qc`. Claude Code dùng `omit_permission_decision`, còn MCP wrapper không đáng tin vẫn bị chặn tại `[TDQ:READONLY]`. Hoán đổi `ASK` sang `guidance_codes`, in tóm tắt kèm liên kết trước cổng tài liệu dài và giữ fallback chat `1a 2b 3c` cho CLI thuần chữ.
+- **Phát hành 0.109.0 (`bin/`, `plugins/tdq-workflow-agy/`, `README.md`, `docs/architecture/`):** Biên dịch và chạy `cargo test --locked` (`55/55`) trên `3` hệ điều hành thật (Windows x64, Linux `x86_64` musl, macOS `arm64`). Đóng gói `plugins/tdq-workflow-agy/` (`0` findings `agy plugin validate`), đồng bộ plugin cục bộ (`TDQ_LOG=1/0`) và cập nhật Master Map. Xuất bản nhánh `main`, `release/antigravity` cùng tag `v0.109.0`.
+
 ## 0.108.0 — 2026-11-27
 
 Hoàn thiện lộ trình 3 pha chắt lọc cơ chế điều phối và bảo vệ runtime từ Paperclip cho `TDQ-Workflow-Antigravity`. Toàn bộ `P0`–`P2` giữ nguyên `schema_version=6` và `23` mã cổng AGY, đồng bộ phát hành `0.108.0` đa nền tảng.
