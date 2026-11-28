@@ -94,7 +94,7 @@ Trạng thái plan: ĐÃ DUYỆT
 
 ## P2 — Đóng gói plugin Antigravity 0.109.0, cập nhật tài liệu, Graphify và Master Map
 
-- [>] **T2.1** (e6m) Nâng `"0.109.0"` ở `tools/patches/agy_manifests.py` (`PLUGIN_VERSION`), `tools/patches/__init__.py` và `tools/build_agy_plugin.py`, chạy `py -3 -B tools/build_agy_plugin.py --allow-host-only-skew` tái tạo `plugins/tdq-workflow-agy/`, kiểm `agy plugin validate` và đối chiếu SHA-256 3 OS binary — Test: `agy.EXE plugin validate plugins/tdq-workflow-agy --strict --json && py -3 -X utf8 -m pytest tests/test_agy_plugin_validate.py tests/test_agy_release_e2e.py tests/test_tdq_rust_cli.py -q`
+- [x] **T2.1** (e6m) Nâng `"0.109.0"` ở `tools/patches/agy_manifests.py` (`PLUGIN_VERSION`), `tools/patches/__init__.py` và `tools/build_agy_plugin.py`, chạy `py -3 -B tools/build_agy_plugin.py --allow-host-only-skew` tái tạo `plugins/tdq-workflow-agy/`, kiểm `agy plugin validate` và đối chiếu SHA-256 3 OS binary — Test: `agy.EXE plugin validate plugins/tdq-workflow-agy --strict --json && py -3 -X utf8 -m pytest tests/test_agy_plugin_validate.py tests/test_agy_release_e2e.py tests/test_tdq_rust_cli.py -q`
   - Req: `§1`, `§2 #2`, `§3c B3`, `§6 Q3` · Ngoài phạm vi: `GIỮ NGUYÊN` logic patcher và 23 mã AGY; dùng `--allow-host-only-skew` chỉ để nhường `darwin-x64` cho GitHub Actions CI
   - Chạm: `tools/patches/agy_manifests.py`, `tools/patches/__init__.py`, `tools/build_agy_plugin.py`, `plugins/tdq-workflow-agy/`
   - Cần: `T1.2`
@@ -116,7 +116,7 @@ Trạng thái plan: ĐÃ DUYỆT
   - Logic cốt lõi: Viết mục `0.109.0` súc tích (`~15–20` dòng) tóm gọn cả 2 cột mốc `2026-11-28-1257` (tối ưu Rust/CLI) và `2026-11-28-1537` (ưu tiên native question UI); kiểm lại badge test sau khi `T3.2` chạy xong nếu số ca test tăng
   - Ca góc hiểm & Assert: Giữ `CHANGELOG.md <= 500` dòng (còn dư `~75` dòng trước trần R6 nên vừa đủ, nếu gần `495` thì tách bản `0.97.0` sang archive) · `assert len(cl) <= 500`
 
-- [ ] **T2.3** (e6m) Chạy `graphify extract . --code-only` và `scripts/tdq_archify.py sync-master` đưa Master Map `docs/architecture/` từ `stale` (`49` lý do) về `status == "current"` — Test: `py -3 -X utf8 -m graphify extract . --code-only ; py -3 -X utf8 scripts/tdq_archify.py sync-master --model docs/tdq/models/master.model.json --project . --out docs/architecture ; py -3 -X utf8 -c "import json, subprocess; st=json.loads(subprocess.check_output(['py','-3','-X','utf8','scripts/tdq_archify.py','status','--project','.'], text=True, encoding='utf-8')); assert st['status']=='current' and st['reasons']==[]"`
+- [x] **T2.3** (e6m) Chạy `graphify extract . --code-only` và `scripts/tdq_archify.py sync-master` đưa Master Map `docs/architecture/` từ `stale` (`49` lý do) về `status == "current"` — Test: `py -3 -X utf8 -m graphify extract . --code-only ; py -3 -X utf8 scripts/tdq_archify.py sync-master --model docs/tdq/models/master.model.json --project . --out docs/architecture ; py -3 -X utf8 -c "import json, subprocess; st=json.loads(subprocess.check_output(['py','-3','-X','utf8','scripts/tdq_archify.py','status','--project','.'], text=True, encoding='utf-8')); assert st['status']=='current' and st['reasons']==[]"`
   - Req: `§1`, `§2 #3`, `§3c B3`, `§6 Q4` · Ngoài phạm vi: `GIỮ NGUYÊN` toàn bộ báo cáo Archify của các request trước trong `docs/tdq/reports/`
   - Chạm: `graphify-out/`, `docs/architecture/`
   - Cần: `T2.1`, `T2.2`
