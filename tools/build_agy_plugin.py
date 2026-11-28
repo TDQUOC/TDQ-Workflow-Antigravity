@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Compile TDQ-Workflow v0.108.0 source into plugins/tdq-workflow-agy/."""
 import argparse
+import hashlib
 import json
 import os
+import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -34,10 +37,10 @@ _BINARY_TARGETS: tuple[tuple[str, str], ...] = (
     ("windows", "tdq-dispatch.exe"),
     ("linux", "tdq-dispatch-linux-x86_64"),
     ("darwin", "tdq-dispatch-darwin-arm64"),
-)
-_OPTIONAL_BINARY_TARGETS: tuple[tuple[str, str], ...] = (
     ("darwin", "tdq-dispatch-darwin-x64"),
 )
+_OPTIONAL_BINARY_TARGETS: tuple[tuple[str, str], ...] = ()
+_VERSION_RE = re.compile(r"\b(\d+\.\d+(?:\.\d+)*)\b")
 _LEAKED_PATH_NEEDLES: tuple[str, ...] = (
     "Users\\admin",
     "Users/admin",
@@ -89,6 +92,158 @@ def _current_host_os() -> str:
     if sys.platform.startswith("linux"):
         return "linux"
     return sys.platform
+
+
+def _is_host_target(target_os: str, bin_name: str) -> bool:
+    """Return True when (target_os, bin_name) matches the current host OS and arch."""
+    host_os = _current_host_os()
+    if target_os != host_os:
+        return False
+    if host_os != "darwin":
+        return True
+    is_arm = platform.machine().lower() in ("arm64", "aarch64")
+    if bin_name == "tdq-dispatch-darwin-arm64":
+        return is_arm
+    if bin_name == "tdq-dispatch-darwin-x64":
+        return not is_arm
+    return True
+
+
+def _is_host_binary_path(bin_path: Path) -> bool:
+    """Return True when bin_path targets the currently executing host OS and arch."""
+    name = bin_path.name
+    for target_os, target_name in _BINARY_TARGETS:
+        if target_name == name:
+            return _is_host_target(target_os, name)
+    return name == "tdq-dispatch" and _current_host_os() != "windows"
+
+
+def _extract_version_str(raw_text: str) -> str | None:
+    """Extract semantic version from non-JSON first line of `--version` or metadata."""
+    lines = raw_text.strip().splitlines()
+    first_line = lines[0].strip() if lines else ""
+    if not first_line or first_line.startswith("{"):
+        return None
+    match = _VERSION_RE.search(first_line)
+    return match.group(1) if match else None
+
+
+def _versions_match(actual: str, expected: str) -> bool:
+    """Return True when actual version matches expected version on segment boundaries."""
+    exp = expected.strip().lstrip("v")
+    act = actual.strip().lstrip("v")
+    if not exp:
+        return False
+    return act == exp or act.startswith((f"{exp}.", f"{exp}-", f"{exp}+"))
+
+
+def _probe_host_binary_version(bin_path: Path, expected_version: str) -> tuple[bool, str]:
+    """Run `<bin> --version` on the host binary and validate against expected_version."""
+    kw: dict[str, object] = {
+        "input": "",
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "timeout": 5,
+    }
+    if os.name == "nt":
+        kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    try:
+        proc = subprocess.run([str(bin_path), "--version"], check=False, **kw)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f"--version failed: {exc}"
+    if proc.returncode != 0:
+        return False, f"--version exited {proc.returncode}"
+    actual = _extract_version_str(proc.stdout or "")
+    if actual is None:
+        return False, "legacy or unparseable --version output"
+    if not _versions_match(actual, expected_version):
+        return False, f"version skew: got {actual}, expected {expected_version}"
+    return True, actual
+
+
+def _verify_cross_binary_version(
+    bin_path: Path, expected_version: str, bin_versions_map: dict[str, object] | None
+) -> tuple[bool, str]:
+    """Validate a cross-OS binary against its bin-versions.json metadata entry."""
+    if not isinstance(bin_versions_map, dict):
+        return False, f"missing bin-versions.json metadata for {bin_path.name}"
+    nested = bin_versions_map.get("binaries")
+    table = nested if isinstance(nested, dict) else bin_versions_map
+    entry = table.get(bin_path.name)
+    if entry is None:
+        return False, f"missing {bin_path.name} entry in bin-versions.json"
+    if isinstance(entry, str):
+        raw_ver, expected_sha = entry, None
+    elif isinstance(entry, dict):
+        raw_ver = str(entry.get("version") or entry.get("version_output") or "")
+        expected_sha = entry.get("sha256")
+    else:
+        return False, f"invalid bin-versions.json entry for {bin_path.name}"
+    actual = _extract_version_str(raw_ver)
+    if actual is None or not _versions_match(actual, expected_version):
+        return False, f"version skew: got {actual or raw_ver!r}, expected {expected_version!r}"
+    if isinstance(expected_sha, str) and expected_sha.strip():
+        actual_sha = hashlib.sha256(bin_path.read_bytes()).hexdigest()
+        if actual_sha.lower() != expected_sha.strip().lower():
+            return False, f"sha256 mismatch for {bin_path.name}"
+    return True, actual
+
+
+def verify_binary_version(
+    bin_path: Path,
+    expected_version: str,
+    bin_versions_map: dict[str, object] | None = None,
+) -> bool:
+    """Verify host binary via `--version` or cross-OS binary via bin-versions.json."""
+    candidate = Path(bin_path)
+    if not candidate.is_file():
+        _log(f"version check failed for {candidate.name}: file missing")
+        return False
+    if _is_host_binary_path(candidate):
+        ok, detail = _probe_host_binary_version(candidate, expected_version)
+    else:
+        ok, detail = _verify_cross_binary_version(candidate, expected_version, bin_versions_map)
+    if not ok:
+        _log(f"version check failed for {candidate.name}: {detail}")
+    return ok
+
+
+def _load_bin_versions_map(*dirs: Path | None) -> dict[str, object] | None:
+    """Load merged bin-versions.json metadata from candidate binary directories."""
+    merged: dict[str, object] = {}
+    for folder in reversed(dirs):
+        if folder is None:
+            continue
+        meta_path = folder / "bin-versions.json"
+        if not meta_path.is_file():
+            continue
+        try:
+            data = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            nested = data.get("binaries")
+            merged.update(nested if isinstance(nested, dict) else data)
+    return merged or None
+
+
+def _expected_plugin_version(upstream: Path, stage_bin: Path) -> str:
+    """Read expected plugin version from staged plugin.json, upstream manifest, or default."""
+    for manifest in (
+        stage_bin.parent / "plugin.json",
+        upstream / ".claude-plugin" / "plugin.json",
+    ):
+        if not manifest.is_file():
+            continue
+        try:
+            ver = json.loads(manifest.read_text(encoding="utf-8")).get("version")
+            if isinstance(ver, str) and ver.strip():
+                return ver.strip()
+        except (OSError, ValueError):
+            continue
+    return agy_manifests.PLUGIN_VERSION
 
 
 def _rust_binary_stale(rust_crate_dir: Path, rust_exe: Path) -> bool:
@@ -174,42 +329,87 @@ def _stage_optional_binaries(
         staged[f"{target_os}_optional_{bin_name}"] = dest
 
 
+def _stage_single_binary(
+    target_os: str,
+    bin_name: str,
+    host_os: str,
+    rust_exe: Path,
+    prebuilt_dir: Path,
+    existing_output_bin: Path,
+    upstream_plugin_bin: Path,
+    stage_bin: Path,
+    expected_version: str,
+    allow_host_only_skew: bool,
+    bin_versions_map: dict[str, object] | None,
+    failures: list[str],
+) -> Path | None:
+    """Resolve, copy, magic-verify, and version-verify one target Rust binary."""
+    is_host = _is_host_target(target_os, bin_name)
+    source = _resolve_binary_source(
+        target_os, bin_name, host_os, rust_exe, prebuilt_dir,
+        existing_output_bin, upstream_plugin_bin=upstream_plugin_bin,
+    )
+    if source is None:
+        if allow_host_only_skew and not is_host:
+            _log(f"WARNING: skipping missing cross-OS binary {bin_name} (--allow-host-only-skew)")
+            return None
+        failures.append(
+            f"{bin_name} (expected OS: {target_os}; checked "
+            f"{prebuilt_dir / bin_name} and {existing_output_bin / bin_name})"
+        )
+        return None
+    dest = stage_bin / bin_name
+    if source.resolve() != dest.resolve():
+        shutil.copy2(source, dest)
+    if os.name != "nt":
+        os.chmod(dest, 0o755)
+    if not verify_binary_magic(dest, target_os):
+        failures.append(f"{bin_name} (expected OS: {target_os}; staged {dest} failed magic check)")
+        return None
+    meta_map = (
+        bin_versions_map
+        if bin_versions_map is not None
+        else _load_bin_versions_map(source.parent, prebuilt_dir, existing_output_bin, upstream_plugin_bin)
+    )
+    if not verify_binary_version(dest, expected_version, bin_versions_map=meta_map):
+        if is_host or not allow_host_only_skew:
+            failures.append(
+                f"{bin_name} (expected OS: {target_os}; failed bin-versions/version check for {expected_version})"
+            )
+            return None
+        _log(f"WARNING: cross-OS binary {bin_name} version check bypassed (--allow-host-only-skew)")
+    _log(f"staged {target_os} binary {bin_name} from {source}")
+    return dest
+
+
 def _stage_rust_binaries(
-    upstream: Path, stage_bin: Path, existing_output_bin: Path
+    upstream: Path,
+    stage_bin: Path,
+    existing_output_bin: Path,
+    *,
+    expected_version: str | None = None,
+    allow_host_only_skew: bool = False,
+    bin_versions_map: dict[str, object] | None = None,
 ) -> dict[str, Path]:
-    """Stage and magic-verify native binaries for all three target OSes into stage_bin."""
+    """Stage, magic-verify, and version-verify native binaries for all 4 target OS/arches."""
     stage_bin.mkdir(parents=True, exist_ok=True)
     host_os = _current_host_os()
     rust_crate_dir = upstream / "hooks" / "rust" / "tdq-dispatch"
     prebuilt_dir = rust_crate_dir / "prebuilt"
     upstream_plugin_bin = upstream / "plugins" / "tdq-workflow-agy" / "bin"
     rust_exe = _build_host_rust_binary(rust_crate_dir, host_os)
+    target_version = expected_version or _expected_plugin_version(upstream, stage_bin)
 
     staged: dict[str, Path] = {}
     failures: list[str] = []
     for target_os, bin_name in _BINARY_TARGETS:
-        source = _resolve_binary_source(
-            target_os, bin_name, host_os, rust_exe, prebuilt_dir,
-            existing_output_bin, upstream_plugin_bin=upstream_plugin_bin,
+        dest = _stage_single_binary(
+            target_os, bin_name, host_os, rust_exe, prebuilt_dir, existing_output_bin,
+            upstream_plugin_bin, stage_bin, target_version, allow_host_only_skew,
+            bin_versions_map, failures,
         )
-        if source is None:
-            failures.append(
-                f"{bin_name} (expected OS: {target_os}; checked "
-                f"{prebuilt_dir / bin_name} and {existing_output_bin / bin_name})"
-            )
-            continue
-        dest = stage_bin / bin_name
-        if source.resolve() != dest.resolve():
-            shutil.copy2(source, dest)
-        if os.name != "nt":
-            os.chmod(dest, 0o755)
-        if not verify_binary_magic(dest, target_os):
-            failures.append(
-                f"{bin_name} (expected OS: {target_os}; staged {dest} failed magic check)"
-            )
-            continue
-        _log(f"staged {target_os} binary {bin_name} from {source}")
-        staged[target_os] = dest
+        if dest is not None:
+            staged[bin_name] = dest
 
     _stage_optional_binaries(
         staged, stage_bin, host_os, rust_exe, prebuilt_dir, existing_output_bin, upstream_plugin_bin
@@ -217,9 +417,9 @@ def _stage_rust_binaries(
     if failures:
         detail = "; ".join(failures)
         raise RuntimeError(
-            "Missing or invalid multi-OS Rust binaries; populate "
-            "hooks/rust/tdq-dispatch/prebuilt/ or run SSH cargo build --release "
-            f"on target host: {detail}"
+            "Missing, invalid, or version-skewed multi-OS Rust binaries; populate "
+            "hooks/rust/tdq-dispatch/prebuilt/ with bin-versions.json or pass "
+            f"--allow-host-only-skew for local dev builds: {detail}"
         )
     return staged
 
@@ -337,7 +537,11 @@ def _verify_staged_bundle(stage: Path) -> tuple[int, int, int, int]:
     return py_count, mjs_count, md_count, ref_count
 
 
-def build(upstream: Path = DEFAULT_UPSTREAM, output: Path = PLUGIN_OUT) -> dict:
+def build(
+    upstream: Path = DEFAULT_UPSTREAM,
+    output: Path = PLUGIN_OUT,
+    allow_host_only_skew: bool = False,
+) -> dict:
     """Compile the full standalone Antigravity native plugin and return verification stats."""
     if not (upstream / "scripts").is_dir() or not (upstream / "skills").is_dir():
         raise FileNotFoundError(f"Upstream TDQ-Workflow repo not found at {upstream}")
@@ -360,7 +564,12 @@ def build(upstream: Path = DEFAULT_UPSTREAM, output: Path = PLUGIN_OUT) -> dict:
         agy_dispatch.apply_dispatch(stage / "hooks" / "scripts")
         skills_and_agents.relock_token_budget(stage)
         agy_launchers.generate_launchers(stage)
-        _stage_rust_binaries(upstream, stage / "bin", output / "bin")
+        _stage_rust_binaries(
+            upstream,
+            stage / "bin",
+            output / "bin",
+            allow_host_only_skew=allow_host_only_skew,
+        )
         agy_manifests.generate_manifest_and_readme(stage, sha)
         py_count, mjs_count, md_count, ref_count = _verify_staged_bundle(stage)
         common_utils.sync_tree_inplace(stage, output)
@@ -386,8 +595,21 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Compile TDQ-Workflow v0.108.0 into Antigravity plugin.")
     ap.add_argument("--upstream", type=Path, default=DEFAULT_UPSTREAM, help="Source TDQ-Workflow directory.")
     ap.add_argument("--output", type=Path, default=PLUGIN_OUT, help="Destination compiled plugin directory.")
+    ap.add_argument(
+        "--allow-host-only-skew",
+        action="store_true",
+        help="Warn and allow missing/unprobed cross-OS binaries in local dev builds while still verifying host binary --version.",
+    )
     args = ap.parse_args(argv)
-    stats = build(upstream=args.upstream, output=args.output)
+    try:
+        stats = build(
+            upstream=args.upstream,
+            output=args.output,
+            allow_host_only_skew=args.allow_host_only_skew,
+        )
+    except (OSError, RuntimeError, FileNotFoundError) as exc:
+        _log(f"ERROR: {exc}")
+        return 1
     print(json.dumps(stats, indent=2, ensure_ascii=False))
     return 0
 
