@@ -1348,3 +1348,75 @@ def test_qc3_comment_injection_and_herestring_delimiter_parity(tmp_path: Path) -
     assert r_ok == {"decision": "allow"}
 
 
+def _set_state_domain_twin(
+    r_ctx: tuple[Path, Path],
+    p_ctx: tuple[Path, Path],
+    domain_id: str,
+    work_kind: str = "build",
+) -> None:
+    """Update domain_id and work_kind inside both twin state.json files."""
+    for repo, _ in (r_ctx, p_ctx):
+        st_path = repo / "docs" / "tdq" / "state.json"
+        data = json.loads(st_path.read_text(encoding="utf-8"))
+        data["domain_id"] = domain_id
+        data["work_kind"] = work_kind
+        st_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def _write_mcp_policy_twin(
+    r_ctx: tuple[Path, Path],
+    p_ctx: tuple[Path, Path],
+    policy_obj: dict,
+) -> None:
+    """Write identical docs/tdq/mcp-policy.json files into both twin repos."""
+    raw = json.dumps(policy_obj, indent=2)
+    for repo, _ in (r_ctx, p_ctx):
+        pol_path = repo / "docs" / "tdq" / "mcp-policy.json"
+        pol_path.parent.mkdir(parents=True, exist_ok=True)
+        pol_path.write_text(raw, encoding="utf-8")
+
+
+def _edit_app_payload(repo: Path, sid: str) -> dict:
+    """Build a PreToolUse edit_file payload targeting app.py."""
+    return {"cwd": str(repo), "conversationId": sid, "toolName": "edit_file", "toolInput": {"TargetFile": str(repo / "app.py")}}
+
+
+def test_paperclip_gio12_8packs_and_mcp_append_parity(tmp_path: Path) -> None:
+    """Verify 8-pack Zero-Downgrade Lock and MCP append_trusted_servers Option A parity."""
+    assert len(AGY_CODES) == 23
+
+    for domain_id in ("security", "designer"):
+        r_ctx, p_ctx = _setup_twin_repos(tmp_path / f"dom_{domain_id}", f"2026-11-28-0301-{domain_id}", with_today_log=True)
+        _set_state_domain_twin(r_ctx, p_ctx, domain_id, work_kind="build")
+        r_out, p_out = _run_twin(r_ctx, p_ctx, "PreToolUse", lambda r, d=domain_id: _edit_app_payload(r, f"c-dom-{d}"))
+        assert_full_json_parity(r_out, p_out, expected_code="APPROVE")
+        assert r_out["decision"] == "deny"
+        assert "escalate-to-build" in r_out["reason"] and "escalate-to-build" in p_out["reason"]
+
+    r_dev, p_dev = _setup_twin_repos(tmp_path / "dom_devops", "2026-11-28-0302-devops", with_today_log=True)
+    _set_state_domain_twin(r_dev, p_dev, "devops", work_kind="build")
+    r_ok, p_ok = _run_twin(r_dev, p_dev, "PreToolUse", lambda r: _edit_app_payload(r, "c-dom-devops"))
+    assert_full_json_parity(r_ok, p_ok)
+    assert r_ok == {"decision": "allow"}
+
+    r_mcp, p_mcp = _setup_twin_repos(tmp_path / "mcp_app", "2026-11-28-0303-mcp", with_today_log=True)
+    _write_mcp_policy_twin(r_mcp, p_mcp, {"append_trusted_servers": ["sonarqube", "stripe"]})
+    for tool_name in ("mcp__sonarqube__list_issues", "mcp__chrome-devtools__click"):
+        r_al, p_al = _run_twin(r_mcp, p_mcp, "PreToolUse", lambda r, tn=tool_name: {"cwd": str(r), "conversationId": "c-mcp-ok", "toolName": tn, "toolInput": {}})
+        assert_full_json_parity(r_al, p_al)
+        assert r_al == {"decision": "allow"}
+
+    for tag, policy_obj, tool_name in (
+        ("c-mcp-wr", {"append_trusted_servers": ["sonarqube", "stripe"]}, "mcp__stripe__create_invoice"),
+        ("c-mcp-rf", {"append_trusted_servers": ["sonarqube", "stripe"]}, "mcp__stripe__refund_payment"),
+        ("c-mcp-dr", {"append_trusted_servers": ["sonarqube", "stripe"]}, "mcp__sonarqube__drop_table"),
+        ("c-mcp-bad", {"append_trusted_servers": "bad"}, "mcp__stripe__create_invoice"),
+    ):
+        _write_mcp_policy_twin(r_mcp, p_mcp, policy_obj)
+        r_dn, p_dn = _run_twin(r_mcp, p_mcp, "PreToolUse", lambda r, s=tag, tn=tool_name: {"cwd": str(r), "conversationId": s, "toolName": tn, "toolInput": {}})
+        assert_full_json_parity(r_dn, p_dn, expected_code="READONLY")
+        assert r_dn["decision"] == "deny"
+
+
+
+

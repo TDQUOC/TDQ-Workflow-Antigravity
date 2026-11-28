@@ -1,0 +1,77 @@
+{
+  "slug": "2026-11-28-0256-tich-hop-paperclip-gio-12",
+  "plan_file": "docs\\tdq\\plan\\2026-11-28-0256-tich-hop-paperclip-gio-12.md",
+  "plan_sha": "0c2c8e8977389c2600d5ee43185f0b0d5ed1fde1592047eec7ca12f239168872",
+  "projection_version": "v1",
+  "projection_mode": "explicit",
+  "plan_assignment_sha": "bafa592d8a25fc4f8bd88b48bf4bdf7c2db39e1ea1f5b71b462bc0574e7a8f82",
+  "tasks": {
+    "T1.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "scripts/defaults/domains/security.json",
+        "scripts/defaults/domains/devops.json",
+        "scripts/defaults/domains/designer.json",
+        "scripts/defaults/domains/cto.json",
+        "scripts/tdq_domains.py",
+        "tests/test_tdq_domains.py"
+      ],
+      "dot": 1
+    },
+    "T1.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "scripts/mcp_policy.py",
+        "tests/test_mcp_policy.py"
+      ],
+      "dot": 1
+    },
+    "T1.3": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "scripts/setup_status.py",
+        "scripts/tdq_ccr.py",
+        "tests/test_setup_status.py",
+        "tests/test_tdq_ccr.py"
+      ],
+      "dot": 1
+    },
+    "T1.4": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/scripts/subagent_stop.py",
+        "tests/test_agent_upgrade_mvp.py"
+      ],
+      "dot": 1
+    },
+    "T2.1": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+        "hooks/rust/tdq-dispatch/src/storage.rs"
+      ],
+      "dot": 2
+    },
+    "T2.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "tests/test_build_portable.py"
+      ],
+      "dot": 2
+    },
+    "T3.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "tests/test_rust_dispatch_parity.py"
+      ],
+      "dot": 3
+    }
+  }
+}

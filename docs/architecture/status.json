@@ -1,6 +1,18 @@
 {
   "schema_version": 1,
-  "status": "current",
-  "reasons": [],
-  "checked_at": "2026-11-27T18:27:10Z"
+  "status": "stale",
+  "reasons": [
+    "Source file modified: hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+    "Source file modified: hooks/rust/tdq-dispatch/src/storage.rs",
+    "Source file modified: hooks/scripts/subagent_stop.py",
+    "Source file modified: scripts/mcp_policy.py",
+    "Source file modified: scripts/setup_status.py",
+    "Source file modified: scripts/tdq_ccr.py",
+    "Source file modified: scripts/tdq_domains.py",
+    "Source file added: scripts/defaults/domains/cto.json",
+    "Source file added: scripts/defaults/domains/designer.json",
+    "Source file added: scripts/defaults/domains/devops.json",
+    "Source file added: scripts/defaults/domains/security.json"
+  ],
+  "checked_at": "2026-11-27T21:30:47Z"
 }

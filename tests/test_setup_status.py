@@ -465,5 +465,124 @@ class TatLogLanNhau(unittest.TestCase):
             self.assertIsNone(os.environ.get("TDQ_SURFACE_LOG"))
 
 
+class TestExpandedMasking(unittest.TestCase):
+    """Expanded secret redaction (JSON, escaped JSON, Auth, JWT, PEM) and home path masking."""
+
+    def test_mask_json_secret_keys(self):
+        keys = (
+            "api_key", "apiKey", "access_token", "refresh_token", "client_secret",
+            "secret", "token", "password", "passwd", "private_key", "authorization",
+        )
+        for key in keys:
+            with self.subTest(key=key):
+                raw = f'{{"{key}": "val-secret-999", "safe": "keep-me"}}'
+                masked = setup_status.mask_secrets(raw)
+                self.assertNotIn("val-secret-999", masked)
+                self.assertIn(f'"{key}": "***"', masked)
+                self.assertIn('"safe": "keep-me"', masked)
+
+    def test_mask_escaped_json_secret_keys(self):
+        raw = r'{\"api_key\": \"sk-esc-111\", \"access_token\": \"tok-esc-222\", \"safe\": \"ok\"}'
+        masked = setup_status.mask_secrets(raw)
+        self.assertNotIn("sk-esc-111", masked)
+        self.assertNotIn("tok-esc-222", masked)
+        self.assertIn(r'\"api_key\": \"***\"', masked)
+        self.assertIn(r'\"access_token\": \"***\"', masked)
+        self.assertIn(r'\"safe\": \"ok\"', masked)
+
+    def test_mask_compound_authorization_headers(self):
+        cases = (
+            ("Authorization: Bearer sk-bearer-123", "Authorization: Bearer ***", "sk-bearer-123"),
+            ("Authorization: Basic dXNlcjpwYXNz", "Authorization: Basic ***", "dXNlcjpwYXNz"),
+            ("Authorization: Token tok-abc-456", "Authorization: Token ***", "tok-abc-456"),
+            ("Authorization: ApiKey ak-xyz-789", "Authorization: ApiKey ***", "ak-xyz-789"),
+            ("Authorization: Digest dG9rZW4=", "Authorization: Digest ***", "dG9rZW4="),
+            (
+                'Authorization: Digest username="alice", response="deadbeef1234"',
+                "Authorization: Digest ***",
+                "deadbeef1234",
+            ),
+        )
+        for raw, expected, needle in cases:
+            with self.subTest(raw=raw):
+                masked = setup_status.mask_secrets(raw)
+                self.assertEqual(masked, expected)
+                self.assertNotIn(needle, masked)
+
+    def test_mask_jwt_tokens(self):
+        jwt_a = (
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            "eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkFsaWNlIn0."
+            "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5-"
+        )
+        raw = f"trace token={jwt_a} ok"
+        masked = setup_status.mask_secrets(raw)
+        self.assertNotIn(jwt_a, masked)
+        self.assertIn("trace token=*** ok", masked)
+
+    def test_mask_pem_private_key_blocks(self):
+        pem = (
+            "prefix\n"
+            "-----BEGIN RSA PRIVATE KEY-----\n"
+            "MIIEpAIBAAKCAQEAsecretkeymaterial123456\n"
+            "-----END RSA PRIVATE KEY-----\n"
+            "suffix"
+        )
+        masked = setup_status.mask_secrets(pem)
+        self.assertNotIn("secretkeymaterial123456", masked)
+        self.assertNotIn("BEGIN RSA PRIVATE KEY", masked)
+        self.assertEqual(masked, "prefix\n***\nsuffix")
+
+    def test_mask_home_paths_posix_windows_and_guardrails(self):
+        self.assertEqual(setup_status.mask_home_paths(""), "")
+        self.assertEqual(setup_status.mask_home_paths(None), "")
+
+        fake_win = r"C:\Users\alice"
+        fake_posix = "/home/alice"
+        with mock.patch.dict(
+            os.environ, {"USERPROFILE": fake_win, "HOME": fake_posix}, clear=False
+        ), mock.patch.object(os.path, "expanduser", return_value=fake_win):
+            sample = (
+                r'win=C:\Users\alice\proj\a.py '
+                r'fwd=C:/Users/alice/proj/b.py '
+                r'low=c:\users\alice\proj\c.py '
+                r'esc="C:\\Users\\alice\\proj\\d.py" '
+                r'posix=/home/alice/work '
+                r'other=/home/alice-dev/work'
+            )
+            masked = setup_status.mask_home_paths(sample)
+            self.assertNotIn(r"C:\Users\alice", masked)
+            self.assertNotIn("C:/Users/alice", masked)
+            self.assertNotIn(r"c:\users\alice", masked)
+            self.assertNotIn(r"C:\\Users\\alice", masked)
+            self.assertNotIn("/home/alice/work", masked)
+            self.assertIn(r"win=~\proj\a.py", masked)
+            self.assertIn("fwd=~/proj/b.py", masked)
+            self.assertIn(r'esc="~\\proj\\d.py"', masked)
+            self.assertIn("posix=~/work", masked)
+            self.assertIn("other=/home/alice-dev/work", masked)
+
+        with mock.patch.dict(os.environ, {"USERPROFILE": "", "HOME": "/a"}, clear=False), \
+                mock.patch.object(os.path, "expanduser", return_value="/a"):
+            self.assertEqual(setup_status.mask_home_paths("/a/file.txt"), "/a/file.txt")
+
+    def test_mask_secrets_preserves_home_paths_for_backward_compat(self):
+        fake_home = r"C:\Users\alice"
+        sample = r"cwd=C:\Users\alice\repo"
+        with mock.patch.dict(os.environ, {"USERPROFILE": fake_home, "HOME": fake_home}, clear=False), \
+                mock.patch.object(os.path, "expanduser", return_value=fake_home):
+            self.assertEqual(setup_status.mask_secrets(sample), sample)
+
+    def test_mask_secrets_no_redos_on_adversarial_inputs(self):
+        import time
+
+        for payload in ("-key" * 2000, "?key" * 2000, "A_KEY_" * 1000):
+            start = time.perf_counter()
+            out = setup_status.mask_secrets(payload)
+            elapsed = time.perf_counter() - start
+            self.assertEqual(out, payload)
+            self.assertLess(elapsed, 0.5, f"ReDoS suspected on payload len={len(payload)}: {elapsed:.3f}s")
+
+
 if __name__ == "__main__":
     unittest.main()

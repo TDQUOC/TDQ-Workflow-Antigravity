@@ -318,5 +318,271 @@ class TestMcpPolicyEvaluationAndCli(unittest.TestCase):
             self.assertEqual(bypass["code"], "READONLY")
 
 
+class TestMcpPolicyAppendAndPresets(unittest.TestCase):
+    def test_append_overrides_preserve_baseline_and_deduplicate(self) -> None:
+        mcp_policy = _load_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp)
+            policy_path = cwd / "docs" / "tdq" / "mcp-policy.json"
+            policy_path.parent.mkdir(parents=True, exist_ok=True)
+            policy_path.write_text(
+                json.dumps(
+                    {
+                        "append_trusted_servers": [
+                            "TDQ-LSP",
+                            "sonarqube",
+                            "   ",
+                            "SonarQube",
+                            "orca-security",
+                        ],
+                        "append_read_prefixes": ["READ_", "audit_", "AUDIT_"],
+                        "append_write_prefixes": ["WRITE_", "mutate_", "MUTATE_"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            policy, corrupt = mcp_policy.load_policy(cwd)
+            self.assertFalse(corrupt)
+            servers = policy["trusted_servers"]
+            self.assertIn("tdq-lsp", servers)
+            self.assertIn("sonarqube", servers)
+            self.assertIn("orca-security", servers)
+            self.assertEqual(sum(1 for s in servers if s.lower() == "tdq-lsp"), 1)
+            self.assertEqual(sum(1 for s in servers if s.lower() == "sonarqube"), 1)
+            self.assertLess(servers.index("sonarqube"), servers.index("orca-security"))
+
+            read_prefixes = policy["read_prefixes"]
+            self.assertIn("read_", read_prefixes)
+            self.assertIn("audit_", read_prefixes)
+            self.assertEqual(sum(1 for p in read_prefixes if p.lower() == "read_"), 1)
+            self.assertEqual(sum(1 for p in read_prefixes if p.lower() == "audit_"), 1)
+
+            write_prefixes = policy["write_prefixes"]
+            self.assertIn("write_", write_prefixes)
+            self.assertIn("mutate_", write_prefixes)
+            self.assertEqual(sum(1 for p in write_prefixes if p.lower() == "write_"), 1)
+            self.assertEqual(sum(1 for p in write_prefixes if p.lower() == "mutate_"), 1)
+
+            audit_res = mcp_policy.evaluate_tool_call(cwd, "external-srv", "audit_code")
+            self.assertEqual(audit_res["decision"], "allow")
+            mutate_res = mcp_policy.evaluate_tool_call(cwd, "sonarqube", "mutate_rule")
+            self.assertEqual(mutate_res["decision"], "deny")
+            self.assertEqual(mutate_res["code"], "READONLY")
+
+            # Existing direct list override keeps overwrite semantics and combines with append.
+            policy_path.write_text(
+                json.dumps(
+                    {
+                        "trusted_servers": ["custom-a"],
+                        "append_trusted_servers": ["CUSTOM-A", "custom-b"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            replaced, corrupt_rep = mcp_policy.load_policy(cwd)
+            self.assertFalse(corrupt_rep)
+            self.assertEqual(replaced["trusted_servers"], ["custom-a", "custom-b"])
+
+    def test_invalid_append_overrides_fail_closed_corrupt(self) -> None:
+        mcp_policy = _load_module()
+        bad_payloads = [
+            {"append_trusted_servers": "sonarqube"},
+            {"append_trusted_servers": ["sonarqube", 123]},
+            {"append_read_prefixes": {"bad": True}},
+            {"append_write_prefixes": [None]},
+        ]
+        for payload in bad_payloads:
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as tmp:
+                cwd = Path(tmp)
+                policy_path = cwd / "docs" / "tdq" / "mcp-policy.json"
+                policy_path.parent.mkdir(parents=True, exist_ok=True)
+                policy_path.write_text(json.dumps(payload), encoding="utf-8")
+
+                buf = io.StringIO()
+                with (
+                    mock.patch.dict(os.environ, {"TDQ_LOG": "1"}),
+                    contextlib.redirect_stderr(buf),
+                ):
+                    policy, corrupt = mcp_policy.load_policy(cwd)
+                    denied = mcp_policy.evaluate_tool_call(cwd, "github", "create_issue")
+
+                self.assertTrue(corrupt)
+                self.assertIn("tdq-lsp", policy["trusted_servers"])
+                self.assertNotIn("sonarqube", policy["trusted_servers"])
+                self.assertEqual(denied["decision"], "deny")
+                self.assertEqual(denied["code"], "READONLY")
+                stderr_lines = buf.getvalue().strip().splitlines()
+                self.assertTrue(stderr_lines)
+                self.assertIsNotNone(ISO_LOG_RE.match(stderr_lines[0]))
+
+    def test_preset_list_api_and_cli_cover_six_marketplace_plugins(self) -> None:
+        mcp_policy = _load_module()
+        expected = {
+            "sonarqube": ["sonarqube"],
+            "orca-security": ["orca-security", "orca"],
+            "harness": ["harness"],
+            "arize": ["arize", "arize-ax"],
+            "figma": ["figma"],
+            "stripe": ["stripe"],
+        }
+        presets = mcp_policy.list_presets()
+        self.assertEqual(set(presets.keys()), set(expected.keys()))
+        for name, servers in expected.items():
+            self.assertEqual(presets[name]["servers"], servers)
+            self.assertIsInstance(presets[name]["description"], str)
+            self.assertTrue(presets[name]["description"].strip())
+
+        presets["sonarqube"]["servers"].append("mutated")
+        self.assertEqual(mcp_policy.MCP_PRESETS["sonarqube"]["servers"], ["sonarqube"])
+
+        proc_json = _run_cli(["preset", "list", "--json"], tdq_log="0")
+        self.assertEqual(proc_json.returncode, 0, proc_json.stderr.decode("utf-8", errors="replace"))
+        self.assertEqual(proc_json.stderr, b"")
+        parsed = json.loads(proc_json.stdout.decode("utf-8"))
+        self.assertEqual(parsed["count"], 6)
+        self.assertEqual(set(parsed["presets"].keys()), set(expected.keys()))
+
+        proc_text = _run_cli(["preset", "list"], tdq_log="1")
+        self.assertEqual(proc_text.returncode, 0)
+        text_out = proc_text.stdout.decode("utf-8")
+        for name in expected:
+            self.assertIn(name, text_out)
+        stderr_lines = proc_text.stderr.decode("utf-8").strip().splitlines()
+        self.assertTrue(stderr_lines)
+        self.assertIsNotNone(ISO_LOG_RE.match(stderr_lines[0]))
+
+    def test_preset_apply_idempotent_readonly_and_blocks_writes(self) -> None:
+        mcp_policy = _load_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp)
+            proc1 = _run_cli(["preset", "apply", "sonarqube", "--cwd", str(cwd), "--json"], tdq_log="0")
+            self.assertEqual(proc1.returncode, 0, proc1.stderr.decode("utf-8", errors="replace"))
+            self.assertEqual(proc1.stderr, b"")
+            res1 = json.loads(proc1.stdout.decode("utf-8"))
+            self.assertTrue(res1["ok"])
+            self.assertEqual(res1["preset"], "sonarqube")
+            self.assertEqual(res1["added"], ["sonarqube"])
+            self.assertEqual(res1["append_trusted_servers"], ["sonarqube"])
+
+            policy_file = cwd / "docs" / "tdq" / "mcp-policy.json"
+            self.assertTrue(policy_file.is_file())
+            self.assertTrue(Path(f"{policy_file}.lock").exists())
+            saved = json.loads(policy_file.read_text(encoding="utf-8"))
+            self.assertEqual(saved["approved_tools"], {})
+
+            # Idempotent on repeated apply (case-insensitive preset name).
+            res2 = mcp_policy.apply_preset(cwd, "SONARQUBE")
+            self.assertEqual(res2["added"], [])
+            self.assertEqual(res2["append_trusted_servers"], ["sonarqube"])
+
+            policy, corrupt = mcp_policy.load_policy(cwd)
+            self.assertFalse(corrupt)
+            self.assertIn("tdq-lsp", policy["trusted_servers"])
+            self.assertIn("sonarqube", policy["trusted_servers"])
+
+            # Read tool matching read_prefixes on preset server is allowed; destructive/mutating tools remain blocked.
+            sonar_read = mcp_policy.evaluate_tool_call(cwd, "sonarqube", "list_issues")
+            self.assertEqual(sonar_read["decision"], "allow")
+            self.assertEqual(sonar_read["tier"], "read")
+
+            for srv_blk, tool_blk, expected_tier in (
+                ("sonarqube", "drop_table", "destructive"),
+                ("sonarqube", "exec_cmd", "destructive"),
+                ("sonarqube", "trigger_scan", "write"),
+            ):
+                blocked = mcp_policy.evaluate_tool_call(cwd, srv_blk, tool_blk)
+                self.assertEqual(blocked["decision"], "deny", f"{srv_blk}::{tool_blk} must deny")
+                self.assertEqual(blocked["code"], "READONLY")
+                self.assertEqual(blocked["tier"], expected_tier)
+
+            srv_del, tool_del = mcp_policy.split_eager_mcp_name(
+                "mcp_sonarqube_delete_project", policy
+            )
+            self.assertEqual((srv_del, tool_del), ("sonarqube", "delete_project"))
+            sonar_del = mcp_policy.evaluate_tool_call(cwd, str(srv_del), str(tool_del))
+            self.assertEqual(sonar_del["decision"], "deny")
+            self.assertEqual(sonar_del["code"], "READONLY")
+            self.assertEqual(sonar_del["tier"], "destructive")
+            self.assertIn("approve", sonar_del["hint"])
+
+            # Second preset preserves previous append_trusted_servers and blocks write until approve.
+            proc_stripe = _run_cli(["preset", "apply", "stripe", "--cwd", str(cwd), "--json"], tdq_log="0")
+            self.assertEqual(proc_stripe.returncode, 0)
+            policy2, corrupt2 = mcp_policy.load_policy(cwd)
+            self.assertFalse(corrupt2)
+            self.assertIn("sonarqube", policy2["trusted_servers"])
+            self.assertIn("stripe", policy2["trusted_servers"])
+
+            srv_st, tool_st = mcp_policy.split_eager_mcp_name("mcp_stripe_create_invoice", policy2)
+            self.assertEqual((srv_st, tool_st), ("stripe", "create_invoice"))
+            stripe_write = mcp_policy.evaluate_tool_call(cwd, str(srv_st), str(tool_st))
+            self.assertEqual(stripe_write["decision"], "deny")
+            self.assertEqual(stripe_write["code"], "READONLY")
+            self.assertEqual(stripe_write["tier"], "write")
+
+            stripe_refund = mcp_policy.evaluate_tool_call(cwd, "stripe", "refund_payment")
+            self.assertEqual(stripe_refund["decision"], "deny")
+            self.assertEqual(stripe_refund["code"], "READONLY")
+            self.assertEqual(stripe_refund["tier"], "write")
+
+            stripe_read = mcp_policy.evaluate_tool_call(cwd, "stripe", "get_balance")
+            self.assertEqual(stripe_read["decision"], "allow")
+
+            mcp_policy.approve_tool(cwd, "stripe", "create_invoice")
+            stripe_approved = mcp_policy.evaluate_tool_call(cwd, "stripe", "create_invoice")
+            self.assertEqual(stripe_approved["decision"], "allow")
+            self.assertEqual(stripe_approved["reason"], "approved_baseline_match")
+
+            # Bundled baseline trusted servers retain existing fast-path behavior.
+            chrome_click = mcp_policy.evaluate_tool_call(cwd, "chrome-devtools", "click")
+            self.assertEqual(chrome_click["decision"], "allow")
+            self.assertEqual(chrome_click["reason"], "balanced_read_or_trusted")
+
+            # Multi-server preset in text mode with TDQ_LOG=1 logs ISO timestamp.
+            proc_orca = _run_cli(["preset", "apply", "orca-security", "--cwd", str(cwd)], tdq_log="1")
+            self.assertEqual(proc_orca.returncode, 0, proc_orca.stderr.decode("utf-8", errors="replace"))
+            self.assertIn("orca-security", proc_orca.stdout.decode("utf-8"))
+            stderr_lines = proc_orca.stderr.decode("utf-8").strip().splitlines()
+            self.assertTrue(stderr_lines)
+            self.assertIsNotNone(ISO_LOG_RE.match(stderr_lines[0]))
+            policy3, corrupt3 = mcp_policy.load_policy(cwd)
+            self.assertFalse(corrupt3)
+            self.assertIn("orca-security", policy3["trusted_servers"])
+            self.assertIn("orca", policy3["trusted_servers"])
+
+    def test_preset_apply_errors_and_invalid_project_file(self) -> None:
+        mcp_policy = _load_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp)
+            proc_unknown = _run_cli(
+                ["preset", "apply", "unknown-plugin", "--cwd", str(cwd)], tdq_log="0"
+            )
+            self.assertNotEqual(proc_unknown.returncode, 0)
+            with self.assertRaises(ValueError):
+                mcp_policy.apply_preset(cwd, "unknown-plugin")
+
+            policy_path = cwd / "docs" / "tdq" / "mcp-policy.json"
+            policy_path.parent.mkdir(parents=True, exist_ok=True)
+            policy_path.write_text("{corrupt-json", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                mcp_policy.apply_preset(cwd, "figma")
+
+            policy_path.write_text(json.dumps({"append_trusted_servers": "bad"}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                mcp_policy.apply_preset(cwd, "figma")
+
+            policy_path.write_text(
+                json.dumps({"append_trusted_servers": ["ok", 42]}), encoding="utf-8"
+            )
+            with self.assertRaises(ValueError):
+                mcp_policy.apply_preset(cwd, "figma")
+
+            # Removing a bundled server via explicit trusted_servers revokes write fast-path.
+            policy_path.write_text(json.dumps({"trusted_servers": ["tdq-lsp"]}), encoding="utf-8")
+            chrome_blocked = mcp_policy.evaluate_tool_call(cwd, "chrome-devtools", "click")
+            self.assertEqual(chrome_blocked["decision"], "deny")
+            self.assertEqual(chrome_blocked["code"], "READONLY")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "0c7d82dc-51b6-4ad1-9110-fbaf0584fe56",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-28-0256-tich-hop-paperclip-gio-12\\truoc-sau.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-28-0256-tich-hop-paperclip-gio-12-preview.2fad5cf88fda41a49bcdb11728a89e3f.html",
+  "specification": {
+    "sha256": "eba6b9377dcabf9d8c9b420497d89b4cf361b8016ed4db8a4b0f4ed554f785b6",
+    "bytes": 2941
+  },
+  "artifact": {
+    "sha256": "a0dd366998fbd11904310669c4c6295aa0c79ac3653190956092b74e81c25b1c",
+    "bytes": 1596149
+  },
+  "explainer": {
+    "preparedSha256": "d830e2a4b47f59998425612ddb77d01ac5f17faf56e7f04afb04f723e37beaa9",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "domains-mcp-before",
+        "inline": true,
+        "sha256": "0fd8265c458de906ffbf67752b7b680fa9146521f835f30ff6ffc937c6463a83",
+        "bytes": 1008
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "domains-mcp-after",
+        "inline": true,
+        "sha256": "0291308d165d9a69934f5307cdcf2345802045230e05c32cf762fce7a8e40fcb",
+        "bytes": 983
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "safety-before",
+        "inline": true,
+        "sha256": "54c13a0f69a6d1ebb61ba0e201ad95f3c784de2d7a15fc2b147805f5f0636d3f",
+        "bytes": 1040
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "safety-after",
+        "inline": true,
+        "sha256": "b73a9c98912569cec8a9a42e50a5abd5592c2a9467e02fbbf49c1e7bdb8cf749",
+        "bytes": 1007
+      }
+    ]
+  }
+}

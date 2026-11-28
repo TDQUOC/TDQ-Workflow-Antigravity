@@ -1,19 +1,19 @@
 # TDQ STATE (generated — do not hand-edit)
-Updated: 2026-11-28T01:27:09+07:00 · Project: C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity · schema 3
+Updated: 2026-11-28T04:28:23+07:00 · Project: C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity · schema 3
 
 | Field | Value |
 |---|---|
-| Request | 2026-11-27-2337-kha-thi-tich-hop-paperclip-tdq |
-| Work kind | investigate |
+| Request | 2026-11-28-0256-tich-hop-paperclip-gio-12 |
+| Work kind | build |
 | Lane | full |
 | Phase | report |
-| Spec | docs/tdq/spec/2026-11-27-2337-kha-thi-tich-hop-paperclip-tdq.md — ✔ approved |
-| Plan | docs/tdq/plan/2026-11-27-2337-kha-thi-tich-hop-paperclip-tdq.md — ✔ approved |
+| Spec | docs/tdq/spec/2026-11-28-0256-tich-hop-paperclip-gio-12.md — ✔ approved |
+| Plan | docs/tdq/plan/2026-11-28-0256-tich-hop-paperclip-gio-12.md — ✔ approved |
 | Quick approval | (not applicable) |
 | Doc language | vi |
 | Lean level | full |
 | QC level | full |
-| Run mode | main |
+| Run mode | subagent |
 
 ## Where we are
 QC has PASSed. Forbidden: Committing or pushing before the user asks for it.
