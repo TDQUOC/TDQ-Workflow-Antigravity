@@ -223,6 +223,23 @@ class KhoiHuongDanToolTest(unittest.TestCase):
         for cum in ("spec", "plan", "report", "Trước → Sau → Kết quả", "Tóm tắt dễ hiểu"):
             self.assertIn(cum, khoi)
 
+    def test_khoi_va_ban_mau_uu_tien_native_question_ui_khong_cam_popup(self):
+        core_text = _read(CORE)
+        khoi = tdq_setup.khoi_huong_dan(tdq_setup.GOC_MAU)
+        khoi_agy = tdq_setup.khoi_huong_dan_agy(tdq_setup.GOC_MAU)
+        for label, text in (("claude-md-mau", core_text), ("claude-pin", khoi), ("agy-pin", khoi_agy)):
+            self.assertNotIn("CẤM mở popup", text, f"{label} still forbids popup")
+        self.assertNotIn("bằng chat thường", core_text)
+        self.assertIn("qua giao diện hỏi native hoặc chat", core_text)
+        for cum in (
+            "ƯU TIÊN mở giao diện câu hỏi native (`AskUserQuestion`)",
+            "tóm tắt ngắn kèm link trước khi mở UI",
+            "fallback sang chat đánh số",
+        ):
+            self.assertIn(cum, khoi)
+        self.assertIn("ƯU TIÊN mở giao diện câu hỏi native (`ask_question`)", khoi_agy)
+        self.assertNotIn("AskUserQuestion", khoi_agy)
+
 
 class AclDescriptorTest(unittest.TestCase):
     @staticmethod
