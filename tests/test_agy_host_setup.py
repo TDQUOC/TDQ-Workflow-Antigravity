@@ -22,7 +22,7 @@ for _p in (str(SCRIPTS_DIR), str(TOOLS_DIR)):
         sys.path.insert(0, _p)
 
 import archify_delivery  # noqa: E402
-from patches import cli_fixes_a  # noqa: E402
+from patches import agy_manifests, cli_fixes_a  # noqa: E402
 import setup_status  # noqa: E402
 import tdq_devtool_mcp  # noqa: E402
 import tdq_lsp  # noqa: E402
@@ -316,15 +316,36 @@ def test_gemini_md_pin_antigravity_format_and_claude_preserved(
     assert len(content.encode("utf-8")) < 24000
     assert content.count(tdq_setup.MOC_MO) == 1
     assert content.count(tdq_setup.MOC_DONG) == 1
-    for required in ("start_lsp", "tdq-intake", "/plan", "ask_question"):
+    for required in ("start_lsp", "tdq-intake", "/plan", "ask_question", "ƯU TIÊN"):
         assert required in content, f"Missing AGY token {required}"
-    for forbidden in ("mcp__lsp__", "CLAUDE_PLUGIN_ROOT", "EnterPlanMode", "AskUserQuestion"):
-        assert forbidden not in content, f"Forbidden Claude token {forbidden} leaked into GEMINI.md"
+    for forbidden in (
+        "mcp__lsp__",
+        "CLAUDE_PLUGIN_ROOT",
+        "EnterPlanMode",
+        "AskUserQuestion",
+        "CẤM mở popup",
+    ):
+        assert forbidden not in content, f"Forbidden token {forbidden} leaked into GEMINI.md"
 
-    # Legacy Claude KHOI_HUONG_DAN remains intact
+    # Claude KHOI_HUONG_DAN remains isolated and prioritizes AskUserQuestion
     claude_pin = tdq_setup.khoi_huong_dan(tdq_setup.GOC_MAU)
     assert "mcp__lsp__start_lsp" in claude_pin
     assert "${CLAUDE_PLUGIN_ROOT}" in claude_pin
+    assert "AskUserQuestion" in claude_pin
+    assert "ƯU TIÊN" in claude_pin
+    assert "CẤM mở popup" not in claude_pin
+
+
+def test_agy_manifests_agents_md_native_question_ui_first(tmp_path: Path) -> None:
+    """generate_two_tier_rules produces AGENTS.md with Native Question UI First and TDQ:ASK."""
+    agy_manifests.generate_two_tier_rules(tmp_path)
+    agents_md = (tmp_path / "rules" / "AGENTS.md").read_text(encoding="utf-8")
+    assert len(agents_md.encode("utf-8")) < 24000
+    assert "Native Question UI First" in agents_md
+    assert "ask_question" in agents_md
+    assert "[TDQ:ASK]" in agents_md
+    assert "Zero-Popup" not in agents_md
+    assert "AskUserQuestion" not in agents_md
 
 
 def test_archify_candidate_root_and_ensure_archify_installed(
