@@ -4,7 +4,8 @@
 
 use crate::protocol::{GuidanceRepo, HookDecision, HookPayload};
 use crate::storage::{
-    effective_phase, mark_turn_closed, read_plan_tick_state, read_tdq_state, record_stop_streak,
+    effective_phase, mark_turn_closed, read_plan_tick_state, read_tdq_state, read_turn_rows,
+    record_stop_streak, today_log_rel_for_state,
 };
 use crate::RouteOutcome;
 use std::path::Path;
@@ -61,6 +62,9 @@ pub fn evaluate_open_plan_stop(workspace_root: &Path) -> HookDecision {
 /// Hybrid Stop entrypoint: routes subagents to Python SubagentStop; allows terminal/idle leader.
 pub fn handle_stop_streak(payload: &HookPayload, workspace_root: &Path) -> RouteOutcome {
     let sid = payload.canonical_session_id();
+    if payload.continuation_active == Some(true) {
+        return RouteOutcome::Decided(HookDecision::allow());
+    }
     if is_terminal_stop(payload) {
         mark_turn_closed(workspace_root, &sid);
         return RouteOutcome::Decided(HookDecision::allow());
@@ -80,6 +84,41 @@ pub fn handle_stop_streak(payload: &HookPayload, workspace_root: &Path) -> Route
     if active_req.is_empty() || phase == "idle" {
         mark_turn_closed(workspace_root, &sid);
         return RouteOutcome::Decided(HookDecision::allow());
+    }
+    let rows = read_turn_rows(workspace_root, &sid);
+    let has_turn_start = rows
+        .iter()
+        .any(|r| r.get("kind").and_then(|v| v.as_str()) == Some("turn_start"));
+    let has_edited = rows.iter().any(|r| {
+        r.get("kind").and_then(|v| v.as_str()) == Some("observe")
+            && r.get("event").and_then(|v| v.as_str()) == Some("edit")
+            && !r
+                .get("path")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .starts_with("docs/workinglog")
+    });
+    let has_log_written = rows.iter().any(|r| {
+        r.get("kind").and_then(|v| v.as_str()) == Some("observe")
+            && r.get("event").and_then(|v| v.as_str()) == Some("log_written")
+    });
+    if has_edited && !has_log_written {
+        let log_rel = today_log_rel_for_state(state.as_ref());
+        let card = GuidanceRepo::format_4part_card(
+            "LOG",
+            &format!(
+                "Repo changed; run `tdq_finish.py --files <file> --log \"<summary>\"` before ending ({}).",
+                log_rel
+            ),
+        );
+        return RouteOutcome::Decided(HookDecision::continue_run(card));
+    }
+    if !has_turn_start && !rows.iter().any(|r| r.get("kind").and_then(|v| v.as_str()) == Some("remind")) {
+        let decision = evaluate_open_plan_stop(workspace_root);
+        if decision.decision == crate::protocol::DecisionKind::Allow {
+            mark_turn_closed(workspace_root, &sid);
+        }
+        return RouteOutcome::Decided(decision);
     }
     RouteOutcome::DelegatePython
 }
@@ -143,7 +182,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             handle_stop_streak(&stop_idle, &tmp),
-            RouteOutcome::DelegatePython
+            RouteOutcome::Decided(d) if d.decision == DecisionKind::Allow
         ));
         // Dispatched `[>]` task counts as active progress and does not UNFINISHED-block
         assert_eq!(evaluate_open_plan_stop(&tmp).decision, DecisionKind::Allow);
@@ -154,9 +193,20 @@ mod tests {
             "- [~] **T1.1** active — Test: `x`\n- [ ] **T1.2** todo — Test: `x`\n",
         )
         .unwrap();
-        let d1 = evaluate_open_plan_stop(&tmp);
-        assert_eq!(d1.decision, DecisionKind::Continue);
-        assert!(d1.reason.unwrap_or_default().contains("UNFINISHED"));
+        let active_res = handle_stop_streak(&stop_idle, &tmp);
+        assert!(matches!(
+            active_res,
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Continue
+        ));
+        let stop_hook_active = HookPayload {
+            conversation_id: Some("sid-002".to_string()),
+            continuation_active: Some(true),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_stop_streak(&stop_hook_active, &tmp),
+            RouteOutcome::Decided(d) if d.decision == DecisionKind::Allow
+        ));
         assert_eq!(
             evaluate_open_plan_stop(&tmp).decision,
             DecisionKind::Continue

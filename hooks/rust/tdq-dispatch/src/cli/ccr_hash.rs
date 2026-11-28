@@ -1,0 +1,422 @@
+//! Lossless `ccr` store (`retrieve`, `gc`, `ingest`, `summarize`) and `archify-hash` SHA-256 CLI.
+
+use crate::cli::{cli_log, resolve_cli_cwd, DELEGATE_EXIT};
+use crate::storage::{atomic_write_file, now_iso_utc, redact_ccr_secrets};
+use ignore::WalkBuilder;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+const DEFAULT_CAP_BYTES: u64 = 128 * 1024 * 1024;
+const CCR_MIN_BYTES: usize = 32 * 1024;
+const CCR_MIN_LINES: usize = 200;
+
+fn default_store_dir(workspace_root: &Path, override_arg: Option<&str>) -> PathBuf {
+    if let Some(d) = override_arg.map(str::trim).filter(|s| !s.is_empty()) {
+        return PathBuf::from(d);
+    }
+    if let Ok(env_dir) = std::env::var("TDQ_CCR_DIR") {
+        let t = env_dir.trim();
+        if !t.is_empty() {
+            return PathBuf::from(t);
+        }
+    }
+    workspace_root.join(".tdq-runtime").join("ccr")
+}
+
+fn is_valid_ccr_id(raw: &str) -> bool {
+    let s = raw.trim();
+    (6..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn enforce_ccr_cap(store: &Path, cap_bytes: u64) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(store) else { return Vec::new(); };
+    let mut grouped: BTreeMap<String, (u64, u64, Vec<PathBuf>)> = BTreeMap::new();
+    for ent in entries.flatten() {
+        let p = ent.path();
+        if !p.is_file() {
+            continue;
+        }
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.ends_with(".tmp") {
+            continue;
+        }
+        let rid = if let Some(s) = name.strip_suffix(".meta.json") {
+            s
+        } else if let Some(s) = name.strip_suffix(".raw") {
+            s
+        } else {
+            continue;
+        };
+        let Ok(meta) = p.metadata() else { continue; };
+        let mtime_ns = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_nanos() as u64).unwrap_or(0);
+        let entry = grouped.entry(rid.to_string()).or_insert((0, 0, Vec::new()));
+        if name.ends_with(".raw") || entry.0 == 0 {
+            entry.0 = mtime_ns;
+        }
+        entry.1 += meta.len();
+        entry.2.push(p);
+    }
+    let mut total: u64 = grouped.values().map(|v| v.1).sum();
+    if total <= cap_bytes {
+        return Vec::new();
+    }
+    let mut list: Vec<(u64, String, u64, Vec<PathBuf>)> = grouped.into_iter().map(|(rid, (mt, sz, ps))| (mt, rid, sz, ps)).collect();
+    list.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    let mut evicted = Vec::new();
+    for (_mt, rid, sz, ps) in list {
+        if total <= cap_bytes {
+            break;
+        }
+        for p in ps {
+            let _ = fs::remove_file(p);
+        }
+        total = total.saturating_sub(sz);
+        evicted.push(rid);
+    }
+    evicted
+}
+
+fn ccr_retrieve(store: &Path, id: &str, out_path: Option<&str>) -> i32 {
+    if !is_valid_ccr_id(id) {
+        eprintln!("tdq_ccr error: Invalid record id: {:?}", id);
+        return 1;
+    }
+    let mut rid = id.trim().to_ascii_lowercase();
+    let mut raw_p = store.join(format!("{}.raw", rid));
+    let mut meta_p = store.join(format!("{}.meta.json", rid));
+    if rid.len() == 64 && !raw_p.exists() {
+        rid = rid[..12].to_string();
+        raw_p = store.join(format!("{}.raw", rid));
+        meta_p = store.join(format!("{}.meta.json", rid));
+    }
+    if !raw_p.is_file() || !meta_p.is_file() {
+        eprintln!("tdq_ccr error: Record not found: {}", id);
+        return 1;
+    }
+    let Ok(meta_raw) = fs::read_to_string(&meta_p) else { return 1; };
+    let Ok(meta_val) = serde_json::from_str::<Value>(&meta_raw) else { return 1; };
+    let Some(expected) = meta_val.get("sha256").and_then(|v| v.as_str()).map(str::to_ascii_lowercase) else {
+        return 1;
+    };
+    let Ok(raw_bytes) = fs::read(&raw_p) else { return 1; };
+    let actual = format!("{:x}", Sha256::digest(&raw_bytes));
+    if actual != expected {
+        eprintln!("tdq_ccr error: SHA-256 mismatch for record {}", rid);
+        return 1;
+    }
+    if let Some(dest) = out_path {
+        if atomic_write_file(Path::new(dest), &raw_bytes).is_err() {
+            return 1;
+        }
+    } else if io::stdout().write_all(&raw_bytes).is_err() || io::stdout().flush().is_err() {
+        return 1;
+    }
+    0
+}
+
+fn count_raw_lines(raw: &[u8]) -> usize {
+    if raw.is_empty() {
+        return 0;
+    }
+    let count = raw.split(|&b| b == b'\n').count();
+    if raw.ends_with(b"\n") { count.saturating_sub(1) } else { count }
+}
+
+fn ingest_raw_bytes(store: &Path, raw: &[u8], source_path: &str, cap: u64) -> Option<(Value, Vec<String>, PathBuf, PathBuf)> {
+    fs::create_dir_all(store).ok()?;
+    let line_count = count_raw_lines(raw);
+    let sha256 = format!("{:x}", Sha256::digest(raw));
+    let rid = sha256[..12].to_string();
+    let raw_path = store.join(format!("{}.raw", rid));
+    let meta_path = store.join(format!("{}.meta.json", rid));
+    let kind = if raw.iter().take(8192).any(|&b| b == 0) { "binary" } else { "text" };
+    let meta = serde_json::json!({
+        "id": rid,
+        "sha256": sha256,
+        "bytes": raw.len(),
+        "lines": line_count,
+        "kind": kind,
+        "source_path": source_path,
+        "created_at": now_iso_utc(),
+    });
+    atomic_write_file(&raw_path, raw).ok()?;
+    atomic_write_file(&meta_path, (serde_json::to_string_pretty(&meta).unwrap_or_default() + "\n").as_bytes()).ok()?;
+    let evicted = enforce_ccr_cap(store, cap);
+    Some((meta, evicted, raw_path, meta_path))
+}
+
+fn needs_python_summarize(file_path: &Path, text: &str) -> bool {
+    let ext = file_path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    if matches!(ext.as_str(), "html" | "htm" | "xml" | "svg" | "csv" | "tsv" | "yaml" | "yml" | "json" | "jsonl" | "log") {
+        return true;
+    }
+    const INJECTION_MARKERS: &[&str] = &[
+        "ignore previous", "system prompt", "<system>", "disregard", "override instructions",
+        "you must obey", "new instructions:", "forget earlier", "assistant:",
+    ];
+    let lowered = text.to_ascii_lowercase();
+    INJECTION_MARKERS.iter().any(|m| lowered.contains(m))
+}
+
+fn cmd_summarize(store: &Path, rest: &[String]) -> i32 {
+    let mut parser = lexopt::Parser::from_args(rest);
+    let (mut path_opt, mut cap) = (None, DEFAULT_CAP_BYTES);
+    while let Ok(Some(arg)) = parser.next() {
+        match arg {
+            lexopt::Arg::Long("cap-bytes") => {
+                let Ok(v) = parser.value() else { return 2; };
+                cap = v.to_str().and_then(|s| s.parse().ok()).unwrap_or(DEFAULT_CAP_BYTES);
+            }
+            lexopt::Arg::Value(v) if path_opt.is_none() => path_opt = v.to_str().map(str::to_string),
+            _ => return DELEGATE_EXIT,
+        }
+    }
+    let Some(path_str) = path_opt else { return 2; };
+    let file_path = Path::new(&path_str);
+    let Ok(raw) = fs::read(file_path) else {
+        eprintln!("tdq_ccr error: Failed to read {}", path_str);
+        return 1;
+    };
+    let is_bin = raw.iter().take(8192).any(|&b| b == 0);
+    let text_opt = (!is_bin).then(|| String::from_utf8_lossy(&raw).into_owned());
+    if let Some(ref text) = text_opt {
+        if needs_python_summarize(file_path, text) {
+            return DELEGATE_EXIT;
+        }
+    }
+    let Some((meta, _, _, _)) = ingest_raw_bytes(store, &raw, &path_str, cap) else { return 1; };
+    let rid = meta["id"].as_str().unwrap_or("");
+    let sha = meta["sha256"].as_str().unwrap_or("");
+    let name = file_path.file_name().and_then(|n| n.to_str()).unwrap_or(&path_str);
+    println!("CCR Summary: source={} kind={} bytes={} lines={}", name, meta["kind"].as_str().unwrap_or("text"), meta["bytes"], meta["lines"]);
+    if let Some(text) = text_opt {
+        let redacted = redact_ccr_secrets(&text);
+        let lines: Vec<&str> = redacted.lines().collect();
+        if lines.len() <= 45 {
+            for l in lines { println!("  {}", l); }
+        } else {
+            for l in &lines[..25] { println!("  {}", l); }
+            println!("  ... ({} lines omitted) ...", lines.len().saturating_sub(40));
+            for l in &lines[lines.len() - 15..] { println!("  {}", l); }
+        }
+    } else {
+        println!("  [binary payload: {} bytes]", raw.len());
+    }
+    println!("CCR_ID={} sha256={} — retrieve: py -3 scripts/tdq_ccr.py retrieve {}", rid, &sha[..sha.len().min(12)], rid);
+    0
+}
+
+fn cmd_ingest(store: &Path, rest: &[String]) -> i32 {
+    let mut parser = lexopt::Parser::from_args(rest);
+    let (mut in_path, mut cap, mut if_large) = (String::from("-"), DEFAULT_CAP_BYTES, false);
+    while let Ok(Some(arg)) = parser.next() {
+        match arg {
+            lexopt::Arg::Long("cap-bytes") => {
+                let Ok(v) = parser.value() else { return 2; };
+                cap = v.to_str().and_then(|s| s.parse().ok()).unwrap_or(DEFAULT_CAP_BYTES);
+            }
+            lexopt::Arg::Long("if-large") => if_large = true,
+            lexopt::Arg::Value(v) => {
+                if let Some(s) = v.to_str() { in_path = s.to_string(); }
+            }
+            _ => return 2,
+        }
+    }
+    let raw = if in_path == "-" {
+        let mut buf = Vec::new();
+        if io::stdin().read_to_end(&mut buf).is_err() { return 1; }
+        buf
+    } else {
+        let Ok(b) = fs::read(&in_path) else { return 1; };
+        b
+    };
+    let line_count = count_raw_lines(&raw);
+    if if_large && raw.len() <= CCR_MIN_BYTES && line_count < CCR_MIN_LINES {
+        println!("{}", serde_json::json!({ "skipped": true, "bytes": raw.len(), "lines": line_count }));
+        return 0;
+    }
+    let src = if in_path == "-" { "" } else { &in_path };
+    let Some((meta, evicted, raw_path, meta_path)) = ingest_raw_bytes(store, &raw, src, cap) else { return 1; };
+    let mut full = meta.as_object().cloned().unwrap_or_default();
+    full.insert("raw_path".to_string(), Value::String(raw_path.to_string_lossy().into_owned()));
+    full.insert("meta_path".to_string(), Value::String(meta_path.to_string_lossy().into_owned()));
+    full.insert("evicted".to_string(), serde_json::json!(evicted));
+    println!("{}", serde_json::to_string_pretty(&Value::Object(full)).unwrap_or_default());
+    0
+}
+
+/// Execute `ccr` (`retrieve`, `gc`, `ingest`, `summarize`); delegates complex formats with exit 20.
+pub fn run_ccr(args: &[String], default_root: &Path) -> i32 {
+    let mut store_opt: Option<String> = None;
+    let mut cleaned: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--store-dir" && i + 1 < args.len() {
+            store_opt = Some(args[i + 1].clone());
+            i += 2;
+            continue;
+        }
+        if let Some(val) = args[i].strip_prefix("--store-dir=") {
+            store_opt = Some(val.to_string());
+            i += 1;
+            continue;
+        }
+        cleaned.push(args[i].clone());
+        i += 1;
+    }
+    let store = default_store_dir(default_root, store_opt.as_deref());
+    let Some(subcmd) = cleaned.first().map(String::as_str) else { return DELEGATE_EXIT; };
+    match subcmd {
+        "retrieve" => {
+            let mut parser = lexopt::Parser::from_args(&cleaned[1..]);
+            let (mut rid, mut out_p) = (None, None);
+            while let Ok(Some(arg)) = parser.next() {
+                match arg {
+                    lexopt::Arg::Short('o') | lexopt::Arg::Long("out") => {
+                        let Ok(v) = parser.value() else { return 2; };
+                        out_p = v.to_str().map(str::to_string);
+                    }
+                    lexopt::Arg::Value(v) if rid.is_none() => rid = v.to_str().map(str::to_string),
+                    _ => return 2,
+                }
+            }
+            rid.map_or(2, |id_str| ccr_retrieve(&store, &id_str, out_p.as_deref()))
+        }
+        "gc" => {
+            let mut parser = lexopt::Parser::from_args(&cleaned[1..]);
+            let mut cap = DEFAULT_CAP_BYTES;
+            while let Ok(Some(arg)) = parser.next() {
+                if matches!(arg, lexopt::Arg::Long("cap-bytes")) {
+                    let Ok(v) = parser.value() else { return 2; };
+                    cap = v.to_str().and_then(|s| s.parse().ok()).unwrap_or(DEFAULT_CAP_BYTES);
+                } else { return 2; }
+            }
+            let evicted = if store.exists() { enforce_ccr_cap(&store, cap) } else { Vec::new() };
+            let remaining: u64 = fs::read_dir(&store).ok().into_iter().flatten().flatten()
+                .filter_map(|e| e.metadata().ok().filter(|m| m.is_file()).map(|m| m.len()))
+                .sum();
+            println!("{}", serde_json::json!({ "evicted": evicted, "remaining_bytes": remaining, "cap_bytes": cap }));
+            0
+        }
+        "ingest" => cmd_ingest(&store, &cleaned[1..]),
+        "summarize" => cmd_summarize(&store, &cleaned[1..]),
+        _ => DELEGATE_EXIT,
+    }
+}
+
+fn is_archify_excluded(rel_posix: &str) -> bool {
+    const EX_DIRS: &[&str] = &[".git", "node_modules", ".venv", "__pycache__", "graphify-out", "logs", ".tdq-worktrees", ".claude", "target", ".pytest_cache"];
+    const EX_SUFFIXES: &[&str] = &[".pem", ".key", ".candidate.json", ".receipt.json", "-candidate.json", "-receipt.json"];
+    const EX_NAMES: &[&str] = &[".env", "id_rsa", "id_ed25519"];
+    if rel_posix.starts_with("docs/architecture/") || rel_posix == "docs/architecture"
+        || rel_posix.starts_with("docs/tdq/") || rel_posix == "docs/tdq"
+        || rel_posix.starts_with("docs/workinglog/") || rel_posix == "docs/workinglog"
+    {
+        return true;
+    }
+    let parts: Vec<&str> = rel_posix.split('/').collect();
+    if parts.iter().any(|p| EX_DIRS.contains(p)) {
+        return true;
+    }
+    let fname = parts.last().copied().unwrap_or("");
+    let low = fname.to_ascii_lowercase();
+    EX_NAMES.contains(&low.as_str()) || EX_SUFFIXES.iter().any(|s| low.ends_with(s))
+}
+
+/// Compute SHA-256 `source_fingerprint` map for `archify-hash [--project <dir>] [--json]`.
+pub fn run_archify_hash(args: &[String], default_root: &Path) -> i32 {
+    let mut parser = lexopt::Parser::from_args(args);
+    let (mut proj_arg, mut extra_paths) = (None, Vec::new());
+    while let Ok(Some(arg)) = parser.next() {
+        match arg {
+            lexopt::Arg::Long("project") | lexopt::Arg::Long("cwd") => {
+                let Ok(v) = parser.value() else { return DELEGATE_EXIT; };
+                proj_arg = v.to_str().map(str::to_string);
+            }
+            lexopt::Arg::Long("json") => {}
+            lexopt::Arg::Value(v) => {
+                if let Some(s) = v.to_str() {
+                    extra_paths.push(s.to_string());
+                }
+            }
+            _ => return DELEGATE_EXIT,
+        }
+    }
+    let root = resolve_cli_cwd(proj_arg.as_deref(), default_root);
+    let Ok(canon_root) = fs::canonicalize(&root) else { return 1; };
+    let scan_roots: Vec<PathBuf> = if extra_paths.is_empty() {
+        vec![canon_root.clone()]
+    } else {
+        extra_paths.iter().map(|p| {
+            let pb = PathBuf::from(p);
+            if pb.is_absolute() { pb } else { canon_root.join(pb) }
+        }).collect()
+    };
+    let mut map = BTreeMap::new();
+    for scan in scan_roots {
+        if !scan.exists() {
+            continue;
+        }
+        let mut wb = WalkBuilder::new(&scan);
+        wb.hidden(false).git_ignore(false).git_global(false).git_exclude(false).follow_links(false);
+        for dent in wb.build().flatten() {
+            let p = dent.path();
+            if !p.is_file() || p.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
+                continue;
+            }
+            let Ok(canon_f) = fs::canonicalize(p) else { continue; };
+            let Ok(rel) = canon_f.strip_prefix(&canon_root) else { continue; };
+            let posix = rel.to_string_lossy().replace('\\', "/");
+            if is_archify_excluded(&posix) {
+                continue;
+            }
+            if let Ok(bytes) = fs::read(&canon_f) {
+                map.insert(posix, format!("{:x}", Sha256::digest(&bytes)));
+            }
+        }
+    }
+    cli_log("archify-hash", &format!("hashed {} file(s)", map.len()));
+    println!("{}", serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_string()));
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_ccr_ingest_summarize_retrieve_gc_and_archify_hash() {
+        let tmp = std::env::temp_dir().join(format!("tdq_cli_ccr_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("src")).unwrap();
+        let txt = tmp.join("sample.txt");
+        let out = tmp.join("restored.txt");
+        let store = tmp.join("store");
+        fs::write(&txt, b"hello\nworld\n").unwrap();
+        fs::write(tmp.join("src").join("app.rs"), b"fn main() {}\n").unwrap();
+
+        let store_s = store.to_string_lossy().into_owned();
+        let txt_s = txt.to_string_lossy().into_owned();
+        let out_s = out.to_string_lossy().into_owned();
+
+        assert_eq!(run_ccr(&["--store-dir".into(), store_s.clone(), "ingest".into(), txt_s.clone()], &tmp), 0);
+        assert_eq!(run_ccr(&["--store-dir".into(), store_s.clone(), "summarize".into(), txt_s], &tmp), 0);
+
+        let expected_id = format!("{:x}", Sha256::digest(b"hello\nworld\n"))[..12].to_string();
+        assert_eq!(run_ccr(&["--store-dir".into(), store_s.clone(), "retrieve".into(), expected_id, "-o".into(), out_s], &tmp), 0);
+        assert_eq!(fs::read(&out).unwrap(), b"hello\nworld\n");
+        assert_eq!(run_ccr(&["--store-dir".into(), store_s, "gc".into(), "--cap-bytes".into(), "4096".into()], &tmp), 0);
+        assert_eq!(run_archify_hash(&["--project".into(), tmp.to_string_lossy().into_owned(), "--json".into()], &tmp), 0);
+
+        let json_f = tmp.join("data.json");
+        fs::write(&json_f, br#"{"a":1}"#).unwrap();
+        assert_eq!(run_ccr(&["summarize".into(), json_f.to_string_lossy().into_owned()], &tmp), DELEGATE_EXIT);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}

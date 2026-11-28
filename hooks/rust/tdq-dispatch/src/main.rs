@@ -5,14 +5,15 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Instant;
+use tdq_dispatch::cli::dispatch_cli;
 use tdq_dispatch::events::notification::handle_notification;
 use tdq_dispatch::events::post_invocation::handle_post_invocation;
 use tdq_dispatch::events::post_tool_use::route_post_tool_use;
 use tdq_dispatch::events::pre_invocation::handle_pre_invocation;
-use tdq_dispatch::events::pre_tool_use::handle_pre_tool_use;
+use tdq_dispatch::events::pre_tool_use::handle_pre_tool_use_for_host;
 use tdq_dispatch::events::stop_streak::handle_stop_streak;
 use tdq_dispatch::events::user_prompt_submit::handle_user_prompt_submit;
-use tdq_dispatch::protocol::{HookDecision, HookPayload};
+use tdq_dispatch::protocol::{HookDecision, HookPayload, HostKind};
 use tdq_dispatch::storage::now_iso_utc;
 use tdq_dispatch::RouteOutcome;
 
@@ -22,19 +23,41 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-fn parse_event_arg_from<I: IntoIterator<Item = String>>(args: I) -> Option<String> {
+fn parse_event_and_host_from<I: IntoIterator<Item = String>>(args: I) -> (Option<String>, HostKind) {
     let vec: Vec<String> = args.into_iter().collect();
+    let mut event: Option<String> = None;
+    let mut host = env::var("TDQ_HOST")
+        .map(|v| HostKind::from_arg(&v))
+        .unwrap_or(HostKind::Agy);
     let mut i = 1;
     while i < vec.len() {
         if (vec[i] == "--event" || vec[i] == "-e") && i + 1 < vec.len() {
-            return Some(vec[i + 1].clone());
+            event = Some(vec[i + 1].clone());
+            i += 2;
+            continue;
+        }
+        if vec[i] == "--host" && i + 1 < vec.len() {
+            host = HostKind::from_arg(&vec[i + 1]);
+            i += 2;
+            continue;
         }
         i += 1;
     }
-    if vec.len() > 1 && !vec[1].starts_with('-') {
-        return Some(vec[1].clone());
+    if event.is_none() && vec.len() > 1 && !vec[1].starts_with('-') {
+        event = Some(vec[1].clone());
     }
-    None
+    (event, host)
+}
+
+#[allow(dead_code)]
+fn parse_event_arg_from<I: IntoIterator<Item = String>>(args: I) -> Option<String> {
+    parse_event_and_host_from(args).0
+}
+
+fn has_version_flag<I: IntoIterator<Item = String>>(args: I) -> bool {
+    args.into_iter()
+        .skip(1)
+        .any(|arg| arg == "--version" || arg == "-V")
 }
 
 fn find_project_ancestor(start: &Path) -> PathBuf {
@@ -53,6 +76,7 @@ fn find_project_ancestor(start: &Path) -> PathBuf {
         }
         if git_root.is_none() && current.join(".git").exists() {
             git_root = Some(current.clone());
+            break;
         }
         match current.parent() {
             Some(parent) if parent != current => current = parent.to_path_buf(),
@@ -137,16 +161,20 @@ fn spawn_python_dispatch(
     prefix_args: &[&str],
     dispatch_script: &Path,
     event_name: &str,
+    host: HostKind,
     raw_stdin: &str,
 ) -> io::Result<std::process::Output> {
     let mut cmd = Command::new(program);
     cmd.args(prefix_args)
         .arg("-X")
         .arg("utf8")
-        .arg(dispatch_script)
-        .arg("--event")
-        .arg(event_name)
-        .stdin(Stdio::piped())
+        .arg(dispatch_script);
+    if host == HostKind::Agy {
+        cmd.arg("--event").arg(event_name);
+    } else {
+        cmd.env("TDQ_HOST", "claude");
+    }
+    cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
     #[cfg(windows)]
@@ -163,8 +191,29 @@ fn should_retry_python_fallback(output: &std::process::Output) -> bool {
     !output.status.success() && output.stdout.is_empty()
 }
 
+fn is_windowsapps_stub(path: &Path) -> bool {
+    path.to_string_lossy()
+        .to_ascii_lowercase()
+        .contains("windowsapps")
+}
+
+fn resolve_non_stub_windows_python(env_path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    let raw = env_path?;
+    for dir in env::split_paths(raw) {
+        if is_windowsapps_stub(&dir) {
+            continue;
+        }
+        let cand = dir.join("python.exe");
+        if cand.is_file() && !is_windowsapps_stub(&cand) {
+            return Some(cand);
+        }
+    }
+    None
+}
+
 fn execute_python_fallback(
     event_name: &str,
+    host: HostKind,
     raw_stdin: &str,
     workspace_root: &Path,
 ) -> io::Result<i32> {
@@ -174,27 +223,35 @@ fn execute_python_fallback(
             "hooks/scripts/dispatch.py not found via PLUGIN_ROOT, current_exe, or workspace",
         )
     })?;
-    let primary = if cfg!(windows) { "python" } else { "python3" };
-    let output = match spawn_python_dispatch(primary, &[], &dispatch_script, event_name, raw_stdin)
-    {
-        Ok(out) if !(cfg!(windows) && should_retry_python_fallback(&out)) => out,
-        Ok(_) => spawn_python_dispatch("py", &["-3"], &dispatch_script, event_name, raw_stdin)?,
-        Err(err) if cfg!(windows) && err.kind() == io::ErrorKind::NotFound => {
-            spawn_python_dispatch("py", &["-3"], &dispatch_script, event_name, raw_stdin)?
+    let output = if cfg!(windows) {
+        if let Some(real_py) = resolve_non_stub_windows_python(env::var_os("PATH").as_deref()) {
+            let prog = real_py.to_string_lossy().into_owned();
+            match spawn_python_dispatch(&prog, &[], &dispatch_script, event_name, host, raw_stdin) {
+                Ok(out) if !should_retry_python_fallback(&out) => out,
+                _ => spawn_python_dispatch("py", &["-3"], &dispatch_script, event_name, host, raw_stdin)?,
+            }
+        } else {
+            spawn_python_dispatch("py", &["-3"], &dispatch_script, event_name, host, raw_stdin)?
         }
-        Err(err) => return Err(err),
+    } else {
+        spawn_python_dispatch("python3", &[], &dispatch_script, event_name, host, raw_stdin)?
     };
     let _ = io::stdout().write_all(&output.stdout);
     let _ = io::stdout().flush();
     Ok(output.status.code().unwrap_or(0))
 }
 
-fn route_event(event_name: &str, payload: &HookPayload, workspace_root: &Path) -> RouteOutcome {
+fn route_event(
+    event_name: &str,
+    payload: &HookPayload,
+    workspace_root: &Path,
+    host: HostKind,
+) -> RouteOutcome {
     match event_name {
         "SessionStart" => RouteOutcome::DelegatePython,
         "PreInvocation" => handle_pre_invocation(payload, workspace_root),
         "PostInvocation" => RouteOutcome::Decided(handle_post_invocation(payload, workspace_root)),
-        "PreToolUse" => handle_pre_tool_use(payload, workspace_root),
+        "PreToolUse" => handle_pre_tool_use_for_host(payload, workspace_root, host),
         "PostToolUse" => route_post_tool_use(payload, workspace_root),
         "SubagentStop" => RouteOutcome::DelegatePython,
         "StopStreak" | "Stop" => handle_stop_streak(payload, workspace_root),
@@ -221,8 +278,18 @@ fn emit_log(event_name: &str, route: &str, elapsed_ms: f64, sid: &str) {
 }
 
 fn main() {
+    let argv: Vec<String> = env::args().collect();
+    if argv.get(1).map(String::as_str) == Some("cli") {
+        let fallback_root = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let root = find_project_ancestor(&fallback_root);
+        std::process::exit(dispatch_cli(&argv[2..], &root));
+    }
+    if has_version_flag(argv.iter().cloned()) {
+        println!("{}", tdq_dispatch::full_version());
+        return;
+    }
     let start = Instant::now();
-    let cli_event = parse_event_arg_from(env::args());
+    let (cli_event, host) = parse_event_and_host_from(argv);
 
     let mut raw_stdin = String::new();
     let _ = io::stdin().read_to_string(&mut raw_stdin);
@@ -240,7 +307,7 @@ fn main() {
     let sid = payload.canonical_session_id();
 
     if env::var("TDQ_HOOK_ENGINE").as_deref() == Ok("python") {
-        if let Ok(exit_code) = execute_python_fallback(&event_name, &raw_stdin, &workspace_root) {
+        if let Ok(exit_code) = execute_python_fallback(&event_name, host, &raw_stdin, &workspace_root) {
             emit_log(
                 &event_name,
                 "cold-forced",
@@ -251,9 +318,9 @@ fn main() {
         }
     }
 
-    match route_event(&event_name, &payload, &workspace_root) {
+    match route_event(&event_name, &payload, &workspace_root, host) {
         RouteOutcome::Decided(decision) => {
-            println!("{}", decision.to_json_string());
+            println!("{}", decision.to_json_for_host(host, &event_name));
             emit_log(
                 &event_name,
                 "hot",
@@ -262,7 +329,16 @@ fn main() {
             );
         }
         RouteOutcome::DelegatePython => {
-            match execute_python_fallback(&event_name, &raw_stdin, &workspace_root) {
+            if env::var("TDQ_DELEGATE_ON_COLD").as_deref() == Ok("1") {
+                emit_log(
+                    &event_name,
+                    "delegate-20",
+                    start.elapsed().as_secs_f64() * 1000.0,
+                    &sid,
+                );
+                std::process::exit(tdq_dispatch::cli::DELEGATE_EXIT);
+            }
+            match execute_python_fallback(&event_name, host, &raw_stdin, &workspace_root) {
                 Ok(code) => {
                     emit_log(
                         &event_name,
@@ -279,7 +355,7 @@ fn main() {
                         start.elapsed().as_secs_f64() * 1000.0,
                         &sid,
                     );
-                    println!("{}", HookDecision::empty_json().to_json_string());
+                    println!("{}", HookDecision::empty_json().to_json_for_host(host, &event_name));
                 }
             }
         }
@@ -346,20 +422,32 @@ mod tests {
         let _ = fs::remove_dir_all(&ws);
         let _ = fs::create_dir_all(&ws);
         assert_eq!(
-            route_event("PreInvocation", &payload, &ws),
+            route_event("PreInvocation", &payload, &ws, HostKind::Agy),
             RouteOutcome::DelegatePython
         );
         assert_eq!(
-            route_event("PostInvocation", &payload, &ws),
+            route_event("PostInvocation", &payload, &ws, HostKind::Agy),
             RouteOutcome::Decided(HookDecision::empty_json())
         );
         assert_eq!(
-            route_event("SessionStart", &payload, &ws),
+            route_event("SessionStart", &payload, &ws, HostKind::Agy),
             RouteOutcome::DelegatePython
         );
         assert_eq!(
-            route_event("SubagentStop", &payload, &ws),
+            route_event("SubagentStop", &payload, &ws, HostKind::Agy),
             RouteOutcome::DelegatePython
+        );
+        let (_, claude_h) = parse_event_and_host_from([
+            "tdq-dispatch".to_string(),
+            "--host".to_string(),
+            "claude".to_string(),
+            "--event".to_string(),
+            "PreToolUse".to_string(),
+        ]);
+        assert_eq!(claude_h, HostKind::Claude);
+        assert_eq!(
+            dispatch_cli(&["unknown-cmd".to_string()], &ws),
+            tdq_dispatch::cli::DELEGATE_EXIT
         );
         let _ = fs::remove_dir_all(&ws);
     }
