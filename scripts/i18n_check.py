@@ -130,6 +130,8 @@ def scan_file(path):
     """Return one finding dict per Vietnamese line of a single file."""
     with open(path, encoding="utf-8", errors="ignore") as fh:
         source = fh.read()
+    if source.isascii():
+        return []
     kinds = python_line_kinds(source) if path.endswith(".py") else {}
     lines = source.splitlines()
     fenced = allowed_fence_lines(lines) if path.endswith(".md") else set()

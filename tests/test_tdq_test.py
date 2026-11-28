@@ -1316,5 +1316,58 @@ class HtmlDataAndWorkerAutoTests(RepoTam):
         self.assertEqual(result["run_options"]["workers"], 6)
 
 
+class AstIndexCacheTests(RepoTam):
+    """AST index cache (`docs/tdq/cache/ast-index.json`) speeds up repeated `ban_kinh` calls."""
+
+    def test_ban_kinh_writes_and_reuses_ast_index_cache(self):
+        ghi(self.goc, "tests/test_lib_b.py", "import lib_b\n")
+        ghi(self.goc, "tests/test_skill_a.py", "P = 'skills/a/SKILL.md'\n")
+        cache_path = os.path.join(self.goc, "docs", "tdq", "cache", "ast-index.json")
+
+        mods1, reason1 = self.ban_kinh("scripts/lib_a.py")
+        self.assertIsNone(reason1)
+        self.assertEqual(mods1, ["test_lib_b.py"])
+        self.assertTrue(os.path.isfile(cache_path))
+        with open(cache_path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        self.assertIn("scripts/lib_b.py", data.get("entries", {}))
+        self.assertIn("tests/test_lib_b.py", data.get("entries", {}))
+
+        with mock.patch.object(tdq_test.ast, "parse", wraps=tdq_test.ast.parse) as mock_parse:
+            mods_skill, reason_skill = self.ban_kinh("skills/a/SKILL.md")
+        self.assertIsNone(reason_skill)
+        self.assertEqual(mods_skill, ["test_skill_a.py"])
+        self.assertEqual(mock_parse.call_count, 0)
+
+        with mock.patch.object(tdq_test, "_ten_import", wraps=tdq_test._ten_import) as mock_imp, \
+                mock.patch.object(tdq_test, "thu_muc_bi_quet", wraps=tdq_test.thu_muc_bi_quet) as mock_scan:
+            mods2, reason2 = self.ban_kinh("scripts/lib_a.py")
+        self.assertEqual((mods2, reason2), (mods1, reason1))
+        self.assertEqual(mock_imp.call_count, 0)
+        self.assertEqual(mock_scan.call_count, 0)
+
+    def test_ast_index_cache_invalidates_on_file_change_and_corrupt_json(self):
+        ghi(self.goc, "tests/test_lib_b.py", "import lib_b\n")
+        self.assertEqual(self.ban_kinh("scripts/lib_a.py")[0], ["test_lib_b.py"])
+
+        # Drop import in scripts/lib_b.py -> size/mtime change must invalidate cached imports.
+        ghi(self.goc, "scripts/lib_b.py", "X = 2  # no longer imports lib_a\n")
+        mods_after, reason_after = self.ban_kinh("scripts/lib_a.py")
+        self.assertIsNone(reason_after)
+        self.assertEqual(mods_after, [])
+
+        # Corrupt JSON cache -> safely recover, re-parse, and rewrite valid cache.
+        cache_path = os.path.join(self.goc, "docs", "tdq", "cache", "ast-index.json")
+        with open(cache_path, "w", encoding="utf-8") as fh:
+            fh.write("{broken json")
+        ghi(self.goc, "scripts/lib_b.py", "import lib_a\n")
+        mods_rec, reason_rec = self.ban_kinh("scripts/lib_a.py")
+        self.assertIsNone(reason_rec)
+        self.assertEqual(mods_rec, ["test_lib_b.py"])
+        with open(cache_path, encoding="utf-8") as fh:
+            repaired = json.load(fh)
+        self.assertIn("scripts/lib_b.py", repaired.get("entries", {}))
+
+
 if __name__ == "__main__":
     unittest.main()

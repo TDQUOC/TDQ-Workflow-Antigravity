@@ -3528,22 +3528,38 @@ def _cli_lech(cwd, rest):
         print(f"✅ lech {sub}: id={raw_id} trang_thai={item['trang_thai']}")
 
 
+READ_ONLY_CLI_CMDS = frozenset({"get", "next", "modes", "phases-doc"})
+
+
+def _is_read_only_cli(argv):
+    """Return True for read-only CLI commands that do not need a shadow-state walk."""
+    if not argv:
+        return False
+    if argv[0] in READ_ONLY_CLI_CMDS:
+        return True
+    if argv[0] == "lech":
+        rest = [arg for arg in argv[1:] if arg != "--json"]
+        return bool(rest) and rest[0] == "list"
+    return False
+
+
 def cli(argv):
     started_in = os.getcwd()
     env = os.environ.get("TDQ_PROJECT_DIR")
     cwd = resolve_project_dir(started_in)
     if not env and os.path.realpath(cwd) != os.path.realpath(started_in):
         _info(f"Project root: {cwd} (command ran from {started_in})")
-    for shadow in find_shadow_states(cwd):
-        _warn(f"Stray state found: {shadow} — only {STATE_REL} at the project root counts, "
-              "delete the stray file so no wrong approval state gets read.")
     if not argv:
         _fail("Missing command.")
-    # Hidden alias (`tam-hoan` → `pause`); the table lives in tdq_ten_lenh.py.
+    # Hidden alias (`tam-hoan` -> `pause`); the table lives in tdq_ten_lenh.py.
     _bi_danh = tdq_ten_lenh.giai_ten(argv[0], tdq_ten_lenh.BANG_DOI_TEN["tdq_state.py"])
     if _bi_danh is not None:
         argv = [_bi_danh] + list(argv[1:])
     cmd = argv[0]
+    if not _is_read_only_cli(argv):
+        for shadow in find_shadow_states(cwd):
+            _warn(f"Stray state found: {shadow} — only {STATE_REL} at the project root counts, "
+                  "delete the stray file so no wrong approval state gets read.")
 
     if cmd == "next":
         brief = "--brief" in argv[1:]
