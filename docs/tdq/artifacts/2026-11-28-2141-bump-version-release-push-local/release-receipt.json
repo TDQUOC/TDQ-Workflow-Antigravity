@@ -1,0 +1,15 @@
+{
+  "version": "0.109.0",
+  "request": "2026-11-28-2141-bump-version-release-push-local",
+  "pushed_at": "2026-11-28T23:33:35+07:00",
+  "remote": "origin",
+  "remote_url": "https://github.com/TDQUOC/TDQ-Workflow-Antigravity.git",
+  "dev_sha": "e5bcb9fd215d51d3ca8a48bf5ede49a9cebc0a4d",
+  "main_sha": "8f044ea6bc37457b2706b8538b0066ed6f02e946",
+  "release_agy_sha": "51f06d51f286815b6f160c55225482db87aea30a",
+  "tag": "v0.109.0",
+  "tag_sha": "fccc092c70077b85b97c19310b757205ef8e01f6",
+  "tag_commit_sha": "8f044ea6bc37457b2706b8538b0066ed6f02e946",
+  "tag_points_to_main": true,
+  "ls_remote": "e5bcb9fd215d51d3ca8a48bf5ede49a9cebc0a4d\trefs/heads/dev\n8f044ea6bc37457b2706b8538b0066ed6f02e946\trefs/heads/main\n51f06d51f286815b6f160c55225482db87aea30a\trefs/heads/release/antigravity\nfccc092c70077b85b97c19310b757205ef8e01f6\trefs/tags/v0.109.0"
+}
