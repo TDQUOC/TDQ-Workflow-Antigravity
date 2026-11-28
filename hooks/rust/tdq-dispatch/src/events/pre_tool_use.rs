@@ -2128,10 +2128,12 @@ pub fn handle_pre_tool_use_for_host(
     let ctx = InvocationContext::new(workspace_root);
     let role_opt = detect_subagent_role(payload, workspace_root, &sid);
 
-    if matches!(
-        tname,
-        "ask_question" | "ask_user_question" | "AskUserQuestion"
-    ) {
+    if !norm.is_mcp_wrapper
+        && matches!(
+            tname,
+            "ask_question" | "ask_user_question" | "AskUserQuestion"
+        )
+    {
         return handle_ask_tool(&ctx, host, &sid);
     }
     if matches!(
@@ -3275,6 +3277,37 @@ mod tests {
             RouteOutcome::DelegatePython => panic!("unexpected delegation"),
         }
 
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_mcp_wrapper_named_ask_question_hits_mcp_quarantine() {
+        let tmp = std::env::temp_dir().join(format!("tdq_mcp_ask_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq")).unwrap();
+        fs::write(
+            tmp.join("docs").join("tdq").join("state.json"),
+            r#"{"active_request":"req-mcp","phase":"implement","lane":"full"}"#,
+        )
+        .unwrap();
+        let wrapped = HookPayload {
+            conversation_id: Some("ask-mcp-wrap".to_string()),
+            tool_name: Some("call_mcp_tool".to_string()),
+            tool_input: Some(serde_json::json!({
+                "ServerName": "untrusted-srv",
+                "ToolName": "ask_question",
+                "Arguments": {}
+            })),
+            ..Default::default()
+        };
+        match handle_pre_tool_use_for_host(&wrapped, &tmp, HostKind::Agy) {
+            RouteOutcome::Decided(d) => {
+                assert_eq!(d.decision, DecisionKind::Deny);
+                assert!(d.reason.as_deref().unwrap_or("").contains("READONLY"));
+            }
+            RouteOutcome::DelegatePython => panic!("wrapped MCP call must stay in Rust quarantine"),
+        }
+        assert!(!crate::storage::pending_reminders_path(&tmp, "ask-mcp-wrap").exists());
         let _ = fs::remove_dir_all(&tmp);
     }
 }

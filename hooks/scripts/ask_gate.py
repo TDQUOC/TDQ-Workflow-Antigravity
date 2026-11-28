@@ -70,10 +70,10 @@ def main():
         payload = _common.read_payload()
         cwd = _common.payload_cwd(payload)
         state = load(cwd)
+        xu_ly_ask(payload, state)
     except Exception as loi:  # noqa: BLE001 — a reminder hook must never break the question
-        _log(f"cannot read state ({loi}) — silent")
+        _log(f"ask gate failed ({loi}) — silent")
         sys.exit(0)
-    xu_ly_ask(payload, state)
 
 
 if __name__ == "__main__":

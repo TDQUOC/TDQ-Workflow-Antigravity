@@ -3,7 +3,7 @@
 Ngày: 2026-11-28 · Spec: ../spec/2026-11-28-1537-uu-tien-interface-question-ui.md (bản 1.0, ĐÃ DUYỆT)
 Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-conventions/references/soul.md
 Mode thực thi: subagent — đo bằng tdq_bench.py simulate (đội 12,3 phút so với main 18,3 phút, chênh 6,1 phút trên 9 task và 4 đợt với hệ số agent 1,5) (ĐÃ CHỐT: subagent)
-Trạng thái plan: ĐÃ DUYỆT (đã xong Đợt 1-3, mở Đợt 4 T2.2)
+Trạng thái plan: ĐÃ DUYỆT (đã xong Đợt 1-4, xử lý 2 phát hiện bảo mật trước Đợt 5)
 
 > **Tóm tắt dễ hiểu:** Kế hoạch chia việc nâng cấp giao diện câu hỏi thành ba đợt gọn nhẹ với chín tác vụ kiểm chứng độc lập. Đợt đầu sửa đồng thời bốn nhánh tách biệt gồm bảng mã và hook Python, lõi hook Rust trên Windows, bảy tệp luật skill và khối ghim cấu hình toàn cục. Đợt hai biên dịch thêm bản Rust cho Linux và macOS rồi đóng gói lại plugin Antigravity. Sau đó các bộ kiểm thử hai nền tảng được cập nhật trước khi đồng bộ máy cục bộ có sao lưu. Đợt ba chốt log chạy mặc định và chạy trọn bộ kiểm thử.
 
@@ -121,7 +121,7 @@ Trạng thái plan: ĐÃ DUYỆT (đã xong Đợt 1-3, mở Đợt 4 T2.2)
   - Logic cốt lõi: Đồng bộ nguồn Rust sang từng host SSH, chạy `cargo test --locked` rồi `cargo build --release --locked`, tải binary về `bin/`, dựng lại `plugins/tdq-workflow-agy/` và kiểm tra binary Windows trong plugin trả `{"decision":"allow"}` cho `ask_question`
   - Ca góc hiểm & Assert: Nếu SSH tạm gián đoạn không khôi phục được, áp dụng dự phòng §6 Q5 (`lech add` rõ nền tảng thiếu và bàn giao CI); `assert rc == 0` cho `meta_gate`
 
-- [>] **T2.2** (e10m) Cập nhật 4 bộ kiểm thử dual-protocol, parity Rust/Python và R1–R3 dispatch khóa hành vi cho phép UI + nhắc mềm `TDQ:ASK` — Test: `py -3 -X utf8 -m pytest tests/test_hooks_dual_protocol.py tests/test_rust_dispatch_parity.py tests/test_hook_dispatch_r1_r3.py tests/test_hook_windows.py -q`
+- [x] **T2.2** (e10m) Cập nhật 4 bộ kiểm thử dual-protocol, parity Rust/Python và R1–R3 dispatch khóa hành vi cho phép UI + nhắc mềm `TDQ:ASK` — Test: `py -3 -X utf8 -m pytest tests/test_hooks_dual_protocol.py tests/test_rust_dispatch_parity.py tests/test_hook_dispatch_r1_r3.py tests/test_hook_windows.py -q`
   - Req: `§2 #5, §6 Q1, Q2, Q6` · Ngoài phạm vi: `GIỮ NGUYÊN` mọi ca kiểm thử của 22 mã AGY khác và giữ nguyên cơ chế đối chiếu JSON parity tuyệt đối giữa Rust và Python
   - Chạm: `tests/test_hooks_dual_protocol.py`, `tests/test_rust_dispatch_parity.py`, `tests/test_hook_dispatch_r1_r3.py`, `tests/test_hook_windows.py`
   - Cần: `T2.1`

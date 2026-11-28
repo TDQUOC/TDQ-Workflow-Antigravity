@@ -150,6 +150,27 @@ class Log(BaseHoi):
         self.dat_phase("implement")
         self.assertRegex(self.goi(log="1")[1], r"\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\] ask_gate")
 
+    def test_xu_ly_ask_error_is_silent_when_tdq_log_zero(self):
+        from unittest.mock import patch
+
+        self.dat_phase("implement")
+        hooks_dir = os.path.join(ROOT, "hooks", "scripts")
+        if hooks_dir not in sys.path:
+            sys.path.insert(0, hooks_dir)
+        import ask_gate
+
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion",
+                   "tool_input": {"questions": []}, "session_id": PHIEN + "-err", "cwd": self.cwd}
+        fake_err = io.StringIO()
+        with patch.dict(os.environ, {"TDQ_LOG": "0", "TDQ_PROJECT_DIR": self.cwd}):
+            with patch.object(ask_gate._common, "remind", side_effect=OSError("disk full")):
+                with patch.object(sys, "stdin", io.StringIO(json.dumps(payload))):
+                    with patch.object(sys, "stderr", fake_err):
+                        with self.assertRaises(SystemExit) as cm:
+                            ask_gate.main()
+        self.assertEqual(cm.exception.code, 0)
+        self.assertEqual(fake_err.getvalue(), "")
+
 
 if __name__ == "__main__":
     unittest.main()
