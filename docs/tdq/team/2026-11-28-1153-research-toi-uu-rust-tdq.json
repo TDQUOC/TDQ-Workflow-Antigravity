@@ -1,0 +1,76 @@
+{
+  "slug": "2026-11-28-1153-research-toi-uu-rust-tdq",
+  "plan_file": "docs\\tdq\\plan\\2026-11-28-1153-research-toi-uu-rust-tdq.md",
+  "plan_sha": "dd9a55a5fb65237d959824a3d915d96ddd3f62dd5f33d0ae7e8d285bb617477c",
+  "projection_version": "v1",
+  "projection_mode": "explicit",
+  "plan_assignment_sha": "40e463171cfe4d2c74f16644149213e992c8d4a35f4d8332b3fa1dac163e8079",
+  "tasks": {
+    "T1.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-11-28-1153-research-toi-uu-rust-tdq/axis1-hooks.md",
+        "docs/tdq/artifacts/2026-11-28-1153-research-toi-uu-rust-tdq/axis1-hooks.ev.jsonl"
+      ],
+      "dot": 1,
+      "worktree_required": false
+    },
+    "T1.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-11-28-1153-research-toi-uu-rust-tdq/axis2-rust-internal.md",
+        "docs/tdq/artifacts/2026-11-28-1153-research-toi-uu-rust-tdq/axis2-rust-internal.ev.jsonl"
+      ],
+      "dot": 1,
+      "worktree_required": false
+    },
+    "T1.3": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-11-28-1153-research-toi-uu-rust-tdq/axis3-cli-bench.md",
+        "docs/tdq/artifacts/2026-11-28-1153-research-toi-uu-rust-tdq/axis3-cli-bench.ev.jsonl",
+        "docs/tdq/artifacts/2026-11-28-1153-research-toi-uu-rust-tdq/bench-cli.json"
+      ],
+      "dot": 1,
+      "worktree_required": false
+    },
+    "T1.4": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-11-28-1153-research-toi-uu-rust-tdq/axis4-packaging.md",
+        "docs/tdq/artifacts/2026-11-28-1153-research-toi-uu-rust-tdq/axis4-packaging.ev.jsonl"
+      ],
+      "dot": 1,
+      "worktree_required": false
+    },
+    "T2.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-11-28-1153-research-toi-uu-rust-tdq/evidence.jsonl",
+        "docs/tdq/reports/2026-11-28-1153-research-toi-uu-rust-tdq.md"
+      ],
+      "dot": 2
+    },
+    "T2.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/reports/2026-11-28-1153-research-toi-uu-rust-tdq.html"
+      ],
+      "dot": 3
+    },
+    "T3.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/qc/2026-11-28-1153-research-toi-uu-rust-tdq.md"
+      ],
+      "dot": 4
+    }
+  }
+}
