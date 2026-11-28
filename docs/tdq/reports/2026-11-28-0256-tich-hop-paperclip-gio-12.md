@@ -88,5 +88,5 @@ Host metrics unavailable (5 hidden: api_request_seconds, tool_call_seconds, back
 - Tính toàn vẹn SHA-256 của tệp `.raw` (gồm dữ liệu nhị phân `\x00` và UTF-8 lỗi) cùng hợp đồng cũ của `tdq_codex.mask_secrets` được giữ bởi `tests/test_tdq_ccr.py`, `tests/test_setup_status.py` và `tests/test_codex_run.py` (125 passed).
 <!-- tdq-archify-binding:start -->
 <!-- manifest: 2026-11-28-0256-tich-hop-paperclip-gio-12.manifest.json -->
-<!-- manifest_digest: 299eaf55e21c3be6cc9a374c0ef4cd9dd895b7463f64af091dc4ae16936e41e5 -->
+<!-- manifest_digest: 979de78444a7b3896f498921066374eaa36e9cb8350f60d863a02c5e0eb861b7 -->
 <!-- tdq-archify-binding:end -->

@@ -1591,8 +1591,8 @@
     "plugins/tdq-workflow-agy/hooks/scripts/session_start.py": "134b1e78e0fedc93ab6b852e6dc915f1e29356f231768ba3569e52b5ad1122b7",
     "plugins/tdq-workflow-agy/hooks/scripts/stop_gate.py": "0bcd8ef054c7507b51e2d4d1de4481db0f77a0edf7e10aff11de1ac77c18b76a",
     "plugins/tdq-workflow-agy/hooks/scripts/subagent_dispatch_gate.py": "fe34c689f956599a738425dbd2be432d8ba20334eb75ded442059eb47f71fb59",
-    "plugins/tdq-workflow-agy/hooks/scripts/subagent_stop.py": "55ccd0432ad224ba6517e8511d791a9dd84c2685e88ad6f43d31d90cb61b5d9d",
-    "plugins/tdq-workflow-agy/manifest.json": "8cb0d7240d1fe8b76b75b33a15fffcc29681ad815c7396bec54f2d14c7025e62",
+    "plugins/tdq-workflow-agy/hooks/scripts/subagent_stop.py": "9402f8f3bcc3a74ddbc267381a9b571e262c8c5e04630ad6bd03a36825a9d2ba",
+    "plugins/tdq-workflow-agy/manifest.json": "0c8a85b2c1db891cec11a47a1f2f9e588a002719e2be89787fa794d224ed7c2d",
     "plugins/tdq-workflow-agy/mcp_config.json": "d48655e7e33ffd5eb7f6bb3202ea28b7f16a7680edfc199672742eb5a1d3471b",
     "plugins/tdq-workflow-agy/plugin.json": "481d6469437148005878f998c1dbd834a7b769288c7510e75e5b729cbd6a6747",
     "plugins/tdq-workflow-agy/rules/AGENTS.md": "89c8572d9b898f28f782629a6ba6d032cd68ecbdfddfcc89d3b639560a00acd6",
@@ -2285,7 +2285,7 @@
       "bytes": 3521
     },
     "artifact": {
-      "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-0256-tich-hop-paperclip-gio-12.60766b7129864060b45ea49e7d86314c.html",
+      "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-0256-tich-hop-paperclip-gio-12.26aee10fc2aa40b293ddd613571bee70.html",
       "sha256": "ceab3fc9fa175bc446bb92668424024678d026bf0a48c022a9bbf6535a81a671",
       "bytes": 1597373
     },
@@ -2407,11 +2407,11 @@
       "truncated": false
     },
     "evidence": {
-      "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-0256-tich-hop-paperclip-gio-12.60766b7129864060b45ea49e7d86314c.finalize.json",
-      "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-0256-tich-hop-paperclip-gio-12.60766b7129864060b45ea49e7d86314c.finalize-summary.json"
+      "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-0256-tich-hop-paperclip-gio-12.26aee10fc2aa40b293ddd613571bee70.finalize.json",
+      "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-0256-tich-hop-paperclip-gio-12.26aee10fc2aa40b293ddd613571bee70.finalize-summary.json"
     },
     "visualReview": "not-requested",
-    "durationMs": 2634,
+    "durationMs": 2779,
     "browserCheck": {
       "requested": false,
       "ran": false

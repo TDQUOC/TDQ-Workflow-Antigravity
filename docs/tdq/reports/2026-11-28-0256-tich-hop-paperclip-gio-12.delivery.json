@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "receiptId": "2e69c5a2-300e-4fd4-8fac-c7de0cdd9baf",
+  "receiptId": "6cb15f01-2fb6-484f-a4a5-fc042f09ace2",
   "status": "current",
   "command": "deliver",
   "type": "explainer",
   "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-28-0256-tich-hop-paperclip-gio-12\\bao-cao.archify.md",
-  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-0256-tich-hop-paperclip-gio-12.60766b7129864060b45ea49e7d86314c.html",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-0256-tich-hop-paperclip-gio-12.26aee10fc2aa40b293ddd613571bee70.html",
   "specification": {
     "sha256": "421d0c6d4b8b694a346014a90966610761a68db31d54168e6285b0e687133243",
     "bytes": 3521
@@ -15,7 +15,7 @@
     "bytes": 1597373
   },
   "explainer": {
-    "preparedSha256": "17aaeff1b251983bbbb816fb8e566faf83f1b3cd5fb2807cac4c7456a932428b",
+    "preparedSha256": "9e21719d2e42736701dbe38ea799fa060e8c66b4a08f00c67bf6a8d703705f23",
     "dependencies": [
       {
         "kind": "diagram-spec",

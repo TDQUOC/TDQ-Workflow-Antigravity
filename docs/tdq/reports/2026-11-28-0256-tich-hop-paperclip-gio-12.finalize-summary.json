@@ -11,7 +11,7 @@
     "bytes": 3521
   },
   "artifact": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-0256-tich-hop-paperclip-gio-12.60766b7129864060b45ea49e7d86314c.html",
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-0256-tich-hop-paperclip-gio-12.26aee10fc2aa40b293ddd613571bee70.html",
     "sha256": "ceab3fc9fa175bc446bb92668424024678d026bf0a48c022a9bbf6535a81a671",
     "bytes": 1597373
   },
@@ -133,11 +133,11 @@
     "truncated": false
   },
   "evidence": {
-    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-0256-tich-hop-paperclip-gio-12.60766b7129864060b45ea49e7d86314c.finalize.json",
-    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-0256-tich-hop-paperclip-gio-12.60766b7129864060b45ea49e7d86314c.finalize-summary.json"
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-0256-tich-hop-paperclip-gio-12.26aee10fc2aa40b293ddd613571bee70.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-0256-tich-hop-paperclip-gio-12.26aee10fc2aa40b293ddd613571bee70.finalize-summary.json"
   },
   "visualReview": "not-requested",
-  "durationMs": 2634,
+  "durationMs": 2779,
   "browserCheck": {
     "requested": false,
     "ran": false
