@@ -185,6 +185,68 @@ class SauHookSongTest(unittest.TestCase):
             if sys.path and sys.path[0] == os.path.join(ROOT, "scripts"):
                 sys.path.pop(0)
 
+    def test_ask_gate_empty_and_active_state_utf8_no_block(self):
+        """ask_gate.py survives scrubbed Windows pipes for both empty and active implement state."""
+        env = moi_truong_nhu_host()
+        env["TDQ_PROJECT_DIR"] = self.tmp.name
+
+        def run_ask(payload):
+            return subprocess.run(
+                [sys.executable, os.path.join(HOOKS, "ask_gate.py")],
+                check=False, input=json.dumps(payload), capture_output=True, text=True,
+                encoding="utf-8", errors="replace", env=env, timeout=120)
+
+        cl_payload = {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "AskUserQuestion",
+            "tool_input": {"questions": []},
+            "session_id": "win-ask-cl",
+            "cwd": self.tmp.name,
+        }
+        agy_payload = {
+            "hookEventName": "PreToolUse",
+            "toolName": "ask_question",
+            "toolInput": {"questions": []},
+            "conversation_id": "win-ask-empty",
+            "cwd": self.tmp.name,
+        }
+
+        # 1. Empty state (no state.json): silent on Claude, allow on AGY
+        empty_cl = run_ask(cl_payload)
+        self.assertEqual(empty_cl.returncode, 0, empty_cl.stderr)
+        self.assertEqual(empty_cl.stdout.strip(), "")
+        self.assertNotIn("UnicodeEncodeError", empty_cl.stderr)
+
+        empty_agy = run_ask(agy_payload)
+        self.assertEqual(empty_agy.returncode, 0, empty_agy.stderr)
+        self.assertEqual(json.loads(empty_agy.stdout.strip()), {"decision": "allow"})
+        self.assertNotIn("UnicodeEncodeError", empty_agy.stderr)
+
+        # 2. Active implement state (no pause): Claude emits UTF-8 [TDQ:ASK] without permissionDecision; AGY allows
+        state_dir = os.path.join(self.tmp.name, "docs", "tdq")
+        os.makedirs(state_dir, exist_ok=True)
+        with open(os.path.join(state_dir, "state.json"), "w", encoding="utf-8") as fh:
+            json.dump({
+                "active_request": "2026-11-28-win-ask",
+                "lane": "full",
+                "phase": "implement",
+                "implement_pause": {},
+            }, fh)
+
+        act_cl = run_ask(cl_payload)
+        self.assertEqual(act_cl.returncode, 0, act_cl.stderr)
+        self.assertNotIn("UnicodeEncodeError", act_cl.stderr)
+        self.assertNotIn("UnicodeDecodeError", act_cl.stderr)
+        hso = json.loads(act_cl.stdout.strip())["hookSpecificOutput"]
+        self.assertNotIn("permissionDecision", hso)
+        self.assertIn("[TDQ:ASK]", hso["additionalContext"])
+        self.assertIn("·", hso["additionalContext"])
+
+        act_agy = run_ask(dict(agy_payload, conversation_id="win-ask-active"))
+        self.assertEqual(act_agy.returncode, 0, act_agy.stderr)
+        self.assertNotIn("UnicodeEncodeError", act_agy.stderr)
+        self.assertEqual(json.loads(act_agy.stdout.strip()), {"decision": "allow"})
+
 
 class TestCommonMcpNormalization(unittest.TestCase):
     """Verify _common.normalize_payload unifies MCP naming and _tool_args_present."""

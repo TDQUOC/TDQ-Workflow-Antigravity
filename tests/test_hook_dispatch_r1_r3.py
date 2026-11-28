@@ -588,8 +588,8 @@ def test_r2_search_huong_a_and_malformed_allow(tmp_path: Path) -> None:
     _assert_four_parts(bypass_out["reason"], "SEARCH")
 
 
-def _assert_nine_hard_gates(tmp_path: Path) -> None:
-    """Trigger all 9 HARD_DENY_CODES and verify deny/continue carries 4-part cards."""
+def _assert_eight_hard_gates_and_ask(tmp_path: Path) -> None:
+    """Trigger all 8 HARD_DENY_CODES plus non-blocking ASK and verify 4-part cards."""
     # 1. APPROVE
     app_repo = tmp_path / "hard_approve"
     app_home = tmp_path / "hard_approve_home"
@@ -618,7 +618,7 @@ def _assert_nine_hard_gates(tmp_path: Path) -> None:
     assert out_app["decision"] == "deny"
     _assert_four_parts(out_app["reason"], "APPROVE")
 
-    # 2. GIT + 4. STATE + 7. ZERO-POPUP + 9. UNFINISHED on implement repo
+    # 2. GIT + 4. STATE + 7. UNFINISHED + non-blocking ASK on implement repo
     impl_repo, impl_home = _setup_implement_repo(
         tmp_path,
         "hard_impl",
@@ -666,8 +666,17 @@ def _assert_nine_hard_gates(tmp_path: Path) -> None:
         impl_repo,
         impl_home,
     )
-    assert out_pop["decision"] == "deny"
-    _assert_four_parts(out_pop["reason"], "ZERO-POPUP")
+    assert out_pop["decision"] == "allow"
+    _, out_pop_pi, _ = _run_dispatch(
+        "PostInvocation",
+        {"cwd": str(impl_repo), "conversation_id": "h-pop"},
+        impl_repo,
+        impl_home,
+    )
+    _assert_four_parts(
+        out_pop_pi["injectSteps"][0]["systemMessage"]["metadata"]["user_markdown"],
+        "ASK",
+    )
 
     _, out_unf, _ = _run_dispatch(
         "Stop",
@@ -764,7 +773,7 @@ def _assert_nine_hard_gates(tmp_path: Path) -> None:
 
 
 def test_r2_user_markdown_4part_and_tick_log_soft(tmp_path: Path) -> None:
-    """Verify Smart Hardening TICK (0 deny, 4-7 remind, 8 deny), LOG/DOC 4-part flush, 9 hard."""
+    """Verify Smart Hardening TICK (0 deny, 4-7 remind, 8 deny), LOG/DOC 4-part flush, 8 hard + ASK."""
     repo, fake_home = _setup_implement_repo(
         tmp_path,
         "soft_repo",
@@ -847,8 +856,8 @@ def test_r2_user_markdown_4part_and_tick_log_soft(tmp_path: Path) -> None:
     )
     _assert_flushed_dual_channel(pi_out, ("LOG", "TICK", "DOC"))
 
-    # All 9 hard gates still enforce deny / continue with 4-part guidance
-    _assert_nine_hard_gates(tmp_path)
+    # All 8 hard gates enforce deny / continue and ASK emits non-blocking 4-part reminder
+    _assert_eight_hard_gates_and_ask(tmp_path)
 
 
 def test_r3_stop_continuation_active_once_and_cleanup_7d(tmp_path: Path) -> None:

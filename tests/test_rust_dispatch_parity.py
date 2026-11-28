@@ -527,11 +527,47 @@ def _case_vung(tmp_path: Path) -> None:
     assert r_out["decision"] == "deny"
 
 
-def _case_zero_popup(tmp_path: Path) -> None:
-    r_ctx, p_ctx = _setup_twin_repos(tmp_path, "2026-11-19-2007-pop")
-    r_out, p_out = _run_twin(r_ctx, p_ctx, "PreToolUse", lambda r: {"cwd": str(r), "conversationId": "c-pop", "toolName": "ask_question", "toolInput": {"questions": []}})
-    assert_full_json_parity(r_out, p_out, expected_code="ZERO-POPUP")
-    assert r_out["decision"] == "deny"
+def _case_ask_soft_remind(tmp_path: Path) -> None:
+    # (a) spec phase -> allow silently on PreToolUse and empty {} on PostInvocation
+    r_spec, p_spec = _setup_twin_repos(tmp_path / "spec", "2026-11-19-2007-ask-spec", phase="spec")
+    r_sp, p_sp = _run_twin(r_spec, p_spec, "PreToolUse", lambda r: {"cwd": str(r), "conversationId": "c-ask-spec", "toolName": "ask_question", "toolInput": {"questions": []}})
+    assert_full_json_parity(r_sp, p_sp)
+    assert r_sp == {"decision": "allow"}
+    r_sp_pi, p_sp_pi = _run_twin(r_spec, p_spec, "PostInvocation", lambda r: {"cwd": str(r), "conversationId": "c-ask-spec"})
+    assert_full_json_parity(r_sp_pi, p_sp_pi)
+    assert r_sp_pi == {}
+
+    # (b) implement phase without pause -> allow PreToolUse and flush [TDQ:ASK] on PostInvocation
+    r_impl, p_impl = _setup_twin_repos(tmp_path / "impl", "2026-11-19-2007-ask-impl", phase="implement")
+    r_im, p_im = _run_twin(r_impl, p_impl, "PreToolUse", lambda r: {"cwd": str(r), "conversationId": "c-ask-impl", "toolName": "ask_question", "toolInput": {"questions": []}})
+    assert_full_json_parity(r_im, p_im)
+    assert r_im == {"decision": "allow"}
+    r_pi, p_pi = _run_twin(r_impl, p_impl, "PostInvocation", lambda r: {"cwd": str(r), "conversationId": "c-ask-impl"})
+    assert_full_json_parity(r_pi, p_pi, expected_code="ASK")
+
+    # (c) Claude host (--host claude / AskUserQuestion) in implement without pause -> [TDQ:ASK], no permissionDecision
+    def _claude_ask_payload(repo: Path) -> dict:
+        return {"cwd": str(repo), "session_id": "c-ask-claude", "hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": {"questions": []}}
+
+    _, r_cl = _invoke_hook_raw([str(RUST_BIN), "--host", "claude", "--event", "PreToolUse"], _claude_ask_payload(r_impl[0]), r_impl[0], _isolated_env(r_impl[0], r_impl[1]))
+    _, p_cl = _invoke_hook_raw([sys.executable, "-X", "utf8", str(PLUGIN_DIR / "hooks" / "scripts" / "ask_gate.py")], _claude_ask_payload(p_impl[0]), p_impl[0], _isolated_env(p_impl[0], p_impl[1]))
+    assert r_cl == p_cl
+    hso = r_cl["hookSpecificOutput"]
+    assert "permissionDecision" not in hso
+    assert "[TDQ:ASK]" in hso["additionalContext"]
+
+    # Declared pause in implement -> allow silently with no queued ASK
+    for repo, _ in (r_impl, p_impl):
+        st_path = repo / "docs" / "tdq" / "state.json"
+        st_data = json.loads(st_path.read_text(encoding="utf-8"))
+        st_data["implement_pause"] = {"loai": "dau-vao-user"}
+        st_path.write_text(json.dumps(st_data), encoding="utf-8")
+    r_ps, p_ps = _run_twin(r_impl, p_impl, "PreToolUse", lambda r: {"cwd": str(r), "conversationId": "c-ask-pause", "toolName": "ask_question", "toolInput": {"questions": []}})
+    assert_full_json_parity(r_ps, p_ps)
+    assert r_ps == {"decision": "allow"}
+    r_ps_pi, p_ps_pi = _run_twin(r_impl, p_impl, "PostInvocation", lambda r: {"cwd": str(r), "conversationId": "c-ask-pause"})
+    assert_full_json_parity(r_ps_pi, p_ps_pi)
+    assert r_ps_pi == {}
 
 
 def _case_subagent(tmp_path: Path) -> None:
@@ -674,7 +710,7 @@ MATRIX_CASES: tuple[ParityCase, ...] = (
     ParityCase("STATE", "PreToolUse", _case_state),
     ParityCase("READONLY", "PreToolUse", _case_readonly),
     ParityCase("VUNG", "PreToolUse", _case_vung),
-    ParityCase("ZERO-POPUP", "PreToolUse", _case_zero_popup),
+    ParityCase("ASK", "PostInvocation", _case_ask_soft_remind),
     ParityCase("SUBAGENT", "PreToolUse", _case_subagent),
     ParityCase("UNFINISHED", "Stop", _case_unfinished),
     ParityCase("LSP", "PreToolUse", _case_lsp),
