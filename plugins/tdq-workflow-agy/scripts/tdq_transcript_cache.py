@@ -127,9 +127,24 @@ class TranscriptCache:
         except OSError:
             _log("temporary-cleanup-unavailable")
 
-    def read(self, path, *, host, parser_version, parse, validate):
+    def _read_uncached(self, path, parse, parse_stream):
+        started = time.perf_counter()
+        try:
+            with open(path, "rb") as stream:
+                trace = parse_stream(stream) if parse_stream is not None else parse(stream.read())
+        except OSError:
+            self.stats["unreadable"] += 1
+            self.stats["parse_seconds"] += time.perf_counter() - started
+            return [], "unreadable_files"
+        self.stats["misses"] += 1
+        self.stats["parse_seconds"] += time.perf_counter() - started
+        return trace, None
+
+    def read(self, path, *, host, parser_version, parse, validate, parse_stream=None):
         """Return (normalized trace, issue); unreadable bytes never hit cache."""
         path = Path(path)
+        if self.directory is None:
+            return self._read_uncached(path, parse, parse_stream)
         started = time.perf_counter()
         try:
             before = _identity(path)

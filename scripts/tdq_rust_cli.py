@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import os
-import platform
 import re
 import subprocess
 import sys
@@ -62,9 +61,14 @@ def _subprocess_kwargs() -> dict[str, Any]:
 def _platform_binary_names() -> tuple[tuple[str, ...], str]:
     """Return candidate binary names and release exe name for current OS/arch."""
     plat = sys.platform.lower()
-    arch = platform.machine().lower()
     if plat.startswith("win"):
         return ("tdq-dispatch.exe",), "tdq-dispatch.exe"
+    if hasattr(os, "uname"):
+        arch = os.uname().machine.lower()
+    else:
+        import platform
+
+        arch = platform.machine().lower()
     if plat == "darwin":
         arch_bin = (
             "tdq-dispatch-darwin-arm64"

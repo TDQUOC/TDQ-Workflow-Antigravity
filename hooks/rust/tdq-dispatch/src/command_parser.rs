@@ -1225,11 +1225,17 @@ fn collect_banned_branch_depth(cmd: &str, depth: usize) -> Option<String> {
     None
 }
 
+fn has_shell_obfuscation(raw: &str) -> bool {
+    raw.bytes()
+        .any(|b| matches!(b, b'\'' | b'"' | b'\\' | b'`' | b'$' | b'^'))
+}
+
 /// Return banned AI-prefixed branch or worktree basename if present.
 pub fn has_banned_ai_branch(raw_cmd: &str) -> Option<String> {
     if !contains_ascii_ci(raw_cmd, b"git")
         && !contains_ascii_ci(raw_cmd, b"powershell")
         && !contains_ascii_ci(raw_cmd, b"pwsh")
+        && !has_shell_obfuscation(raw_cmd)
     {
         return None;
     }
@@ -1310,7 +1316,8 @@ impl ParsedCommand {
         let cleaned = strip_powershell_herestrings(raw_cmd);
         let has_git_hint = contains_ascii_ci(&cleaned, b"git")
             || contains_ascii_ci(&cleaned, b"powershell")
-            || contains_ascii_ci(&cleaned, b"pwsh");
+            || contains_ascii_ci(&cleaned, b"pwsh")
+            || has_shell_obfuscation(&cleaned);
         let segments = split_shell_segments(&cleaned, true);
         Self {
             cleaned,
@@ -1862,5 +1869,15 @@ mod tests {
         let parsed_enc = ParsedCommand::parse(&ps_enc);
         let v = parsed_enc.collect_git_policy_violations();
         assert_eq!(parsed_enc.inspect_command_safety(&v), Some(CommandSafetyViolation::GitPushForbidden));
+
+        // Obfuscated inline-quoted/escaped git commands must never bypass [TDQ:GIT]
+        let obf_push = ParsedCommand::parse("g'i't push --force origin dev");
+        assert!(obf_push.collect_git_policy_violations().contains(&GitPolicyViolation::ForcePushForbidden));
+        let obf_reset = ParsedCommand::parse("g\"\"it reset --hard HEAD~1");
+        assert!(obf_reset.collect_git_policy_violations().contains(&GitPolicyViolation::ResetHardNeedsApproval));
+        assert_eq!(
+            has_banned_ai_branch("g'i't checkout -b claude/sneaky").as_deref(),
+            Some("claude/sneaky")
+        );
     }
 }

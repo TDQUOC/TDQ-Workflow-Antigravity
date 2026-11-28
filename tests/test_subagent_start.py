@@ -125,10 +125,12 @@ class TestKhaiTrongHooksJson(unittest.TestCase):
         2026-10-26: 13 → 14 mục, 6 → 7 sự kiện — `search_observe` thêm trên `PostToolUseFailure`
         để ghi nhận telemetry lỗi/timeout cho các lệnh `mcp__lsp__.*`.
         2026-11-20: 14 → 17 mục, 7 → 8 sự kiện — thêm `SubagentStop` (`subagent_stop.py`) cùng
-        `PreToolUse`/`PostToolUse` `Task|Agent|invoke_subagent|swarm` cho role tracking."""
+        `PreToolUse`/`PostToolUse` `Task|Agent|invoke_subagent|swarm` cho role tracking.
+        2026-11-28: 17 → 16 mục, 8 sự kiện — gộp `PreToolUse` `mcp__.*` (`lsp_gate.py` +
+        `search_observe.py`) qua `tdq_claude_hook_launcher.mjs` (`--host claude` + fallback Python)."""
         self.assertEqual(len(self.cfg), 8, sorted(self.cfg))
         muc = sum(len(nhom["hooks"]) for ds in self.cfg.values() for nhom in ds)
-        self.assertEqual(muc, 17, self.cfg)
+        self.assertEqual(muc, 16, self.cfg)
 
     def test_tro_dung_file(self):
         cmd = self.cfg["SubagentStart"][0]["hooks"][0]["command"]

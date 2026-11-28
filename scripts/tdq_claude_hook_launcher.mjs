@@ -102,7 +102,6 @@ function tryRustHook(pluginRoot, eventName, rawStdin) {
     }
     const res = spawnSync(binPath, ["--host", "claude", "--event", eventName], {
       input: rawStdin,
-      cwd: pluginRoot,
       env: { ...process.env, PLUGIN_ROOT: pluginRoot, TDQ_HOST: "claude", TDQ_DELEGATE_ON_COLD: "1" },
       encoding: "utf8",
       windowsHide: true,
@@ -135,7 +134,6 @@ function runPythonFallbacks(pluginRoot, scripts, extraArgs, rawStdin) {
     logInfo(`python fallback ${path.basename(scriptPath)}`);
     const res = spawnSync(py.resolved, [...py.prefix, scriptPath, ...extraArgs], {
       input: rawStdin,
-      cwd: pluginRoot,
       env,
       encoding: "utf8",
       windowsHide: true,

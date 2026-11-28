@@ -27,7 +27,9 @@ import datetime
 import json
 import math
 import os
+from pathlib import Path
 import sys
+import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -45,6 +47,7 @@ METRIC_NAMES = {"api": "api_request_seconds", "tool": "tool_call_seconds",
                 "job": "background_job_seconds", "observed": "observed_union_seconds"}
 METRIC_LABELS = ("API request", "Tool wait", "Background job", "Observed union", "Unattributed")
 METRIC_KEYS = tuple(METRIC_NAMES.values()) + ("unattributed_seconds",)
+MAX_COMPACT_SOURCES = 16
 
 
 # ----------------------------------------------------------------- log service
@@ -507,6 +510,46 @@ def check_budget_status(cwd, config=None):
     }
 
 
+def _source_rejection_reason(item):
+    if not isinstance(item, dict):
+        return "unknown"
+    return item.get("reason") or item.get("status") or "unknown"
+
+
+def _existing_rejected_counts(record):
+    raw = record.get("rejected_counts")
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        key: val for key, val in raw.items()
+        if isinstance(key, str) and isinstance(val, int) and not isinstance(val, bool)
+    }
+
+
+def _compact_sources_fields(record, max_accepted=MAX_COMPACT_SOURCES):
+    raw_sources = record.get("sources")
+    if not isinstance(raw_sources, list):
+        return record
+    accepted = []
+    rejected_counts = _existing_rejected_counts(record)
+    for item in raw_sources:
+        if isinstance(item, dict) and item.get("status") == "accepted":
+            accepted.append(item)
+        else:
+            reason = _source_rejection_reason(item)
+            rejected_counts[reason] = rejected_counts.get(reason, 0) + 1
+    out = dict(record)
+    if len(accepted) > max_accepted:
+        prev_total = record.get("accepted_total")
+        prior = prev_total if isinstance(prev_total, int) and not isinstance(prev_total, bool) else 0
+        out["accepted_total"] = max(len(accepted), prior)
+        out["sources"] = accepted[:max_accepted]
+    else:
+        out["sources"] = accepted
+    out["rejected_counts"] = rejected_counts
+    return out
+
+
 def tong_hop(state, ket_thuc, transcript_dir=None, *, project_dir=None, host="auto", session_ids=None,
              cache="off", cache_stats=None):
     """Return timing v2; retain the legacy positional caller and never write state."""
@@ -518,7 +561,8 @@ def tong_hop(state, ket_thuc, transcript_dir=None, *, project_dir=None, host="au
     resolved_dir = project_dir or tdq_state.resolve_project_dir()
     source = read_transcripts(resolved_dir, transcript_dir,
                               host=host, session_ids=session_ids, cache=cache,
-                              request_id=state["active_request"], cache_stats=cache_stats)
+                              request_id=state["active_request"], cache_stats=cache_stats,
+                              started_at=state.get("started_at"))
     intervals = _prepared_intervals(source["spans"])
     wall = None
     if start is not None and end is not None and end >= start:
@@ -528,15 +572,23 @@ def tong_hop(state, ket_thuc, transcript_dir=None, *, project_dir=None, host="au
     roles = role_summary(resolved_dir, slug=state["active_request"])
     for reason in sorted(set(diagnostics)):
         _log(f"timing diagnostics: {reason}")
-    return {"schema_version": 2, "slug": state["active_request"], "lane": state.get("lane"),
-            "started_at": state.get("started_at"),
-            "closed_at": ket_thuc.isoformat() if isinstance(ket_thuc, datetime.datetime) else ket_thuc,
-            "treo_tuong_giay": wall, "model_giay": None, "phases": phases,
-            "metrics": _metrics(intervals, wall, source["quality"]),
-            "sources": source["sources"], "attribution": source["attribution"],
-            "current_phase": windows[-1][0] if windows else None,
-            "diagnostics": sorted(set(diagnostics)),
-            "role_telemetry": roles}
+    compacted = _compact_sources_fields({"sources": source["sources"]})
+    payload = {
+        "schema_version": 2, "slug": state["active_request"], "lane": state.get("lane"),
+        "started_at": state.get("started_at"),
+        "closed_at": ket_thuc.isoformat() if isinstance(ket_thuc, datetime.datetime) else ket_thuc,
+        "treo_tuong_giay": wall, "model_giay": None, "phases": phases,
+        "metrics": _metrics(intervals, wall, source["quality"]),
+        "sources": compacted["sources"],
+        "rejected_counts": compacted["rejected_counts"],
+        "attribution": source["attribution"],
+        "current_phase": windows[-1][0] if windows else None,
+        "diagnostics": sorted(set(diagnostics)),
+        "role_telemetry": roles,
+    }
+    if "accepted_total" in compacted:
+        payload["accepted_total"] = compacted["accepted_total"]
+    return payload
 
 
 def _legacy_markdown(data):
@@ -682,12 +734,71 @@ def dong_so(cwd, so_lieu):
     if da_dong_so(cwd, so_lieu["slug"], so_lieu["started_at"]):
         _log(f"request {so_lieu['slug']} already in {TIMING_REL} — not written again")
         return False
+    compacted = _compact_sources_fields(so_lieu) if isinstance(so_lieu, dict) else so_lieu
     path = os.path.join(cwd, TIMING_REL)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(so_lieu, ensure_ascii=False) + "\n")
+        f.write(json.dumps(compacted, ensure_ascii=False, separators=(",", ":")) + "\n")
     _log(f"closed the books on {so_lieu['slug']} into {TIMING_REL}")
     return True
+
+
+def _compact_jsonl_line(raw_line):
+    stripped = raw_line.strip()
+    if not stripped:
+        return raw_line, False
+    try:
+        record = json.loads(stripped)
+    except ValueError:
+        return stripped, False
+    if not isinstance(record, dict):
+        return stripped, False
+    compacted = _compact_sources_fields(record)
+    encoded = json.dumps(compacted, ensure_ascii=False, separators=(",", ":"))
+    return encoded, encoded != stripped
+
+
+def _atomic_replace_text(target: Path, content: str) -> None:
+    tmp_path = target.parent / f".{target.name}.{uuid.uuid4().hex}.tmp"
+    try:
+        with open(tmp_path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(content)
+        os.replace(tmp_path, target)
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
+def compact_timing_jsonl(path: Path) -> dict[str, int]:
+    """Compact source lists in historical timing.jsonl without dropping records."""
+    target = Path(path)
+    if not target.is_file():
+        return {"lines_total": 0, "lines_compacted": 0, "bytes_before": 0, "bytes_after": 0}
+    bytes_before = target.stat().st_size
+    raw_text = target.read_text(encoding="utf-8")
+    out_lines, lines_total, lines_compacted = [], 0, 0
+    for raw_line in raw_text.splitlines():
+        if not raw_line.strip():
+            continue
+        lines_total += 1
+        encoded, changed = _compact_jsonl_line(raw_line)
+        out_lines.append(encoded)
+        if changed:
+            lines_compacted += 1
+    output = ("\n".join(out_lines) + "\n") if out_lines else ""
+    bytes_after = len(output.encode("utf-8"))
+    if lines_compacted or bytes_after != bytes_before:
+        _atomic_replace_text(target, output)
+    _log(f"compacted {target.name}: {lines_total} lines ({bytes_before} -> {bytes_after} bytes)")
+    return {
+        "lines_total": lines_total,
+        "lines_compacted": lines_compacted,
+        "bytes_before": bytes_before,
+        "bytes_after": bytes_after,
+    }
 
 
 # -------------------------------------------------------------------------- CLI

@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "6688a6bf-021b-48e3-9006-4dbdb9ee766d",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-28-1257-toi-uu-rust-va-he-thong-tdq\\truoc-sau.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-28-1257-toi-uu-rust-va-he-thong-tdq-preview.677cf53614214d2dbba45dc2c3a2d14b.html",
+  "specification": {
+    "sha256": "526213ed56a6b68b13ff934616eb8e17b926644fa459cab137c7d6b1c5c425b2",
+    "bytes": 3086
+  },
+  "artifact": {
+    "sha256": "231808bb2d64c3dea9ea16bd3f1d8629225d342d793b4f1d0e9c92619899dd01",
+    "bytes": 1596494
+  },
+  "explainer": {
+    "preparedSha256": "bc92571c09560890277c05fd67cac29a20b505068cb1b5a89b6526006966aec2",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "hooks-before",
+        "inline": true,
+        "sha256": "e38d621b70e05f4ab1d95d62b5b8d78ea3dd390d63b8b694d2c50afe4fdbb6a7",
+        "bytes": 1088
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "hooks-after",
+        "inline": true,
+        "sha256": "be9351fb1482e2243ef6bd88c3f2b56f7fec65ee1e16e1c222ffedbde76de46d",
+        "bytes": 1070
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "cli-ci-before",
+        "inline": true,
+        "sha256": "4575e911c3c247fe368f3d4675dcf3e5b7bf80dc90e3a96a44c66f5bddd4c27f",
+        "bytes": 1063
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "cli-ci-after",
+        "inline": true,
+        "sha256": "314ad10b78df6dbe592c32cbfec12af0aad04e7c975904c95ace53517b0d191b",
+        "bytes": 1076
+      }
+    ]
+  }
+}

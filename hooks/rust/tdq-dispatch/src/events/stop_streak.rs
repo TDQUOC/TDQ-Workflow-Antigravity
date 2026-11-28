@@ -4,11 +4,15 @@
 
 use crate::protocol::{GuidanceRepo, HookDecision, HookPayload};
 use crate::storage::{
-    effective_phase, mark_turn_closed, read_plan_tick_state, read_tdq_state, read_turn_rows,
-    record_stop_streak, today_log_rel_for_state,
+    effective_phase, mark_turn_closed, queue_pending_reminder, read_plan_tick_state,
+    read_tdq_state, read_turn_rows, record_stop_streak, today_log_rel_for_state, TdqState,
 };
 use crate::RouteOutcome;
+use std::fs;
 use std::path::Path;
+
+const MAX_UNFINISHED_CHARS: usize = 300;
+const MAX_CULPRIT_CHARS: usize = 60;
 
 const TERMINAL_STOP_REASONS: &[&str] = &[
     "USER_CANCELED",
@@ -27,8 +31,79 @@ fn is_terminal_stop(payload: &HookPayload) -> bool {
         .any(|r| r.eq_ignore_ascii_case(reason))
 }
 
-/// Evaluate pure-Rust Stop plan streak (also used by unit checks).
-pub fn evaluate_open_plan_stop(workspace_root: &Path) -> HookDecision {
+fn is_exempt_edit_path(raw: &str) -> bool {
+    let norm = raw.trim().replace('\\', "/");
+    let clean = norm.trim_start_matches("./");
+    let low = clean.to_ascii_lowercase();
+    if low.ends_with(".tmp") || low.ends_with(".lock") {
+        return true;
+    }
+    const EXEMPT_PREFIXES: &[&str] = &[
+        "docs/workinglog",
+        "docs/.staging",
+        "docs/tdq/",
+        "graphify-out/",
+        ".tdq-runtime/",
+    ];
+    EXEMPT_PREFIXES
+        .iter()
+        .any(|p| low.starts_with(p) || low.contains(&format!("/{}", p)))
+}
+
+fn extract_task_hint_line(line: &str) -> Option<(char, String)> {
+    let trimmed = line.trim_start();
+    let rest = trimmed.strip_prefix("- [")?;
+    let bytes = rest.as_bytes();
+    if bytes.len() < 4 || bytes[1] != b']' || bytes[2] != b' ' {
+        return None;
+    }
+    let mark = bytes[0] as char;
+    if mark != '~' && mark != ' ' {
+        return None;
+    }
+    let after = rest[3..].trim_start();
+    let bold_rest = after.strip_prefix("**")?;
+    let end_bold = bold_rest.find("**")?;
+    let task_code = bold_rest[..end_bold].trim();
+    if task_code.is_empty() {
+        return None;
+    }
+    let hint = match line.rsplit_once("— Test:") {
+        Some((_, test_part)) if !test_part.trim().is_empty() => {
+            let trunc: String = test_part.trim().chars().take(40).collect();
+            format!("{} Test: {}", task_code, trunc)
+        }
+        _ => task_code.to_string(),
+    };
+    Some((mark, hint))
+}
+
+fn next_open_task_hint(workspace_root: &Path, state: &TdqState) -> Option<String> {
+    let plan_rel = state.plan_file.as_deref()?.trim();
+    if plan_rel.is_empty() {
+        return None;
+    }
+    let full = if Path::new(plan_rel).is_absolute() {
+        Path::new(plan_rel).to_path_buf()
+    } else {
+        workspace_root.join(plan_rel)
+    };
+    let content = fs::read_to_string(full).ok()?;
+    let mut first_open: Option<String> = None;
+    for line in content.lines() {
+        if let Some((mark, hint)) = extract_task_hint_line(line) {
+            if mark == '~' {
+                return Some(hint);
+            }
+            if first_open.is_none() {
+                first_open = Some(hint);
+            }
+        }
+    }
+    first_open
+}
+
+fn evaluate_open_plan_stop_with_sid(workspace_root: &Path, sid: Option<&str>) -> HookDecision {
     let Some(state) = read_tdq_state(workspace_root) else {
         return HookDecision::allow();
     };
@@ -45,26 +120,38 @@ pub fn evaluate_open_plan_stop(workspace_root: &Path) -> HookDecision {
     if !tick.exists || open_count == 0 || tick.dispatched_count > 0 {
         return HookDecision::allow();
     }
+    let next_step = match next_open_task_hint(workspace_root, &state) {
+        Some(t) => format!(" Next: {}; read plan and check tool/receipt before retry.", t),
+        None => String::new(),
+    };
     let dem = record_stop_streak(workspace_root, &tick.sha);
     if dem > 2 {
+        if let Some(s) = sid {
+            let stuck_msg = format!(
+                "{} open task(s).{} Finish plan or declare a genuine blocker with `tdq_state.py pause --loai <kind> --ly-do \"<why>\"`.",
+                open_count, next_step
+            );
+            let _ = queue_pending_reminder(workspace_root, s, "UNFINISHED", &stuck_msg);
+        }
         return HookDecision::allow();
     }
-    let card = GuidanceRepo::format_4part_card(
-        "UNFINISHED",
-        &format!(
-            "{} open task(s) remain in active implement plan.",
-            open_count
-        ),
+    let full = format!(
+        "[TDQ:UNFINISHED] {} open task(s). Keep working to the approved spec: mark [~], test, mark [x]. Small drift → `lech add`, continue; only true blockers → `tdq_state.py pause --loai <kind> --ly-do \"<why>\"`.{}",
+        open_count, next_step
     );
-    HookDecision::continue_run(card)
+    let capped: String = full.chars().take(MAX_UNFINISHED_CHARS).collect();
+    let detail = capped.strip_prefix("[TDQ:UNFINISHED] ").unwrap_or(&capped);
+    HookDecision::continue_run(GuidanceRepo::format_4part_card("UNFINISHED", detail))
+}
+
+/// Evaluate pure-Rust Stop plan streak (also used by unit checks).
+pub fn evaluate_open_plan_stop(workspace_root: &Path) -> HookDecision {
+    evaluate_open_plan_stop_with_sid(workspace_root, None)
 }
 
 /// Hybrid Stop entrypoint: routes subagents to Python SubagentStop; allows terminal/idle leader.
 pub fn handle_stop_streak(payload: &HookPayload, workspace_root: &Path) -> RouteOutcome {
     let sid = payload.canonical_session_id();
-    if payload.continuation_active == Some(true) {
-        return RouteOutcome::Decided(HookDecision::allow());
-    }
     if is_terminal_stop(payload) {
         mark_turn_closed(workspace_root, &sid);
         return RouteOutcome::Decided(HookDecision::allow());
@@ -85,36 +172,52 @@ pub fn handle_stop_streak(payload: &HookPayload, workspace_root: &Path) -> Route
         mark_turn_closed(workspace_root, &sid);
         return RouteOutcome::Decided(HookDecision::allow());
     }
+    if payload.continuation_active == Some(true) {
+        let decision = evaluate_open_plan_stop_with_sid(workspace_root, Some(&sid));
+        if decision.decision == crate::protocol::DecisionKind::Allow {
+            mark_turn_closed(workspace_root, &sid);
+        }
+        return RouteOutcome::Decided(decision);
+    }
+    if matches!(phase, "report" | "qc") {
+        return RouteOutcome::DelegatePython;
+    }
     let rows = read_turn_rows(workspace_root, &sid);
     let has_turn_start = rows
         .iter()
         .any(|r| r.get("kind").and_then(|v| v.as_str()) == Some("turn_start"));
-    let has_edited = rows.iter().any(|r| {
-        r.get("kind").and_then(|v| v.as_str()) == Some("observe")
+    let first_culprit = rows.iter().find_map(|r| {
+        if r.get("kind").and_then(|v| v.as_str()) == Some("observe")
             && r.get("event").and_then(|v| v.as_str()) == Some("edit")
-            && !r
-                .get("path")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .starts_with("docs/workinglog")
+        {
+            let p = r.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            if !p.is_empty() && !is_exempt_edit_path(p) {
+                return Some(p.chars().take(MAX_CULPRIT_CHARS).collect::<String>());
+            }
+        }
+        None
     });
     let has_log_written = rows.iter().any(|r| {
         r.get("kind").and_then(|v| v.as_str()) == Some("observe")
             && r.get("event").and_then(|v| v.as_str()) == Some("log_written")
     });
-    if has_edited && !has_log_written {
-        let log_rel = today_log_rel_for_state(state.as_ref());
-        let card = GuidanceRepo::format_4part_card(
-            "LOG",
-            &format!(
-                "Repo changed; run `tdq_finish.py --files <file> --log \"<summary>\"` before ending ({}).",
-                log_rel
-            ),
-        );
-        return RouteOutcome::Decided(HookDecision::continue_run(card));
+    if let Some(culprit) = first_culprit {
+        if !has_log_written {
+            let log_rel = today_log_rel_for_state(state.as_ref());
+            if has_turn_start && workspace_root.join(&log_rel).is_file() {
+                return RouteOutcome::DelegatePython;
+            }
+            let detail = format!(
+                "Repo changed ({}), {} not appended. Run `tdq_finish.py --files <file> --log \"<summary>\"`, no hand Edit. Then reprint the last chat block VERBATIM (question + options + the ➤ line), no summarising.",
+                culprit, log_rel
+            );
+            return RouteOutcome::Decided(HookDecision::continue_run(
+                GuidanceRepo::format_4part_card("LOG", &detail),
+            ));
+        }
     }
     if !has_turn_start && !rows.iter().any(|r| r.get("kind").and_then(|v| v.as_str()) == Some("remind")) {
-        let decision = evaluate_open_plan_stop(workspace_root);
+        let decision = evaluate_open_plan_stop_with_sid(workspace_root, Some(&sid));
         if decision.decision == crate::protocol::DecisionKind::Allow {
             mark_turn_closed(workspace_root, &sid);
         }
@@ -203,15 +306,22 @@ mod tests {
             continuation_active: Some(true),
             ..Default::default()
         };
+        // Streak 2 with continuationActive=True still enforces UNFINISHED (SH3 parity), streak 3 -> Allow + turn_closed
+        assert!(matches!(
+            handle_stop_streak(&stop_hook_active, &tmp),
+            RouteOutcome::Decided(d) if d.decision == DecisionKind::Continue
+        ));
+        let open_meta = crate::storage::TurnMeta {
+            last_user_sig: "ui:2".to_string(),
+            turn_closed: false,
+            ..Default::default()
+        };
+        assert!(crate::storage::write_turn_meta(&tmp, "sid-002", &open_meta).is_ok());
         assert!(matches!(
             handle_stop_streak(&stop_hook_active, &tmp),
             RouteOutcome::Decided(d) if d.decision == DecisionKind::Allow
         ));
-        assert_eq!(
-            evaluate_open_plan_stop(&tmp).decision,
-            DecisionKind::Continue
-        );
-        assert_eq!(evaluate_open_plan_stop(&tmp).decision, DecisionKind::Allow);
+        assert!(crate::storage::read_turn_meta(&tmp, "sid-002").unwrap().turn_closed);
 
         let sub_stop = HookPayload {
             conversation_id: Some("sub-001".to_string()),

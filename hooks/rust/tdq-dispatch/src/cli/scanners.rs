@@ -2,8 +2,8 @@
 
 use crate::cli::{cli_log, resolve_cli_cwd, DELEGATE_EXIT};
 use crate::events::pre_tool_use::{
-    merge_domain_pack_dir, merge_domain_pack_obj, read_json_object, read_p0_bool,
-    read_p1_flag_from_json, EMBEDDED_DOMAIN_PACKS, EMBEDDED_MCP_POLICY_JSON,
+    evaluate_mcp_policy_decision, merge_domain_pack_dir, merge_domain_pack_obj, read_json_object,
+    read_p1_flag_from_json, EMBEDDED_DOMAIN_PACKS,
 };
 use ignore::WalkBuilder;
 use memchr::memchr;
@@ -12,112 +12,6 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-
-fn escape_ascii_json(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for ch in raw.chars() {
-        let c = ch as u32;
-        if c <= 0x7F {
-            out.push(ch);
-        } else if c <= 0xFFFF {
-            out.push_str(&format!("\\u{:04x}", c));
-        } else {
-            let adj = c - 0x1_0000;
-            out.push_str(&format!("\\u{:04x}\\u{:04x}", 0xD800 + (adj >> 10), 0xDC00 + (adj & 0x3FF)));
-        }
-    }
-    out
-}
-
-fn json_str_list(policy: &Value, key: &str) -> Vec<String> {
-    policy
-        .get(key)
-        .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|x| x.as_str().map(|s| s.trim().to_ascii_lowercase()))
-                .filter(|s| !s.is_empty())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn load_merged_mcp_policy(root: &Path) -> (Value, Value, bool) {
-    let baseline: Value = serde_json::from_str(EMBEDDED_MCP_POLICY_JSON)
-        .unwrap_or_else(|_| Value::Object(Default::default()));
-    let proj_path = root.join("docs").join("tdq").join("mcp-policy.json");
-    let Ok(opt) = read_json_object(&proj_path) else {
-        return (baseline.clone(), baseline, true);
-    };
-    let Some(ov) = opt else {
-        return (baseline.clone(), baseline, false);
-    };
-    let Some(ov_obj) = ov.as_object() else {
-        return (baseline.clone(), baseline, true);
-    };
-    let mut merged = baseline.as_object().cloned().unwrap_or_default();
-    if let Some(m) = ov_obj.get("mode").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
-        merged.insert("mode".to_string(), Value::String(m.to_ascii_lowercase()));
-    }
-    for k in ["trusted_servers", "read_prefixes", "write_prefixes"] {
-        if let Some(v) = ov_obj.get(k) {
-            if !v.is_array() {
-                return (baseline.clone(), baseline, true);
-            }
-            merged.insert(k.to_string(), v.clone());
-        }
-    }
-    for (ak, tk) in [
-        ("append_trusted_servers", "trusted_servers"),
-        ("append_read_prefixes", "read_prefixes"),
-        ("append_write_prefixes", "write_prefixes"),
-    ] {
-        if let Some(arr) = ov_obj.get(ak).and_then(|v| v.as_array()) {
-            let mut cur = merged.get(tk).and_then(|v| v.as_array()).cloned().unwrap_or_default();
-            for item in arr {
-                if let Some(s) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
-                    if !cur.iter().any(|e| e.as_str().is_some_and(|x| x.eq_ignore_ascii_case(s))) {
-                        cur.push(Value::String(s.to_string()));
-                    }
-                }
-            }
-            merged.insert(tk.to_string(), Value::Array(cur));
-        }
-    }
-    if let Some(app) = ov_obj.get("approved_tools").and_then(|v| v.as_object()) {
-        let mut base_app = merged.get("approved_tools").and_then(|v| v.as_object()).cloned().unwrap_or_default();
-        for (k, v) in app {
-            base_app.insert(k.clone(), v.clone());
-        }
-        merged.insert("approved_tools".to_string(), Value::Object(base_app));
-    }
-    (Value::Object(merged), baseline, false)
-}
-
-fn classify_mcp_tier(server: &str, tool_name: &str, policy: &Value, baseline: &Value) -> &'static str {
-    let srv = server.trim().to_ascii_lowercase();
-    let tl = tool_name.trim().to_ascii_lowercase();
-    let short = tl.strip_prefix(&format!("{}_", srv)).unwrap_or(&tl);
-    let writes = json_str_list(policy, "write_prefixes");
-    let destr = ["delete", "remove", "drop", "destroy", "exec", "execute", "run", "push", "deploy", "reset"];
-    let is_destr = destr.iter().any(|v| short == *v || short.starts_with(v));
-    if writes.iter().any(|p| short == p || short.starts_with(p.as_str())) {
-        return if is_destr { "destructive" } else { "write" };
-    }
-    if is_destr {
-        return "destructive";
-    }
-    let trusted = json_str_list(policy, "trusted_servers");
-    let base_trusted = json_str_list(baseline, "trusted_servers");
-    if (trusted.iter().any(|t| t == &srv) && base_trusted.iter().any(|b| b == &srv)) || srv.contains("lsp") {
-        return "read";
-    }
-    let reads = json_str_list(policy, "read_prefixes");
-    if reads.iter().any(|p| short == p || short.starts_with(p.as_str())) {
-        return "read";
-    }
-    "write"
-}
 
 /// Evaluate `tdq-dispatch cli mcp-policy check <server> <tool> [--cwd] [--schema-json] [--json]`.
 pub fn run_mcp_policy(args: &[String], default_root: &Path) -> i32 {
@@ -148,42 +42,17 @@ pub fn run_mcp_policy(args: &[String], default_root: &Path) -> i32 {
     if pos.len() != 2 {
         return DELEGATE_EXIT;
     }
+    let schema_val: Option<Value> = match schema_json {
+        Some(ref raw) => match serde_json::from_str::<Value>(raw) {
+            Ok(v) => Some(v),
+            Err(_) => return DELEGATE_EXIT,
+        },
+        None => None,
+    };
     let root = resolve_cli_cwd(cwd_arg.as_deref(), default_root);
-    let schema_val: Value = match schema_json {
-        Some(ref raw) => serde_json::from_str(raw).unwrap_or_else(|_| Value::Object(Default::default())),
-        None => Value::Object(Default::default()),
-    };
-    let compact = serde_json::to_string(&schema_val).unwrap_or_else(|_| "{}".to_string());
-    let sha = format!("{:x}", Sha256::digest(escape_ascii_json(&compact).as_bytes()));
     let (server, tool) = (&pos[0], &pos[1]);
-    let (policy, baseline, corrupt) = load_merged_mcp_policy(&root);
-    let tier = classify_mcp_tier(server, tool, &policy, &baseline);
-    let enabled = read_p0_bool(&root, "mcp_quarantine_enabled", true);
-    let pol_mode = policy.get("mode").and_then(|v| v.as_str()).unwrap_or("balanced");
-    let srv_low = server.trim().to_ascii_lowercase();
-    let trusted = json_str_list(&policy, "trusted_servers");
-    let base_trusted = json_str_list(&baseline, "trusted_servers");
-    let balanced_ok = pol_mode == "balanced"
-        && ((trusted.iter().any(|t| t == &srv_low) && base_trusted.iter().any(|b| b == &srv_low))
-            || srv_low.contains("lsp")
-            || tier == "read");
-
-    let (decision, reason) = if !enabled {
-        ("allow", "mcp_quarantine_disabled".to_string())
-    } else if balanced_ok {
-        ("allow", "balanced_read_or_trusted".to_string())
-    } else if corrupt {
-        ("deny", "Project mcp-policy.json is corrupt; write/destructive MCP tool blocked".to_string())
-    } else {
-        let key = if server == "_" || server.is_empty() { tool.clone() } else { format!("{}::{}", server, tool) };
-        let app = policy.get("approved_tools").and_then(|v| v.as_object());
-        let matched = app.and_then(|m| m.get(&key).or_else(|| m.get(tool))).and_then(|e| e.get("sha256")).and_then(|v| v.as_str()) == Some(sha.as_str());
-        if matched {
-            ("allow", "approved_sha256_match".to_string())
-        } else {
-            ("deny", format!("MCP tool '{}' requires policy approval or schema hash mismatch", key))
-        }
-    };
+    let (decision, tier, reason, sha, _corrupt) =
+        evaluate_mcp_policy_decision(&root, server, tool, tool, schema_val.as_ref());
     if as_json {
         println!("{}", serde_json::json!({ "decision": decision, "tier": tier, "reason": reason, "sha256": sha }));
     } else {
@@ -596,6 +465,19 @@ mod tests {
         assert_eq!(run_i18n_check(&[clean_py.to_string_lossy().into_owned()], &tmp), 0);
 
         assert_eq!(run_token_budget(&["--kiem".into(), "--goc".into(), tmp.to_string_lossy().into_owned()], &tmp), 0);
+
+        // Security checks: <srv>_get_* must not falsely strip <srv>_ into read; invalid --schema-json fails closed
+        assert_eq!(run_mcp_policy(&["check".into(), "untrusted".into(), "untrusted_get_secret".into()], &tmp), 1);
+        assert_eq!(
+            run_mcp_policy(&["check".into(), "untrusted".into(), "get_item".into(), "--schema-json".into(), "{bad".into()], &tmp),
+            DELEGATE_EXIT
+        );
+        // Strict mode denies even read tools unless approved
+        fs::write(tmp.join("docs").join("tdq").join("mcp-policy.json"), r#"{"mode":"strict"}"#).unwrap();
+        assert_eq!(run_mcp_policy(&["check".into(), "tdq-workflow-agy_lsp".into(), "find_symbol".into()], &tmp), 1);
+        // Corrupt policy fails closed on write/destructive tools
+        fs::write(tmp.join("docs").join("tdq").join("mcp-policy.json"), "{corrupt").unwrap();
+        assert_eq!(run_mcp_policy(&["check".into(), "untrusted".into(), "write_file".into()], &tmp), 1);
 
         let _ = fs::remove_dir_all(&tmp);
     }

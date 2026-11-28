@@ -224,7 +224,10 @@ def test_repo_root_python_hook_fallback_and_missing_optional_addons(
     _isolate_sandbox_home(monkeypatch, tmp_path, preserve_archify=True)
     data_dir = tmp_path / "repo_data"
 
-    with mock.patch.object(tdq_devtool_mcp, "get_chrome_executable", return_value=""):
+    with (
+        mock.patch.object(tdq_devtool_mcp, "get_chrome_executable", return_value=""),
+        mock.patch.object(sim_verify, "_resolve_rust_binary", return_value=None),
+    ):
         result = sim_verify.run_simulate_verify(plugin_root=WORKTREE_ROOT, data_dir=data_dir)
 
     assert result["core_gate"] == "PASS"

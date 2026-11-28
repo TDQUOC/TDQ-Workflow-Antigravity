@@ -168,19 +168,22 @@ pub fn route_post_tool_use(payload: &HookPayload, workspace_root: &Path) -> Rout
         norm.tool_name.as_str(),
         "invoke_subagent" | "swarm" | "define_subagent" | "Task" | "Agent"
     ) {
+        let caller_sid = payload.canonical_session_id();
         if let (Some(conv_id), Some(role)) = (
             extract_spawned_conversation_id(payload),
             extract_subagent_role_arg(&norm, payload),
         ) {
-            let prompt = norm
-                .args
-                .get("Prompt")
-                .or_else(|| norm.args.get("prompt"))
-                .or_else(|| norm.args.get("brief"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let task = extract_task_code(if prompt.is_empty() { &role } else { prompt });
-            register_sessions_role(workspace_root, &conv_id, &role, &task);
+            if conv_id != caller_sid {
+                let prompt = norm
+                    .args
+                    .get("Prompt")
+                    .or_else(|| norm.args.get("prompt"))
+                    .or_else(|| norm.args.get("brief"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let task = extract_task_code(if prompt.is_empty() { &role } else { prompt });
+                register_sessions_role(workspace_root, &conv_id, &role, &task);
+            }
         }
         return RouteOutcome::Decided(HookDecision::empty_json());
     }

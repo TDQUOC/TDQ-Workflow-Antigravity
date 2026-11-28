@@ -508,7 +508,7 @@ pub fn read_sessions_role(workspace_root: &Path, sid: &str) -> Option<SessionRol
     map.get(sid).cloned()
 }
 
-/// Persist subagent role into `docs/tdq/.tdq-runtime/sessions.json`.
+/// Persist subagent role into `docs/tdq/.tdq-runtime/sessions.json` (write-once per `sid`).
 pub fn register_sessions_role(workspace_root: &Path, sid: &str, role: &str, task: &str) {
     if sid.trim().is_empty() || role.trim().is_empty() {
         return;
@@ -519,6 +519,9 @@ pub fn register_sessions_role(workspace_root: &Path, sid: &str, role: &str, task
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
+    if map.contains_key(sid) {
+        return;
+    }
     map.insert(
         sid.to_string(),
         serde_json::json!({
@@ -830,6 +833,10 @@ fn ccr_secret_rules() -> &'static [SecretRule] {
                 "${1}***",
             ),
             (
+                r#"(?i)(^|[\s"'])(--?[a-z0-9._-]{0,64}?(?:key|token|secret|password|passwd|pwd|credential|auth)[a-z0-9._-]{0,64}[=\s])([^\s&"'\r\n]+)"#,
+                "${1}${2}***",
+            ),
+            (
                 r#"\b([A-Z][A-Z0-9_]{0,64}(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIAL|AUTH)[A-Z0-9_]{0,64}=)([^\s&"'\r\n]+)"#,
                 "${1}***",
             ),
@@ -860,6 +867,69 @@ pub fn redact_ccr_secrets(content: &str) -> String {
         }
     }
     current.into_owned()
+}
+
+fn collect_home_path_variants() -> Vec<String> {
+    let mut raw_dirs = Vec::new();
+    for key in ["HOME", "USERPROFILE"] {
+        if let Ok(val) = std::env::var(key) {
+            raw_dirs.push(val);
+        }
+    }
+    let mut set = std::collections::BTreeSet::new();
+    for raw in raw_dirs {
+        let cleaned = raw.trim().trim_end_matches(['/', '\\']);
+        if cleaned.len() < 4 || cleaned == "~" {
+            continue;
+        }
+        let fwd = cleaned.replace('\\', "/");
+        let bwd = cleaned.replace('/', "\\");
+        set.insert(fwd);
+        if bwd.contains('\\') {
+            set.insert(bwd.replace('\\', "\\\\"));
+        }
+        set.insert(bwd);
+    }
+    let mut variants: Vec<String> = set.into_iter().collect();
+    variants.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    variants
+}
+
+fn is_home_path_tail(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-')
+}
+
+/// Replace current user home directory paths (forward and backslash forms) with `~`.
+pub fn mask_home_paths(content: &str) -> String {
+    let mut out = content.to_string();
+    for variant in collect_home_path_variants() {
+        let ci = cfg!(windows)
+            || (variant.len() >= 2
+                && variant.as_bytes()[0].is_ascii_alphabetic()
+                && variant.as_bytes()[1] == b':');
+        let hay = if ci { out.to_ascii_lowercase() } else { out.clone() };
+        let needle = if ci { variant.to_ascii_lowercase() } else { variant.clone() };
+        if !hay.contains(&needle) {
+            continue;
+        }
+        let mut rebuilt = String::with_capacity(out.len());
+        let mut cursor = 0usize;
+        while let Some(pos) = hay[cursor..].find(&needle) {
+            let start = cursor + pos;
+            let end = start + needle.len();
+            let boundary_ok = out[end..].chars().next().is_none_or(|c| !is_home_path_tail(c));
+            rebuilt.push_str(&out[cursor..start]);
+            if boundary_ok {
+                rebuilt.push('~');
+            } else {
+                rebuilt.push_str(&out[start..end]);
+            }
+            cursor = end;
+        }
+        rebuilt.push_str(&out[cursor..]);
+        out = rebuilt;
+    }
+    out
 }
 
 /// Store large response in CCR store and return reference marker if threshold exceeded.

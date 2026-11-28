@@ -12,6 +12,14 @@ fn read_state_v6(workspace_root: &Path) -> Option<Value> {
     if val.get("schema_version").and_then(|v| v.as_i64()) != Some(6) {
         return None;
     }
+    if let Some(ph) = val.get("phase").and_then(|v| v.as_str()) {
+        if !matches!(
+            ph,
+            "idle" | "analyze" | "spec" | "plan" | "mode" | "implement" | "qc" | "report"
+        ) {
+            return None;
+        }
+    }
     val.is_object().then_some(val)
 }
 
@@ -148,6 +156,14 @@ mod tests {
         assert_eq!(run_state_get(&["missing_key".to_string()], &tmp), DELEGATE_EXIT);
         assert_eq!(run_state_next(&["--brief".to_string()], &tmp), 0);
         assert_eq!(run_state_next(&[], &tmp), DELEGATE_EXIT);
+
+        // Legacy removed phase (`diagram`) must delegate to Python for auto-upgrade to `spec`
+        fs::write(
+            tmp.join("docs").join("tdq").join("state.json"),
+            json!({ "schema_version": 6, "active_request": "req1", "lane": "full", "phase": "diagram" }).to_string(),
+        )
+        .unwrap();
+        assert_eq!(run_state_get(&["phase".to_string()], &tmp), DELEGATE_EXIT);
 
         let _ = fs::remove_dir_all(&tmp);
     }

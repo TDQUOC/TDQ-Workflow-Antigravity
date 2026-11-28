@@ -173,6 +173,87 @@ def chon_theo_duong_dan(path, sources):
 
 # ---------- (c) reverse import closure ----------
 
+AST_INDEX_PATH = ("docs", "tdq", "cache", "ast-index.json")
+AST_INDEX_VERSION = 1
+
+
+def _ast_cache_path(repo):
+    return os.path.join(repo, *AST_INDEX_PATH)
+
+
+def _load_ast_cache(repo):
+    path = _ast_cache_path(repo)
+    empty = {"version": AST_INDEX_VERSION, "entries": {}}
+    if not os.path.isfile(path):
+        return empty
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        _log("ast-index cache reset (unreadable or corrupt JSON)")
+        return empty
+    if (not isinstance(data, dict) or data.get("version") != AST_INDEX_VERSION
+            or not isinstance(data.get("entries"), dict)):
+        _log("ast-index cache reset (invalid schema)")
+        return empty
+    return data
+
+
+def _save_ast_cache(repo, cache):
+    path = _ast_cache_path(repo)
+    folder = os.path.dirname(path)
+    tmp_path = None
+    try:
+        os.makedirs(folder, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=folder, prefix=".ast-index-", suffix=".tmp", delete=False
+        ) as fh:
+            tmp_path = fh.name
+            json.dump(cache, fh, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp_path, path)
+    except OSError:
+        if tmp_path and os.path.exists(tmp_path):
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_path)
+
+
+def _file_stat_key(full_path):
+    try:
+        st = os.stat(full_path)
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
+def _cache_slot(cache, rel_path, stat_key):
+    """Return existing valid cache entry dict or reset a fresh one for `rel_path`."""
+    entries = cache["entries"]
+    entry = entries.get(rel_path)
+    mtime_ns, size = stat_key
+    if isinstance(entry, dict) and entry.get("mtime_ns") == mtime_ns and entry.get("size") == size:
+        return entry
+    fresh = {"mtime_ns": mtime_ns, "size": size}
+    entries[rel_path] = fresh
+    return fresh
+
+
+def _imports_for_py(full_path, rel_path, ast_cache, dirty):
+    stat_key = _file_stat_key(full_path) if ast_cache is not None else None
+    if stat_key is not None:
+        slot = _cache_slot(ast_cache, rel_path, stat_key)
+        if "imports" in slot:
+            return slot["imports"]
+    try:
+        tree = ast.parse(_doc(full_path))
+        imports = sorted(_ten_import(tree))
+    except SyntaxError:
+        imports = None
+    if stat_key is not None:
+        slot["imports"] = imports
+        dirty[0] = True
+    return imports
+
+
 def _ten_import(tree):
     """Top-level module names a parsed file imports, anywhere in its body."""
     names = set()
@@ -187,8 +268,11 @@ def _ten_import(tree):
     return names
 
 
-def do_thi_import(repo, dirs=SOURCE_DIRS):
+def do_thi_import(repo, dirs=SOURCE_DIRS, ast_cache=None, _dirty=None):
     """{module name: set of module names it imports} over the `.py` files directly in `dirs`."""
+    own_cache = ast_cache is None
+    cache = _load_ast_cache(repo) if own_cache else ast_cache
+    dirty = [False] if _dirty is None else _dirty
     graph = {}
     for d in dirs:
         folder = os.path.join(repo, *d.split("/"))
@@ -197,11 +281,12 @@ def do_thi_import(repo, dirs=SOURCE_DIRS):
         for name in sorted(os.listdir(folder)):
             if not name.endswith(".py"):
                 continue
-            try:
-                tree = ast.parse(_doc(os.path.join(folder, name)))
-            except SyntaxError:
-                continue
-            graph.setdefault(name[:-3], set()).update(_ten_import(tree))
+            rel_path = chuan_hoa(f"{d}/{name}")
+            imports = _imports_for_py(os.path.join(folder, name), rel_path, cache, dirty)
+            if imports is not None:
+                graph.setdefault(name[:-3], set()).update(imports)
+    if own_cache and dirty[0]:
+        _save_ast_cache(repo, cache)
     return graph
 
 
@@ -367,11 +452,28 @@ def thu_muc_bi_quet(source):
     return dirs
 
 
-def chon_theo_quet(top_dirs, sources):
+def _scan_dirs_cached(name, src, repo, ast_cache, dirty):
+    if repo is None or ast_cache is None:
+        return thu_muc_bi_quet(src)
+    stat_key = _file_stat_key(os.path.join(repo, TEST_DIR, name))
+    if stat_key is None:
+        return thu_muc_bi_quet(src)
+    slot = _cache_slot(ast_cache, f"{TEST_DIR}/{name}", stat_key)
+    if "scan_dirs" in slot:
+        raw = slot["scan_dirs"]
+        return None if raw is None else set(raw)
+    scanned = thu_muc_bi_quet(src)
+    slot["scan_dirs"] = None if scanned is None else sorted(scanned)
+    dirty[0] = True
+    return scanned
+
+
+def chon_theo_quet(top_dirs, sources, repo=None, ast_cache=None, _dirty=None):
     """Test modules that scan any of `top_dirs`; an unparsable test counts as a scanner."""
     chosen = set()
+    dirty = [False] if _dirty is None else _dirty
     for m, src in sources.items():
-        scanned = thu_muc_bi_quet(src)
+        scanned = _scan_dirs_cached(m, src, repo, ast_cache, dirty)
         if scanned is None or scanned & top_dirs:
             chosen.add(m)
     return chosen
@@ -421,7 +523,7 @@ def _ly_do_khong_doc_duoc(paths, repo):
     return None
 
 
-def _chon(paths, repo, sources, quet=True, truc_tiep=False):
+def _chon(paths, repo, sources, quet=True, truc_tiep=False, ast_cache=None, _dirty=None):
     chosen = set()
     graph = test_graph = None
     for p in paths:
@@ -433,15 +535,16 @@ def _chon(paths, repo, sources, quet=True, truc_tiep=False):
             if truc_tiep:
                 chosen |= chon_theo_ten_module({name[:-3]}, sources)
             else:
-                graph = do_thi_import(repo) if graph is None else graph
+                graph = do_thi_import(repo, ast_cache=ast_cache, _dirty=_dirty) if graph is None else graph
                 chosen |= chon_theo_ten_module(bao_dong_nguoc(name[:-3], graph), sources)
         elif _la_module_phu_test(p):
             if test_graph is None:
-                test_graph = do_thi_import(repo, (TEST_DIR,))
+                test_graph = do_thi_import(repo, (TEST_DIR,), ast_cache=ast_cache, _dirty=_dirty)
             chosen |= {m + ".py" for m in bao_dong_nguoc(name[:-3], test_graph)
                        if m + ".py" in sources}
     if quet:
-        chosen |= chon_theo_quet({p.split("/")[0] for p in paths}, sources)
+        chosen |= chon_theo_quet({p.split("/")[0] for p in paths}, sources,
+                                 repo=repo, ast_cache=ast_cache, _dirty=_dirty)
     return chosen
 
 
@@ -455,7 +558,12 @@ def ban_kinh(files, repo, ep_tron_bo=True, quet=True, truc_tiep=False):
     if reason:
         return everything, reason
     sources = _nguon_test(repo)
-    chosen = _chon(paths, repo, sources, quet=quet, truc_tiep=truc_tiep)
+    ast_cache = _load_ast_cache(repo)
+    dirty = [False]
+    chosen = _chon(paths, repo, sources, quet=quet, truc_tiep=truc_tiep,
+                   ast_cache=ast_cache, _dirty=dirty)
+    if dirty[0]:
+        _save_ast_cache(repo, ast_cache)
     if ep_tron_bo and everything and len(chosen) >= NGUONG_TRON_BO * len(everything):
         return everything, "radius %d/%d modules reaches the %d%% threshold" % (
             len(chosen), len(everything), round(NGUONG_TRON_BO * 100))

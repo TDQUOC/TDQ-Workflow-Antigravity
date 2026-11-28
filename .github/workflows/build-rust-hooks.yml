@@ -1,5 +1,8 @@
 name: Build Rust Hook Binaries
 
+permissions:
+  contents: read
+
 on:
   push:
     paths:

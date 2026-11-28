@@ -91,9 +91,13 @@ def _walk_jsonl(directory, min_mtime=None):
         return files, errors
     except OSError:
         return files, [Path(directory)]
-    for base, _, names in os.walk(directory, onerror=errors.append):
+    for base, dirs, names in os.walk(directory, onerror=errors.append):
+        dirs[:] = [d for d in dirs if d != "chunks"]
+        has_compact = "transcript.jsonl" in names
         for name in names:
             if not name.endswith(".jsonl"):
+                continue
+            if has_compact and name == "transcript_full.jsonl":
                 continue
             path = Path(base) / name
             if min_mtime is None or _mtime_at_least(path, min_mtime):

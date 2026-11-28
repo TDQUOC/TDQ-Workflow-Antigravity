@@ -1,0 +1,161 @@
+{
+  "slug": "2026-11-28-1257-toi-uu-rust-va-he-thong-tdq",
+  "plan_file": "docs\\tdq\\plan\\2026-11-28-1257-toi-uu-rust-va-he-thong-tdq.md",
+  "plan_sha": "bc2d3ca5f4de77f8025b0e2b59081482f00cdea7ef7c3b77e8082bc76408e432",
+  "projection_version": "v1",
+  "projection_mode": "explicit",
+  "plan_assignment_sha": "fa92cb6ccdf07b4e47e62b4dd57c03cef7a2d940d8b2200bb19ab16190c82fd2",
+  "tasks": {
+    "T1.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "scripts/tdq_transcript.py",
+        "scripts/tdq_transcript_cache.py",
+        "scripts/tdq_timing.py",
+        "docs/tdq/timing.jsonl",
+        "tests/test_transcript.py",
+        "tests/test_transcript_cache.py",
+        "tests/test_timing.py"
+      ],
+      "dot": 1
+    },
+    "T1.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "scripts/tdq_state.py",
+        "scripts/i18n_check.py",
+        "scripts/tdq_test.py",
+        "scripts/tdq_meta_gate.py",
+        "tests/test_state.py",
+        "tests/test_i18n_check.py",
+        "tests/test_tdq_test.py",
+        "tests/test_meta_gate.py"
+      ],
+      "dot": 2
+    },
+    "T1.3": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "tools/install_agy_plugin.py",
+        "scripts/tdq_setup.py",
+        "tests/test_agy_launchers.py",
+        "tests/test_agy_host_setup.py"
+      ],
+      "dot": 1
+    },
+    "T1.4": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "scripts/tdq_rust_cli.py",
+        "tests/test_tdq_rust_cli.py"
+      ],
+      "dot": 1
+    },
+    "T2.1": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/Cargo.toml",
+        "hooks/rust/tdq-dispatch/Cargo.lock",
+        "hooks/rust/tdq-dispatch/build.rs",
+        "hooks/rust/tdq-dispatch/src/lib.rs",
+        "hooks/rust/tdq-dispatch/src/main.rs",
+        "hooks/rust/tdq-dispatch/src/command_parser.rs",
+        "hooks/rust/tdq-dispatch/src/storage.rs",
+        "hooks/rust/tdq-dispatch/src/lock.rs",
+        "hooks/rust/tdq-dispatch/src/events/mod.rs",
+        "hooks/rust/tdq-dispatch/src/events/session_start.rs",
+        "hooks/rust/tdq-dispatch/src/events/user_prompt_submit.rs"
+      ],
+      "dot": 1
+    },
+    "T2.2": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/protocol.rs",
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+        "hooks/rust/tdq-dispatch/src/events/post_tool_use.rs",
+        "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+        "hooks/rust/tdq-dispatch/src/events/pre_invocation.rs",
+        "hooks/rust/tdq-dispatch/src/main.rs",
+        "tests/test_rust_dispatch_parity.py"
+      ],
+      "dot": 3
+    },
+    "T2.3": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/mod.rs",
+        "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs",
+        "hooks/rust/tdq-dispatch/src/cli/scanners.rs",
+        "hooks/rust/tdq-dispatch/src/cli/ccr_hash.rs",
+        "hooks/rust/tdq-dispatch/src/lib.rs",
+        "hooks/rust/tdq-dispatch/src/main.rs"
+      ],
+      "dot": 4
+    },
+    "T3.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "scripts/tdq_state.py",
+        "scripts/mcp_policy.py",
+        "scripts/tdq_domains.py",
+        "scripts/i18n_check.py",
+        "scripts/token_budget.py",
+        "scripts/tdq_ccr.py",
+        "scripts/archify_artifacts.py",
+        "tests/test_tdq_rust_cli.py"
+      ],
+      "dot": 5
+    },
+    "T3.2": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/hooks.json",
+        "scripts/tdq_claude_hook_launcher.mjs",
+        "tests/test_claude_rust_hooks.py"
+      ],
+      "dot": 4
+    },
+    "T3.3": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        ".github/workflows/build-rust-hooks.yml",
+        "tools/build_agy_plugin.py",
+        "scripts/build_portable.py",
+        "tests/test_build_portable.py",
+        "tests/test_agy_plugin_validate.py"
+      ],
+      "dot": 5
+    },
+    "T4.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/bin/tdq-dispatch.exe",
+        "bin/tdq-dispatch.exe",
+        "tests/test_rust_latency_benchmark.py",
+        "tests/test_rust_dispatch_parity.py"
+      ],
+      "dot": 6
+    },
+    "T4.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "tests/test_tdq_rust_cli.py",
+        "tests/test_claude_rust_hooks.py"
+      ],
+      "dot": 7
+    }
+  }
+}

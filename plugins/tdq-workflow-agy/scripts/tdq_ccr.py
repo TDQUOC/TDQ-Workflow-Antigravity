@@ -37,6 +37,7 @@ _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 import setup_status
+import tdq_rust_cli
 import utf8_io  # noqa: F401
 
 CCR_MIN_BYTES = 32 * 1024
@@ -612,8 +613,13 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _cmd_ingest(args: argparse.Namespace, store_dir: Path) -> int:
-    if args.path == "-":
+def _cmd_ingest(
+    args: argparse.Namespace, store_dir: Path, raw_override: bytes | None = None
+) -> int:
+    if raw_override is not None:
+        raw = raw_override
+        source = ""
+    elif args.path == "-":
         raw = sys.stdin.buffer.read()
         source = ""
     else:
@@ -644,15 +650,58 @@ def _cmd_gc(args: argparse.Namespace, store_dir: Path) -> int:
     return 0
 
 
+def _read_ingest_stdin(args: argparse.Namespace) -> tuple[bytes | None, str | None]:
+    """Buffer stdin once for `ingest -` so Python fallback keeps exact bytes."""
+    if args.command != "ingest" or args.path != "-":
+        return None, None
+    raw = sys.stdin.buffer.read()
+    try:
+        return raw, raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw, None
+
+
+def _try_rust_ccr(
+    args: argparse.Namespace,
+    argv: list[str] | None,
+    store_dir: Path,
+    stdin_bytes: bytes | None,
+    stdin_text: str | None,
+) -> int | None:
+    """Delegate eligible CCR subcommands to Rust CLI, returning exit code or None."""
+    win_crlf_risk = os.name == "nt" and stdin_bytes is not None and b"\n" in stdin_bytes
+    if (
+        (args.command == "retrieve" and not args.out)
+        or (stdin_bytes is not None and stdin_text is None)
+        or win_crlf_risk
+    ):
+        return None
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if not args.store_dir:
+        raw_argv.extend(["--store-dir", str(store_dir)])
+    res = tdq_rust_cli.try_run_rust_cli("ccr", raw_argv, stdin_text=stdin_text)
+    if res is None:
+        return None
+    if res[0] == 0 and args.command == "ingest" and "tdq_ccr:" not in res[2]:
+        _log("ingest handled by rust ccr")
+    sys.stderr.write(res[2])
+    sys.stdout.write(res[1])
+    return res[0]
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point returning 0 on success, 1 on runtime/integrity error."""
     parser = _build_parser()
     args = parser.parse_args(argv)
     store_dir = Path(args.store_dir) if args.store_dir else default_store_dir()
+    stdin_bytes, stdin_text = _read_ingest_stdin(args)
+    rust_rc = _try_rust_ccr(args, argv, store_dir, stdin_bytes, stdin_text)
+    if rust_rc is not None:
+        return rust_rc
 
     try:
         if args.command == "ingest":
-            return _cmd_ingest(args, store_dir)
+            return _cmd_ingest(args, store_dir, raw_override=stdin_bytes)
         if args.command == "summarize":
             print(summarize_file(args.path, store_dir=store_dir, cap_bytes=args.cap_bytes))
             return 0

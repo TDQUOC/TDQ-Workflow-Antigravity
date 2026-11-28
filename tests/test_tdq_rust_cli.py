@@ -328,11 +328,20 @@ def test_tdq_log_iso_timestamp_and_mute(
 
 @pytest.fixture(scope="session")
 def compiled_rust_bin() -> Path | None:
-    """Compile `tdq-dispatch` once per session when Cargo is available."""
+    """Locate existing native `tdq-dispatch` binary or compile once when Cargo is available."""
+    import tdq_rust_cli
+
+    existing = tdq_rust_cli.resolve_rust_cli_binary(ROOT)
+    if existing is not None and existing.is_file():
+        return existing
+    crate_dir = ROOT / "hooks" / "rust" / "tdq-dispatch"
+    exe = "tdq-dispatch.exe" if sys.platform.startswith("win") else "tdq-dispatch"
+    debug_bin = crate_dir / "target" / "debug" / exe
+    if debug_bin.is_file():
+        return debug_bin
     cargo = shutil.which("cargo")
     if cargo is None:
         return None
-    crate_dir = ROOT / "hooks" / "rust" / "tdq-dispatch"
     manifest = crate_dir / "Cargo.toml"
     lock_flag = "--locked" if (crate_dir / "Cargo.lock").is_file() else "--offline"
     proc = subprocess.run(
@@ -344,10 +353,8 @@ def compiled_rust_bin() -> Path | None:
         check=False,
     )
     assert proc.returncode == 0, f"cargo build failed:\n{proc.stdout}\n{proc.stderr}"
-    exe = "tdq-dispatch.exe" if sys.platform.startswith("win") else "tdq-dispatch"
-    bin_path = crate_dir / "target" / "debug" / exe
-    assert bin_path.is_file(), f"missing compiled binary at {bin_path}"
-    return bin_path
+    assert debug_bin.is_file(), f"missing compiled binary at {debug_bin}"
+    return debug_bin
 
 
 def _write_v6_state(project: Path, **overrides: object) -> Path:

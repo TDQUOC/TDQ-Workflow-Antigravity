@@ -13,7 +13,7 @@ use crate::storage::{
     count_code_edits_for_sha, effective_phase, is_search_window_unlocked, khoa_hien_tai,
     lsp_circuit_breaker_reason, maybe_bump_burden, now_iso_utc, queue_pending_reminder,
     read_plan_tick_state, read_read_ledger_rows, read_sessions_role, read_tdq_state,
-    read_turn_meta, register_sessions_role, reset_burden_checkpoint, search_ledger_path,
+    read_turn_meta, reset_burden_checkpoint, search_ledger_path,
     today_log_rel_for_state, unix_timestamp_f64, InvocationContext, ReadLedgerRow, TdqState,
 };
 use crate::RouteOutcome;
@@ -41,14 +41,14 @@ pub(crate) fn detect_subagent_role(
     workspace_root: &Path,
     sid: &str,
 ) -> Option<String> {
-    if let Some(rec) = read_sessions_role(workspace_root, sid) {
-        if !rec.role.trim().is_empty() {
-            return Some(rec.role);
-        }
-    }
     if let Some(ref atype) = payload.agent_type {
         if !atype.trim().is_empty() {
             return Some(atype.trim().to_string());
+        }
+    }
+    if let Some(rec) = read_sessions_role(workspace_root, sid) {
+        if !rec.role.trim().is_empty() {
+            return Some(rec.role);
         }
     }
     if let Some(ref tpath) = payload.transcript_path {
@@ -1104,7 +1104,61 @@ fn deny_quarantined_mcp(
     )
 }
 
-/// Evaluate balanced MCP quarantine policy matching `scripts/mcp_policy.py`.
+/// Single source of truth for MCP quarantine policy evaluation (hook + `cli mcp-policy`).
+pub(crate) fn evaluate_mcp_policy_decision(
+    workspace_root: &Path,
+    server: &str,
+    tool_name: &str,
+    raw_tool_name: &str,
+    schema_val: Option<&Value>,
+) -> (&'static str, &'static str, String, String, bool) {
+    let srv_norm = match server.trim() {
+        "" | "_" => "",
+        other => other,
+    };
+    let (policy, corrupt) = load_mcp_policy_merged(workspace_root);
+    let tier = classify_mcp_tier_rust(srv_norm, tool_name, &policy);
+    let sha = canonical_schema_sha256(schema_val);
+    if !read_p0_bool(workspace_root, "mcp_quarantine_enabled", true) {
+        return ("allow", tier, "mcp_quarantine_disabled".to_string(), sha, corrupt);
+    }
+    let mode = effective_mcp_mode(workspace_root, &policy);
+    let srv_low = srv_norm.to_ascii_lowercase();
+    let trusted = json_lower_list(&policy, "trusted_servers");
+    let baseline = load_mcp_baseline(workspace_root);
+    let baseline_trusted = json_lower_list(&baseline, "trusted_servers");
+    let is_full_trusted =
+        trusted.iter().any(|t| t == &srv_low) && baseline_trusted.iter().any(|b| b == &srv_low);
+    if mode == "balanced" && (is_full_trusted || srv_low.contains("lsp") || tier == "read") {
+        return ("allow", tier, "balanced_read_or_trusted".to_string(), sha, corrupt);
+    }
+    if corrupt {
+        return (
+            "deny",
+            tier,
+            "Project mcp-policy.json is corrupt; write/destructive MCP tool blocked".to_string(),
+            sha,
+            true,
+        );
+    }
+    if lookup_approved_sha(&policy, srv_norm, tool_name, raw_tool_name) == Some(sha.as_str()) {
+        return ("allow", tier, "approved_sha256_match".to_string(), sha, false);
+    }
+    let key = if srv_norm.is_empty() {
+        tool_name.to_string()
+    } else {
+        format!("{}::{}", srv_norm, tool_name)
+    };
+    (
+        "deny",
+        tier,
+        format!("MCP tool '{}' requires policy approval or schema hash mismatch", key),
+        sha,
+        false,
+    )
+}
+
+/// Evaluate balanced/strict MCP quarantine policy matching `scripts/mcp_policy.py`.
 pub(crate) fn evaluate_non_lsp_mcp_rust(
     workspace_root: &Path,
     norm: &NormalizedToolCall,
@@ -1113,27 +1167,19 @@ pub(crate) fn evaluate_non_lsp_mcp_rust(
     if !read_p0_bool(workspace_root, "mcp_quarantine_enabled", true) {
         return None;
     }
-    let (policy, corrupt) = load_mcp_policy_merged(workspace_root);
+    let (policy, _) = load_mcp_policy_merged(workspace_root);
     let (server, tool_name) = extract_mcp_server_and_tool(norm, &policy);
-    let tier = classify_mcp_tier_rust(&server, &tool_name, &policy);
-    let mode = effective_mcp_mode(workspace_root, &policy);
-    let srv_low = server.trim().to_ascii_lowercase();
-    let trusted = json_lower_list(&policy, "trusted_servers");
-    let baseline = load_mcp_baseline(workspace_root);
-    let baseline_trusted = json_lower_list(&baseline, "trusted_servers");
-    let is_full_trusted =
-        trusted.iter().any(|t| t == &srv_low) && baseline_trusted.iter().any(|b| b == &srv_low);
-    if mode == "balanced" && (is_full_trusted || srv_low.contains("lsp") || tier == "read") {
+    let (decision, tier, _reason, _sha, corrupt) = evaluate_mcp_policy_decision(
+        workspace_root,
+        &server,
+        &tool_name,
+        &norm.tool_name,
+        norm.args.get("_mcp_schema"),
+    );
+    if decision == "allow" {
         return None;
     }
-    if corrupt {
-        return Some(deny_quarantined_mcp(workspace_root, sid, &server, &tool_name, tier, true));
-    }
-    let sha = canonical_schema_sha256(norm.args.get("_mcp_schema"));
-    if lookup_approved_sha(&policy, &server, &tool_name, &norm.tool_name) == Some(sha.as_str()) {
-        return None;
-    }
-    Some(deny_quarantined_mcp(workspace_root, sid, &server, &tool_name, tier, false))
+    Some(deny_quarantined_mcp(workspace_root, sid, &server, &tool_name, tier, corrupt))
 }
 
 fn collect_required_git_grants(violations: &[GitPolicyViolation]) -> Vec<&'static str> {
@@ -1435,7 +1481,24 @@ fn try_rtk_rewrite(cmd: &str, role_opt: Option<&str>, parsed: &ParsedCommand, wo
         use std::os::windows::process::CommandExt;
         proc_cmd.creation_flags(0x0800_0000);
     }
-    let out = proc_cmd.output().ok()?;
+    let mut child = proc_cmd.spawn().ok()?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(5)),
+            Err(_) => {
+                let _ = child.kill();
+                return None;
+            }
+        }
+    }
+    let out = child.wait_with_output().ok()?;
     if !matches!(out.status.code(), Some(0 | 3)) {
         return None;
     }
@@ -1479,13 +1542,6 @@ fn handle_subagent_dispatch(
     let task = extract_task_id_from_text(if prompt.is_empty() { role } else { prompt });
     let model = norm.args.get("Model").or_else(|| norm.args.get("model")).and_then(|v| v.as_str()).unwrap_or("").trim();
     let effort = norm.args.get("effort").and_then(|v| v.as_str()).unwrap_or("").trim();
-    let target_sid = ["conversationId", "conversation_id", "agentId", "agent_id"]
-        .iter()
-        .find_map(|k| norm.args.get(*k).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()))
-        .unwrap_or("");
-    if !role.is_empty() && !target_sid.is_empty() {
-        register_sessions_role(workspace_root, target_sid, role, &task);
-    }
     append_turn_row(
         workspace_root,
         sid,
@@ -1505,7 +1561,7 @@ fn handle_subagent_dispatch(
             workspace_root,
             sid,
             "SUBAGENT",
-            &format!("Swarm add blocked while implement_mode={}. Set implement_mode=subagent first.", if mode.is_empty() { "unset" } else { mode }),
+            &format!("Swarm add blocked while implement_mode={}. Set implement_mode=subagent after user plan approval first.", if mode.is_empty() { "unset" } else { mode }),
         );
     }
     let ws_mode = norm.args.get("Workspace").and_then(|v| v.as_str()).unwrap_or("");
@@ -1907,11 +1963,11 @@ fn handle_read_tool(norm: &NormalizedToolCall, workspace_root: &Path, sid: &str)
     if dau == 0 && cuoi == 0 {
         let prev_whole = rows.iter().rev().find(|r| r.path == duong && r.dau == 0 && r.cuoi == 0);
         if prev_whole.is_some_and(|r| size >= 2048 && r.byte == size && r.mtime == mtime) && !already_whole {
-            remind_msg = Some(format!("[TDQ:DOC] {} ({} KB) already in context unchanged; use offset/limit or avoid re-read.", fname, size / 1024));
+            remind_msg = Some(format!("{} ({} KB) already in context unchanged; use offset/limit or avoid re-read.", fname, size / 1024));
         } else if !already_whole && size > 32768 {
             let ext_ok = Path::new(&duong).extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "json" | "jsonl" | "csv" | "log" | "yaml" | "yml"));
             if ext_ok {
-                remind_msg = Some(format!("[TDQ:DOC] Large data file '{}' ({} KB); summarize lossless via `py -3 scripts/tdq_ccr.py summarize \"{}\"`.", fname, size / 1024, duong));
+                remind_msg = Some(format!("Large data file '{}' ({} KB); summarize lossless via `py -3 scripts/tdq_ccr.py summarize \"{}\"`.", fname, size / 1024, duong));
             }
         }
     } else {
@@ -1919,14 +1975,14 @@ fn handle_read_tool(norm: &NormalizedToolCall, workspace_root: &Path, sid: &str)
             r.path == duong && r.mtime == mtime && ((r.dau == 0 && r.cuoi == 0) || read_overlap_ratio(dau, cuoi, r.dau, r.cuoi) >= 0.7)
         }).count();
         if lap_count >= 2 {
-            remind_msg = Some(format!("[TDQ:DOC] Lines {}-{} in '{}' overlap {} earlier reads (>= 70%). Stop re-reading.", dau, cuoi, fname, lap_count));
+            remind_msg = Some(format!("Lines {}-{} in '{}' overlap {} earlier reads (>= 70%). Stop re-reading.", dau, cuoi, fname, lap_count));
         }
     }
     let should_emit = remind_msg.is_some();
     append_read_ledger_row(workspace_root, &ReadLedgerRow { ts: unix_timestamp_f64(), session: sid.to_string(), path: duong, dau, cuoi, byte: size, mtime, da_nhac: should_emit });
     if let Some(msg) = remind_msg {
-        if queue_pending_reminder(workspace_root, sid, "READ", &msg) {
-            append_turn_row(workspace_root, sid, &serde_json::json!({ "ts": now_iso_utc(), "kind": "remind", "event": "remind", "session": sid, "code": "READ", "source_event": "PreToolUse", "force": true }));
+        if queue_pending_reminder(workspace_root, sid, "DOC", &msg) {
+            append_turn_row(workspace_root, sid, &serde_json::json!({ "ts": now_iso_utc(), "kind": "remind", "event": "remind", "session": sid, "code": "DOC", "source_event": "PreToolUse", "force": true }));
         }
     }
     RouteOutcome::Decided(HookDecision::allow())
