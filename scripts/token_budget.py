@@ -35,6 +35,7 @@ from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import tdq_rust_cli  # noqa: E402
 import utf8_io  # noqa: E402,F401 — imported so stdout/stderr become UTF-8
 
 FILE_KHOA = os.path.join("docs", "tdq", "token-budget.json")
@@ -157,6 +158,11 @@ def parse_args(argv):
 def main(argv):
     args = parse_args(argv)
     if args.kiem:
+        res = tdq_rust_cli.try_run_rust_cli("token-budget", ["--kiem", "--goc", str(args.goc)])
+        if res is not None:
+            sys.stderr.write(res[2])
+            sys.stdout.write(res[1])
+            return res[0]
         loi = kiem_khoa(args.goc)
         for d in loi:
             print(d)

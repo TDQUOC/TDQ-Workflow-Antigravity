@@ -27,6 +27,8 @@ import re
 import sys
 import tokenize
 from datetime import datetime
+
+import tdq_rust_cli
 import utf8_io  # noqa: E402,F401 — imported for its side effect: stdout/stderr become UTF-8
 
 EXIT_SYNTAX = 2
@@ -146,6 +148,12 @@ def scan_file(path):
 
 
 def main(argv):
+    if argv:
+        res = tdq_rust_cli.try_run_rust_cli("i18n-check", list(argv))
+        if res is not None:
+            sys.stderr.write(res[2])
+            sys.stdout.write(res[1])
+            return res[0]
     kind = None
     as_json = False
     paths = []
