@@ -20,10 +20,10 @@ user's document language `doc_lang` (deliberate repetition — the original is
    Before the approval gate, author and bind the HTML preview per
    [Archify BA](references/archify-ba.md); disclose any fallback instead of linking missing output.
    Sections that MUST be there: goal & scope (in/out) · **Lộ trình** (copied from the <!-- i18n-allow: canonical spec section names -->
-   brief: which phase runs, dropped, skill used, why) · **Ranh giới module** (§2b — lane full) ·
-   a measurable output · **Luồng & Sơ đồ kiến trúc** (§2c — Mermaid, before/after and bound Archify preview when available) ·
-   approach + reason · **Năng lực & công cụ** (§3b — verdict table checked by R8) ·
-   **Giải thuật cốt lõi** (§3c — step-by-step logic, O(T), O(S), edge cases) ·
+   brief: which phase runs, dropped, skill used, why) · **Ranh giới module** (§2b — lane full) · <!-- i18n-allow -->
+   a measurable output · **Luồng & Sơ đồ kiến trúc** (§2c — Mermaid, before/after and bound Archify preview when available) · <!-- i18n-allow -->
+   approach + reason · **Năng lực & công cụ** (§3b — verdict table checked by R8) · <!-- i18n-allow -->
+   **Giải thuật cốt lõi** (§3c — step-by-step logic, O(T), O(S), edge cases) · <!-- i18n-allow -->
    **Mental Model cho Fresher** (§3d — analogy + glossary) ·
    standing requirements (log service ON by default, no placeholder, a test per part) ·
    constraints & risks · QC scope + Definition of Done (visual checks per [vision-test-loop.md](../tdq-build/references/vision-test-loop.md)).
@@ -34,7 +34,7 @@ user's document language `doc_lang` (deliberate repetition — the original is
    who really imports and calls whom — `mcp_tdq-workflow-agy_lsp_find_references` on the module's entry symbols,
    `mcp_tdq-workflow-agy_lsp_go_to_definition` on what it pulls in. Guessing the boundary from folder names is a
    defect. <!-- i18n-allow: canonical rule sentence in the default language -->
-   The 3-layer search order is a MANDATORY rule (BẮT BUỘC) in every phase. Read sections 1
+   The 3-layer search order is a MANDATORY rule (BẮT BUỘC) in every phase. Read sections 1 <!-- i18n-allow -->
    and 2 of `skills/tdq-setup/references/uu-tien-tim-kiem.md` — the line-index block at the
    top of that file gives the exact line range, so the whole file never has to be read.
 
@@ -82,7 +82,7 @@ Selected `deep_ultracode` spec review follows the [Ultracode contract](../tdq-co
    quote that block as an example, label the quote right before it, in the user's document
    language: "(template — for later questions, not this turn's question)". The point: someone
    re-reading the transcript must not mistake it for a question being asked again.
-   Then **end the turn** (chat approval only, no popup). Do not write plan. The user comments
+   Then present the approval via the native question UI (or end the turn for chat reply on CLI hosts without UI). Do not write plan. The user comments
    instead of approving → fix the spec, bump the version number, present again, wait again.
 
 5. **The user approves → record it IMMEDIATELY:**

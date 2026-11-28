@@ -1219,7 +1219,7 @@ KHOI_HUONG_DAN = """## Bộ tìm kiếm 3 tầng
 - Tự phục hồi môi trường (Self-healing): lỗi 'Python was not found' thì dùng Python đã cài (`python` hoặc `py -3`). Công cụ đã cài sẵn ở thư mục Scripts/bin mức người dùng nhưng thiếu trong `PATH` thì được phép tự thêm vào User `PATH`. Không chạy setup toàn phần nếu sẽ cài mới hoặc đổi permission/host ngoài phạm vi.
 - Skill báo `Unknown skill` → plugin chưa bật ở project này: đọc `{goc}/skills/tdq-intake/SKILL.md`, thay `{bien_plugin}` bằng `{goc}`, làm theo; nhắc người dùng chạy lệnh setup ở trên để bật plugin.
 - Không được tự ý đổi mode làm việc hiện tại (`EnterPlanMode`, `ExitPlanMode`...).
-- Mọi câu hỏi, lựa chọn option và duyệt gate PHẢI trao đổi trực tiếp trong chat (dạng `1a 2b 3c`, "duyệt spec", "duyệt plan", "duyệt nhanh" hoặc câu tự nhiên). Tuyệt đối CẤM mở popup question UI (`AskUserQuestion`) của agent code.
+- Mọi câu hỏi, lựa chọn option và duyệt gate ƯU TIÊN mở giao diện câu hỏi native (`AskUserQuestion`); với cổng tài liệu dài hãy in tóm tắt ngắn kèm link trước khi mở UI; chỉ fallback sang chat đánh số (`1a 2b 3c`, "duyệt spec", "duyệt plan") khi host không có tool UI.
 
 ## Nguyên tắc Ưu tiên MCP & Bộ kỹ năng MCP (MCP-First)
 
@@ -1287,7 +1287,7 @@ KHOI_HUONG_DAN_AGY = """## Bộ tìm kiếm 3 tầng
 - Tự phục hồi môi trường (Self-healing): lỗi 'Python was not found' thì dùng Python đã cài (`python` hoặc `py -3`). Chẩn đoán trước; chỉ sửa kết nối/shim trong quyền đã cấp. Không chạy setup toàn phần nếu sẽ cài mới hoặc đổi permission/host ngoài phạm vi.
 - Skill báo `Unknown skill` → plugin chưa bật ở project này: đọc `{goc}/skills/tdq-intake/SKILL.md`, thay `{bien_plugin}` bằng `{goc}`, làm theo; nhắc người dùng chạy lệnh setup ở trên để bật plugin.
 - Không được tự ý đổi mode làm việc hiện tại (`/plan`...).
-- Mọi câu hỏi, lựa chọn option và duyệt gate PHẢI trao đổi trực tiếp trong chat (dạng `1a 2b 3c`, "duyệt spec", "duyệt plan", "duyệt nhanh" hoặc câu tự nhiên). Tuyệt đối CẤM mở popup question UI (`ask_question`) của agent code.
+- Mọi câu hỏi, lựa chọn option và duyệt gate ƯU TIÊN mở giao diện câu hỏi native (`ask_question`); với cổng tài liệu dài hãy in tóm tắt ngắn kèm link trước khi mở UI; chỉ fallback sang chat đánh số (`1a 2b 3c`, "duyệt spec", "duyệt plan") khi host không có tool UI.
 
 ## Nguyên tắc Ưu tiên MCP & Bộ kỹ năng MCP (MCP-First)
 
@@ -2932,6 +2932,98 @@ def scan_setup_manifest(project: str) -> dict[str, Any]:
     }
 
 
+_PROTECTED_LOCKFILES = frozenset({
+    "Cargo.lock", "Gemfile.lock", "Podfile.lock", "composer.lock",
+    "flake.lock", "mix.lock", "poetry.lock", "uv.lock",
+    "yarn.lock", "pnpm-lock.yaml", "bun.lock",
+})
+_IGNORED_LOCK_WALK_DIRS = frozenset({".git", "node_modules", "target"})
+
+
+def _is_runtime_lock_or_tmp(name: str) -> bool:
+    """Return True for TDQ runtime .lock or .tmp* artifact filenames."""
+    if name.endswith(".lock"):
+        return name not in _PROTECTED_LOCKFILES
+    return name.startswith(".tmp.") or ".tmp." in name or name.endswith(".tmp")
+
+
+def clean_stale_runtime_locks(tdq_dir: Path, max_age_seconds: int = 86400) -> list[str]:
+    """Remove expired orphan .lock/.tmp* files under `tdq_dir`; honor TDQ_KHONG_CHAM_MAY=1."""
+    if _khong_cham_may():
+        return []
+    root = Path(tdq_dir)
+    if not root.is_dir():
+        return []
+    cutoff = time.time() - max(0, max_age_seconds)
+    removed: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(root, topdown=True):
+        dirnames[:] = sorted(d for d in dirnames if d not in _IGNORED_LOCK_WALK_DIRS)
+        for fname in sorted(filenames):
+            if not _is_runtime_lock_or_tmp(fname):
+                continue
+            entry = Path(dirpath) / fname
+            try:
+                if entry.is_symlink() or not entry.is_file():
+                    continue
+                if entry.stat().st_mtime > cutoff:
+                    continue
+                entry.unlink()
+                removed.append(str(entry))
+            except OSError:
+                continue
+    if removed:
+        _log(f"clean_stale_runtime_locks removed={len(removed)} dir={root}")
+    return removed
+
+
+def _load_agy_installer():
+    """Load tools/install_agy_plugin.py if present in repo without breaking standalone copies."""
+    existing = sys.modules.get("install_agy_plugin")
+    if existing is not None:
+        return existing
+    tools_dir = Path(GOC_REPO) / "tools"
+    installer_path = tools_dir / "install_agy_plugin.py"
+    if not installer_path.is_file():
+        return None
+    if str(tools_dir) not in sys.path:
+        sys.path.insert(0, str(tools_dir))
+    import install_agy_plugin
+
+    return install_agy_plugin
+
+
+def upgrade_local_agy_hooks(home: Path | None = None) -> dict[str, Any]:
+    """Specialize installed Antigravity hooks.json to direct Rust binary when smoke-test passes."""
+    resolved_home = _resolve_home(home)
+    if not _can_write_home(resolved_home):
+        return {
+            "upgraded": False,
+            "direct_binary": False,
+            "skipped": True,
+            "reason": "TDQ_KHONG_CHAM_MAY=1",
+        }
+    plugin_dir = resolved_home / ".gemini" / "config" / "plugins" / "tdq-workflow-agy"
+    if not (plugin_dir / "hooks.json").is_file():
+        return {
+            "upgraded": False,
+            "direct_binary": False,
+            "skipped": True,
+            "reason": "hooks_missing",
+        }
+    installer = _load_agy_installer()
+    if installer is None:
+        return {
+            "upgraded": False,
+            "direct_binary": False,
+            "skipped": True,
+            "reason": "installer_unavailable",
+        }
+    status = installer._ensure_binary_executable_and_hooks(plugin_dir)
+    direct = bool(status.get("direct_binary"))
+    _log(f"upgrade_local_agy_hooks engine={status.get('engine')} direct_binary={direct}")
+    return {**status, "upgraded": direct, "skipped": False}
+
+
 def _apply_core_agy_tools(
     project: str, dry_run: bool, applied: list[str], skipped: list[str]
 ) -> dict[str, Any]:
@@ -3103,6 +3195,16 @@ def apply_setup_manifest(
         applied.append("tavily_secret_saved")
     with _antigravity_host_context():
         core_res = _apply_core_agy_tools(project, dry_run, applied, skipped)
+        hooks_res = upgrade_local_agy_hooks(home)
+        if hooks_res.get("upgraded"):
+            applied.append("agy_hooks_direct_binary")
+        elif hooks_res.get("skipped") and hooks_res.get("reason") != "hooks_missing":
+            skipped.append(f"agy_hooks_upgrade:{hooks_res.get('reason')}")
+        core_res["hooks"] = hooks_res
+        stale_cleaned = clean_stale_runtime_locks(Path(project) / "docs" / "tdq")
+        stale_cleaned += clean_stale_runtime_locks(state_dir)
+        if stale_cleaned:
+            applied.append(f"cleaned_stale_locks:{len(stale_cleaned)}")
         addons_res = _apply_addons_agy(project, home, setupfully, dry_run, applied, skipped)
         optional_res = _apply_optional_companions_agy(home, setupfully, dry_run, applied, skipped)
     if _can_write_home(home):

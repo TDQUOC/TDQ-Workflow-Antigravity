@@ -142,12 +142,27 @@ def _handle_spawn_event(payload: dict, cwd: str, event_name: str) -> int:
     return 0
 
 
+def _needs_claim_verification(role: str, status: str, parsed: dict, handoff_valid: bool) -> str:
+    """Return a verification reason when a writer exits non-failed without valid handoff/test proof."""
+    if status in ("failed", "blocked"):
+        return ""
+    if not any(w in role.lower() for w in _WRITER_ROLES):
+        return ""
+    if not handoff_valid:
+        return "invalid or missing handoff payload"
+    if not str(parsed.get("test_result") or "").strip():
+        return "missing test_result proof"
+    return ""
+
+
 def _record_stop_outcomes(
     cwd: str, payload: dict, role: str, task_id: str, status: str,
     model: str, effort: str, parsed: dict, msg: str, handoff_valid: bool,
     allow_stop_block: bool,
 ) -> None:
     files = parsed.get("files") if isinstance(parsed.get("files"), list) else []
+    claim_reason = _needs_claim_verification(role, status, parsed, handoff_valid)
+    effective_handoff_valid = handoff_valid and not bool(claim_reason)
     telemetry_dir = os.path.join(cwd, "docs", "tdq")
     tel_fn = getattr(_common, "append_agent_telemetry", None)
     if os.path.isdir(telemetry_dir) and callable(tel_fn):
@@ -156,7 +171,7 @@ def _record_stop_outcomes(
             "status": status, "model": model, "effort": effort,
             "elapsed_s": parsed.get("elapsed_s"), "attempt": parsed.get("attempt") or 1,
             "files_count": len(files), "first_pass": status in ("done", "completed"),
-            "outcome": status, "handoff_valid": handoff_valid,
+            "outcome": status, "handoff_valid": effective_handoff_valid,
         })
     if status in ("failed", "blocked"):
         notes = str(parsed.get("notes") or msg[:300] or "subagent failed")
@@ -167,6 +182,19 @@ def _record_stop_outcomes(
         )
         if allow_stop_block and not is_agy():
             emit_context([f"[TDQ:BLACKBOARD] Recorded {status} diagnostic for {task_id or role}."])
+        return
+    if claim_reason:
+        notes = str(parsed.get("notes") or msg[:300] or claim_reason)
+        tdq_team.blackboard_record(
+            cwd, task_id or "UNKNOWN", "needs_verify", notes, role=role, model=model,
+            files=files, error=claim_reason, test_command=str(parsed.get("test_result") or ""),
+        )
+        tdq_state._info(f"subagent_stop: claim-vs-proof needs_verify for {task_id or role}: {claim_reason}")
+        if allow_stop_block and not is_agy():
+            emit_context([
+                f"[TDQ:BLACKBOARD] Recorded needs_verify for {task_id or role}: {claim_reason}. "
+                "Verify test proof before merge."
+            ])
 
 
 def handle_subagent_stop(payload: dict, cwd: str, allow_stop_block: bool = True) -> bool:
@@ -192,7 +220,7 @@ def handle_subagent_stop(payload: dict, cwd: str, allow_stop_block: bool = True)
             if dirty:
                 reason = (
                     f"[TDQ:WORKTREE] Uncommitted changes in {task_id or 'worktree'} ({dirty[0][:60]}). "
-                    "Run `git add` on VÙNG FILE and `git commit` inside the worktree before returning."
+                    "Run `git add` on VÙNG FILE and `git commit` inside the worktree before returning."  # i18n-allow
                 )
                 stop_block(cwd, payload, reason, code="TDQ:WORKTREE", stop_hook_active=False)
                 return True
