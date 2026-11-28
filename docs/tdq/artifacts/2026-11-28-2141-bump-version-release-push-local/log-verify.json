@@ -1,0 +1,241 @@
+{
+  "task": "T3.1",
+  "version": "0.109.0",
+  "verified_at": "2026-11-28T22:55:48+07:00",
+  "overall_pass": true,
+  "install": {
+    "command": "py -3 -X utf8 tools/install_agy_plugin.py",
+    "sync_local_mcp_passed": false,
+    "returncode": 0,
+    "installed_to": "C:\\Users\\admin\\.gemini\\config\\plugins\\tdq-workflow-agy",
+    "files": 289,
+    "synced_servers": [],
+    "backup_path": "C:\\Users\\admin\\.gemini\\antigravity\\plugin_data\\tdq-workflow-agy\\backups\\20261128-225231",
+    "python_probe": {
+      "ok": true,
+      "command": "python -X utf8",
+      "is_windowsapps_stub": false,
+      "returncode": 0
+    },
+    "rtk": {
+      "present": true,
+      "valid": true,
+      "rg_present": true,
+      "version": "1.2.0",
+      "installed": false,
+      "skipped": false,
+      "reason": "cached",
+      "preserved": true
+    },
+    "caveman": {
+      "enabled": true,
+      "active": true,
+      "wrapped_servers": [
+        "lsp",
+        "chrome-devtools",
+        "tavily-primary"
+      ],
+      "mcp_wrapper_mode": "node_launcher",
+      "skipped": false,
+      "reason": "preserved_opt_in",
+      "preserved": true
+    },
+    "claude_plugins_cache_untouched": true
+  },
+  "installed_plugin_check": {
+    "plugin_json_version": "0.109.0",
+    "installed_binary_version": "tdq-dispatch 0.109.0 (eec857cb)",
+    "repo_binary_version": "tdq-dispatch 0.109.0 (eec857cb)",
+    "sha256_match_win_exe": true,
+    "sha256_match_all_3_os": true,
+    "binaries_sha256": {
+      "tdq-dispatch.exe": {
+        "repo": "2b54715dba6e1ea3b523c249f711dd7b819595b4c21ac91df0b047d20b4ede33",
+        "installed": "2b54715dba6e1ea3b523c249f711dd7b819595b4c21ac91df0b047d20b4ede33",
+        "match": true
+      },
+      "tdq-dispatch-linux-x86_64": {
+        "repo": "7cc23a09b436cfe12de9ac11006b2104d1d55a7bb88d27235ce5c3f338ce85b6",
+        "installed": "7cc23a09b436cfe12de9ac11006b2104d1d55a7bb88d27235ce5c3f338ce85b6",
+        "match": true
+      },
+      "tdq-dispatch-darwin-arm64": {
+        "repo": "75a1f42e37a7ad00e28bbfad4ce98805062992bcab75223c7d77b4be7f8e97e9",
+        "installed": "75a1f42e37a7ad00e28bbfad4ce98805062992bcab75223c7d77b4be7f8e97e9",
+        "match": true
+      }
+    },
+    "hooks_json": {
+      "direct_binary": true,
+      "commands": [
+        "bin\\tdq-dispatch.exe --event PostInvocation",
+        "bin\\tdq-dispatch.exe --event PostToolUse",
+        "bin\\tdq-dispatch.exe --event PreInvocation",
+        "bin\\tdq-dispatch.exe --event PreToolUse",
+        "bin\\tdq-dispatch.exe --event SessionStart",
+        "bin\\tdq-dispatch.exe --event Stop"
+      ]
+    }
+  },
+  "instruction_files": {
+    "gemini_md": {
+      "path": "C:\\Users\\admin\\.gemini\\GEMINI.md",
+      "exists": true,
+      "pinned": true,
+      "bytes": 8738,
+      "under_budget": true,
+      "valid_agy_pin": true,
+      "matches_tdq_setup_canonical_template": true,
+      "tdq_tools_block_sha256": "2af7343ea59068c04536f326f7e8404e3a14d0ef52d78fb31d07134ac322604d"
+    },
+    "claude_md": {
+      "path": "C:\\Users\\admin\\.claude\\CLAUDE.md",
+      "exists": true,
+      "pinned": true,
+      "matches_tdq_setup_canonical_template": true,
+      "tdq_tools_block_sha256": "086a1de283a22c7e3af3d274adfcc1f3a8f0c0b5caf38bc15368a6fbfa9cbe0d"
+    },
+    "both_intact": true,
+    "note": "Both files match their respective canonical generators in scripts/tdq_setup.py (khoi_huong_dan_agy for Antigravity vs khoi_huong_dan for Claude Code)."
+  },
+  "tdq_log_checks": {
+    "build_portable_dry_run": {
+      "command": "py -3 -X utf8 scripts/build_portable.py --sinh-main --dry-run",
+      "tdq_log_0": {
+        "returncode": 0,
+        "stderr_bytes": 0,
+        "stderr_prefix": ""
+      },
+      "tdq_log_1": {
+        "returncode": 0,
+        "stderr_bytes": 97,
+        "has_iso_timestamp": true,
+        "stderr_prefix": "[2026-11-28T22:53:24+07:00] build_portable: dry-run dev@eec857c -> main · kept=220 dropped=7929"
+      },
+      "pass": true
+    },
+    "install_agy_plugin_dry_run": {
+      "command": "py -3 -X utf8 tools/install_agy_plugin.py --dry-run",
+      "tdq_log_0": {
+        "returncode": 0,
+        "stderr_bytes": 0,
+        "stderr_prefix": ""
+      },
+      "tdq_log_1": {
+        "returncode": 0,
+        "stderr_bytes": 193,
+        "has_iso_timestamp": true,
+        "stderr_prefix": "[2026-11-28T22:55:31] install_agy_plugin: python probe ok"
+      },
+      "pass": true
+    },
+    "repo_binary": {
+      "path": "bin/tdq-dispatch.exe",
+      "cli_mcp_policy": {
+        "command": "bin/tdq-dispatch.exe cli mcp-policy check tdq-workflow-agy_lsp find_symbol --cwd .",
+        "tdq_log_0": {
+          "returncode": 0,
+          "stdout": "allow tier=read reason=balanced_read_or_trusted",
+          "stderr_bytes": 0,
+          "stderr_prefix": ""
+        },
+        "tdq_log_1": {
+          "returncode": 0,
+          "stdout": "allow tier=read reason=balanced_read_or_trusted",
+          "stderr_bytes": 94,
+          "has_iso_timestamp": true,
+          "stderr_prefix": "[2026-11-28T15:55:48Z] tdq-dispatch cli mcp-policy: tdq-workflow-agy_lsp find_symbol -> allow"
+        },
+        "pass": true
+      },
+      "pre_tool_use_ask_question": {
+        "command": "bin/tdq-dispatch.exe --event PreToolUse",
+        "decision": "allow",
+        "tdq_log_0": {
+          "returncode": 0,
+          "stdout": "{\"decision\":\"allow\"}",
+          "stderr_bytes": 0,
+          "stderr_prefix": ""
+        },
+        "tdq_log_1": {
+          "returncode": 0,
+          "stdout": "{\"decision\":\"allow\"}",
+          "stderr_bytes": 84,
+          "has_iso_timestamp": true,
+          "stderr_prefix": "[2026-11-28T15:53:24Z] tdq-dispatch: event=PreToolUse route=hot sid=default ms=0.66"
+        },
+        "pass": true
+      },
+      "cli_state_get_phase": {
+        "command": "bin/tdq-dispatch.exe cli state-get phase --cwd .",
+        "tdq_log_0": {
+          "returncode": 0,
+          "stdout": "implement",
+          "stderr_bytes": 0,
+          "stderr_prefix": ""
+        },
+        "tdq_log_1": {
+          "returncode": 0,
+          "stdout": "implement",
+          "stderr_bytes": 0,
+          "stderr_prefix": "",
+          "note": "state_cmd::run_state_get intentionally emits cli_log only on delegate-20 fallbacks, not on fast-path key reads."
+        }
+      }
+    },
+    "installed_binary": {
+      "path": "C:\\Users\\admin\\.gemini\\config\\plugins\\tdq-workflow-agy\\bin\\tdq-dispatch.exe",
+      "cli_mcp_policy": {
+        "command": "tdq-dispatch.exe cli mcp-policy check tdq-workflow-agy_lsp find_symbol --cwd .",
+        "tdq_log_0": {
+          "returncode": 0,
+          "stdout": "allow tier=read reason=balanced_read_or_trusted",
+          "stderr_bytes": 0,
+          "stderr_prefix": ""
+        },
+        "tdq_log_1": {
+          "returncode": 0,
+          "stdout": "allow tier=read reason=balanced_read_or_trusted",
+          "stderr_bytes": 94,
+          "has_iso_timestamp": true,
+          "stderr_prefix": "[2026-11-28T15:55:48Z] tdq-dispatch cli mcp-policy: tdq-workflow-agy_lsp find_symbol -> allow"
+        },
+        "pass": true
+      },
+      "pre_tool_use_ask_question": {
+        "command": "tdq-dispatch.exe --event PreToolUse",
+        "decision": "allow",
+        "tdq_log_0": {
+          "returncode": 0,
+          "stdout": "{\"decision\":\"allow\"}",
+          "stderr_bytes": 0,
+          "stderr_prefix": ""
+        },
+        "tdq_log_1": {
+          "returncode": 0,
+          "stdout": "{\"decision\":\"allow\"}",
+          "stderr_bytes": 84,
+          "has_iso_timestamp": true,
+          "stderr_prefix": "[2026-11-28T15:53:24Z] tdq-dispatch: event=PreToolUse route=hot sid=default ms=0.47"
+        },
+        "pass": true
+      },
+      "cli_state_get_phase": {
+        "command": "tdq-dispatch.exe cli state-get phase --cwd .",
+        "tdq_log_0": {
+          "returncode": 0,
+          "stdout": "implement",
+          "stderr_bytes": 0,
+          "stderr_prefix": ""
+        },
+        "tdq_log_1": {
+          "returncode": 0,
+          "stdout": "implement",
+          "stderr_bytes": 0,
+          "stderr_prefix": "",
+          "note": "state_cmd::run_state_get intentionally emits cli_log only on delegate-20 fallbacks, not on fast-path key reads."
+        }
+      }
+    }
+  }
+}
