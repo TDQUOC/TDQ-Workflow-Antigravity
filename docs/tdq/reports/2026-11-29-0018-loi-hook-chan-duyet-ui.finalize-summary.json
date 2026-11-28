@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "explainer",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-0018-loi-hook-chan-duyet-ui\\bao-cao.archify.md",
+    "sha256": "3edabaea187c33fbaaf090198783961e1cf91544e1b784689e0cb886a0a55cc1",
+    "bytes": 2625
+  },
+  "artifact": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-0018-loi-hook-chan-duyet-ui.ef00676432b14ee5b12f563abfbeae5e.html",
+    "sha256": "f1a44337916e3ffbbc9bbcde21d0b032839de783dedd6b21d44e1886bf6d6319",
+    "bytes": 1231779
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "not-run"
+  },
+  "diagnostics": [
+    {
+      "code": "explainer/writing-sentence-length",
+      "severity": "warning",
+      "message": "Sentence has 31 reading units, above the configured en limit of 28.",
+      "subject": {
+        "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-0018-loi-hook-chan-duyet-ui\\bao-cao.archify.md",
+        "line": 42,
+        "component": "prose",
+        "panelId": "ui-rca-evidence"
+      },
+      "evidence": {
+        "reason": "Sentence has 31 reading units, above the configured en limit of 28.",
+        "example": "先查缓存。未命中时再查数据库。 / Check the cache first. Query the database on a miss.",
+        "rule": "sentence-length",
+        "units": 31,
+        "limit": 28
+      },
+      "supportedFixes": [
+        "Split at a logical action or condition boundary while preserving qualifications and causal links."
+      ]
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 1,
+    "shown": 1,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-0018-loi-hook-chan-duyet-ui.ef00676432b14ee5b12f563abfbeae5e.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-0018-loi-hook-chan-duyet-ui.ef00676432b14ee5b12f563abfbeae5e.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2484,
+  "browserCheck": {
+    "requested": false,
+    "ran": false
+  }
+}
