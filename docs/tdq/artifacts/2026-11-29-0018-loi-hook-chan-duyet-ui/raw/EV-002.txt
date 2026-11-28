@@ -1,0 +1,4 @@
+claude_PostToolUse_matchers=['mcp__(plugin_tdq-workflow_)?lsp__.*|Bash|PowerShell|search_web', 'Task|Agent|invoke_subagent|swarm|define_subagent']
+agy_PostToolUse_matchers=['grep_search|find_by_name|list_dir|search_directory|find_file|list_directory|mcp_.*(lsp|graphify|txtai).*|call_mcp_tool|invoke_subagent|swarm|define_subagent']
+has_AskUserQuestion=False
+has_ask_question=False

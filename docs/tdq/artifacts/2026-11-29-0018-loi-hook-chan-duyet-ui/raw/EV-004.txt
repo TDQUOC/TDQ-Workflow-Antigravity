@@ -1,0 +1,7 @@
+target='quick' text='A1: (Recommended) Chế độ nhanh (express)' -> False
+target='quick' text='A1: (Recommended) full — DoD + test của từng task. Không chạy runtime test.' -> False
+target='quick' text='A1: (Recommended) Duyệt nhanh — không chạy runtime test' -> True
+target='spec' text='A1: (Recommended) Duyệt spec — xác nhận phạm vi' -> False
+target='mode' text='A1: (Recommended) subagent — chia task song song' -> True
+target='git_push' text='A1: (Recommended) Duyệt git push 4 nhánh (không force-push)' -> []
+target='git_push' text='A1: (Recommended) Duyệt git push lên origin' -> ['push']
