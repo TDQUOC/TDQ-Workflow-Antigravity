@@ -26,6 +26,7 @@ pub struct TdqState {
     pub muc_gat: Option<String>,
     pub muc_qc: Option<String>,
     pub loai_request: Option<String>,
+    pub spec_file: Option<String>,
     pub plan_file: Option<String>,
     pub implement_mode: Option<String>,
     pub implement_pause: Option<Value>,
@@ -111,7 +112,7 @@ pub fn read_tdq_state(workspace_root: &Path) -> Option<TdqState> {
 /// Return normalized phase or `"idle"` when missing/invalid.
 pub fn effective_phase(state: &TdqState) -> &str {
     match state.phase.as_deref().unwrap_or("idle") {
-        p @ ("idle" | "analyze" | "spec" | "plan" | "implement" | "qc" | "report") => p,
+        p @ ("idle" | "analyze" | "spec" | "plan" | "mode" | "implement" | "qc" | "report") => p,
         _ => "idle",
     }
 }
@@ -132,6 +133,15 @@ pub fn cong_dang_cho(state: &TdqState) -> Option<&'static str> {
                 Some("spec")
             } else if state.plan_approved != Some(true) {
                 Some("plan")
+            } else if effective_phase(state) == "mode"
+                && state
+                    .implement_mode
+                    .as_deref()
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .is_empty()
+            {
+                Some("mode")
             } else {
                 None
             }

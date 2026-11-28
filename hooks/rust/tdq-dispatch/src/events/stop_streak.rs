@@ -31,9 +31,13 @@ fn is_terminal_stop(payload: &HookPayload) -> bool {
         .any(|r| r.eq_ignore_ascii_case(reason))
 }
 
-fn is_exempt_edit_path(raw: &str) -> bool {
+/// Return true when an observed edit path belongs to exempt workflow/scratch/parent paths.
+pub fn is_exempt_edit_path(raw: &str) -> bool {
     let norm = raw.trim().replace('\\', "/");
     let clean = norm.trim_start_matches("./");
+    if clean.is_empty() || clean == ".." || clean.starts_with("../") {
+        return true;
+    }
     let low = clean.to_ascii_lowercase();
     if low.ends_with(".tmp") || low.ends_with(".lock") {
         return true;
@@ -48,6 +52,23 @@ fn is_exempt_edit_path(raw: &str) -> bool {
     EXEMPT_PREFIXES
         .iter()
         .any(|p| low.starts_with(p) || low.contains(&format!("/{}", p)))
+}
+
+fn is_outside_workspace_abs(raw: &str, workspace_root: &Path) -> bool {
+    let p = Path::new(raw.trim());
+    if !p.is_absolute() {
+        return false;
+    }
+    let norm_p = raw.trim().replace('\\', "/");
+    let norm_ws = workspace_root.to_string_lossy().replace('\\', "/");
+    if cfg!(windows) {
+        let lp = norm_p.to_ascii_lowercase();
+        let lw = format!("{}/", norm_ws.trim_end_matches('/').to_ascii_lowercase());
+        !lp.starts_with(&lw) && lp != norm_ws.trim_end_matches('/').to_ascii_lowercase()
+    } else {
+        let rw = norm_ws.trim_end_matches('/');
+        !norm_p.starts_with(&format!("{}/", rw)) && norm_p != rw
+    }
 }
 
 fn extract_task_hint_line(line: &str) -> Option<(char, String)> {
@@ -191,7 +212,7 @@ pub fn handle_stop_streak(payload: &HookPayload, workspace_root: &Path) -> Route
             && r.get("event").and_then(|v| v.as_str()) == Some("edit")
         {
             let p = r.get("path").and_then(|v| v.as_str()).unwrap_or("");
-            if !p.is_empty() && !is_exempt_edit_path(p) {
+            if !p.is_empty() && !is_exempt_edit_path(p) && !is_outside_workspace_abs(p, workspace_root) {
                 return Some(p.chars().take(MAX_CULPRIT_CHARS).collect::<String>());
             }
         }
@@ -204,7 +225,9 @@ pub fn handle_stop_streak(payload: &HookPayload, workspace_root: &Path) -> Route
     if let Some(culprit) = first_culprit {
         if !has_log_written {
             let log_rel = today_log_rel_for_state(state.as_ref());
-            if has_turn_start && workspace_root.join(&log_rel).is_file() {
+            if payload.continuation_active == Some(true)
+                || workspace_root.join(&log_rel).is_file()
+            {
                 return RouteOutcome::DelegatePython;
             }
             let detail = format!(
@@ -330,6 +353,49 @@ mod tests {
         };
         assert!(matches!(
             handle_stop_streak(&sub_stop, &tmp),
+            RouteOutcome::DelegatePython
+        ));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_ev008_parent_paths_exempt_and_stop_delegates_without_turn_start() {
+        let tmp = std::env::temp_dir().join(format!("tdq_ev008_stop_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq")).unwrap();
+        let today_log = crate::storage::today_log_rel_for_state(None);
+        let log_path = tmp.join(&today_log);
+        fs::create_dir_all(log_path.parent().unwrap()).unwrap();
+        fs::write(&log_path, "## 02:00 — log written\n").unwrap();
+        fs::write(
+            tmp.join("docs").join("tdq").join("state.json"),
+            r#"{"active_request":"req-ev8","phase":"spec","lane":"full"}"#,
+        )
+        .unwrap();
+
+        assert!(is_exempt_edit_path("../outside/scratch.py"));
+        assert!(is_exempt_edit_path("..\\..\\Users\\admin\\.gemini\\scratch.md"));
+        assert!(!is_exempt_edit_path("hooks/rust/tdq-dispatch/src/main.rs"));
+
+        let sid = "ev8-no-turn-start";
+        crate::storage::append_turn_row(
+            &tmp,
+            sid,
+            &serde_json::json!({
+                "ts": "2026-11-29T02:00:00Z",
+                "kind": "observe",
+                "event": "edit",
+                "session": sid,
+                "path": "hooks/hooks.json"
+            }),
+        );
+        let stop_payload = HookPayload {
+            conversation_id: Some(sid.to_string()),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_stop_streak(&stop_payload, &tmp),
             RouteOutcome::DelegatePython
         ));
 

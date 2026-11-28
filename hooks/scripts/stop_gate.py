@@ -52,6 +52,12 @@ EFFECTS = {
 }
 
 
+def _is_outside_repo_path(path):
+    """Return True when path escapes workspace via '../' or is absolute outside cwd."""
+    clean = str(path or "").replace("\\", "/").strip()
+    return not clean or clean == ".." or clean.startswith("../") or os.path.isabs(clean)
+
+
 def _snapshot(rows):
     """The start-of-turn snapshot — take the NEWEST row.
 
@@ -300,7 +306,8 @@ def main():
 
     edited = [r.get("path", "") for r in rows
               if r.get("kind") == "observe" and r.get("event") == "edit"
-              and not str(r.get("path", "")).startswith(log_dir)]
+              and not str(r.get("path", "")).startswith(log_dir)
+              and not _is_outside_repo_path(r.get("path", ""))]
     logged = any(r.get("kind") == "observe" and r.get("event") == "log_written" for r in rows)
 
     # Second piece of evidence, independent of the tool name: the real effect on disk.

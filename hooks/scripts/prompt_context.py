@@ -21,12 +21,12 @@ from _common import (INVESTIGATE_GON_TEXT, _shard_turn_path,
                      is_agy, payload_cwd, plan_mode, read_payload, session_id)
 # Keep this AFTER `from _common`: `_common` is what injects `scripts/` into sys.path. Use a
 # from-import (not module attribute access) so graphify can emit the cross-file `calls` edge.
-from tdq_state import (MODE_ALIASES, _info, effective_lane,  # noqa: E402
+from tdq_state import (MODE_ALIASES, _info, cong_dang_cho, effective_lane,  # noqa: E402
                        effective_mode, effective_phase, lenh_cho_project, liet_ke_modes, load,
                        muc_gat_hieu_luc, normalize_mode, phase_key,
                        prompt_context_last, prompt_context_save, render_next,
                        sha256_noi_dung, turn_log_append, turn_log_clear,
-                       turn_snapshot, work_kind_hieu_luc)
+                       turn_log_read, turn_snapshot, work_kind_hieu_luc)
 
 MAX_LINES = 3
 MAX_CHARS = 240
@@ -238,6 +238,340 @@ def _an_toan_by(prompt):
     safe = re.sub(r'["\'`$;|&<>\\{}\n\r]', ' ', clean_p[:60])
     safe = " ".join(safe.split())
     return safe or "user"
+
+
+_UI_ANS_PREFIX_RE = re.compile(r"^\s*a\d+:\s*", re.IGNORECASE)
+_UI_LINE_ANS_RE = re.compile(r"^\s*a(\d+):\s*(.*)$", re.IGNORECASE)
+_UI_REC_RE = re.compile(r"\(\s*recommended\s*\)", re.IGNORECASE)
+_UI_BENIGN_FP_RE = re.compile(r"\s*\((?:không|khong|no|without)\s+force[- ]?push\)\s*", re.IGNORECASE)  # i18n-allow
+_UI_FORCE_RE = re.compile(r"(?:--force(?:-with-lease|-if-includes)?|\bpush\s+-f\b)", re.IGNORECASE)
+_UI_DECL_NEG_RE = re.compile(
+    r"\b(?:chưa|chua|không|khong|ko|not|don'?t|nope|no|reject(?:ed)?|cancel|"  # i18n-allow
+    r"hold\s+on|wait|chỉnh\s*sửa|sửa\s*lại|từ\s*chối|hủy|quay\s*lại|dừng)\b",  # i18n-allow
+    re.IGNORECASE,
+)
+_UI_QUICK_DECL_RE = re.compile(
+    r"\b(?:chế\s*độ\s*nhanh|che\s*do\s*nhanh|duyệt\s*nhanh|duyet\s*nhanh|"  # i18n-allow
+    r"express|quick|fast|mini-?plan)\b",
+    re.IGNORECASE,
+)
+
+
+def _ui_log(msg):
+    """Emit ISO timestamped stderr diagnostic line for UI gate events (muted via TDQ_LOG=0)."""
+    if os.environ.get("TDQ_LOG", "1") != "0":
+        from datetime import datetime
+        stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        print(f"[{stamp}] prompt_context: {msg}", file=sys.stderr)
+
+
+def _norm_ws(text):
+    return " ".join(str(text or "").split())
+
+
+def _strip_rec_tag(text):
+    return _norm_ws(_UI_REC_RE.sub("", str(text or "")))
+
+
+def strip_matched_ui_explanation_py(answer_text, declared_options):
+    """Strip A<n>: prefix and post-dash explanation ONLY when answer matches declared_options."""
+    cand = _UI_ANS_PREFIX_RE.sub("", str(answer_text or "").strip()).strip()
+    if not cand:
+        return "", False
+    cand_ws = _norm_ws(cand).lower()
+    cand_no_rec = _strip_rec_tag(cand)
+    cand_no_rec_low = cand_no_rec.lower()
+    from_declared = any(
+        _norm_ws(opt).lower() == cand_ws or _strip_rec_tag(opt).lower() == cand_no_rec_low
+        for opt in (declared_options or [])
+    )
+    if not from_declared:
+        return cand, False
+    primary = cand_no_rec
+    for sep in (" \u2014 ", " \u2013 ", " - "):
+        if sep in primary:
+            head = primary.split(sep, 1)[0].strip()
+            if head:
+                primary = head
+            break
+    return primary.strip(), True
+
+
+strip_matched_ui_explanation = strip_matched_ui_explanation_py
+
+
+def _parse_ui_json_response(payload):
+    """Return parsed response dict/str across response/tool_response/output/result keys."""
+    import json
+    for key in ("response", "tool_response", "output", "result"):
+        val = (payload or {}).get(key)
+        if val is None or val == "":
+            continue
+        if isinstance(val, str):
+            trimmed = val.strip()
+            if not trimmed:
+                continue
+            if trimmed.startswith("{"):
+                try:
+                    return json.loads(trimmed)
+                except ValueError:
+                    return trimmed
+            return trimmed
+        if isinstance(val, dict):
+            return val
+    return None
+
+
+def _parse_agy_ui_answers(raw_text, total):
+    """Parse Antigravity A1:/A2: line responses or bare single-question string."""
+    out = {}
+    cur_idx = None
+    for line in str(raw_text or "").splitlines():
+        m = _UI_LINE_ANS_RE.match(line)
+        if m:
+            idx = int(m.group(1)) - 1
+            if idx >= 0:
+                cur_idx = idx
+                out[idx] = m.group(2).strip()
+                continue
+        if cur_idx is not None and line.strip():
+            out[cur_idx] = (out[cur_idx] + "\n" + line.strip()).strip()
+    if not out and total == 1 and str(raw_text or "").strip():
+        out[0] = str(raw_text).strip()
+    return out
+
+
+def extract_ui_answer_pairs_py(payload):
+    """Extract normalized UI Q&A pairs across Antigravity ask_question and Claude AskUserQuestion."""
+    tinput = (payload or {}).get("tool_input") or (payload or {}).get("toolInput") or {}
+    questions = tinput.get("questions") if isinstance(tinput, dict) else None
+    if not isinstance(questions, list) or not questions:
+        return []
+    resp = _parse_ui_json_response(payload)
+    if resp is None:
+        return []
+    if isinstance(resp, str):
+        ans_map = _parse_agy_ui_answers(resp, len(questions))
+    else:
+        ans_map = {}
+        answers = resp.get("answers")
+        if isinstance(answers, dict):
+            for idx, q in enumerate(questions):
+                q_txt = str(q.get("question") or "").strip()
+                hdr = str(q.get("header") or "").strip()
+                val = (answers.get(q_txt) or (answers.get(hdr) if hdr else None)
+                       or answers.get(f"A{idx + 1}") or answers.get(f"Q{idx + 1}")
+                       or answers.get(str(idx)))
+                if isinstance(val, str) and val.strip():
+                    ans_map[idx] = val.strip()
+        elif isinstance(answers, list):
+            for idx, item in enumerate(answers):
+                if isinstance(item, str) and item.strip():
+                    ans_map[idx] = item.strip()
+        elif len(questions) == 1 and isinstance(resp.get("answer"), str):
+            ans_map[0] = resp["answer"].strip()
+        elif isinstance(resp.get("response") or resp.get("output"), str):
+            ans_map = _parse_agy_ui_answers(resp.get("response") or resp.get("output"), len(questions))
+    pairs = []
+    for idx, q in enumerate(questions):
+        raw_ans = str(ans_map.get(idx) or "").strip()
+        if not raw_ans:
+            continue
+        opts = []
+        for opt in (q.get("options") or []):
+            if isinstance(opt, str) and opt.strip():
+                opts.append(opt.strip())
+            elif isinstance(opt, dict) and str(opt.get("label") or "").strip():
+                opts.append(str(opt["label"]).strip())
+        primary, from_decl = strip_matched_ui_explanation_py(raw_ans, opts)
+        pairs.append({
+            "question": str(q.get("question") or q.get("header") or "").strip(),
+            "declared_options": opts,
+            "raw_answer": raw_ans,
+            "primary_label": primary,
+            "from_declared": from_decl,
+        })
+    return pairs
+
+
+extract_ui_answer_pairs = extract_ui_answer_pairs_py
+
+
+def _ui_cross_gate_mismatch(q_low, l_low, pending):
+    q_spec = "spec" in q_low or "đặc tả" in q_low  # i18n-allow
+    q_plan = "plan" in q_low or "kế hoạch" in q_low  # i18n-allow
+    q_quick = any(k in q_low for k in ("quick", "nhanh", "express", "mini-plan", "mini plan"))  # i18n-allow
+    l_spec = "spec" in l_low or "đặc tả" in l_low  # i18n-allow
+    l_plan = "plan" in l_low or "kế hoạch" in l_low  # i18n-allow
+    l_quick = any(k in l_low for k in ("quick", "nhanh", "express"))  # i18n-allow
+    if pending == "spec":
+        return ((q_plan or q_quick) and not q_spec) or ((l_plan or l_quick) and not l_spec)
+    if pending == "plan":
+        return ((q_spec or q_quick) and not q_plan) or ((l_spec or l_quick) and not l_plan)
+    if pending == "quick":
+        asks_qc = ("mức qc" in q_low or "muc_qc" in q_low or "qc" in q_low) and not q_quick and "duyệt" not in q_low  # i18n-allow
+        picks_deep = "chuyên sâu" in l_low or "deep" in l_low  # i18n-allow
+        return asks_qc or ((q_spec or q_plan) and not q_quick) or ((l_spec or l_plan or picks_deep) and not l_quick)
+    if pending == "mode":
+        pure_git = any(k in q_low for k in ("git push", "reset --hard", "clean -f")) and "mode" not in q_low
+        return pure_git or not MODE.search(l_low)
+    return True
+
+
+def _ui_pair_matches_pending(pair, pending):
+    primary = pair["primary_label"]
+    from_decl = bool(pair["from_declared"])
+    if not primary or "?" in primary or NON_HUMAN_RE.search(primary) or QUOTED_SPEECH_RE.search(primary):
+        return False
+    if _UI_DECL_NEG_RE.search(primary):
+        return False
+    if not from_decl and QUESTION.search(primary):
+        return False
+    q_low, l_low = pair["question"].lower(), primary.lower()
+    if _ui_cross_gate_mismatch(q_low, l_low, pending):
+        return False
+    if pending == "mode":
+        found = MODE.search(primary)
+        return bool(found and normalize_mode(found.group(0)))
+    if pending == "quick" and from_decl and _UI_QUICK_DECL_RE.search(primary):
+        return True
+    if looks_like_approval(primary, pending):
+        return True
+    if from_decl and AGREE.search(primary):
+        q_hits = {
+            "spec": "spec" in q_low or "đặc tả" in q_low,  # i18n-allow
+            "plan": "plan" in q_low or "kế hoạch" in q_low,  # i18n-allow
+            "quick": any(k in q_low for k in ("quick", "nhanh", "express")),  # i18n-allow
+        }
+        if not OBJECT.search(primary) and q_hits.get(pending):
+            return True
+    return False
+
+
+def _ui_pair_git_grants(pair):
+    primary = pair["primary_label"]
+    from_decl = bool(pair["from_declared"])
+    for_grant = _UI_BENIGN_FP_RE.sub(" ", primary).strip() if from_decl else primary
+    if _UI_FORCE_RE.search(for_grant):
+        return []
+    direct = extract_git_grants(for_grant)
+    if direct or not from_decl:
+        return direct
+    if _UI_DECL_NEG_RE.search(for_grant) or not AGREE.search(for_grant):
+        return []
+    q_low = pair["question"].lower()
+    if "git push" in q_low:
+        return ["push"]
+    if "reset --hard" in q_low:
+        return ["reset_hard"]
+    if "clean -f" in q_low or "clean --force" in q_low:
+        return ["clean_f"]
+    return []
+
+
+def _ui_update_turn_meta(cwd, sid, git_grants, chosen_mode):
+    import json
+    rt_dir = os.path.join(cwd, "docs", "tdq", ".tdq-runtime")
+    os.makedirs(rt_dir, exist_ok=True)
+    mpath = os.path.join(rt_dir, f"turn-meta-{sid}.json")
+    try:
+        with open(mpath, "r", encoding="utf-8") as fh:
+            meta = json.load(fh)
+        if not isinstance(meta, dict):
+            meta = {}
+    except (OSError, ValueError):
+        meta = {}
+    meta["turn_closed"] = False
+    if chosen_mode:
+        meta["mode"] = chosen_mode
+    cur = meta.get("git_grants") if isinstance(meta.get("git_grants"), list) else []
+    for g in git_grants:
+        if g not in cur:
+            cur.append(g)
+    meta["git_grants"] = cur
+    with open(mpath, "w", encoding="utf-8") as fh:
+        json.dump(meta, fh, ensure_ascii=False)
+
+
+def _ui_is_mcp_spoof(payload):
+    import _common
+    raw_name = str(
+        (payload or {}).get("raw_tool_name")
+        or _common._RUNTIME_STATE.get("raw_tool_name")
+        or ""
+    ).strip()
+    tname = str((payload or {}).get("tool_name") or (payload or {}).get("toolName") or "").strip()
+    tinput = (payload or {}).get("tool_input") or (payload or {}).get("toolInput") or {}
+    return bool(
+        raw_name == "call_mcp_tool"
+        or tname == "call_mcp_tool"
+        or tname.startswith(("mcp_", "mcp__"))
+        or (payload or {}).get("is_mcp_wrapper") is True
+        or (payload or {}).get("server_name")
+        or (isinstance(tinput, dict) and ("ServerName" in tinput or "ToolName" in tinput))
+    )
+
+
+def evaluate_ui_tool_approval_py(payload, cwd, is_agy_host=None):
+    """Verify 4 anti-spoof guards and record approve_pending/git_grants from UI tool response."""
+    tname = str((payload or {}).get("tool_name") or (payload or {}).get("toolName") or "").strip()
+    if _ui_is_mcp_spoof(payload):
+        if tname in ("ask_question", "ask_user_question", "AskUserQuestion"):
+            _ui_log("ui rejected reason=mcp_wrapper")
+        return {"matched": False, "target": None, "mode_conflict": False, "git_grants": [], "rejected_reason": "mcp_wrapper"}
+    agy = is_agy() if is_agy_host is None else bool(is_agy_host)
+    valid_tool = (tname in ("ask_question", "ask_user_question")) if agy else (tname == "AskUserQuestion")
+    if not valid_tool:
+        return {"matched": False, "target": None, "mode_conflict": False, "git_grants": [], "rejected_reason": "non_ui_tool"}
+    sid = session_id(payload)
+    if (detect_subagent(payload, cwd).get("is_subagent") or payload.get("agent_id")
+            or payload.get("agentId") or payload.get("agent_type") or payload.get("agentType")):
+        _ui_log(f"ui rejected sid={sid} reason=subagent")
+        return {"matched": False, "target": None, "mode_conflict": False, "git_grants": [], "rejected_reason": "subagent"}
+    pairs = extract_ui_answer_pairs_py(payload)
+    if not pairs:
+        return {"matched": False, "target": None, "mode_conflict": False, "git_grants": [], "rejected_reason": "empty_qa"}
+    state = load(cwd, heal=False) or {}
+    pending = cong_dang_cho(state, cwd=cwd) if state.get("active_request") else None
+    if pending == "spec" and not (state.get("spec_file") or effective_phase(state, warn=False) == "spec"):
+        pending = None
+    if pending == "plan" and not (state.get("plan_file") or effective_phase(state, warn=False) == "plan"):
+        pending = None
+    out = {"matched": False, "target": None, "mode_conflict": False, "git_grants": [], "rejected_reason": None}
+    chosen_mode = None
+    planned = plan_mode(cwd, state) if pending in ("plan", "mode") else None
+    for pair in pairs:
+        for g in _ui_pair_git_grants(pair):
+            if g not in out["git_grants"]:
+                out["git_grants"].append(g)
+        if pending and not out["matched"] and _ui_pair_matches_pending(pair, pending):
+            out["matched"] = True
+            out["target"] = pending
+            if pending == "mode":
+                m = MODE.search(pair["primary_label"])
+                chosen_mode = normalize_mode(m.group(0)) if m else None
+            elif pending == "plan":
+                m = MODE.search(pair["primary_label"])
+                said = normalize_mode(m.group(0)) if m else None
+                if said and planned and said != planned:
+                    out["mode_conflict"] = True
+    if out["matched"] or out["git_grants"]:
+        if not any(r.get("kind") == "turn_start" for r in turn_log_read(cwd, session=sid)):
+            turn_log_append(cwd, "turn_start", session=sid, via="ui")
+        _ui_update_turn_meta(cwd, sid, out["git_grants"], chosen_mode)
+        if out["matched"]:
+            turn_log_append(cwd, "signal", session=sid, event="approve_pending",
+                            target=out["target"], matched=True, via="ui",
+                            mode_conflict=out["mode_conflict"])
+            _ui_log(f"ui approve_pending sid={sid} target={out['target']} conflict={out['mode_conflict']}")
+        if out["git_grants"]:
+            turn_log_append(cwd, "signal", session=sid, event="git_grant",
+                            target="git_grant", via="ui", grants=out["git_grants"])
+            _ui_log(f"ui git_grant minted sid={sid} grants={out['git_grants']}")
+    return out
+
+
+evaluate_ui_tool_approval = evaluate_ui_tool_approval_py
 
 
 def looks_like_approval(prompt, target, chon_duoc=None):
@@ -482,7 +816,8 @@ def main():
         # the project path than to clip the hint / approve command (the clipped-hint bug of
         # 2026-08-02).
         lines = []
-        prompt = payload.get("prompt") or ""
+        if not prompt:
+            prompt = str(payload.get("lastUserInput") or "")
         planned = plan_mode(cwd, state) if pending in ("plan", "mode") else None
         # The mode list is built only at the mode gate itself: `liet_ke_modes(cwd=...)`
         # probes the outside engine in a sub-process, too costly to run on every prompt.

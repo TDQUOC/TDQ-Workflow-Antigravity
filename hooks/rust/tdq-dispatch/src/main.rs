@@ -252,7 +252,7 @@ fn route_event(
         "PreInvocation" => handle_pre_invocation(payload, workspace_root),
         "PostInvocation" => RouteOutcome::Decided(handle_post_invocation(payload, workspace_root)),
         "PreToolUse" => handle_pre_tool_use_for_host(payload, workspace_root, host),
-        "PostToolUse" => route_post_tool_use(payload, workspace_root),
+        "PostToolUse" => route_post_tool_use(payload, workspace_root, host),
         "SubagentStop" => RouteOutcome::DelegatePython,
         "StopStreak" | "Stop" => handle_stop_streak(payload, workspace_root),
         "UserPromptSubmit" => {

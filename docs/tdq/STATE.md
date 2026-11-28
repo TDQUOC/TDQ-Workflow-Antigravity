@@ -1,28 +1,28 @@
 # TDQ STATE (generated — do not hand-edit)
-Updated: 2026-11-29T01:08:05+07:00 · Project: C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity · schema 3
+Updated: 2026-11-29T02:00:35+07:00 · Project: C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity · schema 3
 
 | Field | Value |
 |---|---|
-| Request | 2026-11-29-0018-loi-hook-chan-duyet-ui |
-| Work kind | investigate |
-| Lane | quick |
-| Phase | idle |
-| Spec | (none) |
-| Plan | (none) |
-| Quick approval | ✔ approved |
+| Request | 2026-11-29-0105-sua-hook-duyet-ui |
+| Work kind | build |
+| Lane | full |
+| Phase | implement |
+| Spec | docs/tdq/spec/2026-11-29-0105-sua-hook-duyet-ui.md — ✔ approved |
+| Plan | docs/tdq/plan/2026-11-29-0105-sua-hook-duyet-ui.md — ✔ approved |
+| Quick approval | (not applicable) |
 | Doc language | vi |
 | Lean level | full |
 | QC level | full |
-| Run mode | (not settled) |
+| Run mode | subagent |
 
 ## Where we are
-Finished, or no request opened yet. Forbidden: Overwriting an unfinished request without asking the user.
+plan_approved = true and implement_mode = subagent. Forbidden: Doing a task the map marked as dispatched yourself on main; merging before `check` passes; leaving several tasks marked [~].
 
 ## What comes next
-Wait for a new request from the user.
+Assign the WHOLE plan first (step 0), then release wave by wave to sub-agents, merging one wave before releasing the next — the leader only does what cannot be split.
 ```
-python3 scripts/tdq_state.py init <YYYY-MM-DD-HHMM-slug> <nhanh|chuyen-sau> [--lang <code>]
+python3 scripts/tdq_state.py set phase=qc
 ```
-Done when: A new request is open
+Done when: Every task in the plan is ticked [x] and no leftover worktree remains
 
 > Write state only through `python3 scripts/tdq_state.py …`. Unsure where you stand → run `tdq_state.py next`.

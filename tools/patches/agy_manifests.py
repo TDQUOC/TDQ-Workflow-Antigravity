@@ -91,7 +91,7 @@ def generate_hooks_json(plugin_root: Path) -> None:
             "enabled": True,
             "PostToolUse": [
                 {
-                    "matcher": "grep_search|find_by_name|list_dir|search_directory|find_file|list_directory|mcp_.*(lsp|graphify|txtai).*|call_mcp_tool|invoke_subagent|swarm|define_subagent",
+                    "matcher": "grep_search|find_by_name|list_dir|search_directory|find_file|list_directory|mcp_.*(lsp|graphify|txtai).*|call_mcp_tool|invoke_subagent|swarm|define_subagent|ask_question|ask_user_question",
                     "hooks": [_hook_cmd("dispatch.py", "PostToolUse")],
                 },
             ],

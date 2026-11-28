@@ -1,0 +1,57 @@
+{
+  "slug": "2026-11-29-0105-sua-hook-duyet-ui",
+  "plan_file": "docs\\tdq\\plan\\2026-11-29-0105-sua-hook-duyet-ui.md",
+  "plan_sha": "0dc87c9810cbd00f406d17c9f2e16dd4fb750d849ed1d1ffe9e7dad940043799",
+  "projection_version": "v1",
+  "projection_mode": "explicit",
+  "plan_assignment_sha": "2c7042fab2541169bb7f6a6f8940d2b42075040ca02d761bba0c3245c0ad4b9b",
+  "tasks": {
+    "T1.1": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/hooks.json",
+        "tools/patches/agy_manifests.py",
+        "tests/test_agy_plugin_validate.py"
+      ],
+      "dot": 1
+    },
+    "T1.2": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/main.rs",
+        "hooks/rust/tdq-dispatch/src/storage.rs",
+        "hooks/rust/tdq-dispatch/src/events/post_tool_use.rs",
+        "hooks/rust/tdq-dispatch/src/events/stop_streak.rs"
+      ],
+      "dot": 1
+    },
+    "T1.3": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/scripts/prompt_context.py",
+        "hooks/scripts/search_observe.py",
+        "hooks/scripts/edit_gate.py",
+        "hooks/scripts/stop_gate.py",
+        "tools/patches/agy_hooks.py",
+        "tools/patches/agy_dispatch.py",
+        "tests/test_prompt_context.py"
+      ],
+      "dot": 1
+    },
+    "T2.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "bin/tdq-dispatch.exe",
+        "plugins/tdq-workflow-agy/hooks.json",
+        "plugins/tdq-workflow-agy/hooks/scripts/dispatch.py",
+        "plugins/tdq-workflow-agy/hooks/scripts/prompt_context.py",
+        "tests/test_rust_dispatch_parity.py"
+      ],
+      "dot": 2
+    }
+  }
+}

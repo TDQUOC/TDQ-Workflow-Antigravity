@@ -500,3 +500,23 @@ def test_v2_version_synced_with_claude_plugin():
     assert (PLUGIN_DIR / "README.md").read_text(encoding="utf-8").startswith(
         f"# TDQ Workflow (`tdq-workflow-agy`) — Google Antigravity Native Plugin (`v{claude_ver}`)"
     )
+
+
+def test_post_tool_ask_matchers(tmp_path):
+    """Verify PostToolUse matchers accept AskUserQuestion (Claude) and ask_question|ask_user_question (AGY)."""
+    import re
+
+    claude_hooks = json.loads((WORKSPACE / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+    claude_post_matcher = claude_hooks["hooks"]["PostToolUse"][0]["matcher"]
+    rx_claude = re.compile(f"^(?:{claude_post_matcher})$")
+    claude_ok = bool(rx_claude.match("AskUserQuestion"))
+
+    build_agy_plugin.agy_manifests.generate_hooks_json(tmp_path)
+    agy_hooks = json.loads((tmp_path / "hooks.json").read_text(encoding="utf-8"))
+    agy_post_matcher = agy_hooks["tdq-post-tool-observe"]["PostToolUse"][0]["matcher"]
+    rx_agy = re.compile(f"^(?:{agy_post_matcher})$")
+    agy_ok = bool(rx_agy.match("ask_question") and rx_agy.match("ask_user_question"))
+    decoy_ok = bool(rx_claude.match("ask_other") or rx_agy.match("ask_other"))
+
+    assert claude_ok is True and agy_ok is True and decoy_ok is False
+
