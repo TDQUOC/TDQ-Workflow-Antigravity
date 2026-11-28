@@ -6,7 +6,7 @@
 - **Every user request MUST begin with `tdq-intake`** (`skills/tdq-intake/SKILL.md`). NEVER switch into harness `EnterPlanMode` on your own (`[TDQ:NO-PLAN-MODE]`).
 - Full pipeline: `analyze -> spec -> [approve spec] -> plan -> [approve plan] -> mode -> implement (red -> green per task) -> qc -> report -> [set phase=idle]`.
 - Express lane (`quick`): `analyze -> quick_analyze -> mini-plan -> [approve quick] -> implement -> report -> [set phase=idle]`.
-- Zero-Popup UI Policy (`ask_question` blocked mid-request): Ask numbered options (`1a 2b 3c`) and receive approvals directly in chat text. Use `--by "<exact user words>"` when recording approvals via CLI.
+- Native Question UI First: Prefer `ask_question` for all questions and approval gates (print concise summary + link in chat first on document gates); fall back to numbered chat options (`1a 2b 3c`) on CLI hosts without popup UI. Use `--by "<exact user choice/words>"` when recording approvals via CLI; `[TDQ:ASK]` soft-reminds (never blocks) if called mid-implement/qc without `pause --loai`.
 - All Python helpers use `python3 -X utf8 "<plugin_dir>/scripts/<script>.py"` on macOS/Linux or `py -3 -X utf8 "<plugin_dir>/scripts/<script>.py"` on Windows.
 
 ## 2. Clean Code Invariants & 7-Rung `TDQ:GON` Ladder

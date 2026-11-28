@@ -34,7 +34,35 @@ def _log(message):
 
 def can_nhac(state, phase):
     """True when a mid-run question deserves the reminder. Pure, for the tests."""
-    return phase in PHASE_NHAC and not state.get("implement_pause")
+    if phase not in PHASE_NHAC:
+        return False
+    pause = (state or {}).get("implement_pause")
+    if isinstance(pause, dict):
+        return not pause
+    if isinstance(pause, str):
+        return not pause.strip()
+    return not bool(pause)
+
+
+def xu_ly_ask(payload, state, host=None):
+    """Handle ask-tool PreToolUse without blocking; emit [TDQ:ASK] only mid-implement/qc without pause."""
+    cwd = _common.payload_cwd(payload)
+    is_agy_host = (host == "agy") if host is not None else _common.is_agy()
+    phase = effective_phase(state, warn=False) if isinstance(state, dict) else None
+    nhac = phase is not None and can_nhac(state, phase)
+    action = "remind_ask" if nhac else "allow_silent"
+    _log(f"phase={phase} host={'agy' if is_agy_host else 'claude'} action={action}")
+    if not nhac:
+        return None
+    # `decide=False`: an "allow" from a hook may answer the permission question for the tool,
+    # and for the question UI tool the call IS the question to the user — add context, decide nothing.
+    # Kept under the 200-character reminder cap so `trim` never cuts the second line.
+    lines = [
+        "An unmet spec threshold is no reason to ask: apply the §6 fallback, `lech add`, carry on.",
+        f"Ask only for {' · '.join(LOAI_DUNG)}, after `pause --loai`.",
+    ]
+    _common.remind(cwd, payload, MA, lines, decide=False)
+    return {"code": MA, "lines": lines, "decide": False}
 
 
 def main():
@@ -45,25 +73,7 @@ def main():
     except Exception as loi:  # noqa: BLE001 — a reminder hook must never break the question
         _log(f"cannot read state ({loi}) — silent")
         sys.exit(0)
-    tname = str(payload.get("tool_name") or "")
-    if (tname in ("ask_question", "ask_user_question") or (_common.is_agy() and tname == "AskUserQuestion")) \
-            and isinstance(state, dict) and state.get("active_request"):
-        _common.block(cwd, payload, "ZERO-POPUP", [
-            "Popup question UI is banned during an active TDQ request.",
-            "Ask numbered options (1a 2b 3c) directly in chat instead.",
-        ])
-    phase = effective_phase(state, warn=False) if isinstance(state, dict) else None
-    nhac = phase is not None and can_nhac(state, phase)
-    _log(f"phase={phase} · {'remind' if nhac else 'silent'}")
-    if not nhac:
-        sys.exit(0)
-    # `decide=False`: an "allow" from a hook may answer the permission question for the tool,
-    # and for AskUserQuestion the tool IS the question to the user — add context, decide nothing.
-    # Kept under the 200-character reminder cap so `trim` never cuts the second line.
-    _common.remind(cwd, payload, MA, [
-        "An unmet spec threshold is no reason to ask: apply the §6 fallback, `lech add`, carry on.",
-        f"Ask only for {' · '.join(LOAI_DUNG)}, after `pause --loai`.",
-    ], decide=False)
+    xu_ly_ask(payload, state)
 
 
 if __name__ == "__main__":

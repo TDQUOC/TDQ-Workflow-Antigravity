@@ -123,6 +123,8 @@ pub struct HookDecision {
     pub overwrite: Option<Value>,
     #[serde(rename = "injectSteps", skip_serializing_if = "Option::is_none")]
     pub inject_steps: Option<Vec<InjectStep>>,
+    #[serde(skip)]
+    pub omit_permission_decision: bool,
 }
 
 impl HookDecision {
@@ -133,6 +135,7 @@ impl HookDecision {
             reason: None,
             overwrite: None,
             inject_steps: None,
+            omit_permission_decision: false,
         }
     }
 
@@ -192,7 +195,15 @@ impl HookDecision {
             reason: None,
             overwrite: None,
             inject_steps: Some(vec![step]),
+            omit_permission_decision: false,
         }
+    }
+
+    /// Build `injectSteps` response that omits `permissionDecision` on `--host claude`.
+    pub fn inject_no_decide(model_text: impl Into<String>) -> Self {
+        let mut dec = Self::inject(model_text, None);
+        dec.omit_permission_decision = true;
+        dec
     }
 
     /// Attach shallow `overwrite` fields onto PreToolUse allow response.
@@ -251,7 +262,7 @@ impl HookDecision {
             if !ctx.trim().is_empty() {
                 let mut hso = serde_json::Map::new();
                 hso.insert("hookEventName".to_string(), Value::String(event_name.to_string()));
-                if event_name == "PreToolUse" {
+                if event_name == "PreToolUse" && !self.omit_permission_decision {
                     hso.insert("permissionDecision".to_string(), Value::String("allow".to_string()));
                     hso.insert(
                         "permissionDecisionReason".to_string(),
@@ -895,5 +906,13 @@ mod tests {
         let ov = HookDecision::allow().with_overwrite(serde_json::json!({ "CommandLine": "rtk git status" }));
         let cl_ov: Value = serde_json::from_str(&ov.to_claude_json("PreToolUse")).unwrap();
         assert_eq!(cl_ov["hookSpecificOutput"]["updatedInput"]["command"], "rtk git status");
+
+        let no_dec = HookDecision::inject_no_decide("[TDQ:ASK] soft remind");
+        let cl_nd: Value = serde_json::from_str(&no_dec.to_claude_json("PreToolUse")).unwrap();
+        assert!(cl_nd["hookSpecificOutput"].get("permissionDecision").is_none());
+        assert_eq!(
+            cl_nd["hookSpecificOutput"]["additionalContext"],
+            "[TDQ:ASK] soft remind"
+        );
     }
 }

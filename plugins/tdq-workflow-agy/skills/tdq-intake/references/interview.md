@@ -46,8 +46,8 @@ already holds, what is only a presentation preference.
 
 ## How to ask
 
-Every question carries **2–4 concrete options**. **Always ask with a list in chat** — no
-popup tool / ask_question: user reads options at once and answers in chat (e.g. `1a 2b 3c`).
+Every question carries **2–4 concrete options**. **Prefer the native question UI (`ask_question`)**
+with recommended option first; fall back to the numbered chat list below (`1a 2b 3c`) on CLI hosts without a native UI tool.
 
 The whole round is one block spoken to the user: wrap it per
 [user-facing-block.md](../../tdq-conventions/references/user-facing-block.md) — an opening

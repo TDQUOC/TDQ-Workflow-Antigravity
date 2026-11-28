@@ -74,8 +74,58 @@ class Im(BaseHoi):
         self.dat_phase("implement", implement_pause={"loai": "dau-vao-user", "ly_do": "cần API key"})
         self.assertEqual(self.goi()[0], "")
 
+    def test_nhac_khi_implement_pause_rong(self):
+        self.dat_phase("implement", implement_pause={})
+        self.assertIn("[TDQ:ASK]", self.goi()[0])
+        self.dat_phase("implement", implement_pause="")
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion",
+                   "tool_input": {"questions": []}, "session_id": PHIEN + "-str", "cwd": self.cwd}
+        rc, out, err = run_hook(HOOK, payload, env={"TDQ_PROJECT_DIR": self.cwd, "TDQ_LOG": "0"})
+        self.assertEqual(rc, 0, err)
+        self.assertIn("[TDQ:ASK]", out)
+
     def test_im_khi_khong_co_state(self):
         self.assertEqual(self.goi()[0], "")
+
+
+class AntigravityChoPhepVaNhacMem(BaseHoi):
+    def goi_agy(self, tool_name="ask_question"):
+        payload = {
+            "hookEventName": "PreToolUse",
+            "toolName": tool_name,
+            "toolInput": {"questions": []},
+            "conversation_id": PHIEN,
+            "workingDirectory": self.cwd,
+        }
+        rc, out, err = run_hook(HOOK, payload, env={"TDQ_PROJECT_DIR": self.cwd, "TDQ_LOG": "0"})
+        self.assertEqual(rc, 0, err)
+        return json.loads(out)
+
+    def test_agy_cho_phep_im_lang_ngoai_implement_qc(self):
+        for phase in ("analyze", "spec", "plan", "report", "idle"):
+            for tname in ("ask_question", "ask_user_question", "AskUserQuestion"):
+                self.dat_phase(phase)
+                out = self.goi_agy(tname)
+                self.assertEqual(out, {"decision": "allow"}, f"{phase}/{tname}")
+        qfile = os.path.join(self.cwd, "docs", "tdq", ".tdq-runtime", f"pending-reminders-{PHIEN}.jsonl")
+        self.assertFalse(os.path.exists(qfile))
+
+    def test_agy_cho_phep_va_xep_hang_ask_o_implement_khong_chan(self):
+        self.dat_phase("implement")
+        out1 = self.goi_agy("ask_question")
+        self.assertEqual(out1, {"decision": "allow"})
+        qfile = os.path.join(self.cwd, "docs", "tdq", ".tdq-runtime", f"pending-reminders-{PHIEN}.jsonl")
+        self.assertTrue(os.path.isfile(qfile))
+        with io.open(qfile, encoding="utf-8") as fh:
+            rows = [json.loads(line) for line in fh if line.strip()]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("ASK", rows[0]["code"])
+        # Second call in the same turn returns allow without queueing a duplicate row.
+        out2 = self.goi_agy("ask_question")
+        self.assertEqual(out2, {"decision": "allow"})
+        with io.open(qfile, encoding="utf-8") as fh:
+            rows_after = [json.loads(line) for line in fh if line.strip()]
+        self.assertEqual(len(rows_after), 1)
 
 
 class KhongChan(BaseHoi):

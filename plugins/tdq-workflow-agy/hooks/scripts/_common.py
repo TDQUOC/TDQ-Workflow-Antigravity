@@ -35,7 +35,7 @@ AGY_CODES = (
     "STATE",
     "READONLY",
     "VUNG",
-    "ZERO-POPUP",
+    "ASK",
     "SUBAGENT",
     "UNFINISHED",
     "LSP",
