@@ -26,12 +26,12 @@ _gg_spec.loader.exec_module(_gate_guidance)
 
 
 EXPECTED_23_CODES = {
-    "APPROVE", "GIT", "TEAM", "STATE", "READONLY", "VUNG", "ZERO-POPUP",
+    "APPROVE", "GIT", "TEAM", "STATE", "READONLY", "VUNG", "ASK",
     "SUBAGENT", "UNFINISHED", "LSP", "SEARCH", "TICK", "DOC", "LOG",
     "OUTPUT", "SETUP", "GON", "NEXT", "WORKTREE", "ANCHOR", "DOD", "INTAKE",
     "PLAIN",
 }
-LEAN_REMOVED_CODES = {"ASK", "DEVTOOL", "FEEDBACK", "GATE", "QC", "RULE", "STUCK"}
+LEAN_REMOVED_CODES = {"ZERO-POPUP", "DEVTOOL", "FEEDBACK", "GATE", "QC", "RULE", "STUCK"}
 
 
 def _init_git_repo(repo: Path) -> None:
@@ -91,12 +91,29 @@ def test_ec01_to_ec14_live_cmd_hooks(tmp_path):
     assert "injectSteps" in ss_json
     assert "[TDQ:ANCHOR]" in ss_json["injectSteps"][0]["systemMessage"]["systemMessage"]
 
-    # EC-10: question gate blocks ask_question popup with [TDQ:ZERO-POPUP]
+    # EC-10: question gate allows ask_question in implement and queues [TDQ:ASK] for PostInvocation; silent in spec
     ak = _run_hook("ask_" + "gate.py", {"cwd": str(repo), "conversation_id": "conv-ec", "tool_name": "ask_question", "tool_input": {"questions": []}}, event="PreToolUse", cwd=repo)
     assert ak.returncode == 0
-    ak_json = json.loads(ak.stdout.strip())
-    assert ak_json["decision"] == "deny"
-    assert "[TDQ:ZERO-POPUP]" in ak_json["reason"]
+    assert json.loads(ak.stdout.strip()) == {"decision": "allow"}
+    pi_ak = _run_hook("post_invocation.py", {"cwd": str(repo), "conversation_id": "conv-ec"}, event="PostInvocation", cwd=repo)
+    assert pi_ak.returncode == 0
+    pi_ak_json = json.loads(pi_ak.stdout.strip())
+    assert "injectSteps" in pi_ak_json
+    pi_ak_msg = pi_ak_json["injectSteps"][0]["systemMessage"]
+    assert "[TDQ:ASK]" in pi_ak_msg["systemMessage"]
+    assert "[TDQ:ASK]" in pi_ak_msg["metadata"]["user_markdown"]
+
+    spec_repo = tmp_path / "repo_spec_ec10"
+    spec_repo.mkdir()
+    _init_git_repo(spec_repo)
+    assert _state_cli(spec_repo, "init", "2026-11-13-1201-test-spec", "deep", "--bo-qua-lsp", "unit test").returncode == 0
+    assert _state_cli(spec_repo, "set", "phase=spec").returncode == 0
+    ak_spec = _run_hook("ask_" + "gate.py", {"cwd": str(spec_repo), "conversation_id": "conv-ec-spec", "tool_name": "ask_question", "tool_input": {"questions": []}}, event="PreToolUse", cwd=spec_repo)
+    assert ak_spec.returncode == 0
+    assert json.loads(ak_spec.stdout.strip()) == {"decision": "allow"}
+    pi_spec = _run_hook("post_invocation.py", {"cwd": str(spec_repo), "conversation_id": "conv-ec-spec"}, event="PostInvocation", cwd=spec_repo)
+    assert pi_spec.returncode == 0
+    assert json.loads(pi_spec.stdout.strip()) == {}
 
     # EC-01 + EC-14: step-0 transcriptPath marks subagent tdq-reviewer -> edit_gate denies [TDQ:READONLY]
     tr = tmp_path / "sub_transcript.jsonl"
@@ -192,11 +209,13 @@ def test_ec01_to_ec14_live_cmd_hooks(tmp_path):
     assert sg_json["decision"] == "continue"
     assert "[TDQ:LOG]" in sg_json["reason"]
 
-    # Backward compat: Claude Code payload (no --event, Claude tool names) still emits hookSpecificOutput
+    # Backward compat: Claude Code payload (no --event, Claude tool names) still emits hookSpecificOutput without permissionDecision
     ak_claude = _run_hook("ask_" + "gate.py", {"cwd": str(repo), "session_id": "claude-1", "tool_name": "AskUserQuestion", "tool_input": {}}, event=None, cwd=repo)
     assert ak_claude.returncode == 0
-    if ak_claude.stdout.strip():
-        assert "hookSpecificOutput" in ak_claude.stdout
+    assert "hookSpecificOutput" in ak_claude.stdout
+    ak_claude_hso = json.loads(ak_claude.stdout.strip())["hookSpecificOutput"]
+    assert "[TDQ:ASK]" in ak_claude_hso["additionalContext"]
+    assert "permissionDecision" not in ak_claude_hso
 
 
 def test_ec15_protojson_toolcall_workspacepaths_and_terminal_stop(tmp_path):
