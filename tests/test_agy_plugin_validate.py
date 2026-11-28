@@ -237,28 +237,29 @@ def test_v2_build_verify_binary_magic_and_stage_guard(tmp_path: Path):
     (existing_bin / "tdq-dispatch-darwin-arm64").write_bytes(darwin_arm_bytes)
     (existing_bin / "tdq-dispatch-darwin-x64").write_bytes(darwin_x64_bytes)
 
+    ver = build_agy_plugin.agy_manifests.PLUGIN_VERSION
     bin_versions = {
         "tdq-dispatch.exe": {
-            "version": "0.108.0",
+            "version": ver,
             "sha256": hashlib.sha256(win_bytes).hexdigest(),
         },
         "tdq-dispatch-linux-x86_64": {
-            "version": "0.108.0",
+            "version": ver,
             "sha256": hashlib.sha256(linux_bytes).hexdigest(),
         },
         "tdq-dispatch-darwin-arm64": {
-            "version": "0.108.0",
+            "version": ver,
             "sha256": hashlib.sha256(darwin_arm_bytes).hexdigest(),
         },
         "tdq-dispatch-darwin-x64": {
-            "version": "0.108.0",
+            "version": ver,
             "sha256": hashlib.sha256(darwin_x64_bytes).hexdigest(),
         },
     }
     (existing_bin / "bin-versions.json").write_text(json.dumps(bin_versions), encoding="utf-8")
     (prebuilt / "bin-versions.json").write_text(json.dumps(bin_versions), encoding="utf-8")
 
-    ok_probe = subprocess.CompletedProcess(["probe", "--version"], 0, "tdq-dispatch 0.108.0 (dev)\n", "")
+    ok_probe = subprocess.CompletedProcess(["probe", "--version"], 0, f"tdq-dispatch {ver} (dev)\n", "")
     with mock.patch.object(build_agy_plugin.subprocess, "run", return_value=ok_probe):
         # Cross-OS PE masquerading as Linux ELF must raise RuntimeError
         with pytest.raises(RuntimeError, match="tdq-dispatch-linux-x86_64"):
@@ -280,8 +281,9 @@ def test_v2_build_verify_binary_magic_and_stage_guard(tmp_path: Path):
         assert build_agy_plugin.verify_binary_magic(path, expected_targets[bin_name])
 
 
-def _write_fake_upstream(tmp_path: Path, version: str = "0.108.0") -> tuple[Path, Path]:
+def _write_fake_upstream(tmp_path: Path, version: str | None = None) -> tuple[Path, Path]:
     """Create a minimal upstream tree with tdq_rust_cli.py and tdq_claude_hook_launcher.mjs."""
+    version = version or build_agy_plugin.agy_manifests.PLUGIN_VERSION
     upstream = tmp_path / "upstream"
     for rel in ("scripts", "hooks/scripts", "skills/tdq-intake", "agents", "hooks/rust/tdq-dispatch/prebuilt"):
         (upstream / rel).mkdir(parents=True, exist_ok=True)
@@ -377,7 +379,8 @@ def test_v2_strict_stage_fails_on_missing_darwin_x64_or_version_skew(tmp_path: P
     (prebuilt / "tdq-dispatch-linux-x86_64").write_bytes(linux_bytes)
     (prebuilt / "tdq-dispatch-darwin-arm64").write_bytes(darwin_arm_bytes)
 
-    ok_probe = subprocess.CompletedProcess(["probe", "--version"], 0, "tdq-dispatch 0.108.0 (dev)\n", "")
+    ver = build_agy_plugin.agy_manifests.PLUGIN_VERSION
+    ok_probe = subprocess.CompletedProcess(["probe", "--version"], 0, f"tdq-dispatch {ver} (dev)\n", "")
     with mock.patch.object(build_agy_plugin.subprocess, "run", return_value=ok_probe):
         # Missing darwin-x64 fails closed
         with pytest.raises(RuntimeError, match="tdq-dispatch-darwin-x64"):
@@ -391,10 +394,10 @@ def test_v2_strict_stage_fails_on_missing_darwin_x64_or_version_skew(tmp_path: P
     # With complete metadata, host binary skew still fails closed
     (prebuilt / "bin-versions.json").write_text(
         json.dumps({
-            "tdq-dispatch.exe": {"version": "0.108.0", "sha256": hashlib.sha256(win_bytes).hexdigest()},
-            "tdq-dispatch-linux-x86_64": {"version": "0.108.0", "sha256": hashlib.sha256(linux_bytes).hexdigest()},
-            "tdq-dispatch-darwin-arm64": {"version": "0.108.0", "sha256": hashlib.sha256(darwin_arm_bytes).hexdigest()},
-            "tdq-dispatch-darwin-x64": {"version": "0.108.0", "sha256": hashlib.sha256(darwin_x64_bytes).hexdigest()},
+            "tdq-dispatch.exe": {"version": ver, "sha256": hashlib.sha256(win_bytes).hexdigest()},
+            "tdq-dispatch-linux-x86_64": {"version": ver, "sha256": hashlib.sha256(linux_bytes).hexdigest()},
+            "tdq-dispatch-darwin-arm64": {"version": ver, "sha256": hashlib.sha256(darwin_arm_bytes).hexdigest()},
+            "tdq-dispatch-darwin-x64": {"version": ver, "sha256": hashlib.sha256(darwin_x64_bytes).hexdigest()},
         }),
         encoding="utf-8",
     )
@@ -421,7 +424,8 @@ def test_v2_allow_host_only_skew_warns_and_copies_rust_launchers(tmp_path: Path,
     output_dir = tmp_path / "out_plugin"
 
     orig_run = subprocess.run
-    ok_probe = subprocess.CompletedProcess(["probe", "--version"], 0, "tdq-dispatch 0.108.0 (dev)\n", "")
+    ver = build_agy_plugin.agy_manifests.PLUGIN_VERSION
+    ok_probe = subprocess.CompletedProcess(["probe", "--version"], 0, f"tdq-dispatch {ver} (dev)\n", "")
 
     def _mock_probe(cmd, *args, **kwargs):
         if isinstance(cmd, (list, tuple)) and len(cmd) >= 2 and cmd[-1] == "--version":

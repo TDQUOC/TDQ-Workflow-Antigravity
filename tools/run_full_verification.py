@@ -168,7 +168,14 @@ def main() -> int:
     mcp_cfg = json.loads((PLUGIN_DIR / "mcp_config.json").read_text(encoding="utf-8"))
 
     # 1. Build check
-    build_res = _run([sys.executable, "-B", "tools/build_agy_plugin.py"])
+    build_cmd = [sys.executable, "-B", "tools/build_agy_plugin.py"]
+    if (
+        not os.environ.get("CI")
+        and not (WORKSPACE / "bin" / "tdq-dispatch-darwin-x64").is_file()
+        and not (WORKSPACE / "hooks" / "rust" / "tdq-dispatch" / "prebuilt" / "tdq-dispatch-darwin-x64").is_file()
+    ):
+        build_cmd.append("--allow-host-only-skew")
+    build_res = _run(build_cmd)
     if build_res["returncode"] != 0:
         raise RuntimeError(f"build_agy_plugin.py failed ({build_res['returncode']}):\n{build_res['stderr']}\n{build_res['stdout']}")
     build_json = json.loads(build_res["stdout"])

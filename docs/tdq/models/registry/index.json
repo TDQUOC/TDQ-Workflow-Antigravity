@@ -130,8 +130,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/archify_artifacts.py",
-        "line": 1172,
-        "end_line": 1195
+        "line": 1205,
+        "end_line": 1228
       },
       "summary_sha256": "0cf5d4267ef18e44cad87833151079f612f58efc9d9d1f41400e2bc10c157507",
       "sub_flow_slice_id": null,

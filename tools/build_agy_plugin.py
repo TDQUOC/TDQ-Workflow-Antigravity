@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile TDQ-Workflow v0.108.0 source into plugins/tdq-workflow-agy/."""
+"""Compile TDQ-Workflow v0.109.0 source into plugins/tdq-workflow-agy/."""
 import argparse
 import hashlib
 import json
@@ -258,7 +258,9 @@ def _rust_binary_stale(rust_crate_dir: Path, rust_exe: Path) -> bool:
 def _build_host_rust_binary(rust_crate_dir: Path, host_os: str) -> Path:
     """Build release Rust dispatcher for current host OS when missing or stale."""
     exe_name = "tdq-dispatch.exe" if host_os == "windows" else "tdq-dispatch"
-    rust_exe = rust_crate_dir / "target" / "release" / exe_name
+    env_dir = os.environ.get("CARGO_TARGET_DIR", "").strip()
+    base_target = Path(env_dir) if env_dir else (rust_crate_dir / "target")
+    rust_exe = base_target / "release" / exe_name
     manifest = rust_crate_dir / "Cargo.toml"
     if manifest.is_file() and _rust_binary_stale(rust_crate_dir, rust_exe):
         _log(f"building native {host_os} binary via cargo build --release")
@@ -277,16 +279,18 @@ def _resolve_binary_source(
     target_os: str,
     bin_name: str,
     host_os: str,
-    rust_exe: Path,
+    rust_exe: Path | None,
     prebuilt_dir: Path,
     existing_output_bin: Path,
     upstream_plugin_bin: Path | None = None,
+    upstream_root_bin: Path | None = None,
 ) -> Path | None:
     """Resolve a magic-verified binary path for target_os without cross-OS copying."""
-    candidates: list[Path] = []
-    if target_os == host_os:
+    candidates: list[Path] = [prebuilt_dir / bin_name]
+    if upstream_root_bin is not None:
+        candidates.append(upstream_root_bin / bin_name)
+    if target_os == host_os and rust_exe is not None:
         candidates.append(rust_exe)
-    candidates.append(prebuilt_dir / bin_name)
     candidates.append(existing_output_bin / bin_name)
     if upstream_plugin_bin is not None:
         candidates.append(upstream_plugin_bin / bin_name)
@@ -300,14 +304,35 @@ def _resolve_binary_source(
     return None
 
 
+def _has_valid_host_binary(
+    search_dirs: tuple[Path, ...],
+    target_version: str,
+    bin_versions_map: dict[str, object] | None,
+) -> bool:
+    """Return True when a host binary in search_dirs passes magic and version checks."""
+    for target_os, bin_name in _BINARY_TARGETS:
+        if not _is_host_target(target_os, bin_name):
+            continue
+        for folder in search_dirs:
+            cand = folder / bin_name
+            if (
+                cand.is_file()
+                and verify_binary_magic(cand, target_os)
+                and verify_binary_version(cand, target_version, bin_versions_map=bin_versions_map)
+            ):
+                return True
+    return False
+
+
 def _stage_optional_binaries(
     staged: dict[str, Path],
     stage_bin: Path,
     host_os: str,
-    rust_exe: Path,
+    rust_exe: Path | None,
     prebuilt_dir: Path,
     existing_output_bin: Path,
     upstream_plugin_bin: Path,
+    upstream_root_bin: Path | None = None,
 ) -> None:
     """Stage optional cross-architecture Rust binaries when available."""
     for target_os, bin_name in _OPTIONAL_BINARY_TARGETS:
@@ -319,6 +344,7 @@ def _stage_optional_binaries(
             prebuilt_dir,
             existing_output_bin,
             upstream_plugin_bin=upstream_plugin_bin,
+            upstream_root_bin=upstream_root_bin,
         )
         if source is None:
             continue
@@ -330,24 +356,17 @@ def _stage_optional_binaries(
 
 
 def _stage_single_binary(
-    target_os: str,
-    bin_name: str,
-    host_os: str,
-    rust_exe: Path,
-    prebuilt_dir: Path,
-    existing_output_bin: Path,
-    upstream_plugin_bin: Path,
-    stage_bin: Path,
-    expected_version: str,
-    allow_host_only_skew: bool,
-    bin_versions_map: dict[str, object] | None,
-    failures: list[str],
+    target_os: str, bin_name: str, host_os: str, rust_exe: Path | None,
+    prebuilt_dir: Path, existing_output_bin: Path, upstream_plugin_bin: Path,
+    stage_bin: Path, expected_version: str, allow_host_only_skew: bool,
+    bin_versions_map: dict[str, object] | None, failures: list[str],
+    upstream_root_bin: Path | None = None,
 ) -> Path | None:
     """Resolve, copy, magic-verify, and version-verify one target Rust binary."""
     is_host = _is_host_target(target_os, bin_name)
     source = _resolve_binary_source(
-        target_os, bin_name, host_os, rust_exe, prebuilt_dir,
-        existing_output_bin, upstream_plugin_bin=upstream_plugin_bin,
+        target_os, bin_name, host_os, rust_exe, prebuilt_dir, existing_output_bin,
+        upstream_plugin_bin=upstream_plugin_bin, upstream_root_bin=upstream_root_bin,
     )
     if source is None:
         if allow_host_only_skew and not is_host:
@@ -366,11 +385,11 @@ def _stage_single_binary(
     if not verify_binary_magic(dest, target_os):
         failures.append(f"{bin_name} (expected OS: {target_os}; staged {dest} failed magic check)")
         return None
-    meta_map = (
-        bin_versions_map
-        if bin_versions_map is not None
-        else _load_bin_versions_map(source.parent, prebuilt_dir, existing_output_bin, upstream_plugin_bin)
-    )
+    meta_map = bin_versions_map
+    if meta_map is None:
+        meta_map = _load_bin_versions_map(
+            source.parent, prebuilt_dir, upstream_root_bin, existing_output_bin, upstream_plugin_bin
+        )
     if not verify_binary_version(dest, expected_version, bin_versions_map=meta_map):
         if is_host or not allow_host_only_skew:
             failures.append(
@@ -396,9 +415,14 @@ def _stage_rust_binaries(
     host_os = _current_host_os()
     rust_crate_dir = upstream / "hooks" / "rust" / "tdq-dispatch"
     prebuilt_dir = rust_crate_dir / "prebuilt"
+    upstream_root_bin = upstream / "bin"
     upstream_plugin_bin = upstream / "plugins" / "tdq-workflow-agy" / "bin"
-    rust_exe = _build_host_rust_binary(rust_crate_dir, host_os)
     target_version = expected_version or _expected_plugin_version(upstream, stage_bin)
+    rust_exe = (
+        None
+        if _has_valid_host_binary((prebuilt_dir, upstream_root_bin), target_version, bin_versions_map)
+        else _build_host_rust_binary(rust_crate_dir, host_os)
+    )
 
     staged: dict[str, Path] = {}
     failures: list[str] = []
@@ -406,13 +430,14 @@ def _stage_rust_binaries(
         dest = _stage_single_binary(
             target_os, bin_name, host_os, rust_exe, prebuilt_dir, existing_output_bin,
             upstream_plugin_bin, stage_bin, target_version, allow_host_only_skew,
-            bin_versions_map, failures,
+            bin_versions_map, failures, upstream_root_bin=upstream_root_bin,
         )
         if dest is not None:
             staged[bin_name] = dest
 
     _stage_optional_binaries(
-        staged, stage_bin, host_os, rust_exe, prebuilt_dir, existing_output_bin, upstream_plugin_bin
+        staged, stage_bin, host_os, rust_exe, prebuilt_dir, existing_output_bin,
+        upstream_plugin_bin, upstream_root_bin=upstream_root_bin,
     )
     if failures:
         detail = "; ".join(failures)
@@ -592,7 +617,7 @@ def build(
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Compile TDQ-Workflow v0.108.0 into Antigravity plugin.")
+    ap = argparse.ArgumentParser(description="Compile TDQ-Workflow v0.109.0 into Antigravity plugin.")
     ap.add_argument("--upstream", type=Path, default=DEFAULT_UPSTREAM, help="Source TDQ-Workflow directory.")
     ap.add_argument("--output", type=Path, default=PLUGIN_OUT, help="Destination compiled plugin directory.")
     ap.add_argument(
