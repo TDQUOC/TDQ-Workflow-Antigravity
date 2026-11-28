@@ -121,7 +121,7 @@ Trạng thái plan: ĐÃ DUYỆT (đã xong Đợt 1-3, mở Đợt 4 T2.2)
   - Logic cốt lõi: Đồng bộ nguồn Rust sang từng host SSH, chạy `cargo test --locked` rồi `cargo build --release --locked`, tải binary về `bin/`, dựng lại `plugins/tdq-workflow-agy/` và kiểm tra binary Windows trong plugin trả `{"decision":"allow"}` cho `ask_question`
   - Ca góc hiểm & Assert: Nếu SSH tạm gián đoạn không khôi phục được, áp dụng dự phòng §6 Q5 (`lech add` rõ nền tảng thiếu và bàn giao CI); `assert rc == 0` cho `meta_gate`
 
-- [ ] **T2.2** (e10m) Cập nhật 4 bộ kiểm thử dual-protocol, parity Rust/Python và R1–R3 dispatch khóa hành vi cho phép UI + nhắc mềm `TDQ:ASK` — Test: `py -3 -X utf8 -m pytest tests/test_hooks_dual_protocol.py tests/test_rust_dispatch_parity.py tests/test_hook_dispatch_r1_r3.py tests/test_hook_windows.py -q`
+- [>] **T2.2** (e10m) Cập nhật 4 bộ kiểm thử dual-protocol, parity Rust/Python và R1–R3 dispatch khóa hành vi cho phép UI + nhắc mềm `TDQ:ASK` — Test: `py -3 -X utf8 -m pytest tests/test_hooks_dual_protocol.py tests/test_rust_dispatch_parity.py tests/test_hook_dispatch_r1_r3.py tests/test_hook_windows.py -q`
   - Req: `§2 #5, §6 Q1, Q2, Q6` · Ngoài phạm vi: `GIỮ NGUYÊN` mọi ca kiểm thử của 22 mã AGY khác và giữ nguyên cơ chế đối chiếu JSON parity tuyệt đối giữa Rust và Python
   - Chạm: `tests/test_hooks_dual_protocol.py`, `tests/test_rust_dispatch_parity.py`, `tests/test_hook_dispatch_r1_r3.py`, `tests/test_hook_windows.py`
   - Cần: `T2.1`
