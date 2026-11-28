@@ -1,10 +1,10 @@
 {
   "slug": "2026-11-28-2141-bump-version-release-push-local",
   "plan_file": "docs\\tdq\\plan\\2026-11-28-2141-bump-version-release-push-local.md",
-  "plan_sha": "2e23f449fd09611f7999062deee9ae515a8a3b68671414ee4c3328eff6751949",
+  "plan_sha": "ae35cb627bfed487c90e6d5ee2a532183f4cbc16153a6abc75d7a6259a12b452",
   "projection_version": "v1",
   "projection_mode": "explicit",
-  "plan_assignment_sha": "4140e0b48caa783a4c14c699be83fab4ad820ff421984452205a21514e763c8e",
+  "plan_assignment_sha": "0240b38edacc8e43ac513eb12d006bc493910efd81f1317a9a570051a5e1ba7f",
   "tasks": {
     "T1.1": {
       "quyet_dinh": "tu_lam",
