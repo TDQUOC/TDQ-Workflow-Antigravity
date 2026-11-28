@@ -60,6 +60,12 @@ EFFECTS = {
 }
 
 
+def _is_outside_repo_path(path):
+    """Return True when path escapes workspace via '../' or is absolute outside cwd."""
+    clean = str(path or "").replace("\\", "/").strip()
+    return not clean or clean == ".." or clean.startswith("../") or os.path.isabs(clean)
+
+
 def _snapshot(rows):
     """The start-of-turn snapshot — take the NEWEST row.
 
@@ -97,7 +103,10 @@ def _log_changed(cwd, snap):
 
 
 def _is_agy_log_exempt(path):
-    p = str(path or "").replace("\\", "/").lstrip("./").lower()
+    raw = str(path or "").replace("\\", "/").strip()
+    if not raw or raw == ".." or raw.startswith("../") or os.path.isabs(raw):
+        return True
+    p = raw.lstrip("./").lower()
     if not p:
         return True
     if p.startswith(("docs/.staging", "docs/tdq/", "graphify-out/")) or "/.staging" in p:
@@ -344,6 +353,7 @@ def main():
     edited = [r.get("path", "") for r in rows
               if r.get("kind") == "observe" and r.get("event") == "edit"
               and not str(r.get("path", "")).startswith(log_dir)
+              and not _is_outside_repo_path(r.get("path", ""))
               and not (is_agy() and _is_agy_log_exempt(r.get("path", "")))]
     logged = any(r.get("kind") == "observe" and r.get("event") == "log_written" for r in rows)
     culprit = edited[0][:MAX_PATH_CHARS] if edited else ""

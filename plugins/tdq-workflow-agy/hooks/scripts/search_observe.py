@@ -255,6 +255,9 @@ def main():
             if nhan:
                 ghi_so(cwd, {"ts": time.time(), "khoa": khoa, "loai": "khai_niem", "cong_cu": nhan})
                 _log(f"khai_niem · {nhan} · {khoa}")
+            if tool_name in ("ask_question", "ask_user_question", "AskUserQuestion"):
+                import prompt_context
+                prompt_context.evaluate_ui_tool_approval_py(payload, cwd, _common.is_agy())
         elif su_kien == "PostToolUseFailure" and _common.is_agy():
             _common.observe(cwd, payload, "tool_fail", tool=tool_name)
         sys.exit(0)
