@@ -573,6 +573,16 @@ class TestExpandedMasking(unittest.TestCase):
                 mock.patch.object(os.path, "expanduser", return_value=fake_home):
             self.assertEqual(setup_status.mask_secrets(sample), sample)
 
+    def test_mask_secrets_no_redos_on_adversarial_inputs(self):
+        import time
+
+        for payload in ("-key" * 2000, "?key" * 2000, "A_KEY_" * 1000):
+            start = time.perf_counter()
+            out = setup_status.mask_secrets(payload)
+            elapsed = time.perf_counter() - start
+            self.assertEqual(out, payload)
+            self.assertLess(elapsed, 0.5, f"ReDoS suspected on payload len={len(payload)}: {elapsed:.3f}s")
+
 
 if __name__ == "__main__":
     unittest.main()

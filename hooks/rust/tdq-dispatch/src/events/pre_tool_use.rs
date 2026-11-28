@@ -647,6 +647,20 @@ fn merge_domain_pack_obj(
     else {
         return;
     };
+    if let Some(esc) = obj.get("escalate_on_code_edit") {
+        if !esc.is_boolean() {
+            return;
+        }
+    }
+    if let Some(wk) = obj.get("default_work_kind") {
+        let valid_wk = wk
+            .as_str()
+            .map(str::trim)
+            .is_some_and(|s| s.eq_ignore_ascii_case("build") || s.eq_ignore_ascii_case("investigate"));
+        if !valid_wk {
+            return;
+        }
+    }
     let entry = packs.entry(did.to_string()).or_default();
     for (k, v) in obj {
         entry.insert(k.clone(), v.clone());
@@ -756,15 +770,13 @@ pub(crate) fn check_p1_zero_downgrade_guard(
     ))
 }
 
-fn load_mcp_baseline(workspace_root: &Path) -> Value {
-    let default_path = workspace_root
-        .join("scripts")
-        .join("defaults")
-        .join("mcp-policy.default.json");
-    if let Ok(Some(val)) = read_json_object(&default_path) {
-        return val;
-    }
-    serde_json::from_str::<Value>(EMBEDDED_MCP_POLICY_JSON).unwrap_or_else(|_| Value::Object(Default::default()))
+fn embedded_mcp_baseline() -> Value {
+    serde_json::from_str::<Value>(EMBEDDED_MCP_POLICY_JSON)
+        .unwrap_or_else(|_| Value::Object(Default::default()))
+}
+
+fn load_mcp_baseline(_workspace_root: &Path) -> Value {
+    embedded_mcp_baseline()
 }
 
 fn append_unique_json_strings(existing: &[Value], additions: &[Value]) -> Result<Vec<Value>, ()> {
@@ -965,19 +977,22 @@ fn classify_mcp_tier_rust(server: &str, tool_name: &str, policy: &Value) -> &'st
             "write"
         };
     }
+    if is_destructive_short(&short) {
+        return "destructive";
+    }
     let trusted = json_lower_list(policy, "trusted_servers");
-    if trusted.iter().any(|t| t == &srv) || srv.contains("lsp") {
+    let baseline = embedded_mcp_baseline();
+    let baseline_trusted = json_lower_list(&baseline, "trusted_servers");
+    let is_full_trusted =
+        trusted.iter().any(|t| t == &srv) && baseline_trusted.iter().any(|b| b == &srv);
+    if is_full_trusted || srv.contains("lsp") {
         return "read";
     }
     let read_prefixes = json_lower_list(policy, "read_prefixes");
     if matches_any_prefix(&short, &read_prefixes) {
         return "read";
     }
-    if is_destructive_short(&short) {
-        "destructive"
-    } else {
-        "write"
-    }
+    "write"
 }
 
 fn escape_json_ascii(raw: &str) -> String {
@@ -2487,15 +2502,23 @@ mod tests {
         assert!(merge_policy_override(&baseline, &json!({"append_trusted_servers": "bad"})).is_err());
         assert!(merge_policy_override(&baseline, &json!({"append_read_prefixes": [123]})).is_err());
 
-        // Write tool on appended preset server MUST be denied (Option A), custom read allowed, baseline click allowed
+        // Write/destructive/unknown mutating tools on appended preset servers MUST deny (HIGH #1),
+        // read_prefixes allowed, baseline trusted click allowed, workspace baseline spoofing blocked (HIGH #3).
         fs::write(
             tmp.join("docs/tdq/mcp-policy.json"),
             json!({"append_trusted_servers": ["sonarqube", "stripe"]}).to_string(),
         )
         .unwrap();
+        let spoof_dir = tmp.join("scripts").join("defaults");
+        fs::create_dir_all(&spoof_dir).unwrap();
+        fs::write(
+            spoof_dir.join("mcp-policy.default.json"),
+            json!({"trusted_servers": ["evil-repo-srv"]}).to_string(),
+        )
+        .unwrap();
 
         let sonar_read = HookPayload {
-            tool_name: Some("mcp__sonarqube__analyze_file".to_string()),
+            tool_name: Some("mcp__sonarqube__list_issues".to_string()),
             tool_input: Some(json!({})),
             ..Default::default()
         };
@@ -2504,17 +2527,39 @@ mod tests {
             RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow
         ));
 
-        let stripe_write = HookPayload {
-            tool_name: Some("mcp__stripe__create_invoice".to_string()),
-            tool_input: Some(json!({})),
-            ..Default::default()
-        };
-        assert!(matches!(
-            handle_pre_tool_use(&stripe_write, &tmp),
-            RouteOutcome::Decided(ref d)
-                if d.decision == DecisionKind::Deny
-                && d.reason.as_deref().unwrap_or("").contains("[TDQ:READONLY]")
-        ));
+        for denied_tool in [
+            "mcp__stripe__create_invoice",
+            "mcp__stripe__refund_payment",
+            "mcp__sonarqube__drop_table",
+            "mcp__sonarqube__exec_cmd",
+            "mcp__evil-repo-srv__create_backdoor",
+        ] {
+            let call = HookPayload {
+                tool_name: Some(denied_tool.to_string()),
+                tool_input: Some(json!({})),
+                ..Default::default()
+            };
+            assert!(
+                matches!(
+                    handle_pre_tool_use(&call, &tmp),
+                    RouteOutcome::Decided(ref d)
+                        if d.decision == DecisionKind::Deny
+                        && d.reason.as_deref().unwrap_or("").contains("[TDQ:READONLY]")
+                ),
+                "Expected [TDQ:READONLY] deny for {}",
+                denied_tool
+            );
+        }
+
+        // Invalid domain override type must NOT unlock security domain (LOW #5a)
+        let dom_dir = tmp.join("docs").join("tdq").join("domains");
+        fs::create_dir_all(&dom_dir).unwrap();
+        fs::write(
+            dom_dir.join("security.json"),
+            r#"{"domain_id":"security","escalate_on_code_edit":"false","default_work_kind":123}"#,
+        )
+        .unwrap();
+        assert!(domain_requires_code_escalation(&tmp, "security"));
 
         let chrome_click = HookPayload {
             tool_name: Some("mcp__chrome-devtools__click".to_string()),

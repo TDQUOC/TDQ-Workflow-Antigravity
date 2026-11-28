@@ -715,27 +715,35 @@ fn ccr_secret_rules() -> &'static [SecretRule] {
     RULES.get_or_init(|| {
         let specs: &[(&str, &str)] = &[
             (
-                r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+                r"(?s)-----BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY-----.{0,16384}?-----END [A-Z0-9 ]{0,32}PRIVATE KEY-----",
                 "***",
             ),
             (
-                r#"(?i)(\\"(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key|secret|token|password|passwd|authorization)\\"\s*:\s*\\")([^"\\\r\n]+)(\\")"#,
+                r#"(?i)(\\"(?:[a-z0-9_-]{0,48}[_-])?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret[_-]?key|private[_-]?key|secret|token|password|passwd|authorization)\\"\s*:\s*\\")((?:[^"\\\r\n]|\\[^"\r\n])+)(\\")"#,
                 "${1}***${3}",
             ),
             (
-                r#"(?i)("(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key|secret|token|password|passwd|authorization)"\s*:\s*")([^"\\\r\n]+)(")"#,
+                r#"(?i)("(?:[a-z0-9_-]{0,48}[_-])?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret[_-]?key|private[_-]?key|secret|token|password|passwd|authorization)"\s*:\s*")((?:[^"\\\r\n]|\\.)+)(")"#,
                 "${1}***${3}",
+            ),
+            (
+                r#"(?i)\b((?:[a-z0-9_-]{0,48}[_-])?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret[_-]?key|private[_-]?key|secret|token|password|passwd|authorization)\s*=\s*")((?:[^"\\\r\n]|\\.)+)(")"#,
+                "${1}***${3}",
+            ),
+            (
+                r#"(?i)\b(authorization\s*:\s*digest\s+)((?:[a-z0-9_-]+=(?:\\?"(?:[^"\\\r\n]|\\[^"\r\n])*\\?"|[^\s,"'\\\r\n]+)(?:\s*,\s*[a-z0-9_-]+=(?:\\?"(?:[^"\\\r\n]|\\[^"\r\n])*\\?"|[^\s,"'\\\r\n]+))*)|[^\s"'&\r\n]+)"#,
+                "${1}***",
             ),
             (
                 r#"(?i)\b(authorization\s*:\s*(?:(?:bearer|basic|token|api-?key|digest)\s+)?)([^\s"'&\r\n]+)"#,
                 "${1}***",
             ),
             (
-                r#"(?i)([?&](?:api[_-]?key|access[_-]?token|token|secret|password|key)=)([^&\s"'#]+)"#,
+                r#"(?i)([?&][^?=&\s]{0,64}(?:key|token|secret|password|passwd|pwd|credential|auth)[^?=&\s]{0,64}=)([^&\s"'#]+)"#,
                 "${1}***",
             ),
             (
-                r#"(?i)\b([A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|PASSWD)[A-Z0-9_]*=)([^\s&"'\r\n]+)"#,
+                r#"\b([A-Z][A-Z0-9_]{0,64}(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIAL|AUTH)[A-Z0-9_]{0,64}=)([^\s&"'\r\n]+)"#,
                 "${1}***",
             ),
             (
@@ -1063,11 +1071,12 @@ mod tests {
         let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signature12345";
         let secret_block = format!(
             "Authorization: Bearer sk-live-999\n\
-             {{\"api_key\": \"secret-json-val-123\", \"ok\": \"visible\"}}\n\
+             Authorization: Digest username=\"u1\", realm=\"r1\", response=\"digest-secret-888\"\n\
+             {{\"api_key\": \"secret-json-\\\"val\\\"-123\", \"tavily_api_key\": \"tvly-pref-321\", \"ok\": \"visible\"}}\n\
              {{\\\"token\\\": \\\"escaped-tok-456\\\"}}\n\
              jwt={}\n\
-             https://api.example.com/v1?api_key=url-key-789&x=1\n\
-             OPENAI_API_KEY=env-key-000\n",
+             https://api.example.com/v1?tavilyApiKey=url-key-789&x=1\n\
+             OPENAI_API_KEY=\"env-quoted-000\"\n",
             jwt
         );
         let padding = "normal log line without secrets\n".repeat(1200);
@@ -1083,12 +1092,15 @@ mod tests {
         let saved = fs::read_to_string(&saved_path).expect("saved .txt must exist");
 
         assert!(!saved.contains("sk-live-999"), "Bearer secret leaked");
-        assert!(!saved.contains("secret-json-val-123"), "JSON secret leaked");
+        assert!(!saved.contains("digest-secret-888"), "Digest secret leaked");
+        assert!(!saved.contains("secret-json"), "Escaped JSON value leaked");
+        assert!(!saved.contains("tvly-pref-321"), "Vendor-prefixed JSON key leaked");
         assert!(!saved.contains("escaped-tok-456"), "Escaped JSON secret leaked");
         assert!(!saved.contains(jwt), "JWT leaked");
         assert!(!saved.contains("url-key-789"), "URL query secret leaked");
-        assert!(!saved.contains("env-key-000"), "ENV secret leaked");
+        assert!(!saved.contains("env-quoted-000"), "Quoted ENV secret leaked");
         assert!(saved.contains("Authorization: Bearer ***"));
+        assert!(saved.contains("Authorization: Digest ***"));
         assert!(saved.contains("\"ok\": \"visible\""));
 
         let _ = fs::remove_dir_all(&tmp);

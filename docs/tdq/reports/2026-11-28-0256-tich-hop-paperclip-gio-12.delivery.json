@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "2e69c5a2-300e-4fd4-8fac-c7de0cdd9baf",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-28-0256-tich-hop-paperclip-gio-12\\bao-cao.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-0256-tich-hop-paperclip-gio-12.60766b7129864060b45ea49e7d86314c.html",
+  "specification": {
+    "sha256": "421d0c6d4b8b694a346014a90966610761a68db31d54168e6285b0e687133243",
+    "bytes": 3521
+  },
+  "artifact": {
+    "sha256": "ceab3fc9fa175bc446bb92668424024678d026bf0a48c022a9bbf6535a81a671",
+    "bytes": 1597373
+  },
+  "explainer": {
+    "preparedSha256": "17aaeff1b251983bbbb816fb8e566faf83f1b3cd5fb2807cac4c7456a932428b",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "report-before",
+        "inline": true,
+        "sha256": "bb13bc97126c7e322f47d62f4619d20860c74773169d5bfdfdce714a010d0472",
+        "bytes": 899
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "report-after",
+        "inline": true,
+        "sha256": "fb32d388041dcc88360a1bdbaa98e9f24fb421bb8a25cdea6f18c55a7d72fda7",
+        "bytes": 1049
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "report-testing",
+        "inline": true,
+        "sha256": "034af5db7abeb591a34355e3e18db6958050a49207d1009afc935e4d4ff01583",
+        "bytes": 875
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "report-results",
+        "inline": true,
+        "sha256": "0c32fec38adefcb3ddde3deec199940dc48f648bb6c15214fe981d7e3161a490",
+        "bytes": 977
+      }
+    ]
+  }
+}

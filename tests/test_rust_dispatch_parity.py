@@ -1401,17 +1401,19 @@ def test_paperclip_gio12_8packs_and_mcp_append_parity(tmp_path: Path) -> None:
 
     r_mcp, p_mcp = _setup_twin_repos(tmp_path / "mcp_app", "2026-11-28-0303-mcp", with_today_log=True)
     _write_mcp_policy_twin(r_mcp, p_mcp, {"append_trusted_servers": ["sonarqube", "stripe"]})
-    for tool_name in ("mcp__sonarqube__analyze_file", "mcp__chrome-devtools__click"):
+    for tool_name in ("mcp__sonarqube__list_issues", "mcp__chrome-devtools__click"):
         r_al, p_al = _run_twin(r_mcp, p_mcp, "PreToolUse", lambda r, tn=tool_name: {"cwd": str(r), "conversationId": "c-mcp-ok", "toolName": tn, "toolInput": {}})
         assert_full_json_parity(r_al, p_al)
         assert r_al == {"decision": "allow"}
 
-    for tag, policy_obj in (
-        ("c-mcp-wr", {"append_trusted_servers": ["sonarqube", "stripe"]}),
-        ("c-mcp-bad", {"append_trusted_servers": "bad"}),
+    for tag, policy_obj, tool_name in (
+        ("c-mcp-wr", {"append_trusted_servers": ["sonarqube", "stripe"]}, "mcp__stripe__create_invoice"),
+        ("c-mcp-rf", {"append_trusted_servers": ["sonarqube", "stripe"]}, "mcp__stripe__refund_payment"),
+        ("c-mcp-dr", {"append_trusted_servers": ["sonarqube", "stripe"]}, "mcp__sonarqube__drop_table"),
+        ("c-mcp-bad", {"append_trusted_servers": "bad"}, "mcp__stripe__create_invoice"),
     ):
         _write_mcp_policy_twin(r_mcp, p_mcp, policy_obj)
-        r_dn, p_dn = _run_twin(r_mcp, p_mcp, "PreToolUse", lambda r, s=tag: {"cwd": str(r), "conversationId": s, "toolName": "mcp__stripe__create_invoice", "toolInput": {}})
+        r_dn, p_dn = _run_twin(r_mcp, p_mcp, "PreToolUse", lambda r, s=tag, tn=tool_name: {"cwd": str(r), "conversationId": s, "toolName": tn, "toolInput": {}})
         assert_full_json_parity(r_dn, p_dn, expected_code="READONLY")
         assert r_dn["decision"] == "deny"
 

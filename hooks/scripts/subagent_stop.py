@@ -135,8 +135,8 @@ def _handle_spawn_event(payload: dict, cwd: str, event_name: str) -> int:
 
 
 def _needs_claim_verification(role: str, status: str, parsed: dict, handoff_valid: bool) -> str:
-    """Return a verification reason when a writer claims done without valid handoff/test proof."""
-    if status not in ("done", "completed"):
+    """Return a verification reason when a writer exits non-failed without valid handoff/test proof."""
+    if status in ("failed", "blocked"):
         return ""
     if not any(w in role.lower() for w in _WRITER_ROLES):
         return ""
@@ -212,7 +212,7 @@ def handle_subagent_stop(payload: dict, cwd: str, allow_stop_block: bool = True)
             if dirty:
                 reason = (
                     f"[TDQ:WORKTREE] Uncommitted changes in {task_id or 'worktree'} ({dirty[0][:60]}). "
-                    "Run `git add` on VÙNG FILE and `git commit` inside the worktree before returning."
+                    "Run `git add` on VÙNG FILE and `git commit` inside the worktree before returning."  # i18n-allow
                 )
                 stop_block(cwd, payload, reason, code="TDQ:WORKTREE", stop_hook_active=False)
                 return True

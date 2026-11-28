@@ -17,7 +17,7 @@ Usage:
 
 Log service: one ISO-timestamped line per source on **stderr**, on by default, muted with
 `TDQ_LOG=0` — the same contract as every other script in `scripts/`.
-Exit: 0 always when the page could be written; a source that fails becomes a "không đọc được"
+Exit: 0 always when the page could be written; a source that fails becomes a "không đọc được" (i18n-allow)
 cell instead of an exception, because a half-known machine is still worth showing.
 """
 
@@ -70,8 +70,8 @@ LAN_DO_HOOK = 3
 # the binary, not on disk. Saying so on the page is the honest alternative to a list
 # that silently omits them.
 GHI_CHU_SKILL_BUILTIN = (
-    "Bảng này chỉ liệt kê skill có trên đĩa. Các skill built-in của Claude Code nằm trong "
-    "chính binary nên script không đọc được — muốn xem đủ phải hỏi trong phiên chat.")
+    "Bảng này chỉ liệt kê skill có trên đĩa. Các skill built-in của Claude Code nằm trong "  # i18n-allow
+    "chính binary nên script không đọc được — muốn xem đủ phải hỏi trong phiên chat.")  # i18n-allow
 
 MASK = "***"
 
@@ -86,10 +86,10 @@ _JSON_SECRET_KEYS = (
     r"api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|"
     r"secret[_-]?key|private[_-]?key|secret|token|password|passwd|authorization"
 )
-_JSON_KEY_PATTERN = rf"(?:[a-z0-9_-]*[_-])?(?:{_JSON_SECRET_KEYS})"
+_JSON_KEY_PATTERN = rf"(?:[a-z0-9][a-z0-9_-]{{0,47}}[_-])?(?:{_JSON_SECRET_KEYS})"
 
 _RE_PEM_PRIVATE_KEY = re.compile(
-    r"-----BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY-----[^\"']*?-----END [A-Z0-9 ]{0,32}PRIVATE KEY-----"
+    r"-----BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY-----[^\"']{0,16384}?-----END [A-Z0-9 ]{0,32}PRIVATE KEY-----"
 )
 _RE_ESCAPED_JSON_SECRET = re.compile(
     rf'(?i)(\\"{_JSON_KEY_PATTERN}\\"\s*:\s*\\")((?:[^"\\]|\\[^"])+)(\\")'
@@ -101,7 +101,7 @@ _RE_ASSIGN_SECRET = re.compile(
     rf'(?i)\b({_JSON_KEY_PATTERN}\s*=\s*")((?:[^"\\]|\\.)+)(")'
 )
 _RE_THAM_SO = re.compile(
-    r"(?i)([?&][^=&\s]*(?:" + "|".join(_TU_KHOA_BI_MAT) + r")[^=&\s]*=)([^&\s\"']+)")
+    r"(?i)([?&][^?=&\s]{0,64}(?:" + "|".join(_TU_KHOA_BI_MAT) + r")[^?=&\s]{0,64}=)([^&\s\"'#]+)")
 _RE_HEADER_DIGEST = re.compile(
     r'(?i)\b(authorization\s*:\s*digest\s+)'
     r'((?:[a-z0-9_-]+=(?:\\?"(?:[^"\\\r\n]|\\[^"\r\n])*\\?"|[^\s,"\'\\\r\n]+)'
@@ -113,10 +113,12 @@ _RE_HEADER = re.compile(
 # (`--api-key=...`) and Claude Code passes others through the server's `env` block
 # (`TAVILY_API_KEY=...`). Both shapes reach this page, so both are fenced here.
 _RE_CO_LENH = re.compile(
-    r"(?i)(--?[\w.-]*(?:" + "|".join(_TU_KHOA_BI_MAT) + r")[\w.-]*[=\s])([^\s&\"']+)")
+    r"(?i)(?:^|(?<=[\s\"']))(--?[a-z0-9._-]{0,64}?(?:"
+    + "|".join(_TU_KHOA_BI_MAT)
+    + r")[a-z0-9._-]{0,64}[=\s])([^\s&\"']+)")
 _RE_BIEN_MT = re.compile(
-    r"\b([A-Z][A-Z0-9_]*(?:" + "|".join(k.upper() for k in _TU_KHOA_BI_MAT)
-    + r")[A-Z0-9_]*=)([^\s&\"']+)")
+    r"\b([A-Z][A-Z0-9_]{0,64}(?:" + "|".join(k.upper() for k in _TU_KHOA_BI_MAT)
+    + r")[A-Z0-9_]{0,64}=)([^\s&\"']+)")
 _RE_JWT = re.compile(
     r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![A-Za-z0-9_-])"
 )
@@ -204,7 +206,7 @@ def _run_tool(binary, args, goi_y="", timeout=TIMEOUT_MAC_DINH, env=None):
     """Run one external command and describe the outcome instead of raising.
 
     A machine missing `graphify` is a normal state of the world, not a crash: the caller gets
-    `co=False` plus the command that would install it, and the page shows a "chưa cài" cell.
+    `co=False` plus the command that would install it, and the page shows a "chưa cài" cell. (i18n-allow)
     Every captured stream goes through `mask_secrets` before it leaves this function.
     """
     if binary in ("rtk", "rg"):
@@ -216,7 +218,7 @@ def _run_tool(binary, args, goi_y="", timeout=TIMEOUT_MAC_DINH, env=None):
     if not duong_dan:
         _log(f"{binary}: not installed")
         return {"co": False, "chay_duoc": False, "duong_dan": "", "ma": None,
-                "ra": "", "loi": "", "chi_tiet": "chưa cài", "goi_y": goi_y}
+                "ra": "", "loi": "", "chi_tiet": "chưa cài", "goi_y": goi_y}  # i18n-allow
 
     bat_dau = datetime.datetime.now()
     try:
@@ -229,11 +231,11 @@ def _run_tool(binary, args, goi_y="", timeout=TIMEOUT_MAC_DINH, env=None):
     except subprocess.TimeoutExpired:
         _log(f"{binary}: timed out after {timeout}s")
         return {"co": True, "chay_duoc": False, "duong_dan": duong_dan, "ma": None,
-                "ra": "", "loi": "", "chi_tiet": f"quá hạn {timeout}s", "goi_y": goi_y}
+                "ra": "", "loi": "", "chi_tiet": f"quá hạn {timeout}s", "goi_y": goi_y}  # i18n-allow
     except OSError as err:
         _log(f"{binary}: failed to start — {err}")
         return {"co": True, "chay_duoc": False, "duong_dan": duong_dan, "ma": None,
-                "ra": "", "loi": "", "chi_tiet": f"không chạy được: {err}", "goi_y": goi_y}
+                "ra": "", "loi": "", "chi_tiet": f"không chạy được: {err}", "goi_y": goi_y}  # i18n-allow
 
     giay = (datetime.datetime.now() - bat_dau).total_seconds()
     _log(f"{binary} {' '.join(args)}: rc={ket_qua.returncode} in {giay:.1f}s")
@@ -249,7 +251,7 @@ def _run_tool(binary, args, goi_y="", timeout=TIMEOUT_MAC_DINH, env=None):
 def khung_du_lieu():
     """The exact shape the renderer consumes — four blocks, always present, never partial.
 
-    Fixing the shape here is what lets a failing source degrade into a "không đọc được" cell:
+    Fixing the shape here is what lets a failing source degrade into a "không đọc được" cell: (i18n-allow)
     the renderer never has to ask whether a key exists, only whether it was filled in.
     """
     return {
@@ -278,24 +280,24 @@ def _dong_dau(text):
 def thu_dependency():
     """One row per external tool: present or not, version, binary path, install hint.
 
-    Every tool gets a row even when it is absent, so the page can say "chưa cài" out loud
+    Every tool gets a row even when it is absent, so the page can say "chưa cài" out loud (i18n-allow)
     instead of quietly leaving a gap the reader has to notice.
     """
     hang = []
     for ten, args, goi_y in CONG_CU:
         ket_qua = _run_tool(ten, args, goi_y=goi_y)
         if not ket_qua["co"]:
-            ban = "chưa cài"
+            ban = "chưa cài"  # i18n-allow
         else:
-            ban = _dong_dau(ket_qua["ra"]) or _dong_dau(ket_qua["loi"]) or "không đọc được"
+            ban = _dong_dau(ket_qua["ra"]) or _dong_dau(ket_qua["loi"]) or "không đọc được"  # i18n-allow
         co = ket_qua["co"]
         chi_tiet = ket_qua["chi_tiet"]
         if ten == "rtk" and co:
             gain_res = _run_tool("rtk", ["gain"], goi_y=goi_y)
             if not gain_res.get("chay_duoc") or gain_res.get("ma", 0) != 0:
                 co = False
-                chi_tiet = "trùng tên Rust Type Kit"
-                ban = f"{ban} ({chi_tiet})" if ban != "không đọc được" else chi_tiet
+                chi_tiet = "trùng tên Rust Type Kit"  # i18n-allow
+                ban = f"{ban} ({chi_tiet})" if ban != "không đọc được" else chi_tiet  # i18n-allow
         hang.append({
             "ten": ten,
             "co": co,
@@ -358,7 +360,7 @@ def _thu_mot_nguon(loi, ten, ham, mac_dinh):
 
 
 def _hang_bac(bac):
-    nhan = "ĐẠT" if bac.dat else ("CẢNH BÁO" if bac.chi_canh_bao else "THIẾU")
+    nhan = "ĐẠT" if bac.dat else ("CẢNH BÁO" if bac.chi_canh_bao else "THIẾU")  # i18n-allow
     return {"so": bac.so, "ten": bac.ten, "nhan": nhan,
             "chi_tiet": bac.chi_tiet, "lenh_cai": bac.lenh_cai}
 
@@ -432,7 +434,7 @@ def _doc_mcp(ket_qua):
         })
     if server:
         return server, ""
-    return [], ("không phân tích được output của `claude mcp list` — nguyên văn: "
+    return [], ("không phân tích được output của `claude mcp list` — nguyên văn: "  # i18n-allow
                 + _trich_nguyen_van(ket_qua["ra"] or ket_qua["loi"]))
 
 
@@ -477,15 +479,15 @@ def _doi_chieu_doctor(ket_qua, trang_thai):
     canh_bao = []
     ma = ket_qua.get("ma")
     if ma not in (0, None):
-        canh_bao.append(f"`agent-lsp doctor` thoát mã {ma}")
+        canh_bao.append(f"`agent-lsp doctor` thoát mã {ma}")  # i18n-allow
     dem_ok = sum(1 for t in trang_thai.values() if t == "ok")
     khop = _RE_DOCTOR_TOM_TAT.search(ket_qua.get("ra") or "")
     if not khop:
-        canh_bao.append("không thấy dòng Summary của `agent-lsp doctor` để đối chiếu")
+        canh_bao.append("không thấy dòng Summary của `agent-lsp doctor` để đối chiếu")  # i18n-allow
     elif int(khop.group("ok")) != dem_ok:
         canh_bao.append(
-            f"doctor tự tổng kết {khop.group('ok')} ok / {khop.group('hong')} failed nhưng "
-            f"đếm theo từng server chỉ ra {dem_ok} ok")
+            f"doctor tự tổng kết {khop.group('ok')} ok / {khop.group('hong')} failed nhưng "  # i18n-allow
+            f"đếm theo từng server chỉ ra {dem_ok} ok")  # i18n-allow
     return " · ".join(canh_bao)
 
 
@@ -493,7 +495,7 @@ def _ghep_lsp(khai_bao, trang_thai, chi_tiet):
     """Pair each DECLARED server with what the live probe said about it."""
     may = []
     for muc in khai_bao:
-        may.append({**muc, "trang_thai": trang_thai.get(muc["lang"], "không rõ")})
+        may.append({**muc, "trang_thai": trang_thai.get(muc["lang"], "không rõ")})  # i18n-allow
     chet = [m for m in may if m["trang_thai"] != "ok"]
     return {
         "may": may,
@@ -580,26 +582,26 @@ def thu_thuc_nhan():
         server, mcp_chi_tiet = _thu_mcp_agy()
     else:
         mcp_ket_qua = _run_tool("claude", ["mcp", "list"],
-                                goi_y="cài Claude Code CLI để đọc danh sách MCP")
+                                goi_y="cài Claude Code CLI để đọc danh sách MCP")  # i18n-allow
         server, mcp_chi_tiet = _doc_mcp(mcp_ket_qua)
 
     try:
         cau_hinh = _cau_hinh_lsp()
         loi_cau_hinh = ""
     except (OSError, ValueError) as err:
-        cau_hinh, loi_cau_hinh = {}, f"không đọc được {CAU_HINH_CLAUDE}: {err}"
+        cau_hinh, loi_cau_hinh = {}, f"không đọc được {CAU_HINH_CLAUDE}: {err}"  # i18n-allow
 
     doctor_args = tdq_lsp._filter_doctor_args(cau_hinh.get("args"))
     khai_bao = _doc_khai_bao(doctor_args)
     doctor = _run_tool("agent-lsp", ["doctor"] + doctor_args,
-                       goi_y="cài agent-lsp để dò sống language server",
+                       goi_y="cài agent-lsp để dò sống language server",  # i18n-allow
                        env=cau_hinh.get("env") or None)
     if not doctor["co"]:
         trang_thai, lsp_chi_tiet = {}, f"agent-lsp {doctor['chi_tiet']}"
     else:
         trang_thai = _doc_doctor(doctor)
         lsp_chi_tiet = _doi_chieu_doctor(doctor, trang_thai) if trang_thai else (
-            "không phân tích được output của `agent-lsp doctor` — nguyên văn: "
+            "không phân tích được output của `agent-lsp doctor` — nguyên văn: "  # i18n-allow
             + _trich_nguyen_van(doctor["ra"] or doctor["loi"]))
     lsp_chi_tiet = " · ".join(x for x in (loi_cau_hinh, lsp_chi_tiet) if x)
 

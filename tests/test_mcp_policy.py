@@ -480,10 +480,20 @@ class TestMcpPolicyAppendAndPresets(unittest.TestCase):
             self.assertIn("tdq-lsp", policy["trusted_servers"])
             self.assertIn("sonarqube", policy["trusted_servers"])
 
-            # Custom read tool on preset server is allowed; destructive/write tools remain blocked.
-            sonar_read = mcp_policy.evaluate_tool_call(cwd, "sonarqube", "analyze_file")
+            # Read tool matching read_prefixes on preset server is allowed; destructive/mutating tools remain blocked.
+            sonar_read = mcp_policy.evaluate_tool_call(cwd, "sonarqube", "list_issues")
             self.assertEqual(sonar_read["decision"], "allow")
             self.assertEqual(sonar_read["tier"], "read")
+
+            for srv_blk, tool_blk, expected_tier in (
+                ("sonarqube", "drop_table", "destructive"),
+                ("sonarqube", "exec_cmd", "destructive"),
+                ("sonarqube", "trigger_scan", "write"),
+            ):
+                blocked = mcp_policy.evaluate_tool_call(cwd, srv_blk, tool_blk)
+                self.assertEqual(blocked["decision"], "deny", f"{srv_blk}::{tool_blk} must deny")
+                self.assertEqual(blocked["code"], "READONLY")
+                self.assertEqual(blocked["tier"], expected_tier)
 
             srv_del, tool_del = mcp_policy.split_eager_mcp_name(
                 "mcp_sonarqube_delete_project", policy
@@ -510,7 +520,12 @@ class TestMcpPolicyAppendAndPresets(unittest.TestCase):
             self.assertEqual(stripe_write["code"], "READONLY")
             self.assertEqual(stripe_write["tier"], "write")
 
-            stripe_read = mcp_policy.evaluate_tool_call(cwd, "stripe", "retrieve_balance")
+            stripe_refund = mcp_policy.evaluate_tool_call(cwd, "stripe", "refund_payment")
+            self.assertEqual(stripe_refund["decision"], "deny")
+            self.assertEqual(stripe_refund["code"], "READONLY")
+            self.assertEqual(stripe_refund["tier"], "write")
+
+            stripe_read = mcp_policy.evaluate_tool_call(cwd, "stripe", "get_balance")
             self.assertEqual(stripe_read["decision"], "allow")
 
             mcp_policy.approve_tool(cwd, "stripe", "create_invoice")

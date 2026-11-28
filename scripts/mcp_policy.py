@@ -318,15 +318,19 @@ def classify_tool_tier(server: str, tool_name: str, policy: dict[str, Any]) -> s
     if _matches_any_prefix(tool_short, write_prefixes):
         return "destructive" if _is_destructive_verb(tool_short) else "write"
 
+    if _is_destructive_verb(tool_short):
+        return "destructive"
+
     trusted = set(_lower_list(policy.get("trusted_servers")))
-    if srv in trusted or "lsp" in srv:
+    baseline_trusted = set(_lower_list(_load_baseline().get("trusted_servers")))
+    if srv in (baseline_trusted & trusted) or "lsp" in srv:
         return "read"
 
     read_prefixes = _lower_list(policy.get("read_prefixes"))
     if _matches_any_prefix(tool_short, read_prefixes):
         return "read"
 
-    return "destructive" if _is_destructive_verb(tool_short) else "write"
+    return "write"
 
 
 def _load_p0_settings(cwd: str | Path) -> tuple[bool, str]:

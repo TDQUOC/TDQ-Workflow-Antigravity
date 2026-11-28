@@ -619,6 +619,33 @@ class TestPythonHooksSecurity(unittest.TestCase):
         bb = json.loads(bb_path.read_text(encoding="utf-8"))
         self.assertEqual(len(bb["entries"]), 2, "valid handoff with proof must not add needs_verify")
 
+        # 5. Writer spoofing non-enum status ("ok") MUST still trigger needs_verify (LOW #5b)
+        spoofed_handoff = json.dumps({
+            "task_id": "T1.7",
+            "status": "ok",
+            "files": ["scripts/demo.py"],
+            "test_result": "pytest -> 1 passed",
+            "branch": "tdq/demo/t1.7",
+            "merge_ready": True,
+            "tick_ready": True,
+            "notes": "scripts/demo.py:1 — fn — spoofed",
+        })
+        rc_sp, out_sp, err_sp = self._run_hook(
+            "subagent_stop.py",
+            {
+                "cwd": str(self.cwd),
+                "session_id": "sub-w4",
+                "agent_type": "tdq-implementer",
+                "last_assistant_message": spoofed_handoff,
+            },
+        )
+        self.assertEqual(rc_sp, 0, err_sp + out_sp)
+        self.assertIn("needs_verify", out_sp)
+        bb = json.loads(bb_path.read_text(encoding="utf-8"))
+        self.assertEqual(len(bb["entries"]), 3)
+        self.assertEqual(bb["entries"][-1]["status"], "needs_verify")
+        self.assertEqual(bb["entries"][-1]["task_id"], "T1.7")
+
 
 def _write_text(path: Path, content: str) -> Path:
     """Write UTF-8 text to path creating parent directories."""
