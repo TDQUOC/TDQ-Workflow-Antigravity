@@ -37,8 +37,13 @@ class TempRepo(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.cwd = self._tmp.name
+        self._home_patch = patch.dict(
+            os.environ, {"HOME": self.cwd, "USERPROFILE": self.cwd}
+        )
+        self._home_patch.start()
 
     def tearDown(self):
+        self._home_patch.stop()
         self._tmp.cleanup()
 
     def viet_state_tho(self, **fields):
@@ -1006,6 +1011,68 @@ class RoleTelemetry(TempRepo):
         )
         self.assertEqual(proc_empty.returncode, 0, proc_empty.stderr)
         self.assertIn("No agent role telemetry recorded yet.", proc_empty.stdout)
+
+
+class CompactionAndSources(TimingV2):
+    """Compact rejected sources in tong_hop/close and compact historical timing.jsonl."""
+
+    def test_tong_hop_compacts_rejected_sources_and_keeps_accepted(self):
+        self.write(self.tool(0, 5), "accepted.jsonl")
+        for idx in range(3):
+            foreign = [{**rec, "cwd": f"/foreign/{idx}"} for rec in self.tool(0, 5)]
+            self.write(foreign, f"foreign-{idx}.jsonl")
+        (self.logs / "unknown.jsonl").write_text('{"type": "unknown"}\n', encoding="utf-8")
+
+        data = tdq_timing.tong_hop(
+            self.state, BASE + datetime.timedelta(seconds=20), self.logs, project_dir=self.cwd,
+        )
+        self.assertEqual(len(data["sources"]), 1)
+        self.assertEqual(data["sources"][0]["status"], "accepted")
+        self.assertEqual(data["rejected_counts"], {"project_mismatch": 3, "unrecognized_schema": 1})
+
+    def test_compact_timing_jsonl_preserves_records_and_is_idempotent(self):
+        timing_path = Path(self.cwd) / "docs" / "tdq" / "timing.jsonl"
+        timing_path.parent.mkdir(parents=True, exist_ok=True)
+        accepted = [{"path": f"/a/{i}.jsonl", "status": "accepted", "reason": "metadata_matched"}
+                    for i in range(20)]
+        rejected = [{"path": f"/r/{i}.jsonl", "status": "rejected", "reason": "missing_metadata"}
+                    for i in range(50)]
+        v2_record = {
+            "schema_version": 2, "slug": "2026-11-28-0000-big", "lane": "full",
+            "started_at": at_second(0), "closed_at": at_second(20),
+            "treo_tuong_giay": 20.0, "model_giay": None,
+            "phases": [{"phase": "implement", "treo_tuong_giay": 20.0, "so_lan": 1}],
+            "metrics": {}, "sources": accepted + rejected,
+            "attribution": "project_window", "current_phase": "implement",
+            "diagnostics": [], "role_telemetry": [],
+        }
+        v1_record = {"slug": "2026-08-01-old", "treo_tuong_giay": 100, "model_giay": 10, "phases": []}
+        corrupt_line = "{corrupt-legacy-line"
+        timing_path.write_text(
+            json.dumps(v2_record) + "\n" + json.dumps(v1_record) + "\n" + corrupt_line + "\n",
+            encoding="utf-8",
+        )
+
+        first = tdq_timing.compact_timing_jsonl(timing_path)
+        self.assertEqual(first["lines_total"], 3)
+        self.assertEqual(first["lines_compacted"], 2)
+        self.assertLess(first["bytes_after"], first["bytes_before"])
+
+        raw_lines = timing_path.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(raw_lines), 3)
+        self.assertEqual(raw_lines[2], corrupt_line)
+        compacted_v2 = json.loads(raw_lines[0])
+        self.assertEqual(compacted_v2["phases"], v2_record["phases"])
+        self.assertEqual(compacted_v2["treo_tuong_giay"], 20.0)
+        self.assertEqual(compacted_v2["rejected_counts"], {"missing_metadata": 50})
+        self.assertEqual(compacted_v2["accepted_total"], 20)
+        self.assertLessEqual(len(compacted_v2["sources"]), 16)
+
+        second = tdq_timing.compact_timing_jsonl(timing_path)
+        self.assertEqual(second["lines_total"], 3)
+        self.assertEqual(second["lines_compacted"], 0)
+        self.assertEqual(json.loads(timing_path.read_text(encoding="utf-8").splitlines()[0])["rejected_counts"],
+                         {"missing_metadata": 50})
 
 
 if __name__ == "__main__":

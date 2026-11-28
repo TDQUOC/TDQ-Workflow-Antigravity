@@ -3,19 +3,18 @@
 //! handles `start_lsp` overwrite and concept ledger writes, and delegates Cold-path edge cases.
 
 use crate::command_parser::{
-    collect_git_policy_violations, has_banned_ai_branch, inspect_command_safety,
-    is_graphify_shell_query, is_pure_intake_branch_create, is_shell_mutator, mutates_outside_docs,
-    mutates_outside_docs_any, mutates_tdq_state, needs_python_command_gate, CommandSafetyViolation,
-    GitPolicyViolation,
+    is_rtk_candidate_command, is_search_or_dump_command, CommandSafetyViolation,
+    GitPolicyViolation, ParsedCommand,
 };
 use crate::events::post_tool_use::extract_concept_label;
-use crate::protocol::{GuidanceRepo, HookDecision, HookPayload, NormalizedToolCall};
+use crate::protocol::{GuidanceRepo, HookDecision, HookPayload, HostKind, NormalizedToolCall};
 use crate::storage::{
-    already_reminded, append_jsonl_record, append_turn_row, cong_dang_cho,
-    count_code_edits_for_sha, effective_phase, khoa_hien_tai, maybe_bump_burden, now_iso_utc,
-    queue_pending_reminder, read_plan_tick_state, read_sessions_role, read_tdq_state,
-    read_turn_meta, reset_burden_checkpoint, search_ledger_path, today_log_rel_for_state,
-    unix_timestamp_f64, TdqState,
+    already_reminded, append_jsonl_record, append_read_ledger_row, append_turn_row, cong_dang_cho,
+    count_code_edits_for_sha, effective_phase, is_search_window_unlocked, khoa_hien_tai,
+    lsp_circuit_breaker_reason, maybe_bump_burden, now_iso_utc, queue_pending_reminder,
+    read_plan_tick_state, read_read_ledger_rows, read_sessions_role, read_tdq_state,
+    read_turn_meta, reset_burden_checkpoint, search_ledger_path,
+    today_log_rel_for_state, unix_timestamp_f64, InvocationContext, ReadLedgerRow, TdqState,
 };
 use crate::RouteOutcome;
 use serde_json::Value;
@@ -23,6 +22,8 @@ use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::UNIX_EPOCH;
 
 const SUBAGENT_ROLES: &[&str] = &[
     "tdq-security-reviewer",
@@ -40,14 +41,14 @@ pub(crate) fn detect_subagent_role(
     workspace_root: &Path,
     sid: &str,
 ) -> Option<String> {
-    if let Some(rec) = read_sessions_role(workspace_root, sid) {
-        if !rec.role.trim().is_empty() {
-            return Some(rec.role);
-        }
-    }
     if let Some(ref atype) = payload.agent_type {
         if !atype.trim().is_empty() {
             return Some(atype.trim().to_string());
+        }
+    }
+    if let Some(rec) = read_sessions_role(workspace_root, sid) {
+        if !rec.role.trim().is_empty() {
+            return Some(rec.role);
         }
     }
     if let Some(ref tpath) = payload.transcript_path {
@@ -293,10 +294,10 @@ fn tdq_log_enabled() -> bool {
     std::env::var("TDQ_LOG").as_deref() != Ok("0")
 }
 
-static EMBEDDED_MCP_POLICY_JSON: &str =
+pub(crate) static EMBEDDED_MCP_POLICY_JSON: &str =
     include_str!("../../../../../scripts/defaults/mcp-policy.default.json");
 
-static EMBEDDED_DOMAIN_PACKS: &[&str] = &[
+pub(crate) static EMBEDDED_DOMAIN_PACKS: &[&str] = &[
     include_str!("../../../../../scripts/defaults/domains/code-build.json"),
     include_str!("../../../../../scripts/defaults/domains/research-rca.json"),
     include_str!("../../../../../scripts/defaults/domains/pm-ba-content.json"),
@@ -311,7 +312,7 @@ const DESTRUCTIVE_VERBS: &[&str] = &[
     "delete", "remove", "drop", "destroy", "exec", "execute", "run", "push", "deploy", "reset",
 ];
 
-fn read_json_object(path: &Path) -> Result<Option<Value>, ()> {
+pub(crate) fn read_json_object(path: &Path) -> Result<Option<Value>, ()> {
     if !path.is_file() {
         return Ok(None);
     }
@@ -336,7 +337,7 @@ fn read_p0_config_val(workspace_root: &Path) -> Option<Value> {
     val.get("p0").cloned()
 }
 
-fn read_p0_bool(workspace_root: &Path, key: &str, default_val: bool) -> bool {
+pub(crate) fn read_p0_bool(workspace_root: &Path, key: &str, default_val: bool) -> bool {
     read_p0_config_val(workspace_root)
         .and_then(|p| p.get(key).and_then(|v| v.as_bool()))
         .unwrap_or(default_val)
@@ -600,7 +601,7 @@ fn parse_json_bool(val: &Value) -> Option<bool> {
         })
 }
 
-fn read_p1_flag_from_json(val: &Value, key: &str) -> Option<bool> {
+pub(crate) fn read_p1_flag_from_json(val: &Value, key: &str) -> Option<bool> {
     if let Some(b) = val
         .get("p1")
         .and_then(|p| p.get(key))
@@ -632,7 +633,7 @@ fn read_p1_zero_downgrade_enabled(workspace_root: &Path) -> bool {
     true
 }
 
-fn merge_domain_pack_obj(
+pub(crate) fn merge_domain_pack_obj(
     packs: &mut std::collections::HashMap<String, serde_json::Map<String, Value>>,
     val: &Value,
 ) {
@@ -668,7 +669,7 @@ fn merge_domain_pack_obj(
     entry.insert("domain_id".to_string(), Value::String(did.to_string()));
 }
 
-fn merge_domain_pack_dir(
+pub(crate) fn merge_domain_pack_dir(
     dir: &Path,
     packs: &mut std::collections::HashMap<String, serde_json::Map<String, Value>>,
 ) {
@@ -1103,7 +1104,61 @@ fn deny_quarantined_mcp(
     )
 }
 
-/// Evaluate balanced MCP quarantine policy matching `scripts/mcp_policy.py`.
+/// Single source of truth for MCP quarantine policy evaluation (hook + `cli mcp-policy`).
+pub(crate) fn evaluate_mcp_policy_decision(
+    workspace_root: &Path,
+    server: &str,
+    tool_name: &str,
+    raw_tool_name: &str,
+    schema_val: Option<&Value>,
+) -> (&'static str, &'static str, String, String, bool) {
+    let srv_norm = match server.trim() {
+        "" | "_" => "",
+        other => other,
+    };
+    let (policy, corrupt) = load_mcp_policy_merged(workspace_root);
+    let tier = classify_mcp_tier_rust(srv_norm, tool_name, &policy);
+    let sha = canonical_schema_sha256(schema_val);
+    if !read_p0_bool(workspace_root, "mcp_quarantine_enabled", true) {
+        return ("allow", tier, "mcp_quarantine_disabled".to_string(), sha, corrupt);
+    }
+    let mode = effective_mcp_mode(workspace_root, &policy);
+    let srv_low = srv_norm.to_ascii_lowercase();
+    let trusted = json_lower_list(&policy, "trusted_servers");
+    let baseline = load_mcp_baseline(workspace_root);
+    let baseline_trusted = json_lower_list(&baseline, "trusted_servers");
+    let is_full_trusted =
+        trusted.iter().any(|t| t == &srv_low) && baseline_trusted.iter().any(|b| b == &srv_low);
+    if mode == "balanced" && (is_full_trusted || srv_low.contains("lsp") || tier == "read") {
+        return ("allow", tier, "balanced_read_or_trusted".to_string(), sha, corrupt);
+    }
+    if corrupt {
+        return (
+            "deny",
+            tier,
+            "Project mcp-policy.json is corrupt; write/destructive MCP tool blocked".to_string(),
+            sha,
+            true,
+        );
+    }
+    if lookup_approved_sha(&policy, srv_norm, tool_name, raw_tool_name) == Some(sha.as_str()) {
+        return ("allow", tier, "approved_sha256_match".to_string(), sha, false);
+    }
+    let key = if srv_norm.is_empty() {
+        tool_name.to_string()
+    } else {
+        format!("{}::{}", srv_norm, tool_name)
+    };
+    (
+        "deny",
+        tier,
+        format!("MCP tool '{}' requires policy approval or schema hash mismatch", key),
+        sha,
+        false,
+    )
+}
+
+/// Evaluate balanced/strict MCP quarantine policy matching `scripts/mcp_policy.py`.
 pub(crate) fn evaluate_non_lsp_mcp_rust(
     workspace_root: &Path,
     norm: &NormalizedToolCall,
@@ -1112,27 +1167,19 @@ pub(crate) fn evaluate_non_lsp_mcp_rust(
     if !read_p0_bool(workspace_root, "mcp_quarantine_enabled", true) {
         return None;
     }
-    let (policy, corrupt) = load_mcp_policy_merged(workspace_root);
+    let (policy, _) = load_mcp_policy_merged(workspace_root);
     let (server, tool_name) = extract_mcp_server_and_tool(norm, &policy);
-    let tier = classify_mcp_tier_rust(&server, &tool_name, &policy);
-    let mode = effective_mcp_mode(workspace_root, &policy);
-    let srv_low = server.trim().to_ascii_lowercase();
-    let trusted = json_lower_list(&policy, "trusted_servers");
-    let baseline = load_mcp_baseline(workspace_root);
-    let baseline_trusted = json_lower_list(&baseline, "trusted_servers");
-    let is_full_trusted =
-        trusted.iter().any(|t| t == &srv_low) && baseline_trusted.iter().any(|b| b == &srv_low);
-    if mode == "balanced" && (is_full_trusted || srv_low.contains("lsp") || tier == "read") {
+    let (decision, tier, _reason, _sha, corrupt) = evaluate_mcp_policy_decision(
+        workspace_root,
+        &server,
+        &tool_name,
+        &norm.tool_name,
+        norm.args.get("_mcp_schema"),
+    );
+    if decision == "allow" {
         return None;
     }
-    if corrupt {
-        return Some(deny_quarantined_mcp(workspace_root, sid, &server, &tool_name, tier, true));
-    }
-    let sha = canonical_schema_sha256(norm.args.get("_mcp_schema"));
-    if lookup_approved_sha(&policy, &server, &tool_name, &norm.tool_name) == Some(sha.as_str()) {
-        return None;
-    }
-    Some(deny_quarantined_mcp(workspace_root, sid, &server, &tool_name, tier, false))
+    Some(deny_quarantined_mcp(workspace_root, sid, &server, &tool_name, tier, corrupt))
 }
 
 fn collect_required_git_grants(violations: &[GitPolicyViolation]) -> Vec<&'static str> {
@@ -1183,13 +1230,12 @@ fn verify_turn_git_grants(workspace_root: &Path, sid: &str, needed: &[&str]) -> 
     None
 }
 
-fn check_git_command_gate(
+fn check_git_command_gate_with_violations(
     workspace_root: &Path,
     sid: &str,
     role_opt: Option<&str>,
-    cmd: &str,
+    violations: &[GitPolicyViolation],
 ) -> Option<RouteOutcome> {
-    let violations = collect_git_policy_violations(cmd);
     if violations.is_empty() {
         return None;
     }
@@ -1209,7 +1255,7 @@ fn check_git_command_gate(
             "AI co-author trailers are banned in commits.",
         ));
     }
-    let needed = collect_required_git_grants(&violations);
+    let needed = collect_required_git_grants(violations);
     if needed.is_empty() {
         return None;
     }
@@ -1222,6 +1268,19 @@ fn check_git_command_gate(
         ));
     }
     verify_turn_git_grants(workspace_root, sid, &needed)
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+fn check_git_command_gate(
+    workspace_root: &Path,
+    sid: &str,
+    role_opt: Option<&str>,
+    cmd: &str,
+) -> Option<RouteOutcome> {
+    let parsed = ParsedCommand::parse(cmd);
+    let violations = parsed.collect_git_policy_violations();
+    check_git_command_gate_with_violations(workspace_root, sid, role_opt, &violations)
 }
 
 fn check_tick_gates(
@@ -1320,11 +1379,348 @@ fn record_edit_observations(
     }
 }
 
+fn is_non_rtk_builtin(stem: &str) -> bool {
+    matches!(
+        stem,
+        "echo" | "printf" | "cd" | "pwd" | "pushd" | "popd" | "true" | "false" | "exit"
+            | "export" | "set" | "unset" | "alias" | "type" | "mkdir" | "rmdir" | "touch"
+            | "cp" | "mv" | "rm" | "ln" | "chmod" | "chown" | "sleep" | "wait" | "test"
+            | "write-output" | "set-location" | "get-location" | "new-item" | "remove-item"
+            | "copy-item" | "move-item" | "out-null" | "select-object" | "format-table"
+            | "sort-object" | "measure-object"
+    )
+}
+
+fn should_skip_rtk_rewrite(cmd: &str, role_opt: Option<&str>, parsed: &ParsedCommand) -> bool {
+    if std::env::var("TDQ_RTK").as_deref() == Ok("0")
+        || std::env::var("RTK_DISABLED").as_deref() == Ok("1")
+        || cmd.trim().is_empty()
+        || cmd.len() > 32768
+    {
+        return true;
+    }
+    let audit_role = role_opt.is_some_and(|r| {
+        let low = r.to_ascii_lowercase();
+        low.contains("qc") || low.contains("reviewer") || low.contains("security")
+    });
+    let mut non_empty = 0usize;
+    let mut all_builtins = true;
+    for seg in &parsed.segments {
+        let trim_seg = seg.trim();
+        if trim_seg.is_empty() {
+            continue;
+        }
+        non_empty += 1;
+        let head = trim_seg.split_whitespace().next().unwrap_or("");
+        let low_head = head.to_ascii_lowercase();
+        if low_head.contains(".venv") || low_head.contains("venv") || trim_seg.contains(".tdq-worktrees") {
+            return true;
+        }
+        let stem = head
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(head)
+            .to_ascii_lowercase();
+        let stem = stem.strip_suffix(".exe").unwrap_or(&stem);
+        if stem == "rtk" || trim_seg.contains("tdq_") {
+            return true;
+        }
+        if audit_role && stem == "git" && trim_seg.split_whitespace().any(|w| w == "diff") {
+            return true;
+        }
+        if !is_non_rtk_builtin(stem) {
+            all_builtins = false;
+        }
+    }
+    non_empty == 0 || all_builtins
+}
+
+fn locate_rtk_binary() -> Option<(PathBuf, bool)> {
+    let exe_name = if cfg!(windows) { "rtk.exe" } else { "rtk" };
+    if let Some(path_os) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_os) {
+            let cand = dir.join(exe_name);
+            if cand.is_file() {
+                return Some((cand, true));
+            }
+        }
+    }
+    let home = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)?;
+    let local_cand = home.join(".local").join("bin").join(exe_name);
+    local_cand.is_file().then_some((local_cand, false))
+}
+
+fn qualify_rtk_ps(rewritten: &str, bin: &Path, on_path: bool) -> String {
+    if !cfg!(windows) || on_path {
+        return rewritten.to_string();
+    }
+    let trimmed = rewritten.trim_start();
+    if trimmed == "rtk" || trimmed.starts_with("rtk ") || trimmed.starts_with("rtk\t") {
+        let quoted = bin.to_string_lossy().replace('\'', "''");
+        return format!("& '{}'{}", quoted, &trimmed[3..]);
+    }
+    rewritten.to_string()
+}
+
+fn try_rtk_rewrite(cmd: &str, role_opt: Option<&str>, parsed: &ParsedCommand, workspace_root: &Path) -> Option<String> {
+    if should_skip_rtk_rewrite(cmd, role_opt, parsed) {
+        return None;
+    }
+    let (bin, on_path) = locate_rtk_binary()?;
+    let mut proc_cmd = Command::new(&bin);
+    proc_cmd
+        .args(["rewrite", "--", cmd])
+        .current_dir(workspace_root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        proc_cmd.creation_flags(0x0800_0000);
+    }
+    let mut child = proc_cmd.spawn().ok()?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(5)),
+            Err(_) => {
+                let _ = child.kill();
+                return None;
+            }
+        }
+    }
+    let out = child.wait_with_output().ok()?;
+    if !matches!(out.status.code(), Some(0 | 3)) {
+        return None;
+    }
+    let rewritten = String::from_utf8(out.stdout).ok()?.trim().to_string();
+    if rewritten.is_empty() || rewritten == cmd.trim() {
+        return None;
+    }
+    Some(qualify_rtk_ps(&rewritten, &bin, on_path))
+}
+
+fn extract_task_id_from_text(text: &str) -> String {
+    static RE_TASK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE_TASK.get_or_init(|| {
+        regex::Regex::new(r"\b(T\d+[A-Za-z]*\.\d+[a-z]?|Q\d+)\b")
+            .unwrap_or_else(|_| regex::Regex::new(r"$^").expect("fallback"))
+    });
+    re.captures(text)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_string())
+        .unwrap_or_default()
+}
+
+fn handle_subagent_dispatch(
+    workspace_root: &Path,
+    sid: &str,
+    norm: &NormalizedToolCall,
+    ctx: &InvocationContext,
+    host: HostKind,
+) -> RouteOutcome {
+    let prompt = norm
+        .args
+        .get("Prompt")
+        .or_else(|| norm.args.get("prompt"))
+        .or_else(|| norm.args.get("brief"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let role = ["TypeName", "subagent_type", "name", "Role", "role"]
+        .iter()
+        .find_map(|k| norm.args.get(*k).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()))
+        .unwrap_or("");
+    let task = extract_task_id_from_text(if prompt.is_empty() { role } else { prompt });
+    let model = norm.args.get("Model").or_else(|| norm.args.get("model")).and_then(|v| v.as_str()).unwrap_or("").trim();
+    let effort = norm.args.get("effort").and_then(|v| v.as_str()).unwrap_or("").trim();
+    append_turn_row(
+        workspace_root,
+        sid,
+        &serde_json::json!({
+            "ts": now_iso_utc(), "kind": "observe", "event": "subagent_dispatch",
+            "session": sid, "role": role, "task": task, "model": model, "effort": effort,
+        }),
+    );
+    let phase = ctx.state().map(effective_phase).unwrap_or("idle");
+    let mode = ctx.state().and_then(|s| s.implement_mode.as_deref()).unwrap_or("");
+    if norm.tool_name == "swarm"
+        && norm.args.get("action").and_then(|v| v.as_str()) == Some("add")
+        && phase == "implement"
+        && mode != "subagent"
+    {
+        return deny_with_block(
+            workspace_root,
+            sid,
+            "SUBAGENT",
+            &format!("Swarm add blocked while implement_mode={}. Set implement_mode=subagent after user plan approval first.", if mode.is_empty() { "unset" } else { mode }),
+        );
+    }
+    let ws_mode = norm.args.get("Workspace").and_then(|v| v.as_str()).unwrap_or("");
+    if prompt.contains("WORKTREE:") && matches!(ws_mode.to_ascii_lowercase().as_str(), "branch" | "share") {
+        if host == HostKind::Agy {
+            return RouteOutcome::Decided(HookDecision::allow().with_overwrite(norm.wrap_overwrite(serde_json::json!({ "Workspace": "inherit" }))));
+        }
+        return deny_with_block(workspace_root, sid, "SUBAGENT", "TDQ already isolated a git worktree (WORKTREE:); pass Workspace='inherit'.");
+    }
+    if phase == "implement" && (role.to_ascii_lowercase().contains("tdq-implementer") || prompt.contains("TASK:")) {
+        let low_p = prompt.to_ascii_lowercase();
+        let no_wt = prompt.contains("WORKTREE: none") || prompt.contains("WORKTREE: (no_worktree") || low_p.contains("worktree_required: false") || prompt.contains("no_worktree");
+        let missing: Vec<&str> = ["TASK:", "WORKTREE:", "VÙNG FILE:", "TEST:", "TRẢ VỀ:"]
+            .into_iter()
+            .filter(|&f| !(no_wt && f == "WORKTREE:") && !prompt.contains(f))
+            .collect();
+        if !missing.is_empty() {
+            queue_remind_once(workspace_root, sid, "SUBAGENT", &format!("Implementer assignment missing fields: {}. Pre-build via tdq_team.py packet.", missing.join(", ")));
+        }
+    }
+    RouteOutcome::Decided(HookDecision::allow())
+}
+
+fn handle_search_tool_fast(
+    workspace_root: &Path,
+    sid: &str,
+    norm: &NormalizedToolCall,
+    ctx: &InvocationContext,
+) -> RouteOutcome {
+    maybe_bump_burden(workspace_root, sid, 2);
+    if let Some(target) = norm.target_path() {
+        let low = target.replace('\\', "/").to_ascii_lowercase();
+        if low == "docs" || low.starts_with("docs/") || low.contains("/docs/") {
+            return RouteOutcome::Decided(HookDecision::allow());
+        }
+    }
+    let khoa = khoa_hien_tai(ctx.state(), sid);
+    if is_search_window_unlocked(workspace_root, &khoa, sid) {
+        let _ = append_jsonl_record(
+            &search_ledger_path(workspace_root),
+            &serde_json::json!({
+                "ts": unix_timestamp_f64(), "khoa": khoa, "loai": "tim", "cho_phep": true, "tinh_cua_so": true, "doan_mo": false,
+            }),
+        );
+        return RouteOutcome::Decided(HookDecision::allow());
+    }
+    RouteOutcome::DelegatePython
+}
+
+fn extract_read_range(args: &serde_json::Map<String, Value>) -> (i64, i64) {
+    let dau = args.get("offset").or_else(|| args.get("StartLine")).and_then(|v| v.as_i64()).unwrap_or(0);
+    let mut limit = args.get("limit").and_then(|v| v.as_i64()).unwrap_or(0);
+    if limit == 0 && dau > 0 {
+        if let Some(el) = args.get("EndLine").and_then(|v| v.as_i64()) {
+            if el >= dau {
+                limit = (el - dau) + 1;
+            }
+        }
+    }
+    if dau == 0 && limit == 0 {
+        (0, 0)
+    } else {
+        (dau, if limit > 0 { dau + limit } else { 0 })
+    }
+}
+
+fn read_overlap_ratio(dau: i64, cuoi: i64, r_dau: i64, r_cuoi: i64) -> f64 {
+    let len = cuoi - dau;
+    if len <= 0 {
+        return 0.0;
+    }
+    let inter = (cuoi.min(r_cuoi) - dau.max(r_dau)).max(0);
+    inter as f64 / len as f64
+}
+
+fn evaluate_start_lsp_gate(workspace_root: &Path, sid: &str, norm: &NormalizedToolCall) -> RouteOutcome {
+    let lang = norm.args.get("language_id").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let goc = norm.args.get("root_dir").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if lang.is_empty() {
+        let root = if goc.is_empty() { workspace_root.to_path_buf() } else { PathBuf::from(goc) };
+        if let Some(det) = detect_unique_language_o1(&root) {
+            let mut patch = serde_json::json!({ "language_id": det });
+            if goc.is_empty() {
+                patch["root_dir"] = Value::String(workspace_root.to_string_lossy().into_owned());
+            }
+            return RouteOutcome::Decided(HookDecision::allow().with_overwrite(norm.wrap_overwrite(patch)));
+        }
+        return deny_with_block(workspace_root, sid, "LSP", "start_lsp requires explicit language_id (e.g. python, rust, typescript).");
+    }
+    let mod_path = workspace_root.join("docs").join("tdq").join(".tdq-lsp-module.json");
+    let Ok(Some(table)) = read_json_object(&mod_path) else {
+        return RouteOutcome::Decided(HookDecision::allow());
+    };
+    if goc.is_empty() {
+        return RouteOutcome::Decided(HookDecision::allow());
+    }
+    let is_inside = resolve_rel_in_project(goc, workspace_root).is_some()
+        || canonical_or_ancestor(Path::new(goc)) == canonical_or_ancestor(workspace_root);
+    if !is_inside {
+        return RouteOutcome::Decided(HookDecision::allow());
+    }
+    let Some(mods) = table.get("module").and_then(|v| v.as_object()) else {
+        return RouteOutcome::Decided(HookDecision::allow());
+    };
+    if mods.is_empty() {
+        return RouteOutcome::Decided(HookDecision::allow());
+    }
+    let goc_canon = canonical_or_ancestor(Path::new(goc)).unwrap_or_else(|| goc.replace('\\', "/"));
+    let same_family = |a: &str, b: &str| -> bool {
+        a == b || (matches!(a, "typescript" | "javascript") && matches!(b, "typescript" | "javascript"))
+    };
+    let matched = mods.values().any(|entry| {
+        let m_goc = entry.get("goc").and_then(|v| v.as_str()).unwrap_or(".");
+        let m_lang = entry.get("lang").and_then(|v| v.as_str()).unwrap_or("");
+        let abs_m = workspace_root.join(m_goc);
+        let m_canon = canonical_or_ancestor(&abs_m).unwrap_or_else(|| m_goc.replace('\\', "/"));
+        let path_eq = if cfg!(windows) { m_canon.eq_ignore_ascii_case(&goc_canon) } else { m_canon == goc_canon };
+        path_eq && same_family(m_lang, lang)
+    });
+    if matched {
+        RouteOutcome::Decided(HookDecision::allow())
+    } else {
+        deny_with_block(workspace_root, sid, "LSP", &format!("No LSP module of this project matches ({}, {}); check docs/tdq/.tdq-lsp-module.json or run tdq_lsp.py kich-ban.", goc, lang))
+    }
+}
+
+fn evaluate_blast_radius_gate(
+    workspace_root: &Path,
+    sid: &str,
+    norm: &NormalizedToolCall,
+    ctx: &InvocationContext,
+) -> Option<String> {
+    let files = norm.args.get("changed_files").and_then(|v| v.as_array());
+    let Some(arr) = files.filter(|a| !a.is_empty()) else {
+        return Some("blast_radius requires a non-empty list of changed_files (1-3 files).".to_string());
+    };
+    if arr.len() > 3 {
+        return Some(format!("blast_radius requested on {} files > 3. Narrow to <=3 files or use find_references.", arr.len()));
+    }
+    let scope = norm.args.get("scope").and_then(|v| v.as_str()).unwrap_or("exported");
+    if scope != "exported" {
+        return Some(format!("blast_radius with scope='{}' is denied (only scope='exported' is permitted).", scope));
+    }
+    if norm.args.get("include_transitive").and_then(|v| v.as_bool()) == Some(true) {
+        return Some("blast_radius with include_transitive=true is denied; use graphify affected.".to_string());
+    }
+    let khoa = khoa_hien_tai(ctx.state(), sid);
+    if let Some(reason) = lsp_circuit_breaker_reason(workspace_root, &khoa, sid) {
+        return Some(format!("Circuit breaker is OPEN for blast_radius ({}); use find_references or graphify.", reason));
+    }
+    None
+}
+
 fn handle_edit_tool(
     workspace_root: &Path,
     norm: &NormalizedToolCall,
     sid: &str,
     role_opt: Option<&str>,
+    ctx: &InvocationContext,
 ) -> RouteOutcome {
     let Some(raw_target) = norm.target_path() else {
         return RouteOutcome::Decided(HookDecision::allow());
@@ -1378,7 +1774,7 @@ fn handle_edit_tool(
             return deny;
         }
     }
-    let Some(state) = read_tdq_state(workspace_root) else {
+    let Some(state) = ctx.state() else {
         append_turn_row(
             workspace_root,
             sid,
@@ -1398,15 +1794,15 @@ fn handle_edit_tool(
         return RouteOutcome::Decided(HookDecision::allow());
     }
     if !in_docs && role_opt.is_none() {
-        if let Some(deny) = check_p1_zero_downgrade_guard(workspace_root, sid, &state) {
+        if let Some(deny) = check_p1_zero_downgrade_guard(workspace_root, sid, state) {
             return deny;
         }
     }
-    if role_opt.is_some() || state.implement_mode.as_deref() == Some("subagent") {
+    if role_opt.is_some() || (!in_docs && state.implement_mode.as_deref() == Some("subagent")) {
         return RouteOutcome::DelegatePython;
     }
     if !in_docs {
-        if let Some(gate) = cong_dang_cho(&state) {
+        if let Some(gate) = cong_dang_cho(state) {
             return deny_with_block(
                 workspace_root,
                 sid,
@@ -1415,10 +1811,10 @@ fn handle_edit_tool(
             );
         }
     }
-    match check_tick_gates(workspace_root, sid, &state, &rel_target, in_docs) {
+    match check_tick_gates(workspace_root, sid, state, &rel_target, in_docs) {
         Err(deny_outcome) => deny_outcome,
         Ok(code_sha) => {
-            record_edit_observations(workspace_root, sid, &state, &rel_target, in_docs, code_sha);
+            record_edit_observations(workspace_root, sid, state, &rel_target, in_docs, code_sha);
             RouteOutcome::Decided(HookDecision::allow())
         }
     }
@@ -1429,12 +1825,14 @@ fn handle_command_tool(
     workspace_root: &Path,
     sid: &str,
     role_opt: Option<&str>,
+    ctx: &InvocationContext,
 ) -> RouteOutcome {
     let Some(cmd) = payload.get_command() else {
         return RouteOutcome::Decided(HookDecision::allow());
     };
+    let parsed = ParsedCommand::parse(&cmd);
     if let Some(role) = role_opt.filter(|r| is_readonly_role(r)) {
-        if is_shell_mutator(&cmd) {
+        if parsed.is_shell_mutator() {
             return deny_with_block(
                 workspace_root,
                 sid,
@@ -1443,7 +1841,7 @@ fn handle_command_tool(
             );
         }
     }
-    if mutates_tdq_state(&cmd) {
+    if parsed.mutates_tdq_state() {
         return deny_with_block(
             workspace_root,
             sid,
@@ -1451,10 +1849,11 @@ fn handle_command_tool(
             "Do not mutate TDQ state via shell; use tdq_state.py.",
         );
     }
-    if let Some(outcome) = check_git_command_gate(workspace_root, sid, role_opt, &cmd) {
+    let git_violations = parsed.collect_git_policy_violations();
+    if let Some(outcome) = check_git_command_gate_with_violations(workspace_root, sid, role_opt, &git_violations) {
         return outcome;
     }
-    if let Some(violation) = inspect_command_safety(&cmd) {
+    if let Some(violation) = parsed.inspect_command_safety(&git_violations) {
         let outcome = match violation {
             CommandSafetyViolation::RemoteScriptExecution => Some(deny_with_block(
                 workspace_root,
@@ -1476,7 +1875,7 @@ fn handle_command_tool(
             return deny;
         }
     }
-    if let Some(bad_branch) = has_banned_ai_branch(&cmd) {
+    if let Some(bad_branch) = parsed.has_banned_ai_branch() {
         return deny_with_block(
             workspace_root,
             sid,
@@ -1489,7 +1888,7 @@ fn handle_command_tool(
             return deny;
         }
     }
-    if let Some(state) = read_tdq_state(workspace_root) {
+    if let Some(state) = ctx.state() {
         if !state
             .active_request
             .as_deref()
@@ -1498,15 +1897,20 @@ fn handle_command_tool(
             .is_empty()
         {
             if role_opt.is_some()
-                && !matches!(effective_phase(&state), "implement" | "qc")
-                && mutates_outside_docs(&cmd)
+                && !matches!(effective_phase(state), "implement" | "qc")
+                && parsed.mutates_outside_docs()
             {
-                return RouteOutcome::DelegatePython;
+                return deny_with_block(
+                    workspace_root,
+                    sid,
+                    "TEAM",
+                    "A sub-agent may not mutate the project through Bash/PowerShell before implement.",
+                );
             }
-            let step3b_exempt = is_pure_intake_branch_create(&cmd)
-                && matches!(effective_phase(&state), "analyze" | "idle");
-            if role_opt.is_none() && mutates_outside_docs_any(&cmd) && !step3b_exempt {
-                if let Some(gate) = cong_dang_cho(&state) {
+            let step3b_exempt = parsed.is_pure_intake_branch_create()
+                && matches!(effective_phase(state), "analyze" | "idle");
+            if role_opt.is_none() && !step3b_exempt && parsed.mutates_outside_docs_any() {
+                if let Some(gate) = cong_dang_cho(state) {
                     return deny_with_block(
                         workspace_root,
                         sid,
@@ -1519,37 +1923,69 @@ fn handle_command_tool(
     }
     if cmd.contains("tdq_team") && cmd.contains("evidence") && (cmd.contains(" add") || cmd.contains(" merge")) {
         reset_burden_checkpoint(workspace_root, sid);
-    } else if is_graphify_shell_query(&cmd).is_some() {
+    } else if parsed.is_graphify_shell_query().is_some() {
         maybe_bump_burden(workspace_root, sid, 2);
-    } else if !is_shell_mutator(&cmd) {
+    } else if !parsed.is_shell_mutator() {
         maybe_bump_burden(workspace_root, sid, 1);
     }
-    if needs_python_command_gate(&cmd) {
+    if is_search_or_dump_command(&parsed.cleaned) {
         return RouteOutcome::DelegatePython;
+    }
+    if is_rtk_candidate_command(&parsed.cleaned) {
+        if let Some(rewritten) = try_rtk_rewrite(&cmd, role_opt, &parsed, workspace_root) {
+            return RouteOutcome::Decided(
+                HookDecision::allow().with_overwrite(serde_json::json!({ "CommandLine": rewritten })),
+            );
+        }
+        return RouteOutcome::Decided(HookDecision::allow());
     }
     RouteOutcome::Decided(HookDecision::allow())
 }
 
 fn handle_read_tool(norm: &NormalizedToolCall, workspace_root: &Path, sid: &str) -> RouteOutcome {
     maybe_bump_burden(workspace_root, sid, 3);
-    let has_range = ["StartLine", "EndLine", "offset", "limit", "ByteOffset"]
-        .iter()
-        .any(|k| norm.args.get(*k).is_some_and(|v| !v.is_null()));
-    if has_range {
+    let Some(raw_target) = norm.target_path() else {
         return RouteOutcome::Decided(HookDecision::allow());
-    }
-    if let Some(raw_target) = norm.target_path() {
-        let p = Path::new(raw_target);
-        let full = if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            workspace_root.join(p)
-        };
-        if fs::metadata(full).map(|m| m.len() <= 2048).unwrap_or(false) {
-            return RouteOutcome::Decided(HookDecision::allow());
+    };
+    let p = Path::new(raw_target);
+    let full = if p.is_absolute() { p.to_path_buf() } else { workspace_root.join(p) };
+    let Ok(meta) = fs::metadata(&full) else {
+        return RouteOutcome::Decided(HookDecision::allow());
+    };
+    let size = meta.len();
+    let mtime = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let duong = raw_target.replace('\\', "/");
+    let (dau, cuoi) = extract_read_range(&norm.args);
+    let rows = read_read_ledger_rows(workspace_root, sid);
+    let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or(&duong);
+    let already_whole = rows.iter().any(|r| r.path == duong && r.dau == 0 && r.cuoi == 0 && r.da_nhac);
+    let mut remind_msg: Option<String> = None;
+    if dau == 0 && cuoi == 0 {
+        let prev_whole = rows.iter().rev().find(|r| r.path == duong && r.dau == 0 && r.cuoi == 0);
+        if prev_whole.is_some_and(|r| size >= 2048 && r.byte == size && r.mtime == mtime) && !already_whole {
+            remind_msg = Some(format!("{} ({} KB) already in context unchanged; use offset/limit or avoid re-read.", fname, size / 1024));
+        } else if !already_whole && size > 32768 {
+            let ext_ok = Path::new(&duong).extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "json" | "jsonl" | "csv" | "log" | "yaml" | "yml"));
+            if ext_ok {
+                remind_msg = Some(format!("Large data file '{}' ({} KB); summarize lossless via `py -3 scripts/tdq_ccr.py summarize \"{}\"`.", fname, size / 1024, duong));
+            }
+        }
+    } else {
+        let lap_count = rows.iter().filter(|r| {
+            r.path == duong && r.mtime == mtime && ((r.dau == 0 && r.cuoi == 0) || read_overlap_ratio(dau, cuoi, r.dau, r.cuoi) >= 0.7)
+        }).count();
+        if lap_count >= 2 {
+            remind_msg = Some(format!("Lines {}-{} in '{}' overlap {} earlier reads (>= 70%). Stop re-reading.", dau, cuoi, fname, lap_count));
         }
     }
-    RouteOutcome::DelegatePython
+    let should_emit = remind_msg.is_some();
+    append_read_ledger_row(workspace_root, &ReadLedgerRow { ts: unix_timestamp_f64(), session: sid.to_string(), path: duong, dau, cuoi, byte: size, mtime, da_nhac: should_emit });
+    if let Some(msg) = remind_msg {
+        if queue_pending_reminder(workspace_root, sid, "DOC", &msg) {
+            append_turn_row(workspace_root, sid, &serde_json::json!({ "ts": now_iso_utc(), "kind": "remind", "event": "remind", "session": sid, "code": "DOC", "source_event": "PreToolUse", "force": true }));
+        }
+    }
+    RouteOutcome::Decided(HookDecision::allow())
 }
 
 fn detect_unique_language_o1(dir: &Path) -> Option<&'static str> {
@@ -1579,7 +2015,7 @@ fn detect_unique_language_o1(dir: &Path) -> Option<&'static str> {
     }
 }
 
-fn handle_mcp_tool(workspace_root: &Path, norm: &NormalizedToolCall, sid: &str) -> RouteOutcome {
+fn handle_mcp_tool(workspace_root: &Path, norm: &NormalizedToolCall, sid: &str, ctx: &InvocationContext) -> RouteOutcome {
     let op = norm
         .tool_name
         .rsplit_once("__")
@@ -1587,40 +2023,12 @@ fn handle_mcp_tool(workspace_root: &Path, norm: &NormalizedToolCall, sid: &str) 
         .unwrap_or(&norm.tool_name);
     let op = op.rsplit_once('.').map(|(_, r)| r).unwrap_or(op);
     if op == "blast_radius" {
-        return RouteOutcome::DelegatePython;
+        if let Some(err) = evaluate_blast_radius_gate(workspace_root, sid, norm, ctx) {
+            return deny_with_block(workspace_root, sid, "LSP", &err);
+        }
     }
     if op == "start_lsp" {
-        let lang = norm
-            .args
-            .get("language_id")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim();
-        let goc = norm
-            .args
-            .get("root_dir")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim();
-        if lang.is_empty() {
-            let root = if goc.is_empty() {
-                workspace_root.to_path_buf()
-            } else {
-                PathBuf::from(goc)
-            };
-            if let Some(det) = detect_unique_language_o1(&root) {
-                let mut patch = serde_json::json!({ "language_id": det });
-                if goc.is_empty() {
-                    patch["root_dir"] =
-                        serde_json::Value::String(workspace_root.to_string_lossy().into_owned());
-                }
-                return RouteOutcome::Decided(
-                    HookDecision::allow().with_overwrite(norm.wrap_overwrite(patch)),
-                );
-            }
-            return RouteOutcome::DelegatePython;
-        }
-        return RouteOutcome::Decided(HookDecision::allow());
+        return evaluate_start_lsp_gate(workspace_root, sid, norm);
     }
     if let Some(deny) = evaluate_non_lsp_mcp_rust(workspace_root, norm, sid) {
         return deny;
@@ -1636,8 +2044,7 @@ fn handle_mcp_tool(workspace_root: &Path, norm: &NormalizedToolCall, sid: &str) 
     }
     if let Some(label) = extract_concept_label(norm, None) {
         maybe_bump_burden(workspace_root, sid, 2);
-        let state = read_tdq_state(workspace_root);
-        let khoa = khoa_hien_tai(state.as_ref(), sid);
+        let khoa = khoa_hien_tai(ctx.state(), sid);
         let _ = append_jsonl_record(
             &search_ledger_path(workspace_root),
             &serde_json::json!({
@@ -1655,11 +2062,16 @@ fn handle_mcp_tool(workspace_root: &Path, norm: &NormalizedToolCall, sid: &str) 
     RouteOutcome::Decided(HookDecision::allow())
 }
 
-/// Handle Antigravity PreToolUse event across Hot-path Rust and Cold-path Python.
-pub fn handle_pre_tool_use(payload: &HookPayload, workspace_root: &Path) -> RouteOutcome {
+/// Handle Antigravity PreToolUse event with host-aware protocol handling.
+pub fn handle_pre_tool_use_for_host(
+    payload: &HookPayload,
+    workspace_root: &Path,
+    host: HostKind,
+) -> RouteOutcome {
     let sid = payload.canonical_session_id();
     let norm = payload.normalize_tool_call();
     let tname = norm.tool_name.as_str();
+    let ctx = InvocationContext::new(workspace_root);
     let role_opt = detect_subagent_role(payload, workspace_root, &sid);
 
     if matches!(
@@ -1686,17 +2098,16 @@ pub fn handle_pre_tool_use(payload: &HookPayload, workspace_root: &Path) -> Rout
             | "MultiEdit"
             | "NotebookEdit"
     ) {
-        return handle_edit_tool(workspace_root, &norm, &sid, role_opt.as_deref());
+        return handle_edit_tool(workspace_root, &norm, &sid, role_opt.as_deref(), &ctx);
     }
     if matches!(tname, "run_command" | "Bash" | "PowerShell") {
-        return handle_command_tool(payload, workspace_root, &sid, role_opt.as_deref());
+        return handle_command_tool(payload, workspace_root, &sid, role_opt.as_deref(), &ctx);
     }
     if matches!(tname, "read_file" | "view_file" | "Read") {
         return handle_read_tool(&norm, workspace_root, &sid);
     }
     if matches!(tname, "grep_search" | "search_directory" | "Grep" | "find_by_name") {
-        maybe_bump_burden(workspace_root, &sid, 2);
-        return RouteOutcome::DelegatePython;
+        return handle_search_tool_fast(workspace_root, &sid, &norm, &ctx);
     }
     if tname == "search_web" {
         maybe_bump_burden(workspace_root, &sid, 2);
@@ -1710,12 +2121,17 @@ pub fn handle_pre_tool_use(payload: &HookPayload, workspace_root: &Path) -> Rout
         tname,
         "invoke_subagent" | "swarm" | "define_subagent" | "Task" | "Agent"
     ) {
-        return RouteOutcome::DelegatePython;
+        return handle_subagent_dispatch(workspace_root, &sid, &norm, &ctx, host);
     }
     if norm.is_mcp_wrapper || tname.starts_with("mcp_") || tname.starts_with("lsp.") {
-        return handle_mcp_tool(workspace_root, &norm, &sid);
+        return handle_mcp_tool(workspace_root, &norm, &sid, &ctx);
     }
     RouteOutcome::Decided(HookDecision::allow())
+}
+
+/// Handle Antigravity PreToolUse event across Hot-path Rust and Cold-path Python.
+pub fn handle_pre_tool_use(payload: &HookPayload, workspace_root: &Path) -> RouteOutcome {
+    handle_pre_tool_use_for_host(payload, workspace_root, HostKind::Agy)
 }
 
 #[cfg(test)]
@@ -2569,6 +2985,145 @@ mod tests {
         assert!(matches!(
             handle_pre_tool_use(&chrome_click, &tmp),
             RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow
+        ));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_t22_hot_paths_read_subagent_lsp_search_and_leader_indocs() {
+        let tmp = std::env::temp_dir().join(format!("tdq_t22_hot_paths_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq").join("plan")).unwrap();
+        fs::write(
+            tmp.join("docs").join("tdq").join("state.json"),
+            r#"{"active_request":"req-t22","phase":"implement","lane":"full","spec_approved":true,"plan_approved":true,"implement_mode":"subagent","plan_file":"docs/tdq/plan/req-t22.md"}"#,
+        )
+        .unwrap();
+        fs::write(tmp.join("docs").join("tdq").join("plan").join("req-t22.md"), "- [~] **T1** do\n").unwrap();
+
+        // 1. Leader editing docs/ while implement_mode=subagent -> hot Allow (NOT DelegatePython)
+        let leader_doc = HookPayload {
+            conversation_id: Some("leader-1".to_string()),
+            tool_name: Some("edit_file".to_string()),
+            tool_input: Some(json!({ "TargetFile": "docs/workinglog/2026-11-28.md" })),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use(&leader_doc, &tmp),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow
+        ));
+
+        // 2. read_gate > 2 KB whole repeat + >= 70% ranged overlap handled in Rust
+        let big_file = tmp.join("big.txt");
+        fs::write(&big_file, "x".repeat(3000)).unwrap();
+        for i in 0..2 {
+            let p = HookPayload {
+                conversation_id: Some("r1".to_string()),
+                tool_name: Some("read_file".to_string()),
+                tool_input: Some(json!({ "Path": big_file.to_string_lossy() })),
+                ..Default::default()
+            };
+            assert!(
+                matches!(handle_pre_tool_use(&p, &tmp), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow),
+                "whole read iter {}", i
+            );
+        }
+        assert!(
+            tmp.join("docs").join("tdq").join(".tdq-read.jsonl").is_file(),
+            ".tdq-read.jsonl must be written by Rust read_gate"
+        );
+        for _ in 0..3 {
+            let rng = HookPayload {
+                conversation_id: Some("r1".to_string()),
+                tool_name: Some("read_file".to_string()),
+                tool_input: Some(json!({ "Path": big_file.to_string_lossy(), "StartLine": 1, "EndLine": 100 })),
+                ..Default::default()
+            };
+            assert!(matches!(handle_pre_tool_use(&rng, &tmp), RouteOutcome::Decided(_)));
+        }
+
+        // 3. subagent_dispatch_gate WORKTREE overwrite on AGY vs deny on Claude
+        let spawn = HookPayload {
+            conversation_id: Some("leader-1".to_string()),
+            tool_name: Some("invoke_subagent".to_string()),
+            tool_input: Some(json!({
+                "TypeName": "tdq-implementer",
+                "Prompt": "TASK: T1.1\nWORKTREE: t1.1\nVÙNG FILE: src/\nTEST: pytest\nTRẢ VỀ: STATUS",
+                "Workspace": "branch"
+            })),
+            ..Default::default()
+        };
+        match handle_pre_tool_use_for_host(&spawn, &tmp, HostKind::Agy) {
+            RouteOutcome::Decided(d) => assert_eq!(d.overwrite.unwrap()["Workspace"], "inherit"),
+            RouteOutcome::DelegatePython => panic!("expected hot WORKTREE overwrite"),
+        }
+        assert!(matches!(
+            handle_pre_tool_use_for_host(&spawn, &tmp, HostKind::Claude),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("SUBAGENT")
+        ));
+
+        // 4. blast_radius > 3 files denied directly in Rust
+        let blast = HookPayload {
+            tool_name: Some("mcp__lsp__blast_radius".to_string()),
+            tool_input: Some(json!({ "changed_files": ["a.py", "b.py", "c.py", "d.py"] })),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use(&blast, &tmp),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("[TDQ:LSP]")
+        ));
+
+        // 5. search_gate fast-path when concept query exists in window
+        let lsp_sym = HookPayload {
+            conversation_id: Some("s-fast".to_string()),
+            tool_name: Some("mcp__lsp__find_symbol".to_string()),
+            tool_input: Some(json!({ "name": "foo" })),
+            ..Default::default()
+        };
+        let _ = handle_pre_tool_use(&lsp_sym, &tmp);
+        let grep = HookPayload {
+            conversation_id: Some("s-fast".to_string()),
+            tool_name: Some("grep_search".to_string()),
+            tool_input: Some(json!({ "Query": "foo" })),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use(&grep, &tmp),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow
+        ));
+
+        // 6. pre_tool_use:1504 TEAM block in Rust when subagent mutates outside docs before implement
+        fs::write(
+            tmp.join("docs").join("tdq").join("state.json"),
+            r#"{"active_request":"req-t22","phase":"analyze","lane":"full"}"#,
+        )
+        .unwrap();
+        let sub_bash = HookPayload {
+            agent_type: Some("tdq-implementer".to_string()),
+            tool_name: Some("run_command".to_string()),
+            arguments: Some(json!({ "CommandLine": "Set-Content app.py bad" })),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use(&sub_bash, &tmp),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("[TDQ:TEAM]")
+        ));
+
+        // 7. start_lsp module table mismatch denied directly in Rust
+        fs::write(
+            tmp.join("docs").join("tdq").join(".tdq-lsp-module.json"),
+            r#"{"module":{"m1":{"goc":".","lang":"rust"}}}"#,
+        )
+        .unwrap();
+        let bad_lsp = HookPayload {
+            tool_name: Some("mcp__lsp__start_lsp".to_string()),
+            tool_input: Some(json!({ "root_dir": tmp.to_string_lossy(), "language_id": "python" })),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use(&bad_lsp, &tmp),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("[TDQ:LSP]")
         ));
 
         let _ = fs::remove_dir_all(&tmp);

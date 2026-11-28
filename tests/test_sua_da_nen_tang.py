@@ -138,7 +138,8 @@ class HookClaudeTest(unittest.TestCase):
             lenh = _command_cua(duong)
             self.assertTrue(lenh)
             for c in lenh:
-                self.assertTrue(c.startswith("py -3 "), c)
+                self.assertTrue(c.startswith(("py -3 ", "node ")), c)
+                self.assertFalse(c.startswith("python3 "), c)
                 # Biến của host phải còn nguyên, nếu mất thì hook trỏ vào hư không.
                 self.assertIn("${CLAUDE_PLUGIN_ROOT}", c)
 

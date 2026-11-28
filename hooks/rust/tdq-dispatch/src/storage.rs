@@ -36,6 +36,71 @@ pub struct TdqState {
     pub updated_at: Option<String>,
 }
 
+/// Per-invocation read-only cache for `state.json` and `config.json` (1 disk read max each).
+#[derive(Debug)]
+pub struct InvocationContext {
+    workspace_root: PathBuf,
+    state_cache: OnceLock<Option<(Value, TdqState)>>,
+    config_cache: OnceLock<Option<Value>>,
+}
+
+impl InvocationContext {
+    /// Create a lazy read-only cache scoped to one hook or CLI invocation.
+    pub fn new(workspace_root: &Path) -> Self {
+        Self {
+            workspace_root: workspace_root.to_path_buf(),
+            state_cache: OnceLock::new(),
+            config_cache: OnceLock::new(),
+        }
+    }
+
+    /// Return the workspace root path.
+    pub fn workspace_root(&self) -> &Path {
+        &self.workspace_root
+    }
+
+    fn load_state_pair(&self) -> Option<&(Value, TdqState)> {
+        self.state_cache
+            .get_or_init(|| {
+                let path = self.workspace_root.join("docs").join("tdq").join("state.json");
+                let raw = fs::read_to_string(&path).ok()?;
+                let val: Value = serde_json::from_str(&raw).ok()?;
+                if !val.is_object() {
+                    return None;
+                }
+                let typed: TdqState = serde_json::from_value(val.clone()).ok()?;
+                Some((val, typed))
+            })
+            .as_ref()
+    }
+
+    /// Return cached raw JSON `Value` of `docs/tdq/state.json`.
+    pub fn state_value(&self) -> Option<&Value> {
+        self.load_state_pair().map(|pair| &pair.0)
+    }
+
+    /// Return cached typed `TdqState` mirror of `docs/tdq/state.json`.
+    pub fn state(&self) -> Option<&TdqState> {
+        self.load_state_pair().map(|pair| &pair.1)
+    }
+
+    /// Return cached raw JSON `Value` of `docs/tdq/config.json`.
+    pub fn config_value(&self) -> Option<&Value> {
+        self.config_cache
+            .get_or_init(|| {
+                let path = self.workspace_root.join("docs").join("tdq").join("config.json");
+                let raw = fs::read_to_string(&path).ok()?;
+                let val: Value = serde_json::from_str(&raw).ok()?;
+                if val.is_object() {
+                    Some(val)
+                } else {
+                    None
+                }
+            })
+            .as_ref()
+    }
+}
+
 /// Read docs/tdq/state.json safely (read-only, never writes to state.json).
 pub fn read_tdq_state(workspace_root: &Path) -> Option<TdqState> {
     let state_path = workspace_root.join("docs").join("tdq").join("state.json");
@@ -85,9 +150,14 @@ pub fn cong_dang_cho(state: &TdqState) -> Option<&'static str> {
     }
 }
 
+/// Compute canonical runtime directory (`docs/tdq/.tdq-runtime/`) without creating it on disk.
+pub fn runtime_dir_path(workspace_root: &Path) -> PathBuf {
+    workspace_root.join("docs").join("tdq").join(".tdq-runtime")
+}
+
 /// Ensure and return the single canonical runtime directory (`docs/tdq/.tdq-runtime/`).
 pub fn get_runtime_dir(workspace_root: &Path) -> PathBuf {
-    let dir = workspace_root.join("docs").join("tdq").join(".tdq-runtime");
+    let dir = runtime_dir_path(workspace_root);
     let _ = fs::create_dir_all(&dir);
     dir
 }
@@ -153,12 +223,12 @@ pub fn setup_pending_flag_exists() -> bool {
 
 /// Return canonical `turns-<sid>.jsonl` path inside `docs/tdq/.tdq-runtime/`.
 pub fn shard_turn_path(workspace_root: &Path, sid: &str) -> PathBuf {
-    get_runtime_dir(workspace_root).join(format!("turns-{}.jsonl", sid))
+    runtime_dir_path(workspace_root).join(format!("turns-{}.jsonl", sid))
 }
 
 /// Return canonical `pending-reminders-<sid>.jsonl` path inside `docs/tdq/.tdq-runtime/`.
 pub fn pending_reminders_path(workspace_root: &Path, sid: &str) -> PathBuf {
-    get_runtime_dir(workspace_root).join(format!("pending-reminders-{}.jsonl", sid))
+    runtime_dir_path(workspace_root).join(format!("pending-reminders-{}.jsonl", sid))
 }
 
 /// Return ISO timestamp seconds string from Unix epoch without external crates.
@@ -221,7 +291,7 @@ pub struct BurdenCheckpoint {
 }
 
 pub fn burden_checkpoint_path(workspace_root: &Path, sid: &str) -> PathBuf {
-    get_runtime_dir(workspace_root).join(format!("checkpoint-{}.json", sid))
+    runtime_dir_path(workspace_root).join(format!("checkpoint-{}.json", sid))
 }
 
 fn is_investigate_implement_active(workspace_root: &Path) -> bool {
@@ -394,7 +464,7 @@ pub fn append_turn_row(workspace_root: &Path, sid: &str, row: &Value) {
 
 /// Read `docs/tdq/.tdq-runtime/turn-meta-<sid>.json` fail-open.
 pub fn read_turn_meta(workspace_root: &Path, sid: &str) -> Option<TurnMeta> {
-    let path = get_runtime_dir(workspace_root).join(format!("turn-meta-{}.json", sid));
+    let path = runtime_dir_path(workspace_root).join(format!("turn-meta-{}.json", sid));
     let content = fs::read_to_string(&path).ok()?;
     serde_json::from_str(&content).ok()
 }
@@ -432,13 +502,13 @@ pub struct SessionRoleRecord {
 
 /// Look up subagent role registered in `docs/tdq/.tdq-runtime/sessions.json`.
 pub fn read_sessions_role(workspace_root: &Path, sid: &str) -> Option<SessionRoleRecord> {
-    let path = get_runtime_dir(workspace_root).join("sessions.json");
+    let path = runtime_dir_path(workspace_root).join("sessions.json");
     let content = fs::read_to_string(&path).ok()?;
     let map: HashMap<String, SessionRoleRecord> = serde_json::from_str(&content).ok()?;
     map.get(sid).cloned()
 }
 
-/// Persist subagent role into `docs/tdq/.tdq-runtime/sessions.json`.
+/// Persist subagent role into `docs/tdq/.tdq-runtime/sessions.json` (write-once per `sid`).
 pub fn register_sessions_role(workspace_root: &Path, sid: &str, role: &str, task: &str) {
     if sid.trim().is_empty() || role.trim().is_empty() {
         return;
@@ -449,6 +519,9 @@ pub fn register_sessions_role(workspace_root: &Path, sid: &str, role: &str, task
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
+    if map.contains_key(sid) {
+        return;
+    }
     map.insert(
         sid.to_string(),
         serde_json::json!({
@@ -483,12 +556,30 @@ impl PlanTickState {
     }
 }
 
-fn task_line_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"^\s*-\s*\[( |~|x|>)\]\s*\*\*([A-Za-z][A-Za-z0-9.]*)\*\*")
-            .unwrap_or_else(|_| Regex::new(r"$^").expect("fallback regex"))
-    })
+/// Parse a task checkbox line matching `^\s*-\s*\[( |~|x|>)\]\s*\*\*([A-Za-z][A-Za-z0-9.]*)\*\*` without Regex.
+pub fn parse_task_checkbox(line: &str) -> Option<char> {
+    let after_dash = line.trim_start().strip_prefix('-')?;
+    let rest = after_dash.trim_start().as_bytes();
+    if rest.len() < 3 || rest[0] != b'[' || rest[2] != b']' {
+        return None;
+    }
+    let mark = match rest[1] {
+        b' ' | b'~' | b'x' | b'>' => rest[1] as char,
+        _ => return None,
+    };
+    let after_bold = std::str::from_utf8(&rest[3..]).ok()?.trim_start().strip_prefix("**")?.as_bytes();
+    if after_bold.is_empty() || !after_bold[0].is_ascii_alphabetic() {
+        return None;
+    }
+    let mut i = 1;
+    while i < after_bold.len() && (after_bold[i].is_ascii_alphanumeric() || after_bold[i] == b'.') {
+        i += 1;
+    }
+    if after_bold.get(i..i + 2) == Some(b"**") {
+        Some(mark)
+    } else {
+        None
+    }
 }
 
 /// Inspect active plan file checkboxes and SHA-256 hash.
@@ -514,15 +605,14 @@ pub fn read_plan_tick_state(workspace_root: &Path, state: &TdqState) -> PlanTick
     };
     let sha = format!("{:x}", Sha256::digest(&bytes));
     let content = String::from_utf8_lossy(&bytes);
-    let re = task_line_regex();
     let (mut total, mut doing_count, mut dispatched_count, mut done_count) = (0, 0, 0, 0);
     for line in content.lines() {
-        if let Some(caps) = re.captures(line) {
+        if let Some(mark) = parse_task_checkbox(line) {
             total += 1;
-            match caps.get(1).map(|m| m.as_str()) {
-                Some("~") => doing_count += 1,
-                Some(">") => dispatched_count += 1,
-                Some("x") => done_count += 1,
+            match mark {
+                '~' => doing_count += 1,
+                '>' => dispatched_count += 1,
+                'x' => done_count += 1,
                 _ => {}
             }
         }
@@ -743,6 +833,10 @@ fn ccr_secret_rules() -> &'static [SecretRule] {
                 "${1}***",
             ),
             (
+                r#"(?i)(^|[\s"'])(--?[a-z0-9._-]{0,64}?(?:key|token|secret|password|passwd|pwd|credential|auth)[a-z0-9._-]{0,64}[=\s])([^\s&"'\r\n]+)"#,
+                "${1}${2}***",
+            ),
+            (
                 r#"\b([A-Z][A-Z0-9_]{0,64}(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIAL|AUTH)[A-Z0-9_]{0,64}=)([^\s&"'\r\n]+)"#,
                 "${1}***",
             ),
@@ -773,6 +867,69 @@ pub fn redact_ccr_secrets(content: &str) -> String {
         }
     }
     current.into_owned()
+}
+
+fn collect_home_path_variants() -> Vec<String> {
+    let mut raw_dirs = Vec::new();
+    for key in ["HOME", "USERPROFILE"] {
+        if let Ok(val) = std::env::var(key) {
+            raw_dirs.push(val);
+        }
+    }
+    let mut set = std::collections::BTreeSet::new();
+    for raw in raw_dirs {
+        let cleaned = raw.trim().trim_end_matches(['/', '\\']);
+        if cleaned.len() < 4 || cleaned == "~" {
+            continue;
+        }
+        let fwd = cleaned.replace('\\', "/");
+        let bwd = cleaned.replace('/', "\\");
+        set.insert(fwd);
+        if bwd.contains('\\') {
+            set.insert(bwd.replace('\\', "\\\\"));
+        }
+        set.insert(bwd);
+    }
+    let mut variants: Vec<String> = set.into_iter().collect();
+    variants.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    variants
+}
+
+fn is_home_path_tail(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-')
+}
+
+/// Replace current user home directory paths (forward and backslash forms) with `~`.
+pub fn mask_home_paths(content: &str) -> String {
+    let mut out = content.to_string();
+    for variant in collect_home_path_variants() {
+        let ci = cfg!(windows)
+            || (variant.len() >= 2
+                && variant.as_bytes()[0].is_ascii_alphabetic()
+                && variant.as_bytes()[1] == b':');
+        let hay = if ci { out.to_ascii_lowercase() } else { out.clone() };
+        let needle = if ci { variant.to_ascii_lowercase() } else { variant.clone() };
+        if !hay.contains(&needle) {
+            continue;
+        }
+        let mut rebuilt = String::with_capacity(out.len());
+        let mut cursor = 0usize;
+        while let Some(pos) = hay[cursor..].find(&needle) {
+            let start = cursor + pos;
+            let end = start + needle.len();
+            let boundary_ok = out[end..].chars().next().is_none_or(|c| !is_home_path_tail(c));
+            rebuilt.push_str(&out[cursor..start]);
+            if boundary_ok {
+                rebuilt.push('~');
+            } else {
+                rebuilt.push_str(&out[start..end]);
+            }
+            cursor = end;
+        }
+        rebuilt.push_str(&out[cursor..]);
+        out = rebuilt;
+    }
+    out
 }
 
 /// Store large response in CCR store and return reference marker if threshold exceeded.
@@ -840,12 +997,22 @@ pub fn record_stop_streak(workspace_root: &Path, plan_sha: &str) -> u32 {
     current.count
 }
 
-/// Reset consecutive stop streak to zero.
+/// Reset consecutive stop streak to zero without locking/writing if absent or already zero.
 pub fn reset_stop_streak(workspace_root: &Path) {
     let streak_path = workspace_root
         .join("docs")
         .join("tdq")
         .join("stop_streak.json");
+    if !streak_path.exists() {
+        return;
+    }
+    if let Ok(raw) = fs::read_to_string(&streak_path) {
+        if let Ok(prev) = serde_json::from_str::<StopStreak>(&raw) {
+            if prev.count == 0 {
+                return;
+            }
+        }
+    }
     let _guard = acquire_sidecar_lock(&streak_path, Duration::from_millis(200));
 
     let current = StopStreak {
@@ -855,6 +1022,137 @@ pub fn reset_stop_streak(workspace_root: &Path) {
     if let Ok(data) = serde_json::to_vec(&current) {
         let _ = atomic_write_file(&streak_path, &data);
     }
+}
+
+/// Read-gate ledger entry persisted in `docs/tdq/.tdq-read.jsonl`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReadLedgerRow {
+    pub ts: f64,
+    pub session: String,
+    pub path: String,
+    pub dau: i64,
+    pub cuoi: i64,
+    pub byte: u64,
+    pub mtime: i64,
+    pub da_nhac: bool,
+}
+
+const READ_LEDGER_STALE_SECS: f64 = 6.0 * 3600.0;
+const READ_LEDGER_CAP: usize = 400;
+
+/// Load active session rows from `docs/tdq/.tdq-read.jsonl` fail-open.
+pub fn read_read_ledger_rows(workspace_root: &Path, sid: &str) -> Vec<ReadLedgerRow> {
+    let path = workspace_root.join("docs").join("tdq").join(".tdq-read.jsonl");
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let now = unix_timestamp_f64();
+    raw.lines()
+        .filter_map(|ln| serde_json::from_str::<ReadLedgerRow>(ln.trim()).ok())
+        .filter(|r| r.session == sid && (now - r.ts) <= READ_LEDGER_STALE_SECS)
+        .collect()
+}
+
+/// Append one read-gate row into `docs/tdq/.tdq-read.jsonl` under sidecar lock, capping at 400 rows.
+pub fn append_read_ledger_row(workspace_root: &Path, row: &ReadLedgerRow) {
+    let path = workspace_root.join("docs").join("tdq").join(".tdq-read.jsonl");
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _guard = acquire_sidecar_lock(&path, Duration::from_millis(200));
+    let Ok(line) = serde_json::to_string(row) else {
+        return;
+    };
+    let existing = fs::read_to_string(&path).unwrap_or_default();
+    let lines: Vec<&str> = existing.lines().filter(|l| !l.trim().is_empty()).collect();
+    if lines.len() >= READ_LEDGER_CAP {
+        let keep_from = lines.len().saturating_sub(READ_LEDGER_CAP / 2);
+        let mut out = lines[keep_from..].join("\n");
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&line);
+        out.push('\n');
+        let _ = atomic_write_file(&path, out.as_bytes());
+        return;
+    }
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = file.write_all(format!("{}\n", line).as_bytes());
+        let _ = file.flush();
+    }
+}
+
+/// Read rows for the active search/session scope from `docs/tdq/.tdq-search.jsonl`.
+pub fn read_search_ledger_scope(workspace_root: &Path, khoa: &str, sid: &str) -> Vec<Value> {
+    let path = search_ledger_path(workspace_root);
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let session_key = format!("phien:{}", sid);
+    let now = unix_timestamp_f64();
+    raw.lines()
+        .filter_map(|ln| serde_json::from_str::<Value>(ln.trim()).ok())
+        .filter(|row| {
+            let rk = row.get("khoa").and_then(|v| v.as_str()).unwrap_or("");
+            if rk == khoa {
+                true
+            } else if rk == session_key {
+                let ts = row.get("ts").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                (now - ts) <= READ_LEDGER_STALE_SECS
+            } else {
+                false
+            }
+        })
+        .collect()
+}
+
+/// Return true if a concept query happened and fewer than 10 searches occurred since.
+pub fn is_search_window_unlocked(workspace_root: &Path, khoa: &str, sid: &str) -> bool {
+    let rows = read_search_ledger_scope(workspace_root, khoa, sid);
+    let mut saw_concept = false;
+    let mut searches_since = 0usize;
+    for row in &rows {
+        match row.get("loai").and_then(|v| v.as_str()) {
+            Some("khai_niem") => {
+                saw_concept = true;
+                searches_since = 0;
+            }
+            Some("tim") if row.get("tinh_cua_so").and_then(|v| v.as_bool()).unwrap_or(true) => {
+                searches_since += 1;
+            }
+            _ => {}
+        }
+    }
+    saw_concept && searches_since < 10
+}
+
+/// Return LSP circuit breaker reason (`trang_thai_lsp` mirror) if open, else None.
+pub fn lsp_circuit_breaker_reason(workspace_root: &Path, khoa: &str, sid: &str) -> Option<&'static str> {
+    let rows = read_search_ledger_scope(workspace_root, khoa, sid);
+    let mut consecutive_errors = 0usize;
+    let mut last_blast_outcome: Option<&str> = None;
+    for row in &rows {
+        if row.get("loai").and_then(|v| v.as_str()) != Some("lsp_ket_qua") {
+            continue;
+        }
+        let outcome = row.get("outcome").and_then(|v| v.as_str()).unwrap_or("");
+        let tool = row.get("cong_cu").and_then(|v| v.as_str()).unwrap_or("");
+        if tool.contains("blast_radius") {
+            last_blast_outcome = Some(outcome);
+        }
+        if matches!(outcome, "timeout" | "error") {
+            consecutive_errors += 1;
+        } else if matches!(outcome, "ok" | "empty") {
+            consecutive_errors = 0;
+        }
+    }
+    if matches!(last_blast_outcome, Some("timeout" | "error")) {
+        return Some("blast_radius_that_bai");
+    }
+    if consecutive_errors >= 2 {
+        return Some("nhieu_loi_lien_tiep");
+    }
+    None
 }
 
 #[cfg(test)]
@@ -1102,6 +1400,68 @@ mod tests {
         assert!(saved.contains("Authorization: Bearer ***"));
         assert!(saved.contains("Authorization: Digest ***"));
         assert!(saved.contains("\"ok\": \"visible\""));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_runtime_dir_path_lazy_and_invocation_context() {
+        let tmp = std::env::temp_dir().join("tdq_test_inv_ctx");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq")).unwrap();
+        let state_json = r#"{"phase":"implement","lane":"full","plan_file":"docs/tdq/plan/demo.md"}"#;
+        fs::write(tmp.join("docs").join("tdq").join("state.json"), state_json).unwrap();
+        fs::write(
+            tmp.join("docs").join("tdq").join("config.json"),
+            r#"{"enforcement_level":"strict"}"#,
+        )
+        .unwrap();
+
+        let lazy_dir = runtime_dir_path(&tmp);
+        assert!(!lazy_dir.exists(), "runtime_dir_path must not create directory");
+
+        let ctx = InvocationContext::new(&tmp);
+        assert_eq!(ctx.state().and_then(|s| s.phase.as_deref()), Some("implement"));
+        assert_eq!(
+            ctx.config_value()
+                .and_then(|v| v.get("enforcement_level"))
+                .and_then(|v| v.as_str()),
+            Some("strict")
+        );
+
+        // Second access returns cached value even if file is deleted.
+        let _ = fs::remove_file(tmp.join("docs").join("tdq").join("state.json"));
+        assert_eq!(ctx.state().and_then(|s| s.phase.as_deref()), Some("implement"));
+        assert!(!lazy_dir.exists(), "read-only context checks must not create .tdq-runtime");
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_parse_task_checkbox_and_reset_stop_streak_noop() {
+        assert_eq!(parse_task_checkbox("- [ ] **T1.1** do work"), Some(' '));
+        assert_eq!(parse_task_checkbox("  - [~] **T2.3** doing"), Some('~'));
+        assert_eq!(parse_task_checkbox("- [x] **T3.1** done"), Some('x'));
+        assert_eq!(parse_task_checkbox("- [>] **T1.4** dispatched"), Some('>'));
+        assert_eq!(parse_task_checkbox("- [ ] plain bullet"), None);
+        assert_eq!(parse_task_checkbox("- [?] **T1.1** bad mark"), None);
+
+        let tmp = std::env::temp_dir().join("tdq_test_streak_noop");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq")).unwrap();
+        reset_stop_streak(&tmp);
+        let streak_path = tmp.join("docs").join("tdq").join("stop_streak.json");
+        assert!(!streak_path.exists(), "absent stop_streak.json must stay absent");
+
+        fs::write(&streak_path, r#"{"sha":"abc","count":0}"#).unwrap();
+        reset_stop_streak(&tmp);
+        let after_raw = fs::read_to_string(&streak_path).unwrap();
+        assert!(after_raw.contains("\"abc\""), "count==0 must skip rewrite");
+
+        fs::write(&streak_path, r#"{"sha":"abc","count":2}"#).unwrap();
+        reset_stop_streak(&tmp);
+        let reset_raw = fs::read_to_string(&streak_path).unwrap();
+        assert!(reset_raw.contains("\"count\":0"), "count>0 must reset to 0");
 
         let _ = fs::remove_dir_all(&tmp);
     }

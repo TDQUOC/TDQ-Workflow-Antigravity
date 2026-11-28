@@ -149,20 +149,43 @@ fn extract_spawned_conversation_id(payload: &HookPayload) -> Option<String> {
     None
 }
 
-/// Hybrid PostToolUse router: captures subagent role registration and delegates subagent telemetry.
+fn extract_task_code(text: &str) -> String {
+    static RE_TASK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE_TASK.get_or_init(|| {
+        regex::Regex::new(r"\b(T\d+[A-Za-z]*\.\d+[a-z]?|Q\d+)\b")
+            .unwrap_or_else(|_| regex::Regex::new(r"$^").expect("fallback"))
+    });
+    re.captures(text)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_string())
+        .unwrap_or_default()
+}
+
+/// Hybrid PostToolUse router: handles subagent spawn registration cleanly in Rust.
 pub fn route_post_tool_use(payload: &HookPayload, workspace_root: &Path) -> RouteOutcome {
     let norm = payload.normalize_tool_call();
     if matches!(
         norm.tool_name.as_str(),
         "invoke_subagent" | "swarm" | "define_subagent" | "Task" | "Agent"
     ) {
+        let caller_sid = payload.canonical_session_id();
         if let (Some(conv_id), Some(role)) = (
             extract_spawned_conversation_id(payload),
             extract_subagent_role_arg(&norm, payload),
         ) {
-            register_sessions_role(workspace_root, &conv_id, &role, "");
+            if conv_id != caller_sid {
+                let prompt = norm
+                    .args
+                    .get("Prompt")
+                    .or_else(|| norm.args.get("prompt"))
+                    .or_else(|| norm.args.get("brief"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let task = extract_task_code(if prompt.is_empty() { &role } else { prompt });
+                register_sessions_role(workspace_root, &conv_id, &role, &task);
+            }
         }
-        return RouteOutcome::DelegatePython;
+        return RouteOutcome::Decided(HookDecision::empty_json());
     }
     RouteOutcome::Decided(handle_post_tool_use(payload, workspace_root))
 }
@@ -175,7 +198,7 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn test_route_post_tool_use_registers_subagent_role_and_delegates() {
+    fn test_route_post_tool_use_registers_subagent_role_in_rust() {
         let tmp = std::env::temp_dir().join(format!("tdq_post_subagent_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         let _ = fs::create_dir_all(&tmp);
@@ -183,17 +206,18 @@ mod tests {
         let payload = HookPayload::from_json_str(
             &json!({
                 "tool_name": "invoke_subagent",
-                "tool_input": { "TypeName": "tdq-qc-tester", "Prompt": "Audit Q1" },
+                "tool_input": { "TypeName": "tdq-qc-tester", "Prompt": "TASK: Q1\nAudit Q1" },
                 "response": { "result": { "conversationId": "conv-qc-99" } }
             })
             .to_string(),
         );
         assert_eq!(
             route_post_tool_use(&payload, &tmp),
-            RouteOutcome::DelegatePython
+            RouteOutcome::Decided(HookDecision::empty_json())
         );
         let rec = read_sessions_role(&tmp, "conv-qc-99").expect("role registered");
         assert_eq!(rec.role, "tdq-qc-tester");
+        assert_eq!(rec.task, "Q1");
 
         let _ = fs::remove_dir_all(&tmp);
     }

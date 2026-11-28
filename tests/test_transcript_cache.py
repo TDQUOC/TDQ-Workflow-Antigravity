@@ -320,3 +320,38 @@ def test_timing_cli_opt_in_keeps_json_business_parity(tmp_path, monkeypatch, cap
     assert timing.main([*command, "--transcript-cache", "auto"]) == 0
     assert json.loads(capsys.readouterr().out) == expected
     assert list((tmp_path / "docs/tdq/cache/request-a/transcripts").glob("*.json"))
+
+
+def test_cache_off_streams_without_hashing_resolve_or_miss_log(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "session.jsonl"
+    write(source, records(tmp_path))
+    expected = read(tmp_path, source, cache="auto")
+    capsys.readouterr()
+
+    monkeypatch.setenv("TDQ_LOG", "1")
+    monkeypatch.setattr(cache_module, "_read_bytes", lambda *a: pytest.fail("off mode read_bytes"))
+    monkeypatch.setattr(cache_module.hashlib, "sha256", lambda *a, **kw: pytest.fail("off mode sha256"))
+    monkeypatch.setattr(Path, "resolve", lambda *a, **kw: pytest.fail("off mode resolve"))
+
+    stats = {}
+    actual = read(tmp_path, source, cache="off", cache_stats=stats)
+    err = capsys.readouterr().err
+    assert actual == expected
+    assert stats["bytes_hashed"] == 0
+    assert "transcript-cache: miss" not in err
+
+
+def test_cache_off_does_not_repeat_apply_delta_per_line(tmp_path, monkeypatch):
+    source = tmp_path / "session.jsonl"
+    write(source, records(tmp_path))
+    calls = []
+    original = transcript._apply_delta
+
+    def spy(src, delta):
+        calls.append(delta)
+        return original(src, delta)
+
+    monkeypatch.setattr(transcript, "_apply_delta", spy)
+    result = read(tmp_path, source, cache="off")
+    assert len(result["spans"]) == 1
+    assert len(calls) == 0

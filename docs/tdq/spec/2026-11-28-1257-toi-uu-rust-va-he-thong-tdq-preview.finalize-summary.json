@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "explainer",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-28-1257-toi-uu-rust-va-he-thong-tdq\\truoc-sau.archify.md",
+    "sha256": "526213ed56a6b68b13ff934616eb8e17b926644fa459cab137c7d6b1c5c425b2",
+    "bytes": 3086
+  },
+  "artifact": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-28-1257-toi-uu-rust-va-he-thong-tdq-preview.677cf53614214d2dbba45dc2c3a2d14b.html",
+    "sha256": "231808bb2d64c3dea9ea16bd3f1d8629225d342d793b4f1d0e9c92619899dd01",
+    "bytes": 1596494
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "not-run"
+  },
+  "diagnostics": [
+    {
+      "code": "explainer/writing-sentence-length",
+      "severity": "warning",
+      "message": "Sentence has 32 reading units, above the configured en limit of 28.",
+      "subject": {
+        "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-28-1257-toi-uu-rust-va-he-thong-tdq\\truoc-sau.archify.md",
+        "line": 5,
+        "component": "answer"
+      },
+      "evidence": {
+        "reason": "Sentence has 32 reading units, above the configured en limit of 28.",
+        "example": "先查缓存。未命中时再查数据库。 / Check the cache first. Query the database on a miss.",
+        "rule": "sentence-length",
+        "units": 32,
+        "limit": 28
+      },
+      "supportedFixes": [
+        "Split at a logical action or condition boundary while preserving qualifications and causal links."
+      ]
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 1,
+    "shown": 1,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-28-1257-toi-uu-rust-va-he-thong-tdq-preview.677cf53614214d2dbba45dc2c3a2d14b.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-28-1257-toi-uu-rust-va-he-thong-tdq-preview.677cf53614214d2dbba45dc2c3a2d14b.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2719,
+  "browserCheck": {
+    "requested": false,
+    "ran": false
+  }
+}

@@ -65,12 +65,81 @@ def _copy_tree(src: Path, dst: Path) -> int:
     return count
 
 
-def _adjust_hooks_for_platform(installed_dir: Path) -> None:
-    """Keep Node launcher when available, ensure POSIX +x bits, or fall back to Python."""
-    hooks_file = installed_dir / "hooks.json"
-    bin_dir = installed_dir / "bin"
-    if not hooks_file.is_file():
+import tempfile
+
+_HOOK_CMD_PREFIXES = (
+    "node scripts/tdq_hook_launcher.mjs --event",
+    "bin\\tdq-dispatch.exe --event",
+    "./bin/tdq-dispatch --event",
+)
+
+
+def _is_temp_binary_path(candidate: Path) -> bool:
+    try:
+        resolved = candidate.resolve()
+        tmp_root = Path(tempfile.gettempdir()).resolve()
+        return resolved == tmp_root or tmp_root in resolved.parents
+    except OSError:
+        return False
+
+
+def smoke_test_rust_binary(bin_path: Path) -> bool:
+    """Run `--event PostInvocation` with `{}` on `bin_path` and verify JSON object output."""
+    candidate = Path(bin_path)
+    if not candidate.is_file():
+        return False
+    if os.environ.get("TDQ_KHONG_CHAM_MAY") == "1" and not _is_temp_binary_path(candidate):
+        return False
+    kw: dict = {
+        "input": "{}",
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "timeout": 3,
+        "env": dict(os.environ, TDQ_LOG="0"),
+    }
+    if os.name == "nt":
+        kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    try:
+        proc = subprocess.run([str(candidate), "--event", "PostInvocation"], check=False, **kw)
+        if proc.returncode != 0:
+            return False
+        parsed = json.loads((proc.stdout or "").strip())
+        return isinstance(parsed, dict)
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError):
+        return False
+
+
+def _rewrite_hooks_command_prefix(hooks_file: Path, target_prefix: str) -> None:
+    try:
+        data = json.loads(hooks_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return
+    changed = False
+
+    def _walk(node: object) -> None:
+        nonlocal changed
+        if isinstance(node, dict):
+            cmd = node.get("command")
+            if isinstance(cmd, str):
+                for old_prefix in _HOOK_CMD_PREFIXES:
+                    if cmd.startswith(old_prefix) and old_prefix != target_prefix:
+                        node["command"] = target_prefix + cmd[len(old_prefix):]
+                        changed = True
+                        break
+            for val in node.values():
+                _walk(val)
+        elif isinstance(node, list):
+            for item in node:
+                _walk(item)
+
+    _walk(data)
+    if changed:
+        hooks_file.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _prepare_native_binary(bin_dir: Path, installed_dir: Path) -> tuple[Path | None, str]:
     if platform.system() != "Windows":
         scripts_dir = installed_dir / "scripts"
         for pattern in ("*.mjs", "*.sh"):
@@ -94,24 +163,27 @@ def _adjust_hooks_for_platform(installed_dir: Path) -> None:
                 unix_bin.chmod(0o755)
             except OSError:
                 pass
-        has_binary = unix_bin.is_file()
-    else:
-        has_binary = (bin_dir / "tdq-dispatch.exe").is_file()
+        return (unix_bin if unix_bin.is_file() else None), "./bin/tdq-dispatch --event"
+    win_bin = bin_dir / "tdq-dispatch.exe"
+    return (win_bin if win_bin.is_file() else None), "bin\\tdq-dispatch.exe --event"
 
-    has_node = bool(shutil.which("node")) and (installed_dir / "scripts" / "tdq_hook_launcher.mjs").is_file()
-    text = hooks_file.read_text(encoding="utf-8").replace("\r\n", "\n")
-    if "node scripts/tdq_hook_launcher.mjs --event" in text and (has_node or has_binary):
+
+def _adjust_hooks_for_platform(installed_dir: Path) -> None:
+    """Smoke-test native binary and rewrite hooks.json directly, else fall back to Node/Python."""
+    hooks_file = installed_dir / "hooks.json"
+    bin_dir = installed_dir / "bin"
+    if not hooks_file.is_file():
         return
-    if not has_binary and not has_node:
-        py_cmd = "py -3 -X utf8 hooks/scripts/dispatch.py --event" if platform.system() == "Windows" else "python3 -X utf8 hooks/scripts/dispatch.py --event"
-        for old_prefix in (
-            "node scripts/tdq_hook_launcher.mjs --event",
-            "bin\\tdq-dispatch.exe --event",
-            "./bin/tdq-dispatch --event",
-        ):
-            text = text.replace(old_prefix, py_cmd)
-    with open(hooks_file, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(text)
+    native_bin, direct_prefix = _prepare_native_binary(bin_dir, installed_dir)
+    if native_bin and smoke_test_rust_binary(native_bin):
+        _rewrite_hooks_command_prefix(hooks_file, direct_prefix)
+        return
+    has_node = bool(shutil.which("node")) and (installed_dir / "scripts" / "tdq_hook_launcher.mjs").is_file()
+    if has_node:
+        _rewrite_hooks_command_prefix(hooks_file, "node scripts/tdq_hook_launcher.mjs --event")
+        return
+    py_cmd = "py -3 -X utf8 hooks/scripts/dispatch.py --event" if platform.system() == "Windows" else "python3 -X utf8 hooks/scripts/dispatch.py --event"
+    _rewrite_hooks_command_prefix(hooks_file, py_cmd)
 
 
 def _find_agy_cli() -> str:

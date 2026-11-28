@@ -103,13 +103,17 @@ def _agy_validate(target: Path) -> dict:
 
 
 def _create_lightweight_upstream(dest: Path) -> Path:
-    """Create a fast upstream checkout copy with dummy magic-valid Rust binaries."""
+    """Create a fast upstream checkout copy with host-valid Rust binary and dummy cross-OS magic."""
     for folder in ("scripts", "skills", "agents"):
         shutil.copytree(ROOT / folder, dest / folder)
     shutil.copytree(ROOT / "hooks" / "scripts", dest / "hooks" / "scripts")
     prebuilt = dest / "hooks" / "rust" / "tdq-dispatch" / "prebuilt"
     prebuilt.mkdir(parents=True, exist_ok=True)
-    (prebuilt / "tdq-dispatch.exe").write_bytes(b"MZ\x90\x00test-pe")
+    host_bin = ROOT / "plugins" / "tdq-workflow-agy" / "bin" / "tdq-dispatch.exe"
+    if host_bin.is_file():
+        shutil.copy2(host_bin, prebuilt / "tdq-dispatch.exe")
+    else:
+        (prebuilt / "tdq-dispatch.exe").write_bytes(b"MZ\x90\x00test-pe")
     (prebuilt / "tdq-dispatch-linux-x86_64").write_bytes(b"\x7fELF\x02\x01test-elf")
     (prebuilt / "tdq-dispatch-darwin-arm64").write_bytes(b"\xcf\xfa\xed\xfetest-macho")
     return dest
@@ -119,7 +123,9 @@ def _create_lightweight_upstream(dest: Path) -> Path:
 def compiled_bundle(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict]:
     """Compile the full standalone Antigravity plugin once into an isolated temp dir."""
     compiled = tmp_path_factory.mktemp("compiled_bundle") / "compiled"
-    stats = build_agy_plugin.build(upstream=ROOT, output=compiled)
+    stats = build_agy_plugin.build(
+        upstream=ROOT, output=compiled, allow_host_only_skew=True
+    )
     return compiled, stats
 
 
@@ -231,7 +237,9 @@ def test_e2e_build_enforces_reference_budgets_and_portability(
     zero_ref.write_text("# Too Big\n" + ("a" * 24050), encoding="utf-8")
     out_dir = tmp_path / "out_fail"
     with pytest.raises(RuntimeError, match="zero-to-full-agy.md"):
-        build_agy_plugin.build(upstream=fake_upstream, output=out_dir)
+        build_agy_plugin.build(
+            upstream=fake_upstream, output=out_dir, allow_host_only_skew=True
+        )
     assert not out_dir.exists()
 
     monkeypatch.setenv("TDQ_LOG", "1")

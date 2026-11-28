@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -102,6 +103,106 @@ def _prepare_unix_binary(bin_dir: Path) -> str | None:
     return str(unix_bin)
 
 
+_HOOK_CMD_PREFIXES = (
+    "node scripts/tdq_hook_launcher.mjs --event",
+    "bin\\tdq-dispatch.exe --event",
+    "./bin/tdq-dispatch --event",
+    "py -3 -X utf8 hooks/scripts/dispatch.py --event",
+    "python3 -X utf8 hooks/scripts/dispatch.py --event",
+)
+
+
+def _is_temp_binary_path(bin_path: Path) -> bool:
+    """Return True when `bin_path` resides inside system temp or active test job root."""
+    try:
+        resolved = Path(bin_path).resolve()
+        roots = [Path(tempfile.gettempdir()).resolve()]
+        job_root = os.environ.get("TDQ_TEST_JOB_ROOT", "").strip()
+        if job_root:
+            roots.append(Path(job_root).resolve())
+        return any(resolved == root or root in resolved.parents for root in roots)
+    except OSError:
+        return False
+
+
+def smoke_test_rust_binary(bin_path: Path) -> bool:
+    """Run `--event PostInvocation` with `{}` on `bin_path` and verify JSON object output."""
+    candidate = Path(bin_path)
+    if not candidate.is_file():
+        _log(f"smoke_test_rust_binary missing binary: {candidate}")
+        return False
+    if os.environ.get("TDQ_KHONG_CHAM_MAY") == "1" and not _is_temp_binary_path(candidate):
+        _log(f"smoke_test_rust_binary skipped non-temp binary under dry guard: {candidate}")
+        return False
+    kw: dict = {
+        "input": "{}",
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "timeout": 3,
+        "env": dict(os.environ, TDQ_LOG="0"),
+    }
+    if os.name == "nt":
+        kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    try:
+        proc = subprocess.run([str(candidate), "--event", "PostInvocation"], check=False, **kw)
+    except (OSError, subprocess.SubprocessError) as exc:
+        _log(f"smoke_test_rust_binary error for {candidate}: {exc}")
+        return False
+    if proc.returncode != 0:
+        _log(f"smoke_test_rust_binary failed rc={proc.returncode} for {candidate}")
+        return False
+    try:
+        parsed = json.loads((proc.stdout or "").strip())
+    except (ValueError, TypeError) as exc:
+        _log(f"smoke_test_rust_binary invalid JSON from {candidate}: {exc}")
+        return False
+    if not isinstance(parsed, dict):
+        _log(f"smoke_test_rust_binary expected JSON object from {candidate}")
+        return False
+    _log(f"smoke_test_rust_binary ok: {candidate}")
+    return True
+
+
+def _replace_command_prefix(node: object, target_prefix: str) -> bool:
+    """Recursively rewrite known hook command prefixes inside parsed hooks.json data."""
+    changed = False
+    if isinstance(node, dict):
+        cmd = node.get("command")
+        if isinstance(cmd, str):
+            for old_prefix in _HOOK_CMD_PREFIXES:
+                if cmd.startswith(old_prefix) and old_prefix != target_prefix:
+                    node["command"] = target_prefix + cmd[len(old_prefix):]
+                    changed = True
+                    break
+        for value in node.values():
+            if _replace_command_prefix(value, target_prefix):
+                changed = True
+    elif isinstance(node, list):
+        for item in node:
+            if _replace_command_prefix(item, target_prefix):
+                changed = True
+    return changed
+
+
+def _rewrite_hooks_command_prefix(hooks_file: Path, target_prefix: str) -> bool:
+    """Rewrite hooks.json command prefixes using valid JSON serialization."""
+    if not hooks_file.is_file():
+        return False
+    try:
+        data = json.loads(hooks_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not _replace_command_prefix(data, target_prefix):
+        return False
+    hooks_file.write_text(
+        json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return True
+
+
 def _rewrite_hooks_python_fallback(hooks_file: Path) -> None:
     """Rewrite hooks.json commands to invoke dispatch.py directly when binary/Node absent."""
     py_cmd = (
@@ -109,36 +210,35 @@ def _rewrite_hooks_python_fallback(hooks_file: Path) -> None:
         if os.name == "nt"
         else "python3 -X utf8 hooks/scripts/dispatch.py --event"
     )
-    new_content = hooks_file.read_text(encoding="utf-8")
-    for old_prefix in (
-        "node scripts/tdq_hook_launcher.mjs --event",
-        "bin\\tdq-dispatch.exe --event",
-        "./bin/tdq-dispatch --event",
-    ):
-        new_content = new_content.replace(old_prefix, py_cmd)
-    hooks_file.write_text(new_content, encoding="utf-8")
+    _rewrite_hooks_command_prefix(hooks_file, py_cmd)
+
+
+def _resolve_native_dispatch_binary(dst: Path) -> tuple[Path | None, str]:
+    """Locate or prepare native tdq-dispatch binary and return `(path, direct_prefix)`."""
+    bin_dir = dst / "bin"
+    if os.name == "nt":
+        exe = bin_dir / "tdq-dispatch.exe"
+        return (exe if exe.is_file() else None), "bin\\tdq-dispatch.exe --event"
+    _chmod_executable_scripts(dst / "scripts")
+    prepared = _prepare_unix_binary(bin_dir)
+    return (Path(prepared) if prepared else None), "./bin/tdq-dispatch --event"
 
 
 def _ensure_binary_executable_and_hooks(dst: Path) -> dict:
-    """Ensure binaries/launchers are executable on POSIX and fall back cleanly when missing."""
-    bin_dir = dst / "bin"
+    """Smoke-test native binary, specialize hooks.json on pass, or fall back to Node/Python."""
     hooks_file = dst / "hooks.json"
-    status = {"engine": "rust", "binary": None}
-
-    if os.name == "nt":
-        exe = bin_dir / "tdq-dispatch.exe"
-        if exe.is_file():
-            status["binary"] = str(exe)
-    else:
-        _chmod_executable_scripts(dst / "scripts")
-        status["binary"] = _prepare_unix_binary(bin_dir)
-
-    has_node = bool(shutil.which("node")) and (dst / "scripts" / "tdq_hook_launcher.mjs").is_file()
-    if status["binary"] or has_node:
-        if not status["binary"]:
-            status["engine"] = "node_python_fallback"
+    status = {"engine": "rust", "binary": None, "direct_binary": False}
+    candidate, direct_prefix = _resolve_native_dispatch_binary(dst)
+    if candidate and smoke_test_rust_binary(candidate):
+        status["binary"] = str(candidate)
+        status["direct_binary"] = True
+        _rewrite_hooks_command_prefix(hooks_file, direct_prefix)
         return status
-
+    has_node = bool(shutil.which("node")) and (dst / "scripts" / "tdq_hook_launcher.mjs").is_file()
+    if has_node:
+        _rewrite_hooks_command_prefix(hooks_file, "node scripts/tdq_hook_launcher.mjs --event")
+        status["engine"] = "node_python_fallback"
+        return status
     if hooks_file.is_file():
         _rewrite_hooks_python_fallback(hooks_file)
         status["engine"] = "python_fallback"

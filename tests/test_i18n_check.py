@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import pytest
 
@@ -11,6 +12,10 @@ pytestmark = pytest.mark.smoke
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(ROOT, "scripts", "i18n_check.py")
+SCRIPTS_DIR = os.path.join(ROOT, "scripts")
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+import i18n_check
 
 
 def run(*args, env=None):
@@ -126,6 +131,35 @@ class ScanTest(unittest.TestCase):
         out = run(path)
         self.assertEqual(out.returncode, 1)
         self.assertIn("khuon3.md:5", out.stdout)
+
+
+class AsciiFastPathTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+
+    def write(self, name, body):
+        path = os.path.join(self.dir, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(body)
+        return path
+
+    def test_ascii_python_file_skips_tokenizer(self):
+        path = self.write("ascii_only.py", "def add(a, b):\n    return a + b\n")
+        with mock.patch.object(
+            i18n_check.tokenize, "generate_tokens", wraps=i18n_check.tokenize.generate_tokens
+        ) as mock_gen:
+            findings = i18n_check.scan_file(path)
+        self.assertEqual(findings, [])
+        self.assertEqual(mock_gen.call_count, 0)
+
+    def test_non_ascii_python_file_still_tokenizes_and_classifies(self):
+        path = self.write("mixed.py", "# ghi ch\u00fa\nX = 'chu\u1ed7i'\n")
+        with mock.patch.object(
+            i18n_check.tokenize, "generate_tokens", wraps=i18n_check.tokenize.generate_tokens
+        ) as mock_gen:
+            findings = i18n_check.scan_file(path)
+        self.assertEqual(mock_gen.call_count, 1)
+        self.assertEqual([row["kind"] for row in findings], ["comment", "string"])
 
 
 if __name__ == "__main__":

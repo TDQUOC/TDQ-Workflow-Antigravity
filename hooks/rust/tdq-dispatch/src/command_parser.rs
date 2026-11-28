@@ -1,13 +1,48 @@
 //! Parser and safety analyzer for Bash, CMD, and PowerShell commands.
 
+use memchr::memchr2;
 use regex::Regex;
 use std::env;
 use std::path::Path;
 use std::sync::OnceLock;
 
+/// Fast ASCII case-insensitive substring check without allocating a lowercase copy.
+pub fn contains_ascii_ci(haystack: &str, needle: &[u8]) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    let h = haystack.as_bytes();
+    if h.len() < needle.len() {
+        return false;
+    }
+    let first_lo = needle[0].to_ascii_lowercase();
+    let first_hi = needle[0].to_ascii_uppercase();
+    let mut offset = 0;
+    let limit = h.len() - needle.len();
+    while offset <= limit {
+        let rel = match memchr2(first_lo, first_hi, &h[offset..=limit]) {
+            Some(pos) => pos,
+            None => return false,
+        };
+        let pos = offset + rel;
+        if h[pos..pos + needle.len()].eq_ignore_ascii_case(needle) {
+            return true;
+        }
+        offset = pos + 1;
+    }
+    false
+}
+
 fn compiled_regex(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
     cell.get_or_init(|| {
-        Regex::new(pattern).unwrap_or_else(|_| Regex::new(r"$^").expect("fallback"))
+        #[cfg(test)]
+        {
+            Regex::new(pattern).unwrap_or_else(|e| panic!("invalid regex `{}`: {}", pattern, e))
+        }
+        #[cfg(not(test))]
+        {
+            Regex::new(pattern).unwrap_or_else(|_| Regex::new(r"$^").expect("fallback"))
+        }
     })
 }
 
@@ -28,12 +63,15 @@ fn ps_herestring_end(bytes: &[u8], body_start: usize, quote: u8) -> Option<usize
 }
 
 fn has_ps_herestring_context(cmd: &str) -> bool {
+    if !cmd.contains("@'") && !cmd.contains("@\"") {
+        return false;
+    }
     static RE_PS_BIN: OnceLock<Regex> = OnceLock::new();
     static RE_PS_VAR: OnceLock<Regex> = OnceLock::new();
     static RE_PS_CMD: OnceLock<Regex> = OnceLock::new();
     let ps_bin = compiled_regex(&RE_PS_BIN, r#"(?i)(?:^|[\s;|&(])(?:[^\s;|&"']*[/\\])?(?:powershell|pwsh)(?:\.exe)?\b"#);
-    let ps_var = compiled_regex(&RE_PS_VAR, r"\$[A-Za-z_][A-Za-z0-9_]*");
-    let ps_cmd = compiled_regex(&RE_PS_CMD, r"(?i)\b(?:Set|Get|Add|Out|Write|Copy|Move|Remove|New|Clear|Invoke|Select)-[A-Za-z]+\b");
+    let ps_var = compiled_regex(&RE_PS_VAR, r"(?-u)\$[A-Za-z_][A-Za-z0-9_]*");
+    let ps_cmd = compiled_regex(&RE_PS_CMD, r"(?i-u)\b(?:Set|Get|Add|Out|Write|Copy|Move|Remove|New|Clear|Invoke|Select)-[A-Za-z]+\b");
     ps_bin.is_match(cmd) || ps_var.is_match(cmd) || ps_cmd.is_match(cmd)
 }
 
@@ -111,6 +149,9 @@ fn neutralize_comment_quotes(cmd: &str) -> String {
 
 /// Clean static PS here-strings in PS context and neutralize unquoted comment quotes everywhere.
 pub fn strip_powershell_herestrings(cmd: &str) -> String {
+    if !cmd.contains('#') && !cmd.contains("@'") && !cmd.contains("@\"") {
+        return cmd.to_string();
+    }
     let ps_ctx = has_ps_herestring_context(cmd);
     let bytes = cmd.as_bytes();
     let mut out = String::with_capacity(cmd.len());
@@ -318,18 +359,29 @@ fn parse_git_subcommand(args: &[String]) -> Option<(&str, &[String])> {
 fn has_ai_trailer(args: &[String]) -> bool {
     static RE_GEN: OnceLock<Regex> = OnceLock::new();
     static RE_TAO: OnceLock<Regex> = OnceLock::new();
-    let gen_re = compiled_regex(
-        &RE_GEN,
-        r"(?is)generated\s+with.{0,40}?(?:claude|gemini|codex|antigravity)",
-    );
-    let tao_re = compiled_regex(
-        &RE_TAO,
-        r"(?is)được\s+tạo\s+(?:cùng|với|bởi).{0,40}?(?:claude|gemini|codex|antigravity)",
-    );
     args.iter().any(|arg| {
-        arg.to_ascii_lowercase().contains("co-authored-by:")
-            || gen_re.is_match(arg)
-            || tao_re.is_match(arg)
+        if contains_ascii_ci(arg, b"co-authored-by:") {
+            return true;
+        }
+        let has_model = contains_ascii_ci(arg, b"claude")
+            || contains_ascii_ci(arg, b"gemini")
+            || contains_ascii_ci(arg, b"codex")
+            || contains_ascii_ci(arg, b"antigravity");
+        if !has_model {
+            return false;
+        }
+        let gen_re = compiled_regex(
+            &RE_GEN,
+            r"(?is)generated\s+with.{0,40}?(?:claude|gemini|codex|antigravity)",
+        );
+        if gen_re.is_match(arg) {
+            return true;
+        }
+        let tao_re = compiled_regex(
+            &RE_TAO,
+            r"(?is)được\s+tạo\s+(?:cùng|với|bởi).{0,40}?(?:claude|gemini|codex|antigravity)",
+        );
+        tao_re.is_match(arg)
     })
 }
 
@@ -474,14 +526,27 @@ fn has_prompt_grant_blockers(trimmed: &str) -> bool {
         && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
             || (trimmed.starts_with('\'') && trimmed.ends_with('\''))
             || (trimmed.starts_with('“') && trimmed.ends_with('”')));
-    let non_human = compiled_regex(
-        &RE_NO_HUMAN,
-        r"(?i)(?:<notification\b|<system-reminder\b|<cross-session|<system\b|<tdq_workflow\b|\[(?:tool_result|notification|system|cross-session))",
-    );
-    let quoted_speech = compiled_regex(
-        &RE_QUOTE_SPEECH,
-        r#"(?i)(?:the user said|claude asked|trích dẫn|người dùng nói)\s*:\s*["'“]"#,
-    );
+    if wrapped_quote {
+        return true;
+    }
+    if trimmed.contains('<') || trimmed.contains('[') {
+        let non_human = compiled_regex(
+            &RE_NO_HUMAN,
+            r"(?i-u)(?:<notification\b|<system-reminder\b|<cross-session|<system\b|<tdq_workflow\b|\[(?:tool_result|notification|system|cross-session))",
+        );
+        if non_human.is_match(trimmed) {
+            return true;
+        }
+    }
+    if trimmed.contains(':') {
+        let quoted_speech = compiled_regex(
+            &RE_QUOTE_SPEECH,
+            r#"(?i)(?:the user said|claude asked|trích dẫn|người dùng nói)\s*:\s*["'“]"#,
+        );
+        if quoted_speech.is_match(trimmed) {
+            return true;
+        }
+    }
     let meta = compiled_regex(
         &RE_META,
         r"(?i)(?:\bmở\s+request\b|\bopen\s+request\b|\b(?:update|cập\s*nhật|sửa|chỉnh)\b[^\n]{0,30}\bhook\b|\b(?:viết|duyệt|lập|sửa)\b[^\n]{0,20}\b(?:spec|plan|brief)\b|\btest\b[^\n]{0,20}\bhook\b)",
@@ -490,11 +555,7 @@ fn has_prompt_grant_blockers(trimmed: &str) -> bool {
         &RE_NEG,
         r"(?i)\b(?:không|khong|ko|chưa|chua|đừng|not|don'?t|do\s+not|never|cancel|wait|hold\s+on|maybe|nope|no)\b",
     );
-    wrapped_quote
-        || non_human.is_match(trimmed)
-        || quoted_speech.is_match(trimmed)
-        || meta.is_match(trimmed)
-        || neg.is_match(trimmed)
+    meta.is_match(trimmed) || neg.is_match(trimmed)
 }
 
 /// Extract per-turn git grants directly from the verified human user prompt.
@@ -504,37 +565,63 @@ pub fn extract_git_grants(raw_prompt: &str) -> Vec<String> {
     static RE_RESET: OnceLock<Regex> = OnceLock::new();
     static RE_CLEAN: OnceLock<Regex> = OnceLock::new();
 
-    let wrap_re = compiled_regex(&RE_WRAP, r"(?is)<tdq_workflow\b[^>]*>.*?</tdq_workflow>");
-    let clean = wrap_re.replace_all(raw_prompt, "");
-    let trimmed = clean.trim();
+    let may_have_grant = contains_ascii_ci(raw_prompt, b"push")
+        || contains_ascii_ci(raw_prompt, b"reset")
+        || contains_ascii_ci(raw_prompt, b"clean")
+        || (!raw_prompt.is_ascii() && raw_prompt.to_lowercase().contains("đẩy"));
+    if !may_have_grant {
+        return Vec::new();
+    }
+
+    let clean_cow: std::borrow::Cow<'_, str> = if contains_ascii_ci(raw_prompt, b"<tdq_workflow") {
+        let wrap_re = compiled_regex(&RE_WRAP, r"(?is)<tdq_workflow\b[^>]*>.*?</tdq_workflow>");
+        wrap_re.replace_all(raw_prompt, "")
+    } else {
+        std::borrow::Cow::Borrowed(raw_prompt)
+    };
+    let trimmed = clean_cow.trim();
     if has_prompt_grant_blockers(trimmed) {
         return Vec::new();
     }
-    let push_re = compiled_regex(
-        &RE_PUSH,
-        r"(?i)(?:\bgit\s+push\b|\bpush\b[^\n]{0,40}\b(?:lên|len|origin|upstream|remote|dev|main|nhánh|nhanh|branch|code|đi|di|now|it|changes|này|nay)\b|\b(?:duyệt|duyet|cho\s*phép|cho\s*phep|allow|approve[sd]?|ok|okay|oke|đồng\s*ý|dong\s*y|chốt|chot|chạy|chay|run|thực\s*hiện|thuc\s*hien|giúp|giup|hãy|hay)\b[^\n]{0,40}\bpush\b|\bđẩy\b[^\n]{0,24}\b(?:code|lên|nhánh|origin|upstream|remote)\b)",
-    );
-    let reset_re = compiled_regex(&RE_RESET, r"(?i)\b(?:git\s+)?reset\s+(?:--hard|hard)\b");
-    let clean_re = compiled_regex(
-        &RE_CLEAN,
-        r"(?i)\b(?:git\s+)?clean\b[^\n]{0,24}(?:--force\b|-[a-z]*f[a-z]*\b)",
-    );
     let mut grants = Vec::new();
-    if clean_re.is_match(trimmed) {
-        grants.push("clean_f".to_string());
+    if contains_ascii_ci(trimmed, b"clean") {
+        let clean_re = compiled_regex(
+            &RE_CLEAN,
+            r"(?i)\b(?:git\s+)?clean\b[^\n]{0,24}(?:--force\b|-[a-z]*f[a-z]*\b)",
+        );
+        if clean_re.is_match(trimmed) {
+            grants.push("clean_f".to_string());
+        }
     }
-    if push_re.is_match(trimmed) {
-        grants.push("push".to_string());
+    if contains_ascii_ci(trimmed, b"push") || (!trimmed.is_ascii() && trimmed.to_lowercase().contains("đẩy")) {
+        let push_re = compiled_regex(
+            &RE_PUSH,
+            r"(?i)(?:\bgit\s+push\b|\bpush\b[^\n]{0,40}\b(?:lên|len|origin|upstream|remote|dev|main|nhánh|nhanh|branch|code|đi|di|now|it|changes|này|nay)\b|\b(?:duyệt|duyet|cho\s*phép|cho\s*phep|allow|approve[sd]?|ok|okay|oke|đồng\s*ý|dong\s*y|chốt|chot|chạy|chay|run|thực\s*hiện|thuc\s*hien|giúp|giup|hãy|hay)\b[^\n]{0,40}\bpush\b|\bđẩy\b[^\n]{0,24}\b(?:code|lên|nhánh|origin|upstream|remote)\b)",
+        );
+        if push_re.is_match(trimmed) {
+            grants.push("push".to_string());
+        }
     }
-    if reset_re.is_match(trimmed) {
-        grants.push("reset_hard".to_string());
+    if contains_ascii_ci(trimmed, b"reset") {
+        let reset_re = compiled_regex(&RE_RESET, r"(?i-u)\b(?:git\s+)?reset\s+(?:--hard|hard)\b");
+        if reset_re.is_match(trimmed) {
+            grants.push("reset_hard".to_string());
+        }
     }
     grants
 }
 
+fn is_valid_branch_tail(tail: &str) -> bool {
+    let bytes = tail.as_bytes();
+    !bytes.is_empty()
+        && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
+        && bytes
+            .iter()
+            .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-'))
+}
+
 /// True when the shell command is exclusively a pure Step-3b request branch creation.
 pub fn is_pure_intake_branch_create(raw_cmd: &str) -> bool {
-    static RE_BRANCH_TAIL: OnceLock<Regex> = OnceLock::new();
     let cleaned = strip_powershell_herestrings(raw_cmd);
     let segments = split_shell_segments(&cleaned, true);
     if segments.len() != 1 {
@@ -555,11 +642,10 @@ pub fn is_pure_intake_branch_create(raw_cmd: &str) -> bool {
     if !ok_verb || has_banned_ai_branch(seg).is_some() {
         return false;
     }
-    let tail_re = compiled_regex(&RE_BRANCH_TAIL, r"^[a-z0-9][a-z0-9._-]*$");
     match toks[3].split_once('/') {
         Some((kind, tail)) => {
             matches!(kind, "feature" | "bugfix" | "hotfix" | "chore" | "docs")
-                && tail_re.is_match(tail)
+                && is_valid_branch_tail(tail)
         }
         None => false,
     }
@@ -734,7 +820,7 @@ fn decode_ps_encoded_command(raw: &str) -> Option<String> {
             bytes.push((c[2] << 6) | c[3]);
         }
     }
-    let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
     if units.is_empty() { None } else { String::from_utf16(&units).ok() }
 }
 
@@ -797,48 +883,72 @@ fn extract_shell_subcommands(part: &str) -> Vec<String> {
     static RE_CMD: OnceLock<Regex> = OnceLock::new();
     static RE_PS: OnceLock<Regex> = OnceLock::new();
     static RE_ENC: OnceLock<Regex> = OnceLock::new();
-    let sh_w = compiled_regex(&RE_SH, r#"(?i)(?:^|[\s;|&])(?:[^\s;|&"'`]*[/\\])?(?:bash|sh|zsh|dash|ksh)\b[^\n;|&]*?\s-(?:[a-z]*c[a-z]*)\b\s*"#);
-    let cmd_w = compiled_regex(&RE_CMD, r#"(?i)(?:^|[\s;|&])(?:[^\s;|&"'`]*[/\\])?cmd(?:\.exe)?\b[^\n;|&]*?\s+/[ck]"#);
-    let ps_w = compiled_regex(&RE_PS, r#"(?i)(?:^|[\s;|&])(?:[^\s;|&"'`]*[/\\])?(?:pwsh|powershell)(?:\.exe)?\b[^\n;|&]*?\s+-(?:c|co|com|comm|comma|comman|command)\b\s*"#);
-    let enc_w = compiled_regex(&RE_ENC, r#"(?i)(?:^|[\s;|&])(?:[^\s;|&"'`]*[/\\])?(?:pwsh|powershell)(?:\.exe)?\b[^\n;|&]*?\s+-(?:e|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\b\s*([^\s;|&]+)"#);
 
     let mut subs = extract_command_substitutions(part);
-    for re in [sh_w, ps_w] {
-        for m in re.find_iter(part) {
+    if contains_ascii_ci(part, b"sh") {
+        let sh_w = compiled_regex(&RE_SH, r#"(?i)(?:^|[\s;|&])(?:[^\s;|&"'`]*[/\\])?(?:bash|sh|zsh|dash|ksh)\b[^\n;|&]*?\s-(?:[a-z]*c[a-z]*)\b\s*"#);
+        for m in sh_w.find_iter(part) {
             if let Some(arg) = extract_wrapper_body_arg(&part[m.end()..]) {
                 subs.push(arg);
             }
         }
     }
-    for m in cmd_w.find_iter(part) {
-        let rest = &part[m.end()..];
-        if rest.starts_with([' ', '\t', '\'', '"']) {
-            if let Some(arg) = extract_wrapper_body_arg(rest) {
-                subs.push(arg);
+    if contains_ascii_ci(part, b"cmd") {
+        let cmd_w = compiled_regex(&RE_CMD, r#"(?i)(?:^|[\s;|&])(?:[^\s;|&"'`]*[/\\])?cmd(?:\.exe)?\b[^\n;|&]*?\s+/[ck]"#);
+        for m in cmd_w.find_iter(part) {
+            let rest = &part[m.end()..];
+            if rest.starts_with([' ', '\t', '\'', '"']) {
+                if let Some(arg) = extract_wrapper_body_arg(rest) {
+                    subs.push(arg);
+                }
             }
         }
     }
-    for cap in enc_w.captures_iter(part) {
-        if let Some(decoded) = cap.get(1).and_then(|m| decode_ps_encoded_command(m.as_str())) {
-            subs.push(decoded);
+    if contains_ascii_ci(part, b"powershell") || contains_ascii_ci(part, b"pwsh") {
+        let ps_w = compiled_regex(&RE_PS, r#"(?i)(?:^|[\s;|&])(?:[^\s;|&"'`]*[/\\])?(?:pwsh|powershell)(?:\.exe)?\b[^\n;|&]*?\s+-(?:c|co|com|comm|comma|comman|command)\b\s*"#);
+        for m in ps_w.find_iter(part) {
+            if let Some(arg) = extract_wrapper_body_arg(&part[m.end()..]) {
+                subs.push(arg);
+            }
+        }
+        let enc_w = compiled_regex(&RE_ENC, r#"(?i)(?:^|[\s;|&])(?:[^\s;|&"'`]*[/\\])?(?:pwsh|powershell)(?:\.exe)?\b[^\n;|&]*?\s+-(?:e|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\b\s*([^\s;|&]+)"#);
+        for cap in enc_w.captures_iter(part) {
+            if let Some(decoded) = cap.get(1).and_then(|m| decode_ps_encoded_command(m.as_str())) {
+                subs.push(decoded);
+            }
         }
     }
     subs
 }
 
+fn has_sh_mutator_hint(part: &str) -> bool {
+    const NEEDLES: &[&[u8]] = &[
+        b"rm", b"del", b"erase", b"sed", b"mklink",
+        b"cp", b"mv", b"tee", b"truncate", b"py", b"node", b"git",
+    ];
+    NEEDLES.iter().any(|needle| contains_ascii_ci(part, needle))
+}
+
 fn part_has_shell_mutator_depth(part: &str, depth: usize) -> bool {
     static RE_PS: OnceLock<Regex> = OnceLock::new();
     static RE_SH: OnceLock<Regex> = OnceLock::new();
-    let ps = compiled_regex(
-        &RE_PS,
-        r"(?i)\b(?:Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|Remove-Item|New-Item|Set-Item)\b|\[(?:System\.)?IO\.File\]::",
-    );
-    let sh = compiled_regex(
-        &RE_SH,
-        r#"(?is)(?:^\s*(?:rm\b|del\b|erase\b|rmdir\b|mklink\b|sed\b.*(?:^|\s)-i(?:\s|$)|(?:cp|mv|tee|truncate)\b)|\b(?:python3?|py)\b.*\b(?:open\([^)]*['"](?:w|a|x)['"]|write_text\b|write_bytes\b|os\.(?:remove|unlink|replace|rename)\b|shutil\.(?:copy|move|rmtree)\b)|\bnode\b.*(?:\b(?:writeFile|writeFileSync|appendFile|appendFileSync|rmSync|unlinkSync|createWriteStream)\b|fs\.promises\.(?:writeFile|unlink|rm))|\bgit\b(?:\s+-C\s+(?:"[^"]*"|'[^']*'|\S+))?\s+(?:commit|add|rm|mv|reset|checkout|switch|clean|push|merge|rebase|cherry-pick)\b)"#,
-    );
-    if ps.is_match(part) || sh.is_match(part) {
-        return true;
+    if part.contains('-') || contains_ascii_ci(part, b"io.file") {
+        let ps = compiled_regex(
+            &RE_PS,
+            r"(?i-u)\b(?:Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|Remove-Item|New-Item|Set-Item)\b|\[(?:System\.)?IO\.File\]::",
+        );
+        if ps.is_match(part) {
+            return true;
+        }
+    }
+    if has_sh_mutator_hint(part) {
+        let sh = compiled_regex(
+            &RE_SH,
+            r#"(?is)(?:^\s*(?:rm\b|del\b|erase\b|rmdir\b|mklink\b|sed\b.*(?:^|\s)-i(?:\s|$)|(?:cp|mv|tee|truncate)\b)|\b(?:python3?|py)\b.*\b(?:open\([^)]*['"](?:w|a|x)['"]|write_text\b|write_bytes\b|os\.(?:remove|unlink|replace|rename)\b|shutil\.(?:copy|move|rmtree)\b)|\bnode\b.*(?:\b(?:writeFile|writeFileSync|appendFile|appendFileSync|rmSync|unlinkSync|createWriteStream)\b|fs\.promises\.(?:writeFile|unlink|rm))|\bgit\b(?:\s+-C\s+(?:"[^"]*"|'[^']*'|\S+))?\s+(?:commit|add|rm|mv|reset|checkout|switch|clean|push|merge|rebase|cherry-pick)\b)"#,
+        );
+        if sh.is_match(part) {
+            return true;
+        }
     }
     if depth < 4 {
         for sub in extract_shell_subcommands(part) {
@@ -855,26 +965,29 @@ fn part_has_shell_mutator_depth(part: &str, depth: usize) -> bool {
 
 fn part_stdout_targets_depth(part: &str, depth: usize) -> Vec<String> {
     static RE_RED: OnceLock<Regex> = OnceLock::new();
-    let red = compiled_regex(&RE_RED, r"(>>|>)\s*([^\s;&|]+)");
-    let masked = mask_quoted_shell_ops(part);
-    let bytes = masked.as_bytes();
-    let mut targets: Vec<String> = red
-        .captures_iter(&masked)
-        .filter_map(|c| {
-            let op = c.get(1)?;
-            let tgt = c.get(2)?;
-            let prev = op.start().checked_sub(1).and_then(|i| bytes.get(i).copied());
-            let next_raw = bytes.get(op.end()).copied();
-            if op.as_str() == ">"
-                && (matches!(prev, Some(b'=' | b'-' | b'<' | b'>'))
-                    || matches!(next_raw, Some(b'=' | b'&')))
-            {
-                return None;
-            }
-            Some(tgt.as_str().trim_matches(|ch| ch == '\'' || ch == '"').to_string())
-        })
-        .filter(|t| !t.starts_with('&') && !t.starts_with('=') && !matches!(t.to_ascii_lowercase().as_str(), "/dev/null" | "$null" | "nul"))
-        .collect();
+    let mut targets: Vec<String> = if part.contains('>') {
+        let red = compiled_regex(&RE_RED, r"(>>|>)\s*([^\s;&|]+)");
+        let masked = mask_quoted_shell_ops(part);
+        let bytes = masked.as_bytes();
+        red.captures_iter(&masked)
+            .filter_map(|c| {
+                let op = c.get(1)?;
+                let tgt = c.get(2)?;
+                let prev = op.start().checked_sub(1).and_then(|i| bytes.get(i).copied());
+                let next_raw = bytes.get(op.end()).copied();
+                if op.as_str() == ">"
+                    && (matches!(prev, Some(b'=' | b'-' | b'<' | b'>'))
+                        || matches!(next_raw, Some(b'=' | b'&')))
+                {
+                    return None;
+                }
+                Some(tgt.as_str().trim_matches(|ch| ch == '\'' || ch == '"').to_string())
+            })
+            .filter(|t| !t.starts_with('&') && !t.starts_with('=') && !matches!(t.to_ascii_lowercase().as_str(), "/dev/null" | "$null" | "nul"))
+            .collect()
+    } else {
+        Vec::new()
+    };
     if depth < 4 {
         for sub in extract_shell_subcommands(part) {
             for seg in split_shell_segments(&sub, true) {
@@ -900,10 +1013,13 @@ pub fn is_shell_mutator(raw_cmd: &str) -> bool {
 
 /// Detect shell writes targeting anything outside `docs/tdq/artifacts/` (for TEAM guard).
 pub fn mutates_outside_docs(raw_cmd: &str) -> bool {
+    mutates_outside_docs_from_cleaned(&strip_powershell_herestrings(raw_cmd))
+}
+
+fn mutates_outside_docs_from_cleaned(cleaned: &str) -> bool {
     static RE_ART: OnceLock<Regex> = OnceLock::new();
-    let art = compiled_regex(&RE_ART, r"(?i)docs[\\/]tdq[\\/]artifacts[\\/]");
-    let cleaned = strip_powershell_herestrings(raw_cmd);
-    split_shell_segments(&cleaned, false).iter().any(|part| {
+    let art = compiled_regex(&RE_ART, r"(?i-u)docs[\\/]tdq[\\/]artifacts[\\/]");
+    split_shell_segments(cleaned, false).iter().any(|part| {
         (part_has_shell_mutator_depth(part, 0) && (!art.is_match(part) || part.contains("..")))
             || part_stdout_targets_depth(part, 0)
                 .iter()
@@ -913,10 +1029,13 @@ pub fn mutates_outside_docs(raw_cmd: &str) -> bool {
 
 /// Detect shell writes outside `docs/` completely (for `TDQ:APPROVE` guard).
 pub fn mutates_outside_docs_any(raw_cmd: &str) -> bool {
+    mutates_outside_docs_any_from_cleaned(&strip_powershell_herestrings(raw_cmd))
+}
+
+fn mutates_outside_docs_any_from_cleaned(cleaned: &str) -> bool {
     static RE_DOCS: OnceLock<Regex> = OnceLock::new();
-    let docs = compiled_regex(&RE_DOCS, r#"(?i)(?:^|[\s'"=])(?:\.[\\/])?docs[\\/]"#);
-    let cleaned = strip_powershell_herestrings(raw_cmd);
-    split_shell_segments(&cleaned, false).iter().any(|part| {
+    let docs = compiled_regex(&RE_DOCS, r#"(?i-u)(?:^|[\s'"=])(?:\.[\\/])?docs[\\/]"#);
+    split_shell_segments(cleaned, false).iter().any(|part| {
         (part_has_shell_mutator_depth(part, 0) && (!docs.is_match(part) || part.contains("..")))
             || part_stdout_targets_depth(part, 0).iter().any(|t| {
                 let norm = collapse_path_token(t).to_ascii_lowercase();
@@ -1075,18 +1194,29 @@ fn branch_candidates_from_git(args: &[String]) -> Vec<String> {
     out
 }
 
-fn collect_banned_branch_depth(cmd: &str, depth: usize, ban: &Regex) -> Option<String> {
+fn is_banned_ai_branch_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    (bytes.len() >= 6 && bytes[..6].eq_ignore_ascii_case(b"claude"))
+        || (bytes.len() >= 11 && bytes[..11].eq_ignore_ascii_case(b"antigravity"))
+        || (bytes.len() >= 6 && bytes[..6].eq_ignore_ascii_case(b"gemini"))
+        || (bytes.len() >= 5 && bytes[..5].eq_ignore_ascii_case(b"codex"))
+}
+
+fn collect_banned_branch_depth(cmd: &str, depth: usize) -> Option<String> {
     for seg in split_shell_segments(cmd, true) {
         let toks = tokenize_command(&seg);
         let cmd_toks = skip_command_wrappers(&toks);
         if cmd_toks.first().is_some_and(|t| cmd_basename_no_exe(t) == "git") {
-            if let Some(hit) = branch_candidates_from_git(&cmd_toks[1..]).into_iter().find(|n| ban.is_match(n)) {
+            if let Some(hit) = branch_candidates_from_git(&cmd_toks[1..])
+                .into_iter()
+                .find(|n| is_banned_ai_branch_name(n))
+            {
                 return Some(hit);
             }
         }
         if depth < 4 {
             for sub in extract_shell_subcommands(&seg) {
-                if let Some(hit) = collect_banned_branch_depth(&sub, depth + 1, ban) {
+                if let Some(hit) = collect_banned_branch_depth(&sub, depth + 1) {
                     return Some(hit);
                 }
             }
@@ -1095,55 +1225,218 @@ fn collect_banned_branch_depth(cmd: &str, depth: usize, ban: &Regex) -> Option<S
     None
 }
 
+fn has_shell_obfuscation(raw: &str) -> bool {
+    raw.bytes()
+        .any(|b| matches!(b, b'\'' | b'"' | b'\\' | b'`' | b'$' | b'^'))
+}
+
 /// Return banned AI-prefixed branch or worktree basename if present.
 pub fn has_banned_ai_branch(raw_cmd: &str) -> Option<String> {
-    static RE_BAN: OnceLock<Regex> = OnceLock::new();
-    let ban = compiled_regex(&RE_BAN, r"(?i)^(?:claude|antigravity|gemini|codex)");
+    if !contains_ascii_ci(raw_cmd, b"git")
+        && !contains_ascii_ci(raw_cmd, b"powershell")
+        && !contains_ascii_ci(raw_cmd, b"pwsh")
+        && !has_shell_obfuscation(raw_cmd)
+    {
+        return None;
+    }
     let cleaned = strip_powershell_herestrings(raw_cmd);
-    collect_banned_branch_depth(&cleaned, 0, ban)
+    collect_banned_branch_depth(&cleaned, 0)
 }
 
 /// Detect direct or wrapped `graphify`/`tdq_graphify.py` query commands.
 pub fn is_graphify_shell_query(raw_cmd: &str) -> Option<String> {
+    if !contains_ascii_ci(raw_cmd, b"graphify") {
+        return None;
+    }
+    is_graphify_shell_query_from_cleaned(&strip_powershell_herestrings(raw_cmd))
+}
+
+fn is_graphify_shell_query_from_cleaned(cleaned: &str) -> Option<String> {
     static RE_GR: OnceLock<Regex> = OnceLock::new();
     let re = compiled_regex(
         &RE_GR,
         r"(?i)(?:^|[;&|]\s*)(?:(?:py|python3?)(?:\s+-\S+)*\s+(?:\S*tdq_graphify\.py|-m\s+graphify)|graphify)\s+(query|explain|path|god-nodes|affected)\b",
     );
-    re.captures(&strip_powershell_herestrings(raw_cmd))
+    re.captures(cleaned)
         .and_then(|c| c.get(1))
         .map(|m| format!("graphify:{}", m.as_str().to_ascii_lowercase()))
 }
 
 /// True when `run_command` needs full Python command_gate/search_gate/rtk processing.
 pub fn needs_python_command_gate(raw_cmd: &str) -> bool {
-    static RE_COMPLEX: OnceLock<Regex> = OnceLock::new();
-    static RE_RTK_CLI: OnceLock<Regex> = OnceLock::new();
-    let cleaned = strip_powershell_herestrings(raw_cmd);
-    let complex = compiled_regex(
-        &RE_COMPLEX,
-        r#"(?i)\b(?:grep|egrep|fgrep|rg|ag|ack|findstr|select-string|sls|graphify|tdq_graphify\.py|tdq_state\.py|cat|truncate)\b|\bgit\s+(?:log|diff|show)\b|\bls\s+-R\b|\$\(|@'|@""#,
-    );
-    if complex.is_match(&cleaned) || cleaned.contains('\n') || cleaned.contains('`') {
-        return true;
-    }
+    needs_python_command_gate_from_cleaned(&strip_powershell_herestrings(raw_cmd))
+}
+
+fn has_unpaired_quotes(cleaned: &str) -> bool {
     let sq = cleaned.bytes().filter(|&b| b == b'\'').count();
     let dq = cleaned.bytes().filter(|&b| b == b'"').count();
-    if sq % 2 == 1 || dq % 2 == 1 {
-        return true;
-    }
+    sq % 2 == 1 || dq % 2 == 1
+}
+
+/// True when `run_command` is a code-search or un-bypassed output dump needing search/output gates.
+pub fn is_search_or_dump_command(cleaned: &str) -> bool {
+    static RE_SEARCH_OR_DUMP: OnceLock<Regex> = OnceLock::new();
+    let re = compiled_regex(
+        &RE_SEARCH_OR_DUMP,
+        r#"(?i-u)\b(?:grep|egrep|fgrep|rg|ag|ack|findstr|select-string|sls|graphify|tdq_graphify\.py|tdq_state\.py|cat|truncate)\b|\bgit\s+(?:log|diff|show)\b|\bls\s+-R\b|\$\(|@'|@""#,
+    );
+    re.is_match(cleaned) || cleaned.contains('\n') || cleaned.contains('`') || has_unpaired_quotes(cleaned)
+}
+
+/// True when `run_command` is an RTK-rewritable shell command (non-search/non-dump).
+pub fn is_rtk_candidate_command(cleaned: &str) -> bool {
+    static RE_RTK_CLI: OnceLock<Regex> = OnceLock::new();
     let rtk_off =
         env::var("TDQ_RTK").as_deref() == Ok("0") || env::var("RTK_DISABLED").as_deref() == Ok("1");
-    if !rtk_off {
-        let rtk_cli = compiled_regex(
-            &RE_RTK_CLI,
-            r"(?i)(?:^|[;&|]\s*)(?:rtk|git|pytest|py|python3?|cargo|npm|pnpm|npx|go|ls|dir|find|fd|vitest|jest|eslint|ruff)\b",
-        );
-        if rtk_cli.is_match(&cleaned) {
-            return true;
+    if rtk_off {
+        return false;
+    }
+    let rtk_cli = compiled_regex(
+        &RE_RTK_CLI,
+        r"(?i-u)(?:^|[;&|]\s*)(?:rtk|git|pytest|py|python3?|cargo|npm|pnpm|npx|go|ls|dir|find|fd|vitest|jest|eslint|ruff)\b",
+    );
+    rtk_cli.is_match(cleaned)
+}
+
+fn needs_python_command_gate_from_cleaned(cleaned: &str) -> bool {
+    is_search_or_dump_command(cleaned) || is_rtk_candidate_command(cleaned)
+}
+
+/// Single-pass parsed shell command reused across all `pre_tool_use` command gates.
+#[derive(Debug, Clone)]
+pub struct ParsedCommand {
+    pub cleaned: String,
+    pub segments: Vec<String>,
+    pub has_git_hint: bool,
+}
+
+impl ParsedCommand {
+    /// Parse and normalize `raw_cmd` once per hook invocation.
+    pub fn parse(raw_cmd: &str) -> Self {
+        let cleaned = strip_powershell_herestrings(raw_cmd);
+        let has_git_hint = contains_ascii_ci(&cleaned, b"git")
+            || contains_ascii_ci(&cleaned, b"powershell")
+            || contains_ascii_ci(&cleaned, b"pwsh")
+            || has_shell_obfuscation(&cleaned);
+        let segments = split_shell_segments(&cleaned, true);
+        Self {
+            cleaned,
+            segments,
+            has_git_hint,
         }
     }
-    false
+
+    pub fn collect_git_policy_violations(&self) -> Vec<GitPolicyViolation> {
+        if !self.has_git_hint {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for seg in &self.segments {
+            collect_git_violations_depth(seg, 0, &mut out);
+        }
+        out
+    }
+
+    pub fn inspect_command_safety(&self, violations: &[GitPolicyViolation]) -> Option<CommandSafetyViolation> {
+        if violations.contains(&GitPolicyViolation::CoAuthoredTrailer) {
+            return Some(CommandSafetyViolation::CoAuthoredTrailer);
+        }
+        if violations.contains(&GitPolicyViolation::ForcePushForbidden) {
+            return Some(CommandSafetyViolation::GitPushForbidden);
+        }
+        if let Some(v) = violations.first() {
+            return Some(match v {
+                GitPolicyViolation::PushNeedsApproval | GitPolicyViolation::ForcePushForbidden => {
+                    CommandSafetyViolation::GitPushForbidden
+                }
+                GitPolicyViolation::ResetHardNeedsApproval
+                | GitPolicyViolation::CleanForceNeedsApproval => {
+                    CommandSafetyViolation::GitDestructiveReset
+                }
+                GitPolicyViolation::CoAuthoredTrailer => CommandSafetyViolation::CoAuthoredTrailer,
+            });
+        }
+        let has_remote_pipe = (contains_ascii_ci(&self.cleaned, b"curl ")
+            || contains_ascii_ci(&self.cleaned, b"wget ")
+            || contains_ascii_ci(&self.cleaned, b"invoke-webrequest"))
+            && (contains_ascii_ci(&self.cleaned, b"| bash")
+                || contains_ascii_ci(&self.cleaned, b"| sh")
+                || contains_ascii_ci(&self.cleaned, b"| iex"));
+        if has_remote_pipe {
+            return Some(CommandSafetyViolation::RemoteScriptExecution);
+        }
+        if contains_ascii_ci(&self.cleaned, b"-executionpolicy bypass")
+            || contains_ascii_ci(&self.cleaned, b"-ep bypass")
+        {
+            return Some(CommandSafetyViolation::ExecutionPolicyBypass);
+        }
+        None
+    }
+
+    pub fn has_banned_ai_branch(&self) -> Option<String> {
+        if !self.has_git_hint {
+            return None;
+        }
+        collect_banned_branch_depth(&self.cleaned, 0)
+    }
+
+    pub fn is_pure_intake_branch_create(&self) -> bool {
+        if self.segments.len() != 1 || !self.has_git_hint {
+            return false;
+        }
+        let seg = &self.segments[0];
+        if !extract_shell_subcommands(seg).is_empty() || !part_stdout_targets_depth(seg, 0).is_empty() {
+            return false;
+        }
+        let toks = tokenize_command(seg);
+        if toks.len() != 4 || cmd_basename_no_exe(&toks[0]) != "git" {
+            return false;
+        }
+        let sub = toks[1].to_ascii_lowercase();
+        let flag = toks[2].as_str();
+        let ok_verb = (sub == "switch" && matches!(flag, "-c" | "--create"))
+            || (sub == "checkout" && flag == "-b");
+        if !ok_verb || self.has_banned_ai_branch().is_some() {
+            return false;
+        }
+        match toks[3].split_once('/') {
+            Some((kind, tail)) => {
+                matches!(kind, "feature" | "bugfix" | "hotfix" | "chore" | "docs")
+                    && is_valid_branch_tail(tail)
+            }
+            None => false,
+        }
+    }
+
+    pub fn is_shell_mutator(&self) -> bool {
+        self.segments
+            .iter()
+            .any(|part| part_has_shell_mutator_depth(part, 0) || !part_stdout_targets_depth(part, 0).is_empty())
+    }
+
+    pub fn mutates_tdq_state(&self) -> bool {
+        let mut cd_flags = (false, false);
+        mutates_tdq_state_depth(&self.cleaned, 0, &mut cd_flags)
+    }
+
+    pub fn mutates_outside_docs(&self) -> bool {
+        mutates_outside_docs_from_cleaned(&self.cleaned)
+    }
+
+    pub fn mutates_outside_docs_any(&self) -> bool {
+        mutates_outside_docs_any_from_cleaned(&self.cleaned)
+    }
+
+    pub fn is_graphify_shell_query(&self) -> Option<String> {
+        if !contains_ascii_ci(&self.cleaned, b"graphify") {
+            return None;
+        }
+        is_graphify_shell_query_from_cleaned(&self.cleaned)
+    }
+
+    pub fn needs_python_command_gate(&self) -> bool {
+        needs_python_command_gate_from_cleaned(&self.cleaned)
+    }
 }
 
 #[cfg(test)]
@@ -1534,6 +1827,57 @@ mod tests {
         assert_eq!(
             inspect_git_policy("$note = @'\n# comment\ngit push --force origin dev\n'@\nWrite-Host $note"),
             None
+        );
+    }
+
+    #[test]
+    fn test_t21_parsed_command_and_uppercase_prefix_guards() {
+        let parsed = ParsedCommand::parse("echo hi");
+        assert!(parsed.collect_git_policy_violations().is_empty());
+        assert!(!parsed.is_shell_mutator());
+        assert!(!parsed.mutates_tdq_state());
+        assert!(parsed.has_banned_ai_branch().is_none());
+        assert!(parsed.is_graphify_shell_query().is_none());
+        assert!(!parsed.needs_python_command_gate());
+
+        assert_eq!(
+            is_graphify_shell_query("GRAPHIFY QUERY 'routing'").as_deref(),
+            Some("graphify:query")
+        );
+        assert_eq!(
+            has_banned_ai_branch("CMD /C git checkout -b GEMINI-tmp").as_deref(),
+            Some("GEMINI-tmp")
+        );
+        // Encoded `git push --force origin dev` inside PowerShell -EncodedCommand
+        let utf16: Vec<u8> = "git push --force origin dev"
+            .encode_utf16()
+            .flat_map(|u| u.to_le_bytes())
+            .collect();
+        const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut enc = String::new();
+        for chunk in utf16.chunks(3) {
+            let b0 = chunk[0] as usize;
+            let b1 = *chunk.get(1).unwrap_or(&0) as usize;
+            let b2 = *chunk.get(2).unwrap_or(&0) as usize;
+            let n = (b0 << 16) | (b1 << 8) | b2;
+            enc.push(B64[(n >> 18) & 63] as char);
+            enc.push(B64[(n >> 12) & 63] as char);
+            enc.push(if chunk.len() > 1 { B64[(n >> 6) & 63] as char } else { '=' });
+            enc.push(if chunk.len() > 2 { B64[n & 63] as char } else { '=' });
+        }
+        let ps_enc = format!("PowerShell -EncodedCommand {}", enc);
+        let parsed_enc = ParsedCommand::parse(&ps_enc);
+        let v = parsed_enc.collect_git_policy_violations();
+        assert_eq!(parsed_enc.inspect_command_safety(&v), Some(CommandSafetyViolation::GitPushForbidden));
+
+        // Obfuscated inline-quoted/escaped git commands must never bypass [TDQ:GIT]
+        let obf_push = ParsedCommand::parse("g'i't push --force origin dev");
+        assert!(obf_push.collect_git_policy_violations().contains(&GitPolicyViolation::ForcePushForbidden));
+        let obf_reset = ParsedCommand::parse("g\"\"it reset --hard HEAD~1");
+        assert!(obf_reset.collect_git_policy_violations().contains(&GitPolicyViolation::ResetHardNeedsApproval));
+        assert_eq!(
+            has_banned_ai_branch("g'i't checkout -b claude/sneaky").as_deref(),
+            Some("claude/sneaky")
         );
     }
 }

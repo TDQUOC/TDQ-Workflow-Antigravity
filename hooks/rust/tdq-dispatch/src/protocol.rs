@@ -94,6 +94,24 @@ pub struct InjectStep {
     pub system_message: InjectSystemMessage,
 }
 
+/// Target host protocol for hook stdout serialization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostKind {
+    Agy,
+    Claude,
+}
+
+impl HostKind {
+    /// Parse `--host <value>` flag into `HostKind`, defaulting to `Agy`.
+    pub fn from_arg(raw: &str) -> Self {
+        if raw.trim().eq_ignore_ascii_case("claude") {
+            Self::Claude
+        } else {
+            Self::Agy
+        }
+    }
+}
+
 /// Hook execution result payload serialized to stdout per Antigravity 2.0 contract.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct HookDecision {
@@ -186,6 +204,97 @@ impl HookDecision {
     /// Serialize response to compact single-line JSON for stdout.
     pub fn to_json_string(&self) -> String {
         serde_json::to_string(self).unwrap_or_else(|_| "{\"decision\":\"allow\"}".to_string())
+    }
+
+    /// Serialize response using `--host claude` `hookSpecificOutput` schema.
+    pub fn to_claude_json(&self, event_name: &str) -> String {
+        if matches!(event_name, "Stop" | "SubagentStop" | "StopStreak") {
+            if self.decision == DecisionKind::Continue {
+                let reason = self.reason.as_deref().unwrap_or("Stop blocked by TDQ.");
+                return serde_json::json!({ "decision": "block", "reason": reason }).to_string();
+            }
+            if let Some(steps) = &self.inject_steps {
+                let ctx = steps
+                    .iter()
+                    .map(|s| s.system_message.system_message.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if !ctx.trim().is_empty() {
+                    return serde_json::json!({
+                        "hookSpecificOutput": {
+                            "hookEventName": event_name,
+                            "additionalContext": ctx,
+                        }
+                    })
+                    .to_string();
+                }
+            }
+            return "{}".to_string();
+        }
+        if self.decision == DecisionKind::Deny {
+            let reason = self.reason.as_deref().unwrap_or("Blocked by TDQ.");
+            return serde_json::json!({
+                "hookSpecificOutput": {
+                    "hookEventName": event_name,
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": reason,
+                }
+            })
+            .to_string();
+        }
+        if let Some(steps) = &self.inject_steps {
+            let ctx = steps
+                .iter()
+                .map(|s| s.system_message.system_message.as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !ctx.trim().is_empty() {
+                let mut hso = serde_json::Map::new();
+                hso.insert("hookEventName".to_string(), Value::String(event_name.to_string()));
+                if event_name == "PreToolUse" {
+                    hso.insert("permissionDecision".to_string(), Value::String("allow".to_string()));
+                    hso.insert(
+                        "permissionDecisionReason".to_string(),
+                        Value::String("TDQ: a reminder, not a block.".to_string()),
+                    );
+                }
+                hso.insert("additionalContext".to_string(), Value::String(ctx));
+                return Value::Object(
+                    [("hookSpecificOutput".to_string(), Value::Object(hso))]
+                        .into_iter()
+                        .collect(),
+                )
+                .to_string();
+            }
+        }
+        if let Some(ov) = &self.overwrite {
+            if event_name == "PreToolUse" {
+                let mut updated = ov.clone();
+                if let Some(cmd_line) = ov.get("CommandLine").and_then(|v| v.as_str()) {
+                    if let Some(map) = updated.as_object_mut() {
+                        map.entry("command".to_string())
+                            .or_insert_with(|| Value::String(cmd_line.to_string()));
+                    }
+                }
+                return serde_json::json!({
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "allow",
+                        "updatedInput": updated,
+                    }
+                })
+                .to_string();
+            }
+        }
+        "{}".to_string()
+    }
+
+    /// Serialize response according to selected host protocol (`Agy` or `Claude`).
+    pub fn to_json_for_host(&self, host: HostKind, event_name: &str) -> String {
+        match host {
+            HostKind::Agy => self.to_json_string(),
+            HostKind::Claude => self.to_claude_json(event_name),
+        }
     }
 }
 
@@ -769,5 +878,22 @@ mod tests {
         let payload = HookPayload::from_json_str(raw);
         assert_eq!(payload.agent_type.as_deref(), Some("tdq-implementer"));
         assert_eq!(payload.agent_id.as_deref(), Some("agent-42"));
+    }
+
+    #[test]
+    fn test_to_claude_json_host_serializer() {
+        assert_eq!(HostKind::from_arg("claude"), HostKind::Claude);
+        assert_eq!(HostKind::from_arg("agy"), HostKind::Agy);
+        let deny_json: Value = serde_json::from_str(&HookDecision::deny("Blocked").to_claude_json("PreToolUse")).unwrap();
+        assert_eq!(deny_json["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+        assert_eq!(deny_json["hookSpecificOutput"]["permissionDecision"], "deny");
+
+        let stop_blk: Value = serde_json::from_str(&HookDecision::continue_run("Finish tasks").to_claude_json("Stop")).unwrap();
+        assert_eq!(stop_blk["decision"], "block");
+        assert_eq!(stop_blk["reason"], "Finish tasks");
+
+        let ov = HookDecision::allow().with_overwrite(serde_json::json!({ "CommandLine": "rtk git status" }));
+        let cl_ov: Value = serde_json::from_str(&ov.to_claude_json("PreToolUse")).unwrap();
+        assert_eq!(cl_ov["hookSpecificOutput"]["updatedInput"]["command"], "rtk git status");
     }
 }

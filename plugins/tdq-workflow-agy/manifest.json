@@ -2,7 +2,7 @@
   "name": "tdq-workflow-agy",
   "version": "0.108.0",
   "host": "antigravity",
-  "upstream_commit": "603be0ad",
+  "upstream_commit": "d1f31d8d",
   "scripts": [
     "archify_artifacts.py",
     "archify_delivery.py",
@@ -57,6 +57,7 @@
     "tdq_plan_scaffold.py",
     "tdq_readiness.py",
     "tdq_runtime_bench.py",
+    "tdq_rust_cli.py",
     "tdq_setup.py",
     "tdq_setup_state.py",
     "tdq_simulate_verify.py",

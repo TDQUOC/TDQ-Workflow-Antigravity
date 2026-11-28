@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "explainer",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-28-1257-toi-uu-rust-va-he-thong-tdq\\bao-cao.archify.md",
+    "sha256": "843af01c9fad2018cfebf5d75b23f5b9ef994e2bac00b91642d4a3c5c09941c6",
+    "bytes": 3178
+  },
+  "artifact": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-1257-toi-uu-rust-va-he-thong-tdq.043cc1c8a7774a519363f7f677f6ad0e.html",
+    "sha256": "d4fa947c3069a89dd44a637cd9e2dced7024f87ee31f8181f05fd098af40d8ed",
+    "bytes": 1603769
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "not-run"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-1257-toi-uu-rust-va-he-thong-tdq.043cc1c8a7774a519363f7f677f6ad0e.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-28-1257-toi-uu-rust-va-he-thong-tdq.043cc1c8a7774a519363f7f677f6ad0e.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 3002,
+  "browserCheck": {
+    "requested": false,
+    "ran": false
+  }
+}
