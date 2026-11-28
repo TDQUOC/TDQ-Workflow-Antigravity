@@ -715,3 +715,106 @@ def test_scan_manifest_and_apply_addons_tree_sitter(
     sub_live.assert_called_once()
     assert addons_live["tree_sitter"]["ok"] is True
     assert "0.25.0" in addons_live["tree_sitter"]["detail"]
+
+
+def test_upgrade_local_agy_hooks_branches_and_dry_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """tdq_setup.upgrade_local_agy_hooks upgrades hooks on smoke pass, falls back on fail, and guards real home."""
+    import install_agy_plugin
+
+    home = _make_agy_home(tmp_path)
+    state_dir = tmp_path / "hooks_state"
+    project = tmp_path / "hooks_proj"
+    project.mkdir()
+    _isolate_agy_env(monkeypatch, home, state_dir, project, dry=True)
+
+    installed_plugin = home / ".gemini" / "config" / "plugins" / "tdq-workflow-agy"
+    (installed_plugin / "bin").mkdir(parents=True, exist_ok=True)
+    (installed_plugin / "scripts").mkdir(parents=True, exist_ok=True)
+    (installed_plugin / "scripts" / "tdq_hook_launcher.mjs").write_text("console.log('{}');\n", encoding="utf-8")
+    bin_name = "tdq-dispatch.exe" if os.name == "nt" else "tdq-dispatch"
+    (installed_plugin / "bin" / bin_name).write_bytes(b"stub")
+    repo_hooks = (WORKTREE_ROOT / "plugins" / "tdq-workflow-agy" / "hooks.json").read_text(encoding="utf-8")
+
+    # (a) Smoke test pass -> apply_setup_manifest upgrades local hooks.json to direct binary
+    (installed_plugin / "hooks.json").write_text(repo_hooks, encoding="utf-8")
+    with mock.patch.object(tdq_setup, "_probe_agy_plugins", return_value=[]), mock.patch.object(
+        install_agy_plugin, "smoke_test_rust_binary", return_value=True
+    ):
+        receipt = tdq_setup.apply_setup_manifest(str(project), setupfully=False)
+    assert receipt["core"]["hooks"]["direct_binary"] is True
+    upgraded_hooks = json.loads((installed_plugin / "hooks.json").read_text(encoding="utf-8"))
+    expected_prefix = "bin\\tdq-dispatch.exe --event" if os.name == "nt" else "./bin/tdq-dispatch --event"
+    assert upgraded_hooks["tdq-session-start"]["SessionStart"][0]["command"].startswith(expected_prefix)
+
+    # (b) Smoke test fail + Node available -> preserves node launcher
+    (installed_plugin / "hooks.json").write_text(repo_hooks, encoding="utf-8")
+    with mock.patch.object(install_agy_plugin, "smoke_test_rust_binary", return_value=False), mock.patch.object(
+        install_agy_plugin.shutil, "which", return_value="node"
+    ):
+        res_node = tdq_setup.upgrade_local_agy_hooks(home)
+    assert res_node["direct_binary"] is False
+    assert res_node["engine"] == "node_python_fallback"
+    kept_hooks = json.loads((installed_plugin / "hooks.json").read_text(encoding="utf-8"))
+    assert kept_hooks["tdq-session-start"]["SessionStart"][0]["command"].startswith(
+        "node scripts/tdq_hook_launcher.mjs --event"
+    )
+
+    # (c) Smoke test fail + Node missing -> falls back to dispatch.py
+    with mock.patch.object(install_agy_plugin, "smoke_test_rust_binary", return_value=False), mock.patch.object(
+        install_agy_plugin.shutil, "which", return_value=None
+    ):
+        res_py = tdq_setup.upgrade_local_agy_hooks(home)
+    assert res_py["direct_binary"] is False
+    assert res_py["engine"] == "python_fallback"
+    py_hooks = json.loads((installed_plugin / "hooks.json").read_text(encoding="utf-8"))
+    assert "hooks/scripts/dispatch.py --event" in py_hooks["tdq-session-start"]["SessionStart"][0]["command"]
+
+    # Non-temp home with TDQ_KHONG_CHAM_MAY=1 -> never touches real home
+    non_temp_home = WORKTREE_ROOT / ".fake-real-home-never-touch"
+    res_guard = tdq_setup.upgrade_local_agy_hooks(non_temp_home)
+    assert res_guard["skipped"] is True
+
+
+def test_clean_stale_runtime_locks_age_and_khong_cham_may(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """clean_stale_runtime_locks removes only expired .lock/.tmp.* files and strictly honors TDQ_KHONG_CHAM_MAY=1."""
+    import time
+
+    tdq_dir = tmp_path / "docs" / "tdq"
+    tdq_dir.mkdir(parents=True)
+    stale_lock = tdq_dir / "state.json.lock"
+    stale_tmp = tdq_dir / ".tmp.1234.5678.state.json"
+    stale_init_lock = tdq_dir / ".tdq-khoi-tao.lock"
+    fresh_lock = tdq_dir / "fresh.lock"
+    fresh_tmp = tdq_dir / ".state.json.tmp.999"
+    keep_state = tdq_dir / "state.json"
+    keep_pkg_lock = tdq_dir / "Cargo.lock"
+
+    for fp in (stale_lock, stale_tmp, stale_init_lock, fresh_lock, fresh_tmp, keep_state, keep_pkg_lock):
+        fp.write_text("x\n", encoding="utf-8")
+
+    old_ts = time.time() - 90000
+    for fp in (stale_lock, stale_tmp, stale_init_lock, keep_state, keep_pkg_lock):
+        os.utime(fp, (old_ts, old_ts))
+
+    # Strict TDQ_KHONG_CHAM_MAY=1 guard: deletes nothing
+    monkeypatch.setenv("TDQ_KHONG_CHAM_MAY", "1")
+    assert tdq_setup.clean_stale_runtime_locks(tdq_dir, max_age_seconds=86400) == []
+    assert stale_lock.is_file()
+    assert stale_tmp.is_file()
+    assert stale_init_lock.is_file()
+
+    # Live mode inside tmp_path: removes only expired runtime .lock/.tmp.* files
+    monkeypatch.setenv("TDQ_KHONG_CHAM_MAY", "0")
+    removed = tdq_setup.clean_stale_runtime_locks(tdq_dir, max_age_seconds=86400)
+    assert len(removed) == 3
+    assert not stale_lock.exists()
+    assert not stale_tmp.exists()
+    assert not stale_init_lock.exists()
+    assert fresh_lock.is_file()
+    assert fresh_tmp.is_file()
+    assert keep_state.is_file()
+    assert keep_pkg_lock.is_file()
