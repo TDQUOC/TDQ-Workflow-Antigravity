@@ -15,6 +15,7 @@ import os
 import posixpath
 import re
 import sys
+import urllib.parse
 from pathlib import Path
 
 import tdq_transcript_cache
@@ -75,7 +76,14 @@ def parse_timestamp(value):
         return None
 
 
-def _walk_jsonl(directory):
+def _mtime_at_least(path, min_mtime):
+    try:
+        return path.stat().st_mtime >= min_mtime
+    except OSError:
+        return True
+
+
+def _walk_jsonl(directory, min_mtime=None):
     files, errors = [], []
     try:
         Path(directory).stat()
@@ -84,8 +92,23 @@ def _walk_jsonl(directory):
     except OSError:
         return files, [Path(directory)]
     for base, _, names in os.walk(directory, onerror=errors.append):
-        files.extend(Path(base) / name for name in names if name.endswith(".jsonl"))
+        for name in names:
+            if not name.endswith(".jsonl"):
+                continue
+            path = Path(base) / name
+            if min_mtime is None or _mtime_at_least(path, min_mtime):
+                files.append(path)
     return files, [Path(error.filename or directory) for error in errors]
+
+
+def _min_mtime_from_started(started_at):
+    if started_at is None:
+        return None
+    if isinstance(started_at, datetime.datetime):
+        parsed = started_at.astimezone(UTC) if started_at.utcoffset() is not None else None
+    else:
+        parsed = parse_timestamp(started_at)
+    return parsed.timestamp() - 60.0 if parsed is not None else None
 
 
 def _claude_directories(project_dir, home):
@@ -100,7 +123,7 @@ def _claude_directories(project_dir, home):
         return [expected]
 
 
-def _candidate_paths(project_dir, transcript_dir, host, home):
+def _candidate_paths(project_dir, transcript_dir, host, home, min_mtime=None):
     if transcript_dir is not None:
         explicit = Path(transcript_dir)
         if not explicit.is_dir():
@@ -114,7 +137,7 @@ def _candidate_paths(project_dir, transcript_dir, host, home):
             roots.extend(_agy_directories(home))
     candidates = []
     for root in roots:
-        files, errors = _walk_jsonl(root)
+        files, errors = _walk_jsonl(root, min_mtime=min_mtime)
         candidates.extend(files + errors)
     return sorted(set(candidates), key=str)
 
@@ -170,18 +193,46 @@ def _parse_snapshot(content):
     return [_normalize_line(line) for line in io.BytesIO(content) if line.strip()]
 
 
-def _parse_selected_snapshot(content, project, host, session_ids):
-    """Off keeps the legacy early stop for foreign logs, after snapshot hashing."""
-    trace, identity = [], _new_source("")
-    for line in io.BytesIO(content):
+_ORIGINAL_NORMALIZE_LINE = _normalize_line
+
+
+def _ingest_line(line, source, project, host, session_ids):
+    try:
+        record = json.loads(line.decode("utf-8-sig"))
+    except (ValueError, UnicodeError):
+        _issue(source, "malformed_lines")
+        return False
+    if not isinstance(record, dict):
+        _issue(source, "non_object_lines")
+        return False
+    if not isinstance(record.get("type"), str):
+        _issue(source, "invalid_records")
+        return False
+    _read_metadata(record, source)
+    if _selection_rejection(source, project, host, session_ids):
+        return True
+    _read_claude(record, source)
+    _read_codex(record, source)
+    _read_agy(record, source)
+    return False
+
+
+def _parse_selected_stream(stream, source, project, host, session_ids):
+    """Stream-parse uncached logs and stop immediately on selection rejection."""
+    use_fast = _normalize_line is _ORIGINAL_NORMALIZE_LINE
+    for line in stream:
         if not line.strip():
             continue
-        row = _normalize_line(line)
-        trace.append(row)
-        _apply_delta(identity, row[0])
-        if _selection_rejection(identity, project, host, session_ids):
-            break
-    return trace
+        if use_fast:
+            if _ingest_line(line, source, project, host, session_ids):
+                break
+        else:
+            metadata, events = _normalize_line(line)
+            _apply_delta(source, metadata)
+            if _selection_rejection(source, project, host, session_ids):
+                break
+            _apply_delta(source, events)
+    return []
 
 
 def _valid_delta(delta):
@@ -251,6 +302,22 @@ def _identity_value(source, value, target):
         source[target].add(value)
 
 
+def _normalize_project_uri(value):
+    if not isinstance(value, str) or not value.startswith("file://"):
+        return value
+    parsed = urllib.parse.urlsplit(value)
+    if parsed.scheme != "file":
+        return value
+    path = urllib.parse.unquote(parsed.path)
+    if re.match(r"^[A-Za-z]:$", parsed.netloc):
+        return parsed.netloc + path
+    if parsed.netloc and parsed.netloc.lower() != "localhost":
+        return "\\\\" + parsed.netloc + path.replace("/", "\\")
+    if re.match(r"^/[A-Za-z]:[/\\]", path):
+        return path[1:]
+    return path
+
+
 def _read_metadata(record, source):
     event_type = record.get("type")
     if event_type in CLAUDE_TYPES:
@@ -269,6 +336,9 @@ def _read_metadata(record, source):
             _identity_value(source, payload.get("id", payload.get("session_id")), "_sessions")
     elif event_type in AGY_TYPES:
         source["_hosts"].add("antigravity")
+        proj = (record.get("workspace_root") or record.get("workspace")
+                or record.get("cwd") or record.get("project"))
+        _identity_value(source, _normalize_project_uri(proj), "_projects")
         _identity_value(source, record.get("conversation_id") or record.get("conversationId"), "_sessions")
     elif event_type not in UNTIMED_TYPES:
         _issue(source, "unknown_events")
@@ -355,9 +425,18 @@ def _read_codex(record, source):
         _mark(source, record, "tool", "end", payload.get("call_id"))
 
 
+def _agy_dir_session(path):
+    parts = path.parts
+    if len(parts) >= 4 and parts[-2] == "logs" and parts[-3] == ".system_generated":
+        return parts[-4]
+    return None
+
+
 def _fallback_session(path, session_ids):
+    agy_sid = _agy_dir_session(path)
     matches = [identity for identity in session_ids
-               if path.stem == identity or path.stem.endswith("-" + identity)]
+               if path.stem == identity or path.stem.endswith("-" + identity)
+               or (agy_sid is not None and agy_sid == identity)]
     return matches[0] if len(matches) == 1 else None
 
 
@@ -404,19 +483,25 @@ def _select_source(source, path, project, host, session_ids, explicit):
 
 def _read_source(path, project, host, session_ids, explicit, *, cache):
     source = _new_source(path)
-    parser = _parse_snapshot
     if cache.directory is None:
-        parser = functools.partial(_parse_selected_snapshot, project=project,
-                                   host=host, session_ids=session_ids)
-    trace, issue = cache.read(path, host=host, parser_version=PARSER_VERSION,
-                              parse=parser, validate=_valid_trace)
-    if issue:
-        _issue(source, issue)
-    for metadata, events in trace:
-        _apply_delta(source, metadata)
-        if _selection_rejection(source, project, host, session_ids):
-            break
-        _apply_delta(source, events)
+        _, issue = cache.read(
+            path, host=host, parser_version=PARSER_VERSION,
+            parse=_parse_snapshot, validate=_valid_trace,
+            parse_stream=functools.partial(
+                _parse_selected_stream, source=source, project=project,
+                host=host, session_ids=session_ids))
+        if issue:
+            _issue(source, issue)
+    else:
+        trace, issue = cache.read(path, host=host, parser_version=PARSER_VERSION,
+                                  parse=_parse_snapshot, validate=_valid_trace)
+        if issue:
+            _issue(source, issue)
+        for metadata, events in trace:
+            _apply_delta(source, metadata)
+            if _selection_rejection(source, project, host, session_ids):
+                break
+            _apply_delta(source, events)
     reason = _select_source(source, path, project, host, session_ids, explicit)
     if reason is None:
         reason = "metadata_partial" if "missing_metadata" in source["_general"] else "metadata_matched"
@@ -523,7 +608,8 @@ def _public_sources(sources):
 def read_transcripts(project_dir, transcript_dir=None, host="auto", session_ids=None, home=None,
                      *, cache="off", request_id=None, cache_stats=None,
                      cache_max_bytes=tdq_transcript_cache.DEFAULT_MAX_BYTES,
-                     cache_max_age_seconds=tdq_transcript_cache.DEFAULT_MAX_AGE):
+                     cache_max_age_seconds=tdq_transcript_cache.DEFAULT_MAX_AGE,
+                     started_at=None):
     """Resolve Claude/Codex files and return spans, sources, quality, attribution.
 
     Spans contain UTC datetime objects. No time-window filter is applied here:
@@ -541,7 +627,8 @@ def read_transcripts(project_dir, transcript_dir=None, host="auto", session_ids=
         session_ids = [session_ids]
     selected = set(session_ids or [])
     project = normalize_project(project_dir)
-    paths = _candidate_paths(project_dir, transcript_dir, host, home)
+    min_mtime = _min_mtime_from_started(started_at)
+    paths = _candidate_paths(project_dir, transcript_dir, host, home, min_mtime=min_mtime)
     reader = tdq_transcript_cache.TranscriptCache(
         project, request_id, mode=cache, stats=cache_stats,
         max_bytes=cache_max_bytes, max_age_seconds=cache_max_age_seconds)
@@ -597,7 +684,6 @@ def _read_agy(record, source):
             for idx, call in enumerate(tcalls):
                 if not isinstance(call, dict):
                     continue
-                _ = _decode_double_json(call.get("arguments") or call.get("args"))
                 cid = str(call.get("id") or f"agy:{step_id}:{idx}")
                 _mark(source, ts_rec, "tool", "start", cid, step_id)
                 _mark(source, ts_rec, "tool", "end", cid, step_id)
