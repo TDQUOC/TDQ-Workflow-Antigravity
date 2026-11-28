@@ -556,6 +556,75 @@ class MultiHostAuditDiscoveryTest(unittest.TestCase):
         self.assertEqual(codex_data["totals"]["cache_read"], 200)
         self.assertEqual(codex_data["results"][0]["text"], "hello world")
 
+    def test_walk_jsonl_filters_by_min_mtime_before_opening(self):
+        old_path = self._write_jsonl(self.home / "logs" / "old.jsonl", [tool_start(), tool_end()], mtime=1000.0)
+        new_path = self._write_jsonl(self.home / "logs" / "new.jsonl", [tool_start(), tool_end()], mtime=2000.0)
+        all_files, _ = transcript._walk_jsonl(self.home / "logs")
+        self.assertEqual(set(all_files), {old_path, new_path})
+        recent_files, _ = transcript._walk_jsonl(self.home / "logs", min_mtime=1500.0)
+        self.assertEqual(recent_files, [new_path])
+
+        claude_dir = Path(transcript.claude_transcript_dir(PROJECT, self.home))
+        stale = self._write_jsonl(claude_dir / "stale.jsonl", [tool_start(), tool_end()], mtime=1000.0)
+        fresh_ts = datetime.datetime(2026, 10, 27, 0, 0, 0, tzinfo=datetime.timezone.utc)
+        fresh = self._write_jsonl(
+            claude_dir / "fresh.jsonl", [tool_start(), tool_end()],
+            mtime=fresh_ts.timestamp(),
+        )
+        opened = []
+        real_open = open
+
+        def tracking_open(file, *args, **kwargs):
+            opened.append(Path(file))
+            return real_open(file, *args, **kwargs)
+
+        with patch("builtins.open", side_effect=tracking_open):
+            result = transcript.read_transcripts(
+                PROJECT, home=self.home, started_at=fresh_ts.isoformat(),
+            )
+        self.assertNotIn(stale, opened)
+        self.assertIn(fresh, opened)
+        self.assertEqual([s["path"] for s in result["sources"]], [str(fresh)])
+
+    def test_agy_metadata_extracts_project_uri_and_session_fallback(self):
+        proj = "C:/Work/Demo"
+        agy_match = (
+            self.home / ".gemini" / "antigravity" / "brain" / "conv-agy-1"
+            / ".system_generated" / "logs" / "transcript.jsonl"
+        )
+        self._write_jsonl(agy_match, [
+            {"type": "USER_INPUT", "step_index": 1, "created_at": timestamp(0),
+             "workspace_root": "file:///C:/Work/Demo", "conversation_id": "conv-agy-1"},
+            {"type": "PLANNER_RESPONSE", "step_index": 1, "created_at": timestamp(4),
+             "workspace_root": "file:///C:/Work/Demo", "conversation_id": "conv-agy-1",
+             "tool_calls": [{"id": "tc1", "name": "read_file", "arguments": "\"{\\\"a\\\":1}\""}]},
+        ])
+        with patch.object(transcript, "_decode_double_json", side_effect=AssertionError("unused decode")):
+            result = transcript.read_transcripts(proj, host="antigravity", home=self.home)
+        self.assertEqual(len(result["spans"]), 2)
+        self.assertEqual(result["sources"][0]["status"], "accepted")
+        self.assertEqual(result["sources"][0]["session_id"], "conv-agy-1")
+
+        mismatch = transcript.read_transcripts("/work/other", host="antigravity", home=self.home)
+        self.assertEqual(mismatch["spans"], [])
+        self.assertEqual(mismatch["sources"][0]["reason"], "project_mismatch")
+
+        agy_no_proj = (
+            self.home / ".gemini" / "antigravity" / "brain" / "conv-agy-2"
+            / ".system_generated" / "logs" / "transcript.jsonl"
+        )
+        self._write_jsonl(agy_no_proj, [
+            {"type": "USER_INPUT", "step_index": 2, "created_at": timestamp(0)},
+            {"type": "PLANNER_RESPONSE", "step_index": 2, "created_at": timestamp(3)},
+        ])
+        by_sid = transcript.read_transcripts(
+            "/work/other", host="antigravity", session_ids=["conv-agy-2"], home=self.home,
+        )
+        accepted = [s for s in by_sid["sources"] if s["status"] == "accepted"]
+        self.assertEqual(len(accepted), 1)
+        self.assertEqual(accepted[0]["session_id"], "conv-agy-2")
+        self.assertEqual(len(by_sid["spans"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
