@@ -315,6 +315,53 @@ class MetaGateTest(unittest.TestCase):
             result = tdq_meta_gate._check_i18n([str(skill)], str(self.repo), run_all=False)
         self.assertIsNone(result)
 
+    def _init_git_repo(self, message: str = "chore: init") -> None:
+        subprocess.run(["git", "init"], cwd=str(self.repo), check=True, capture_output=True)
+        subprocess.run(["git", "symbolic-ref", "HEAD", "refs/heads/main"], cwd=str(self.repo), check=True)
+        subprocess.run(["git", "config", "user.name", "tdq-test"], cwd=str(self.repo), check=True)
+        subprocess.run(["git", "config", "user.email", "tdq@test.local"], cwd=str(self.repo), check=True)
+        self._write("docs/tdq/brief/init.md", "# Brief\n\nClean init.\n")
+        subprocess.run(["git", "add", "."], cwd=str(self.repo), check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", message], cwd=str(self.repo), check=True, capture_output=True)
+
+    def test_git_skips_redundant_diff_and_log_subprocesses(self):
+        from unittest import mock
+
+        import tdq_meta_gate
+
+        self._init_git_repo("chore: clean commit")
+        self._write("docs/tdq/state.json", json.dumps({"nhanh_goc": "main"}))
+
+        with mock.patch.object(tdq_meta_gate, "_run_git", wraps=tdq_meta_gate._run_git) as mock_git:
+            rc = tdq_meta_gate.run_meta_gate(repo=str(self.repo))
+        self.assertEqual(rc, 0)
+        cmds = [call.args[1][0] for call in mock_git.call_args_list]
+        self.assertEqual(cmds, ["status"])
+
+    def test_git_catches_co_authored_by_in_loose_head_without_git_log(self):
+        from unittest import mock
+
+        import tdq_meta_gate
+
+        self._init_git_repo("feat: demo\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
+        with mock.patch.object(tdq_meta_gate, "_run_git", wraps=tdq_meta_gate._run_git) as mock_git:
+            rc = tdq_meta_gate.run_meta_gate(repo=str(self.repo))
+        self.assertEqual(rc, 1)
+        cmds = [call.args[1][0] for call in mock_git.call_args_list]
+        self.assertNotIn("log", cmds)
+
+    def test_git_packed_commit_fallback_still_catches_co_authored_by(self):
+        from unittest import mock
+
+        import tdq_meta_gate
+
+        self._init_git_repo("feat: demo\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
+        with mock.patch.object(tdq_meta_gate, "_read_loose_commit_msg", return_value=None):
+            name, ok, errors = tdq_meta_gate._check_co_authored_by(str(self.repo), None)
+        self.assertEqual(name, "git_co_author")
+        self.assertFalse(ok)
+        self.assertTrue(any("Co-Authored-By" in err for err in errors))
+
 
 if __name__ == "__main__":
     unittest.main()

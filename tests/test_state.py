@@ -443,7 +443,7 @@ class TestProjectRootResolution(unittest.TestCase):
         os.makedirs(os.path.join(self.root, ".git"))
         write_state(self.root, active_request="r1", lane="quick")
         write_state(os.path.join(self.root, "frontend"), active_request="r1", lane="quick")
-        rc, _, err = run_state_cli_in(self.sub, "get")
+        rc, _, err = run_state_cli_in(self.sub, "set", "phase=analyze")
         self.assertEqual(rc, 0)
         self.assertIn("state", err.lower())
         self.assertIn("frontend", err)
@@ -1186,4 +1186,41 @@ class DomainAndZeroDowngradeLockTest(unittest.TestCase):
             )
         self.assertNotEqual(ctx_mid.exception.code, 0)
         self.assertIsNone(midflight_build["domain_id"])
+
+
+class ReadOnlyShadowSkipTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.cwd = self._tmp.name
+        write_state(self.cwd, active_request="2026-11-28-0900-demo", lane="quick", phase="analyze")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_read_only_commands_skip_find_shadow_states(self):
+        import contextlib
+        import io
+
+        orig_cwd = os.getcwd()
+        os.chdir(self.cwd)
+        try:
+            with mock.patch.dict(os.environ, {"TDQ_PROJECT_DIR": self.cwd, "TDQ_LOG": "0"}), \
+                    mock.patch.object(tdq_state, "find_shadow_states", return_value=[]) as mock_find:
+                for argv in (
+                    ["get"],
+                    ["get", "phase"],
+                    ["next"],
+                    ["modes"],
+                    ["phases-doc"],
+                    ["lech", "list"],
+                    ["lech-spec", "list", "--json"],
+                ):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        tdq_state.cli(argv)
+                self.assertEqual(mock_find.call_count, 0)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    tdq_state.cli(["set", "phase=analyze"])
+                self.assertEqual(mock_find.call_count, 1)
+        finally:
+            os.chdir(orig_cwd)
 
