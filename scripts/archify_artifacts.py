@@ -16,6 +16,7 @@ Strictly stdlib-only. No model or delivery imports.
 
 import datetime
 import hashlib
+import io
 import json
 import os
 import platform
@@ -27,6 +28,11 @@ import time
 import uuid
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
+
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+import tdq_rust_cli  # noqa: E402
 
 BINDING_START = "<!-- tdq-archify-binding:start -->"
 BINDING_END = "<!-- tdq-archify-binding:end -->"
@@ -381,6 +387,30 @@ def _fingerprint_walk(project_path: Path) -> Dict[str, str]:
     return dict(sorted(fingerprints.items()))
 
 
+def _try_rust_fingerprint(project_path: Path) -> Optional[Dict[str, str]]:
+    """Run `archify-hash` fast path when enabled and return filtered hashes, or None."""
+    if open is not io.open:
+        return None
+    res = tdq_rust_cli.try_run_rust_cli(
+        "archify-hash", ["--project", str(project_path), "--json"]
+    )
+    if res is None or res[0] != 0:
+        return None
+    try:
+        parsed = json.loads(res[1])
+    except ValueError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    return dict(
+        sorted(
+            (str(k), str(v))
+            for k, v in parsed.items()
+            if not _is_excluded(Path(str(k)))
+        )
+    )
+
+
 def source_fingerprint(
     project: Union[str, Path],
     paths: Optional[Iterable[Union[str, Path]]] = None,
@@ -398,6 +428,9 @@ def source_fingerprint(
 
     if paths is not None:
         return _fingerprint_explicit_paths(project_path, paths)
+    fast = _try_rust_fingerprint(project_path)
+    if fast is not None:
+        return fast
     return _fingerprint_walk(project_path)
 
 

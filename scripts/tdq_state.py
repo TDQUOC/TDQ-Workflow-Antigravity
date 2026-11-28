@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # Windows console defaults to cp1252. It carries no import of its own from this package, so
 # there is no cycle.
 import utf8_io  # noqa: E402,F401 — imported for its side effect: stdout/stderr become UTF-8
+import tdq_rust_cli  # noqa: E402
 import tdq_ten_lenh  # noqa: E402
 
 STATE_REL = os.path.join("docs", "tdq", "state.json")
@@ -3560,6 +3561,15 @@ def cli(argv):
         for shadow in find_shadow_states(cwd):
             _warn(f"Stray state found: {shadow} — only {STATE_REL} at the project root counts, "
                   "delete the stray file so no wrong approval state gets read.")
+
+    if cmd in ("get", "next"):
+        res = tdq_rust_cli.try_run_rust_cli(f"state-{cmd}", [*argv[1:], "--cwd", cwd])
+        if res is not None:
+            sys.stderr.write(res[2])
+            sys.stdout.write(res[1])
+            if res[0] != 0:
+                sys.exit(res[0])
+            return
 
     if cmd == "next":
         brief = "--brief" in argv[1:]

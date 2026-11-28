@@ -26,6 +26,7 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
 import tdq_config
+import tdq_rust_cli
 import utf8_io
 
 DEFAULT_DOMAIN_ID = "code-build"
@@ -684,6 +685,17 @@ def main(argv: list[str] | None = None) -> int:
         "init-pack": _cmd_init_pack,
     }
     try:
+        if args.command == "route" and (
+            args.prompt is not None or args.prompt_pos is not None or args.explicit
+        ):
+            raw_argv = list(sys.argv[1:] if argv is None else argv)
+            if args.cwd is None:
+                raw_argv.extend(["--cwd", str(_resolve_cwd(args.cwd))])
+            res = tdq_rust_cli.try_run_rust_cli("domains-route", raw_argv)
+            if res is not None:
+                sys.stderr.write(res[2])
+                sys.stdout.write(res[1])
+                return res[0]
         return handlers[args.command](args)
     except ValueError as exc:
         _log(f"ERROR {exc}")

@@ -10,6 +10,7 @@ import argparse
 import contextlib
 import copy
 import hashlib
+import io
 import json
 import os
 import sys
@@ -25,6 +26,7 @@ if str(SCRIPT_ROOT) not in sys.path:
 
 import tdq_config
 import tdq_lease
+import tdq_rust_cli
 import utf8_io  # noqa: F401
 
 POLICY_DEFAULT_REL = "scripts/defaults/mcp-policy.default.json"
@@ -826,6 +828,31 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _try_rust_check(args: argparse.Namespace, argv: list[str] | None) -> int | None:
+    """Delegate `check` to Rust CLI while preserving `mcp_policy:` log and JSON contract."""
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if args.cwd is None:
+        raw_argv.extend(["--cwd", str(_resolve_cli_cwd(args.cwd))])
+    with contextlib.redirect_stderr(io.StringIO()):
+        res = tdq_rust_cli.try_run_rust_cli("mcp-policy", raw_argv)
+    if res is None:
+        return None
+    _log(f"check server={args.server!r} tool={args.tool!r} rc={res[0]}")
+    if res[2]:
+        sys.stderr.write(res[2])
+    if args.json:
+        try:
+            payload = json.loads(res[1])
+            if isinstance(payload, dict) and "code" not in payload:
+                payload["code"] = "READONLY" if payload.get("decision") == "deny" else None
+                _emit_output(payload, True, "")
+                return res[0]
+        except ValueError:
+            pass
+    sys.stdout.write(res[1])
+    return res[0]
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point for approve, reset, check, and preset commands."""
     args = _build_parser().parse_args(argv)
@@ -835,7 +862,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "reset":
             return _cmd_reset(args)
         if args.command == "check":
-            return _cmd_check(args)
+            _parse_schema_json(args.schema_json)
+            rust_rc = _try_rust_check(args, argv)
+            return _cmd_check(args) if rust_rc is None else rust_rc
         if args.command == "preset":
             return _cmd_preset(args)
     except ValueError as exc:
