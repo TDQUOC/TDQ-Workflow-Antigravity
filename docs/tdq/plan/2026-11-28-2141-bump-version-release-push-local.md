@@ -94,7 +94,7 @@ Trạng thái plan: ĐÃ DUYỆT
 
 ## P2 — Đóng gói plugin Antigravity 0.109.0, cập nhật tài liệu, Graphify và Master Map
 
-- [ ] **T2.1** (e6m) Nâng `"0.109.0"` ở `tools/patches/agy_manifests.py` (`PLUGIN_VERSION`), `tools/patches/__init__.py` và `tools/build_agy_plugin.py`, chạy `py -3 -B tools/build_agy_plugin.py --allow-host-only-skew` tái tạo `plugins/tdq-workflow-agy/`, kiểm `agy plugin validate` và đối chiếu SHA-256 3 OS binary — Test: `py -3 -B tools/build_agy_plugin.py --allow-host-only-skew ; agy.EXE plugin validate plugins/tdq-workflow-agy --strict --json ; py -3 -X utf8 -m pytest tests/test_agy_plugin_validate.py tests/test_agy_release_e2e.py -q`
+- [>] **T2.1** (e6m) Nâng `"0.109.0"` ở `tools/patches/agy_manifests.py` (`PLUGIN_VERSION`), `tools/patches/__init__.py` và `tools/build_agy_plugin.py`, chạy `py -3 -B tools/build_agy_plugin.py --allow-host-only-skew` tái tạo `plugins/tdq-workflow-agy/`, kiểm `agy plugin validate` và đối chiếu SHA-256 3 OS binary — Test: `py -3 -B tools/build_agy_plugin.py --allow-host-only-skew ; agy.EXE plugin validate plugins/tdq-workflow-agy --strict --json ; py -3 -X utf8 -m pytest tests/test_agy_plugin_validate.py tests/test_agy_release_e2e.py -q`
   - Req: `§1`, `§2 #2`, `§3c B3`, `§6 Q3` · Ngoài phạm vi: `GIỮ NGUYÊN` logic patcher và 23 mã AGY; dùng `--allow-host-only-skew` chỉ để nhường `darwin-x64` cho GitHub Actions CI
   - Chạm: `tools/patches/agy_manifests.py`, `tools/patches/__init__.py`, `tools/build_agy_plugin.py`, `plugins/tdq-workflow-agy/`
   - Cần: `T1.2`
