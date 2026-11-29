@@ -55,10 +55,12 @@ pub fn cap_markdown(text: &str, limit: usize) -> String {
 
 /// Standard Antigravity 2.0 hook decisions (`Empty` is skipped when serializing).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum DecisionKind {
     Allow,
     Deny,
+    Ask,
+    ForceAsk,
     Continue,
     #[serde(other)]
     Empty,
@@ -157,6 +159,46 @@ impl HookDecision {
         }
     }
 
+    fn format_ask_reason(reason: &str, message: &str) -> Option<String> {
+        let r = reason.trim();
+        let m = message.trim();
+        let combined = match (r.is_empty(), m.is_empty()) {
+            (true, true) => return None,
+            (false, true) => r.to_string(),
+            (true, false) => m.to_string(),
+            (false, false) => {
+                if m.contains(r) {
+                    m.to_string()
+                } else {
+                    format!("{} {}", r, m)
+                }
+            }
+        };
+        Some(cap_markdown(&combined, MAX_USER_MARKDOWN_CHARS))
+    }
+
+    /// Build `{"decision":"ask","reason":...}` native Antigravity confirmation response.
+    pub fn ask(reason: impl Into<String>, message: impl Into<String>) -> Self {
+        let r = reason.into();
+        let m = message.into();
+        Self {
+            decision: DecisionKind::Ask,
+            reason: Self::format_ask_reason(&r, &m),
+            ..Self::empty_json()
+        }
+    }
+
+    /// Build `{"decision":"force_ask","reason":...}` native Antigravity forced confirmation response.
+    pub fn force_ask(reason: impl Into<String>, message: impl Into<String>) -> Self {
+        let r = reason.into();
+        let m = message.into();
+        Self {
+            decision: DecisionKind::ForceAsk,
+            reason: Self::format_ask_reason(&r, &m),
+            ..Self::empty_json()
+        }
+    }
+
     /// Build `{"decision":"continue","reason":...}` Stop block response.
     pub fn continue_run(reason: impl Into<String>) -> Self {
         let msg = cap_markdown(reason.into().trim(), MAX_USER_MARKDOWN_CHARS);
@@ -242,12 +284,20 @@ impl HookDecision {
             }
             return "{}".to_string();
         }
-        if self.decision == DecisionKind::Deny {
-            let reason = self.reason.as_deref().unwrap_or("Blocked by TDQ.");
+        if matches!(
+            self.decision,
+            DecisionKind::Deny | DecisionKind::Ask | DecisionKind::ForceAsk
+        ) {
+            let perm = if self.decision == DecisionKind::Deny {
+                "deny"
+            } else {
+                "ask"
+            };
+            let reason = self.reason.as_deref().unwrap_or("Confirmation required by TDQ.");
             return serde_json::json!({
                 "hookSpecificOutput": {
                     "hookEventName": event_name,
-                    "permissionDecision": "deny",
+                    "permissionDecision": perm,
                     "permissionDecisionReason": reason,
                 }
             })

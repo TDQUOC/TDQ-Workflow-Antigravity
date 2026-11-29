@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "explainer",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-2036-trien-khai-agy-native-v2\\truoc-sau.archify.md",
+    "sha256": "e3335a3a286a6e9f85bb4dcd029443e8118c52490f0fd555afe594732ab80054",
+    "bytes": 1501
+  },
+  "artifact": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-29-2036-trien-khai-agy-native-v2-preview.1ab43ab57bc3485b99779102b0fcbc5f.html",
+    "sha256": "112a36409aea8a676102c4f08b9241b776b45823e3c51e3c1acbc3d29bef632b",
+    "bytes": 860336
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "not-run"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-29-2036-trien-khai-agy-native-v2-preview.1ab43ab57bc3485b99779102b0fcbc5f.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-29-2036-trien-khai-agy-native-v2-preview.1ab43ab57bc3485b99779102b0fcbc5f.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 1794,
+  "browserCheck": {
+    "requested": false,
+    "ran": false
+  }
+}

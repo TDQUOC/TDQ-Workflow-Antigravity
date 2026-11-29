@@ -1,0 +1,126 @@
+{
+  "slug": "2026-11-29-2036-trien-khai-agy-native-v2",
+  "plan_file": "docs\\tdq\\plan\\2026-11-29-2036-trien-khai-agy-native-v2.md",
+  "plan_sha": "fece7ac26cd0be75f0ae5acb48c576a47a4cf7432adf78df1c2cebdb32e6a1fe",
+  "projection_version": "v1",
+  "projection_mode": "explicit",
+  "plan_assignment_sha": "ca2042a38d5576373e04ad4961146586e773b830d4a22120cca654d4d91ff508",
+  "tasks": {
+    "T1.1": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/Cargo.toml",
+        "hooks/rust/tdq-dispatch/src/protocol.rs",
+        "hooks/rust/tdq-dispatch/src/main.rs",
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+        "hooks/rust/tdq-dispatch/src/events/session_start.rs",
+        "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+        "plugins/tdq-workflow-agy/bin/tdq-dispatch.exe"
+      ],
+      "dot": 1
+    },
+    "T1.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "scripts/mcp_policy.py",
+        "scripts/tdq_config.py",
+        "scripts/tdq_timing.py",
+        "tests/test_mcp_policy_v2.py"
+      ],
+      "dot": 1
+    },
+    "T1.3": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "scripts/tdq_mcp_launcher.mjs",
+        "scripts/tdq_setup.py",
+        "tests/test_agy_launcher_v2.py"
+      ],
+      "dot": 1
+    },
+    "T2.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/plugin.json",
+        "plugins/tdq-workflow-agy/hooks.json",
+        "plugins/tdq-workflow-agy/rules/AGENTS.md",
+        "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md",
+        "plugins/tdq-workflow-agy/agents/tdq-reviewer.md",
+        "tools/patches/gate_guidance.json",
+        "tdq-config.json",
+        "tests/test_agy_v2_budget.py"
+      ],
+      "dot": 2
+    },
+    "T2.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "tools/install_agy_plugin.py",
+        "tools/patches/agy_manifests.py",
+        "scripts/tdq_simulate_verify.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_simulate_verify.py",
+        "tests/test_install_agy_v2.py"
+      ],
+      "dot": 3
+    },
+    "T3.1": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        ".claude-plugin/plugin.json",
+        "hooks/hooks.json",
+        "plugins/tdq-workflow-agy/plugin.json"
+      ],
+      "dot": 4
+    },
+    "T3.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "tests/test_mcp_policy_v2.py",
+        "tests/test_agy_launcher_v2.py",
+        "tests/test_agy_v2_budget.py",
+        "tests/test_install_agy_v2.py"
+      ],
+      "dot": 5
+    },
+    "T4.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-11-29-2036-trien-khai-agy-native-v2/bench-v2.json"
+      ],
+      "dot": 6,
+      "worktree_required": false
+    },
+    "T4.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/kien-truc.md"
+      ],
+      "dot": 7
+    },
+    "T5.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "tests/test_tdq_log_v2.py"
+      ],
+      "dot": 2
+    },
+    "T5.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/plan/2026-11-29-2036-trien-khai-agy-native-v2.md"
+      ],
+      "dot": 8
+    }
+  }
+}
