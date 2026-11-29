@@ -6,12 +6,12 @@
   "type": "architecture",
   "quality": "showcase",
   "specification": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\tdq\\models\\runtime-verification.json",
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\models\\runtime-verification.json",
     "sha256": "6cdfbc0286fe2098905d2ca3fc35f267482d34a17e2148faed1971d93cd0e90e",
     "bytes": 4891
   },
   "artifact": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\.staging.569c377ce68a4fada69818dbe6017f70\\runtime-verification.html",
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.38b7b809dde6423bb6141f5ec9a76a3e\\runtime-verification.html",
     "sha256": "1baa8767763441c77436fba4151fe3ec992831404dceae7643a23b0548bc679a",
     "bytes": 822816
   },
@@ -53,12 +53,12 @@
     "truncated": false
   },
   "evidence": {
-    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\.staging.569c377ce68a4fada69818dbe6017f70\\runtime-verification.finalize.json",
-    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\.staging.569c377ce68a4fada69818dbe6017f70\\runtime-verification.finalize-summary.json",
-    "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\.staging.569c377ce68a4fada69818dbe6017f70\\runtime-verification.browser-check.json"
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.38b7b809dde6423bb6141f5ec9a76a3e\\runtime-verification.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.38b7b809dde6423bb6141f5ec9a76a3e\\runtime-verification.finalize-summary.json",
+    "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.38b7b809dde6423bb6141f5ec9a76a3e\\runtime-verification.browser-check.json"
   },
   "visualReview": "not-requested",
-  "durationMs": 3383,
+  "durationMs": 3187,
   "browserCheck": {
     "requested": true,
     "ran": true

@@ -6,9 +6,9 @@
   "status": "pass",
   "visualReview": "not-requested",
   "provenance": "current",
-  "deliveryReceiptId": "d5981e8f-6853-4efa-ab6e-c5c315bcaee1",
+  "deliveryReceiptId": "4c402a12-843d-4480-8630-e6786a15fe48",
   "artifact": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\.staging.569c377ce68a4fada69818dbe6017f70\\pipeline-lifecycle.html",
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.38b7b809dde6423bb6141f5ec9a76a3e\\pipeline-lifecycle.html",
     "sha256": "71a30a835c55ce430f5bde38452b25f274ad8f6bfe56c42b819648f13f522b8d",
     "bytes": 824757
   },
