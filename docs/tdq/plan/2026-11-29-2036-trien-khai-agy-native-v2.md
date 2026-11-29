@@ -3,7 +3,7 @@
 Ngày: 2026-11-29 · Spec: ../spec/2026-11-29-2036-trien-khai-agy-native-v2.md (bản 1.0, ĐÃ DUYỆT)
 Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-conventions/references/soul.md
 Mode thực thi: subagent — tdq_bench đo Winner: đội (21.5 phút vs main 22.4 phút, nhanh hơn 0.9 phút trên 11 task / 7 đợt, hệ số 1.5x; ĐÃ CHỐT)
-Trạng thái plan: ĐÃ DUYỆT
+Trạng thái plan: HOÀN THÀNH
 
 > **Tóm tắt dễ hiểu:** Kế hoạch chia năm đợt từ lõi lên bề mặt. Đợt đầu nâng cấp Rust tdq-dispatch cùng lớp MCP và launcher, sau đó dựng mới lớp rules/skills/agents/hooks của AGY-Native v2. Tiếp theo xóa sạch phần đa-host, tinh gọn bộ test, rồi cài bản v2.0.0 lên Antigravity local để đo tốc độ thực tế và chạy QC độc lập mức ultra.
 
@@ -203,6 +203,7 @@ Trạng thái plan: ĐÃ DUYỆT
   - Ca góc hiểm & Assert: Không bỏ qua bất kỳ test thất bại nào · `exit 0`
 
 - [x] **QC1.1** (e3m) Sửa triệt để lỗi rò `.pyc` lúc chạy thực tế từ phát hiện QC độc lập `Q4`: thêm `PYTHONDONTWRITEBYTECODE="1"` vào `buildChildEnv` trong `scripts/tdq_mcp_launcher.mjs` (đồng bộ sang plugin), bật `sys.dont_write_bytecode = True` khi nạp module plugin trong `tests/test_ntfs_concurrency.py`, gắn `serial_timing` cho `tests/test_bench.py`, cài lại local plugin và xác nhận `0 .pyc` cả trước và sau `tdq_simulate_verify.py` — Test: `py -3 -B -X utf8 -m pytest tests/test_ntfs_concurrency.py tests/test_agy_launcher_v2.py -q`
+- [x] **QC2.1** (e5m) Bổ sung theo yêu cầu user trước khi gộp `dev`: nối lại `try_rtk_rewrite` chọn lọc vào `handle_shell_guard_v2` (build lại `tdq-dispatch.exe` `2.0.0`), đóng gói thêm 3 add-on CLI (`tdq_graphify.py`, `tdq_ccr.py`, `tdq_vision_diff.py`) vào `plugins/tdq-workflow-agy/scripts/` (giữ `<= 90` tệp, `0 .pyc`), cài lại local plugin và xác minh đủ `cargo test`, `tdq_simulate_verify.py`, `bench-v2.json` — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml && py -3 -B -X utf8 -m pytest tests/test_agy_v2_budget.py tests/test_install_agy_v2.py tests/test_tdq_log_v2.py -q`
 
 **Xong P5 khi**: `T5.1` và `T5.2` đều PASS 100%, sẵn sàng chạy `tdq_finish.py --phase qc` và cử subagent `tdq-qc-tester` độc lập (`ultra`).
 
@@ -219,8 +220,8 @@ Không có file nóng ở Cụm 1 (3 task chạm 3 vùng tệp rời nhau hoàn 
 
 Trỏ về §6 của spec (`muc_qc=ultra`). Đánh `[x]` ngay khi đạt PASS kèm bằng chứng trong `docs/tdq/qc/2026-11-29-2036-trien-khai-agy-native-v2.md`:
 
-- [ ] Q1 Rust `tdq-dispatch` v2.0.0 & `cargo test` PASS 100% (`Ask`/`ForceAsk`, `--profile guided|strict`, O(1) guards, `tdq-dispatch.exe --version` in `2.0.0`) — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml && plugins\tdq-workflow-agy\bin\tdq-dispatch.exe --version`
-- [ ] Q2 Ngân sách Prompt Always-On `<= 5,000 B` (`idle`, `GEMINI.md` TDQ `0 B`) và `hooks.json` `<= 5` entries (0 `PostToolUse`/`PreInvocation`/`PostInvocation`) — `py -3 -X utf8 -m pytest tests/test_agy_v2_budget.py -v`
-- [ ] Q3 Tốc độ hook thực đo Windows (`PreToolUse` direct Rust `<= 30 ms` median, `SessionStart --silent-on-idle` `idle` `0 B` `<= 35 ms` median) — `py -3 -X utf8 -c "import json,pathlib; d=json.loads(pathlib.Path('docs/tdq/artifacts/2026-11-29-2036-trien-khai-agy-native-v2/bench-v2.json').read_text(encoding='utf-8')); print(d)"`
-- [ ] Q4 Dọn sạch đa-host (0 adapter host khác, `plugins/tdq-workflow-agy/` `<= 90` tệp, 0 `.pyc`) & trọn bộ `pytest` AGY-v2 PASS 100% (`0 failed`) + Windows `Path`/`caveman` launcher PASS — `py -3 -X utf8 -m pytest tests/ -q`
-- [ ] Q5 Cài thực tế `v2.0.0` lên Antigravity local (không đụng `haolt`) + live `tdq_simulate_verify.py` `core_gate=PASS` (`< 120s`) + subagent `tdq-qc-tester` độc lập xác nhận PASS (`ultra`) — `py -3 -X utf8 C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy\scripts\tdq_simulate_verify.py --plugin-root C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy --json`
+- [x] Q1 Rust `tdq-dispatch` v2.0.0 & `cargo test` PASS 100% (`Ask`/`ForceAsk`, `--profile guided|strict`, O(1) guards, `tdq-dispatch.exe --version` in `2.0.0`) — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml && plugins\tdq-workflow-agy\bin\tdq-dispatch.exe --version`
+- [x] Q2 Ngân sách Prompt Always-On `<= 5,000 B` (`idle`, `GEMINI.md` TDQ `0 B`) và `hooks.json` `<= 5` entries (0 `PostToolUse`/`PreInvocation`/`PostInvocation`) — `py -3 -X utf8 -m pytest tests/test_agy_v2_budget.py -v`
+- [x] Q3 Tốc độ hook thực đo Windows (`PreToolUse` direct Rust `<= 30 ms` median, `SessionStart --silent-on-idle` `idle` `0 B` `<= 35 ms` median) — `py -3 -X utf8 -c "import json,pathlib; d=json.loads(pathlib.Path('docs/tdq/artifacts/2026-11-29-2036-trien-khai-agy-native-v2/bench-v2.json').read_text(encoding='utf-8')); print(d)"`
+- [x] Q4 Dọn sạch đa-host (0 adapter host khác, `plugins/tdq-workflow-agy/` `<= 90` tệp, 0 `.pyc`) & trọn bộ `pytest` AGY-v2 PASS 100% (`0 failed`) + Windows `Path`/`caveman` launcher PASS — `py -3 -X utf8 -m pytest tests/ -q`
+- [x] Q5 Cài thực tế `v2.0.0` lên Antigravity local (không đụng `haolt`) + live `tdq_simulate_verify.py` `core_gate=PASS` (`< 120s`) + subagent `tdq-qc-tester` độc lập xác nhận PASS (`ultra`) — `py -3 -X utf8 C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy\scripts\tdq_simulate_verify.py --plugin-root C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy --json`

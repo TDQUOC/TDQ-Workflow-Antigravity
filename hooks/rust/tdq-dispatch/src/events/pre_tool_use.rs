@@ -2874,7 +2874,14 @@ fn handle_shell_guard_v2(
             return deny;
         }
     }
-    // Tier 3: normal dev/test commands -> allow.
+    // Tier 3: normal dev/test commands -> allow (with selective RTK output compression when installed).
+    if is_rtk_candidate_command(&parsed.cleaned) {
+        if let Some(rewritten) = try_rtk_rewrite(&cmd, role_opt, &parsed, workspace_root) {
+            return RouteOutcome::Decided(
+                HookDecision::allow().with_overwrite(serde_json::json!({ "CommandLine": rewritten })),
+            );
+        }
+    }
     RouteOutcome::Decided(HookDecision::allow())
 }
 
@@ -4650,6 +4657,45 @@ mod tests {
         }
         assert!(read_turn_meta(&tmp, "wt-stash-push").unwrap().pending_ui_call.is_none());
 
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_shell_guard_v2_rtk_auto_rewrite_and_skip() {
+        let tmp = std::env::temp_dir().join(format!("tdq_v2_rtk_shell_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let opts = v2_policy::PreToolUseOptions {
+            profile: Some(v2_policy::EnforcementProfile::Guided),
+            shell_guard: true,
+            ..Default::default()
+        };
+        // Short git status must NEVER incur RTK rewrite
+        let short_p = HookPayload::from_json_str(
+            r#"{"toolName":"run_command","toolInput":{"CommandLine":"git status"}}"#,
+        );
+        match handle_pre_tool_use_with_options(&short_p, &tmp, HostKind::Agy, opts) {
+            RouteOutcome::Decided(d) => {
+                assert_eq!(d.decision, DecisionKind::Allow);
+                assert!(d.overwrite.is_none(), "short git status must skip RTK");
+            }
+            RouteOutcome::DelegatePython => panic!("expected Decided"),
+        }
+        // Long noisy command gets RTK overwrite when rtk binary is present on host
+        let long_p = HookPayload::from_json_str(
+            r#"{"toolName":"run_command","toolInput":{"CommandLine":"git diff HEAD~1"}}"#,
+        );
+        match handle_pre_tool_use_with_options(&long_p, &tmp, HostKind::Agy, opts) {
+            RouteOutcome::Decided(d) => {
+                assert_eq!(d.decision, DecisionKind::Allow);
+                if locate_rtk_binary().is_some() {
+                    let ov = d.overwrite.expect("expected RTK overwrite for git diff when rtk installed");
+                    let cmd_out = ov.get("CommandLine").and_then(|v| v.as_str()).unwrap_or("");
+                    assert!(cmd_out.contains("rtk"), "rewritten cmd should invoke rtk: {}", cmd_out);
+                }
+            }
+            RouteOutcome::DelegatePython => panic!("expected Decided"),
+        }
         let _ = fs::remove_dir_all(&tmp);
     }
 }

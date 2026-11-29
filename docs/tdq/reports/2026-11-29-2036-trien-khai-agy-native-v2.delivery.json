@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "f95f979d-fdd1-4377-a72b-f0b315aa252b",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-2036-trien-khai-agy-native-v2\\report-final.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2036-trien-khai-agy-native-v2.8f3861df15f7473f8ff237dd195a73c5.html",
+  "specification": {
+    "sha256": "22612f6a6c8e3b2b18a128c2ce168e91ecf7410802e8b9531a06b8c98c32f1d0",
+    "bytes": 1497
+  },
+  "artifact": {
+    "sha256": "18953ed4825df754e1daae7e2a257cee6071ddef3a1b825c80a9a68fdb284a38",
+    "bytes": 862889
+  },
+  "explainer": {
+    "preparedSha256": "e38123c8584347dd39be45b44d14f38f2945ae7b413a7e3f2c03bb51dba4ba3e",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "before-v0111-measured",
+        "inline": true,
+        "sha256": "febf10d60cc13669c2f3841d1af870c6fceeec73dfb32af77550e2a7eb5dca44",
+        "bytes": 1053
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "after-v200-measured",
+        "inline": true,
+        "sha256": "8b236fac5765cbaea40b5d8b8e1aca950a61d112caa181a4c9a6afe9e7bdc012",
+        "bytes": 1330
+      }
+    ]
+  }
+}
