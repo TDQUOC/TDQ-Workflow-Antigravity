@@ -345,3 +345,35 @@ class Sample(unittest.TestCase):
         self.assertEqual(parsed["status"], "ERROR", parsed)
         self.assertTrue(parsed["details_complete"], parsed)
         self.assertTrue(parsed["coverage"]["complete"], parsed)
+
+    def test_real_xdist_group_loadgroup_matches_serial_collection_and_junit(self):
+        source = '''import pytest, unittest
+@pytest.mark.xdist_group("serial_timing")
+def test_grouped_plain(): assert True
+@pytest.mark.xdist_group("serial_timing")
+@pytest.mark.parametrize("email", ["a@b.com"])
+def test_grouped_email(email): assert "@" in email
+@pytest.mark.parametrize("email", ["u@d.com"])
+def test_ungrouped_email(email): assert "@" in email
+@pytest.mark.xdist_group("serial_timing")
+class Sample(unittest.TestCase):
+    def test_sub(self):
+        for v in (1, 2):
+            with self.subTest(v=v): self.assertGreater(v, 0)
+'''
+        _, serial_ev = self.run_fixture(source, workers=0)
+        process, xdist_ev = self.run_fixture(source, workers=2)
+        self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+        self.assertEqual(serial_ev["manifest"]["case_ids"], xdist_ev["manifest"]["case_ids"])
+        joined = "\n".join(xdist_ev["manifest"]["case_ids"])
+        self.assertIn("[a@b.com]", joined)
+        self.assertIn("[u@d.com]", joined)
+        self.assertNotIn("@serial_timing", joined)
+        parsed = results.from_junit_xml(
+            self.xml_path.read_text(encoding="utf-8"), xdist_ev["exit_code"], ["test_cases.py"],
+            manifest=serial_ev["manifest"], outcomes=xdist_ev["outcomes"], completed=xdist_ev["completed"],
+        )
+        self.assertEqual(parsed["status"], "PASS", parsed)
+        self.assertTrue(parsed["details_complete"], parsed)
+        self.assertTrue(parsed["coverage"]["complete"], parsed)
+        self.assertEqual(parsed["tests_run"], 4)

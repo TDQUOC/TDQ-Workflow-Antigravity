@@ -346,6 +346,31 @@ class JunitResultTest(unittest.TestCase):
                 actual = self.parse(junit(self.PASS_CASE), exit_code)
                 self.assertEqual(actual["status"], "INCOMPLETE")
 
+    def test_xdist_loadgroup_suffix_matches_sidecar_and_deduplicates_failure(self):
+        ok_case = CaseEvidenceTest().parse("pass")["case_outcomes"][0]
+        ok_case["case_id"] = "test_sample.py::Sample::test_sub"
+        ok_case["subtests"] = [
+            {"phase": "call", "outcome": "pass", "reason": "", "duration_seconds": 0.0,
+             "subtest": {"message": "", "parameters": {"v": "1"}}},
+        ]
+        bad_case = CaseEvidenceTest().parse("fail")["case_outcomes"][0]
+        bad_case["case_id"] = "test_sample.py::Sample::test_bad"
+        manifest = manifests.make_manifest([ok_case["case_id"], bad_case["case_id"]])
+        xml = junit(
+            '<testcase classname="test_sample.Sample" name="test_sub@serial_timing" />'
+            '<testcase classname="test_sample.Sample" name="test_bad@serial_timing">'
+            '<failure message="assert">boom</failure></testcase>',
+            tests=3, failures=1,
+        )
+        actual = results.from_junit_xml(
+            xml, 1, ["test_sample.py"], manifest=manifest, outcomes=[ok_case, bad_case],
+            output="FAILED tests/test_sample.py::Sample::test_bad@serial_timing - boom",
+        )
+        self.assertEqual(actual["status"], "FAIL", actual)
+        self.assertTrue(actual["details_complete"], actual)
+        self.assertTrue(actual["coverage"]["complete"], actual)
+        self.assertEqual(len(actual["failures"]), 1)
+
 
 class EmptyResultTest(unittest.TestCase):
     def test_noop_is_skip_without_a_pass(self):
