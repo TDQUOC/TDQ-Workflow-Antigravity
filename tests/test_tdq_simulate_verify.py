@@ -31,6 +31,8 @@ import tdq_setup_state
 import tdq_simulate_verify as sim_verify
 from patches import agy_launchers
 
+pytestmark = pytest.mark.xdist_group("serial_timing")
+
 
 def _snapshot_tree(root: Path) -> dict[str, tuple[int, int]]:
     """Capture relative path -> (size, mtime_ns) for non-mutating invariants."""

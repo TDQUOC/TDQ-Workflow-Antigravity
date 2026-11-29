@@ -16,7 +16,7 @@ if str(TOOLS_DIR) not in sys.path:
 import build_agy_plugin
 import install_agy_plugin
 
-pytestmark = [pytest.mark.smoke, pytest.mark.e2e]
+pytestmark = [pytest.mark.smoke, pytest.mark.e2e, pytest.mark.xdist_group("serial_timing")]
 
 PERSONAL_PATH_NEEDLES: tuple[str, ...] = (
     "Users\\admin",
@@ -253,12 +253,15 @@ def test_e2e_build_enforces_reference_budgets_and_portability(
 
 
 def _assert_caveman_wrapped_mcp(fake_dst: Path) -> None:
-    """Assert installed mcp_config.json wraps all servers via Node launcher without sys.executable."""
+    """Assert installed mcp_config.json wraps default servers via Node launcher and keeps lsp raw."""
     mcp_raw = (fake_dst / "mcp_config.json").read_text(encoding="utf-8")
     assert "sys.executable" not in mcp_raw
     assert (fake_dst / "scripts" / "tdq_mcp_shrink.py").is_file()
     mcp_cfg = json.loads(mcp_raw)
-    for srv_name in ("lsp", "chrome-devtools", "tavily-primary"):
+    lsp_entry = mcp_cfg["mcpServers"]["lsp"]
+    assert lsp_entry["command"] == "node"
+    assert "caveman" not in lsp_entry["args"]
+    for srv_name in ("chrome-devtools", "tavily-primary"):
         entry = mcp_cfg["mcpServers"][srv_name]
         assert entry["command"] == "node"
         assert entry["args"][:4] == [
@@ -305,7 +308,7 @@ def test_e2e_isolated_backup_and_caveman_install(
     payload = json.loads(inst.stdout)
     assert payload["caveman"]["enabled"] is True
     assert payload["caveman"]["active"] is True
-    assert set(payload["caveman"]["wrapped_servers"]) == {"lsp", "chrome-devtools", "tavily-primary"}
+    assert set(payload["caveman"]["wrapped_servers"]) == {"chrome-devtools", "tavily-primary"}
     assert Path(payload["backup_path"]).parent == (state_dir / "backups")
 
     _assert_caveman_wrapped_mcp(fake_dst)

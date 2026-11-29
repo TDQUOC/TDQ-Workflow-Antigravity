@@ -105,7 +105,7 @@ def test_caveman_wrap_agy_preserves_node_no_personal_paths_and_roundtrips(tmp_pa
     mcp_file.write_text(json.dumps(AGY_SAMPLE_MCP, indent=2) + "\n", encoding="utf-8")
 
     wrapped = caveman_config.wrap_mcp_config(mcp_file, proxy_script)
-    assert wrapped == ["lsp", "chrome-devtools", "tavily-primary"]
+    assert wrapped == ["chrome-devtools", "tavily-primary"]
 
     raw_after = mcp_file.read_text(encoding="utf-8")
     assert sys.executable not in raw_after
@@ -113,7 +113,8 @@ def test_caveman_wrap_agy_preserves_node_no_personal_paths_and_roundtrips(tmp_pa
     assert str(tmp_path) not in raw_after
 
     cfg_after = json.loads(raw_after)
-    for name in ("lsp", "chrome-devtools", "tavily-primary"):
+    assert cfg_after["mcpServers"]["lsp"] == AGY_SAMPLE_MCP["mcpServers"]["lsp"]
+    for name in ("chrome-devtools", "tavily-primary"):
         entry = cfg_after["mcpServers"][name]
         orig = AGY_SAMPLE_MCP["mcpServers"][name]
         assert entry["command"] == "node"
@@ -132,14 +133,45 @@ def test_caveman_wrap_agy_preserves_node_no_personal_paths_and_roundtrips(tmp_pa
     probe = caveman_config.probe_caveman(plugin_root=plugin_root, home=str(tmp_path))
     assert probe["enabled"] is True
     assert probe["active"] is True
-    assert probe["mcp_wrapped_servers"] == ["lsp", "chrome-devtools", "tavily-primary"]
+    assert probe["mcp_wrapped_servers"] == ["chrome-devtools", "tavily-primary"]
     assert probe["mcp_wrapper_mode"] == "node_launcher"
 
     # Unwrap restores exact original Antigravity config
     unwrapped = caveman_config.unwrap_mcp_config(mcp_file)
-    assert unwrapped == ["lsp", "chrome-devtools", "tavily-primary"]
+    assert unwrapped == ["chrome-devtools", "tavily-primary"]
     assert json.loads(mcp_file.read_text(encoding="utf-8")) == AGY_SAMPLE_MCP
     assert caveman_config.unwrap_mcp_config(mcp_file) == []
+
+
+def test_caveman_wrap_agy_unwraps_legacy_wrapped_lsp(tmp_path: Path):
+    plugin_root = tmp_path / "plugin"
+    (plugin_root / "scripts").mkdir(parents=True)
+    proxy_script = plugin_root / "scripts" / "tdq_mcp_shrink.py"
+    proxy_script.write_text("# proxy\n", encoding="utf-8")
+    (plugin_root / "scripts" / "tdq_mcp_launcher.mjs").write_text("// launcher\n", encoding="utf-8")
+
+    legacy_cfg = copy.deepcopy(AGY_SAMPLE_MCP)
+    legacy_cfg["mcpServers"]["lsp"] = {
+        "command": "node",
+        "args": [
+            "${PLUGIN_ROOT}/scripts/tdq_mcp_launcher.mjs",
+            "caveman",
+            "--",
+            "node",
+            "${PLUGIN_ROOT}/scripts/tdq_mcp_launcher.mjs",
+            "lsp",
+        ],
+        "env": {"PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"},
+    }
+    mcp_file = plugin_root / "mcp_config.json"
+    mcp_file.write_text(json.dumps(legacy_cfg, indent=2) + "\n", encoding="utf-8")
+
+    wrapped = caveman_config.wrap_mcp_config(mcp_file, proxy_script)
+    assert wrapped == ["chrome-devtools", "tavily-primary"]
+    after = json.loads(mcp_file.read_text(encoding="utf-8"))
+    assert after["mcpServers"]["lsp"] == AGY_SAMPLE_MCP["mcpServers"]["lsp"]
+    assert after["mcpServers"]["chrome-devtools"]["args"][1] == "caveman"
+    assert after["mcpServers"]["tavily-primary"]["args"][1] == "caveman"
 
 
 def test_caveman_wrap_claude_backward_compat(tmp_path: Path):
@@ -148,20 +180,21 @@ def test_caveman_wrap_claude_backward_compat(tmp_path: Path):
     mcp_file.write_text(json.dumps(CLAUDE_SAMPLE_MCP, indent=2) + "\n", encoding="utf-8")
 
     wrapped = caveman_config.wrap_mcp_config(mcp_file, proxy_script)
-    assert wrapped == ["lsp", "tavily-primary"]
+    assert wrapped == ["tavily-primary"]
     cfg = json.loads(mcp_file.read_text(encoding="utf-8"))
-    assert cfg["mcpServers"]["lsp"]["command"] == sys.executable
-    assert cfg["mcpServers"]["lsp"]["args"][:4] == [
+    assert cfg["mcpServers"]["lsp"] == CLAUDE_SAMPLE_MCP["mcpServers"]["lsp"]
+    assert cfg["mcpServers"]["tavily-primary"]["command"] == sys.executable
+    assert cfg["mcpServers"]["tavily-primary"]["args"][:4] == [
         "-u",
         str(proxy_script),
         "--",
-        "C:/bin/agent-lsp.exe",
+        "npx.cmd",
     ]
     assert cfg["mcpServers"]["tavily-primary"]["env"]["TAVILY_API_KEY"] == "explicit-placeholder"
     assert caveman_config.wrap_mcp_config(mcp_file, proxy_script) == []
 
     unwrapped = caveman_config.unwrap_mcp_config(mcp_file)
-    assert unwrapped == ["lsp", "tavily-primary"]
+    assert unwrapped == ["tavily-primary"]
     assert json.loads(mcp_file.read_text(encoding="utf-8")) == CLAUDE_SAMPLE_MCP
 
 
@@ -568,7 +601,8 @@ def test_install_agy_plugin_with_caveman_keeps_node_and_zero_personal_paths(tmp_
         )
     assert rc == 0
     installed_mcp = json.loads((dst / "mcp_config.json").read_text(encoding="utf-8"))
-    for name in ("lsp", "chrome-devtools", "tavily-primary"):
+    assert installed_mcp["mcpServers"]["lsp"] == AGY_SAMPLE_MCP["mcpServers"]["lsp"]
+    for name in ("chrome-devtools", "tavily-primary"):
         entry = installed_mcp["mcpServers"][name]
         assert entry["command"] == "node"
         assert entry["args"][1] == "caveman"

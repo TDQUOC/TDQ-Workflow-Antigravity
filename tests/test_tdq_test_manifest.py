@@ -129,7 +129,7 @@ class PytestPluginTest(unittest.TestCase):
                            TDQ_TEST_SCOPE="full", TDQ_TEST_FINGERPRINT="fixture-input",
                            PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", TDQ_LOG="0")
         command = [sys.executable, "-m", "pytest", "-q", "-p", "tdq_test_manifest",
-                   "-p", "xdist.plugin", "-n", str(workers), "--dist=loadfile",
+                   "-p", "xdist.plugin", "-n", str(workers), "--dist=loadgroup",
                    "--basetemp=" + str(self.project / f".basetemp-{workers}"),
                    "--junitxml=" + str(self.xml_path), *extra_args, str(self.project)]
         process = subprocess.run(command, cwd=self.project, env=environment,
