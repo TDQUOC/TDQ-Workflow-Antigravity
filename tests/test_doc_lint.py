@@ -689,18 +689,11 @@ class R15ModelEffortAndAgentCallersTest(LintBase):
         self.assertEqual(loi, [], loi)
 
     def test_agent_callers_duoc_noi_trong_skills(self):
-        with open(os.path.join(ROOT, "skills", "tdq-build", "SKILL.md"), encoding="utf-8") as fh:
-            build_md = fh.read()
-        with open(os.path.join(ROOT, "skills", "tdq-build", "references", "team-mode.md"), encoding="utf-8") as fh:
-            team_md = fh.read()
-        with open(os.path.join(ROOT, "skills", "tdq-build", "references", "qc.md"), encoding="utf-8") as fh:
+        with open(os.path.join(ROOT, "skills", "tdq-qc-report", "SKILL.md"), encoding="utf-8") as fh:
+            qc_skill_md = fh.read()
+        with open(os.path.join(ROOT, "skills", "tdq-qc-report", "references", "qc.md"), encoding="utf-8") as fh:
             qc_md = fh.read()
-        with open(os.path.join(ROOT, "skills", "tdq-lean", "SKILL.md"), encoding="utf-8") as fh:
-            lean_md = fh.read()
-        self.assertIn("tdq-security-reviewer", build_md)
-        self.assertIn("tdq-build-resolver", team_md)
-        self.assertIn("tdq-refactor-cleaner", team_md)
-        self.assertIn("tdq-refactor-cleaner", lean_md)
+        self.assertIn("tdq-qc-tester", qc_skill_md)
         self.assertIn("ultra_max_subagents", qc_md)
 
 

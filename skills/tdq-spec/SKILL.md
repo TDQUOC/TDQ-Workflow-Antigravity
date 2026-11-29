@@ -17,3 +17,8 @@ description: Draft a TDQ specification with Before-After narrative and Archify B
    - `tdq_finish.py --files docs/tdq/spec/<slug>.md --log "Completed spec" --phase spec`
 5. Print a concise summary + clickable links to spec & preview HTML, then open `ask_question` for approval.
 6. Upon approval: `tdq_state.py approve spec --by "<choice>"` -> `set phase=plan` -> immediately invoke `tdq-plan`.
+
+Template reference: `references/spec-template.md`
+
+Done when: `docs/tdq/spec/<slug>.md` passes `doc_lint.py` and Archify preview is `current`.
+Next step: present summary + links, wait for `ask_question` approval, then invoke `tdq-plan`.

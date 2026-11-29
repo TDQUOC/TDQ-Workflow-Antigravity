@@ -20,3 +20,6 @@ description: Run TDQ QC verification (lite/full/ultra), write the 4-section repo
 - Render Archify report HTML: `tdq_archify.py render ... -> docs/tdq/reports/<slug>.html` (`--evidence-kind working-tree`) and verify `status=current`.
 - Run `doc_lint.py` on report + `tdq_finish.py --files <report> --log "..." --phase report`.
 - Present concise Before -> After -> Result summary + clickable links in chat, then open `ask_question` for commit/merge approval (never add `Co-Authored-By:` trailers).
+
+Done when: QC passes (`docs/tdq/qc/<slug>.md`), 4-section report + Archify HTML are `current`.
+Next step: open `ask_question` for commit/merge approval, then set `phase=idle`.

@@ -40,6 +40,7 @@ EXPECTED_GUIDANCE = (
     "INTAKE",
     "PLAIN",
     "ASK",
+    "MCP-POLICY",
 )
 EXPECTED_REMOVED = ("ZERO-POPUP", "DEVTOOL", "FEEDBACK", "GATE", "QC", "RULE", "STUCK")
 FOUR_PART_LABELS = (
@@ -62,7 +63,7 @@ class TestGateGuidanceConstants(unittest.TestCase):
 
         self.assertEqual(len(gate_guidance.HARD_DENY_CODES), 8)
         self.assertEqual(len(gate_guidance.OVERWRITE_CODES), 2)
-        self.assertEqual(len(gate_guidance.GUIDANCE_CODES), 14)
+        self.assertEqual(len(gate_guidance.GUIDANCE_CODES), 15)
         self.assertEqual(len(gate_guidance.LEAN_REMOVED_CODES), 7)
 
         union_codes = (
@@ -70,8 +71,8 @@ class TestGateGuidanceConstants(unittest.TestCase):
             | set(gate_guidance.OVERWRITE_CODES)
             | set(gate_guidance.GUIDANCE_CODES)
         )
-        self.assertEqual(len(union_codes), 23)
-        self.assertEqual(len(gate_guidance.ALL_AGY_CODES), 23)
+        self.assertEqual(len(union_codes), 24)
+        self.assertEqual(len(gate_guidance.ALL_AGY_CODES), 24)
         self.assertEqual(set(gate_guidance.ALL_AGY_CODES), union_codes)
         self.assertEqual(
             set(gate_guidance.HARD_DENY_CODES) & set(gate_guidance.OVERWRITE_CODES),
@@ -110,8 +111,8 @@ class TestGateGuidanceConstants(unittest.TestCase):
         """Verify GIT card documents turn-scoped chat grants and immutable hard bans."""
         json_path = ROOT / "tools" / "patches" / "gate_guidance.json"
         raw = json.loads(json_path.read_text(encoding="utf-8"))
-        self.assertEqual(len(raw["all_agy_codes"]), 23)
-        self.assertEqual(len(gate_guidance.ALL_AGY_CODES), 23)
+        self.assertEqual(len(raw["all_agy_codes"]), 24)
+        self.assertEqual(len(gate_guidance.ALL_AGY_CODES), 24)
         self.assertIn("GIT", raw["guidance_codes"])
 
         entry = raw["guidance_codes"]["GIT"]

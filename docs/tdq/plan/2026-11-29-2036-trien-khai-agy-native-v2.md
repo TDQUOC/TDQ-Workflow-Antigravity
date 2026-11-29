@@ -139,7 +139,7 @@ Trạng thái plan: ĐÃ DUYỆT
   - Logic cốt lõi: Xóa theo đúng danh sách Nhóm A đã kiểm chứng; kiểm `py_compile` toàn bộ script còn lại trong `scripts/` và `plugins/tdq-workflow-agy/scripts/`
   - Ca góc hiểm & Assert: Không xóa nhầm bất kỳ script nào được `tdq_state.py`/`tdq_finish.py`/`tdq_setup.py`/`tdq_archify.py` import · `py_compile` exit 0
 
-- [ ] **T3.2** (e14m) Dọn các tệp test cũ chỉ kiểm hành vi đa-host/legacy đã xóa, cập nhật các bài test lõi AGY bị lệch sang hợp đồng `v2.0.0`, và chạy trọn bộ `pytest` AGY-v2 + `cargo test` đạt 100% PASS (`0 failed`) — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml && py -3 -X utf8 -m pytest tests/ -q`
+- [x] **T3.2** (e14m) Dọn các tệp test cũ chỉ kiểm hành vi đa-host/legacy đã xóa, cập nhật các bài test lõi AGY bị lệch sang hợp đồng `v2.0.0`, và chạy trọn bộ `pytest` AGY-v2 + `cargo test` đạt 100% PASS (`0 failed`) — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml && py -3 -X utf8 -m pytest tests/ -q`
   - Req: `§1 M5, §2 #4, §6 Q1, Q4` · Ngoài phạm vi: `GIỮ NGUYÊN` chuẩn test hành vi thật (cấm `ANTI-2` `assert True`)
   - Chạm: `tests/test_mcp_policy_v2.py`, `tests/test_agy_launcher_v2.py`, `tests/test_agy_v2_budget.py`, `tests/test_install_agy_v2.py`
   - Cần: `T3.1`
@@ -154,7 +154,7 @@ Trạng thái plan: ĐÃ DUYỆT
 
 ## P4 — Cài Antigravity local v2.0.0, Benchmark thực đo & Cập nhật tài liệu (M6)
 
-- [ ] **T4.1** (e10m) Cài thực tế `tdq-workflow-agy` `v2.0.0` lên Antigravity local (`C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy`, dùng `--backup`, KHÔNG đụng máy `haolt`), xác minh `~/.gemini/GEMINI.md` sạch khối `<!-- TDQ:TOOLS -->`, chạy live `tdq_simulate_verify.py --json` (`core_gate=PASS`), và chạy benchmark đo tốc độ thực tế `PreToolUse` + `SessionStart --silent-on-idle` + always-on bytes (lưu vào `docs/tdq/artifacts/2026-11-29-2036-trien-khai-agy-native-v2/bench-v2.json`) — Test: `py -3 -X utf8 C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy\scripts\tdq_simulate_verify.py --plugin-root C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy --json`
+- [~] **T4.1** (e10m) Cài thực tế `tdq-workflow-agy` `v2.0.0` lên Antigravity local (`C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy`, dùng `--backup`, KHÔNG đụng máy `haolt`), xác minh `~/.gemini/GEMINI.md` sạch khối `<!-- TDQ:TOOLS -->`, chạy live `tdq_simulate_verify.py --json` (`core_gate=PASS`), và chạy benchmark đo tốc độ thực tế `PreToolUse` + `SessionStart --silent-on-idle` + always-on bytes (lưu vào `docs/tdq/artifacts/2026-11-29-2036-trien-khai-agy-native-v2/bench-v2.json`) — Test: `py -3 -X utf8 C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy\scripts\tdq_simulate_verify.py --plugin-root C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy --json`
   - Req: `§1 M6, §2 #5, §6 Q2, Q3, Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` máy `haolt` và các dòng cá nhân ngoài khối TDQ trong `~/.gemini/GEMINI.md`
   - Chạm: `docs/tdq/artifacts/2026-11-29-2036-trien-khai-agy-native-v2/bench-v2.json` (tạo mới)
   - Cần: `T3.2`

@@ -58,7 +58,7 @@ import archify_delivery  # noqa: E402
 import lsp_module  # noqa: E402
 import plugin_tiers  # noqa: E402 — ghi enabledPlugins nguyên tử + .bak
 import search_rules  # noqa: E402
-import tdq_checkportable  # noqa: E402
+tdq_checkportable = None  # AGY-Native v2.0.0: portable/Codex shims retired
 import tdq_devtool_mcp  # noqa: E402
 import tdq_lsp  # noqa: E402
 import tdq_no  # noqa: E402 — hạ tầng ghi nợ dùng chung với tdq_finish.py
@@ -1021,7 +1021,7 @@ def doc_thong_bao_update_moi(home=None):
 
 def kiem_va_them_user_scripts_path():
     """Add existing user Scripts dirs with binaries to PATH without installing."""
-    if _khong_cham_may():
+    if _khong_cham_may() or tdq_checkportable is None:
         return [], [], []
     da_lam, ghi_chu = tdq_checkportable.dam_bao_user_scripts_tren_path()
     return da_lam, ghi_chu, []
@@ -1045,6 +1045,8 @@ def kiem_va_cai_shim_python3(tu_dong_them_path=True):
     if song and tdq_ten_lenh.co_shim_python3():
         return ["shim `python3` đã sẵn sàng"] + da_path, cb_path, []
 
+    if tdq_checkportable is None:
+        return da_path, cb_path, []
     _log("phát hiện `python3` chưa hoạt động hoặc dính Microsoft Store stub — tiến hành cài shim")
     da_lam, ghi_chu = tdq_checkportable.cai_shim_python3(nen_tang="win32", tu_dong_them_path=tu_dong_them_path)
     if da_lam:
@@ -1997,12 +1999,8 @@ def khoi_tao_nen(project, chay=None, *, cache_mode="off", request=None):
                 _log(f"nền: {dong}")
 
         def codex():
-            if not _tim_cong_cu("codex"):
-                _log("nền: không thấy codex — bỏ khai MCP cho Codex")
-                return
-            import tdq_codex_mcp
-            for dong in tdq_codex_mcp.khai_mcp_codex() + tdq_codex_mcp.khai_hook_codex(project):
-                _log(f"nền: codex · {dong}")
+            _log("nền: AGY-Native v2.0.0 — bỏ khai MCP cho Codex")
+            return
 
         def graphify():
             if not _tim_cong_cu("graphify"):
@@ -2194,12 +2192,8 @@ def _xu_ly_caveman_flags(args, project):
 
 
 def _khai_codex_mac_dinh():
-    """The CLI's Codex step: the lsp MCP server, then the search gate in the project's
-    `.codex/hooks.json` (Codex no longer takes hooks from a plugin). -> result lines."""
-    import tdq_codex_mcp
-    if not shutil.which("codex"):
-        return tdq_codex_mcp.khai_mcp_codex()
-    return tdq_codex_mcp.khai_mcp_codex() + tdq_codex_mcp.khai_hook_codex(tdq_lsp._project_dir())
+    """AGY-Native v2.0.0: Codex host removed; returns empty result list."""
+    return []
 
 
 def chay_cli(argv):

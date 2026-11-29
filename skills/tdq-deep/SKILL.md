@@ -24,3 +24,8 @@ description: Open, resume, or run a TDQ Express/Deep Path request (analyze, buil
 - Execute phases in dependency order: mark `[~]`, write failing real test (`red`), implement cleanly (`<= 50` LOC/fn, `TDQ_LOG=0` toggle), verify green, tick `[x]` immediately.
 - Concurrent code subagents MUST run with `Workspace: branch` (never `share`).
 - When all tasks pass, transition `set phase=qc` and invoke `tdq-qc-report`.
+
+Status check: `py -3 -X utf8 scripts/tdq_timing.py status`
+
+Done when: active phase deliverables are verified on disk and `tdq_finish.py` succeeded.
+Next step: invoke `tdq-spec`, `tdq-plan`, or `tdq-qc-report` matching the current phase.

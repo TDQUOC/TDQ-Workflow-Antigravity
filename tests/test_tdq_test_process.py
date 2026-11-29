@@ -203,17 +203,16 @@ def test_cleanup_does_not_retry_other_errors(tmp_path, monkeypatch):
         cleanup()
 
 
-def test_nested_codex_timeout_cleanup():
+def test_nested_agy_v2_cleanup():
     repo = Path(__file__).resolve().parents[1]
     with process.IsolatedJob(repo, timeout_seconds=110) as job:
         root = job.root
         result = job.run([sys.executable, "-m", "pytest",
-                          str(repo / "tests/test_codex_cli.py"), "-q",
-                          "-k", "treo_thi_qua_han or version_timeout_owns or windows_cmd_descendant",
-                          "-p", "no:cacheprovider", *job.pytest_args()], phase="nested-codex")
+                          str(repo / "tests/test_agy_v2_budget.py"), "-q",
+                          "-p", "no:cacheprovider", *job.pytest_args()], phase="nested-agy")
     assert result["exit_code"] == 0, result
     assert result["cleanup_complete"], result
-    assert "3 passed" in result["stdout"] if os.name == "nt" else "1 passed" in result["stdout"]
+    assert "5 passed" in result["stdout"]
     assert not root.exists()
 
 

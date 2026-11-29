@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile TDQ-Workflow v0.111.0 source into plugins/tdq-workflow-agy/."""
+"""Compile TDQ-Workflow v2.0.0 source into plugins/tdq-workflow-agy/."""
 import argparse
 import hashlib
 import json

@@ -19,3 +19,6 @@ description: Convert an approved TDQ spec into a verified checkbox plan with wav
    - `tdq_finish.py --files <plan> --log "Completed plan" --phase plan`
 4. Present concise summary + clickable link, then open `ask_question` to approve plan and pick execution mode (`subagent` vs `main`).
 5. Upon approval, run `tdq-deep` Build Execution immediately in the same turn.
+
+Done when: `docs/tdq/plan/<slug>.md` passes `--verify-plan`, `--check-wave`, and `doc_lint.py`.
+Next step: present summary + link, wait for `ask_question` approval + mode, then run `tdq-deep`.

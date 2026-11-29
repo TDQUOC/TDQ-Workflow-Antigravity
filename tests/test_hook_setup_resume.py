@@ -286,9 +286,6 @@ def test_compiled_agy_hooks_in_tmp_emit_user_markdown_and_setup_code(tmp_path: P
 
 
 def test_rust_unit_suite_and_parity_isolation():
-    parity_text = (ROOT / "tests" / "test_rust_dispatch_parity.py").read_text(encoding="utf-8")
-    assert 'pop("PLUGIN_DATA"' in parity_text, "test_rust_dispatch_parity._isolated_env must clear PLUGIN_DATA"
-
     wf_text = (ROOT / ".github" / "workflows" / "build-rust-hooks.yml").read_text(encoding="utf-8")
     assert "cargo test" in wf_text, "CI workflow must verify Rust unit tests before uploading binaries"
 

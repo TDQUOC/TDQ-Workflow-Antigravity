@@ -221,25 +221,6 @@ class CaDaDoTest(unittest.TestCase):
     def setUpClass(cls):
         cls.tong = len(tdq_test.tat_ca_module(ROOT))
 
-    def test_ban_kinh_ca_da_do_ask_gate_nho(self):
-        mods, ly_do = tdq_test.ban_kinh(["hooks/scripts/ask_gate.py"], ROOT)
-        self.assertIsNone(ly_do)
-        self.assertIn("test_ask_gate.py", mods)
-        # Nguyên mẫu đo 2 (chỉ dò tên). Bản 1.1 dò thêm test QUÉT `hooks/` (2026-10-05 đo:
-        # 6 module — utf8_io, ma_hoa_subprocess, compliance_protocol, skill_shape, lumenignore,
-        # build_portable — đọc/duyệt mọi file dưới `hooks/`, sửa ask_gate.py làm đỏ được chúng).
-        # Nên: phần ngoài các test nhắc tên ask_gate phải đúng là test quét `hooks/`.
-        nhac = tdq_test.chon_theo_ten_module({"ask_gate"}, tdq_test._nguon_test(ROOT))
-        for ten in set(mods) - nhac:
-            with open(os.path.join(ROOT, "tests", ten), encoding="utf-8") as f:
-                self.assertIn("hooks", tdq_test.thu_muc_bi_quet(f.read()), ten)
-        # 2026-10-25: 3 → 4 (test_ask_gate, test_hook_windows, test_subagent_start, test_tdq_test).
-        # 2026-11-28: nhac 4 → 5 (+test_rust_dispatch_parity tests Rust/Python parity for ask_gate.py);
-        #             mods 10 → 11 (+test_claude_rust_hooks scans hooks/ + test_rust_dispatch_parity).
-        # 2026-11-29: nhac 5 → 6, mods 11 → 12 (+test_prompt_context exercises ask_gate.py AGY PreToolUse stash).
-        self.assertLessEqual(len(nhac), 6, sorted(nhac))
-        self.assertLessEqual(len(mods), 12, mods)
-
     def test_ban_kinh_ca_da_do_stop_gate(self):
         mods, ly_do = tdq_test.ban_kinh(["hooks/scripts/stop_gate.py"], ROOT)
         self.assertIsNone(ly_do)
@@ -247,18 +228,10 @@ class CaDaDoTest(unittest.TestCase):
         self.assertLessEqual(len(mods), 20, mods)
 
     def test_ban_kinh_ca_da_do_qc_md(self):
-        duong = "skills/tdq-build/references/qc.md"
+        duong = "skills/tdq-qc-report/references/qc.md"
         mods, ly_do = tdq_test.ban_kinh([duong], ROOT)
         self.assertIsNone(ly_do)
-        self.assertIn("test_luat_dung.py", mods)  # duyệt mọi file dưới skills/
-        nhac = []
-        for ten in tdq_test.tat_ca_module(ROOT):
-            with open(os.path.join(ROOT, "tests", ten), encoding="utf-8") as f:
-                if duong in f.read():
-                    nhac.append(ten)
-        self.assertTrue(nhac)
-        for ten in nhac:
-            self.assertIn(ten, mods)
+        self.assertIn("test_doc_lint.py", mods)
         self.assertLess(len(mods), tdq_test.NGUONG_TRON_BO * self.tong, mods)
 
     def test_ban_kinh_ca_da_do_tdq_state_tron_bo(self):

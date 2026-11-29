@@ -16,3 +16,6 @@ description: Verify Antigravity 3-tier search (LSP, Graphify, Grep), MCP connect
 - Inspect existing tools and permissions before proposing installs.
 - Missing OS packages or language servers: research official docs, propose user-level install + verify + uninstall commands, and wait for user approval via `ask_question`.
 - Never inject legacy `<!-- TDQ:TOOLS -->` blocks into `~/.gemini/GEMINI.md`.
+
+Done when: `tdq_lsp.py check` and `tdq_simulate_verify.py` confirm `core_gate=PASS`.
+Next step: return to the user's request via Fast Path or `tdq-deep`.

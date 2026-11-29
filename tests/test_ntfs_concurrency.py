@@ -9,7 +9,7 @@ from pathlib import Path
 WORKSPACE = Path(__file__).resolve().parent.parent
 PLUGIN_DIR = WORKSPACE / "plugins" / "tdq-workflow-agy"
 SCRIPTS_DIR = PLUGIN_DIR / "scripts"
-HOOKS_DIR = PLUGIN_DIR / "hooks" / "scripts"
+HOOKS_DIR = WORKSPACE / "hooks" / "scripts"
 REAL_SUBAGENT_TRANSCRIPT = Path(
     r"C:\Users\admin\.gemini\antigravity\brain\3b9ddf2b-58ed-4fbd-86f1-72cd99655459\.system_generated\logs\transcript.jsonl"
 )
