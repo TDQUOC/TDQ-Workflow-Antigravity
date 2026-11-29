@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "2ca8cf79-6c52-475b-af4b-05c2bcc3b63b",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-1210-loi-duyet-ui-va-cham\\bao-cao.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1210-loi-duyet-ui-va-cham.c032aa0067d7467a907420d8484b7834.html",
+  "specification": {
+    "sha256": "dc1c895d707befe424cb23a69c5b28520be5dbc4ba9757790818210c12594905",
+    "bytes": 2456
+  },
+  "artifact": {
+    "sha256": "0f085179786c55b979000fdde383b3176f8e05818568802d1c0352538e8262ba",
+    "bytes": 1589216
+  },
+  "explainer": {
+    "preparedSha256": "008795288475fa1ec2552e6c3f85d5dc8717592a9b250dced952066ff5f9fbc2",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "ui-before",
+        "inline": true,
+        "sha256": "22afd2c75765fecb0a70db9212552f119baac57eae926deecc12864cac294ef7",
+        "bytes": 1083
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "ui-after",
+        "inline": true,
+        "sha256": "4f85d51cc294c8078c1de44bf52fd6c7eac2dbbcdaa90524c922fed69c47294f",
+        "bytes": 1045
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "lat-causes",
+        "inline": true,
+        "sha256": "fd8c560e8c1f8c8a9aeca00e34e149da50f9662b1cf80269d0d757e7b2bec824",
+        "bytes": 973
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "qc-escalate",
+        "inline": true,
+        "sha256": "7860d1a049f08b9c2c63718167aa1afd13c572fa0f6451572aceb36a5fc413e0",
+        "bytes": 1047
+      }
+    ]
+  }
+}

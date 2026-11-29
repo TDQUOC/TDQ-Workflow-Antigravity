@@ -1,0 +1,69 @@
+{
+  "slug": "2026-11-29-1210-loi-duyet-ui-va-cham",
+  "plan_file": "docs\\tdq\\plan\\2026-11-29-1210-loi-duyet-ui-va-cham.md",
+  "plan_sha": "1d817fad50f69177416e32ce7ac427fb3be25a3e15f9f463b33e35124674d50f",
+  "projection_version": "v1",
+  "projection_mode": "explicit",
+  "plan_assignment_sha": "84727b722be273726f102adc75e12f5d81ba790daac8ef4c49009265936e1617",
+  "tasks": {
+    "T1.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-11-29-1210-loi-duyet-ui-va-cham/t1-1-ui-gate.md",
+        "docs/tdq/artifacts/2026-11-29-1210-loi-duyet-ui-va-cham/t1-1-ui-gate.ev.jsonl"
+      ],
+      "dot": 1,
+      "worktree_required": false
+    },
+    "T1.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/research/2026-11-29-1210-loi-duyet-ui-va-cham.md",
+        "docs/tdq/artifacts/2026-11-29-1210-loi-duyet-ui-va-cham/t1-2-ui-vs-chat.ev.jsonl"
+      ],
+      "dot": 1,
+      "worktree_required": false
+    },
+    "T1.3": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-11-29-1210-loi-duyet-ui-va-cham/bench_latency.py",
+        "docs/tdq/artifacts/2026-11-29-1210-loi-duyet-ui-va-cham/t1-3-latency.md",
+        "docs/tdq/artifacts/2026-11-29-1210-loi-duyet-ui-va-cham/t1-3-latency.ev.jsonl"
+      ],
+      "dot": 1,
+      "worktree_required": false
+    },
+    "T2.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-11-29-1210-loi-duyet-ui-va-cham/evidence.jsonl",
+        "docs/tdq/reports/2026-11-29-1210-loi-duyet-ui-va-cham.md"
+      ],
+      "dot": 2
+    },
+    "T3.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-11-29-1210-loi-duyet-ui-va-cham/test_bench_latency.py"
+      ],
+      "dot": 2,
+      "worktree_required": false
+    },
+    "T4.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/qc/2026-11-29-1210-loi-duyet-ui-va-cham.md",
+        "docs/tdq/artifacts/2026-11-29-1210-loi-duyet-ui-va-cham/bao-cao.archify.md",
+        "docs/tdq/reports/2026-11-29-1210-loi-duyet-ui-va-cham.html"
+      ],
+      "dot": 3
+    }
+  }
+}

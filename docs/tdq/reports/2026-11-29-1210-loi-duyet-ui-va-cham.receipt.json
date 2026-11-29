@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "explainer",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-1210-loi-duyet-ui-va-cham\\bao-cao.archify.md",
+    "sha256": "dc1c895d707befe424cb23a69c5b28520be5dbc4ba9757790818210c12594905",
+    "bytes": 2456
+  },
+  "artifact": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1210-loi-duyet-ui-va-cham.c032aa0067d7467a907420d8484b7834.html",
+    "sha256": "0f085179786c55b979000fdde383b3176f8e05818568802d1c0352538e8262ba",
+    "bytes": 1589216
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "not-run"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1210-loi-duyet-ui-va-cham.c032aa0067d7467a907420d8484b7834.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1210-loi-duyet-ui-va-cham.c032aa0067d7467a907420d8484b7834.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2691,
+  "browserCheck": {
+    "requested": false,
+    "ran": false
+  }
+}
