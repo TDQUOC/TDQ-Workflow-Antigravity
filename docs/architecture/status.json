@@ -11,8 +11,27 @@
     "Source file modified: hooks/rust/tdq-dispatch/src/main.rs",
     "Source file modified: hooks/rust/tdq-dispatch/src/protocol.rs",
     "Source file modified: hooks/rust/tdq-dispatch/src/storage.rs",
+    "Source file modified: hooks/scripts/_common.py",
+    "Source file modified: hooks/scripts/bash_gate.py",
+    "Source file modified: hooks/scripts/prompt_context.py",
+    "Source file modified: hooks/scripts/search_observe.py",
+    "Source file modified: hooks/scripts/subagent_stop.py",
     "Source file modified: scripts/archify_artifacts.py",
+    "Source file modified: scripts/caveman_config.py",
+    "Source file modified: scripts/tdq_test.py",
+    "Source file modified: scripts/tdq_timing.py",
+    "Source file modified: scripts/tdq_transcript.py",
+    "Source file modified: skills/tdq-build/references/report-template.md",
+    "Source file modified: skills/tdq-check-status/SKILL.md",
+    "Source file modified: skills/tdq-conventions/references/approval.md",
+    "Source file modified: skills/tdq-intake/SKILL.md",
+    "Source file modified: skills/tdq-intake/references/analyze-full.md",
+    "Source file modified: skills/tdq-intake/references/lane-decision.md",
+    "Source file modified: skills/tdq-intake/references/quick-lane.md",
+    "Source file modified: skills/tdq-plan/SKILL.md",
+    "Source file modified: skills/tdq-plan/references/mode-gate.md",
+    "Source file modified: skills/tdq-spec/SKILL.md",
     "Source file added: hooks/rust/tdq-dispatch/src/events/session_start.rs"
   ],
-  "checked_at": "2026-11-29T07:44:05Z"
+  "checked_at": "2026-11-29T08:25:58Z"
 }
