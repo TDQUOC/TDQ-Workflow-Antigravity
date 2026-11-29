@@ -1,0 +1,20 @@
+# EV-S3-05: Context & Token Budget Measurements (docs/tdq/token-budget.json & plugin files)
+
+docs/tdq/token-budget.json (cap TRAN_TOKEN = 3500 in token_budget.py:46):
+- skills/tdq-plan/references/plan-template.md: 3465 tok (99.0% of cap, 7313 B, 126 L, sha_match=True)
+- skills/tdq-qc-report/references/report-template.md: 3433 tok (98.1% of cap, 10314 B, 165 L, sha_match=True)
+- skills/tdq-spec/references/spec-template.md: 3370 tok (96.3% of cap, 6959 B, 153 L, sha_match=True)
+- skills/tdq-qc-report/references/qc.md: 3344 tok (95.5% of cap, 10487 B, 162 L, sha_match=True)
+- skills/tdq-deep/references/soul.md: 2310 tok (8150 B, 146 L, sha_match=True)
+- skills/tdq-conventions/references/soul.md: 2310 tok (8150 B, DUPLICATE at root skills/, MISSING in plugins/tdq-workflow-agy/)
+- skills/tdq-spec/references/archify-ba.md: 1328 tok (5316 B, 49 L, sha_match=True)
+
+SKILL.md sizes in plugins/tdq-workflow-agy/skills/:
+- tdq-setup/SKILL.md: 68 L, 5116 B (~1462 est_tok)
+- tdq-deep/SKILL.md: 47 L, 3736 B (~1067 est_tok)
+- tdq-qc-report/SKILL.md: 34 L, 2631 B (~752 est_tok)
+- tdq-spec/SKILL.md: 31 L, 2625 B (~750 est_tok)
+- tdq-plan/SKILL.md: 28 L, 2084 B (~595 est_tok)
+
+Silent token_budget gap:
+- `py -3 -B -X utf8 plugins/tdq-workflow-agy/scripts/token_budget.py --kiem` exits 0 silently because `plugins/tdq-workflow-agy/docs/tdq/token-budget.json` does not exist and `token_budget.py:128` returns `[]` when lockfile is absent.

@@ -1,0 +1,31 @@
+# Source 1: hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs:195-207, 223-230
+    let bytes = raw_target.as_bytes();
+    let after_drive = if bytes.len() >= 2 && bytes[1] == b':' {
+        &raw_target[2..]
+    } else {
+        raw_target
+    };
+    if after_drive.contains(':') ... { return false; }
+...
+    let fname = rel.rsplit('/').next().unwrap_or(&rel).to_ascii_lowercase();
+    let ext_ok = fname.ends_with(".md") || fname.ends_with(".json") || fname.ends_with(".jsonl");
+    if !ext_ok ... { return false; }
+
+# Source 2: hooks/rust/tdq-dispatch/src/events/session_start.rs:387-400
+fn handle_session_start_silent_on_idle(workspace_root: &Path) -> RouteOutcome {
+    let Some(state) = read_tdq_state(workspace_root) else {
+        return RouteOutcome::Decided(HookDecision::empty_json());
+    };
+    let req = state.active_request.as_deref().map(str::trim).unwrap_or("");
+    let phase = effective_phase(&state);
+    if req.is_empty() || phase == "idle" {
+        return RouteOutcome::Decided(HookDecision::empty_json());
+    }
+
+# Source 3: hooks/rust/tdq-dispatch/src/events/stop_streak.rs:269-297
+fn handle_stop_deep_only(payload: &HookPayload, workspace_root: &Path) -> RouteOutcome {
+    if is_terminal_stop(payload) || payload.continuation_active == Some(true) {
+        return RouteOutcome::Decided(HookDecision::empty_json());
+    }
+    let Some(state) = read_tdq_state(workspace_root) else { ... };
+    // Never checks detect_subagent_role(payload, workspace_root, &sid) or .tdq-worktrees!

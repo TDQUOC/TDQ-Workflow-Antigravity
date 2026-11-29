@@ -1,0 +1,32 @@
+# Source 1: hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs:2004-2026 (v1 handle_command_tool)
+            if role_opt.is_some()
+                && !matches!(effective_phase(state), "implement" | "qc")
+                && parsed.mutates_outside_docs()
+            {
+                return deny_with_block(
+                    workspace_root, sid, "TEAM",
+                    "A sub-agent may not mutate the project through Bash/PowerShell before implement.",
+                );
+            }
+            let step3b_exempt = parsed.is_pure_intake_branch_create()
+                && matches!(effective_phase(state), "analyze" | "idle");
+            if role_opt.is_none() && !step3b_exempt && parsed.mutates_outside_docs_any() {
+                if let Some(gate) = cong_dang_cho(state) {
+                    return deny_with_block(
+                        workspace_root, sid, "APPROVE",
+                        &format!("{} has no recorded approval for shell write.", gate),
+                    );
+                }
+            }
+
+# Source 2: hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs:2641-2662, 2749-2886 (v2 handle_shell_guard_v2)
+    pub fn mutates_protected_tdq_via_shell(cmd: &str) -> bool {
+        let low = cmd.replace('\\', "/").to_ascii_lowercase();
+        let targets_protected = low.contains("state.json")
+            || low.contains("docs/tdq/state.md")
+            || low.contains(".tdq-runtime")
+            || low.contains("docs/tdq/mcp-policy.json");
+        ...
+        has_mutator && !low.contains("tdq_state.py") && !low.contains("mcp_policy.py")
+    }
+// handle_shell_guard_v2 never calls cong_dang_cho(state), check_p1_zero_downgrade_guard, or mutates_outside_docs*!

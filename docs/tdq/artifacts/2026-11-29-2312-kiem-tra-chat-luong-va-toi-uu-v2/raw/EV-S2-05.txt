@@ -1,0 +1,49 @@
+=== BROKEN REFERENCES INSIDE plugins/tdq-workflow-agy/scripts/*.py ===
+scripts/tdq_team.py:2131: _HANDOFF_SCHEMA_PATH = os.path.join(
+scripts/tdq_team.py:2132:     os.path.dirname(SCRIPTS_DIR), "skills", "tdq-conventions", "references", "handoff-schema.json"
+scripts/tdq_team.py:2133: )
+scripts/tdq_team.py:2508:             os.path.join(project, "skills", "tdq-conventions", "references", "handoff-schema.json")
+scripts/tdq_team.py:2831:     tier_info = tdq_config.resolve_model_for_role(
+scripts/tdq_team.py:2832:         "tdq-build-resolver", attempt=len(failures) + 1, cwd=project
+scripts/tdq_team.py:2838:         "recommended_agent": "tdq-build-resolver",
+scripts/tdq_config.py:151:     "tdq-refactor-cleaner": 2,
+scripts/tdq_config.py:152:     "refactor-cleaner": 2,
+scripts/tdq_config.py:153:     "tdq-build-resolver": 2,
+scripts/tdq_config.py:154:     "build-resolver": 2,
+scripts/tdq_config.py:159:     "tdq-debugger": 3,
+scripts/tdq_config.py:160:     "debugger": 3,
+scripts/tdq_config.py:161:     "tdq-security-reviewer": 4,
+scripts/tdq_config.py:162:     "security-reviewer": 4,
+scripts/tdq_state.py:41: VALID_MODES = ("main", "subagent", "codex")
+scripts/tdq_state.py:197:     table in skills/tdq-build/references/rules/chung.md.
+scripts/tdq_state.py:1587:             "skills/tdq-intake/references/scope-round.md, or write one line skipping it with a reason",
+scripts/tdq_state.py:1831:     return _SCRIPT_PATH.sub(r'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/\1"', cmd)
+scripts/tdq_state.py:1838:     (add --plugin-root for the skills/tdq-conventions copy — paths per conventions §1).
+scripts/tdq_state.py:1911:         "python3 scripts/tdq_codex.py check --json — Codex not runnable means STOP and "
+scripts/tdq_state.py:1913:         "Per task: snapshot the mark first (python3 scripts/tdq_vungfile.py chup-moc), "
+scripts/tdq_state.py:1915:         "python3 scripts/tdq_codex.py run <task-id> — the file zone and the locked zone "
+scripts/tdq_state.py:1917:         "Rerun the test and audit the zone (python3 scripts/tdq_vungfile.py hau-kiem); "
+scripts/tdq_state.py:1922:         "python3 scripts/tdq_codex.py cleanup at the end of the turn — the temporary "
+scripts/tdq_state.py:2059: CODEX_CHECK_REL = os.path.join("scripts", "tdq_codex.py")
+scripts/tdq_state.py:2069:         return False, "chưa có tầng CLI Codex (scripts/tdq_codex.py)"  # i18n-allow
+scripts/tdq_state.py:2223:                    must sit on top — see hooks/scripts/session_start.py).
+scripts/tdq_state.py:2936:             "Tạo hoặc đăng ký plan qua `python3 scripts/tdq_skill_eval.py plan` rồi `set eval_plan_file=<path>`."
+scripts/tdq_state.py:3008:             "Chạy `python3 scripts/tdq_skill_eval.py run/report` hoặc kiểm tra chứng cứ trước khi sang report."
+scripts/tdq_state.py:3708:                           "the level table lives in skills/tdq-build/references/qc.md)")
+scripts/tdq_setup.py:1222: - Skill báo `Unknown skill` → plugin chưa bật ở project này: đọc `{goc}/skills/tdq-intake/SKILL.md`, thay `{bien_plugin}` bằng `{goc}`, làm theo; nhắc người dùng chạy lệnh setup ở trên để bật plugin.
+scripts/tdq_setup.py:1259:     `${CLAUDE_PLUGIN_ROOT}` là biến của tầng hook/plugin và KHÔNG được expand trong `CLAUDE.md`
+scripts/tdq_setup.py:1266:                                  bien_plugin="${CLAUDE_PLUGIN_ROOT}")
+scripts/tdq_setup.py:1290: - Skill báo `Unknown skill` → plugin chưa bật ở project này: đọc `{goc}/skills/tdq-intake/SKILL.md`, thay `{bien_plugin}` bằng `{goc}`, làm theo; nhắc người dùng chạy lệnh setup ở trên để bật plugin.
+scripts/tdq_setup.py:1709:     if _tim_cong_cu("codex"):
+scripts/tdq_setup.py:1711:             import tdq_codex_mcp
+scripts/tdq_setup.py:1712:             tdq_codex_mcp.khai_mcp_codex()
+scripts/tdq_setup.py:1713:             tdq_codex_mcp.khai_hook_codex(project)
+scripts/tdq_ten_lenh.py:136:             f"`{LENH_PYTHON_WINDOWS} scripts/tdq_checkportable.py setup --shim`.")
+scripts/tdq_rust_cli.py:94:     candidates = [
+scripts/tdq_rust_cli.py:95:         *(root / "bin" / name for name in names),
+scripts/tdq_rust_cli.py:96:         *(root / "plugins" / "tdq-workflow-agy" / "bin" / name for name in names),
+scripts/tdq_rust_cli.py:97:         root / "hooks" / "rust" / "tdq-dispatch" / "target" / "release" / native_exe,
+scripts/tdq_rust_cli.py:108:     manifests = (
+scripts/tdq_rust_cli.py:109:         root / "plugins" / "tdq-workflow-agy" / "plugin.json",
+scripts/tdq_rust_cli.py:110:         root / ".claude-plugin" / "plugin.json",
+scripts/tdq_test.py:100: SOURCE_DIRS = ("scripts", "hooks/scripts")

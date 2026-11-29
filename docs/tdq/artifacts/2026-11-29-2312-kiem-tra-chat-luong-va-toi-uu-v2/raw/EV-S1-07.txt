@@ -1,0 +1,40 @@
+# Source 1: plugins/tdq-workflow-agy/scripts/tdq_setup_probe.mjs:322-345
+function probeArchify(env) {
+  const explicit = String(env?.ARCHIFY_ROOT || "").trim();
+  if (explicit) { ... }
+  const home = env?.HOME || env?.USERPROFILE || "";
+  if (!home) {
+    return { usable: false, path: null, root: null, version: null, reason: "not_found" };
+  }
+  const candidates = [
+    path.join(home, ".local", "share", "archify"),
+    path.join(home, "Documents", "archify"),
+  ];
+  for (const root of candidates) {
+    const hit = resolveArchifyEntry(root);
+    if (hit) {
+      return { usable: true, path: hit.bin, root: hit.root, version: hit.version, reason: "ok" };
+    }
+  }
+  return { usable: false, path: null, root: null, version: null, reason: "not_found" };
+}
+
+# Source 2: plugins/tdq-workflow-agy/scripts/tdq_simulate_verify.py:342-348, 1097-1105, 1293-1305
+    fake_home = sandbox / "home"
+    ...
+    env["HOME"] = str(fake_home)
+    env["USERPROFILE"] = str(fake_home)
+...
+    layers["T1"] = _run_t1_manifest_and_probe(root, s_env, deadline, log_file)
+...
+    layers["T5"] = _run_t5_rtk_and_archify(sample_repo, sandbox, s_env, ...)
+// _probe_archify_sandbox(sandbox, timeout_sec) does NOT pass s_env into archify_delivery.check_environment()!
+
+# Source 3: plugins/tdq-workflow-agy/scripts/archify_delivery.py:106-138
+    home_dir = Path.home()
+    candidates.append(home_dir / ".local" / "share" / "archify")
+    candidates.append(home_dir / "Documents" / "archify")
+    ...
+    for parent in current_file.parents[:6]:
+        candidates.append(parent / "archify")
+    candidates.append(Path.cwd().parent / "archify")

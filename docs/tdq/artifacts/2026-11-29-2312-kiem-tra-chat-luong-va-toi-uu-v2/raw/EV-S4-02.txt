@@ -1,0 +1,226 @@
+elapsed_ms=7857.9 rc=0
+--- STDOUT ---
+{
+  "schema_version": 1,
+  "core_gate": "PASS",
+  "optional_gate": "SKIPPED",
+  "temp_cleaned": true,
+  "config_untouched": true,
+  "elapsed_sec": 7.665,
+  "plugin_root": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\plugins\\tdq-workflow-agy",
+  "data_dir": "C:\\Users\\admin\\.gemini\\antigravity\\plugin_data\\tdq-workflow-agy",
+  "layers": {
+    "T1": {
+      "status": "PASS",
+      "gate": "core",
+      "elapsed_ms": 733.89,
+      "details": {
+        "layout": "compiled",
+        "manifest_errors": [],
+        "agy_validate": {
+          "ok": true,
+          "skipped": false,
+          "elapsed_ms": 186.01,
+          "findings": []
+        },
+        "toolchain": {
+          "schema_version": 1,
+          "platform": "win32",
+          "arch": "x64",
+          "probed_at": "2026-11-29T16:29:11Z",
+          "git": {
+            "usable": true,
+            "path": "C:\\Program Files\\Git\\cmd\\git.exe",
+            "version": "2.56.0",
+            "reason": "ok"
+          },
+          "node": {
+            "usable": true,
+            "path": "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\23124_1795969750298\\node.exe",
+            "version": "24.21.0",
+            "reason": "ok",
+            "major": 24,
+            "min_major": 18
+          },
+          "uv": {
+            "usable": false,
+            "path": null,
+            "version": null,
+            "reason": "not_found"
+          },
+          "python": {
+            "usable": true,
+            "path": "C:\\Users\\admin\\.gemini\\antigravity\\bin\\python3.cmd",
+            "command": "python3",
+            "version": "3.13.15",
+            "windowsapps_rejected": false,
+            "reason": "ok"
+          },
+          "agy": {
+            "usable": true,
+            "path": "C:\\Users\\admin\\AppData\\Local\\agy\\bin\\agy.exe",
+            "version": "1.4.12",
+            "reason": "ok"
+          },
+          "agent-lsp": {
+            "usable": true,
+            "path": "C:\\Users\\admin\\.local\\bin\\agent-lsp.exe",
+            "version": "0.19.2",
+            "reason": "ok"
+          },
+          "rtk": {
+            "usable": true,
+            "path": "C:\\Users\\admin\\.local\\bin\\rtk.exe",
+            "version": "1.2.0",
+            "reason": "ok"
+          },
+          "rg": {
+            "usable": true,
+            "path": "C:\\Users\\admin\\.local\\bin\\rg.exe",
+            "version": "15.2.0",
+            "reason": "ok"
+          },
+          "browser": {
+            "usable": true,
+            "path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+            "version": null,
+            "reason": "ok"
+          },
+          "archify": {
+            "usable": false,
+            "path": null,
+            "root": null,
+            "version": null,
+            "reason": "not_found"
+          },
+          "elapsed_ms": 478,
+          "ok": true,
+          "invoke_ms": 539.76
+        }
+      }
+    },
+    "T2": {
+      "status": "PASS",
+      "gate": "core",
+      "elapsed_ms": 95.01,
+      "details": {
+        "engine": "rust_binary",
+        "events": {
+          "SessionStart": {
+            "returncode": 0,
+            "elapsed_ms": 15.54,
+            "json_ok": true,
+            "hot_ok": true,
+            "err_head": ""
+          },
+          "PreToolUse": {
+            "returncode": 0,
+            "elapsed_ms": 15.21,
+            "json_ok": true,
+            "hot_ok": true,
+            "err_head": ""
+          },
+          "Stop": {
+            "returncode": 0,
+            "elapsed_ms": 15.75,
+            "json_ok": true,
+            "hot_ok": true,
+            "err_head": ""
+          }
+        }
+      }
+    },
+    "T3": {
+      "status": "PASS",
+      "gate": "core",
+      "elapsed_ms": 829.02,
+      "details": {
+        "lsp": {
+          "ok": true,
+          "tools_count": 65,
+          "latency_ms": 184.35
+        },
+        "caveman": {
+          "shrink_verified": true,
+          "wrapper_mode": "node_launcher",
+          "tools_count": 65,
+          "latency_ms": 260.47
+        }
+      }
+    },
+    "T4": {
+      "status": "PASS",
+      "gate": "core",
+      "elapsed_ms": 1996.25,
+      "details": {
+        "lsp_semantic": {
+          "symbol_found": true,
+          "rung6_ok": true
+        },
+        "graphify": {
+          "status": "PASS",
+          "update_ms": 480.79,
+          "query_ms": 375.02,
+          "detail": "Graph: graphify-out/graph.json (12 nodes) | Traversal: BFS depth=2 | Start: ['calc_sum()'] | 4 nodes found\n\nNODE calc_su"
+        }
+      }
+    },
+    "T5": {
+      "status": "PASS",
+      "gate": "core",
+      "elapsed_ms": 3583.74,
+      "details": {
+        "rtk_rg": {
+          "status": "PASS",
+          "collision": false,
+          "rg_ms": 24.81
+        },
+        "archify": {
+          "status": "PASS",
+          "output_path": "C:\\Users\\admin\\AppData\\Local\\Temp\\tdq_sim_cwo9ty_f\\archify\\sim-preview.html",
+          "bytes": 110619
+        }
+      }
+    },
+    "T6": {
+      "status": "PASS",
+      "gate": "core",
+      "elapsed_ms": 35.92,
+      "details": {
+        "agents_count": 4,
+        "invalid_agents": [],
+        "subagent_hooks": {
+          "PreToolUse:explorer_artifact": {
+            "returncode": 0,
+            "elapsed_ms": 17.3,
+            "json_ok": true,
+            "decision": "allow",
+            "err_head": ""
+          },
+          "PreToolUse:explorer_state_deny": {
+            "returncode": 0,
+            "elapsed_ms": 16.65,
+            "json_ok": true,
+            "decision": "deny",
+            "err_head": ""
+          }
+        }
+      }
+    }
+  },
+  "optional_addons": {
+    "chrome_devtools": {
+      "status": "PASS",
+      "reason": "ready",
+      "chrome_path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+    },
+    "tavily_primary": {
+      "status": "SKIPPED",
+      "reason": "skipped_no_key"
+    }
+  },
+  "errors": []
+}
+
+--- STDERR ---
+

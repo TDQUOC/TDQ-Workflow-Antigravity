@@ -1,0 +1,33 @@
+=== BROKEN MARKDOWN LINKS, BACKTICK PATHS, AND DEAD REFS IN plugins/tdq-workflow-agy/skills/ ===
+LINK skills/tdq-plan/references/plan-template.md:7 -> [planner-rules.md](planner-rules.md)
+LINK skills/tdq-plan/references/plan-template.md:7 -> [plan-examples.md](plan-examples.md)
+LINK skills/tdq-plan/references/plan-template.md:8 -> [plan-template-co-che.md](plan-template-co-che.md)
+LINK skills/tdq-plan/references/plan-template.md:9 -> [plan-template-huong-dan.md](plan-template-huong-dan.md)
+REF  skills/tdq-plan/references/plan-template.md:17 -> Mode thực thi: <main|subagent|codex> — <lý do> (ĐỀ XUẤT, user chốt lúc duyệt)
+LINK skills/tdq-plan/references/plan-template.md:37 -> [subagent-tuning.md](../../tdq-conventions/references/subagent-tuning.md)
+LINK skills/tdq-plan/references/plan-template.md:90 -> [plan-template-co-che.md](plan-template-co-che.md)
+LINK skills/tdq-plan/references/plan-template.md:94 -> [plan-template-co-che.md](plan-template-co-che.md)
+LINK skills/tdq-plan/references/plan-template.md:106 -> [plan-template-co-che.md](plan-template-co-che.md)
+LINK skills/tdq-plan/references/plan-template.md:126 -> [plan-template-huong-dan.md](plan-template-huong-dan.md)
+REF  skills/tdq-qc-report/references/qc.md:30 -> python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_state.py" get muc_qc
+REF  skills/tdq-qc-report/references/qc.md:63 -> = unbounded); at `full`, call lightweight `tdq-security-reviewer` / `tdq-reviewer` on risky diffs.
+REF  skills/tdq-qc-report/references/qc.md:77 -> Next step: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_state.py" set phase=report`.
+REF  skills/tdq-qc-report/references/qc.md:87 -> - QC-F1 — run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_meta_gate.py"` (`Auto Meta-Gate`, 1-line PASS/FAIL) and `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_test.py" smoke-e2e --changed` at `full`/`ultra`. Then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_test.py" tron-bo --workers auto --fresh --reuse off` once after the last source edit (`lite`: touched area only). Record real output, `tdq_test.py so` (runs, radius misses), and executed/reused/joined counts; keep long logs on disk and quote failures.
+PATH skills/tdq-qc-report/references/qc.md:93 -> `skills/tdq-conventions/references/clean-code.md`
+LINK skills/tdq-qc-report/references/qc.md:95 -> [contract](../../tdq-conventions/references/ultracode.md)
+LINK skills/tdq-qc-report/references/qc.md:96 -> [vision-test-loop.md](vision-test-loop.md)
+LINK skills/tdq-qc-report/references/qc.md:96 -> [skill eval](skill-eval.md)
+LINK skills/tdq-qc-report/references/qc.md:110 -> [investigate-mode.md](../../tdq-conventions/references/investigate-mode.md)
+LINK skills/tdq-qc-report/references/qc.md:158 -> [qc-vong-fix.md](qc-vong-fix.md)
+LINK skills/tdq-qc-report/references/report-template.md:32 -> [Archify lifecycle](archify-lifecycle.md)
+LINK skills/tdq-qc-report/references/report-template.md:49 -> [user-facing-block.md](../../tdq-conventions/references/user-facing-block.md)
+REF  skills/tdq-qc-report/references/report-template.md:93 -> python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_state.py" set loai_request=null nhanh_goc=null nhanh_request=null
+REF  skills/tdq-qc-report/references/report-template.md:99 -> Next step: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_state.py" set phase=idle`
+LINK skills/tdq-qc-report/references/report-template.md:106 -> [user-facing-block.md](../../tdq-conventions/references/user-facing-block.md)
+PATH skills/tdq-setup/SKILL.md:23 -> `scripts/bootstrap.ps1`
+PATH skills/tdq-setup/SKILL.md:23 -> `scripts/bootstrap.sh`
+REF  skills/tdq-spec/references/archify-ba.md:28 -> python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_archify.py" check
+REF  skills/tdq-spec/references/archify-ba.md:29 -> python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_archify.py" render --type explainer --candidate "docs/tdq/artifacts/<slug>/truoc-sau.archify.md" --out "docs/tdq/spec/<slug>-preview.html" --document "docs/tdq/spec/<slug>.md" --request "<slug>" --lane full --evidence-kind planned
+REF  skills/tdq-spec/references/archify-ba.md:39 -> python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_archify.py" verify --document "docs/tdq/spec/<slug>.md" --manifest "docs/tdq/spec/<slug>-preview.manifest.json"
+REF  skills/tdq-spec/references/archify-ba.md:40 -> python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_archify.py" open "docs/tdq/spec/<slug>-preview.html"
+REF  skills/tdq-spec/references/archify-ba.md:41 -> python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_archify.py" serve "docs/tdq/spec" --port 8765

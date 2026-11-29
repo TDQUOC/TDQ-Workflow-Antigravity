@@ -1,0 +1,1 @@
+Targeted pytest run confirms test_team_chong_conflict.py:96 skips unconditionally (no argparse --help on tdq_state.py) and test_team_mode.py:1618 skips on Windows due to os.chmod(0o500) semantics; zero pytest coverage exists for rules/lang-*.md glob trigger schemas or install.py Caveman preservation, and test_team_packet_v2.py:596 still asserts deleted tdq-build-resolver.

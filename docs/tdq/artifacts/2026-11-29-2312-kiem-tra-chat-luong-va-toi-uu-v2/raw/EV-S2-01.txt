@@ -1,0 +1,31 @@
+=== 1. RUST BINARIES ACROSS 3 LAYERS + TARGET RELEASE ===
+C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity\bin\tdq-dispatch.exe: size=2818560 sha256=a111a049c7f4ee95963afe297683c349fce2ddda761cd47d00e17660f4f78406 version='tdq-dispatch 0.111.0 (e1341f32)'
+C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity\hooks\rust\tdq-dispatch\target\release\tdq-dispatch.exe: size=2872832 sha256=fa01e5f89d9b054c4f2560aad4f1f81e68ecae694b0c59463845a9d3730109f6 version='tdq-dispatch 2.0.0 (a73c91a4)'
+C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity\plugins\tdq-workflow-agy\bin\tdq-dispatch.exe: size=2872832 sha256=fa01e5f89d9b054c4f2560aad4f1f81e68ecae694b0c59463845a9d3730109f6 version='tdq-dispatch 2.0.0 (a73c91a4)'
+C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy\bin\tdq-dispatch.exe: size=2872832 sha256=fa01e5f89d9b054c4f2560aad4f1f81e68ecae694b0c59463845a9d3730109f6 version='tdq-dispatch 2.0.0 (a73c91a4)'
+REPO/bin/tdq-dispatch-linux-x86_64: size=3275864 sha256=c29ac70c1056736c contains_0.111.0=True contains_2.0.0=False
+REPO/bin/tdq-dispatch-darwin-arm64: size=2519632 sha256=14e2073a65168c59 contains_0.111.0=True contains_2.0.0=False
+PLUGIN/bin/tdq-dispatch-linux-x86_64: size=3275864 sha256=c29ac70c1056736c contains_0.111.0=True contains_2.0.0=False
+PLUGIN/bin/tdq-dispatch-darwin-arm64: size=2519632 sha256=14e2073a65168c59 contains_0.111.0=True contains_2.0.0=False
+LOCAL/bin/tdq-dispatch-linux-x86_64: size=3275864 sha256=c29ac70c1056736c contains_0.111.0=True contains_2.0.0=False
+LOCAL/bin/tdq-dispatch-darwin-arm64: size=2519632 sha256=14e2073a65168c59 contains_0.111.0=True contains_2.0.0=False
+
+=== 2. LIVE tdq_rust_cli RESOLUTION (repo scripts/ vs plugin scripts/) ===
+stdout: resolve: C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity\bin\tdq-dispatch.exe
+verify: False
+stderr: [2026-11-29T23:30:09] tdq_rust_cli: version mismatch for tdq-dispatch.exe: got 0.111.0, expected 2.0.0
+
+=== 3. PLUGIN vs LOCAL DIFF SUMMARY ===
+agents/tdq-explorer.md: plugin_sha=f2af31f49b18 local_sha=445bfa9b1398 norm_eq=True plugin_crlf=18 local_crlf=0
+agents/tdq-implementer.md: plugin_sha=536d37b5d231 local_sha=b7f6a128406a norm_eq=True plugin_crlf=19 local_crlf=0
+agents/tdq-qc-tester.md: plugin_sha=58829106f0f1 local_sha=12dd5b1db2db norm_eq=True plugin_crlf=16 local_crlf=0
+agents/tdq-reviewer.md: plugin_sha=d760803ef3b6 local_sha=2de8a6f4eb18 norm_eq=True plugin_crlf=18 local_crlf=0
+hooks.json: plugin_sha=cc6fecbad602 local_sha=de01647fc126 norm_eq=True plugin_crlf=52 local_crlf=0
+mcp_config.json: plugin_sha=d48655e7e33f local_sha=f40e29916373 norm_eq=False plugin_crlf=0 local_crlf=46
+plugin.json: plugin_sha=e65e382de012 local_sha=f7d2f476f234 norm_eq=True plugin_crlf=27 local_crlf=0
+rules/AGENTS.md: plugin_sha=6f27a0920191 local_sha=3637c171ffea norm_eq=True plugin_crlf=22 local_crlf=0
+rules/domain-deep-workflow.md: plugin_sha=76d3691f7476 local_sha=c72ae08a6425 norm_eq=True plugin_crlf=25 local_crlf=0
+rules/domain-mcp-first.md: plugin_sha=b364ed225ae8 local_sha=a14a8f30c990 norm_eq=True plugin_crlf=10 local_crlf=0
+skills/tdq-deep/references/soul.md: plugin_sha=a251c321d70d local_sha=46c9eea0b93a norm_eq=True plugin_crlf=146 local_crlf=0
+tdq-config.json: plugin_sha=b7f08e68c2a6 local_sha=9103074a9052 norm_eq=True plugin_crlf=84 local_crlf=0
+local-only file: mcp_config.json.bak exists=True

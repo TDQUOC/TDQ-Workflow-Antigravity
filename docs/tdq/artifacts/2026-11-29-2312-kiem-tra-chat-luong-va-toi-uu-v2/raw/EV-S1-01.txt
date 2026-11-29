@@ -1,0 +1,53 @@
+# Source 1: hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs:2313-2333
+        /// Resolve profile: CLI flag > env > project config > plugin config > `guided`.
+        pub fn resolve(cli_override: Option<Self>, workspace_root: &Path) -> Self {
+            if let Some(p) = cli_override {
+                return p;
+            }
+            if let Ok(env_raw) = std::env::var("TDQ_ENFORCEMENT_PROFILE") {
+                if let Some(p) = Self::from_str_opt(&env_raw) {
+                    return p;
+                }
+            }
+            let proj_cfg = workspace_root.join("docs").join("tdq").join("config.json");
+            if let Some(p) = read_profile_from_file(&proj_cfg) {
+                return p;
+            }
+            if let Some(val) = read_plugin_config_json(workspace_root) {
+                if let Some(p) = extract_profile_from_val(&val) {
+                    return p;
+                }
+            }
+            Self::Guided
+        }
+
+# Source 2: plugins/tdq-workflow-agy/hooks.json:13-41
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --profile guided --edit-guard"
+          }
+        ]
+      },
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --profile guided --shell-guard"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp_.*(delete|remove|drop|destroy|purge|truncate|wipe|reset|deploy|push|exec|execute|run|start_lsp|blast_radius)|call_mcp_tool",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --profile guided --mcp-guard"
+          }
+        ]
+      }
+    ]

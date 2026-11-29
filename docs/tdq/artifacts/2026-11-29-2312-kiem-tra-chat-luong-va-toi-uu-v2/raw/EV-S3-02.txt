@@ -1,0 +1,26 @@
+# EV-S3-02: Broken Relative Links & Missing Referenced Docs in plugins/tdq-workflow-agy
+
+BROKEN: plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md:7 -> planner-rules.md (missing plugins/tdq-workflow-agy/skills/tdq-plan/references/planner-rules.md)
+BROKEN: plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md:7 -> plan-examples.md (missing plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-examples.md)
+BROKEN: plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md:8 -> plan-template-co-che.md (missing plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template-co-che.md)
+BROKEN: plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md:9 -> plan-template-huong-dan.md (missing plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template-huong-dan.md)
+BROKEN: plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md:37 -> ../../tdq-conventions/references/subagent-tuning.md (missing plugins/tdq-workflow-agy/skills/tdq-conventions/references/subagent-tuning.md)
+BROKEN: plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md:90 -> plan-template-co-che.md (missing plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template-co-che.md)
+BROKEN: plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md:94 -> plan-template-co-che.md (missing plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template-co-che.md)
+BROKEN: plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md:106 -> plan-template-co-che.md (missing plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template-co-che.md)
+BROKEN: plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md:126 -> plan-template-huong-dan.md (missing plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template-huong-dan.md)
+BROKEN: plugins/tdq-workflow-agy/skills/tdq-qc-report/references/qc.md:95 -> ../../tdq-conventions/references/ultracode.md (missing plugins/tdq-workflow-agy/skills/tdq-conventions/references/ultracode.md)
+BROKEN: plugins/tdq-workflow-agy/skills/tdq-qc-report/references/qc.md:96 -> vision-test-loop.md (missing plugins/tdq-workflow-agy/skills/tdq-qc-report/references/vision-test-loop.md)
+BROKEN: plugins/tdq-workflow-agy/skills/tdq-qc-report/references/qc.md:96 -> skill-eval.md (missing plugins/tdq-workflow-agy/skills/tdq-qc-report/references/skill-eval.md)
+BROKEN: plugins/tdq-workflow-agy/skills/tdq-qc-report/references/qc.md:110 -> ../../tdq-conventions/references/investigate-mode.md (missing plugins/tdq-workflow-agy/skills/tdq-conventions/references/investigate-mode.md)
+BROKEN: plugins/tdq-workflow-agy/skills/tdq-qc-report/references/qc.md:158 -> qc-vong-fix.md (missing plugins/tdq-workflow-agy/skills/tdq-qc-report/references/qc-vong-fix.md)
+BROKEN: plugins/tdq-workflow-agy/skills/tdq-qc-report/references/report-template.md:32 -> archify-lifecycle.md (missing plugins/tdq-workflow-agy/skills/tdq-qc-report/references/archify-lifecycle.md)
+BROKEN: plugins/tdq-workflow-agy/skills/tdq-qc-report/references/report-template.md:49 -> ../../tdq-conventions/references/user-facing-block.md (missing plugins/tdq-workflow-agy/skills/tdq-conventions/references/user-facing-block.md)
+BROKEN: plugins/tdq-workflow-agy/skills/tdq-qc-report/references/report-template.md:106 -> ../../tdq-conventions/references/user-facing-block.md (missing plugins/tdq-workflow-agy/skills/tdq-conventions/references/user-facing-block.md)
+
+Unlinked missing references:
+- plugins/tdq-workflow-agy/skills/tdq-deep/references/soul.md:65 -> `skills/tdq-conventions/references/soul.md` (Test-Path plugins/tdq-workflow-agy/skills/tdq-conventions = False)
+- plugins/tdq-workflow-agy/skills/tdq-deep/references/soul.md:146 -> `tests/test_soul_rules.py` (Test-Path = False)
+- plugins/tdq-workflow-agy/skills/tdq-qc-report/references/qc.md:93 -> `skills/tdq-conventions/references/clean-code.md` (missing)
+- plugins/tdq-workflow-agy/skills/tdq-qc-report/references/report-template.md:76 -> `tdq-intake` (skill removed in v2.0.0)
+- plugins/tdq-workflow-agy/skills/tdq-qc-report/references/qc.md:52,68 & report-template.md:16 -> `Part B`/`Part C`/`Part A` of `SKILL.md` (removed)

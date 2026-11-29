@@ -1,0 +1,31 @@
+# Source 1: Live command outputs (rtk 1.2.0 + tdq-dispatch 2.0.0)
+$ rtk rewrite -- '$env:FOO="a b"; git diff'
+$env:FOO=a b; rtk git diff
+
+$ rtk rewrite -- 'ls -Force 2>&1'
+rtk ls -Force 2>&1
+
+$ py -3 -B -X utf8 -c "<benchmark 3-run avg tdq-dispatch.exe --event PreToolUse --profile guided --shell-guard>"
+echo_hello 7.81 ms
+git_diff 55.46 ms
+py_c 42.79 ms
+
+# Source 2: hooks/rust/tdq-dispatch/src/command_parser.rs:676-679, 1287-1298
+        } else if !in_single
+            && !in_double
+            && (ch == ';' || ch == '&' || (split_pipe_nl && (ch == '|' || ch == '\n')))
+        {
+...
+    let rtk_cli = compiled_regex(
+        &RE_RTK_CLI,
+        r"(?i-u)(?:^|[;&|]\s*)(?:rtk|git|pytest|py|python3?|cargo|npm|pnpm|npx|go|ls|dir|find|fd|vitest|jest|eslint|ruff)\b",
+    );
+
+# Source 3: hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs:1458, 1529-1533, 1565-1607
+            | "sort-object" | "measure-object" | "ls" | "dir" | "cat" | "gc" | "gci"
+...
+        if !is_non_rtk_builtin(stem) && !(stem == "git" && is_short_git_subcmd(trim_seg)) {
+            all_builtins = false;
+        }
+    }
+    non_empty == 0 || all_builtins

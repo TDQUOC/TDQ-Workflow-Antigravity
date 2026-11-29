@@ -1,0 +1,15 @@
+# EV-S3-06: Rules Evaluation (AGENTS.md, domain-*.md, lang-*.md) vs AGY 2.0 Rules Spec
+
+CLI validation (`agy plugin validate --strict ./plugins/tdq-workflow-agy`):
+  skills 5 · agents 4 · rules 11 · hooks 3 · mcpServers 3 · sidecars 0 -> Validation passed.
+
+1) `lang-*.md` (7 files, 191-409 B each):
+- Use `trigger: glob` + `globs: "..."` -> VALID per https://antigravity.google/docs/rules.md (`globs (or glob): string, Required for glob`).
+- Gap: All 7 omit `description:` (`rules.md`: "recommended for all rules").
+- Portability bug: `lang-python.md:8` prescribes TDQ-internal `Import utf8_io` in all user Python projects; `lang-sql-migration.md:8` uses unexplained TDQ token `pha-huy`.
+
+2) `domain-*.md` (3 files) & `AGENTS.md` (22 L, 2199 B):
+- `domain-deep-workflow.md` (25 L, 2193 B, ~627 est_tok) duplicates `AGENTS.md` + `tdq-deep/SKILL.md` + `tdq-spec` + `tdq-plan` + `tdq-qc-report`, and introduces:
+  - Heading mismatch: `domain-deep-workflow.md:24` mandates English headings (`Before Request`, `After Request`, `What Was Tested`, `Test Result`) whereas `tdq-qc-report/SKILL.md:20-23` & `report-template.md:25-28` mandate Vietnamese (`Trước request`, `Sau request`, `Đã test gì`, `Kết quả test`).
+  - Terminology collision: `domain-deep-workflow.md:14` calls clean-code rules `7-Rung Lean Ladder (TDQ:GON)` while `tdq-setup/SKILL.md:25` calls search checks `Core 7-Rung Search Ladder`.
+- `AGENTS.md:3` & `spec-template.md:11` cite `skills/tdq-deep/references/soul.md`, while `soul.md:65`, `plan-template.md:16`, `qc.md:120`, `report-template.md:114` cite missing `skills/tdq-conventions/references/soul.md`.
