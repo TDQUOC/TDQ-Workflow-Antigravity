@@ -120,19 +120,28 @@ class TestCommandGate(unittest.TestCase):
         self.assertIn("[TDQ:SEARCH]", data["reason"])
         self.assertNotIn("overwrite", data)
 
-    def test_git_status_emits_overwrite_command_line(self):
-        payload = {
+    def test_git_status_skips_overwrite_while_git_log_rewrites(self):
+        status_payload = {
             "cwd": self.cwd,
             "session_id": "cmd-gate-git-status",
             "tool_name": "run_command",
             "tool_input": {"CommandLine": "git status"},
         }
-        proc = self._run_gate_cli(payload, extra_path=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        data = json.loads(proc.stdout)
+        status_proc = self._run_gate_cli(status_payload, extra_path=True)
+        self.assertEqual(status_proc.returncode, 0, status_proc.stderr)
+        self.assertEqual(json.loads(status_proc.stdout), {"decision": "allow"})
+
+        log_payload = {
+            "cwd": self.cwd,
+            "session_id": "cmd-gate-git-log",
+            "tool_name": "run_command",
+            "tool_input": {"CommandLine": "git log -n 5"},
+        }
+        log_proc = self._run_gate_cli(log_payload, extra_path=True)
+        self.assertEqual(log_proc.returncode, 0, log_proc.stderr)
         self.assertEqual(
-            data,
-            {"decision": "allow", "overwrite": {"CommandLine": "rtk git status"}},
+            json.loads(log_proc.stdout),
+            {"decision": "allow", "overwrite": {"CommandLine": "rtk git log -n 5"}},
         )
 
     def test_git_diff_with_rtk_rewrites_and_suppresses_output_remind(self):

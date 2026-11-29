@@ -8,7 +8,7 @@
 -->
 
 Used at step 6 of [tdq-plan](../SKILL.md), when the plan is approved but the user has not named
-a mode. The block follows
+a mode. Prefer `ask_question` native UI for the mode choice first (or fall back to the chat block below on CLI hosts). The block follows
 [user-facing-block.md](../../tdq-conventions/references/user-facing-block.md).
 
 ## Table of contents

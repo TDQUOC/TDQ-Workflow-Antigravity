@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "explainer",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-1339-fix-ui-gate-va-do-tre\\truoc-sau.archify.md",
+    "sha256": "b40c4733aa844a1e4a1de525289fd16c370af6457761c24b622b5319844dc7e7",
+    "bytes": 2729
+  },
+  "artifact": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-29-1339-fix-ui-gate-va-do-tre-preview.9000ca6cb5b84d699bcf62ed95ce2c7f.html",
+    "sha256": "967e840bf1114abeaf37222cf577ce98dff016c9777e1f9a4cdd924d85393031",
+    "bytes": 1594053
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "not-run"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-29-1339-fix-ui-gate-va-do-tre-preview.9000ca6cb5b84d699bcf62ed95ce2c7f.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-29-1339-fix-ui-gate-va-do-tre-preview.9000ca6cb5b84d699bcf62ed95ce2c7f.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2824,
+  "browserCheck": {
+    "requested": false,
+    "ran": false
+  }
+}

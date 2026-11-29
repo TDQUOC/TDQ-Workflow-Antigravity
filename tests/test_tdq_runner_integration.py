@@ -81,13 +81,22 @@ class Sample(unittest.TestCase):
             launch = result["process"]["execution"]["launch_options"]
             self.assertEqual(launch["workers"], workers)
             self.assertEqual(launch["numprocesses"], 0 if workers == 1 else workers)
-            self.assertEqual(launch["dist"], "no" if workers == 1 else "loadfile")
+            self.assertEqual(launch["dist"], "no" if workers == 1 else "loadgroup")
             self.assertFalse(launch["collect_only"])
             collection = result["process"]["collection"]["launch_options"]
             self.assertEqual(collection["numprocesses"], 0)
             self.assertTrue(collection["collect_only"])
             persisted = json.loads(Path(result["result_artifact"]["path"]).read_text(encoding="utf-8"))
             self.assertEqual(persisted["process"]["execution"]["launch_options"], launch)
+
+    def test_explicit_dist_cli_override_keeps_loadfile_supported(self):
+        self.source("def test_ok(): assert True\n")
+        run = self.cli("--silent", "--workers", "2", "--dist", "loadfile", "--fresh", "--reuse", "off")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        marker = next(line for line in run.stdout.splitlines() if line.startswith("TDQ_RESULT "))
+        artifact = json.loads(marker.removeprefix("TDQ_RESULT "))
+        result = json.loads(Path(artifact["path"]).read_text(encoding="utf-8"))
+        self.assertEqual(result["process"]["execution"]["launch_options"]["dist"], "loadfile")
 
     def test_requested_parallel_cannot_certify_actual_serial_launch(self):
         self.source("def test_ok(): assert True\n")

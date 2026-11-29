@@ -238,11 +238,11 @@ class TestSkipAndRewrite(unittest.TestCase):
         cmd1 = "py -3 -X utf8 scripts/tdq_state.py next"
         cmd2 = "cd sub && python3 scripts/tdq_lsp.py check"
         cmd3 = "python3 scripts/doc_lint.py docs/"
-        commit = 'git commit -m "fix scripts/tdq_state.py and git diff and pytest"'
+        git_log_msg = 'git log --grep="fix scripts/tdq_state.py and git diff and pytest"'
         self.assertTrue(rtk.should_skip_rewrite(cmd1)[0])
         self.assertTrue(rtk.should_skip_rewrite(cmd2)[0])
         self.assertTrue(rtk.should_skip_rewrite(cmd3)[0])
-        self.assertFalse(rtk.should_skip_rewrite(commit)[0])
+        self.assertFalse(rtk.should_skip_rewrite(git_log_msg)[0])
 
     def test_skip_venv_and_python_m_pytest(self):
         self.assertTrue(rtk.should_skip_rewrite("py -3 -m pytest tests/x.py -q")[0])
@@ -264,7 +264,7 @@ class TestSkipAndRewrite(unittest.TestCase):
             rtk.should_skip_rewrite("git diff", role="tdq-reviewer")[0]
         )
         self.assertFalse(
-            rtk.should_skip_rewrite("git status", role="tdq-qc-tester")[0]
+            rtk.should_skip_rewrite("git log -n 5", role="tdq-qc-tester")[0]
         )
         self.assertFalse(
             rtk.should_skip_rewrite("git diff HEAD~1", role="implementer")[0]
@@ -305,33 +305,33 @@ class TestSkipAndRewrite(unittest.TestCase):
         for rc in (0, 3):
             def ok_runner(argv, _rc=rc, **kw):
                 return SimpleNamespace(
-                    returncode=_rc, stdout="rtk git status\n", stderr=""
+                    returncode=_rc, stdout="rtk git diff HEAD~1\n", stderr=""
                 )
 
             with mock.patch("shutil.which", return_value="C:/bin/rtk.exe"):
                 out, changed, _ = rtk.rewrite_command(
-                    "git status", runner=ok_runner, probe_fn=probe_ok
+                    "git diff HEAD~1", runner=ok_runner, probe_fn=probe_ok
                 )
             self.assertTrue(changed)
-            self.assertEqual(out, "rtk git status")
+            self.assertEqual(out, "rtk git diff HEAD~1")
 
         def rc1_runner(argv, **kw):
             return SimpleNamespace(returncode=1, stdout="", stderr="")
 
         out, changed, _ = rtk.rewrite_command(
-            "git status", runner=rc1_runner, probe_fn=probe_ok
+            "git diff HEAD~1", runner=rc1_runner, probe_fn=probe_ok
         )
         self.assertFalse(changed)
-        self.assertEqual(out, "git status")
+        self.assertEqual(out, "git diff HEAD~1")
 
         def boom(argv, **kw):
             raise subprocess.TimeoutExpired(argv, 2.0)
 
         out, changed, _ = rtk.rewrite_command(
-            "git status", runner=boom, probe_fn=probe_ok
+            "git diff HEAD~1", runner=boom, probe_fn=probe_ok
         )
         self.assertFalse(changed)
-        self.assertEqual(out, "git status")
+        self.assertEqual(out, "git diff HEAD~1")
 
     def test_powershell_qualifies_rtk_with_spaces_when_not_on_path(self):
         bin_space = r"C:\Users\My Name\.local\bin\rtk.exe"
@@ -342,7 +342,7 @@ class TestSkipAndRewrite(unittest.TestCase):
         def runner(argv, **kw):
             return SimpleNamespace(
                 returncode=0,
-                stdout="cd sub && rtk git status; echo 'rtk literal'\n",
+                stdout="cd sub && rtk git diff HEAD~1; echo 'rtk literal'\n",
                 stderr="",
             )
 
@@ -350,18 +350,20 @@ class TestSkipAndRewrite(unittest.TestCase):
             "shutil.which", return_value=None
         ):
             out, changed, _ = rtk.rewrite_command(
-                "cd sub && git status; echo 'rtk literal'",
+                "cd sub && git diff HEAD~1; echo 'rtk literal'",
                 runner=runner,
                 probe_fn=probe_ok,
             )
         self.assertTrue(changed)
-        expected = f"cd sub && & '{bin_space}' git status; echo 'rtk literal'"
+        expected = f"cd sub && & '{bin_space}' git diff HEAD~1; echo 'rtk literal'"
         self.assertEqual(out, expected)
 
     def test_builtin_skip_and_disk_rewrite_cache_respect_runner_and_invalidation(self):
         self.assertEqual(rtk.should_skip_rewrite("echo ok"), (True, "non_rtk_builtin"))
         self.assertEqual(rtk.should_skip_rewrite("Set-Location src"), (True, "non_rtk_builtin"))
-        self.assertFalse(rtk.should_skip_rewrite("cd sub && git status")[0])
+        for skipped in ("git status", "git branch -a", "git add .", "git -C repo commit -m x", "ls", "dir", "gci", "sls foo a.py"):
+            self.assertEqual(rtk.should_skip_rewrite(skipped), (True, "non_rtk_builtin"), skipped)
+        self.assertFalse(rtk.should_skip_rewrite("cd sub && git diff HEAD~1")[0])
 
         bin_path = os.path.join(self.tmp, "rtk.exe")
         with open(bin_path, "wb") as fh:
@@ -375,23 +377,23 @@ class TestSkipAndRewrite(unittest.TestCase):
         def count_runner(argv, **kw):
             nonlocal calls
             calls += 1
-            return SimpleNamespace(returncode=3, stdout="rtk git status\n", stderr="")
+            return SimpleNamespace(returncode=3, stdout="rtk git diff HEAD~1\n", stderr="")
 
         with mock.patch("tempfile.gettempdir", return_value=self.tmp), mock.patch(
             "shutil.which", return_value=bin_path
         ):
             # When runner is explicitly supplied, mock always runs (no stale cache interference)
             out1, changed1, _ = rtk.rewrite_command(
-                "git status", runner=count_runner, probe_fn=probe_ok
+                "git diff HEAD~1", runner=count_runner, probe_fn=probe_ok
             )
-            self.assertTrue(changed1 and out1 == "rtk git status")
+            self.assertTrue(changed1 and out1 == "rtk git diff HEAD~1")
             self.assertEqual(calls, 1)
             sig = rtk._rewrite_cache_sig(bin_path)
-            rtk._write_rewrite_cache(sig, "git status", "rtk git status")
+            rtk._write_rewrite_cache(sig, "git diff HEAD~1", "rtk git diff HEAD~1")
             with mock.patch("scripts.rtk_integration._default_runner", side_effect=AssertionError("should hit cache")) if "scripts.rtk_integration" in sys.modules else mock.patch.object(rtk, "_default_runner", side_effect=AssertionError("should hit cache")):
-                out2, changed2, reason2 = rtk.rewrite_command("git status", probe_fn=probe_ok)
+                out2, changed2, reason2 = rtk.rewrite_command("git diff HEAD~1", probe_fn=probe_ok)
             self.assertTrue(changed2)
-            self.assertEqual(out2, "rtk git status")
+            self.assertEqual(out2, "rtk git diff HEAD~1")
             self.assertEqual(reason2, "cached")
 
 

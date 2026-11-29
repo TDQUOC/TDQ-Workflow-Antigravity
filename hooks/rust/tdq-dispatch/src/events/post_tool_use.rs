@@ -6,16 +6,22 @@ use crate::events::pre_tool_use::detect_subagent_role;
 use crate::protocol::{HookDecision, HookPayload, HostKind, NormalizedToolCall};
 use crate::storage::{
     append_jsonl_record, append_turn_row, check_and_store_ccr, cong_dang_cho, effective_phase,
-    khoa_hien_tai, now_iso_utc, read_tdq_state, read_turn_meta, register_sessions_role,
-    reset_stop_streak, search_ledger_path, unix_timestamp_f64, write_turn_meta, TdqState,
+    khoa_hien_tai, now_iso_utc, parse_iso_utc_epoch, read_tdq_state, read_turn_meta,
+    register_sessions_role, reset_stop_streak, search_ledger_path, unix_timestamp_f64,
+    write_turn_meta, PendingUiCall, TdqState,
 };
 use crate::RouteOutcome;
 use regex::Regex;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
-use std::fs;
-use std::path::Path;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const TRANSCRIPT_TAIL_BYTES: u64 = 524_288;
+const UI_TICKET_MAX_AGE_SECS: u64 = 1_800;
 
 fn is_lsp_concept_op(op: &str) -> bool {
     matches!(
@@ -136,31 +142,252 @@ fn extract_subagent_role_arg(norm: &NormalizedToolCall, payload: &HookPayload) -
         .map(str::to_string)
 }
 
-fn extract_spawned_conversation_id(payload: &HookPayload) -> Option<String> {
-    for key in ["response", "output", "tool_response"] {
-        let Some(val) = payload.extra.get(key) else {
-            continue;
-        };
-        let parsed: Option<Value> = match val {
-            Value::Object(_) => Some(val.clone()),
-            Value::String(s) if s.trim().starts_with('{') => serde_json::from_str(s).ok(),
-            _ => None,
-        };
-        if let Some(obj) = parsed {
-            for cand in [
-                obj.get("result").and_then(|r| r.get("conversationId")),
-                obj.get("conversationId"),
-                obj.get("agentId"),
-            ] {
-                if let Some(cid) = cand.and_then(|v| v.as_str()).map(str::trim) {
-                    if !cid.is_empty() {
-                        return Some(cid.to_string());
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TranscriptStepOutcome {
+    Ready(String),
+    Pending,
+    Cancelled,
+}
+
+fn resolve_transcript_read_path(tpath: &Path) -> Option<PathBuf> {
+    if let Some(parent) = tpath.parent() {
+        let full = parent.join("transcript_full.jsonl");
+        if full.is_file() {
+            return Some(full);
+        }
+    }
+    tpath.is_file().then(|| tpath.to_path_buf())
+}
+
+fn read_tail_jsonl_values(path: &Path, max_bytes: u64) -> Vec<Value> {
+    let Ok(mut file) = File::open(path) else {
+        return Vec::new();
+    };
+    let Ok(meta) = file.metadata() else {
+        return Vec::new();
+    };
+    let start = meta.len().saturating_sub(max_bytes);
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return Vec::new();
+    }
+    let mut reader = BufReader::new(file);
+    if start > 0 {
+        let mut throwaway = Vec::new();
+        let _ = reader.read_until(b'\n', &mut throwaway);
+    }
+    let mut out = Vec::new();
+    let mut buf = Vec::new();
+    while let Ok(n) = reader.read_until(b'\n', &mut buf) {
+        if n == 0 {
+            break;
+        }
+        if let Ok(line) = std::str::from_utf8(&buf) {
+            if let Ok(val) = serde_json::from_str::<Value>(line.trim()) {
+                out.push(val);
+            }
+        }
+        buf.clear();
+    }
+    out
+}
+
+fn norm_tool_cmp(raw: &str) -> String {
+    let trimmed = raw.trim();
+    trimmed
+        .strip_prefix("CORTEX_STEP_TYPE_")
+        .unwrap_or(trimmed)
+        .to_ascii_lowercase()
+}
+
+fn planner_calls_match(recs: &[Value], generic_pos: usize, expected_tools: &[&str]) -> bool {
+    let Some(planner) = recs[..generic_pos]
+        .iter()
+        .rev()
+        .find(|r| r.get("type").and_then(|v| v.as_str()) == Some("PLANNER_RESPONSE"))
+    else {
+        return true;
+    };
+    let Some(calls) = planner
+        .get("tool_calls")
+        .or_else(|| planner.get("toolCalls"))
+        .and_then(|v| v.as_array())
+    else {
+        return true;
+    };
+    let names: Vec<String> = calls
+        .iter()
+        .filter_map(|c| {
+            c.get("name")
+                .or_else(|| c.get("tool_name"))
+                .or_else(|| c.get("toolName"))
+                .and_then(|v| v.as_str())
+                .map(norm_tool_cmp)
+                .filter(|s| !s.is_empty())
+        })
+        .collect();
+    if names.is_empty() {
+        return true;
+    }
+    expected_tools
+        .iter()
+        .any(|exp| names.iter().any(|n| n == &norm_tool_cmp(exp)))
+}
+
+fn strip_agy_header_lines(raw: &str) -> String {
+    let mut in_header = true;
+    let mut body = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if in_header {
+            let low = trimmed.to_ascii_lowercase();
+            if trimmed.is_empty()
+                || low.starts_with("created at:")
+                || low.starts_with("completed at:")
+            {
+                continue;
+            }
+            in_header = false;
+        }
+        body.push(line);
+    }
+    body.join("\n").trim().to_string()
+}
+
+fn parse_strict_a_answers(raw: &str, total_questions: usize) -> HashMap<usize, String> {
+    if total_questions == 0 {
+        return HashMap::new();
+    }
+    static RE_LINE: OnceLock<Option<Regex>> = OnceLock::new();
+    let mut out: HashMap<usize, String> = HashMap::new();
+    let mut current_idx: Option<usize> = None;
+    for line in raw.lines() {
+        if let Some(caps) = re_slot(&RE_LINE, r"(?i)^\s*a(\d+):\s*(.*)$").and_then(|r| r.captures(line)) {
+            if let Ok(n) = caps.get(1).map(|m| m.as_str()).unwrap_or("").parse::<usize>() {
+                if n >= 1 {
+                    let text = caps.get(2).map(|m| m.as_str().trim()).unwrap_or("");
+                    current_idx = Some(n - 1);
+                    out.insert(n - 1, text.to_string());
+                    continue;
+                }
+            }
+        }
+        if let Some(idx) = current_idx {
+            let extra = line.trim();
+            if !extra.is_empty() {
+                if let Some(slot) = out.get_mut(&idx) {
+                    if !slot.is_empty() {
+                        slot.push('\n');
                     }
+                    slot.push_str(extra);
+                }
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn read_agy_transcript_step(
+    tpath: &Path,
+    step_idx: i64,
+    expected_tools: &[&str],
+    total_questions: usize,
+) -> TranscriptStepOutcome {
+    let Some(real_path) = resolve_transcript_read_path(tpath) else {
+        return TranscriptStepOutcome::Pending;
+    };
+    let recs = read_tail_jsonl_values(&real_path, TRANSCRIPT_TAIL_BYTES);
+    let Some(pos) = recs.iter().rposition(|r| {
+        r.get("step_index").and_then(|v| v.as_i64()) == Some(step_idx)
+            && r.get("type").and_then(|v| v.as_str()) == Some("GENERIC")
+    }) else {
+        return TranscriptStepOutcome::Pending;
+    };
+    let rec = &recs[pos];
+    if rec.get("error").and_then(|v| v.as_str()).is_some_and(|s| !s.trim().is_empty()) {
+        return TranscriptStepOutcome::Cancelled;
+    }
+    let status = rec.get("status").and_then(|v| v.as_str()).unwrap_or("").trim().to_ascii_uppercase();
+    if matches!(status.as_str(), "CANCELLED" | "CANCELED" | "ERROR" | "FAILED" | "REJECTED") {
+        return TranscriptStepOutcome::Cancelled;
+    }
+    if status != "DONE" {
+        return TranscriptStepOutcome::Pending;
+    }
+    if !planner_calls_match(&recs, pos, expected_tools) {
+        return TranscriptStepOutcome::Cancelled;
+    }
+    let raw = rec.get("content").or_else(|| rec.get("text")).and_then(|v| v.as_str()).unwrap_or("");
+    let body = strip_agy_header_lines(raw);
+    let answers = parse_strict_a_answers(&body, total_questions);
+    let all_present = total_questions > 0
+        && (0..total_questions).all(|i| answers.get(&i).is_some_and(|s| !s.trim().is_empty()));
+    if all_present {
+        TranscriptStepOutcome::Ready(body)
+    } else {
+        TranscriptStepOutcome::Cancelled
+    }
+}
+
+fn extract_cid_from_val(val: &Value) -> Option<String> {
+    let parsed: Option<Value> = match val {
+        Value::Object(_) => Some(val.clone()),
+        Value::String(s) if s.trim().starts_with('{') => serde_json::from_str(s).ok(),
+        _ => None,
+    };
+    if let Some(obj) = parsed {
+        for cand in [
+            obj.get("result").and_then(|r| r.get("conversationId")),
+            obj.get("conversationId"),
+            obj.get("agentId"),
+        ] {
+            if let Some(cid) = cand.and_then(|v| v.as_str()).map(str::trim) {
+                if !cid.is_empty() {
+                    return Some(cid.to_string());
                 }
             }
         }
     }
     None
+}
+
+fn extract_spawned_cid_from_transcript(payload: &HookPayload) -> Option<String> {
+    static RE_CID: OnceLock<Option<Regex>> = OnceLock::new();
+    let step_idx = payload.step_idx()?;
+    let tpath = payload.transcript_path.as_deref()?;
+    let real_path = resolve_transcript_read_path(Path::new(tpath))?;
+    let recs = read_tail_jsonl_values(&real_path, TRANSCRIPT_TAIL_BYTES);
+    let rec = recs.iter().rev().find(|r| {
+        r.get("step_index").and_then(|v| v.as_i64()) == Some(step_idx)
+            && matches!(r.get("type").and_then(|v| v.as_str()), Some("GENERIC" | "TOOL_RESPONSE"))
+            && r.get("error").and_then(|v| v.as_str()).is_none_or(|s| s.trim().is_empty())
+    })?;
+    if let Some(cid) = extract_cid_from_val(rec) {
+        return Some(cid);
+    }
+    let content = rec.get("content").or_else(|| rec.get("text"))?;
+    if let Some(cid) = extract_cid_from_val(content) {
+        return Some(cid);
+    }
+    let raw = content.as_str()?;
+    re_slot(
+        &RE_CID,
+        r#"(?i)(?:conversation_?id|agent_?id|conversation://)["':=\s]*([A-Za-z0-9_-]{8,64})"#,
+    )
+    .and_then(|re| re.captures(raw))
+    .and_then(|c| c.get(1))
+    .map(|m| m.as_str().trim().to_string())
+    .filter(|s| !s.is_empty())
+}
+
+fn extract_spawned_conversation_id(payload: &HookPayload) -> Option<String> {
+    for key in ["response", "output", "tool_response"] {
+        if let Some(val) = payload.extra.get(key) {
+            if let Some(cid) = extract_cid_from_val(val) {
+                return Some(cid);
+            }
+        }
+    }
+    extract_spawned_cid_from_transcript(payload)
 }
 
 fn extract_task_code(text: &str) -> String {
@@ -694,7 +921,7 @@ fn extract_ui_git_grants_for_pair(pair: &UiAnswerPair) -> Vec<String> {
     }
 }
 
-fn effective_pending_gate(state: &TdqState) -> Option<&'static str> {
+pub(crate) fn effective_pending_gate(state: &TdqState) -> Option<&'static str> {
     if state.active_request.as_deref().map(str::trim).unwrap_or("").is_empty() {
         return None;
     }
@@ -711,6 +938,28 @@ fn effective_pending_gate(state: &TdqState) -> Option<&'static str> {
         Some("mode") => Some("mode"),
         _ => None,
     }
+}
+
+pub(crate) fn clear_pending_ui_ticket(workspace_root: &Path, sid: &str) {
+    let Some(mut meta) = read_turn_meta(workspace_root, sid) else {
+        return;
+    };
+    if meta.pending_ui_call.is_none() {
+        return;
+    }
+    meta.pending_ui_call = None;
+    let _ = write_turn_meta(workspace_root, sid, &meta);
+}
+
+fn is_ui_ticket_expired(ticket: &PendingUiCall) -> bool {
+    let Some(captured) = parse_iso_utc_epoch(&ticket.captured_at) else {
+        return false;
+    };
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    now_secs.saturating_sub(captured) > UI_TICKET_MAX_AGE_SECS
 }
 
 fn append_ui_outcome_signals(workspace_root: &Path, sid: &str, outcome: &UiApprovalOutcome) {
@@ -768,6 +1017,7 @@ fn persist_ui_outcomes(
     }
     let mut meta = read_turn_meta(workspace_root, sid).unwrap_or_default();
     meta.turn_closed = false;
+    meta.pending_ui_call = None;
     if let Some(m) = chosen_mode {
         meta.mode = m.to_string();
     }
@@ -780,12 +1030,12 @@ fn persist_ui_outcomes(
     append_ui_outcome_signals(workspace_root, sid, outcome);
 }
 
-fn validate_ui_call_context(
+fn validate_ui_guards(
     payload: &HookPayload,
     norm: &NormalizedToolCall,
     host: HostKind,
     workspace_root: &Path,
-) -> Result<(String, Vec<UiAnswerPair>), UiApprovalOutcome> {
+) -> Result<String, UiApprovalOutcome> {
     if norm.is_mcp_wrapper || norm.server_name.is_some() {
         if matches!(norm.tool_name.as_str(), "ask_question" | "ask_user_question" | "AskUserQuestion") {
             log_ui_event("ui rejected reason=mcp_wrapper");
@@ -806,11 +1056,20 @@ fn validate_ui_call_context(
         log_ui_event(&format!("ui rejected sid={} reason=turn_closed", sid));
         return Err(UiApprovalOutcome { rejected_reason: Some("turn_closed".to_string()), ..Default::default() });
     }
-    let pairs = extract_ui_answer_pairs(payload, norm);
-    if pairs.is_empty() {
-        return Err(UiApprovalOutcome { rejected_reason: Some("empty_qa".to_string()), ..Default::default() });
-    }
-    Ok((sid, pairs))
+    Ok(sid)
+}
+
+fn build_pairs_from_strict_transcript(questions: &[Value], raw_body: &str) -> Vec<UiAnswerPair> {
+    let ans = parse_strict_a_answers(raw_body, questions.len());
+    questions
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, q)| {
+            ans.get(&idx)
+                .filter(|s| !s.trim().is_empty())
+                .map(|raw_ans| build_ui_answer_pair(q, raw_ans))
+        })
+        .collect()
 }
 
 fn accumulate_ui_pairs(
@@ -844,6 +1103,130 @@ fn accumulate_ui_pairs(
     (outcome, chosen_mode)
 }
 
+fn evaluate_pairs_and_persist(
+    pairs: Vec<UiAnswerPair>,
+    workspace_root: &Path,
+    sid: &str,
+) -> UiApprovalOutcome {
+    let state = read_tdq_state(workspace_root);
+    let pending = state.as_ref().and_then(effective_pending_gate);
+    let (outcome, chosen_mode) = accumulate_ui_pairs(&pairs, pending, state.as_ref(), workspace_root);
+    persist_ui_outcomes(workspace_root, sid, &outcome, chosen_mode);
+    outcome
+}
+
+fn rejected_outcome(reason: &str) -> UiApprovalOutcome {
+    UiApprovalOutcome {
+        rejected_reason: Some(reason.to_string()),
+        ..Default::default()
+    }
+}
+
+fn finish_transcript_step(
+    step_out: TranscriptStepOutcome,
+    questions: &[Value],
+    workspace_root: &Path,
+    sid: &str,
+    step_idx: i64,
+) -> UiApprovalOutcome {
+    match step_out {
+        TranscriptStepOutcome::Pending => {
+            log_ui_event(&format!("ui pending_deferred sid={} step_idx={}", sid, step_idx));
+            rejected_outcome("pending_deferred")
+        }
+        TranscriptStepOutcome::Cancelled => {
+            clear_pending_ui_ticket(workspace_root, sid);
+            log_ui_event(&format!("ui rejected sid={} reason=empty_qa step_idx={}", sid, step_idx));
+            rejected_outcome("empty_qa")
+        }
+        TranscriptStepOutcome::Ready(raw_body) => {
+            let pairs = build_pairs_from_strict_transcript(questions, &raw_body);
+            let outcome = evaluate_pairs_and_persist(pairs, workspace_root, sid);
+            clear_pending_ui_ticket(workspace_root, sid);
+            log_ui_event(&format!(
+                "ui transcript_resolved sid={} step_idx={} matched={} grants={:?}",
+                sid, step_idx, outcome.matched, outcome.git_grants
+            ));
+            outcome
+        }
+    }
+}
+
+fn resolve_ui_via_transcript(
+    payload: &HookPayload,
+    norm_opt: Option<&NormalizedToolCall>,
+    workspace_root: &Path,
+    sid: &str,
+) -> UiApprovalOutcome {
+    if let Some(err) = payload.error_text() {
+        clear_pending_ui_ticket(workspace_root, sid);
+        log_ui_event(&format!("ui rejected sid={} reason=tool_error err={}", sid, err));
+        return rejected_outcome("empty_qa");
+    }
+    let meta = read_turn_meta(workspace_root, sid);
+    let ticket = meta.as_ref().and_then(|m| m.pending_ui_call.as_ref());
+    if let Some(t) = ticket.filter(|t| is_ui_ticket_expired(t)) {
+        clear_pending_ui_ticket(workspace_root, sid);
+        log_ui_event(&format!("ui rejected sid={} reason=ticket_expired step_idx={:?}", sid, t.step_idx));
+        return rejected_outcome("ticket_expired");
+    }
+    let arg_qs = norm_opt.and_then(|n| n.args.get("questions").and_then(|v| v.as_array()));
+    let questions: &[Value] = arg_qs
+        .filter(|q| !q.is_empty())
+        .map(Vec::as_slice)
+        .or_else(|| ticket.map(|t| t.questions.as_slice()))
+        .unwrap_or(&[]);
+    let step_opt = if norm_opt.is_some() {
+        payload.step_idx().or_else(|| ticket.and_then(|t| t.step_idx))
+    } else {
+        ticket.and_then(|t| t.step_idx)
+    };
+    let tpath_opt = payload
+        .transcript_path
+        .as_deref()
+        .or_else(|| ticket.and_then(|t| t.transcript_path.as_deref()));
+    let (Some(step_idx), Some(tpath)) = (step_opt, tpath_opt.filter(|p| !p.trim().is_empty())) else {
+        log_ui_event(&format!("ui rejected sid={} reason=empty_qa", sid));
+        return rejected_outcome("empty_qa");
+    };
+    if questions.is_empty() {
+        log_ui_event(&format!("ui rejected sid={} reason=empty_qa", sid));
+        return rejected_outcome("empty_qa");
+    }
+    let out = read_agy_transcript_step(
+        Path::new(tpath),
+        step_idx,
+        &["ask_question", "ask_user_question", "AskUserQuestion"],
+        questions.len(),
+    );
+    finish_transcript_step(out, questions, workspace_root, sid, step_idx)
+}
+
+/// Resolve deferred Antigravity `pending_ui_call` at `PreInvocation`/`PreToolUse`.
+pub(crate) fn lazy_resolve_pending_ui(
+    payload: &HookPayload,
+    workspace_root: &Path,
+    host: HostKind,
+    sid: &str,
+) -> bool {
+    if host != HostKind::Agy {
+        return false;
+    }
+    let is_sub = detect_subagent_role(payload, workspace_root, sid).is_some()
+        || payload.extra.get("is_subagent").and_then(|v| v.as_bool()) == Some(true);
+    if is_sub {
+        return false;
+    }
+    let Some(meta) = read_turn_meta(workspace_root, sid) else {
+        return false;
+    };
+    if meta.turn_closed || meta.pending_ui_call.is_none() {
+        return false;
+    }
+    let outcome = resolve_ui_via_transcript(payload, None, workspace_root, sid);
+    outcome.matched || !outcome.git_grants.is_empty()
+}
+
 /// Verify all 4 anti-spoofing guards and mint `approve_pending` / `git_grants` runtime state.
 pub fn evaluate_ui_tool_approval(
     payload: &HookPayload,
@@ -851,15 +1234,26 @@ pub fn evaluate_ui_tool_approval(
     host: HostKind,
     workspace_root: &Path,
 ) -> UiApprovalOutcome {
-    let (sid, pairs) = match validate_ui_call_context(payload, norm, host, workspace_root) {
+    let sid = match validate_ui_guards(payload, norm, host, workspace_root) {
         Ok(ok) => ok,
         Err(rejected) => return rejected,
     };
-    let state = read_tdq_state(workspace_root);
-    let pending = state.as_ref().and_then(effective_pending_gate);
-    let (outcome, chosen_mode) = accumulate_ui_pairs(&pairs, pending, state.as_ref(), workspace_root);
-    persist_ui_outcomes(workspace_root, &sid, &outcome, chosen_mode);
-    outcome
+    if parse_response_value(payload).is_some() {
+        let pairs = extract_ui_answer_pairs(payload, norm);
+        if pairs.is_empty() {
+            clear_pending_ui_ticket(workspace_root, &sid);
+            log_ui_event(&format!("ui rejected sid={} reason=empty_qa", sid));
+            return UiApprovalOutcome { rejected_reason: Some("empty_qa".to_string()), ..Default::default() };
+        }
+        let outcome = evaluate_pairs_and_persist(pairs, workspace_root, &sid);
+        clear_pending_ui_ticket(workspace_root, &sid);
+        return outcome;
+    }
+    if host != HostKind::Agy {
+        log_ui_event(&format!("ui rejected sid={} reason=empty_qa", sid));
+        return UiApprovalOutcome { rejected_reason: Some("empty_qa".to_string()), ..Default::default() };
+    }
+    resolve_ui_via_transcript(payload, Some(norm), workspace_root, &sid)
 }
 
 /// Hybrid PostToolUse router: handles subagent spawn registration and UI approvals in Rust.
@@ -1106,6 +1500,138 @@ mod tests {
         );
         let norm_wg = wrong_gate.normalize_tool_call();
         assert!(!evaluate_ui_tool_approval(&wrong_gate, &norm_wg, HostKind::Agy, &tmp).matched);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_agy_transcript_bridge_5_gates_lazy_resolve_and_spoof_guards() {
+        let tmp = std::env::temp_dir().join(format!("tdq_agy_bridge_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq/spec")).unwrap();
+        fs::create_dir_all(tmp.join("docs/tdq/plan")).unwrap();
+        let tpath = tmp.join("transcript.jsonl");
+        let tfull = tmp.join("transcript_full.jsonl");
+
+        // Subagent ID extraction from AGY transcriptPath without result field
+        fs::write(
+            &tfull,
+            concat!(
+                r#"{"type":"PLANNER_RESPONSE","step_index":9,"tool_calls":[{"name":"invoke_subagent"}]}"#, "\n",
+                r#"{"type":"GENERIC","step_index":10,"status":"DONE","content":"conversationId: \"conv-agy-777\""}"#, "\n"
+            ),
+        )
+        .unwrap();
+        fs::write(&tpath, "").unwrap();
+        let sub_post = HookPayload::from_json_str(
+            &json!({
+                "conversationId": "leader-1",
+                "stepIdx": 10,
+                "transcriptPath": tpath.to_string_lossy(),
+                "toolCall": {"id": "c_sub", "name": "invoke_subagent", "args": {"TypeName": "tdq-explorer", "Prompt": "TASK: T2.1\nCheck"}}
+            })
+            .to_string(),
+        );
+        let _ = route_post_tool_use(&sub_post, &tmp, HostKind::Agy);
+        let srec = read_sessions_role(&tmp, "conv-agy-777").expect("AGY subagent recorded");
+        assert_eq!(srec.role, "tdq-explorer");
+
+        // All 5 gates with hooks.md:248 payload (NO result field) via transcript_full.jsonl
+        fs::write(tmp.join("docs/tdq/plan/r1.md"), "Mode thực thi: subagent\n- [ ] **T1** a\n").unwrap(); // i18n-allow
+        let cases = [
+            (r#"{"active_request":"r1","lane":"full","phase":"spec","spec_file":"docs/tdq/spec/r1.md","spec_approved":false}"#, "Approve spec?", "(Recommended) Duyệt spec", "Duyệt spec", Some("spec"), false), // i18n-allow
+            (r#"{"active_request":"r1","lane":"full","phase":"plan","spec_approved":true,"plan_file":"docs/tdq/plan/r1.md","plan_approved":false}"#, "Approve plan?", "(Recommended) Duyệt plan", "Duyệt plan", Some("plan"), false), // i18n-allow
+            (r#"{"active_request":"r1","lane":"quick","phase":"analyze","quick_approved":false}"#, "Approve quick?", "(Recommended) Duyệt chế độ nhanh", "Duyệt chế độ nhanh", Some("quick"), false), // i18n-allow
+            (r#"{"active_request":"r1","lane":"full","phase":"mode","spec_approved":true,"plan_file":"docs/tdq/plan/r1.md","plan_approved":true}"#, "Select mode", "sub-agent implement (Recommended)", "sub-agent implement", Some("mode"), false),
+            (r#"{"active_request":"r1","lane":"full","phase":"implement","spec_approved":true,"plan_approved":true,"implement_mode":"subagent"}"#, "Xác nhận git push?", "(Recommended) Cho phép git push (không force-push)", "Cho phép git push", None, true), // i18n-allow
+        ];
+        for (i, (st, q, opt, ans, gate, is_push)) in cases.iter().enumerate() {
+            let sid = format!("agy-g{}", i);
+            let step = (20 + i * 2) as i64;
+            fs::write(tmp.join("docs/tdq/state.json"), st).unwrap();
+            let line = json!({
+                "type": "GENERIC",
+                "step_index": step,
+                "status": "DONE",
+                "content": format!("Created At: 2026-11-29T06:00:00Z\nCompleted At: 2026-11-29T06:00:02Z\n\nCreated At: 2026-11-29T06:00:00Z\nCompleted At: 2026-11-29T06:00:02Z\n\nA1: {}\n", opt)
+            })
+            .to_string();
+            let pnode = json!({"type":"PLANNER_RESPONSE","step_index":step-1,"tool_calls":[{"name":"ask_question"}]}).to_string();
+            fs::write(&tfull, format!("{}\n{}\n", pnode, line)).unwrap();
+
+            let meta = crate::storage::TurnMeta {
+                pending_ui_call: Some(PendingUiCall {
+                    step_idx: Some(step),
+                    tool_call_id: format!("c_{}", i),
+                    tool_name: "ask_question".to_string(),
+                    questions: vec![json!({"question": q, "options": [opt]})],
+                    pending_gate: gate.map(str::to_string),
+                    captured_at: now_iso_utc(),
+                    transcript_path: Some(tpath.to_string_lossy().into_owned()),
+                }),
+                ..Default::default()
+            };
+            write_turn_meta(&tmp, &sid, &meta).unwrap();
+            let post = HookPayload::from_json_str(
+                &json!({
+                    "conversationId": sid,
+                    "stepIdx": step,
+                    "transcriptPath": tpath.to_string_lossy(),
+                    "toolCall": {"id": format!("c_{}", i), "name": "ask_question", "args": {"questions": [{"question": q, "options": [opt]}]}}
+                })
+                .to_string(),
+            );
+            let _ = route_post_tool_use(&post, &tmp, HostKind::Agy);
+            let after_meta = read_turn_meta(&tmp, &sid).unwrap();
+            assert!(after_meta.pending_ui_call.is_none(), "ticket cleared for anti-replay {}", i);
+            if *is_push {
+                assert!(after_meta.git_grants.contains(&"push".to_string()), "push grant missing ({})", ans);
+            } else {
+                let rows = read_turn_rows(&tmp, &sid);
+                assert!(rows.iter().any(|r| r.get("target").and_then(|v| v.as_str()) == *gate), "missing gate {:?}", gate);
+            }
+        }
+
+        // Delayed flush + read_file spoof step rejected + lazy resolve passes when step flushes
+        fs::write(tmp.join("docs/tdq/state.json"), r#"{"active_request":"r1","lane":"full","phase":"spec","spec_file":"docs/tdq/spec/r1.md","spec_approved":false}"#).unwrap();
+        let meta_late = crate::storage::TurnMeta {
+            pending_ui_call: Some(PendingUiCall {
+                step_idx: Some(50),
+                tool_call_id: "c_late".to_string(),
+                tool_name: "ask_question".to_string(),
+                questions: vec![json!({"question": "Approve spec?", "options": ["(Recommended) Duyệt spec"]})], // i18n-allow
+                pending_gate: Some("spec".to_string()),
+                captured_at: now_iso_utc(),
+                transcript_path: Some(tpath.to_string_lossy().into_owned()),
+            }),
+            ..Default::default()
+        };
+        write_turn_meta(&tmp, "agy-late", &meta_late).unwrap();
+        // Step 51 is read_file containing A1: Duyệt spec (wrong step_index) -> must remain pending!
+        fs::write(&tfull, concat!(
+            r#"{"type":"PLANNER_RESPONSE","step_index":49,"tool_calls":[{"name":"ask_question"}]}"#, "\n",
+            r#"{"type":"GENERIC","step_index":51,"status":"DONE","content":"A1: (Recommended) Duyệt spec"}"#, "\n" // i18n-allow
+        )).unwrap();
+        let late_post = HookPayload::from_json_str(&json!({
+            "conversationId": "agy-late", "stepIdx": 50, "transcriptPath": tpath.to_string_lossy(),
+            "toolCall": {"id": "c_late", "name": "ask_question", "args": {"questions": [{"question": "Approve spec?", "options": ["(Recommended) Duyệt spec"]}]}} // i18n-allow
+        }).to_string());
+        let _ = route_post_tool_use(&late_post, &tmp, HostKind::Agy);
+        assert!(read_turn_meta(&tmp, "agy-late").unwrap().pending_ui_call.is_some(), "ticket kept when delayed");
+        // Now flush step 50 and lazy-resolve
+        let mut s50 = fs::read_to_string(&tfull).unwrap();
+        s50.push_str(r#"{"type":"GENERIC","step_index":50,"status":"DONE","content":"Created At: t1\nCompleted At: t2\n\nA1: (Recommended) Duyệt spec"}"#); // i18n-allow
+        s50.push('\n');
+        fs::write(&tfull, s50).unwrap();
+        assert!(lazy_resolve_pending_ui(&HookPayload { conversation_id: Some("agy-late".to_string()), ..Default::default() }, &tmp, HostKind::Agy, "agy-late"));
+        assert!(read_turn_meta(&tmp, "agy-late").unwrap().pending_ui_call.is_none());
+
+        // Mismatch PLANNER_RESPONSE.tool_calls at matching step_idx must fail-closed
+        fs::write(&tfull, concat!(
+            r#"{"type":"PLANNER_RESPONSE","step_index":69,"tool_calls":[{"name":"read_file"}]}"#, "\n",
+            r#"{"type":"GENERIC","step_index":70,"status":"DONE","content":"Created At: t1\nCompleted At: t2\n\nA1: (Recommended) Duyệt spec"}"#, "\n" // i18n-allow
+        )).unwrap();
+        assert_eq!(read_agy_transcript_step(&tpath, 70, &["ask_question"], 1), TranscriptStepOutcome::Cancelled);
 
         let _ = fs::remove_dir_all(&tmp);
     }

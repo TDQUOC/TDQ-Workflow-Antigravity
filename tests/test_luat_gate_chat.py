@@ -21,13 +21,20 @@ import tdq_state  # noqa: E402
 
 TEN_TOOL = "AskUserQuestion"
 
-# Hai file được phép nhắc tên tool, vì chính chúng là nơi viết câu CẤM. Khai bằng đường dẫn
-# thật chứ không bằng regex "câu nào có chữ cấm thì tha": một regex lỏng như thế tha luôn
-# câu "cấm dùng grep, hãy dùng AskUserQuestion", tức là tha đúng thứ cần bắt.
-DUOC_NHAC = {
-    os.path.join("tdq-conventions", "references", "user-facing-block.md"),
-    os.path.join("tdq-intake", "references", "interview.md"),
-}
+# T1.4 (2026-11-29): Cả hai file viết luật lẫn mọi cổng hỏi/duyệt đều ưu tiên `AskUserQuestion`
+# (biên dịch thành `ask_question` trên AGY) và giữ nhánh fallback chat cho host CLI thuần.
+GATE_UI_FILES = (
+    os.path.join("tdq-conventions", "references", "approval.md"),
+    os.path.join("tdq-intake", "SKILL.md"),
+    os.path.join("tdq-intake", "references", "lane-decision.md"),
+    os.path.join("tdq-intake", "references", "analyze-full.md"),
+    os.path.join("tdq-intake", "references", "quick-lane.md"),
+    os.path.join("tdq-spec", "SKILL.md"),
+    os.path.join("tdq-plan", "SKILL.md"),
+    os.path.join("tdq-plan", "references", "mode-gate.md"),
+    os.path.join("tdq-build", "references", "report-template.md"),
+    os.path.join("tdq-check-status", "SKILL.md"),
+)
 
 # Câu "Next step:" có thể xuống dòng. Đọc tiếp cho tới dòng trống hoặc heading.
 NEXT_RE = re.compile(r"^Next step:")
@@ -65,15 +72,17 @@ def cau_next_step(noi_dung):
 class CamPopupTest(unittest.TestCase):
     """Luật 1 — mọi câu hỏi cho user ưu tiên giao diện câu hỏi native, tự fallback chat trên CLI."""
 
-    def test_popup_khong_xuat_hien_ngoai_hai_file_viet_luat(self):
-        pham = []
-        for path in moi_file_md(SKILLS):
-            if TEN_TOOL not in doc(path):
-                continue
-            tuong_doi = os.path.relpath(path, SKILLS)
-            if tuong_doi not in DUOC_NHAC:
-                pham.append(tuong_doi)
-        self.assertEqual(pham, [], f"{TEN_TOOL} xuất hiện ngoài hai file viết luật: {pham}")
+    def test_popup_uu_tien_tai_cac_cong_gate_va_giu_du_phong_cli(self):
+        thieu_ui = []
+        mat_fallback = []
+        for rel in GATE_UI_FILES:
+            noi_dung = doc(os.path.join(SKILLS, rel))
+            if TEN_TOOL not in noi_dung:
+                thieu_ui.append(rel)
+            if "fall back" not in noi_dung.lower():
+                mat_fallback.append(rel)
+        self.assertEqual(thieu_ui, [], f"Cổng duyệt thiếu ưu tiên {TEN_TOOL}: {thieu_ui}")
+        self.assertEqual(mat_fallback, [], f"Cổng duyệt thiếu nhánh CLI fallback: {mat_fallback}")
 
     def test_popup_uu_tien_native_ui_va_du_phong_chat(self):
         noi_dung = doc(KHOI)

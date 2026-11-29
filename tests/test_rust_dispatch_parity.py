@@ -1808,3 +1808,222 @@ def test_ui_approval_ev001_to_ev008_and_spoof_guards_parity(tmp_path: Path) -> N
     _verify_ev008_outside_edit_and_stop(tmp_path)
     _verify_q8_latency_and_tdq_log(tmp_path)
 
+
+def _stage_repo_agy_plugin(tmp_path: Path) -> Path:
+    """Copy repo scripts + hooks/scripts into tmp_path and apply AGY patches."""
+    staged = tmp_path / "_staged_agy_0111"
+    ignore_cache = shutil.ignore_patterns("__pycache__", "*.pyc")
+    shutil.copytree(REPO_ROOT / "scripts", staged / "scripts", ignore=ignore_cache)
+    shutil.copytree(REPO_ROOT / "hooks" / "scripts", staged / "hooks" / "scripts", ignore=ignore_cache)
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    from tools.patches import agy_dispatch, agy_hooks
+
+    agy_hooks.apply_all(staged / "hooks" / "scripts")
+    agy_dispatch.apply_dispatch(staged / "hooks" / "scripts")
+    return staged
+
+
+def _run_staged_agy_py(
+    staged: Path,
+    event: str,
+    payload: dict,
+    repo: Path,
+    fake_home: Path,
+) -> dict:
+    """Invoke staged repo-patched Python dispatch.py for Antigravity parity."""
+    env = {
+        **os.environ,
+        "HOME": str(fake_home),
+        "USERPROFILE": str(fake_home),
+        "TDQ_HOST": "agy",
+        "TDQ_AGY": "1",
+        "TDQ_PROJECT_DIR": str(repo),
+        "TDQ_PLUGIN_ROOT": str(staged),
+        "TDQ_LOG": "0",
+    }
+    proc = subprocess.run(
+        [sys.executable, "-X", "utf8", str(staged / "hooks" / "scripts" / "dispatch.py"), "--event", event],
+        input=json.dumps(payload, ensure_ascii=False),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=str(repo),
+        env=env,
+        timeout=15,
+    )
+    assert proc.returncode == 0, f"staged py {event} failed: {proc.stderr}"
+    raw = (proc.stdout or "").strip()
+    return json.loads(raw) if raw else {}
+
+
+def _read_rt_meta_and_turns(repo: Path, sid: str) -> tuple[dict, list[dict]]:
+    """Load turn-meta-<sid>.json and merged turn rows via _turn_rows_of."""
+    meta_f = repo / "docs" / "tdq" / ".tdq-runtime" / f"turn-meta-{sid}.json"
+    meta = json.loads(meta_f.read_text(encoding="utf-8")) if meta_f.is_file() else {}
+    return meta, _turn_rows_of(repo, sid)
+
+
+def _make_ask_payload(sid: str, step: int, tpath: Path) -> dict:
+    return {
+        "conversationId": sid,
+        "stepIdx": step,
+        "transcriptPath": str(tpath),
+        "toolCall": {
+            "id": f"c_{sid}_{step}",
+            "name": "ask_question",
+            "args": {"questions": [{"question": "Duyệt spec?", "options": ["(Recommended) Duyệt spec"]}]},
+        },
+    }
+
+
+def _write_twin_transcript(repos: tuple[Path, Path], lines: list[dict]) -> None:
+    """Write identical transcript.jsonl (empty) + transcript_full.jsonl to twin repos."""
+    raw = "\n".join(json.dumps(x, ensure_ascii=False) for x in lines) + "\n"
+    for repo in repos:
+        (repo / "transcript.jsonl").write_text("", encoding="utf-8")
+        (repo / "transcript_full.jsonl").write_text(raw, encoding="utf-8")
+
+
+def _assert_ui_spec_approved_twin(
+    run_both: Callable[[str, Callable[[Path], dict]], tuple[dict, dict]],
+    repos: tuple[Path, Path],
+    sid: str,
+) -> None:
+    """Assert pending_ui_call cleared, signal row recorded, and approve spec allowed."""
+    for tag, repo in zip(("rust", "py"), repos, strict=True):
+        meta, rows = _read_rt_meta_and_turns(repo, sid)
+        assert meta.get("pending_ui_call") is None, f"{tag} pending_ui_call kept: {meta}"
+        assert any(r.get("kind") == "signal" and r.get("target") == "spec" and r.get("matched") is True for r in rows), f"{tag} rows={rows}"
+    approve_cmd = 'py -3 scripts/tdq_state.py approve spec --by "user via ui"'
+    r_app, p_app = run_both("PreToolUse", lambda r: _cmd_payload(r, sid, approve_cmd))
+    assert_full_json_parity(r_app, p_app)
+    assert _extract_decision_kind(r_app) == "allow"
+
+
+def _verify_v0111_transcript_bridge(
+    run_both: Callable[[str, Callable[[Path], dict]], tuple[dict, dict]],
+    repos: tuple[Path, Path],
+) -> None:
+    """Verify immediate PostToolUse transcript bridge and delayed PreInvocation lazy resolve."""
+    _write_twin_transcript(repos, [
+        {"type": "PLANNER_RESPONSE", "step_index": 19, "tool_calls": [{"name": "ask_question"}]},
+        {"type": "GENERIC", "step_index": 20, "status": "DONE", "content": "Created At: t1\nCompleted At: t2\n\nA1: (Recommended) Duyệt spec\n"},
+    ])
+    r_pre, p_pre = run_both("PreToolUse", lambda r: _make_ask_payload("v111-imm", 20, r / "transcript.jsonl"))
+    assert_full_json_parity(r_pre, p_pre)
+    for repo in repos:
+        m_pre, _ = _read_rt_meta_and_turns(repo, "v111-imm")
+        assert (m_pre.get("pending_ui_call") or {}).get("step_idx") == 20
+    run_both("PostToolUse", lambda r: _make_ask_payload("v111-imm", 20, r / "transcript.jsonl"))
+    _assert_ui_spec_approved_twin(run_both, repos, "v111-imm")
+
+    _write_twin_transcript(repos, [
+        {"type": "PLANNER_RESPONSE", "step_index": 19, "tool_calls": [{"name": "ask_question"}]},
+        {"type": "GENERIC", "step_index": 21, "status": "DONE", "content": "A1: (Recommended) Duyệt spec\n"},
+    ])
+    run_both("PreInvocation", lambda _: {"conversationId": "v111-late", "stepIdx": 18, "prompt": "tiếp tục"})
+    run_both("PreToolUse", lambda r: _make_ask_payload("v111-late", 20, r / "transcript.jsonl"))
+    run_both("PostToolUse", lambda r: _make_ask_payload("v111-late", 20, r / "transcript.jsonl"))
+    for repo in repos:
+        m_wait, rows = _read_rt_meta_and_turns(repo, "v111-late")
+        assert (m_wait.get("pending_ui_call") or {}).get("step_idx") == 20
+        assert not any(row.get("target") == "spec" and row.get("matched") is True for row in rows)
+        tfull = repo / "transcript_full.jsonl"
+        tfull.write_text(
+            tfull.read_text(encoding="utf-8")
+            + json.dumps({"type": "GENERIC", "step_index": 20, "status": "DONE", "content": "Created At: t1\nCompleted At: t2\n\nA1: (Recommended) Duyệt spec"}, ensure_ascii=False)
+            + "\n",
+            encoding="utf-8",
+        )
+    run_both("PreInvocation", lambda _: {"conversationId": "v111-late", "stepIdx": 22, "prompt": "tiếp tục"})
+    _assert_ui_spec_approved_twin(run_both, repos, "v111-late")
+
+
+def _verify_v0111_spoof_guards(
+    run_both: Callable[[str, Callable[[Path], dict]], tuple[dict, dict]],
+    repos: tuple[Path, Path],
+) -> None:
+    """Verify non-DONE, mismatched PLANNER_RESPONSE, and missing A1: fail closed identically."""
+    spoof_cases = [
+        ("v111-run", 25, [{"type": "PLANNER_RESPONSE", "step_index": 24, "tool_calls": [{"name": "ask_question"}]}, {"type": "GENERIC", "step_index": 25, "status": "RUNNING", "content": "A1: (Recommended) Duyệt spec"}], True),
+        ("v111-mismatch", 30, [{"type": "PLANNER_RESPONSE", "step_index": 29, "tool_calls": [{"name": "read_file"}]}, {"type": "GENERIC", "step_index": 30, "status": "DONE", "content": "Created At: t1\nCompleted At: t2\n\nA1: (Recommended) Duyệt spec"}], False),
+        ("v111-noa1", 40, [{"type": "PLANNER_RESPONSE", "step_index": 39, "tool_calls": [{"name": "ask_question"}]}, {"type": "GENERIC", "step_index": 40, "status": "DONE", "content": "Created At: t1\nCompleted At: t2\n\nDuyệt spec"}], False),
+    ]
+    for sid_s, step_s, tlines, keep_ticket in spoof_cases:
+        _write_twin_transcript(repos, tlines)
+        run_both("PreToolUse", lambda r, s=sid_s, n=step_s: _make_ask_payload(s, n, r / "transcript.jsonl"))
+        run_both("PostToolUse", lambda r, s=sid_s, n=step_s: _make_ask_payload(s, n, r / "transcript.jsonl"))
+        for repo in repos:
+            m_sp, rows = _read_rt_meta_and_turns(repo, sid_s)
+            assert bool(m_sp.get("pending_ui_call")) is keep_ticket
+            assert not any(row.get("target") == "spec" and row.get("matched") is True for row in rows)
+
+
+def _verify_v0111_rtk_worktree_and_cli(
+    run_both: Callable[[str, Callable[[Path], dict]], tuple[dict, dict]],
+    repos: tuple[Path, Path],
+    root_rust_bin: Path,
+    tmp_path: Path,
+) -> None:
+    """Verify selective RTK skip, worktree docs investigate allow, and CLI archify-hash."""
+    r_rtk, p_rtk = run_both("PreToolUse", lambda _: {"toolName": "run_command", "arguments": {"CommandLine": "git status"}})
+    assert_full_json_parity(r_rtk, p_rtk)
+    assert _extract_decision_kind(r_rtk) == "allow" and "overwrite" not in r_rtk and "overwrite" not in p_rtk
+
+    for repo in repos:
+        (repo / "docs" / "tdq" / "state.json").write_text(
+            json.dumps({"active_request": "2026-11-29-1400-v0111", "phase": "implement", "work_kind": "investigate"}),
+            encoding="utf-8",
+        )
+        wt_doc = repo / ".tdq-worktrees" / "req1" / "t2.1" / "docs" / "tdq" / "spec" / "s.md"
+        wt_doc.parent.mkdir(parents=True, exist_ok=True)
+        wt_doc.write_text("# spec", encoding="utf-8")
+    r_wt, p_wt = run_both(
+        "PreToolUse",
+        lambda r: {"conversationId": "v111-wt", "toolName": "write_file", "arguments": {"Path": str(r / ".tdq-worktrees" / "req1" / "t2.1" / "docs" / "tdq" / "spec" / "s.md"), "Content": "# x"}},
+    )
+    assert_full_json_parity(r_wt, p_wt)
+    assert _extract_decision_kind(r_wt) == "allow"
+
+    r_repo = repos[0]
+    (r_repo / "src").mkdir(exist_ok=True)
+    (r_repo / "src" / "app.py").write_text("print('ok')\n", encoding="utf-8")
+    (r_repo / "notes.md").write_text("# notes\n", encoding="utf-8")
+    pf = tmp_path / "paths.txt"
+    pf.write_text("src/app.py\nnotes.md\n", encoding="utf-8")
+    cli_proc = subprocess.run(
+        [str(root_rust_bin), "cli", "archify-hash", "--project", str(r_repo), "--paths-file", str(pf), "--json"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=15,
+    )
+    assert cli_proc.returncode == 0, cli_proc.stderr
+    hashes = json.loads(cli_proc.stdout)
+    assert set(hashes.keys()) == {"src/app.py", "notes.md"}
+    assert all(len(v) == 64 for v in hashes.values())
+
+
+def test_v0111_transcript_ui_bridge_rtk_skip_worktree_and_archify_hash_parity(tmp_path: Path) -> None:
+    """Verify v0.111.0 AGY transcript UI bridge, spoof guards, RTK skip, worktree docs & archify-hash."""
+    root_rust_bin = REPO_ROOT / "bin" / ("tdq-dispatch.exe" if os.name == "nt" else "tdq-dispatch")
+    if not root_rust_bin.is_file():
+        pytest.skip(f"Root Rust binary missing at {root_rust_bin}")
+    staged = _stage_repo_agy_plugin(tmp_path)
+    (r_repo, r_home), (p_repo, p_home) = _setup_twin_repos(
+        tmp_path, "2026-11-29-1400-v0111", phase="spec", spec_approved=False, plan_approved=False
+    )
+    agy_env = {"TDQ_HOST": "agy", "TDQ_AGY": "1"}
+
+    def run_both(event: str, make_payload: Callable[[Path], dict]) -> tuple[dict, dict]:
+        return (
+            run_rust_hook(event, make_payload(r_repo), r_repo, r_home, binary=root_rust_bin, plugin_root=staged, extra_env=agy_env),
+            _run_staged_agy_py(staged, event, make_payload(p_repo), p_repo, p_home),
+        )
+
+    repos = (r_repo, p_repo)
+    _verify_v0111_transcript_bridge(run_both, repos)
+    _verify_v0111_spoof_guards(run_both, repos)
+    _verify_v0111_rtk_worktree_and_cli(run_both, repos, root_rust_bin, tmp_path)
+

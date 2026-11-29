@@ -70,8 +70,8 @@ steps below before doing step 1; working from memory is banned.
    USED, or "không có">` (in doubt → USE). <!-- i18n-allow: label written in the default language -->
 5. **Ask the QC level inside the SAME block as the approval invite** — express keeps exactly
    ONE stop, so this question never gets a turn of its own. Three options, default `full`, and
-   `off` is never offered (full rule: step 5c of [analyze-full.md](analyze-full.md)). Print
-   this, then **STOP**:
+   `off` is never offered (full rule: step 5c of [analyze-full.md](analyze-full.md)). Print the
+   chat summary first, open `ask_question` (or fall back to the block below on CLI), then **STOP**:
 <!-- i18n-allow: sample of the approval block, written in doc_lang -->
 ```
 <số>. Request này bạn muốn QC tới mức nào?

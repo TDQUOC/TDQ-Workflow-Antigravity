@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import tempfile
+from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,8 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 import utf8_io  # noqa: F401 — forces UTF-8 stdio on Windows
 
-CAVEMAN_MCP_SERVERS: tuple[str, ...] = ("lsp", "chrome-devtools", "tavily-primary")
+CAVEMAN_MCP_SERVERS: tuple[str, ...] = ("chrome-devtools", "tavily-primary")
+LEGACY_CAVEMAN_SERVERS: tuple[str, ...] = ("lsp",)
 PROXY_SCRIPT_NAME = "tdq_mcp_shrink.py"
 LAUNCHER_SCRIPT_NAME = "tdq_mcp_launcher.mjs"
 PROXY_ENV_VARS: dict[str, str] = {
@@ -138,11 +140,15 @@ def enable_caveman(
             "reason": "approval_required",
             "config_path": str(target),
         }
-    servers = (
-        [str(item) for item in wrapped_servers]
-        if wrapped_servers is not None
-        else list(cfg.get("wrapped_servers") or [])
-    )
+    if wrapped_servers is not None:
+        servers = [str(item) for item in wrapped_servers]
+    else:
+        existing = [
+            str(item)
+            for item in (cfg.get("wrapped_servers") or [])
+            if str(item) not in LEGACY_CAVEMAN_SERVERS
+        ]
+        servers = existing or list(CAVEMAN_MCP_SERVERS)
     cfg["enabled"] = True
     cfg["wrapped_servers"] = servers
     cfg["updated_at"] = _now_iso()
@@ -268,59 +274,108 @@ def _assert_agy_node_wrapped(entry: dict[str, Any], name: str, require_node: boo
         )
 
 
-def wrap_mcp_config(mcp_file: Path, proxy_script: Path) -> list[str]:
-    """Idempotently wrap target MCP servers through `tdq_mcp_shrink.py` with backup."""
+def _resolve_wrap_targets(
+    servers: Iterable[str] | None,
+) -> tuple[list[str], list[str]]:
+    """Return `(wrap_targets, legacy_unwrap_targets)` for default or explicit sync."""
+    if servers is None:
+        return list(CAVEMAN_MCP_SERVERS), list(LEGACY_CAVEMAN_SERVERS)
+    explicit = list(dict.fromkeys(str(item) for item in servers if str(item).strip()))
+    return explicit, []
+
+
+def _apply_wrap_targets(
+    servers_map: dict[str, Any],
+    targets: list[str],
+    legacy: list[str],
+    proxy_path: Path,
+    require_node: bool,
+    use_agy_launcher: bool,
+) -> tuple[list[str], list[str]]:
+    """Wrap requested servers and unwrap legacy defaults in `servers_map`."""
+    wrapped: list[str] = []
+    unwrapped_legacy: list[str] = []
+    for name in targets:
+        entry = servers_map.get(name)
+        if isinstance(entry, dict) and _wrap_server_entry(
+            entry, proxy_path, use_agy_launcher=use_agy_launcher
+        ):
+            _assert_agy_node_wrapped(entry, name, require_node)
+            wrapped.append(name)
+    for name in legacy:
+        entry = servers_map.get(name)
+        if isinstance(entry, dict) and _unwrap_server_entry(entry):
+            unwrapped_legacy.append(name)
+    return wrapped, unwrapped_legacy
+
+
+def wrap_mcp_config(
+    mcp_file: Path,
+    proxy_script: Path,
+    servers: Iterable[str] | None = None,
+) -> list[str]:
+    """Idempotently wrap target MCP servers through Caveman proxy with backup."""
     mcp_path = Path(mcp_file)
     proxy_path = Path(proxy_script)
     raw_text = mcp_path.read_text(encoding="utf-8")
     data = json.loads(raw_text)
     if not isinstance(data, dict):
         raise TypeError(f"Expected JSON object in {mcp_path}")
-    servers = data.get("mcpServers")
-    if not isinstance(servers, dict):
+    servers_map = data.get("mcpServers")
+    if not isinstance(servers_map, dict):
         return []
-    wrapped: list[str] = []
+    targets, legacy = _resolve_wrap_targets(servers)
     require_node = (mcp_path.parent / "plugin.json").is_file()
     use_agy_launcher = (
         require_node and (mcp_path.parent / "scripts" / LAUNCHER_SCRIPT_NAME).is_file()
     )
-    for name in CAVEMAN_MCP_SERVERS:
-        entry = servers.get(name)
-        if isinstance(entry, dict) and _wrap_server_entry(
-            entry, proxy_path, use_agy_launcher=use_agy_launcher
-        ):
-            _assert_agy_node_wrapped(entry, name, require_node)
-            wrapped.append(name)
-    if not wrapped:
+    wrapped, unwrapped_legacy = _apply_wrap_targets(
+        servers_map, targets, legacy, proxy_path, require_node, use_agy_launcher
+    )
+    if not wrapped and not unwrapped_legacy:
         _log(f"wrap_mcp_config: no changes needed for {mcp_path}")
         return []
     bak_path = mcp_path.with_name(f"{mcp_path.name}.bak")
     if not bak_path.exists():
         _atomic_write_text(bak_path, raw_text)
     _atomic_write_json(mcp_path, data)
-    _log(f"wrap_mcp_config: wrapped {wrapped} in {mcp_path}")
+    _log(
+        f"wrap_mcp_config: wrapped={wrapped} unwrapped_legacy={unwrapped_legacy} in {mcp_path}"
+    )
     return wrapped
 
 
-def unwrap_mcp_config(mcp_file: Path) -> list[str]:
-    """Restore original command/args on all Caveman-wrapped MCP servers."""
-    mcp_path = Path(mcp_file)
+def _load_mcp_servers(mcp_path: Path) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Read `(root_data, mcpServers)` safely; return `(None, None)` if unreadable/invalid."""
     if not mcp_path.is_file():
-        return []
+        return None, None
     try:
         data = json.loads(mcp_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        return None, None
+    servers = data.get("mcpServers") if isinstance(data, dict) else None
+    return (data, servers) if isinstance(servers, dict) else (None, None)
+
+
+def unwrap_mcp_config(
+    mcp_file: Path, servers: Iterable[str] | None = None
+) -> list[str]:
+    """Restore original command/args on wrapped MCP servers."""
+    mcp_path = Path(mcp_file)
+    data, servers_map = _load_mcp_servers(mcp_path)
+    if data is None or servers_map is None:
         return []
-    if not isinstance(data, dict):
-        return []
-    servers = data.get("mcpServers")
-    if not isinstance(servers, dict):
-        return []
-    unwrapped: list[str] = []
-    for name in CAVEMAN_MCP_SERVERS:
-        entry = servers.get(name)
-        if isinstance(entry, dict) and _unwrap_server_entry(entry):
-            unwrapped.append(name)
+    targets = (
+        list(servers_map.keys())
+        if servers is None
+        else list(dict.fromkeys(str(item) for item in servers if str(item).strip()))
+    )
+    unwrapped = [
+        name
+        for name in targets
+        if isinstance(servers_map.get(name), dict)
+        and _unwrap_server_entry(servers_map[name])
+    ]
     if not unwrapped:
         _log(f"unwrap_mcp_config: no wrapped servers in {mcp_path}")
         return []
@@ -333,24 +388,18 @@ def _inspect_mcp_file_details(
     mcp_file: Path,
 ) -> tuple[list[str], list[str], str]:
     """Return `(present_servers, wrapped_servers, wrapper_mode)` for MCP config."""
-    if not mcp_file.is_file():
-        return [], [], "none"
-    try:
-        data = json.loads(mcp_file.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return [], [], "none"
-    servers = data.get("mcpServers") if isinstance(data, dict) else None
-    if not isinstance(servers, dict):
+    _, servers = _load_mcp_servers(mcp_file)
+    if servers is None:
         return [], [], "none"
     present: list[str] = []
     wrapped: list[str] = []
     modes: set[str] = set()
-    for name in CAVEMAN_MCP_SERVERS:
-        entry = servers.get(name)
+    for name, entry in servers.items():
         if not isinstance(entry, dict):
             continue
-        present.append(name)
         parsed = _parse_wrapped_entry(entry)
+        if name in CAVEMAN_MCP_SERVERS or parsed is not None:
+            present.append(name)
         if parsed is not None:
             wrapped.append(name)
             modes.add(parsed[0])
@@ -400,22 +449,60 @@ def probe_caveman(
     }
 
 
+def _run_cli_mutation(args: argparse.Namespace, root: Path) -> dict[str, Any]:
+    """Execute `--wrap`, `--sync`, or `--unwrap` against target mcp_config.json."""
+    mcp_file = Path(args.mcp_config) if args.mcp_config else (root / "mcp_config.json")
+    proxy_script = root / "scripts" / PROXY_SCRIPT_NAME
+    if args.unwrap:
+        unwrapped = unwrap_mcp_config(mcp_file, servers=args.servers)
+        if args.approve and not args.servers:
+            disable_caveman(home=args.home)
+        return {"action": "unwrap", "mcp_config": str(mcp_file), "unwrapped": unwrapped}
+    wrapped = wrap_mcp_config(mcp_file, proxy_script, servers=args.servers)
+    _, active_wrapped, mode = _inspect_mcp_file_details(mcp_file)
+    cfg = load_config(home=args.home)
+    if args.approve or cfg.get("enabled"):
+        enable_caveman(approve=True, wrapped_servers=active_wrapped, home=args.home)
+    return {
+        "action": "sync" if args.sync else "wrap",
+        "mcp_config": str(mcp_file),
+        "wrapped": wrapped,
+        "mcp_wrapped_servers": active_wrapped,
+        "mcp_wrapper_mode": mode,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint for probing user-level Caveman configuration."""
+    """CLI entrypoint for probing or syncing user-level Caveman configuration."""
     parser = argparse.ArgumentParser(
-        description="Inspect user-level Caveman configuration and MCP wrapper state."
+        description="Inspect or update user-level Caveman configuration and MCP wrappers."
     )
     parser.add_argument("--plugin-root", type=Path, default=None)
+    parser.add_argument("--mcp-config", type=Path, default=None)
     parser.add_argument("--home", default=None)
+    parser.add_argument("--wrap", action="store_true")
+    parser.add_argument("--unwrap", action="store_true")
+    parser.add_argument("--sync", action="store_true")
+    parser.add_argument("--servers", nargs="+", default=None)
+    parser.add_argument("--approve", action="store_true")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
-    status = probe_caveman(plugin_root=args.plugin_root, home=args.home)
-    _log(
-        f"probe: enabled={status['enabled']} "
-        f"wrapped={len(status['mcp_wrapped_servers'])}"
+    root = (
+        Path(args.plugin_root)
+        if args.plugin_root is not None
+        else Path(__file__).resolve().parent.parent
     )
+    if args.wrap or args.unwrap or args.sync:
+        payload = _run_cli_mutation(args, root)
+        _log(f"{payload['action']}: mcp={payload['mcp_config']}")
+    else:
+        payload = probe_caveman(plugin_root=args.plugin_root, home=args.home)
+        _log(
+            f"probe: enabled={payload['enabled']} "
+            f"wrapped={len(payload['mcp_wrapped_servers'])}"
+        )
     if not args.quiet:
-        print(json.dumps(status, indent=2, ensure_ascii=False))
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
     return 0
 
 

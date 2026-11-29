@@ -41,7 +41,7 @@ rating stays short. Nothing optional at all → treat it as "nothing needed".
 
 ## The question template (copy it)
 
-Follows [user-facing-block.md](../../tdq-conventions/references/user-facing-block.md) and
+Prefer `ask_question` native UI with option `A` recommended first (after printing the short summary + `Xem đầy đủ tại:` link); fall back to the numbered chat template below on CLI hosts without popup UI. Follows [user-facing-block.md](../../tdq-conventions/references/user-facing-block.md) and <!-- i18n-allow -->
 the option template of [interview.md](interview.md) — one option per line, the recommendation
 always at `A`. Never print the `Cỡ:/Cần:` line; call the "lane" a "pipeline" when asking <!-- i18n-allow: canonical name in the default language -->
 the user; right under the 2 options there is always the short block explaining what the 2

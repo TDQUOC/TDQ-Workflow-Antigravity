@@ -666,6 +666,30 @@ impl HookPayload {
                     .filter(|s| !s.trim().is_empty())
             })
     }
+
+    /// Return Antigravity `stepIdx` (`stepIdx` / `step_idx` / `stepIndex` / `step_index`).
+    pub fn step_idx(&self) -> Option<i64> {
+        for key in ["stepIdx", "step_idx", "stepIndex", "step_index"] {
+            if let Some(val) = self.extra.get(key) {
+                if let Some(n) = val.as_i64() {
+                    return Some(n);
+                }
+                if let Some(n) = val.as_str().and_then(|s| s.trim().parse::<i64>().ok()) {
+                    return Some(n);
+                }
+            }
+        }
+        None
+    }
+
+    /// Return trimmed non-empty `error` field if present on `PostToolUse`.
+    pub fn error_text(&self) -> Option<&str> {
+        self.extra
+            .get("error")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
 }
 
 /// Guidance table embedded at compile time and parsed once via `OnceLock`.

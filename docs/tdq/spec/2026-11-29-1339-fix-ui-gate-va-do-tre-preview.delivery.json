@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "38e029ea-ea75-429b-be44-7ec050a4c1d0",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-1339-fix-ui-gate-va-do-tre\\truoc-sau.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-29-1339-fix-ui-gate-va-do-tre-preview.9000ca6cb5b84d699bcf62ed95ce2c7f.html",
+  "specification": {
+    "sha256": "b40c4733aa844a1e4a1de525289fd16c370af6457761c24b622b5319844dc7e7",
+    "bytes": 2729
+  },
+  "artifact": {
+    "sha256": "967e840bf1114abeaf37222cf577ce98dff016c9777e1f9a4cdd924d85393031",
+    "bytes": 1594053
+  },
+  "explainer": {
+    "preparedSha256": "2848de88321aa07da7cde4d1481af1c33e3e15051ec86c2c2d858140146afe57",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "ui-before",
+        "inline": true,
+        "sha256": "960e6ee411cb9cab818cbb46e7a1a5c3c800e6e5d6a2b6c80bacc07c31aa2f86",
+        "bytes": 1103
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "ui-after",
+        "inline": true,
+        "sha256": "5f78b634168a13f46530ad5022274d9e09b53462b2c5e11adcda7454692c5a6b",
+        "bytes": 1091
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "lat-before",
+        "inline": true,
+        "sha256": "aaabbbb8d3414e3fb53820e58d3cf6b359b1f1e926b04f9eb60f4c417514742a",
+        "bytes": 1086
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "lat-after",
+        "inline": true,
+        "sha256": "8148a5c02c6e204bf3ba65b7d6bb92f6052af8413f3806e35e29a382679797d2",
+        "bytes": 1146
+      }
+    ]
+  }
+}

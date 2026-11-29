@@ -70,21 +70,21 @@ _FOUR_PART_LABELS = (
 GUIDANCE_TABLE: dict[str, dict[str, str]] = {
     "APPROVE": {
         "chuyen_gi": "Đang chờ người dùng duyệt bước hiện tại trước khi chuyển pha.",  # i18n-allow
-        "vi_sao": "Duyệt rõ trong chat giúp chốt phạm vi và tránh suy đoán sai ý.",  # i18n-allow
-        "lam_gi": "In lại khối lựa chọn trong chat rồi chạy `tdq_state.py approve` sau khi chốt.",  # i18n-allow
+        "vi_sao": "Duyệt rõ qua hộp thoại hoặc chat giúp chốt phạm vi và tránh suy đoán sai ý.",  # i18n-allow
+        "lam_gi": "Mở hộp thoại `ask_question` (hoặc in khối lựa chọn trên CLI) rồi chạy `tdq_state.py approve` sau khi chốt.",  # i18n-allow
         "bo_qua": "Chỉ mở khi người dùng đã đồng ý rõ và cờ `*_approved` đã bật.",  # i18n-allow
         "model_hint": (
-            "Wait for explicit user approval in chat, then record via tdq_state.py approve; "
+            "Wait for user approval via ask_question (or chat on CLI), then record via tdq_state.py approve; "
             "never guess ambiguous replies."
         ),
     },
     "GIT": {
         "chuyen_gi": "Thao tác git được bảo vệ (chưa có duyệt lượt hiện tại) hoặc nhánh/commit mang dấu vết AI.",  # i18n-allow
         "vi_sao": "Giữ lịch sử Git thuần kỹ thuật và chặn lệnh đẩy, xóa ngoài ý muốn của người dùng.",  # i18n-allow
-        "lam_gi": "Xin người dùng duyệt rõ trong chat (với push/reset/clean) hoặc bỏ tiền tố nhánh và trailer AI.",  # i18n-allow
+        "lam_gi": "Mở `ask_question` xin người dùng duyệt (hoặc trong chat trên CLI) với push/reset/clean; bỏ tiền tố nhánh và trailer AI.",  # i18n-allow
         "bo_qua": "Chỉ mở push thường, reset --hard, clean -f trong lượt được duyệt; luôn chặn force-push, nhánh AI và Co-Authored-By:.",  # i18n-allow
         "model_hint": (
-            "Ask user approval in chat for push/reset/clean; never force-push, "
+            "Ask user via ask_question (or chat on CLI) for push/reset/clean; never force-push, "
             "use AI branch prefixes, or add Co-Authored-By."
         ),
     },

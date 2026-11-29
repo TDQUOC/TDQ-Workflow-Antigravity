@@ -1,0 +1,1675 @@
+{
+  "meta": {
+    "measured_at": "2026-11-29T16:09:22+07:00",
+    "platform": "win32",
+    "python_version": "3.13.15",
+    "runs": 5,
+    "warmup": 1,
+    "repo_root": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity",
+    "installed_tools": {
+      "node": true,
+      "rtk": true,
+      "graphify": true,
+      "tdq_dispatch": true
+    },
+    "rtk_installed": true
+  },
+  "benchmarks": [
+    {
+      "name": "hook_rust_session_start",
+      "category": "hooks",
+      "description": "tdq-dispatch SessionStart (delegates to Python session_start.py)",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe --event SessionStart",
+      "count": 5,
+      "min_ms": 228.433,
+      "median_ms": 234.478,
+      "mean_ms": 236.09,
+      "p95_ms": 245.856,
+      "max_ms": 247.904,
+      "samples": 5,
+      "samples_ms": [
+        234.478,
+        231.974,
+        228.433,
+        237.661,
+        247.904
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 1179,
+      "last_stderr_bytes": 371
+    },
+    {
+      "name": "hook_rust_pre_inv_new_turn",
+      "category": "hooks",
+      "description": "tdq-dispatch PreInvocation new turn (delegates to Python prompt_context.py)",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe --event PreInvocation",
+      "count": 5,
+      "min_ms": 181.936,
+      "median_ms": 197.124,
+      "mean_ms": 195.941,
+      "p95_ms": 202.695,
+      "max_ms": 203.266,
+      "samples": 5,
+      "samples_ms": [
+        196.97,
+        181.936,
+        197.124,
+        203.266,
+        200.408
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 223,
+      "last_stderr_bytes": 178
+    },
+    {
+      "name": "hook_rust_pre_inv_mid_turn",
+      "category": "hooks",
+      "description": "tdq-dispatch PreInvocation mid-turn (pure Rust fast path)",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe --event PreInvocation",
+      "count": 5,
+      "min_ms": 17.081,
+      "median_ms": 17.882,
+      "mean_ms": 17.943,
+      "p95_ms": 18.938,
+      "max_ms": 19.081,
+      "samples": 5,
+      "samples_ms": [
+        18.366,
+        19.081,
+        17.305,
+        17.882,
+        17.081
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 3,
+      "last_stderr_bytes": 93
+    },
+    {
+      "name": "hook_rust_pretool_read",
+      "category": "hooks",
+      "description": "tdq-dispatch PreToolUse read_file (pure Rust hot path)",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe --event PreToolUse",
+      "count": 5,
+      "min_ms": 19.99,
+      "median_ms": 20.262,
+      "mean_ms": 21.609,
+      "p95_ms": 25.067,
+      "max_ms": 25.915,
+      "samples": 5,
+      "samples_ms": [
+        20.199,
+        25.915,
+        21.677,
+        20.262,
+        19.99
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 21,
+      "last_stderr_bytes": 86
+    },
+    {
+      "name": "hook_rust_pretool_bash_builtin",
+      "category": "hooks",
+      "description": "tdq-dispatch PreToolUse run_command 'echo ok' (no RTK spawn)",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe --event PreToolUse",
+      "count": 5,
+      "min_ms": 18.811,
+      "median_ms": 19.506,
+      "mean_ms": 19.405,
+      "p95_ms": 19.958,
+      "max_ms": 19.985,
+      "samples": 5,
+      "samples_ms": [
+        19.506,
+        19.985,
+        18.811,
+        18.875,
+        19.849
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 21,
+      "last_stderr_bytes": 86
+    },
+    {
+      "name": "hook_rust_pretool_bash_rtk",
+      "category": "hooks",
+      "description": "tdq-dispatch PreToolUse run_command 'git status' (spawns rtk rewrite)",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe --event PreToolUse",
+      "count": 5,
+      "min_ms": 19.804,
+      "median_ms": 22.367,
+      "mean_ms": 23.008,
+      "p95_ms": 26.638,
+      "max_ms": 26.71,
+      "samples": 5,
+      "samples_ms": [
+        22.367,
+        19.812,
+        19.804,
+        26.35,
+        26.71
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 21,
+      "last_stderr_bytes": 86
+    },
+    {
+      "name": "hook_rust_pretool_bash_rtk_off",
+      "category": "hooks",
+      "description": "tdq-dispatch PreToolUse run_command 'git status' with TDQ_RTK=0",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe --event PreToolUse",
+      "count": 5,
+      "min_ms": 20.092,
+      "median_ms": 20.193,
+      "mean_ms": 21.178,
+      "p95_ms": 23.991,
+      "max_ms": 24.815,
+      "samples": 5,
+      "samples_ms": [
+        24.815,
+        20.097,
+        20.694,
+        20.092,
+        20.193
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 21,
+      "last_stderr_bytes": 86
+    },
+    {
+      "name": "hook_rust_posttool_ask_ui",
+      "category": "hooks",
+      "description": "tdq-dispatch PostToolUse ask_question UI bridge (pure Rust)",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe --event PostToolUse",
+      "count": 5,
+      "min_ms": 24.53,
+      "median_ms": 24.615,
+      "mean_ms": 24.806,
+      "p95_ms": 25.166,
+      "max_ms": 25.185,
+      "samples": 5,
+      "samples_ms": [
+        24.53,
+        24.615,
+        25.093,
+        24.61,
+        25.185
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 3,
+      "last_stderr_bytes": 87
+    },
+    {
+      "name": "hook_node_launcher_pretool_read",
+      "category": "hooks",
+      "description": "node tdq_hook_launcher.mjs -> tdq-dispatch PreToolUse read_file",
+      "installed": true,
+      "cmd_display": "node.EXE C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\plugins\\tdq-workflow-agy\\scripts\\tdq_hook_launcher.mjs --event PreToolUse",
+      "count": 5,
+      "min_ms": 68.291,
+      "median_ms": 73.729,
+      "mean_ms": 72.958,
+      "p95_ms": 76.96,
+      "max_ms": 77.47,
+      "samples": 5,
+      "samples_ms": [
+        77.47,
+        68.291,
+        73.729,
+        70.381,
+        74.919
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 21,
+      "last_stderr_bytes": 86
+    },
+    {
+      "name": "hook_python_dispatch_pretool_read",
+      "category": "hooks",
+      "description": "Python fallback dispatch.py --event PreToolUse read_file",
+      "installed": true,
+      "cmd_display": "python.exe -X utf8 C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\plugins\\tdq-workflow-agy\\hooks\\scripts\\dispatch.py --event PreToolUse",
+      "count": 5,
+      "min_ms": 85.787,
+      "median_ms": 90.219,
+      "mean_ms": 90.064,
+      "p95_ms": 95.004,
+      "max_ms": 95.784,
+      "samples": 5,
+      "samples_ms": [
+        91.885,
+        95.784,
+        90.219,
+        85.787,
+        86.643
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 22,
+      "last_stderr_bytes": 160
+    },
+    {
+      "name": "mcp_mock_direct",
+      "category": "mcp_caveman",
+      "description": "Direct Node stdio mock MCP tools/list baseline",
+      "installed": true,
+      "cmd_display": "node.EXE C:\\Users\\admin\\AppData\\Local\\Temp\\tdq-bench-sdnzw093\\ws\\mock_mcp.mjs",
+      "count": 5,
+      "min_ms": 59.193,
+      "median_ms": 60.688,
+      "mean_ms": 61.395,
+      "p95_ms": 64.314,
+      "max_ms": 64.894,
+      "samples": 5,
+      "samples_ms": [
+        59.193,
+        61.994,
+        64.894,
+        60.688,
+        60.204
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 337,
+      "last_stderr_bytes": 0
+    },
+    {
+      "name": "mcp_launcher_raw_lsp",
+      "category": "mcp_caveman",
+      "description": "tdq_mcp_launcher.mjs raw mode without Caveman proxy",
+      "installed": true,
+      "cmd_display": "node.EXE C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\plugins\\tdq-workflow-agy\\scripts\\tdq_mcp_launcher.mjs lsp C:\\Users\\admin\\AppData\\Local\\Temp\\tdq-bench-sdnzw093\\ws\\mock_mcp.mjs",
+      "count": 5,
+      "min_ms": 114.325,
+      "median_ms": 117.584,
+      "mean_ms": 117.629,
+      "p95_ms": 122.426,
+      "max_ms": 123.589,
+      "samples": 5,
+      "samples_ms": [
+        117.776,
+        123.589,
+        114.325,
+        117.584,
+        114.869
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 337,
+      "last_stderr_bytes": 136
+    },
+    {
+      "name": "mcp_launcher_caveman",
+      "category": "mcp_caveman",
+      "description": "tdq_mcp_launcher.mjs caveman -> Python tdq_mcp_shrink.py -> mock MCP",
+      "installed": true,
+      "cmd_display": "node.EXE C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\plugins\\tdq-workflow-agy\\scripts\\tdq_mcp_launcher.mjs caveman -- C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\6676_1795943307829\\node.EXE C:\\Users\\admin\\AppData\\Local\\Temp\\tdq-bench-sdnzw093\\ws\\mock_mcp.mjs",
+      "count": 5,
+      "min_ms": 200.016,
+      "median_ms": 203.108,
+      "mean_ms": 203.396,
+      "p95_ms": 206.382,
+      "max_ms": 206.601,
+      "samples": 5,
+      "samples_ms": [
+        205.508,
+        206.601,
+        201.75,
+        200.016,
+        203.108
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 215,
+      "last_stderr_bytes": 406
+    },
+    {
+      "name": "rtk_version",
+      "category": "rtk",
+      "description": "rtk --version process startup check",
+      "installed": true,
+      "cmd_display": "rtk.EXE --version",
+      "count": 5,
+      "min_ms": 24.732,
+      "median_ms": 27.598,
+      "mean_ms": 27.913,
+      "p95_ms": 31.736,
+      "max_ms": 32.768,
+      "samples": 5,
+      "samples_ms": [
+        26.857,
+        27.598,
+        27.609,
+        32.768,
+        24.732
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 10,
+      "last_stderr_bytes": 0
+    },
+    {
+      "name": "rtk_rewrite_git_status",
+      "category": "rtk",
+      "description": "rtk rewrite -- git status (invoked by PreToolUse per candidate cmd)",
+      "installed": true,
+      "cmd_display": "rtk.EXE rewrite -- git status",
+      "count": 5,
+      "min_ms": 45.974,
+      "median_ms": 50.195,
+      "mean_ms": 50.306,
+      "p95_ms": 54.738,
+      "max_ms": 54.899,
+      "samples": 5,
+      "samples_ms": [
+        45.974,
+        46.364,
+        50.195,
+        54.096,
+        54.899
+      ],
+      "returncodes": [
+        3
+      ],
+      "last_stdout_bytes": 14,
+      "last_stderr_bytes": 0
+    },
+    {
+      "name": "git_status_direct",
+      "category": "rtk",
+      "description": "Direct git status --short on repo (control)",
+      "installed": true,
+      "cmd_display": "git status --short",
+      "count": 5,
+      "min_ms": 82.296,
+      "median_ms": 85.358,
+      "mean_ms": 85.486,
+      "p95_ms": 88.93,
+      "max_ms": 89.193,
+      "samples": 5,
+      "samples_ms": [
+        89.193,
+        82.706,
+        87.875,
+        82.296,
+        85.358
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 2143,
+      "last_stderr_bytes": 0
+    },
+    {
+      "name": "rtk_exec_git_status",
+      "category": "rtk",
+      "description": "rtk git status --short with isolated RTK_DB_PATH",
+      "installed": true,
+      "cmd_display": "rtk.EXE git status --short",
+      "count": 5,
+      "min_ms": 106.125,
+      "median_ms": 106.606,
+      "mean_ms": 110.098,
+      "p95_ms": 116.25,
+      "max_ms": 116.694,
+      "samples": 5,
+      "samples_ms": [
+        106.606,
+        114.477,
+        116.694,
+        106.59,
+        106.125
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 2142,
+      "last_stderr_bytes": 0
+    },
+    {
+      "name": "archify_status_master",
+      "category": "archify_graphify",
+      "description": "tdq_archify.py status (master manifest: 50 source_paths, 261 source_files)",
+      "installed": true,
+      "cmd_display": "python.exe -X utf8 C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\scripts\\tdq_archify.py status --project C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity",
+      "count": 5,
+      "min_ms": 283.369,
+      "median_ms": 288.006,
+      "mean_ms": 288.831,
+      "p95_ms": 295.169,
+      "max_ms": 295.606,
+      "samples": 5,
+      "samples_ms": [
+        283.752,
+        295.606,
+        288.006,
+        293.423,
+        283.369
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 97,
+      "last_stderr_bytes": 0
+    },
+    {
+      "name": "archify_verify_report",
+      "category": "archify_graphify",
+      "description": "tdq_archify.py verify (report manifest: 1,113 explicit source_paths hashed in Python)",
+      "installed": true,
+      "cmd_display": "python.exe -X utf8 C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\scripts\\tdq_archify.py verify --document docs/tdq/reports/2026-11-29-1026-bumpver-release-push.md --manifest docs/tdq/reports/2026-11-29-1026-bumpver-release-push.manifest.json --project C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity",
+      "count": 5,
+      "min_ms": 500.031,
+      "median_ms": 532.06,
+      "mean_ms": 523.19,
+      "p95_ms": 543.288,
+      "max_ms": 545.537,
+      "samples": 5,
+      "samples_ms": [
+        545.537,
+        504.03,
+        534.29,
+        532.06,
+        500.031
+      ],
+      "returncodes": [
+        1
+      ],
+      "last_stdout_bytes": 14101,
+      "last_stderr_bytes": 0
+    },
+    {
+      "name": "archify_rust_cli_hash",
+      "category": "archify_graphify",
+      "description": "tdq-dispatch cli archify-hash --project . --json (Rust full-repo SHA-256)",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe cli archify-hash --project C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity --json",
+      "count": 5,
+      "min_ms": 240.972,
+      "median_ms": 247.08,
+      "mean_ms": 246.561,
+      "p95_ms": 250.665,
+      "max_ms": 250.761,
+      "samples": 5,
+      "samples_ms": [
+        250.761,
+        250.279,
+        240.972,
+        243.711,
+        247.08
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 246288,
+      "last_stderr_bytes": 0
+    },
+    {
+      "name": "graphify_query_readonly",
+      "category": "archify_graphify",
+      "description": "graphify query over 14.98 MB graphify-out/graph.json (read-only)",
+      "installed": true,
+      "cmd_display": "graphify.EXE query SessionStart --graph C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\graphify-out\\graph.json",
+      "count": 5,
+      "min_ms": 889.314,
+      "median_ms": 915.742,
+      "mean_ms": 921.003,
+      "p95_ms": 942.652,
+      "max_ms": 942.818,
+      "samples": 5,
+      "samples_ms": [
+        942.818,
+        889.314,
+        915.149,
+        941.991,
+        915.742
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 9731,
+      "last_stderr_bytes": 0
+    },
+    {
+      "name": "doc_lint_spec",
+      "category": "gates_bookkeeping",
+      "description": "doc_lint.py on 1 active spec file",
+      "installed": true,
+      "cmd_display": "python.exe -X utf8 C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\scripts\\doc_lint.py docs/tdq/spec/2026-11-29-1210-loi-duyet-ui-va-cham.md",
+      "count": 5,
+      "min_ms": 78.043,
+      "median_ms": 79.944,
+      "mean_ms": 80.449,
+      "p95_ms": 83.179,
+      "max_ms": 83.354,
+      "samples": 5,
+      "samples_ms": [
+        82.481,
+        79.944,
+        78.421,
+        83.354,
+        78.043
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 0,
+      "last_stderr_bytes": 0
+    },
+    {
+      "name": "tdq_meta_gate_spec",
+      "category": "gates_bookkeeping",
+      "description": "tdq_meta_gate.py --files on 1 spec file",
+      "installed": true,
+      "cmd_display": "python.exe -X utf8 C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\scripts\\tdq_meta_gate.py --repo C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity --files docs/tdq/spec/2026-11-29-1210-loi-duyet-ui-va-cham.md",
+      "count": 5,
+      "min_ms": 91.71,
+      "median_ms": 94.609,
+      "mean_ms": 94.743,
+      "p95_ms": 97.246,
+      "max_ms": 97.802,
+      "samples": 5,
+      "samples_ms": [
+        94.571,
+        95.022,
+        91.71,
+        97.802,
+        94.609
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 41,
+      "last_stderr_bytes": 0
+    },
+    {
+      "name": "tdq_team_wave_sandbox",
+      "category": "gates_bookkeeping",
+      "description": "tdq_team.py wave on isolated sandbox state/team map",
+      "installed": true,
+      "cmd_display": "python.exe -X utf8 C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\scripts\\tdq_team.py wave",
+      "count": 5,
+      "min_ms": 114.233,
+      "median_ms": 116.226,
+      "mean_ms": 116.516,
+      "p95_ms": 118.726,
+      "max_ms": 118.795,
+      "samples": 5,
+      "samples_ms": [
+        116.226,
+        114.875,
+        118.451,
+        118.795,
+        114.233
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 43,
+      "last_stderr_bytes": 148
+    },
+    {
+      "name": "tdq_finish_sandbox_turn",
+      "category": "gates_bookkeeping",
+      "description": "tdq_finish.py --files docs/tdq/notes/bench-note.md on isolated sandbox",
+      "installed": true,
+      "cmd_display": "python.exe -X utf8 C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\scripts\\tdq_finish.py --files docs/tdq/notes/bench-note.md --log bench",
+      "count": 5,
+      "min_ms": 141.577,
+      "median_ms": 143.911,
+      "mean_ms": 144.576,
+      "p95_ms": 148.847,
+      "max_ms": 150.072,
+      "samples": 5,
+      "samples_ms": [
+        143.911,
+        143.373,
+        150.072,
+        141.577,
+        143.95
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 119,
+      "last_stderr_bytes": 558
+    },
+    {
+      "name": "tdq_timing_show_json",
+      "category": "gates_bookkeeping",
+      "description": "tdq_timing.py show --json on repo (post-0.109.0 mtime optimization)",
+      "installed": true,
+      "cmd_display": "python.exe -X utf8 C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\scripts\\tdq_timing.py show --json",
+      "count": 5,
+      "min_ms": 1937.815,
+      "median_ms": 2029.027,
+      "mean_ms": 2014.96,
+      "p95_ms": 2056.832,
+      "max_ms": 2060.602,
+      "samples": 5,
+      "samples_ms": [
+        2005.603,
+        2029.027,
+        1937.815,
+        2060.602,
+        2041.752
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 7607,
+      "last_stderr_bytes": 0
+    }
+  ],
+  "components": {
+    "hook_rust_session_start": {
+      "name": "hook_rust_session_start",
+      "category": "hooks",
+      "description": "tdq-dispatch SessionStart (delegates to Python session_start.py)",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe --event SessionStart",
+      "count": 5,
+      "min_ms": 228.433,
+      "median_ms": 234.478,
+      "mean_ms": 236.09,
+      "p95_ms": 245.856,
+      "max_ms": 247.904,
+      "samples": 5,
+      "samples_ms": [
+        234.478,
+        231.974,
+        228.433,
+        237.661,
+        247.904
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 1179,
+      "last_stderr_bytes": 371
+    },
+    "hook_rust_pre_inv_new_turn": {
+      "name": "hook_rust_pre_inv_new_turn",
+      "category": "hooks",
+      "description": "tdq-dispatch PreInvocation new turn (delegates to Python prompt_context.py)",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe --event PreInvocation",
+      "count": 5,
+      "min_ms": 181.936,
+      "median_ms": 197.124,
+      "mean_ms": 195.941,
+      "p95_ms": 202.695,
+      "max_ms": 203.266,
+      "samples": 5,
+      "samples_ms": [
+        196.97,
+        181.936,
+        197.124,
+        203.266,
+        200.408
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 223,
+      "last_stderr_bytes": 178
+    },
+    "hook_rust_pre_inv_mid_turn": {
+      "name": "hook_rust_pre_inv_mid_turn",
+      "category": "hooks",
+      "description": "tdq-dispatch PreInvocation mid-turn (pure Rust fast path)",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe --event PreInvocation",
+      "count": 5,
+      "min_ms": 17.081,
+      "median_ms": 17.882,
+      "mean_ms": 17.943,
+      "p95_ms": 18.938,
+      "max_ms": 19.081,
+      "samples": 5,
+      "samples_ms": [
+        18.366,
+        19.081,
+        17.305,
+        17.882,
+        17.081
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 3,
+      "last_stderr_bytes": 93
+    },
+    "hook_rust_pretool_read": {
+      "name": "hook_rust_pretool_read",
+      "category": "hooks",
+      "description": "tdq-dispatch PreToolUse read_file (pure Rust hot path)",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe --event PreToolUse",
+      "count": 5,
+      "min_ms": 19.99,
+      "median_ms": 20.262,
+      "mean_ms": 21.609,
+      "p95_ms": 25.067,
+      "max_ms": 25.915,
+      "samples": 5,
+      "samples_ms": [
+        20.199,
+        25.915,
+        21.677,
+        20.262,
+        19.99
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 21,
+      "last_stderr_bytes": 86
+    },
+    "hook_rust_pretool_bash_builtin": {
+      "name": "hook_rust_pretool_bash_builtin",
+      "category": "hooks",
+      "description": "tdq-dispatch PreToolUse run_command 'echo ok' (no RTK spawn)",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe --event PreToolUse",
+      "count": 5,
+      "min_ms": 18.811,
+      "median_ms": 19.506,
+      "mean_ms": 19.405,
+      "p95_ms": 19.958,
+      "max_ms": 19.985,
+      "samples": 5,
+      "samples_ms": [
+        19.506,
+        19.985,
+        18.811,
+        18.875,
+        19.849
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 21,
+      "last_stderr_bytes": 86
+    },
+    "hook_rust_pretool_bash_rtk": {
+      "name": "hook_rust_pretool_bash_rtk",
+      "category": "hooks",
+      "description": "tdq-dispatch PreToolUse run_command 'git status' (spawns rtk rewrite)",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe --event PreToolUse",
+      "count": 5,
+      "min_ms": 19.804,
+      "median_ms": 22.367,
+      "mean_ms": 23.008,
+      "p95_ms": 26.638,
+      "max_ms": 26.71,
+      "samples": 5,
+      "samples_ms": [
+        22.367,
+        19.812,
+        19.804,
+        26.35,
+        26.71
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 21,
+      "last_stderr_bytes": 86
+    },
+    "hook_rust_pretool_bash_rtk_off": {
+      "name": "hook_rust_pretool_bash_rtk_off",
+      "category": "hooks",
+      "description": "tdq-dispatch PreToolUse run_command 'git status' with TDQ_RTK=0",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe --event PreToolUse",
+      "count": 5,
+      "min_ms": 20.092,
+      "median_ms": 20.193,
+      "mean_ms": 21.178,
+      "p95_ms": 23.991,
+      "max_ms": 24.815,
+      "samples": 5,
+      "samples_ms": [
+        24.815,
+        20.097,
+        20.694,
+        20.092,
+        20.193
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 21,
+      "last_stderr_bytes": 86
+    },
+    "hook_rust_posttool_ask_ui": {
+      "name": "hook_rust_posttool_ask_ui",
+      "category": "hooks",
+      "description": "tdq-dispatch PostToolUse ask_question UI bridge (pure Rust)",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe --event PostToolUse",
+      "count": 5,
+      "min_ms": 24.53,
+      "median_ms": 24.615,
+      "mean_ms": 24.806,
+      "p95_ms": 25.166,
+      "max_ms": 25.185,
+      "samples": 5,
+      "samples_ms": [
+        24.53,
+        24.615,
+        25.093,
+        24.61,
+        25.185
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 3,
+      "last_stderr_bytes": 87
+    },
+    "hook_node_launcher_pretool_read": {
+      "name": "hook_node_launcher_pretool_read",
+      "category": "hooks",
+      "description": "node tdq_hook_launcher.mjs -> tdq-dispatch PreToolUse read_file",
+      "installed": true,
+      "cmd_display": "node.EXE C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\plugins\\tdq-workflow-agy\\scripts\\tdq_hook_launcher.mjs --event PreToolUse",
+      "count": 5,
+      "min_ms": 68.291,
+      "median_ms": 73.729,
+      "mean_ms": 72.958,
+      "p95_ms": 76.96,
+      "max_ms": 77.47,
+      "samples": 5,
+      "samples_ms": [
+        77.47,
+        68.291,
+        73.729,
+        70.381,
+        74.919
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 21,
+      "last_stderr_bytes": 86
+    },
+    "hook_python_dispatch_pretool_read": {
+      "name": "hook_python_dispatch_pretool_read",
+      "category": "hooks",
+      "description": "Python fallback dispatch.py --event PreToolUse read_file",
+      "installed": true,
+      "cmd_display": "python.exe -X utf8 C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\plugins\\tdq-workflow-agy\\hooks\\scripts\\dispatch.py --event PreToolUse",
+      "count": 5,
+      "min_ms": 85.787,
+      "median_ms": 90.219,
+      "mean_ms": 90.064,
+      "p95_ms": 95.004,
+      "max_ms": 95.784,
+      "samples": 5,
+      "samples_ms": [
+        91.885,
+        95.784,
+        90.219,
+        85.787,
+        86.643
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 22,
+      "last_stderr_bytes": 160
+    },
+    "mcp_mock_direct": {
+      "name": "mcp_mock_direct",
+      "category": "mcp_caveman",
+      "description": "Direct Node stdio mock MCP tools/list baseline",
+      "installed": true,
+      "cmd_display": "node.EXE C:\\Users\\admin\\AppData\\Local\\Temp\\tdq-bench-sdnzw093\\ws\\mock_mcp.mjs",
+      "count": 5,
+      "min_ms": 59.193,
+      "median_ms": 60.688,
+      "mean_ms": 61.395,
+      "p95_ms": 64.314,
+      "max_ms": 64.894,
+      "samples": 5,
+      "samples_ms": [
+        59.193,
+        61.994,
+        64.894,
+        60.688,
+        60.204
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 337,
+      "last_stderr_bytes": 0
+    },
+    "mcp_launcher_raw_lsp": {
+      "name": "mcp_launcher_raw_lsp",
+      "category": "mcp_caveman",
+      "description": "tdq_mcp_launcher.mjs raw mode without Caveman proxy",
+      "installed": true,
+      "cmd_display": "node.EXE C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\plugins\\tdq-workflow-agy\\scripts\\tdq_mcp_launcher.mjs lsp C:\\Users\\admin\\AppData\\Local\\Temp\\tdq-bench-sdnzw093\\ws\\mock_mcp.mjs",
+      "count": 5,
+      "min_ms": 114.325,
+      "median_ms": 117.584,
+      "mean_ms": 117.629,
+      "p95_ms": 122.426,
+      "max_ms": 123.589,
+      "samples": 5,
+      "samples_ms": [
+        117.776,
+        123.589,
+        114.325,
+        117.584,
+        114.869
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 337,
+      "last_stderr_bytes": 136
+    },
+    "mcp_launcher_caveman": {
+      "name": "mcp_launcher_caveman",
+      "category": "mcp_caveman",
+      "description": "tdq_mcp_launcher.mjs caveman -> Python tdq_mcp_shrink.py -> mock MCP",
+      "installed": true,
+      "cmd_display": "node.EXE C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\plugins\\tdq-workflow-agy\\scripts\\tdq_mcp_launcher.mjs caveman -- C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\6676_1795943307829\\node.EXE C:\\Users\\admin\\AppData\\Local\\Temp\\tdq-bench-sdnzw093\\ws\\mock_mcp.mjs",
+      "count": 5,
+      "min_ms": 200.016,
+      "median_ms": 203.108,
+      "mean_ms": 203.396,
+      "p95_ms": 206.382,
+      "max_ms": 206.601,
+      "samples": 5,
+      "samples_ms": [
+        205.508,
+        206.601,
+        201.75,
+        200.016,
+        203.108
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 215,
+      "last_stderr_bytes": 406
+    },
+    "rtk_version": {
+      "name": "rtk_version",
+      "category": "rtk",
+      "description": "rtk --version process startup check",
+      "installed": true,
+      "cmd_display": "rtk.EXE --version",
+      "count": 5,
+      "min_ms": 24.732,
+      "median_ms": 27.598,
+      "mean_ms": 27.913,
+      "p95_ms": 31.736,
+      "max_ms": 32.768,
+      "samples": 5,
+      "samples_ms": [
+        26.857,
+        27.598,
+        27.609,
+        32.768,
+        24.732
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 10,
+      "last_stderr_bytes": 0
+    },
+    "rtk_rewrite_git_status": {
+      "name": "rtk_rewrite_git_status",
+      "category": "rtk",
+      "description": "rtk rewrite -- git status (invoked by PreToolUse per candidate cmd)",
+      "installed": true,
+      "cmd_display": "rtk.EXE rewrite -- git status",
+      "count": 5,
+      "min_ms": 45.974,
+      "median_ms": 50.195,
+      "mean_ms": 50.306,
+      "p95_ms": 54.738,
+      "max_ms": 54.899,
+      "samples": 5,
+      "samples_ms": [
+        45.974,
+        46.364,
+        50.195,
+        54.096,
+        54.899
+      ],
+      "returncodes": [
+        3
+      ],
+      "last_stdout_bytes": 14,
+      "last_stderr_bytes": 0
+    },
+    "git_status_direct": {
+      "name": "git_status_direct",
+      "category": "rtk",
+      "description": "Direct git status --short on repo (control)",
+      "installed": true,
+      "cmd_display": "git status --short",
+      "count": 5,
+      "min_ms": 82.296,
+      "median_ms": 85.358,
+      "mean_ms": 85.486,
+      "p95_ms": 88.93,
+      "max_ms": 89.193,
+      "samples": 5,
+      "samples_ms": [
+        89.193,
+        82.706,
+        87.875,
+        82.296,
+        85.358
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 2143,
+      "last_stderr_bytes": 0
+    },
+    "rtk_exec_git_status": {
+      "name": "rtk_exec_git_status",
+      "category": "rtk",
+      "description": "rtk git status --short with isolated RTK_DB_PATH",
+      "installed": true,
+      "cmd_display": "rtk.EXE git status --short",
+      "count": 5,
+      "min_ms": 106.125,
+      "median_ms": 106.606,
+      "mean_ms": 110.098,
+      "p95_ms": 116.25,
+      "max_ms": 116.694,
+      "samples": 5,
+      "samples_ms": [
+        106.606,
+        114.477,
+        116.694,
+        106.59,
+        106.125
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 2142,
+      "last_stderr_bytes": 0
+    },
+    "archify_status_master": {
+      "name": "archify_status_master",
+      "category": "archify_graphify",
+      "description": "tdq_archify.py status (master manifest: 50 source_paths, 261 source_files)",
+      "installed": true,
+      "cmd_display": "python.exe -X utf8 C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\scripts\\tdq_archify.py status --project C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity",
+      "count": 5,
+      "min_ms": 283.369,
+      "median_ms": 288.006,
+      "mean_ms": 288.831,
+      "p95_ms": 295.169,
+      "max_ms": 295.606,
+      "samples": 5,
+      "samples_ms": [
+        283.752,
+        295.606,
+        288.006,
+        293.423,
+        283.369
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 97,
+      "last_stderr_bytes": 0
+    },
+    "archify_verify_report": {
+      "name": "archify_verify_report",
+      "category": "archify_graphify",
+      "description": "tdq_archify.py verify (report manifest: 1,113 explicit source_paths hashed in Python)",
+      "installed": true,
+      "cmd_display": "python.exe -X utf8 C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\scripts\\tdq_archify.py verify --document docs/tdq/reports/2026-11-29-1026-bumpver-release-push.md --manifest docs/tdq/reports/2026-11-29-1026-bumpver-release-push.manifest.json --project C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity",
+      "count": 5,
+      "min_ms": 500.031,
+      "median_ms": 532.06,
+      "mean_ms": 523.19,
+      "p95_ms": 543.288,
+      "max_ms": 545.537,
+      "samples": 5,
+      "samples_ms": [
+        545.537,
+        504.03,
+        534.29,
+        532.06,
+        500.031
+      ],
+      "returncodes": [
+        1
+      ],
+      "last_stdout_bytes": 14101,
+      "last_stderr_bytes": 0
+    },
+    "archify_rust_cli_hash": {
+      "name": "archify_rust_cli_hash",
+      "category": "archify_graphify",
+      "description": "tdq-dispatch cli archify-hash --project . --json (Rust full-repo SHA-256)",
+      "installed": true,
+      "cmd_display": "tdq-dispatch.exe cli archify-hash --project C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity --json",
+      "count": 5,
+      "min_ms": 240.972,
+      "median_ms": 247.08,
+      "mean_ms": 246.561,
+      "p95_ms": 250.665,
+      "max_ms": 250.761,
+      "samples": 5,
+      "samples_ms": [
+        250.761,
+        250.279,
+        240.972,
+        243.711,
+        247.08
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 246288,
+      "last_stderr_bytes": 0
+    },
+    "graphify_query_readonly": {
+      "name": "graphify_query_readonly",
+      "category": "archify_graphify",
+      "description": "graphify query over 14.98 MB graphify-out/graph.json (read-only)",
+      "installed": true,
+      "cmd_display": "graphify.EXE query SessionStart --graph C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\graphify-out\\graph.json",
+      "count": 5,
+      "min_ms": 889.314,
+      "median_ms": 915.742,
+      "mean_ms": 921.003,
+      "p95_ms": 942.652,
+      "max_ms": 942.818,
+      "samples": 5,
+      "samples_ms": [
+        942.818,
+        889.314,
+        915.149,
+        941.991,
+        915.742
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 9731,
+      "last_stderr_bytes": 0
+    },
+    "doc_lint_spec": {
+      "name": "doc_lint_spec",
+      "category": "gates_bookkeeping",
+      "description": "doc_lint.py on 1 active spec file",
+      "installed": true,
+      "cmd_display": "python.exe -X utf8 C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\scripts\\doc_lint.py docs/tdq/spec/2026-11-29-1210-loi-duyet-ui-va-cham.md",
+      "count": 5,
+      "min_ms": 78.043,
+      "median_ms": 79.944,
+      "mean_ms": 80.449,
+      "p95_ms": 83.179,
+      "max_ms": 83.354,
+      "samples": 5,
+      "samples_ms": [
+        82.481,
+        79.944,
+        78.421,
+        83.354,
+        78.043
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 0,
+      "last_stderr_bytes": 0
+    },
+    "tdq_meta_gate_spec": {
+      "name": "tdq_meta_gate_spec",
+      "category": "gates_bookkeeping",
+      "description": "tdq_meta_gate.py --files on 1 spec file",
+      "installed": true,
+      "cmd_display": "python.exe -X utf8 C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\scripts\\tdq_meta_gate.py --repo C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity --files docs/tdq/spec/2026-11-29-1210-loi-duyet-ui-va-cham.md",
+      "count": 5,
+      "min_ms": 91.71,
+      "median_ms": 94.609,
+      "mean_ms": 94.743,
+      "p95_ms": 97.246,
+      "max_ms": 97.802,
+      "samples": 5,
+      "samples_ms": [
+        94.571,
+        95.022,
+        91.71,
+        97.802,
+        94.609
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 41,
+      "last_stderr_bytes": 0
+    },
+    "tdq_team_wave_sandbox": {
+      "name": "tdq_team_wave_sandbox",
+      "category": "gates_bookkeeping",
+      "description": "tdq_team.py wave on isolated sandbox state/team map",
+      "installed": true,
+      "cmd_display": "python.exe -X utf8 C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\scripts\\tdq_team.py wave",
+      "count": 5,
+      "min_ms": 114.233,
+      "median_ms": 116.226,
+      "mean_ms": 116.516,
+      "p95_ms": 118.726,
+      "max_ms": 118.795,
+      "samples": 5,
+      "samples_ms": [
+        116.226,
+        114.875,
+        118.451,
+        118.795,
+        114.233
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 43,
+      "last_stderr_bytes": 148
+    },
+    "tdq_finish_sandbox_turn": {
+      "name": "tdq_finish_sandbox_turn",
+      "category": "gates_bookkeeping",
+      "description": "tdq_finish.py --files docs/tdq/notes/bench-note.md on isolated sandbox",
+      "installed": true,
+      "cmd_display": "python.exe -X utf8 C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\scripts\\tdq_finish.py --files docs/tdq/notes/bench-note.md --log bench",
+      "count": 5,
+      "min_ms": 141.577,
+      "median_ms": 143.911,
+      "mean_ms": 144.576,
+      "p95_ms": 148.847,
+      "max_ms": 150.072,
+      "samples": 5,
+      "samples_ms": [
+        143.911,
+        143.373,
+        150.072,
+        141.577,
+        143.95
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 119,
+      "last_stderr_bytes": 558
+    },
+    "tdq_timing_show_json": {
+      "name": "tdq_timing_show_json",
+      "category": "gates_bookkeeping",
+      "description": "tdq_timing.py show --json on repo (post-0.109.0 mtime optimization)",
+      "installed": true,
+      "cmd_display": "python.exe -X utf8 C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\scripts\\tdq_timing.py show --json",
+      "count": 5,
+      "min_ms": 1937.815,
+      "median_ms": 2029.027,
+      "mean_ms": 2014.96,
+      "p95_ms": 2056.832,
+      "max_ms": 2060.602,
+      "samples": 5,
+      "samples_ms": [
+        2005.603,
+        2029.027,
+        1937.815,
+        2060.602,
+        2041.752
+      ],
+      "returncodes": [
+        0
+      ],
+      "last_stdout_bytes": 7607,
+      "last_stderr_bytes": 0
+    }
+  },
+  "totals": {
+    "deltas_ms": {
+      "rtk_pretool_rewrite_overhead_ms": 2.174,
+      "rtk_exec_overhead_ms": 21.248,
+      "node_hook_wrapper_overhead_ms": 53.467,
+      "python_vs_rust_pretool_ms": 69.957,
+      "caveman_mcp_startup_overhead_ms": 142.42,
+      "raw_launcher_startup_overhead_ms": 56.896,
+      "archify_python_verify_vs_rust_hash_ms": 284.98
+    },
+    "repo_footprint": {
+      "test_modules": 251,
+      "master_manifest_source_files": 262,
+      "graphify_graph_bytes": 9074593
+    }
+  },
+  "timing_history": {
+    "present": true,
+    "records_total": 208,
+    "schema_v1": 140,
+    "schema_v2": 68,
+    "v2_with_host_metrics": 20,
+    "last_host_metrics_slug": "2026-11-11-0035-nang-cap-do-chi-tiet-plan",
+    "eras": {
+      "era_a_pre_agy": {
+        "all": {
+          "count": 160,
+          "wall_median_min": 102.09,
+          "wall_max_min": 6223.3,
+          "implement_median_min": 14.56,
+          "qc_median_min": 0.54,
+          "gates_median_min": 46.5
+        },
+        "full_code_release": {
+          "count": 105,
+          "wall_median_min": 262.12,
+          "wall_max_min": 6223.3,
+          "implement_median_min": 19.63,
+          "qc_median_min": 4.22,
+          "gates_median_min": 98.85
+        },
+        "full_investigate": {
+          "count": 3,
+          "wall_median_min": 137.28,
+          "wall_max_min": 1570.29,
+          "implement_median_min": 0.0,
+          "qc_median_min": 0.07,
+          "gates_median_min": 12.55
+        }
+      },
+      "era_b_agy_early": {
+        "all": {
+          "count": 14,
+          "wall_median_min": 355.56,
+          "wall_max_min": 960.01,
+          "implement_median_min": 27.01,
+          "qc_median_min": 22.37,
+          "gates_median_min": 151.4
+        },
+        "full_code_release": {
+          "count": 11,
+          "wall_median_min": 428.53,
+          "wall_max_min": 960.01,
+          "implement_median_min": 73.27,
+          "qc_median_min": 29.18,
+          "gates_median_min": 212.67
+        },
+        "full_investigate": {
+          "count": 0
+        }
+      },
+      "era_c_v0102_0107": {
+        "all": {
+          "count": 18,
+          "wall_median_min": 114.35,
+          "wall_max_min": 644.33,
+          "implement_median_min": 15.52,
+          "qc_median_min": 8.54,
+          "gates_median_min": 40.27
+        },
+        "full_code_release": {
+          "count": 11,
+          "wall_median_min": 220.31,
+          "wall_max_min": 644.33,
+          "implement_median_min": 44.88,
+          "qc_median_min": 23.98,
+          "gates_median_min": 66.93
+        },
+        "full_investigate": {
+          "count": 5,
+          "wall_median_min": 110.69,
+          "wall_max_min": 139.17,
+          "implement_median_min": 15.38,
+          "qc_median_min": 1.9,
+          "gates_median_min": 44.38
+        }
+      },
+      "era_d_v0108_0110": {
+        "all": {
+          "count": 16,
+          "wall_median_min": 168.58,
+          "wall_max_min": 1276.74,
+          "implement_median_min": 38.35,
+          "qc_median_min": 7.98,
+          "gates_median_min": 90.38
+        },
+        "full_code_release": {
+          "count": 10,
+          "wall_median_min": 253.21,
+          "wall_max_min": 1276.74,
+          "implement_median_min": 72.93,
+          "qc_median_min": 15.91,
+          "gates_median_min": 169.94
+        },
+        "full_investigate": {
+          "count": 5,
+          "wall_median_min": 182.36,
+          "wall_max_min": 880.16,
+          "implement_median_min": 13.53,
+          "qc_median_min": 4.93,
+          "gates_median_min": 100.68
+        }
+      }
+    },
+    "recent_gate_wait_outliers": [
+      {
+        "slug": "2026-11-21-0217-trien-khai-investigate-v2",
+        "wall_min": 422.0,
+        "implement_min": 0.0,
+        "gate_wait_min": {
+          "plan": 110.3,
+          "report": 210.1
+        }
+      },
+      {
+        "slug": "2026-11-21-1034-bump-version-release-local",
+        "wall_min": 118.0,
+        "implement_min": 42.6,
+        "gate_wait_min": {
+          "report": 56.8
+        }
+      },
+      {
+        "slug": "2026-11-22-0023-hook-duyet-thao-tac-git",
+        "wall_min": 439.0,
+        "implement_min": 66.7,
+        "gate_wait_min": {
+          "report": 221.6
+        }
+      },
+      {
+        "slug": "2026-11-22-0821-research-marketplace-va-update",
+        "wall_min": 127.2,
+        "implement_min": 15.4,
+        "gate_wait_min": {
+          "report": 96.1
+        }
+      },
+      {
+        "slug": "2026-11-22-1033-nhanh-release-agy-da-os",
+        "wall_min": 220.3,
+        "implement_min": 11.3,
+        "gate_wait_min": {
+          "plan": 111.1,
+          "report": 55.8
+        }
+      },
+      {
+        "slug": "2026-11-22-1521-trien-khai-setup-fully-agy",
+        "wall_min": 314.5,
+        "implement_min": 131.0,
+        "gate_wait_min": {
+          "plan": 36.5
+        }
+      },
+      {
+        "slug": "2026-11-24-1308-implement-archify-drilldown-registry",
+        "wall_min": 644.3,
+        "implement_min": 79.5,
+        "gate_wait_min": {
+          "idle": 69.9,
+          "spec": 31.1,
+          "report": 415.6
+        }
+      },
+      {
+        "slug": "2026-11-24-2359-research-paperclip-features-apps",
+        "wall_min": 880.2,
+        "implement_min": 14.1,
+        "gate_wait_min": {
+          "mode": 601.1,
+          "report": 216.3
+        }
+      },
+      {
+        "slug": "2026-11-25-1633-paperclip-3phase-dev-plan",
+        "wall_min": 123.6,
+        "implement_min": 16.0,
+        "gate_wait_min": {
+          "report": 46.0
+        }
+      },
+      {
+        "slug": "2026-11-25-1834-p0-runtime-safety-rust-parity",
+        "wall_min": 453.7,
+        "implement_min": 63.1,
+        "gate_wait_min": {
+          "spec": 195.2,
+          "report": 55.9
+        }
+      },
+      {
+        "slug": "2026-11-26-0210-p1-domain-packs-bm25",
+        "wall_min": 1276.7,
+        "implement_min": 84.3,
+        "gate_wait_min": {
+          "report": 1122.5
+        }
+      },
+      {
+        "slug": "2026-11-26-2321-p2-paperclip-cli-bridge",
+        "wall_min": 128.3,
+        "implement_min": 14.2,
+        "gate_wait_min": {
+          "spec": 64.1
+        }
+      },
+      {
+        "slug": "2026-11-27-0157-nang-version-release-commit-push",
+        "wall_min": 637.1,
+        "implement_min": 123.1,
+        "gate_wait_min": {
+          "spec": 493.6
+        }
+      },
+      {
+        "slug": "2026-11-27-1955-mo-rong-full-domain-paperclip",
+        "wall_min": 219.3,
+        "implement_min": 5.2,
+        "gate_wait_min": {
+          "plan": 178.9
+        }
+      },
+      {
+        "slug": "2026-11-27-2337-kha-thi-tich-hop-paperclip-tdq",
+        "wall_min": 182.4,
+        "implement_min": 13.5,
+        "gate_wait_min": {
+          "report": 89.5
+        }
+      },
+      {
+        "slug": "2026-11-28-1537-uu-tien-interface-question-ui",
+        "wall_min": 351.6,
+        "implement_min": 79.5,
+        "gate_wait_min": {
+          "report": 222.1
+        }
+      },
+      {
+        "slug": "2026-11-28-2141-bump-version-release-push-local",
+        "wall_min": 154.8,
+        "implement_min": 74.6,
+        "gate_wait_min": {
+          "report": 34.3
+        }
+      },
+      {
+        "slug": "2026-11-29-0105-sua-hook-duyet-ui",
+        "wall_min": 557.3,
+        "implement_min": 71.3,
+        "gate_wait_min": {
+          "report": 374.9
+        }
+      }
+    ]
+  },
+  "test_history": {
+    "present": true,
+    "records_total": 106,
+    "recent_since_2026_11_26": 35,
+    "by_kind": {
+      "smoke-e2e": {
+        "runs": 13,
+        "min_s": 112.98,
+        "median_s": 183.35,
+        "max_s": 369.16
+      },
+      "tron-bo": {
+        "runs": 19,
+        "min_s": 336.99,
+        "median_s": 373.08,
+        "max_s": 407.86
+      },
+      "vung-cham": {
+        "runs": 3,
+        "min_s": 102.65,
+        "median_s": 391.59,
+        "max_s": 398.06
+      }
+    }
+  }
+}

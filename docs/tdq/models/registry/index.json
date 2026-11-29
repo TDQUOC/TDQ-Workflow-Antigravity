@@ -130,8 +130,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/archify_artifacts.py",
-        "line": 1205,
-        "end_line": 1228
+        "line": 1246,
+        "end_line": 1269
       },
       "summary_sha256": "0cf5d4267ef18e44cad87833151079f612f58efc9d9d1f41400e2bc10c157507",
       "sub_flow_slice_id": null,
@@ -176,8 +176,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/rtk_integration.py",
-        "line": 239,
-        "end_line": 254
+        "line": 247,
+        "end_line": 262
       },
       "summary_sha256": "260774eb65b81993964ae1006c3d5fdd7b720dfadd9f02eca7346d501cf73a20",
       "sub_flow_slice_id": null,
@@ -241,12 +241,12 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "hooks/scripts/_common.py:normalize_payload",
-      "ast_symbol_sha256": "f4cd7f1df9857768752e224d16137631c8b4d24327674a01490ff5ba182205a7",
+      "ast_symbol_sha256": "feabadf4d094bae229fe9b41879a61555ba006094a52142e96df146a4c60c1da",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/scripts/_common.py",
         "line": 316,
-        "end_line": 369
+        "end_line": 379
       },
       "summary_sha256": "216dfe6ad043799e869b78d2328f7869599d8967d29322fddea808a413b23bac",
       "sub_flow_slice_id": "hooks-and-gates",
@@ -314,8 +314,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/scripts/_common.py",
-        "line": 732,
-        "end_line": 774
+        "line": 742,
+        "end_line": 784
       },
       "summary_sha256": "4e7cdaa66ba896a493ee8464dd4bd6398ab4de6bf42ba4ee2f58f43d5e4e04e1",
       "sub_flow_slice_id": null,
@@ -334,12 +334,12 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "hooks/scripts/edit_gate.py:main",
-      "ast_symbol_sha256": "a116f1e3baefee3876699736292e061bfe048f33af79cfc893faca68ba6dad4d",
+      "ast_symbol_sha256": "9728df69e0ba71a4dc513e697fc881559961cc59833b07ac7fd3a019edf921f5",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/scripts/edit_gate.py",
-        "line": 176,
-        "end_line": 410
+        "line": 189,
+        "end_line": 432
       },
       "summary_sha256": "d3f0b4d2edfa6798593f8fe4883cc822125c1c588c38852b26a4d119072f0036",
       "sub_flow_slice_id": "slice-gate-edit-guard",
@@ -454,8 +454,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/rtk_integration.py",
-        "line": 257,
-        "end_line": 296
+        "line": 265,
+        "end_line": 304
       },
       "summary_sha256": "45e7c6e016893580ab1bbb09dba3b0d2a0511fe772d95fda526b73d6f9fc97ef",
       "sub_flow_slice_id": "slice-rtk-probe-rewrite",

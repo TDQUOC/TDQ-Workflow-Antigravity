@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -48,6 +49,7 @@ EXCLUDED_DIR_NAMES = {
     ".claude",
     "target",
     ".pytest_cache",
+    ".ruff_cache",
 }
 
 EXCLUDED_PREFIXES = (
@@ -411,6 +413,41 @@ def _try_rust_fingerprint(project_path: Path) -> Optional[Dict[str, str]]:
     )
 
 
+def _try_rust_explicit_paths(
+    project_path: Path,
+    path_list: List[Union[str, Path]],
+) -> Optional[Dict[str, str]]:
+    """Delegate large explicit `paths` hashing to Rust `archify-hash --paths-file`."""
+    if open is not io.open or len(path_list) <= 50:
+        return None
+    tmp_path: Optional[str] = None
+    try:
+        lines = [os.fspath(p) for p in path_list]
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", suffix=".txt", delete=False
+        ) as fh:
+            tmp_path = fh.name
+            fh.write("\n".join(lines) + "\n")
+        res = tdq_rust_cli.try_run_rust_cli(
+            "archify-hash",
+            ["--project", str(project_path), "--paths-file", tmp_path, "--json"],
+        )
+        if res is None or res[0] != 0:
+            return None
+        parsed = json.loads(res[1])
+        if not isinstance(parsed, dict):
+            return None
+        return dict(sorted((str(k), str(v)) for k, v in parsed.items()))
+    except (OSError, TypeError, ValueError):
+        return None
+    finally:
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
 def source_fingerprint(
     project: Union[str, Path],
     paths: Optional[Iterable[Union[str, Path]]] = None,
@@ -427,7 +464,11 @@ def source_fingerprint(
         raise FileNotFoundError(f"Project directory not found: {project}")
 
     if paths is not None:
-        return _fingerprint_explicit_paths(project_path, paths)
+        path_list = list(paths)
+        fast_explicit = _try_rust_explicit_paths(project_path, path_list)
+        if fast_explicit is not None:
+            return fast_explicit
+        return _fingerprint_explicit_paths(project_path, path_list)
     fast = _try_rust_fingerprint(project_path)
     if fast is not None:
         return fast

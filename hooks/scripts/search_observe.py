@@ -218,6 +218,12 @@ def main():
             if tool_name in ("ask_question", "ask_user_question", "AskUserQuestion"):
                 import prompt_context
                 prompt_context.evaluate_ui_tool_approval_py(payload, cwd, _common.is_agy())
+            elif tool_name in ("invoke_subagent", "swarm", "define_subagent", "Task", "Agent"):
+                cid = _common.extract_spawned_cid_transcript_py(payload)
+                ti = tool_input if isinstance(tool_input, dict) else {}
+                role = str(ti.get("TypeName") or ti.get("subagent_type") or ti.get("name") or ti.get("Role") or "").strip()
+                if cid and role and cid != phien:
+                    _common.register_subagent_role(cwd, cid, role)
         elif su_kien == "PostToolUseFailure" and _common.is_agy():
             _common.observe(cwd, payload, "tool_fail", tool=tool_name)
         sys.exit(0)

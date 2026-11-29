@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "74aa3e98-69ef-4809-8a50-aacbdf5e4fa2",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-1339-fix-ui-gate-va-do-tre\\bao-cao.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1339-fix-ui-gate-va-do-tre.99a63b49bed646788118693d1d4908db.html",
+  "specification": {
+    "sha256": "8a0bb84066cdc1c74cb63b96560903e1b4afd92d3573658aee5cabdfd43b4213",
+    "bytes": 2132
+  },
+  "artifact": {
+    "sha256": "7f8607f91bf67846ff48391fe5a6c666dfd522ad936e9e2f7fe59a21e8d67c86",
+    "bytes": 1230449
+  },
+  "explainer": {
+    "preparedSha256": "22cb7b0e4fd33177c9cf42d297b0714de9bb37c5e7c2cffa2e38fb6b71f97ee7",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "ui-bridge-before-after",
+        "inline": true,
+        "sha256": "7dcda1fd98d2a8c1e3121602f6f739e39650c55dc5eba60615cf0b5ac2bbb501",
+        "bytes": 1028
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "latency-improvements",
+        "inline": true,
+        "sha256": "5c9f8c40f60355a683773b53be7b040d30a170cb847aa5da618e884d65cd86c3",
+        "bytes": 1052
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "release-verification",
+        "inline": true,
+        "sha256": "f929c0db81040e62c5627a652c64ab62e0fa6f0179da2ad7bc9591f5167e95da",
+        "bytes": 1030
+      }
+    ]
+  }
+}

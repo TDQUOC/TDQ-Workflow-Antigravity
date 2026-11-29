@@ -66,6 +66,7 @@ def _isolate_agy_env(
     monkeypatch.setenv("TDQ_HOST", "antigravity")
     monkeypatch.setenv("TDQ_LOG", os.environ.get("TDQ_LOG", "1"))
     monkeypatch.setenv("TDQ_KHONG_CHAM_MAY", "1" if dry else "0")
+    monkeypatch.setattr(tdq_lsp, "__file__", str(SCRIPTS_DIR / "tdq_lsp.py"))
 
 
 def test_scan_json_on_synthetic_agy_home_zero_claude_debt(
@@ -508,7 +509,11 @@ def test_default_agy_main_caveman_node_wrap_fail_closed_verify_and_logging(
                 "lsp": {
                     "command": "node",
                     "args": ["${PLUGIN_ROOT}/scripts/tdq_mcp_launcher.mjs", "lsp"],
-                }
+                },
+                "chrome-devtools": {
+                    "command": "node",
+                    "args": ["${PLUGIN_ROOT}/scripts/tdq_mcp_launcher.mjs", "chrome-devtools"],
+                },
             }
         }),
         encoding="utf-8",
@@ -538,7 +543,12 @@ def test_default_agy_main_caveman_node_wrap_fail_closed_verify_and_logging(
     assert receipt["addons"]["caveman"]["enabled"] is True
     wrapped_mcp = json.loads(installed_mcp.read_text(encoding="utf-8"))
     assert wrapped_mcp["mcpServers"]["lsp"]["command"] == "node"
-    assert wrapped_mcp["mcpServers"]["lsp"]["args"][1] == "caveman"
+    assert wrapped_mcp["mcpServers"]["lsp"]["args"] == [
+        "${PLUGIN_ROOT}/scripts/tdq_mcp_launcher.mjs",
+        "lsp",
+    ]
+    assert wrapped_mcp["mcpServers"]["chrome-devtools"]["command"] == "node"
+    assert wrapped_mcp["mcpServers"]["chrome-devtools"]["args"][1] == "caveman"
     assert sys.executable not in installed_mcp.read_text(encoding="utf-8")
 
     # --post-restart-verify fail-closed preserves pending flag when core_gate != PASS

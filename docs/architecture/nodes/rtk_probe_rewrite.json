@@ -10,8 +10,8 @@
     "ast_symbol_sha256": "720b58bd12f42a6191acd9cbbddebd9de5bd0de76fba25a3623582503d549981",
     "span_binding": {
       "path": "scripts/rtk_integration.py",
-      "line": 257,
-      "end_line": 296
+      "line": 265,
+      "end_line": 304
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "scripts/rtk_integration.py",
-      "line": 257,
-      "end_line": 296
+      "line": 265,
+      "end_line": 304
     }
   ],
   "reused_by": [

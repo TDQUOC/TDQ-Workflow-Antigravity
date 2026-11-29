@@ -3,7 +3,8 @@
 //! while handling mid-turn flushes and subagent invocations directly in Rust.
 
 use crate::events::post_invocation::handle_post_invocation;
-use crate::protocol::{HookDecision, HookPayload};
+use crate::events::post_tool_use::{clear_pending_ui_ticket, lazy_resolve_pending_ui};
+use crate::protocol::{HookDecision, HookPayload, HostKind};
 use crate::storage::{
     effective_phase, pending_reminders_path, pop_pending_reminders, read_sessions_role,
     read_tdq_state, read_turn_meta, shard_turn_path, turn_meta_path,
@@ -187,10 +188,20 @@ fn subagent_resume_decision(payload: &HookPayload, workspace_root: &Path, sid: &
 
 /// Route `PreInvocation`: flush subagent/mid-turn in Rust or delegate new turns to Python.
 pub fn handle_pre_invocation(payload: &HookPayload, workspace_root: &Path) -> RouteOutcome {
-    handle_pre_invocation_with_flag(
+    handle_pre_invocation_for_host(payload, workspace_root, HostKind::Agy)
+}
+
+/// Route `PreInvocation` for a selected host, lazily resolving deferred AGY UI tickets.
+pub fn handle_pre_invocation_for_host(
+    payload: &HookPayload,
+    workspace_root: &Path,
+    host: HostKind,
+) -> RouteOutcome {
+    handle_pre_invocation_with_flag_and_host(
         payload,
         workspace_root,
         crate::storage::setup_pending_flag_exists(),
+        host,
     )
 }
 
@@ -198,6 +209,15 @@ pub fn handle_pre_invocation_with_flag(
     payload: &HookPayload,
     workspace_root: &Path,
     setup_pending: bool,
+) -> RouteOutcome {
+    handle_pre_invocation_with_flag_and_host(payload, workspace_root, setup_pending, HostKind::Agy)
+}
+
+fn handle_pre_invocation_with_flag_and_host(
+    payload: &HookPayload,
+    workspace_root: &Path,
+    setup_pending: bool,
+    host: HostKind,
 ) -> RouteOutcome {
     let sid = payload.canonical_session_id();
     let is_subagent = payload
@@ -218,7 +238,10 @@ pub fn handle_pre_invocation_with_flag(
     let Some(meta) = read_turn_meta(workspace_root, &sid) else {
         return RouteOutcome::DelegatePython;
     };
-    if meta.turn_closed || state_newer_than_meta(workspace_root, &sid) {
+    if meta.turn_closed {
+        if meta.pending_ui_call.is_some() {
+            clear_pending_ui_ticket(workspace_root, &sid);
+        }
         return RouteOutcome::DelegatePython;
     }
     let sig = compute_user_turn_sig(
@@ -227,13 +250,25 @@ pub fn handle_pre_invocation_with_flag(
         &meta.prompt_sha,
         meta.turn_closed,
     );
+    if sig != meta.last_user_sig {
+        if meta.pending_ui_call.is_some() {
+            clear_pending_ui_ticket(workspace_root, &sid);
+        }
+        return RouteOutcome::DelegatePython;
+    }
+    if state_newer_than_meta(workspace_root, &sid) {
+        return RouteOutcome::DelegatePython;
+    }
     let turns_exists = shard_turn_path(workspace_root, &sid).is_file();
-    if sig != meta.last_user_sig || (sig.is_empty() && !turns_exists) {
+    if sig.is_empty() && !turns_exists {
         return RouteOutcome::DelegatePython;
     }
     if matches!(payload.extra.get("source").and_then(|v| v.as_str()), Some(s) if s.eq_ignore_ascii_case("compact") || s.eq_ignore_ascii_case("resume"))
     {
         return RouteOutcome::DelegatePython;
+    }
+    if host == HostKind::Agy && meta.pending_ui_call.is_some() {
+        let _ = lazy_resolve_pending_ui(payload, workspace_root, host, &sid);
     }
     RouteOutcome::Decided(handle_post_invocation(payload, workspace_root))
 }
@@ -348,6 +383,73 @@ mod tests {
         fs::write(&tpath, combined).unwrap();
         let sig2 = scan_tail_user_input(&tpath, "", "", false, "");
         assert_eq!(sig2.as_deref(), Some("ui:4:t4"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_pre_invocation_lazy_resolves_ui_and_clears_on_new_user_input() {
+        let tmp = std::env::temp_dir().join(format!("tdq_pre_inv_ui_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq/spec")).unwrap();
+        let tpath = tmp.join("transcript.jsonl");
+        let tfull = tmp.join("transcript_full.jsonl");
+        fs::write(&tpath, concat!(r#"{"type":"USER_INPUT","step_index":1,"created_at":"t1","source":"USER_EXPLICIT","content":"ok"}"#, "\n")).unwrap();
+        fs::write(&tfull, concat!(
+            r#"{"type":"USER_INPUT","step_index":1,"created_at":"t1","source":"USER_EXPLICIT","content":"ok"}"#, "\n",
+            r#"{"type":"PLANNER_RESPONSE","step_index":2,"tool_calls":[{"name":"ask_question"}]}"#, "\n",
+            r#"{"type":"GENERIC","step_index":3,"status":"DONE","content":"Created At: a\nCompleted At: b\n\nA1: (Recommended) Duyệt spec"}"#, "\n" // i18n-allow
+        )).unwrap();
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"r1","lane":"full","phase":"spec","spec_file":"docs/tdq/spec/r1.md","spec_approved":false}"#,
+        ).unwrap();
+        let ticket = crate::storage::PendingUiCall {
+            step_idx: Some(3),
+            tool_call_id: "c_3".to_string(),
+            tool_name: "ask_question".to_string(),
+            questions: vec![serde_json::json!({"question": "Approve spec?", "options": ["(Recommended) Duyệt spec"]})], // i18n-allow
+            pending_gate: Some("spec".to_string()),
+            captured_at: crate::storage::now_iso_utc(),
+            transcript_path: Some(tpath.to_string_lossy().into_owned()),
+        };
+        let meta_path = crate::storage::turn_meta_path(&tmp, "pre-ui-1");
+        let meta = TurnMeta {
+            last_user_sig: "ui:1:t1".to_string(),
+            pending_ui_call: Some(ticket.clone()),
+            ..Default::default()
+        };
+        write_turn_meta(&tmp, "pre-ui-1", &meta).unwrap();
+        // Ensure meta appears newer than state.json
+        let _ = std::fs::OpenOptions::new().write(true).open(&meta_path);
+        let p_mid = HookPayload {
+            conversation_id: Some("pre-ui-1".to_string()),
+            transcript_path: Some(tpath.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        assert!(matches!(handle_pre_invocation(&p_mid, &tmp), RouteOutcome::Decided(_)));
+        assert!(read_turn_meta(&tmp, "pre-ui-1").unwrap().pending_ui_call.is_none());
+        let rows = crate::storage::read_turn_rows(&tmp, "pre-ui-1");
+        assert!(rows.iter().any(|r| r.get("target").and_then(|v| v.as_str()) == Some("spec")));
+
+        // New USER_INPUT clears old pending_ui_call before delegating (anti-replay)
+        let meta2 = TurnMeta {
+            last_user_sig: "ui:1:t1".to_string(),
+            pending_ui_call: Some(ticket),
+            ..Default::default()
+        };
+        write_turn_meta(&tmp, "pre-ui-2", &meta2).unwrap();
+        let mut new_t = fs::read_to_string(&tpath).unwrap();
+        new_t.push_str(r#"{"type":"USER_INPUT","step_index":4,"created_at":"t4","source":"USER_EXPLICIT","content":"next msg"}"#);
+        new_t.push('\n');
+        fs::write(&tpath, new_t).unwrap();
+        let p_new = HookPayload {
+            conversation_id: Some("pre-ui-2".to_string()),
+            transcript_path: Some(tpath.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        assert!(matches!(handle_pre_invocation(&p_new, &tmp), RouteOutcome::DelegatePython));
+        assert!(read_turn_meta(&tmp, "pre-ui-2").unwrap().pending_ui_call.is_none());
 
         let _ = fs::remove_dir_all(&tmp);
     }

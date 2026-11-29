@@ -293,6 +293,16 @@ class TestNormalizeAndFormatters(unittest.TestCase):
             self.assertIn(f"({pha})", msg)
             self.assertLessEqual(len(msg), 240)
 
+    def test_approve_and_git_guidance_prioritize_ask_question_with_cli_fallback(self):
+        for code in ("APPROVE", "GIT"):
+            entry = gate_guidance.GUIDANCE_TABLE[code]
+            self.assertIn("ask_question", entry["lam_gi"])
+            self.assertIn("CLI", entry["lam_gi"])
+            self.assertIn("ask_question", entry["model_hint"])
+            self.assertIn("CLI", entry["model_hint"])
+        self.assertIn("duyệt", gate_guidance.GUIDANCE_TABLE["GIT"]["lam_gi"])
+        self.assertIn("chat", gate_guidance.GUIDANCE_TABLE["GIT"]["lam_gi"])
+
 
 if __name__ == "__main__":
     unittest.main()

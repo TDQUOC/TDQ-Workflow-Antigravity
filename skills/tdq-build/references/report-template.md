@@ -45,8 +45,8 @@ below before writing the report; working from memory is banned.
 
 10. **Ask the user whether to commit** — mandatory; never commit the final result on your own
     (the single exception: an unblocking commit during build under the Hard rules, which must
-    be listed in the report). Merge it with step 9 into ONE block following
-    [user-facing-block.md](../../tdq-conventions/references/user-facing-block.md):
+    be listed in the report). Open `AskUserQuestion` after step 9 summary (or fall back to merging into
+    one block per [user-facing-block.md](../../tdq-conventions/references/user-facing-block.md)):
     <!-- i18n-allow: chat block written in the default document language -->
     ```
     Mọi thứ của <tên việc> đã hoàn tất, kiểm sạch và sẵn sàng để bạn chốt. Tóm tắt ngắn gọn:

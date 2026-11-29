@@ -7,11 +7,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "hooks/scripts/_common.py:normalize_payload",
-    "ast_symbol_sha256": "f4cd7f1df9857768752e224d16137631c8b4d24327674a01490ff5ba182205a7",
+    "ast_symbol_sha256": "feabadf4d094bae229fe9b41879a61555ba006094a52142e96df146a4c60c1da",
     "span_binding": {
       "path": "hooks/scripts/_common.py",
       "line": 316,
-      "end_line": 369
+      "end_line": 379
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,7 +41,7 @@
     {
       "path": "hooks/scripts/_common.py",
       "line": 316,
-      "end_line": 369
+      "end_line": 379
     }
   ],
   "reused_by": [

@@ -6,15 +6,17 @@ use crate::command_parser::{
     is_rtk_candidate_command, is_search_or_dump_command, CommandSafetyViolation,
     GitPolicyViolation, ParsedCommand,
 };
-use crate::events::post_tool_use::extract_concept_label;
+use crate::events::post_tool_use::{
+    effective_pending_gate, extract_concept_label, lazy_resolve_pending_ui,
+};
 use crate::protocol::{GuidanceRepo, HookDecision, HookPayload, HostKind, NormalizedToolCall};
 use crate::storage::{
     already_reminded, append_jsonl_record, append_read_ledger_row, append_turn_row, cong_dang_cho,
     count_code_edits_for_sha, effective_phase, is_search_window_unlocked, khoa_hien_tai,
     lsp_circuit_breaker_reason, maybe_bump_burden, now_iso_utc, queue_pending_reminder,
     read_plan_tick_state, read_read_ledger_rows, read_sessions_role, read_tdq_state,
-    read_turn_meta, reset_burden_checkpoint, search_ledger_path,
-    today_log_rel_for_state, unix_timestamp_f64, InvocationContext, ReadLedgerRow, TdqState,
+    read_turn_meta, reset_burden_checkpoint, search_ledger_path, today_log_rel_for_state,
+    unix_timestamp_f64, write_turn_meta, InvocationContext, PendingUiCall, ReadLedgerRow, TdqState,
 };
 use crate::RouteOutcome;
 use serde_json::Value;
@@ -135,6 +137,20 @@ fn canonical_or_ancestor(path: &Path) -> Option<String> {
     None
 }
 
+fn strip_worktree_rel_prefix(rel: String) -> String {
+    const PREFIX: &str = ".tdq-worktrees/";
+    if rel.len() > PREFIX.len() && rel[..PREFIX.len()].eq_ignore_ascii_case(PREFIX) {
+        let after = &rel[PREFIX.len()..];
+        let mut parts = after.splitn(3, '/');
+        let _slug = parts.next();
+        let _task = parts.next();
+        if let Some(inner) = parts.next().filter(|s| !s.is_empty()) {
+            return inner.to_string();
+        }
+    }
+    rel
+}
+
 fn resolve_rel_in_project(raw_target: &str, workspace_root: &Path) -> Option<String> {
     let abs = if Path::new(raw_target).is_absolute() {
         PathBuf::from(raw_target)
@@ -148,10 +164,10 @@ fn resolve_rel_in_project(raw_target: &str, workspace_root: &Path) -> Option<Str
         let low_a = norm_abs.to_ascii_lowercase();
         let low_r = format!("{}/", trim_root.to_ascii_lowercase());
         if low_a.starts_with(&low_r) {
-            return Some(norm_abs[low_r.len()..].to_string());
+            return Some(strip_worktree_rel_prefix(norm_abs[low_r.len()..].to_string()));
         }
     } else if let Some(rest) = norm_abs.strip_prefix(&format!("{}/", trim_root)) {
-        return Some(rest.to_string());
+        return Some(strip_worktree_rel_prefix(rest.to_string()));
     }
     None
 }
@@ -1387,8 +1403,38 @@ fn is_non_rtk_builtin(stem: &str) -> bool {
             | "cp" | "mv" | "rm" | "ln" | "chmod" | "chown" | "sleep" | "wait" | "test"
             | "write-output" | "set-location" | "get-location" | "new-item" | "remove-item"
             | "copy-item" | "move-item" | "out-null" | "select-object" | "format-table"
-            | "sort-object" | "measure-object"
+            | "sort-object" | "measure-object" | "ls" | "dir" | "cat" | "gc" | "gci"
+            | "gl" | "sl" | "select-string" | "sls" | "get-content" | "get-childitem"
+            | "where-object" | "foreach-object"
     )
+}
+
+fn is_short_git_subcmd(trim_seg: &str) -> bool {
+    let mut parts = trim_seg.split_whitespace();
+    let _git_head = parts.next();
+    let mut skip_val = false;
+    for tok in parts {
+        if skip_val {
+            skip_val = false;
+            continue;
+        }
+        if !tok.starts_with('-') || tok == "--" {
+            return matches!(
+                tok.to_ascii_lowercase().as_str(),
+                "status" | "branch" | "switch" | "checkout" | "add" | "commit" | "merge"
+                    | "rebase" | "cherry-pick" | "tag" | "rev-parse" | "remote" | "config"
+                    | "ls-remote" | "stash" | "restore" | "reset" | "clean" | "push"
+                    | "pull" | "fetch" | "worktree" | "init"
+            );
+        }
+        if matches!(
+            tok,
+            "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" | "--super-prefix" | "--config-env"
+        ) {
+            skip_val = true;
+        }
+    }
+    false
 }
 
 fn should_skip_rtk_rewrite(cmd: &str, role_opt: Option<&str>, parsed: &ParsedCommand) -> bool {
@@ -1428,7 +1474,7 @@ fn should_skip_rtk_rewrite(cmd: &str, role_opt: Option<&str>, parsed: &ParsedCom
         if audit_role && stem == "git" && trim_seg.split_whitespace().any(|w| w == "diff") {
             return true;
         }
-        if !is_non_rtk_builtin(stem) {
+        if !is_non_rtk_builtin(stem) && !(stem == "git" && is_short_git_subcmd(trim_seg)) {
             all_builtins = false;
         }
     }
@@ -1716,10 +1762,12 @@ fn evaluate_blast_radius_gate(
 }
 
 fn handle_edit_tool(
+    payload: &HookPayload,
     workspace_root: &Path,
     norm: &NormalizedToolCall,
     sid: &str,
     role_opt: Option<&str>,
+    host: HostKind,
     ctx: &InvocationContext,
 ) -> RouteOutcome {
     let Some(raw_target) = norm.target_path() else {
@@ -1794,6 +1842,7 @@ fn handle_edit_tool(
         return RouteOutcome::Decided(HookDecision::allow());
     }
     if !in_docs && role_opt.is_none() {
+        let _ = lazy_resolve_pending_ui(payload, workspace_root, host, sid);
         if let Some(deny) = check_p1_zero_downgrade_guard(workspace_root, sid, state) {
             return deny;
         }
@@ -1825,12 +1874,16 @@ fn handle_command_tool(
     workspace_root: &Path,
     sid: &str,
     role_opt: Option<&str>,
+    host: HostKind,
     ctx: &InvocationContext,
 ) -> RouteOutcome {
     let Some(cmd) = payload.get_command() else {
         return RouteOutcome::Decided(HookDecision::allow());
     };
     let parsed = ParsedCommand::parse(&cmd);
+    if role_opt.is_none() && host == HostKind::Agy {
+        let _ = lazy_resolve_pending_ui(payload, workspace_root, host, sid);
+    }
     if let Some(role) = role_opt.filter(|r| is_readonly_role(r)) {
         if parsed.is_shell_mutator() {
             return deny_with_block(
@@ -2099,7 +2152,72 @@ fn emit_ask_soft_remind(workspace_root: &Path, host: HostKind, sid: &str) -> Rou
     RouteOutcome::Decided(HookDecision::inject_no_decide(format!("[TDQ:ASK] {}\n{}", line1, line2)))
 }
 
-fn handle_ask_tool(ctx: &InvocationContext, host: HostKind, sid: &str) -> RouteOutcome {
+fn stash_pending_ui_call(
+    payload: &HookPayload,
+    norm: &NormalizedToolCall,
+    ctx: &InvocationContext,
+    sid: &str,
+    role_opt: Option<&str>,
+) {
+    let is_sub = role_opt.is_some()
+        || payload.extra.get("is_subagent").and_then(|v| v.as_bool()) == Some(true);
+    if is_sub {
+        return;
+    }
+    let questions = norm
+        .args
+        .get("questions")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let step_idx = payload.step_idx();
+    if questions.is_empty() && step_idx.is_none() {
+        return;
+    }
+    let workspace_root = ctx.workspace_root();
+    let mut meta = read_turn_meta(workspace_root, sid).unwrap_or_default();
+    if meta.turn_closed {
+        if tdq_log_enabled() {
+            eprintln!("[{}] tdq-dispatch: ui stash skipped sid={} reason=turn_closed", now_iso_utc(), sid);
+        }
+        return;
+    }
+    let call_id = payload
+        .tool_call
+        .as_ref()
+        .and_then(|c| c.id.clone())
+        .or_else(|| payload.extra.get("toolCallId").and_then(|v| v.as_str()).map(str::to_string))
+        .unwrap_or_default();
+    let gate = ctx.state().and_then(effective_pending_gate).map(str::to_string);
+    meta.pending_ui_call = Some(PendingUiCall {
+        step_idx,
+        tool_call_id: call_id,
+        tool_name: norm.tool_name.clone(),
+        questions,
+        pending_gate: gate.clone(),
+        captured_at: now_iso_utc(),
+        transcript_path: payload.transcript_path.clone(),
+    });
+    let _ = write_turn_meta(workspace_root, sid, &meta);
+    if tdq_log_enabled() {
+        eprintln!(
+            "[{}] tdq-dispatch: ui ticket_stashed sid={} step_idx={:?} gate={:?}",
+            now_iso_utc(), sid, step_idx, gate
+        );
+    }
+}
+
+fn handle_ask_tool(
+    payload: &HookPayload,
+    norm: &NormalizedToolCall,
+    ctx: &InvocationContext,
+    host: HostKind,
+    sid: &str,
+    role_opt: Option<&str>,
+) -> RouteOutcome {
+    if host == HostKind::Agy {
+        stash_pending_ui_call(payload, norm, ctx, sid, role_opt);
+    }
     let Some(state) = ctx.state() else {
         return RouteOutcome::Decided(HookDecision::allow());
     };
@@ -2134,7 +2252,7 @@ pub fn handle_pre_tool_use_for_host(
             "ask_question" | "ask_user_question" | "AskUserQuestion"
         )
     {
-        return handle_ask_tool(&ctx, host, &sid);
+        return handle_ask_tool(payload, &norm, &ctx, host, &sid, role_opt.as_deref());
     }
     if matches!(
         tname,
@@ -2149,10 +2267,10 @@ pub fn handle_pre_tool_use_for_host(
             | "MultiEdit"
             | "NotebookEdit"
     ) {
-        return handle_edit_tool(workspace_root, &norm, &sid, role_opt.as_deref(), &ctx);
+        return handle_edit_tool(payload, workspace_root, &norm, &sid, role_opt.as_deref(), host, &ctx);
     }
     if matches!(tname, "run_command" | "Bash" | "PowerShell") {
-        return handle_command_tool(payload, workspace_root, &sid, role_opt.as_deref(), &ctx);
+        return handle_command_tool(payload, workspace_root, &sid, role_opt.as_deref(), host, &ctx);
     }
     if matches!(tname, "read_file" | "view_file" | "Read") {
         return handle_read_tool(&norm, workspace_root, &sid);
@@ -3308,6 +3426,87 @@ mod tests {
             RouteOutcome::DelegatePython => panic!("wrapped MCP call must stay in Rust quarantine"),
         }
         assert!(!crate::storage::pending_reminders_path(&tmp, "ask-mcp-wrap").exists());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_worktree_rel_in_docs_and_selective_rtk_skip() {
+        let tmp = std::env::temp_dir().join(format!("tdq_wt_rtk_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join(".tdq-worktrees/req1/t2.1/docs/tdq/spec")).unwrap();
+        let wt_doc = tmp.join(".tdq-worktrees/req1/t2.1/docs/tdq/spec/s.md");
+        fs::write(&wt_doc, "# spec").unwrap();
+        let rel = resolve_rel_in_project(&wt_doc.to_string_lossy(), &tmp).unwrap();
+        assert_eq!(rel, "docs/tdq/spec/s.md");
+
+        // Investigate mode + worktree docs edit must NOT trigger false P1 Zero-Downgrade Lock
+        fs::create_dir_all(tmp.join("docs/tdq")).unwrap();
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req1","phase":"implement","work_kind":"investigate"}"#,
+        )
+        .unwrap();
+        let edit_wt_doc = HookPayload {
+            conversation_id: Some("wt-doc-ok".to_string()),
+            tool_name: Some("write_to_file".to_string()),
+            tool_input: Some(serde_json::json!({ "TargetFile": wt_doc.to_string_lossy() })),
+            ..Default::default()
+        };
+        match handle_pre_tool_use_for_host(&edit_wt_doc, &tmp, HostKind::Agy) {
+            RouteOutcome::Decided(d) => assert_eq!(d.decision, DecisionKind::Allow),
+            RouteOutcome::DelegatePython => panic!("worktree docs write should stay allow in Rust"),
+        }
+
+        // Selective RTK skip: PowerShell aliases & short git subcommands skipped; diff/pytest rewritten
+        for skipped in ["git status", "git branch -a", "git add .", "git -C repo commit -m x", "ls", "dir", "gci", "sls foo a.py"] {
+            let parsed = ParsedCommand::parse(skipped);
+            assert!(should_skip_rtk_rewrite(skipped, None, &parsed), "expected RTK skip for `{}`", skipped);
+        }
+        for kept in ["git diff HEAD~1", "git log -n 5", "pytest tests/ -q", "cargo test --quiet"] {
+            let parsed = ParsedCommand::parse(kept);
+            assert!(!should_skip_rtk_rewrite(kept, None, &parsed), "expected RTK rewrite for `{}`", kept);
+        }
+
+        // PreToolUse(ask_question) stashes PendingUiCall & PreToolUse(git push) lazy-resolves delayed step
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req1","phase":"implement","lane":"full","plan_approved":true,"spec_approved":true,"implement_mode":"subagent"}"#,
+        )
+        .unwrap();
+        let tpath = tmp.join("transcript.jsonl");
+        let tfull = tmp.join("transcript_full.jsonl");
+        fs::write(&tpath, "").unwrap();
+        fs::write(&tfull, "").unwrap();
+        let ask_pre = HookPayload::from_json_str(&serde_json::json!({
+            "conversationId": "wt-stash-push",
+            "stepIdx": 88,
+            "transcriptPath": tpath.to_string_lossy(),
+            "toolCall": {
+                "id": "call_push_88",
+                "name": "ask_question",
+                "args": { "questions": [{"question": "Xác nhận git push?", "options": ["(Recommended) Cho phép git push (không force-push)"]}] } // i18n-allow
+            }
+        }).to_string());
+        let _ = handle_pre_tool_use_for_host(&ask_pre, &tmp, HostKind::Agy);
+        let stashed = read_turn_meta(&tmp, "wt-stash-push").unwrap();
+        assert_eq!(stashed.pending_ui_call.as_ref().and_then(|t| t.step_idx), Some(88));
+        // Transcript flushes late before git push
+        fs::write(&tfull, concat!(
+            r#"{"type":"PLANNER_RESPONSE","step_index":87,"tool_calls":[{"name":"ask_question"}]}"#, "\n",
+            r#"{"type":"GENERIC","step_index":88,"status":"DONE","content":"Created At: t1\nCompleted At: t2\n\nA1: (Recommended) Cho phép git push (không force-push)"}"#, "\n" // i18n-allow
+        )).unwrap();
+        let push_cmd = HookPayload::from_json_str(&serde_json::json!({
+            "conversationId": "wt-stash-push",
+            "stepIdx": 89,
+            "toolName": "run_command",
+            "toolInput": { "CommandLine": "git push origin dev" }
+        }).to_string());
+        match handle_pre_tool_use_for_host(&push_cmd, &tmp, HostKind::Agy) {
+            RouteOutcome::Decided(d) => assert_eq!(d.decision, DecisionKind::Allow),
+            RouteOutcome::DelegatePython => panic!("git push should allow via lazy resolve"),
+        }
+        assert!(read_turn_meta(&tmp, "wt-stash-push").unwrap().pending_ui_call.is_none());
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }
