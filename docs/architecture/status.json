@@ -2,6 +2,8 @@
   "schema_version": 1,
   "status": "stale",
   "reasons": [
+    "Source file modified: hooks/rust/tdq-dispatch/Cargo.lock",
+    "Source file modified: hooks/rust/tdq-dispatch/Cargo.toml",
     "Source file modified: hooks/rust/tdq-dispatch/src/cli/ccr_hash.rs",
     "Source file modified: hooks/rust/tdq-dispatch/src/events/mod.rs",
     "Source file modified: hooks/rust/tdq-dispatch/src/events/post_tool_use.rs",
@@ -33,5 +35,5 @@
     "Source file modified: skills/tdq-spec/SKILL.md",
     "Source file added: hooks/rust/tdq-dispatch/src/events/session_start.rs"
   ],
-  "checked_at": "2026-11-29T08:25:58Z"
+  "checked_at": "2026-11-29T08:30:33Z"
 }
