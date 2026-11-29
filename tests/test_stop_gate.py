@@ -889,5 +889,17 @@ class TestUnfinishedLog(TestStopGateUnfinished):
         self.assertNotIn("stop_gate:", err)
 
 
+class TestStopOutsideRepoExemption(StopGateBase):
+    """EV-008: parent-dir edits outside repo never trigger TDQ:LOG on Stop."""
+
+    def test_ev008_outside_repo_edit_exempt_without_turn_start(self):
+        write_state(self.cwd, active_request="2026-11-29-r3", lane="full", phase="spec")
+        tdq_state.turn_log_append(self.cwd, "observe", session="s-out2",
+                                  event="edit", path="../../../outside/scratch.txt")
+        rc, out, err = run_hook("stop_gate.py", {"cwd": self.cwd, "session_id": "s-out2"})
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(out, "")
+
+
 if __name__ == "__main__":
     unittest.main()

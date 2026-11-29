@@ -21,7 +21,7 @@ from _common import (INVESTIGATE_GON_TEXT, _shard_turn_path,
                      is_agy, payload_cwd, plan_mode, read_payload, session_id)
 # Keep this AFTER `from _common`: `_common` is what injects `scripts/` into sys.path. Use a
 # from-import (not module attribute access) so graphify can emit the cross-file `calls` edge.
-from tdq_state import (MODE_ALIASES, _info, effective_lane,  # noqa: E402
+from tdq_state import (MODE_ALIASES, _info, cong_dang_cho, effective_lane,  # noqa: E402
                        effective_mode, effective_phase, lenh_cho_project, liet_ke_modes, load,
                        muc_gat_hieu_luc, normalize_mode, phase_key,
                        prompt_context_last, prompt_context_save, render_next,
@@ -79,12 +79,12 @@ MODE = re.compile(r"\b(%s)\b" % _MODE_BI_DANH, re.IGNORECASE)
 # answer at all 4 gates. Accepted ONLY when it STANDS ALONE (an optional choose-prefix and a
 # short tail are allowed): a full sentence such as "Approve? not sure" must miss.
 # a-d, not just a-b: the option lists of the interview template run up to D.
-# Enhanced for 1a, 1. a, câu 1a, 1) a at single gate (O01).
+# Enhanced for 1a, 1. a, câu 1a, 1) a at single gate (O01).  # i18n-allow
 LETTER = re.compile(
-    r"^\s*(?:chọn\s+|chon\s+|choose\s+|option\s+|pick\s+|answer\s+)?"
-    r"(?:(?:câu\s+)?1[.:)\-\s]*)?"
-    r"(?:chọn\s+|chon\s+|choose\s+|option\s+|pick\s+|answer\s+)?"
-    r"([a-d])\b\s*(?:nhé|nhe|đi|di|please|thanks|!|\.)?\s*$",
+    r"^\s*(?:chọn\s+|chon\s+|choose\s+|option\s+|pick\s+|answer\s+)?"  # i18n-allow
+    r"(?:(?:câu\s+)?1[.:)\-\s]*)?"  # i18n-allow
+    r"(?:chọn\s+|chon\s+|choose\s+|option\s+|pick\s+|answer\s+)?"  # i18n-allow
+    r"([a-d])\b\s*(?:nhé|nhe|đi|di|please|thanks|!|\.)?\s*$",  # i18n-allow
     re.IGNORECASE)
 # At the 3 approval gates the recommendation always sits at option A (interview.md), so A —
 # and only A — is the approving letter. b/c/d there answer some other question: they are not
@@ -108,7 +108,7 @@ def _tach_prompt_thuc(prompt):
 
 
 QUOTED_SPEECH_RE = re.compile(
-    r"""(?i)(?:the user said|claude asked|trích dẫn|người dùng nói)\s*:\s*["'“]"""
+    r"""(?i)(?:the user said|claude asked|trích dẫn|người dùng nói)\s*:\s*["'“]"""  # i18n-allow
 )
 
 _GIT_GRANT_META_RE = re.compile(
@@ -118,8 +118,8 @@ _GIT_GRANT_META_RE = re.compile(
     r"\btest\b[^\n]{0,20}\bhook\b)"
 )
 _GIT_GRANT_NEG_RE = re.compile(
-    r"(?i)\b(?:không|khong|ko|chưa|chua|đừng|not|don'?t|do\s+not|"  # i18n-allow
-    r"never|cancel|wait|hold\s+on|maybe|nope|no)\b"
+    r"(?i)\b(?:không|khong|ko|chưa|chua|đừng|dung|hủy|huy|từ\s*chối|tu\s*choi|bỏ\s*qua|bo\s*qua|"  # i18n-allow
+    r"not|don'?t|do\s+not|never|cancel|reject(?:ed)?|avoid|skip|wait|hold\s+on|maybe|nope|no)\b"
 )
 _GIT_GRANT_PUSH_RE = re.compile(
     r"(?i)(?:\bgit\s+push\b|"
@@ -238,6 +238,449 @@ def _an_toan_by(prompt):
     safe = re.sub(r'["\'`$;|&<>\\{}\n\r]', ' ', clean_p[:60])
     safe = " ".join(safe.split())
     return safe or "user"
+
+
+_UI_ANS_PREFIX_RE = re.compile(r"^\s*a\d+:\s*", re.IGNORECASE)
+_UI_LINE_ANS_RE = re.compile(r"^\s*a(\d+):\s*(.*)$", re.IGNORECASE)
+_UI_REC_RE = re.compile(r"\(\s*recommended\s*\)", re.IGNORECASE)
+_UI_BENIGN_FP_RE = re.compile(r"\s*\((?:không|khong|no|without)\s+force[- ]?push\)\s*", re.IGNORECASE)  # i18n-allow
+_UI_FORCE_RE = re.compile(
+    r"(?:--force(?:-with-lease|-if-includes)?|\bforce[- ]?push\b|\bpush\b[^\n]*\s\+[A-Za-z0-9_./-]+)",
+    re.IGNORECASE,
+)
+_UI_SHORT_F_RE = re.compile(r"(?:^|\s)-[A-Za-z]*f[A-Za-z]*\b", re.IGNORECASE)
+_UI_DECL_NEG_RE = re.compile(
+    r"\b(?:chưa|chua|không|khong|ko|đừng|dung|not|don'?t|never|avoid|skip|nope|no|"  # i18n-allow
+    r"reject(?:ed)?|cancel|hold\s+on|wait|chỉnh\s*sửa|sửa\s*lại|từ\s*chối|hủy|bỏ\s*qua|quay\s*lại|dừng)\b",  # i18n-allow
+    re.IGNORECASE,
+)
+_UI_QUICK_DECL_RE = re.compile(
+    r"\b(?:chế\s*độ\s*nhanh|che\s*do\s*nhanh|duyệt\s*nhanh|duyet\s*nhanh|"  # i18n-allow
+    r"express|quick|fast|mini-?plan)\b",
+    re.IGNORECASE,
+)
+
+
+def _ui_log(msg):
+    """Emit ISO timestamped stderr diagnostic line for UI gate events (muted via TDQ_LOG=0)."""
+    if os.environ.get("TDQ_LOG", "1") != "0":
+        from datetime import datetime
+        stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        print(f"[{stamp}] prompt_context: {msg}", file=sys.stderr)
+
+
+def _norm_ws(text):
+    return " ".join(str(text or "").split())
+
+
+def _strip_rec_tag(text):
+    return _norm_ws(_UI_REC_RE.sub("", str(text or "")))
+
+
+def strip_matched_ui_explanation_py(answer_text, declared_options):
+    """Strip A<n>: prefix and post-dash explanation ONLY when answer matches declared_options."""
+    cand = _UI_ANS_PREFIX_RE.sub("", str(answer_text or "").strip()).strip()
+    if not cand:
+        return "", False
+    cand_ws = _norm_ws(cand).lower()
+    cand_no_rec = _strip_rec_tag(cand)
+    cand_no_rec_low = cand_no_rec.lower()
+    from_declared = any(
+        _norm_ws(opt).lower() == cand_ws or _strip_rec_tag(opt).lower() == cand_no_rec_low
+        for opt in (declared_options or [])
+    )
+    if not from_declared:
+        return cand, False
+    primary = cand_no_rec
+    for sep in (" \u2014 ", " \u2013 ", " - "):
+        if sep in primary:
+            head = primary.split(sep, 1)[0].strip()
+            if head:
+                primary = head
+            break
+    return primary.strip(), True
+
+
+strip_matched_ui_explanation = strip_matched_ui_explanation_py
+
+
+def _parse_ui_json_response(payload):
+    """Return parsed response dict/str across response/tool_response/output/result keys."""
+    import json
+    for key in ("response", "tool_response", "output", "result"):
+        val = (payload or {}).get(key)
+        if val is None or val == "":
+            continue
+        if isinstance(val, str):
+            trimmed = val.strip()
+            if not trimmed:
+                continue
+            if trimmed.startswith("{"):
+                try:
+                    return json.loads(trimmed)
+                except ValueError:
+                    return trimmed
+            return trimmed
+        if isinstance(val, dict):
+            return val
+    return None
+
+
+def _parse_agy_ui_answers(raw_text, total):
+    """Parse Antigravity A1:/A2: line responses or bare single-question string."""
+    out = {}
+    cur_idx = None
+    for line in str(raw_text or "").splitlines():
+        m = _UI_LINE_ANS_RE.match(line)
+        if m:
+            idx = int(m.group(1)) - 1
+            if idx >= 0:
+                cur_idx = idx
+                out[idx] = m.group(2).strip()
+                continue
+        if cur_idx is not None and line.strip():
+            out[cur_idx] = (out[cur_idx] + "\n" + line.strip()).strip()
+    if not out and total == 1 and str(raw_text or "").strip():
+        out[0] = str(raw_text).strip()
+    return out
+
+
+def _collect_ui_ans_map(resp, questions):
+    """Map question indices to trimmed non-empty UI answer strings."""
+    if isinstance(resp, str):
+        return _parse_agy_ui_answers(resp, len(questions))
+    ans_map = {}
+    answers = resp.get("answers")
+    if isinstance(answers, dict):
+        for idx, q in enumerate(questions):
+            q_txt = str(q.get("question") or "").strip()
+            hdr = str(q.get("header") or "").strip()
+            val = (answers.get(q_txt) or (answers.get(hdr) if hdr else None)
+                   or answers.get(f"A{idx + 1}") or answers.get(f"Q{idx + 1}")
+                   or answers.get(str(idx)))
+            if isinstance(val, str) and val.strip():
+                ans_map[idx] = val.strip()
+        return ans_map
+    if isinstance(answers, list):
+        for idx, item in enumerate(answers):
+            if isinstance(item, str) and item.strip():
+                ans_map[idx] = item.strip()
+        return ans_map
+    if len(questions) == 1 and isinstance(resp.get("answer"), str):
+        return {0: resp["answer"].strip()}
+    if isinstance(resp.get("response") or resp.get("output"), str):
+        return _parse_agy_ui_answers(resp.get("response") or resp.get("output"), len(questions))
+    return ans_map
+
+
+def _extract_declared_opts(q):
+    """Extract declared option labels from a single question descriptor."""
+    opts = []
+    for opt in (q.get("options") or []):
+        if isinstance(opt, str) and opt.strip():
+            opts.append(opt.strip())
+        elif isinstance(opt, dict) and str(opt.get("label") or "").strip():
+            opts.append(str(opt["label"]).strip())
+    return opts
+
+
+def extract_ui_answer_pairs_py(payload):
+    """Extract normalized UI Q&A pairs across Antigravity ask_question and Claude AskUserQuestion."""
+    tinput = (payload or {}).get("tool_input") or (payload or {}).get("toolInput") or {}
+    questions = tinput.get("questions") if isinstance(tinput, dict) else None
+    if not isinstance(questions, list) or not questions:
+        return []
+    resp = _parse_ui_json_response(payload)
+    if resp is None:
+        return []
+    ans_map = _collect_ui_ans_map(resp, questions)
+    pairs = []
+    for idx, q in enumerate(questions):
+        raw_ans = str(ans_map.get(idx) or "").strip()
+        if not raw_ans:
+            continue
+        opts = _extract_declared_opts(q)
+        primary, from_decl = strip_matched_ui_explanation_py(raw_ans, opts)
+        pairs.append({
+            "question": str(q.get("question") or q.get("header") or "").strip(),
+            "declared_options": opts,
+            "raw_answer": raw_ans,
+            "primary_label": primary,
+            "from_declared": from_decl,
+        })
+    return pairs
+
+
+extract_ui_answer_pairs = extract_ui_answer_pairs_py
+
+
+def _ui_cross_gate_mismatch(q_low, l_low, pending):
+    q_spec = "spec" in q_low or "đặc tả" in q_low  # i18n-allow
+    q_plan = "plan" in q_low or "kế hoạch" in q_low  # i18n-allow
+    q_quick = any(k in q_low for k in ("quick", "nhanh", "express", "mini-plan", "mini plan"))  # i18n-allow
+    l_spec = "spec" in l_low or "đặc tả" in l_low  # i18n-allow
+    l_plan = "plan" in l_low or "kế hoạch" in l_low  # i18n-allow
+    l_quick = any(k in l_low for k in ("quick", "nhanh", "express"))  # i18n-allow
+    if pending == "spec":
+        return ((q_plan or q_quick) and not q_spec) or ((l_plan or l_quick) and not l_spec)
+    if pending == "plan":
+        return ((q_spec or q_quick) and not q_plan) or ((l_spec or l_quick) and not l_plan)
+    if pending == "quick":
+        asks_qc_strict = "mức qc" in q_low or "muc_qc" in q_low  # i18n-allow
+        asks_qc_loose = (
+            "qc" in q_low and not q_quick
+            and "duyệt" not in q_low and "duyet" not in q_low and "approve" not in q_low  # i18n-allow
+        )
+        picks_deep = (
+            any(k in l_low for k in ("chuyên sâu", "deep", "tiêu chuẩn", "tieu chuan", "standard"))  # i18n-allow
+            or ("full" in l_low and not l_quick)
+        )
+        return asks_qc_strict or asks_qc_loose or picks_deep or ((q_spec or q_plan) and not q_quick) or ((l_spec or l_plan) and not l_quick)
+    if pending == "mode":
+        pure_git = any(k in q_low for k in ("git push", "reset --hard", "clean -f")) and "mode" not in q_low
+        return pure_git or not MODE.search(l_low)
+    return True
+
+
+def _ui_has_blocker(text, from_declared):
+    """Reject quoted, empty, question, or negation phrases across UI approval and git grants."""
+    trimmed = str(text or "").strip()
+    if not trimmed or "?" in trimmed or NON_HUMAN_RE.search(trimmed) or QUOTED_SPEECH_RE.search(trimmed):
+        return True
+    wrapped = len(trimmed) >= 2 and (
+        (trimmed[0] == '"' and trimmed[-1] == '"')
+        or (trimmed[0] == "'" and trimmed[-1] == "'")
+        or (trimmed[0] == "\u201c" and trimmed[-1] == "\u201d")
+    )
+    if wrapped or _UI_DECL_NEG_RE.search(trimmed):
+        return True
+    return (not from_declared) and bool(QUESTION.search(trimmed))
+
+
+def _ui_pair_matches_pending(pair, pending):
+    primary = pair["primary_label"]
+    from_decl = bool(pair["from_declared"])
+    if _ui_has_blocker(primary, from_decl):
+        return False
+    q_low, l_low = pair["question"].lower(), primary.lower()
+    if _ui_cross_gate_mismatch(q_low, l_low, pending):
+        return False
+    if pending == "mode":
+        found = MODE.search(primary)
+        return bool(found and normalize_mode(found.group(0)))
+    if pending == "quick" and from_decl and _UI_QUICK_DECL_RE.search(primary):
+        return True
+    if looks_like_approval(primary, pending):
+        return True
+    if from_decl and AGREE.search(primary):
+        q_hits = {
+            "spec": "spec" in q_low or "đặc tả" in q_low,  # i18n-allow
+            "plan": "plan" in q_low or "kế hoạch" in q_low,  # i18n-allow
+            "quick": any(k in q_low for k in ("quick", "nhanh", "express")),  # i18n-allow
+        }
+        if not OBJECT.search(primary) and q_hits.get(pending):
+            return True
+    return False
+
+
+def _has_force_push_intent_py(for_grant, q_for_grant):
+    """Block force-push flags/refspecs while sparing pure git clean -f dialogs."""
+    if _UI_FORCE_RE.search(for_grant) or _UI_FORCE_RE.search(q_for_grant):
+        return True
+    ans_low, q_low = for_grant.lower(), q_for_grant.lower()
+    is_pure_clean = ("clean" in ans_low or "clean" in q_low) and "push" not in ans_low and "push" not in q_low
+    return (not is_pure_clean) and bool(
+        _UI_SHORT_F_RE.search(for_grant) or _UI_SHORT_F_RE.search(q_for_grant)
+    )
+
+
+def _ui_reset_turn_meta_open(cwd, sid, git_grants=None):
+    """Reset turn_closed=False and per-turn git_grants on non-AGY UserPromptSubmit turns."""
+    import json
+    rt_dir = os.path.join(cwd, "docs", "tdq", ".tdq-runtime")
+    mpath = os.path.join(rt_dir, f"turn-meta-{sid}.json")
+    try:
+        with open(mpath, "r", encoding="utf-8") as fh:
+            meta = json.load(fh)
+        if not isinstance(meta, dict):
+            meta = {}
+        existed = True
+    except (OSError, ValueError):
+        meta = {}
+        existed = False
+    grants = list(git_grants or [])
+    if not existed and not grants:
+        return
+    os.makedirs(rt_dir, exist_ok=True)
+    meta["turn_closed"] = False
+    meta["git_grants"] = grants
+    with open(mpath, "w", encoding="utf-8") as fh:
+        json.dump(meta, fh, ensure_ascii=False)
+
+
+def _ui_pair_git_grants(pair):
+    primary = pair["primary_label"]
+    from_decl = bool(pair["from_declared"])
+    for_grant = _UI_BENIGN_FP_RE.sub(" ", primary).strip() if from_decl else primary
+    q_for_grant = _UI_BENIGN_FP_RE.sub(" ", pair["question"]).strip()
+    if _has_force_push_intent_py(for_grant, q_for_grant) or _ui_has_blocker(for_grant, from_decl):
+        return []
+    direct = extract_git_grants(for_grant)
+    if direct or not from_decl:
+        return direct
+    if not AGREE.search(for_grant):
+        return []
+    q_low = pair["question"].lower()
+    if "git push" in q_low:
+        return ["push"]
+    if "reset --hard" in q_low:
+        return ["reset_hard"]
+    if "clean -f" in q_low or "clean --force" in q_low:
+        return ["clean_f"]
+    return []
+
+
+def _ui_update_turn_meta(cwd, sid, git_grants, chosen_mode):
+    import json
+    rt_dir = os.path.join(cwd, "docs", "tdq", ".tdq-runtime")
+    os.makedirs(rt_dir, exist_ok=True)
+    mpath = os.path.join(rt_dir, f"turn-meta-{sid}.json")
+    try:
+        with open(mpath, "r", encoding="utf-8") as fh:
+            meta = json.load(fh)
+        if not isinstance(meta, dict):
+            meta = {}
+    except (OSError, ValueError):
+        meta = {}
+    meta["turn_closed"] = False
+    if chosen_mode:
+        meta["mode"] = chosen_mode
+    cur = meta.get("git_grants") if isinstance(meta.get("git_grants"), list) else []
+    for g in git_grants:
+        if g not in cur:
+            cur.append(g)
+    meta["git_grants"] = cur
+    with open(mpath, "w", encoding="utf-8") as fh:
+        json.dump(meta, fh, ensure_ascii=False)
+
+
+def _ui_is_mcp_spoof(payload):
+    import _common
+    raw_name = str(
+        (payload or {}).get("raw_tool_name")
+        or _common._RUNTIME_STATE.get("raw_tool_name")
+        or ""
+    ).strip()
+    tname = str((payload or {}).get("tool_name") or (payload or {}).get("toolName") or "").strip()
+    tinput = (payload or {}).get("tool_input") or (payload or {}).get("toolInput") or {}
+    return bool(
+        raw_name == "call_mcp_tool"
+        or tname == "call_mcp_tool"
+        or tname.startswith(("mcp_", "mcp__"))
+        or (payload or {}).get("is_mcp_wrapper") is True
+        or (payload or {}).get("server_name")
+        or (isinstance(tinput, dict) and ("ServerName" in tinput or "ToolName" in tinput))
+    )
+
+
+def _effective_ui_pending_gate(cwd, state):
+    """Resolve active pending approval gate including post-plan mode selection."""
+    if not (state or {}).get("active_request"):
+        return None
+    pending = cong_dang_cho(state, cwd=cwd)
+    if (pending is None and effective_lane(state, warn=False) == "full"
+            and state.get("plan_approved") and effective_phase(state, warn=False) == "mode"
+            and not effective_mode(state, warn=False)):
+        return "mode"
+    if pending == "spec" and not (state.get("spec_file") or effective_phase(state, warn=False) == "spec"):
+        return None
+    if pending == "plan" and not (state.get("plan_file") or effective_phase(state, warn=False) == "plan"):
+        return None
+    return pending
+
+
+def _ui_turn_is_closed(cwd, sid):
+    """Return True when turn-meta-<sid>.json exists and marks turn_closed=True."""
+    import json
+    mpath = os.path.join(cwd, "docs", "tdq", ".tdq-runtime", f"turn-meta-{sid}.json")
+    try:
+        with open(mpath, "r", encoding="utf-8") as fh:
+            meta = json.load(fh)
+        return isinstance(meta, dict) and meta.get("turn_closed") is True
+    except (OSError, ValueError):
+        return False
+
+
+def _ui_precheck_call(payload, cwd, is_agy_host):
+    """Enforce MCP-wrapper, host-tool, subagent, open-turn, and non-empty Q&A guards."""
+    empty = {"matched": False, "target": None, "mode_conflict": False, "git_grants": []}
+    tname = str((payload or {}).get("tool_name") or (payload or {}).get("toolName") or "").strip()
+    if _ui_is_mcp_spoof(payload):
+        if tname in ("ask_question", "ask_user_question", "AskUserQuestion"):
+            _ui_log("ui rejected reason=mcp_wrapper")
+        return None, None, {**empty, "rejected_reason": "mcp_wrapper"}
+    agy = is_agy() if is_agy_host is None else bool(is_agy_host)
+    valid_tool = (tname in ("ask_question", "ask_user_question")) if agy else (tname == "AskUserQuestion")
+    if not valid_tool:
+        return None, None, {**empty, "rejected_reason": "non_ui_tool"}
+    sid = session_id(payload)
+    if (detect_subagent(payload, cwd).get("is_subagent") or payload.get("agent_id")
+            or payload.get("agentId") or payload.get("agent_type") or payload.get("agentType")):
+        _ui_log(f"ui rejected sid={sid} reason=subagent")
+        return None, None, {**empty, "rejected_reason": "subagent"}
+    if _ui_turn_is_closed(cwd, sid):
+        _ui_log(f"ui rejected sid={sid} reason=turn_closed")
+        return None, None, {**empty, "rejected_reason": "turn_closed"}
+    pairs = extract_ui_answer_pairs_py(payload)
+    if not pairs:
+        return None, None, {**empty, "rejected_reason": "empty_qa"}
+    return sid, pairs, None
+
+
+def _persist_ui_outcomes(cwd, sid, out, chosen_mode):
+    """Write turn_meta and UI approval/git_grant signal rows without empty turn_start."""
+    if not (out["matched"] or out["git_grants"]):
+        return
+    _ui_update_turn_meta(cwd, sid, out["git_grants"], chosen_mode)
+    if out["matched"]:
+        turn_log_append(cwd, "signal", session=sid, event="approve_pending",
+                        target=out["target"], matched=True, via="ui",
+                        mode_conflict=out["mode_conflict"])
+        _ui_log(f"ui approve_pending sid={sid} target={out['target']} conflict={out['mode_conflict']}")
+    if out["git_grants"]:
+        turn_log_append(cwd, "signal", session=sid, event="git_grant",
+                        target="git_grant", via="ui", grants=out["git_grants"])
+        _ui_log(f"ui git_grant minted sid={sid} grants={out['git_grants']}")
+
+
+def evaluate_ui_tool_approval_py(payload, cwd, is_agy_host=None):
+    """Verify 4 anti-spoof guards and record approve_pending/git_grants from UI tool response."""
+    sid, pairs, rejected = _ui_precheck_call(payload, cwd, is_agy_host)
+    if rejected is not None:
+        return rejected
+    state = load(cwd, heal=False) or {}
+    pending = _effective_ui_pending_gate(cwd, state)
+    out = {"matched": False, "target": None, "mode_conflict": False, "git_grants": [], "rejected_reason": None}
+    chosen_mode = None
+    planned = plan_mode(cwd, state) if pending in ("plan", "mode") else None
+    for pair in pairs:
+        for g in _ui_pair_git_grants(pair):
+            if g not in out["git_grants"]:
+                out["git_grants"].append(g)
+        if pending and not out["matched"] and _ui_pair_matches_pending(pair, pending):
+            out["matched"] = True
+            out["target"] = pending
+            m = MODE.search(pair["primary_label"])
+            said = normalize_mode(m.group(0)) if m else None
+            if pending == "mode":
+                chosen_mode = said
+            elif pending == "plan" and said and planned and said != planned:
+                out["mode_conflict"] = True
+    _persist_ui_outcomes(cwd, sid, out, chosen_mode)
+    return out
+
+
+evaluate_ui_tool_approval = evaluate_ui_tool_approval_py
 
 
 def looks_like_approval(prompt, target, chon_duoc=None):
@@ -437,6 +880,9 @@ def main():
     _nhac_worktree(cwd)
     hook_source = str(payload.get("source") or "")
     _emit_setup_hooks(cwd, prompt, is_new_turn=True, source=hook_source)
+    if (not is_agy() and hook_source.strip().lower() not in ("compact", "resume", "system")
+            and not NON_HUMAN_RE.search(str(prompt or ""))):
+        _ui_reset_turn_meta_open(cwd, sid, git_grants)
 
     # No OPEN request (open = active_request exists AND phase != idle) → point at intake.
     # The INTAKE line comes FIRST so _truncate (which cuts from the tail) never clips it.
@@ -482,7 +928,8 @@ def main():
         # the project path than to clip the hint / approve command (the clipped-hint bug of
         # 2026-08-02).
         lines = []
-        prompt = payload.get("prompt") or ""
+        if not prompt:
+            prompt = str(payload.get("lastUserInput") or "")
         planned = plan_mode(cwd, state) if pending in ("plan", "mode") else None
         # The mode list is built only at the mode gate itself: `liet_ke_modes(cwd=...)`
         # probes the outside engine in a sub-process, too costly to run on every prompt.
@@ -583,7 +1030,7 @@ def _nhac_qc(cwd, state, payload, session):
     if effective_phase(state, warn=False) != "qc":
         return
     prompt = (payload.get("prompt") or "").lower()
-    if not any(k in prompt for k in ("qc", "kiểm tra", "dod")):
+    if not any(k in prompt for k in ("qc", "kiểm tra", "dod")):  # i18n-allow
         return
     ma_qc = "TDQ:QC"
     if already_reminded(cwd, payload, ma_qc):

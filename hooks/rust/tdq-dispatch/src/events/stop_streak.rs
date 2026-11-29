@@ -31,23 +31,44 @@ fn is_terminal_stop(payload: &HookPayload) -> bool {
         .any(|r| r.eq_ignore_ascii_case(reason))
 }
 
-fn is_exempt_edit_path(raw: &str) -> bool {
+/// Return true when an observed edit path belongs to exempt workflow/scratch/parent paths.
+pub fn is_exempt_edit_path(raw: &str) -> bool {
     let norm = raw.trim().replace('\\', "/");
     let clean = norm.trim_start_matches("./");
+    if clean.is_empty() || clean == ".." || clean.starts_with("../") {
+        return true;
+    }
     let low = clean.to_ascii_lowercase();
     if low.ends_with(".tmp") || low.ends_with(".lock") {
         return true;
     }
-    const EXEMPT_PREFIXES: &[&str] = &[
+    const ROOT_PREFIXES: &[&str] = &[
         "docs/workinglog",
         "docs/.staging",
         "docs/tdq/",
         "graphify-out/",
-        ".tdq-runtime/",
     ];
-    EXEMPT_PREFIXES
-        .iter()
-        .any(|p| low.starts_with(p) || low.contains(&format!("/{}", p)))
+    ROOT_PREFIXES.iter().any(|p| low.starts_with(p))
+        || low.contains("/.staging")
+        || low.starts_with(".tdq-runtime/")
+        || low.contains("/.tdq-runtime/")
+}
+
+fn is_outside_workspace_abs(raw: &str, workspace_root: &Path) -> bool {
+    let p = Path::new(raw.trim());
+    if !p.is_absolute() {
+        return false;
+    }
+    let norm_p = raw.trim().replace('\\', "/");
+    let norm_ws = workspace_root.to_string_lossy().replace('\\', "/");
+    if cfg!(windows) {
+        let lp = norm_p.to_ascii_lowercase();
+        let lw = format!("{}/", norm_ws.trim_end_matches('/').to_ascii_lowercase());
+        !lp.starts_with(&lw) && lp != norm_ws.trim_end_matches('/').to_ascii_lowercase()
+    } else {
+        let rw = norm_ws.trim_end_matches('/');
+        !norm_p.starts_with(&format!("{}/", rw)) && norm_p != rw
+    }
 }
 
 fn extract_task_hint_line(line: &str) -> Option<(char, String)> {
@@ -149,6 +170,57 @@ pub fn evaluate_open_plan_stop(workspace_root: &Path) -> HookDecision {
     evaluate_open_plan_stop_with_sid(workspace_root, None)
 }
 
+fn detect_unlogged_edit_block(
+    rows: &[serde_json::Value],
+    workspace_root: &Path,
+    state: Option<&TdqState>,
+    payload: &HookPayload,
+) -> Option<RouteOutcome> {
+    let first_culprit = rows.iter().find_map(|r| {
+        if r.get("kind").and_then(|v| v.as_str()) == Some("observe")
+            && r.get("event").and_then(|v| v.as_str()) == Some("edit")
+        {
+            let p = r.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            if !p.is_empty() && !is_exempt_edit_path(p) && !is_outside_workspace_abs(p, workspace_root) {
+                return Some(p.chars().take(MAX_CULPRIT_CHARS).collect::<String>());
+            }
+        }
+        None
+    })?;
+    let has_log_written = rows.iter().any(|r| {
+        r.get("kind").and_then(|v| v.as_str()) == Some("observe")
+            && r.get("event").and_then(|v| v.as_str()) == Some("log_written")
+    });
+    if has_log_written {
+        return None;
+    }
+    let log_rel = today_log_rel_for_state(state);
+    if payload.continuation_active == Some(true) || workspace_root.join(&log_rel).is_file() {
+        return Some(RouteOutcome::DelegatePython);
+    }
+    let detail = format!(
+        "Repo changed ({}), {} not appended. Run `tdq_finish.py --files <file> --log \"<summary>\"`, no hand Edit. Then reprint the last chat block VERBATIM (question + options + the ➤ line), no summarising.",
+        first_culprit, log_rel
+    );
+    Some(RouteOutcome::Decided(HookDecision::continue_run(
+        GuidanceRepo::format_4part_card("LOG", &detail),
+    )))
+}
+
+fn has_main_turn_start(workspace_root: &Path, sid: &str) -> bool {
+    let path = workspace_root.join("docs").join("tdq").join(".tdq-turn.jsonl");
+    let Ok(content) = fs::read_to_string(path) else {
+        return false;
+    };
+    content.lines().any(|ln| {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(ln.trim()) else {
+            return false;
+        };
+        v.get("kind").and_then(|k| k.as_str()) == Some("turn_start")
+            && (sid.is_empty() || v.get("session").and_then(|s| s.as_str()) == Some(sid))
+    })
+}
+
 /// Hybrid Stop entrypoint: routes subagents to Python SubagentStop; allows terminal/idle leader.
 pub fn handle_stop_streak(payload: &HookPayload, workspace_root: &Path) -> RouteOutcome {
     let sid = payload.canonical_session_id();
@@ -162,11 +234,7 @@ pub fn handle_stop_streak(payload: &HookPayload, workspace_root: &Path) -> Route
         return RouteOutcome::DelegatePython;
     }
     let state = read_tdq_state(workspace_root);
-    let active_req = state
-        .as_ref()
-        .and_then(|s| s.active_request.as_deref())
-        .map(str::trim)
-        .unwrap_or("");
+    let active_req = state.as_ref().and_then(|s| s.active_request.as_deref()).map(str::trim).unwrap_or("");
     let phase = state.as_ref().map(effective_phase).unwrap_or("idle");
     if active_req.is_empty() || phase == "idle" {
         mark_turn_closed(workspace_root, &sid);
@@ -183,39 +251,11 @@ pub fn handle_stop_streak(payload: &HookPayload, workspace_root: &Path) -> Route
         return RouteOutcome::DelegatePython;
     }
     let rows = read_turn_rows(workspace_root, &sid);
-    let has_turn_start = rows
-        .iter()
-        .any(|r| r.get("kind").and_then(|v| v.as_str()) == Some("turn_start"));
-    let first_culprit = rows.iter().find_map(|r| {
-        if r.get("kind").and_then(|v| v.as_str()) == Some("observe")
-            && r.get("event").and_then(|v| v.as_str()) == Some("edit")
-        {
-            let p = r.get("path").and_then(|v| v.as_str()).unwrap_or("");
-            if !p.is_empty() && !is_exempt_edit_path(p) {
-                return Some(p.chars().take(MAX_CULPRIT_CHARS).collect::<String>());
-            }
-        }
-        None
-    });
-    let has_log_written = rows.iter().any(|r| {
-        r.get("kind").and_then(|v| v.as_str()) == Some("observe")
-            && r.get("event").and_then(|v| v.as_str()) == Some("log_written")
-    });
-    if let Some(culprit) = first_culprit {
-        if !has_log_written {
-            let log_rel = today_log_rel_for_state(state.as_ref());
-            if has_turn_start && workspace_root.join(&log_rel).is_file() {
-                return RouteOutcome::DelegatePython;
-            }
-            let detail = format!(
-                "Repo changed ({}), {} not appended. Run `tdq_finish.py --files <file> --log \"<summary>\"`, no hand Edit. Then reprint the last chat block VERBATIM (question + options + the ➤ line), no summarising.",
-                culprit, log_rel
-            );
-            return RouteOutcome::Decided(HookDecision::continue_run(
-                GuidanceRepo::format_4part_card("LOG", &detail),
-            ));
-        }
+    if let Some(outcome) = detect_unlogged_edit_block(&rows, workspace_root, state.as_ref(), payload) {
+        return outcome;
     }
+    let has_turn_start = rows.iter().any(|r| r.get("kind").and_then(|v| v.as_str()) == Some("turn_start"))
+        || has_main_turn_start(workspace_root, &sid);
     if !has_turn_start && !rows.iter().any(|r| r.get("kind").and_then(|v| v.as_str()) == Some("remind")) {
         let decision = evaluate_open_plan_stop_with_sid(workspace_root, Some(&sid));
         if decision.decision == crate::protocol::DecisionKind::Allow {
@@ -330,6 +370,49 @@ mod tests {
         };
         assert!(matches!(
             handle_stop_streak(&sub_stop, &tmp),
+            RouteOutcome::DelegatePython
+        ));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_ev008_parent_paths_exempt_and_stop_delegates_without_turn_start() {
+        let tmp = std::env::temp_dir().join(format!("tdq_ev008_stop_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq")).unwrap();
+        let today_log = crate::storage::today_log_rel_for_state(None);
+        let log_path = tmp.join(&today_log);
+        fs::create_dir_all(log_path.parent().unwrap()).unwrap();
+        fs::write(&log_path, "## 02:00 — log written\n").unwrap();
+        fs::write(
+            tmp.join("docs").join("tdq").join("state.json"),
+            r#"{"active_request":"req-ev8","phase":"spec","lane":"full"}"#,
+        )
+        .unwrap();
+
+        assert!(is_exempt_edit_path("../outside/scratch.py"));
+        assert!(is_exempt_edit_path("..\\..\\Users\\admin\\.gemini\\scratch.md"));
+        assert!(!is_exempt_edit_path("hooks/rust/tdq-dispatch/src/main.rs"));
+
+        let sid = "ev8-no-turn-start";
+        crate::storage::append_turn_row(
+            &tmp,
+            sid,
+            &serde_json::json!({
+                "ts": "2026-11-29T02:00:00Z",
+                "kind": "observe",
+                "event": "edit",
+                "session": sid,
+                "path": "hooks/hooks.json"
+            }),
+        );
+        let stop_payload = HookPayload {
+            conversation_id: Some(sid.to_string()),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_stop_streak(&stop_payload, &tmp),
             RouteOutcome::DelegatePython
         ));
 

@@ -2441,7 +2441,7 @@ def _patch_prompt_context(hooks_scripts_dir: Path) -> None:
         "                     already_reminded, approve_hint, detect_subagent, emit_context,\n"
         "                     emit_user_markdown, flush_pending_channels, is_agy,\n"
         "                     payload_cwd, plan_mode, read_payload, read_turn_meta,\n"
-        "                     session_id, write_turn_meta)",
+        "                     session_id, turn_rows, write_turn_meta)",
         label="prompt_context_imports",
         sentinel="flush_pending_channels",
     )
@@ -2532,6 +2532,8 @@ def _patch_prompt_context(hooks_scripts_dir: Path) -> None:
             '    anchor = f"{req}:{pha}"\n'
             '    is_compact = str(payload.get("source") or "").lower() in ("compact", "resume")\n'
             '    if not is_compact and meta.get("phase_anchor") == anchor:\n'
+            "        if meta:\n"
+            "            write_turn_meta(cwd, sid, meta)\n"
             "        return\n"
             '    if pha == "implement":\n'
             '        muc = muc_gat_hieu_luc(state)\n'
@@ -2609,6 +2611,60 @@ def _patch_prompt_context(hooks_scripts_dir: Path) -> None:
         "        _emit_setup_hooks(cwd, prompt, is_new_turn=is_new_turn, user_md_fn=emit_user_markdown if agy_mode else None, source=hook_source)",
         label="prompt_context_conditional_snapshot",
         sentinel="should_stop, is_new_turn = _agy_pre_invocation_hook",
+    )
+    replace_exact(
+        pc_path,
+        "    if pending:\n"
+        "        # The APPROVE line comes BEFORE NEXT: _truncate cuts from the tail — better to clip\n"
+        "        # the project path than to clip the hint / approve command (the clipped-hint bug of\n"
+        "        # 2026-08-02).\n"
+        "        lines = []\n"
+        "        if not prompt:\n"
+        '            prompt = str(payload.get("lastUserInput") or "")\n'
+        '        planned = plan_mode(cwd, state) if pending in ("plan", "mode") else None\n'
+        "        # The mode list is built only at the mode gate itself: `liet_ke_modes(cwd=...)`\n"
+        "        # probes the outside engine in a sub-process, too costly to run on every prompt.\n"
+        '        chon_duoc = ([row["ma"] for row in liet_ke_modes(cwd=cwd) if row["chon_duoc"]]\n'
+        '                     if pending == "mode" else None)\n'
+        "        matched = looks_like_approval(prompt, pending, chon_duoc)\n"
+        '        turn_log_append(cwd, "signal", session=sid, event="approve_pending",\n'
+        "                        target=pending, matched=matched, mode_conflict=False)",
+        "    if pending:\n"
+        "        lines = []\n"
+        "        if not prompt:\n"
+        '            prompt = str(payload.get("lastUserInput") or "")\n'
+        '        planned = plan_mode(cwd, state) if pending in ("plan", "mode") else None\n'
+        '        chon_duoc = ([row["ma"] for row in liet_ke_modes(cwd=cwd) if row["chon_duoc"]]\n'
+        '                     if pending == "mode" else None)\n'
+        "        mid_sig = None\n"
+        "        if agy_mode and not is_new_turn:\n"
+        "            for _r in reversed(turn_rows(cwd, payload)):\n"
+        '                if _r.get("kind") == "signal" and _r.get("target") == pending and _r.get("matched") is True and _r.get("via") == "ui":\n'
+        "                    mid_sig = _r\n"
+        "                    break\n"
+        "        if mid_sig is not None:\n"
+        '            if mid_sig.get("mode_conflict"):\n'
+        '                lines.append("[TDQ:APPROVE] Mode differs from plan — ASK the user to confirm before approve.")\n'
+        "                _emit(cwd, sid, lines, critical=True)\n"
+        "                return\n"
+        "            _meta_ui = read_turn_meta(cwd, sid)\n"
+        '            _ui_mode = str(_meta_ui.get("mode") or "")\n'
+        '            if pending == "mode":\n'
+        '                said = _ui_mode or mode_from_answer(prompt, planned, chon_duoc) or planned or "main"\n'
+        '                lines.append("[TDQ:APPROVE] The user just picked a mode → run NOW: "\n'
+        '                             f"python3 scripts/tdq_state.py approve plan --mode {said} --by \\"user via ui\\"")\n'
+        "            else:\n"
+        '                _m_arg = f" --mode {_ui_mode}" if (pending == "plan" and _ui_mode) else ""\n'
+        '                lines.append(f"[TDQ:APPROVE] The user just approved {pending} → run NOW: "\n'
+        '                             f"python3 scripts/tdq_state.py approve {pending}{_m_arg} --by \\"user via ui\\"")\n'
+        "            lines.append(render_next(cwd, state, brief=True))\n"
+        "            _emit(cwd, sid, lines, critical=True)\n"
+        "            return\n"
+        "        matched = looks_like_approval(prompt, pending, chon_duoc)\n"
+        '        turn_log_append(cwd, "signal", session=sid, event="approve_pending",\n'
+        "                        target=pending, matched=matched, mode_conflict=False)",
+        label="prompt_context_preserve_ui_signal_midturn",
+        sentinel="mid_sig = None",
     )
     replace_exact(
         pc_path,
@@ -2760,7 +2816,8 @@ def _patch_stop_gate(hooks_scripts_dir: Path) -> None:
         stop_path,
         '    edited = [r.get("path", "") for r in rows\n'
         '              if r.get("kind") == "observe" and r.get("event") == "edit"\n'
-        '              and not str(r.get("path", "")).startswith(log_dir)]\n'
+        '              and not str(r.get("path", "")).startswith(log_dir)\n'
+        '              and not _is_outside_repo_path(r.get("path", ""))]\n'
         '    logged = any(r.get("kind") == "observe" and r.get("event") == "log_written" for r in rows)\n\n'
         "    # Second piece of evidence, independent of the tool name: the real effect on disk.\n"
         "    # Truncate the path here, not only in _shell_changed_path: a path read off the turn ledger\n"
@@ -2785,6 +2842,7 @@ def _patch_stop_gate(hooks_scripts_dir: Path) -> None:
         '    edited = [r.get("path", "") for r in rows\n'
         '              if r.get("kind") == "observe" and r.get("event") == "edit"\n'
         '              and not str(r.get("path", "")).startswith(log_dir)\n'
+        '              and not _is_outside_repo_path(r.get("path", ""))\n'
         '              and not (is_agy() and _is_agy_log_exempt(r.get("path", "")))]\n'
         '    logged = any(r.get("kind") == "observe" and r.get("event") == "log_written" for r in rows)\n'
         '    culprit = edited[0][:MAX_PATH_CHARS] if edited else ""\n'
@@ -2812,7 +2870,10 @@ def _patch_stop_gate(hooks_scripts_dir: Path) -> None:
         stop_path,
         "def _repo_changed(cwd, snap):",
         "def _is_agy_log_exempt(path):\n"
-        '    p = str(path or "").replace("\\\\", "/").lstrip("./").lower()\n'
+        '    raw = str(path or "").replace("\\\\", "/").strip()\n'
+        '    if not raw or raw == ".." or raw.startswith("../") or os.path.isabs(raw):\n'
+        "        return True\n"
+        '    p = raw.lstrip("./").lower()\n'
         "    if not p:\n"
         "        return True\n"
         '    if p.startswith(("docs/.staging", "docs/tdq/", "graphify-out/")) or "/.staging" in p:\n'

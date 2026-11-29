@@ -179,6 +179,11 @@ def _route_post_tool_use(norm: dict) -> None:
     if str(norm.get("tool_name") or "") in _SUBAGENT_TOOLS:
         _run_module("subagent_stop", argv=["--event", "PostToolUse"])
         return
+    cp = _common._RUNTIME_STATE.get("collapsed_payload")
+    if isinstance(cp, dict):
+        raw_name = str(_common._RUNTIME_STATE.get("raw_tool_name") or "")
+        if raw_name and not cp.get("raw_tool_name"):
+            cp["raw_tool_name"] = raw_name
     _run_module("search_observe")
 
 

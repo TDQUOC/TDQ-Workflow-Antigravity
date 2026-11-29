@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "050a6c1f-166b-4ed2-8c6e-8bbf6c82863a",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-0105-sua-hook-duyet-ui\\bao-cao.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-0105-sua-hook-duyet-ui.e80801a6363c4ada82f7067dfcd87b1d.html",
+  "specification": {
+    "sha256": "7425c5720f26c2e347123ca367e79641452b7f4ea5b94969325154c5163def74",
+    "bytes": 1956
+  },
+  "artifact": {
+    "sha256": "44fe4df6904f32b9a822152d8547cbcbbb28a45d7f2e60626e92931a8dfd34d2",
+    "bytes": 1223238
+  },
+  "explainer": {
+    "preparedSha256": "84cd1d7830215dbc64f2445179a8b0131ec2c8cd1e0fc5493ba0df1ca30f7934",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "ui-report-before",
+        "inline": true,
+        "sha256": "8c25f031c2e93b9de17c2d362ad1d77b8e3c75391767c2eceb3a4af4523a3665",
+        "bytes": 1005
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "ui-report-after",
+        "inline": true,
+        "sha256": "7b30056e32cb24a1d050d712d2bdd38d667db8b428a5df45ec2c02c537a416d9",
+        "bytes": 1013
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "qc-security-flow",
+        "inline": true,
+        "sha256": "91355330202357ab505cacfeef056a34dcde6759eb50e546db8e487e045f0caf",
+        "bytes": 962
+      }
+    ]
+  }
+}

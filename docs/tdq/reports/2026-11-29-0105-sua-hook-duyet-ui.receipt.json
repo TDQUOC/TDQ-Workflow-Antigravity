@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "explainer",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-0105-sua-hook-duyet-ui\\bao-cao.archify.md",
+    "sha256": "7425c5720f26c2e347123ca367e79641452b7f4ea5b94969325154c5163def74",
+    "bytes": 1956
+  },
+  "artifact": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-0105-sua-hook-duyet-ui.e80801a6363c4ada82f7067dfcd87b1d.html",
+    "sha256": "44fe4df6904f32b9a822152d8547cbcbbb28a45d7f2e60626e92931a8dfd34d2",
+    "bytes": 1223238
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "not-run"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-0105-sua-hook-duyet-ui.e80801a6363c4ada82f7067dfcd87b1d.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-0105-sua-hook-duyet-ui.e80801a6363c4ada82f7067dfcd87b1d.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2359,
+  "browserCheck": {
+    "requested": false,
+    "ran": false
+  }
+}

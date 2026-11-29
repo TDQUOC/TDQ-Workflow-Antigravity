@@ -102,7 +102,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "mcp__(plugin_tdq-workflow_)?lsp__.*|Bash|PowerShell|search_web",
+        "matcher": "mcp__(plugin_tdq-workflow_)?lsp__.*|Bash|PowerShell|search_web|AskUserQuestion",
         "hooks": [
           {
             "type": "command",
