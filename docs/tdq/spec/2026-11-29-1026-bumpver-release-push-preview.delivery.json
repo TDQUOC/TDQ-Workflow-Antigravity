@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "390fab87-170e-4db4-96ea-7f6003a924a3",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-1026-bumpver-release-push\\truoc-sau.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-29-1026-bumpver-release-push-preview.fcb010a068014fcd94b502e539ad0c82.html",
+  "specification": {
+    "sha256": "263f355380ae52c82a7efe83809d8ff21a8b632ae13ea2b1d6f527166208b05f",
+    "bytes": 2340
+  },
+  "artifact": {
+    "sha256": "fbab889fd01e620fd779de4db7ab5d5d72280d65000ca9ff562a05ce8108f333",
+    "bytes": 1571428
+  },
+  "explainer": {
+    "preparedSha256": "791a9440ef2352ef8283f78ecc81b252a51dcc2d8b382bba13cf3a0d299a665f",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "ver-before",
+        "inline": true,
+        "sha256": "c7836b1ba58b6e3ef8b032ecc9eef34089010b5682531868e33bc32c2a664186",
+        "bytes": 874
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "ver-after",
+        "inline": true,
+        "sha256": "56f92476e62ec09a55f14b2f5c316fc74219e70e2fb4d768733bd3d417c3928d",
+        "bytes": 863
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "pub-before",
+        "inline": true,
+        "sha256": "2aac008442749a2bf3073fdfd3a99709b949638787145e073a576a61fdc62c39",
+        "bytes": 703
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "pub-after",
+        "inline": true,
+        "sha256": "9291f936f48476348b9f1cdb9b4969c9614eb859549bfb830386a10e1898fdb5",
+        "bytes": 877
+      }
+    ]
+  }
+}
