@@ -1431,3 +1431,52 @@ def test_archify_artifacts_logging_default_on_and_muted_with_tdq_log_zero(tmp_pa
     assert capsys.readouterr().err == ""
 
 
+def test_source_fingerprint_excludes_ruff_cache_and_large_paths_parity(tmp_path, monkeypatch):
+    assert ".ruff_cache" in EXCLUDED_DIR_NAMES
+    src = tmp_path / "src"
+    src.mkdir()
+    rc = tmp_path / ".ruff_cache" / "0.8" / "cache"
+    rc.parent.mkdir(parents=True)
+    rc.write_text("cached", encoding="utf-8")
+
+    paths = []
+    for i in range(60):
+        f = src / f"mod_{i:02d}.py"
+        f.write_text(f"VAL = {i}\n", encoding="utf-8")
+        paths.append(f"src/mod_{i:02d}.py")
+
+    fp_walk = source_fingerprint(tmp_path)
+    assert ".ruff_cache/0.8/cache" not in fp_walk
+    assert len(fp_walk) == 60
+
+    monkeypatch.setenv("TDQ_RUST_CLI", "0")
+    fp_py = source_fingerprint(tmp_path, paths=paths)
+
+    called_cmds = []
+    import archify_artifacts as aa
+
+    def fake_rust(subcmd, args, **_kwargs):
+        called_cmds.append((subcmd, list(args)))
+        pf_idx = args.index("--paths-file") + 1
+        items = Path(args[pf_idx]).read_text(encoding="utf-8").splitlines()
+        for raw in items:
+            if ".." in Path(raw).parts:
+                return (1, "", "outside root")
+        out = {
+            rel: hashlib.sha256((tmp_path / rel).read_bytes()).hexdigest()
+            for rel in items
+            if (tmp_path / rel).is_file()
+        }
+        return (0, json.dumps(out), "")
+
+    monkeypatch.delenv("TDQ_RUST_CLI", raising=False)
+    monkeypatch.setattr(aa.tdq_rust_cli, "try_run_rust_cli", fake_rust)
+    fp_rust = source_fingerprint(tmp_path, paths=paths)
+    assert any(cmd == "archify-hash" and "--paths-file" in a for cmd, a in called_cmds)
+    assert fp_rust == fp_py
+
+    with pytest.raises(ValueError, match="escapes project root"):
+        source_fingerprint(tmp_path, paths=paths + ["../outside.py"])
+
+
+

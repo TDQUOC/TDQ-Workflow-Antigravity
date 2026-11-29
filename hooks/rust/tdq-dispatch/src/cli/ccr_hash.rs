@@ -321,8 +321,12 @@ pub fn run_ccr(args: &[String], default_root: &Path) -> i32 {
     }
 }
 
+const ARCHIFY_EX_DIRS: &[&str] = &[
+    ".git", "node_modules", ".venv", "__pycache__", "graphify-out", "logs",
+    ".tdq-worktrees", ".claude", "target", ".pytest_cache", ".ruff_cache",
+];
+
 fn is_archify_excluded(rel_posix: &str) -> bool {
-    const EX_DIRS: &[&str] = &[".git", "node_modules", ".venv", "__pycache__", "graphify-out", "logs", ".tdq-worktrees", ".claude", "target", ".pytest_cache"];
     const EX_SUFFIXES: &[&str] = &[".pem", ".key", ".candidate.json", ".receipt.json", "-candidate.json", "-receipt.json"];
     const EX_PATTERNS: &[&str] = &[".env", "id_rsa", "id_ed25519"];
     if rel_posix.starts_with("docs/architecture/") || rel_posix == "docs/architecture"
@@ -332,7 +336,7 @@ fn is_archify_excluded(rel_posix: &str) -> bool {
         return true;
     }
     let parts: Vec<&str> = rel_posix.split('/').collect();
-    if parts.iter().any(|p| EX_DIRS.contains(p)) {
+    if parts.iter().any(|p| ARCHIFY_EX_DIRS.contains(p)) {
         return true;
     }
     let fname = parts.last().copied().unwrap_or("");
@@ -344,15 +348,136 @@ fn is_archify_excluded(rel_posix: &str) -> bool {
         || EX_SUFFIXES.iter().any(|s| low.ends_with(s))
 }
 
-/// Compute SHA-256 `source_fingerprint` map for `archify-hash [--project <dir>] [--json]`.
+fn should_walk_archify_entry(entry: &ignore::DirEntry, canon_root: &Path) -> bool {
+    if entry.depth() == 0 {
+        return true;
+    }
+    if entry.path_is_symlink() || entry.file_type().is_some_and(|ft| ft.is_symlink()) {
+        return false;
+    }
+    if let Some(name) = entry.file_name().to_str() {
+        if ARCHIFY_EX_DIRS.contains(&name) {
+            return false;
+        }
+    }
+    if entry.file_type().is_some_and(|ft| ft.is_dir()) {
+        if let Ok(rel) = entry.path().strip_prefix(canon_root) {
+            let posix = rel.to_string_lossy().replace('\\', "/");
+            if matches!(posix.as_str(), "docs/architecture" | "docs/tdq" | "docs/workinglog") {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn normalize_lexical_abs(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if !out.pop() {
+                    out.push(std::path::Component::ParentDir);
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn hash_walk_dir(scan: &Path, canon_root: &Path, map: &mut BTreeMap<String, String>) {
+    if !scan.exists() {
+        return;
+    }
+    let canon_clone = canon_root.to_path_buf();
+    let mut wb = WalkBuilder::new(scan);
+    wb.hidden(false)
+        .git_ignore(false)
+        .git_global(false)
+        .git_exclude(false)
+        .follow_links(false)
+        .filter_entry(move |e| should_walk_archify_entry(e, &canon_clone));
+    for dent in wb.build().flatten() {
+        if !dent.file_type().is_some_and(|ft| ft.is_file()) {
+            continue;
+        }
+        let p = dent.path();
+        if dent.path_is_symlink() {
+            continue;
+        }
+        let Ok(rel) = p.strip_prefix(canon_root) else { continue; };
+        let posix = rel.to_string_lossy().replace('\\', "/");
+        if is_archify_excluded(&posix) {
+            continue;
+        }
+        if let Ok(bytes) = fs::read(p) {
+            map.insert(posix, format!("{:x}", Sha256::digest(&bytes)));
+        }
+    }
+}
+
+fn norm_cmp_str(p: &Path) -> String {
+    let raw = p.to_string_lossy().replace('\\', "/");
+    let no_unc = raw.strip_prefix("//?/").unwrap_or(&raw);
+    if cfg!(windows) {
+        no_unc.to_ascii_lowercase()
+    } else {
+        no_unc.to_string()
+    }
+}
+
+fn process_explicit_archify_path(
+    raw: &str,
+    canon_root: &Path,
+    map: &mut BTreeMap<String, String>,
+) -> Result<(), ()> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let pb = PathBuf::from(trimmed);
+    let candidate = if pb.is_absolute() { pb } else { canon_root.join(pb) };
+    let lex_str = norm_cmp_str(&normalize_lexical_abs(&candidate));
+    let root_str = norm_cmp_str(canon_root);
+    let inside_lex = lex_str == root_str || lex_str.starts_with(&format!("{}/", root_str.trim_end_matches('/')));
+    if !inside_lex {
+        return Err(());
+    }
+    if !candidate.exists() {
+        return Ok(());
+    }
+    let is_sym = candidate.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink());
+    let Ok(canon_f) = fs::canonicalize(&candidate) else {
+        return Err(());
+    };
+    let Ok(rel) = canon_f.strip_prefix(canon_root) else {
+        return if is_sym { Ok(()) } else { Err(()) };
+    };
+    if canon_f.is_file() {
+        let bytes = fs::read(&canon_f).map_err(|_| ())?;
+        let posix = rel.to_string_lossy().replace('\\', "/");
+        map.insert(posix, format!("{:x}", Sha256::digest(&bytes)));
+    } else if canon_f.is_dir() {
+        hash_walk_dir(&canon_f, canon_root, map);
+    }
+    Ok(())
+}
+
+/// Compute SHA-256 `source_fingerprint` map for `archify-hash [--project <dir>] [--paths-file <f>] [--json]`.
 pub fn run_archify_hash(args: &[String], default_root: &Path) -> i32 {
     let mut parser = lexopt::Parser::from_args(args);
-    let (mut proj_arg, mut extra_paths) = (None, Vec::new());
+    let (mut proj_arg, mut paths_file, mut extra_paths) = (None, None, Vec::new());
     while let Ok(Some(arg)) = parser.next() {
         match arg {
             lexopt::Arg::Long("project") | lexopt::Arg::Long("cwd") => {
                 let Ok(v) = parser.value() else { return DELEGATE_EXIT; };
                 proj_arg = v.to_str().map(str::to_string);
+            }
+            lexopt::Arg::Long("paths-file") => {
+                let Ok(v) = parser.value() else { return DELEGATE_EXIT; };
+                paths_file = v.to_str().map(str::to_string);
             }
             lexopt::Arg::Long("json") => {}
             lexopt::Arg::Value(v) => {
@@ -365,34 +490,20 @@ pub fn run_archify_hash(args: &[String], default_root: &Path) -> i32 {
     }
     let root = resolve_cli_cwd(proj_arg.as_deref(), default_root);
     let Ok(canon_root) = fs::canonicalize(&root) else { return 1; };
-    let scan_roots: Vec<PathBuf> = if extra_paths.is_empty() {
-        vec![canon_root.clone()]
-    } else {
-        extra_paths.iter().map(|p| {
-            let pb = PathBuf::from(p);
-            if pb.is_absolute() { pb } else { canon_root.join(pb) }
-        }).collect()
-    };
     let mut map = BTreeMap::new();
-    for scan in scan_roots {
-        if !scan.exists() {
-            continue;
+    if let Some(pf) = paths_file {
+        let Ok(raw_list) = fs::read_to_string(&pf) else { return 1; };
+        for line in raw_list.lines() {
+            if process_explicit_archify_path(line, &canon_root, &mut map).is_err() {
+                return 1;
+            }
         }
-        let mut wb = WalkBuilder::new(&scan);
-        wb.hidden(false).git_ignore(false).git_global(false).git_exclude(false).follow_links(false);
-        for dent in wb.build().flatten() {
-            let p = dent.path();
-            if !p.is_file() || p.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
-                continue;
-            }
-            let Ok(canon_f) = fs::canonicalize(p) else { continue; };
-            let Ok(rel) = canon_f.strip_prefix(&canon_root) else { continue; };
-            let posix = rel.to_string_lossy().replace('\\', "/");
-            if is_archify_excluded(&posix) {
-                continue;
-            }
-            if let Ok(bytes) = fs::read(&canon_f) {
-                map.insert(posix, format!("{:x}", Sha256::digest(&bytes)));
+    } else if extra_paths.is_empty() {
+        hash_walk_dir(&canon_root, &canon_root, &mut map);
+    } else {
+        for p in extra_paths {
+            if process_explicit_archify_path(&p, &canon_root, &mut map).is_err() {
+                return 1;
             }
         }
     }
@@ -440,6 +551,18 @@ mod tests {
         let masked = redact_ccr_secrets("cli --api-key=secret_xyz --token tok_999");
         assert!(!masked.contains("secret_xyz") && !masked.contains("tok_999"));
         assert!(is_archify_excluded(".env.local") && is_archify_excluded("cfg/my_credentials.json"));
+
+        // Verify WalkBuilder::filter_entry prunes .ruff_cache/target/docs/tdq and --paths-file works
+        fs::create_dir_all(tmp.join("target/debug")).unwrap();
+        fs::write(tmp.join("target/debug/bin.rlib"), b"ignored").unwrap();
+        fs::create_dir_all(tmp.join(".ruff_cache/0.1")).unwrap();
+        fs::write(tmp.join(".ruff_cache/0.1/c"), b"ignored").unwrap();
+        let pf = tmp.join("paths.txt");
+        fs::write(&pf, "src/app.rs\nmissing.rs\n").unwrap();
+        assert_eq!(run_archify_hash(&["--project".into(), tmp.to_string_lossy().into_owned(), "--paths-file".into(), pf.to_string_lossy().into_owned(), "--json".into()], &tmp), 0);
+        let bad_pf = tmp.join("bad_paths.txt");
+        fs::write(&bad_pf, "../escape.rs\n").unwrap();
+        assert_eq!(run_archify_hash(&["--project".into(), tmp.to_string_lossy().into_owned(), "--paths-file".into(), bad_pf.to_string_lossy().into_owned(), "--json".into()], &tmp), 1);
 
         let _ = fs::remove_dir_all(&tmp);
     }

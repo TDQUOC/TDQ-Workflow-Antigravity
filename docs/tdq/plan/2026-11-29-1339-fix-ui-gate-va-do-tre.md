@@ -64,7 +64,7 @@ Trạng thái plan: ĐÃ DUYỆT
 | Chuỗi phiên bản `0.111.0` (`Cargo.toml`, 4 tệp Python & 3 tệp JSON) & binary 3 OS | `T2.1`, `T2.2`, `T2.3`, `T2.4` | `T3.1`, `T3.2`, `T3.3`, `T4.1`, `T4.2` |
 
 ## P1 — Cầu nối UI `transcriptPath`, Lỗi dây chuyền & Tối ưu Gói 1–2
-- Tiến độ: Đã xong T1.1 (`cargo clippy` 0, `cargo test` 62 passed); đang làm T1.2 (`ccr_hash.rs` + `archify_artifacts.py`)
+- Tiến độ: Đã xong T1.2 (`ccr_hash` filter_entry + `--paths-file` + parity tests 102 passed); đang làm T1.3 (Python UI bridge & guidance)
 
 - [x] **T1.1** (e18m) Xây cầu nối `transcriptPath` cho `ask_question`, vá `extract_spawned_conversation_id` + `resolve_rel_in_project`, lọc RTK và `SessionStart` nhanh trong Rust — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --quiet`
   - Dùng: `agy-customizations`
@@ -82,7 +82,7 @@ Trạng thái plan: ĐÃ DUYỆT
   - Logic cốt lõi: Thêm `PendingUiCall` vào `TurnMeta`; tách module đọc đuôi `transcript_full.jsonl`/`transcript.jsonl` (`step_index == step_idx`, `GENERIC`, `DONE`, `PLANNER_RESPONSE.tool_calls`, bóc header thời gian, `^A(\d+):`) kèm dọn ticket chống replay; sửa `extract_spawned_conversation_id` và `resolve_rel_in_project`; mở rộng `should_skip_rtk_rewrite`; thêm fast-path `SessionStart` tương đương `HEAD` + `TDQ:GON` khi stamp sẵn sàng.
   - Ca góc hiểm & Assert: Tệp đọc qua `read_file` chứa text `A1: duyệt spec` hoặc flush trễ sau `PostToolUse` → chỉ tin đúng `step_index == ticket.step_idx` và fail-closed khi hủy/trễ quá hạn · `assert cargo_test_rc == 0`
 
-- [~] **T1.2** (e10m) Tăng tốc `archify-hash` Rust bằng `WalkBuilder::filter_entry` + `--paths-file` và đẩy đường băm lớn trong `archify_artifacts.py` về Rust — Test: `py -3 -X utf8 -m pytest tests/test_archify_artifacts.py tests/test_tdq_archify.py -q`
+- [x] **T1.2** (e10m) Tăng tốc `archify-hash` Rust bằng `WalkBuilder::filter_entry` + `--paths-file` và đẩy đường băm lớn trong `archify_artifacts.py` về Rust — Test: `py -3 -X utf8 -m pytest tests/test_archify_artifacts.py tests/test_tdq_archify.py -q`
   - Req: `Spec §1 Nhóm B1, §3c #2, §4 #5, §6 Q4` · Ngoài phạm vi: Không đổi định dạng manifest JSON và không làm sai lệch hash đầu ra so với Python
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/ccr_hash.rs`, `scripts/archify_artifacts.py`, `tests/test_archify_artifacts.py`, `tests/test_tdq_archify.py`
   - Cần: Không
@@ -93,7 +93,7 @@ Trạng thái plan: ĐÃ DUYỆT
   - Logic cốt lõi: Gắn `WalkBuilder::filter_entry` kiểm tên thư mục bị loại trước khi vào con hoặc gọi `fs::canonicalize`; thêm cờ `--paths-file` đọc danh sách đường dẫn theo từng dòng; trong `archify_artifacts.py` gọi `tdq-dispatch cli archify-hash --paths-file` với fallback Python an toàn nếu thiếu binary.
   - Ca góc hiểm & Assert: Đường dẫn chứa symlink hoặc đường dẫn không tồn tại trong `source_paths` → khớp đúng quy tắc báo lý do thiếu tệp của Python cũ · `assert sha_rust == sha_python`
 
-- [ ] **T1.3** (e12m) Đồng bộ cầu nối UI `transcriptPath` trên Python fallback và đổi toàn bộ guidance bị chặn sang ưu tiên `ask_question` — Test: `py -3 -X utf8 -m pytest tests/test_prompt_context.py tests/test_gate_guidance.py -q`
+- [~] **T1.3** (e12m) Đồng bộ cầu nối UI `transcriptPath` trên Python fallback và đổi toàn bộ guidance bị chặn sang ưu tiên `ask_question` — Test: `py -3 -X utf8 -m pytest tests/test_prompt_context.py tests/test_gate_guidance.py -q`
   - Req: `Spec §1 Nhóm A1, A2, §3c #1, §4 #1–#3, §6 Q1, Q2, Q3` · Ngoài phạm vi: Không tự ý bỏ fallback chat trên host CLI không có hook UI
   - Chạm: `hooks/scripts/_common.py`, `hooks/scripts/prompt_context.py`, `hooks/scripts/search_observe.py`, `hooks/scripts/bash_gate.py`, `tools/patches/gate_guidance.json`, `tools/patches/agy_hooks.py`, `tests/test_prompt_context.py`, `tests/test_gate_guidance.py`
   - Cần: Không
