@@ -1,0 +1,176 @@
+{
+  "slug": "2026-11-29-1339-fix-ui-gate-va-do-tre",
+  "plan_file": "docs\\tdq\\plan\\2026-11-29-1339-fix-ui-gate-va-do-tre.md",
+  "plan_sha": "91074683bca7895589ec3ee2a114150f5938c72d1001d20f8e39255a104b225c",
+  "projection_version": "v1",
+  "projection_mode": "explicit",
+  "plan_assignment_sha": "8b6de7b8cf5c749c15d01252e654bf40f862952edb29ed9e9564bf1aef379c11",
+  "tasks": {
+    "T1.1": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/storage.rs",
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+        "hooks/rust/tdq-dispatch/src/events/post_tool_use.rs",
+        "hooks/rust/tdq-dispatch/src/events/pre_invocation.rs",
+        "hooks/rust/tdq-dispatch/src/events/session_start.rs",
+        "hooks/rust/tdq-dispatch/src/events/mod.rs",
+        "hooks/rust/tdq-dispatch/src/main.rs"
+      ],
+      "dot": 1
+    },
+    "T1.2": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/ccr_hash.rs",
+        "scripts/archify_artifacts.py",
+        "tests/test_archify_artifacts.py",
+        "tests/test_tdq_archify.py"
+      ],
+      "dot": 1
+    },
+    "T1.3": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/scripts/_common.py",
+        "hooks/scripts/prompt_context.py",
+        "hooks/scripts/search_observe.py",
+        "hooks/scripts/bash_gate.py",
+        "tools/patches/gate_guidance.json",
+        "tools/patches/agy_hooks.py",
+        "tests/test_prompt_context.py",
+        "tests/test_gate_guidance.py"
+      ],
+      "dot": 1
+    },
+    "T1.4": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "tests/test_luat_gate_chat.py",
+        "skills/tdq-conventions/references/approval.md",
+        "skills/tdq-intake/SKILL.md",
+        "skills/tdq-intake/references/lane-decision.md",
+        "skills/tdq-intake/references/analyze-full.md",
+        "skills/tdq-intake/references/quick-lane.md",
+        "skills/tdq-spec/SKILL.md",
+        "skills/tdq-plan/SKILL.md",
+        "skills/tdq-plan/references/mode-gate.md",
+        "skills/tdq-build/references/report-template.md",
+        "skills/tdq-check-status/SKILL.md"
+      ],
+      "dot": 1
+    },
+    "T1.5": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "scripts/caveman_config.py",
+        "scripts/tdq_transcript.py",
+        "scripts/tdq_timing.py",
+        "scripts/tdq_test.py",
+        "tests/test_caveman_setup.py",
+        "tests/test_caveman_agy_launcher.py",
+        "tests/test_transcript.py",
+        "tests/test_timing.py",
+        "tests/test_tdq_runner_integration.py",
+        "tests/test_tdq_test_manifest.py",
+        "tests/test_setup_bundle_e2e.py",
+        "tests/test_setup_log_service.py",
+        "tests/test_tdq_simulate_verify.py",
+        "tests/test_rust_latency_benchmark.py"
+      ],
+      "dot": 1
+    },
+    "T2.1": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/Cargo.toml",
+        "bin/tdq-dispatch.exe",
+        "tests/test_rust_dispatch_parity.py"
+      ],
+      "dot": 2
+    },
+    "T2.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "scripts/tdq_rust_cli.py",
+        "tools/patches/agy_manifests.py",
+        "tools/patches/__init__.py",
+        "tools/build_agy_plugin.py"
+      ],
+      "dot": 2
+    },
+    "T2.3": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        ".claude-plugin/plugin.json",
+        ".codex-plugin/plugin.json",
+        "docs/tdq/.tdq-phat-hanh.json"
+      ],
+      "dot": 2
+    },
+    "T2.4": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "vung-khoa",
+      "vung_file": [],
+      "dot": 3
+    },
+    "T3.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "tools/install_agy_plugin.py",
+        "plugins/tdq-workflow-agy/plugin.json",
+        "plugins/tdq-workflow-agy/manifest.json",
+        "plugins/tdq-workflow-agy/README.md",
+        "plugins/tdq-workflow-agy/scripts/tdq_rust_cli.py",
+        "plugins/tdq-workflow-agy/bin/tdq-dispatch.exe"
+      ],
+      "dot": 4
+    },
+    "T3.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "graphify-out/graph.json",
+        "docs/architecture/manifest.json",
+        "docs/architecture/index.html",
+        "docs/architecture/status.json",
+        "docs/tdq/artifacts/2026-11-29-1339-fix-ui-gate-va-do-tre/bench-after.json"
+      ],
+      "dot": 5
+    },
+    "T3.3": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "vung-khoa",
+      "vung_file": [],
+      "dot": 6
+    },
+    "T4.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/qc/2026-11-29-1339-fix-ui-gate-va-do-tre.md",
+        "docs/tdq/reports/2026-11-29-1339-fix-ui-gate-va-do-tre.md",
+        "docs/tdq/reports/2026-11-29-1339-fix-ui-gate-va-do-tre.html",
+        "docs/tdq/artifacts/2026-11-29-1339-fix-ui-gate-va-do-tre/bao-cao.archify.md"
+      ],
+      "dot": 7
+    },
+    "T4.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "scripts/build_portable.py"
+      ],
+      "dot": 8
+    }
+  }
+}

@@ -274,6 +274,56 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (y + if m <= 2 { 1 } else { 0 }, m as u32, d as u32)
 }
 
+/// Parse ISO-8601 UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`) into Unix epoch seconds.
+pub fn parse_iso_utc_epoch(raw: &str) -> Option<u64> {
+    let s = raw.trim();
+    if s.len() < 19 || !s.is_ascii() {
+        return None;
+    }
+    let b = s.as_bytes();
+    if b[4] != b'-' || b[7] != b'-' || (b[10] != b'T' && b[10] != b' ') || b[13] != b':' || b[16] != b':' {
+        return None;
+    }
+    let y = s[0..4].parse::<i64>().ok()?;
+    let m = s[5..7].parse::<u32>().ok()?;
+    let d = s[8..10].parse::<u32>().ok()?;
+    let hh = s[11..13].parse::<u64>().ok()?;
+    let mm = s[14..16].parse::<u64>().ok()?;
+    let ss = s[17..19].parse::<u64>().ok()?;
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || hh > 23 || mm > 59 || ss > 59 {
+        return None;
+    }
+    let y_adj = y - i64::from(m <= 2);
+    let era = if y_adj >= 0 { y_adj } else { y_adj - 399 } / 400;
+    let yoe = (y_adj - era * 400) as u64;
+    let doy = (153 * u64::from(if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + u64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe as i64 - 719_468;
+    if days < 0 {
+        return None;
+    }
+    Some((days as u64) * 86_400 + hh * 3_600 + mm * 60 + ss)
+}
+
+/// Stashed UI question metadata captured at `PreToolUse` for Antigravity `transcriptPath` bridge.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct PendingUiCall {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_idx: Option<i64>,
+    #[serde(default)]
+    pub tool_call_id: String,
+    #[serde(default)]
+    pub tool_name: String,
+    #[serde(default)]
+    pub questions: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_gate: Option<String>,
+    #[serde(default)]
+    pub captured_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript_path: Option<String>,
+}
+
 /// Per-session turn-meta JSON shared with `_common.py` (`turn-meta-<sid>.json`).
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct TurnMeta {
@@ -289,6 +339,8 @@ pub struct TurnMeta {
     pub mode: String,
     #[serde(default)]
     pub git_grants: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_ui_call: Option<PendingUiCall>,
 }
 
 /// Per-session weighted burden checkpoint (`checkpoint-<sid>.json`).
@@ -493,11 +545,12 @@ pub fn mark_turn_closed(workspace_root: &Path, sid: &str) {
         return;
     }
     let mut meta = read_turn_meta(workspace_root, sid).unwrap_or_default();
-    if meta.turn_closed && meta.git_grants.is_empty() {
+    if meta.turn_closed && meta.git_grants.is_empty() && meta.pending_ui_call.is_none() {
         return;
     }
     meta.turn_closed = true;
     meta.git_grants.clear();
+    meta.pending_ui_call = None;
     let _ = write_turn_meta(workspace_root, sid, &meta);
 }
 

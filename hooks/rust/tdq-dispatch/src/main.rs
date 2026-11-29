@@ -9,8 +9,9 @@ use tdq_dispatch::cli::dispatch_cli;
 use tdq_dispatch::events::notification::handle_notification;
 use tdq_dispatch::events::post_invocation::handle_post_invocation;
 use tdq_dispatch::events::post_tool_use::route_post_tool_use;
-use tdq_dispatch::events::pre_invocation::handle_pre_invocation;
+use tdq_dispatch::events::pre_invocation::handle_pre_invocation_for_host;
 use tdq_dispatch::events::pre_tool_use::handle_pre_tool_use_for_host;
+use tdq_dispatch::events::session_start::handle_session_start;
 use tdq_dispatch::events::stop_streak::handle_stop_streak;
 use tdq_dispatch::events::user_prompt_submit::handle_user_prompt_submit;
 use tdq_dispatch::protocol::{HookDecision, HookPayload, HostKind};
@@ -248,8 +249,8 @@ fn route_event(
     host: HostKind,
 ) -> RouteOutcome {
     match event_name {
-        "SessionStart" => RouteOutcome::DelegatePython,
-        "PreInvocation" => handle_pre_invocation(payload, workspace_root),
+        "SessionStart" => handle_session_start(payload, workspace_root, host),
+        "PreInvocation" => handle_pre_invocation_for_host(payload, workspace_root, host),
         "PostInvocation" => RouteOutcome::Decided(handle_post_invocation(payload, workspace_root)),
         "PreToolUse" => handle_pre_tool_use_for_host(payload, workspace_root, host),
         "PostToolUse" => route_post_tool_use(payload, workspace_root, host),

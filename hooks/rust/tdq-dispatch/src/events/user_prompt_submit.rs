@@ -104,6 +104,7 @@ mod tests {
             phase_anchor: "implement".to_string(),
             mode: "subagent".to_string(),
             git_grants: vec!["clean_f".to_string()],
+            ..Default::default()
         };
         write_turn_meta(&tmp, "ups1", &seed).unwrap();
 
