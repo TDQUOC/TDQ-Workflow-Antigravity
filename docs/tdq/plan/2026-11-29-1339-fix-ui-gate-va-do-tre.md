@@ -212,7 +212,8 @@ Trạng thái plan: ĐÃ DUYỆT
   - Logic cốt lõi: Quét lại Graphify áp `.graphifyignore`, đồng bộ `sync-master`, đo `TDQ_LOG=0/1` trực tiếp trên `~/.gemini/.../tdq-dispatch.exe` và xuất `bench-after.json`.
   - Ca góc hiểm & Assert: `graphify` đọc nhầm cache cũ chưa loại bỏ `plugins/tdq-workflow-agy/` → kiểm kích thước và danh sách source trong `graph.json` · `assert status == "current" and archify_hash_ms < 400`
 
-- [ ] **T3.3** (e10m) Chạy trọn bộ kiểm thử `muc_qc = full` (`smoke-e2e --changed` + `tron-bo --workers auto --fresh --reuse off` dùng `--dist=loadgroup`), cập nhật `CHANGELOG.md` (`<= 500` dòng), `README.md` & `README-Antigravity.md` — Test: `py -3 -X utf8 scripts/tdq_test.py tron-bo --workers auto --fresh --reuse off`
+- [x] **T3.3** (e10m) Chạy trọn bộ kiểm thử `muc_qc = full` (`smoke-e2e --changed` + `tron-bo --workers auto --fresh --reuse off` dùng `--dist=loadgroup`), cập nhật `CHANGELOG.md` (`<= 500` dòng), `README.md` & `README-Antigravity.md` — Test: `py -3 -X utf8 scripts/tdq_test.py tron-bo --workers auto --fresh --reuse off`
+  - Tiến độ: Đã sửa `T4` `list_symbols` (`c6c8cffc`) + `strip_xdist_group` (`de19ee2`) + 5 điểm hở hợp đồng (`c43a397b`), `smoke-e2e --changed --workers auto` PASS `432 passed, 239 subtests passed` (`167.62s`), `tron-bo --workers auto --fresh --reuse off` PASS `5,212 passed, 12 skipped, 3,161 subtests passed` (`494.01s`, `sha256: 5f67f430`), `test_docs_consistency.py` (`9 passed`) + `doc_lint` (`0` lỗi) + Master Map `current`.
   - Req: `Spec §1 Nhóm C, §2 #2, §6 Q7, Q8, Q9` · Ngoài phạm vi: Không nới assertion hoặc giấu ca lỗi; giữ `CHANGELOG.md <= 500` dòng
   - Chạm: `CHANGELOG.md`, `README.md`, `README-Antigravity.md`
   - Cần: `T3.1`, `T3.2`
