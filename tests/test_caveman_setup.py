@@ -139,14 +139,18 @@ class TestMcpConfigWrapping(unittest.TestCase):
         self.mcp_file.write_text(original_text, encoding="utf-8")
 
         wrapped = caveman_config.wrap_mcp_config(self.mcp_file, self.proxy_script)
-        self.assertEqual(wrapped, ["lsp", "chrome-devtools", "tavily-primary"])
+        self.assertEqual(wrapped, ["chrome-devtools", "tavily-primary"])
 
         bak_file = self.tmp / "mcp_config.json.bak"
         self.assertTrue(bak_file.is_file())
         self.assertEqual(bak_file.read_text(encoding="utf-8"), original_text)
 
         wrapped_cfg = json.loads(self.mcp_file.read_text(encoding="utf-8"))
-        for name in ("lsp", "chrome-devtools", "tavily-primary"):
+        self.assertEqual(
+            wrapped_cfg["mcpServers"]["lsp"],
+            SAMPLE_MCP_CONFIG["mcpServers"]["lsp"],
+        )
+        for name in ("chrome-devtools", "tavily-primary"):
             srv = wrapped_cfg["mcpServers"][name]
             orig = SAMPLE_MCP_CONFIG["mcpServers"][name]
             self.assertEqual(srv["command"], sys.executable)
@@ -170,14 +174,14 @@ class TestMcpConfigWrapping(unittest.TestCase):
         )
 
         unwrapped = caveman_config.unwrap_mcp_config(self.mcp_file)
-        self.assertEqual(unwrapped, ["lsp", "chrome-devtools", "tavily-primary"])
+        self.assertEqual(unwrapped, ["chrome-devtools", "tavily-primary"])
         restored_cfg = json.loads(self.mcp_file.read_text(encoding="utf-8"))
         self.assertEqual(restored_cfg, SAMPLE_MCP_CONFIG)
 
         # Second unwrap is also idempotent.
         self.assertEqual(caveman_config.unwrap_mcp_config(self.mcp_file), [])
 
-    def test_wrap_partial_servers_leaves_unknown_untouched(self) -> None:
+    def test_wrap_partial_servers_leaves_unknown_and_lsp_untouched(self) -> None:
         partial = {
             "mcpServers": {
                 "lsp": copy.deepcopy(SAMPLE_MCP_CONFIG["mcpServers"]["lsp"]),
@@ -190,18 +194,84 @@ class TestMcpConfigWrapping(unittest.TestCase):
         self.mcp_file.write_text(json.dumps(partial, indent=2), encoding="utf-8")
 
         wrapped = caveman_config.wrap_mcp_config(self.mcp_file, self.proxy_script)
-        self.assertEqual(wrapped, ["lsp", "tavily-primary"])
+        self.assertEqual(wrapped, ["tavily-primary"])
         after = json.loads(self.mcp_file.read_text(encoding="utf-8"))
+        self.assertEqual(
+            after["mcpServers"]["lsp"],
+            SAMPLE_MCP_CONFIG["mcpServers"]["lsp"],
+        )
         self.assertEqual(
             after["mcpServers"]["custom-other"],
             {"command": "node", "args": ["server.js"]},
         )
 
         unwrapped = caveman_config.unwrap_mcp_config(self.mcp_file)
-        self.assertEqual(unwrapped, ["lsp", "tavily-primary"])
+        self.assertEqual(unwrapped, ["tavily-primary"])
         self.assertEqual(
             json.loads(self.mcp_file.read_text(encoding="utf-8")),
             partial,
+        )
+
+    def test_default_sync_unwraps_legacy_lsp_and_cli_allows_explicit_servers(self) -> None:
+        self.mcp_file.write_text(json.dumps(SAMPLE_MCP_CONFIG, indent=2), encoding="utf-8")
+        # Explicit --servers lsp wraps lsp manually without touching others.
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPTS_DIR / "caveman_config.py"),
+                "--mcp-config",
+                str(self.mcp_file),
+                "--home",
+                str(self.tmp),
+                "--wrap",
+                "--servers",
+                "lsp",
+                "--approve",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=dict(os.environ, TDQ_LOG="0"),
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        explicit_cfg = json.loads(self.mcp_file.read_text(encoding="utf-8"))
+        self.assertEqual(explicit_cfg["mcpServers"]["lsp"]["command"], sys.executable)
+        self.assertEqual(explicit_cfg["mcpServers"]["chrome-devtools"]["command"], "npx.cmd")
+        self.assertEqual(
+            caveman_config.load_config(home=str(self.tmp))["wrapped_servers"],
+            ["lsp"],
+        )
+
+        # Default sync unwraps previously wrapped lsp and wraps chrome-devtools & tavily-primary.
+        sync_proc = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPTS_DIR / "caveman_config.py"),
+                "--mcp-config",
+                str(self.mcp_file),
+                "--home",
+                str(self.tmp),
+                "--sync",
+                "--approve",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=dict(os.environ, TDQ_LOG="0"),
+            check=False,
+        )
+        self.assertEqual(sync_proc.returncode, 0, sync_proc.stderr)
+        synced_cfg = json.loads(self.mcp_file.read_text(encoding="utf-8"))
+        self.assertEqual(
+            synced_cfg["mcpServers"]["lsp"],
+            SAMPLE_MCP_CONFIG["mcpServers"]["lsp"],
+        )
+        for name in ("chrome-devtools", "tavily-primary"):
+            self.assertEqual(synced_cfg["mcpServers"][name]["command"], sys.executable)
+        self.assertEqual(
+            caveman_config.load_config(home=str(self.tmp))["wrapped_servers"],
+            ["chrome-devtools", "tavily-primary"],
         )
 
     def test_wrap_missing_file_raises(self) -> None:
@@ -234,7 +304,7 @@ class TestProbeAndLogging(unittest.TestCase):
         self.assertEqual(before["mcp_wrapped_servers"], [])
         self.assertEqual(
             before["mcp_present_servers"],
-            ["lsp", "chrome-devtools", "tavily-primary"],
+            ["chrome-devtools", "tavily-primary"],
         )
 
         wrapped = caveman_config.wrap_mcp_config(self.mcp_file, self.proxy)
@@ -248,7 +318,7 @@ class TestProbeAndLogging(unittest.TestCase):
         self.assertTrue(after["active"])
         self.assertEqual(
             after["mcp_wrapped_servers"],
-            ["lsp", "chrome-devtools", "tavily-primary"],
+            ["chrome-devtools", "tavily-primary"],
         )
 
     def test_tdq_log_zero_mutes_stderr_in_process_and_cli(self) -> None:
@@ -313,17 +383,21 @@ class TestProbeAndLogging(unittest.TestCase):
         mcp_path = agy_dir / "mcp_config.json"
         mcp_path.write_text(json.dumps(SAMPLE_MCP_CONFIG, indent=2), encoding="utf-8")
         wrapped = caveman_config.wrap_mcp_config(mcp_path, self.tmp / "tdq_mcp_shrink.py")
-        self.assertEqual(wrapped, ["lsp", "chrome-devtools", "tavily-primary"])
+        self.assertEqual(wrapped, ["chrome-devtools", "tavily-primary"])
         cfg = json.loads(mcp_path.read_text(encoding="utf-8"))
-        self.assertEqual(cfg["mcpServers"]["lsp"]["command"], "node")
-        self.assertIn("tdq_mcp_launcher.mjs", cfg["mcpServers"]["lsp"]["args"][0])
-        self.assertEqual(cfg["mcpServers"]["lsp"]["args"][1:4], ["caveman", "--", "C:/bin/agent-lsp.exe"])
+        self.assertEqual(cfg["mcpServers"]["lsp"], SAMPLE_MCP_CONFIG["mcpServers"]["lsp"])
+        self.assertEqual(cfg["mcpServers"]["chrome-devtools"]["command"], "node")
+        self.assertIn("tdq_mcp_launcher.mjs", cfg["mcpServers"]["chrome-devtools"]["args"][0])
+        self.assertEqual(
+            cfg["mcpServers"]["chrome-devtools"]["args"][1:4],
+            ["caveman", "--", "npx.cmd"],
+        )
         self.assertNotIn(sys.executable, mcp_path.read_text(encoding="utf-8"))
         restored = caveman_config.unwrap_mcp_config(mcp_path)
-        self.assertEqual(restored, ["lsp", "chrome-devtools", "tavily-primary"])
+        self.assertEqual(restored, ["chrome-devtools", "tavily-primary"])
         self.assertEqual(
-            json.loads(mcp_path.read_text(encoding="utf-8"))["mcpServers"]["lsp"]["command"],
-            "C:/bin/agent-lsp.exe",
+            json.loads(mcp_path.read_text(encoding="utf-8"))["mcpServers"]["chrome-devtools"]["command"],
+            "npx.cmd",
         )
 
 

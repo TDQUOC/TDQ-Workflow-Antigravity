@@ -817,7 +817,7 @@ def _build_parser():
     parser.add_argument("--transcript-dir", help="transcript folder, defaults to the project one")
     parser.add_argument("--project", help="project folder, defaults to TDQ_PROJECT_DIR/git root")
     parser.add_argument("--slug", help="optional request slug filter for `roles`")
-    parser.add_argument("--host", choices=("auto", "claude", "codex"), default="auto")
+    parser.add_argument("--host", choices=("auto", "claude", "codex", "antigravity", "agy"), default="auto")
     parser.add_argument("--session-id", action="append", default=[], help="select a session; repeatable")
     parser.add_argument("--transcript-cache", choices=("off", "auto"), default="off",
                         help="request-local normalized parse cache (default: off)")

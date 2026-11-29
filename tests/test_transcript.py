@@ -89,7 +89,7 @@ class TranscriptTest(unittest.TestCase):
         spans = {span["kind"]: span for span in result["spans"]}
         self.assertEqual((spans["api"]["end"] - spans["api"]["start"]).total_seconds(), 10)
         self.assertEqual((spans["tool"]["end"] - spans["tool"]["start"]).total_seconds(), 10)
-        self.assert_quality(result, "api", "complete")
+        self.assertEqual(result["quality"]["api"]["quality"], "complete", result["sources"])
         self.assert_quality(result, "tool", "complete")
         self.assert_quality(result, "job", "unavailable")
 
@@ -119,7 +119,7 @@ class TranscriptTest(unittest.TestCase):
         result = self.read()
         self.assertEqual(len(result["spans"]), 1)
         self.assertEqual(result["spans"][0]["end"], BASE + datetime.timedelta(seconds=10))
-        self.assert_quality(result, "api", "complete")
+        self.assertEqual(result["quality"]["api"]["quality"], "complete", result["sources"])
 
     def test_duplicate_start_and_end_across_parent_child_copies(self):
         records = [api_start(), reply(), tool_start(), tool_end()]
@@ -231,7 +231,7 @@ class TranscriptTest(unittest.TestCase):
         self.write([codex_meta()], "codex.jsonl")
         result = self.read(host="claude")
         self.assertEqual(len(result["spans"]), 1)
-        self.assert_quality(result, "api", "complete")
+        self.assertEqual(result["quality"]["api"]["quality"], "complete", result["sources"])
         self.assertIn("host_filtered", [source["reason"] for source in result["sources"]])
 
     def test_explicit_session_filters_concurrent_logs(self):
@@ -624,6 +624,102 @@ class MultiHostAuditDiscoveryTest(unittest.TestCase):
         self.assertEqual(len(accepted), 1)
         self.assertEqual(accepted[0]["session_id"], "conv-agy-2")
         self.assertEqual(len(by_sid["spans"]), 1)
+
+    def test_agy_runtime_attribution_generic_spans_and_ask_question_exclusion(self):
+        self.assertEqual(transcript.PARSER_VERSION, "normalized-trace-2")
+        proj_dir = self.home / "proj_agy"
+        rt_dir = proj_dir / "docs" / "tdq" / ".tdq-runtime"
+        rt_dir.mkdir(parents=True)
+        (rt_dir / "turn-meta-conv-rt-1.json").write_text('{"turn_closed": false}', encoding="utf-8")
+        (rt_dir / "turns-conv-rt-2.jsonl").write_text("{}\n", encoding="utf-8")
+        (rt_dir / "sessions.json").write_text(
+            json.dumps({"conv-rt-sub": {"role": "tdq-implementer"}}),
+            encoding="utf-8",
+        )
+
+        # Matched session with no workspace_root/conversation_id inside JSONL lines.
+        agy_log = (
+            self.home / ".gemini" / "antigravity" / "brain" / "conv-rt-1"
+            / ".system_generated" / "logs" / "transcript.jsonl"
+        )
+        self._write_jsonl(agy_log, [
+            {"type": "SYSTEM_MESSAGE", "step_index": 0, "created_at": timestamp(0), "content": "sys"},
+            {"type": "USER_INPUT", "step_index": 1, "created_at": timestamp(0), "content": "hi"},
+            {"type": "PLANNER_RESPONSE", "step_index": 2, "created_at": timestamp(1),
+             "tool_calls": [{"name": "ask_question", "args": {}}, {"name": "read_file", "args": {}}]},
+            {"type": "GENERIC", "step_index": 3, "status": "DONE", "created_at": timestamp(2),
+             "content": (
+                 f"Created At: {timestamp(2)}\nCompleted At: {timestamp(5)}\n"
+                 f"Created At: {timestamp(2)}\nCompleted At: {timestamp(5)}\n"
+                 "Showing lines 1-5 of 5\nfile body"
+             )},
+            {"type": "GENERIC", "step_index": 4, "status": "DONE", "created_at": timestamp(6),
+             "content": (
+                 f"Created At: {timestamp(6)}\nCompleted At: {timestamp(3606)}\n"
+                 f"Created At: {timestamp(6)}\nCompleted At: {timestamp(3606)}\n"
+                 "\nA1: (Recommended) Approve spec"
+             )},
+            {"type": "GENERIC", "step_index": 5, "status": "DONE", "created_at": timestamp(3607),
+             "content": f"Created At: {timestamp(3607)}\nCompleted At: {timestamp(7207)}\na2: Confirm"},
+            {"type": "GENERIC", "step_index": 6, "status": "RUNNING", "created_at": timestamp(7208),
+             "content": f"Created At: {timestamp(7208)}\nTool is running as a background task"},
+        ])
+
+        # Unrelated brain session without .tdq-runtime registration must NOT be attributed.
+        foreign_log = (
+            self.home / ".gemini" / "antigravity" / "brain" / "conv-foreign"
+            / ".system_generated" / "logs" / "transcript.jsonl"
+        )
+        self._write_jsonl(foreign_log, [
+            {"type": "GENERIC", "step_index": 1, "status": "DONE", "created_at": timestamp(0),
+             "content": f"Created At: {timestamp(0)}\nCompleted At: {timestamp(10)}\nok"},
+        ])
+
+        result = transcript.read_transcripts(proj_dir, host="antigravity", home=self.home)
+        by_path = {s["path"]: s for s in result["sources"]}
+        self.assertEqual(by_path[str(agy_log)]["status"], "accepted")
+        self.assertEqual(by_path[str(agy_log)]["reason"], "metadata_matched")
+        self.assertEqual(by_path[str(agy_log)]["session_id"], "conv-rt-1")
+        self.assertEqual(by_path[str(foreign_log)]["reason"], "missing_metadata")
+
+        tool_spans = [s for s in result["spans"] if s["kind"] == "tool"]
+        durations = [(s["end"] - s["start"]).total_seconds() for s in tool_spans]
+        self.assertIn(3.0, durations)
+        self.assertNotIn(3600.0, durations)
+        self.assertEqual(sum(durations), 3.0)
+
+        # turns-<sid>.jsonl and sessions.json also attribute project AGY sessions.
+        for sid, expected_dur in (("conv-rt-2", 4.0), ("conv-rt-sub", 5.0)):
+            p = (
+                self.home / ".gemini" / "antigravity" / "brain" / sid
+                / ".system_generated" / "logs" / "transcript.jsonl"
+            )
+            self._write_jsonl(p, [
+                {"type": "GENERIC", "step_index": 1, "status": "DONE", "created_at": timestamp(0),
+                 "text": f"Created At: {timestamp(0)}\nCompleted At: {timestamp(int(expected_dur))}\nok"},
+            ])
+        res_all = transcript.read_transcripts(proj_dir, host="agy", home=self.home)
+        accepted_sids = {s["session_id"] for s in res_all["sources"] if s["status"] == "accepted"}
+        self.assertEqual(accepted_sids, {"conv-rt-1", "conv-rt-2", "conv-rt-sub"})
+
+    def test_agy_planner_response_with_explicit_end_emits_safe_api_span(self):
+        proj_dir = self.home / "proj_api"
+        rt_dir = proj_dir / "docs" / "tdq" / ".tdq-runtime"
+        rt_dir.mkdir(parents=True)
+        (rt_dir / "turn-meta-conv-api.json").write_text("{}", encoding="utf-8")
+        agy_log = (
+            self.home / ".gemini" / "antigravity" / "brain" / "conv-api"
+            / ".system_generated" / "logs" / "transcript.jsonl"
+        )
+        self._write_jsonl(agy_log, [
+            {"type": "PLANNER_RESPONSE", "step_index": 5, "created_at": timestamp(1),
+             "completed_at": timestamp(4), "tool_calls": []},
+        ])
+        result = transcript.read_transcripts(proj_dir, host="antigravity", home=self.home)
+        api_spans = [s for s in result["spans"] if s["kind"] == "api"]
+        self.assertEqual(len(api_spans), 1)
+        self.assertEqual((api_spans[0]["end"] - api_spans[0]["start"]).total_seconds(), 3.0)
+        self.assertEqual(result["quality"]["api"]["quality"], "complete", result["sources"])
 
 
 if __name__ == "__main__":

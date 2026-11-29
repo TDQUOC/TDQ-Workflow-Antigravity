@@ -1075,5 +1075,70 @@ class CompactionAndSources(TimingV2):
                          {"missing_metadata": 50})
 
 
+class AntigravityTiming(TimingV2):
+    """Verify Antigravity transcript attribution via .tdq-runtime and GENERIC spans."""
+
+    def test_antigravity_session_via_runtime_computes_observed_without_ask_wait(self):
+        rt_dir = Path(self.cwd) / "docs" / "tdq" / ".tdq-runtime"
+        rt_dir.mkdir(parents=True, exist_ok=True)
+        sid = "conv-agy-timing-1"
+        (rt_dir / f"turn-meta-{sid}.json").write_text('{"turn_closed": false}', encoding="utf-8")
+
+        agy_log = (
+            Path(self.cwd) / ".gemini" / "antigravity" / "brain" / sid
+            / ".system_generated" / "logs" / "transcript.jsonl"
+        )
+        agy_log.parent.mkdir(parents=True, exist_ok=True)
+        events = [
+            {"type": "USER_INPUT", "step_index": 0, "created_at": at_second(0)},
+            {"type": "PLANNER_RESPONSE", "step_index": 1, "created_at": at_second(2)},
+            {"type": "GENERIC", "step_index": 2, "status": "DONE", "created_at": at_second(2),
+             "content": (
+                 f"Created At: {at_second(2)}\nCompleted At: {at_second(8)}\n"
+                 f"Created At: {at_second(2)}\nCompleted At: {at_second(8)}\n"
+                 "Showing lines 1-10 of 10\ncode"
+             )},
+            {"type": "GENERIC", "step_index": 3, "status": "DONE", "created_at": at_second(8),
+             "content": (
+                 f"Created At: {at_second(8)}\nCompleted At: {at_second(7208)}\n"
+                 f"Created At: {at_second(8)}\nCompleted At: {at_second(7208)}\n"
+                 "A1: (Recommended) Approve spec"
+             )},
+            {"type": "GENERIC", "step_index": 4, "status": "DONE", "created_at": at_second(7209),
+             "content": f"Created At: {at_second(7209)}\nCompleted At: {at_second(7213)}\nCommand exited with code 0."},
+        ]
+        agy_log.write_text("".join(json.dumps(row) + "\n" for row in events), encoding="utf-8")
+
+        self.state["phase_history"] = [{"phase": "implement", "at": at_second(0)}]
+        data = tdq_timing.tong_hop(
+            self.state,
+            BASE + datetime.timedelta(seconds=7220),
+            project_dir=self.cwd,
+            host="antigravity",
+        )
+        self.assertEqual(len(data["sources"]), 1)
+        self.assertEqual(data["sources"][0]["status"], "accepted")
+        self.assertEqual(data["sources"][0]["reason"], "metadata_matched")
+        self.assertEqual(self.number(data, "tool_call_seconds"), 10.0)
+        self.assertGreater(self.number(data, "observed_union_seconds"), 0.0)
+        self.assertEqual(self.number(data, "observed_union_seconds"), 10.0)
+        self.assertEqual(self.number(data, "unattributed_seconds"), 7210.0)
+
+        self.init_cli_state()
+        rc, out, err = helper.run_timing_cli(
+            self.cwd,
+            "show",
+            "--json",
+            "--host",
+            "antigravity",
+            "--now",
+            at_second(7220),
+            env={"HOME": self.cwd, "USERPROFILE": self.cwd},
+        )
+        self.assertEqual(rc, 0, err)
+        cli_data = json.loads(out)
+        self.assertEqual(self.number(cli_data, "observed_union_seconds"), 10.0)
+
+
 if __name__ == "__main__":
     unittest.main()

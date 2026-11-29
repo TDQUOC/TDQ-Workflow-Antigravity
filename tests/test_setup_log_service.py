@@ -32,6 +32,8 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import tdq_setup_state
 
+pytestmark = pytest.mark.xdist_group("serial_timing")
+
 
 def _build_isolated_env(
     tmp_path: Path,
