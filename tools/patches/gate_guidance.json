@@ -66,17 +66,17 @@
   "guidance_codes": {
     "APPROVE": {
       "chuyen_gi": "Đang chờ người dùng duyệt bước hiện tại trước khi chuyển pha.",
-      "vi_sao": "Duyệt rõ trong chat giúp chốt phạm vi và tránh suy đoán sai ý.",
-      "lam_gi": "In lại khối lựa chọn trong chat rồi chạy `tdq_state.py approve` sau khi chốt.",
+      "vi_sao": "Duyệt rõ qua hộp thoại hoặc chat giúp chốt phạm vi và tránh suy đoán sai ý.",
+      "lam_gi": "Mở hộp thoại `ask_question` (hoặc in khối lựa chọn trên CLI) rồi chạy `tdq_state.py approve` sau khi chốt.",
       "bo_qua": "Chỉ mở khi người dùng đã đồng ý rõ và cờ `*_approved` đã bật.",
-      "model_hint": "Wait for explicit user approval in chat, then record via tdq_state.py approve; never guess ambiguous replies."
+      "model_hint": "Wait for user approval via ask_question (or chat on CLI), then record via tdq_state.py approve; never guess ambiguous replies."
     },
     "GIT": {
       "chuyen_gi": "Thao tác git được bảo vệ (chưa có duyệt lượt hiện tại) hoặc nhánh/commit mang dấu vết AI.",
       "vi_sao": "Giữ lịch sử Git thuần kỹ thuật và chặn lệnh đẩy, xóa ngoài ý muốn của người dùng.",
-      "lam_gi": "Xin người dùng duyệt rõ trong chat (với push/reset/clean) hoặc bỏ tiền tố nhánh và trailer AI.",
+      "lam_gi": "Mở `ask_question` xin người dùng duyệt (hoặc trong chat trên CLI) với push/reset/clean; bỏ tiền tố nhánh và trailer AI.",
       "bo_qua": "Chỉ mở push thường, reset --hard, clean -f trong lượt được duyệt; luôn chặn force-push, nhánh AI và Co-Authored-By:.",
-      "model_hint": "Ask user approval in chat for push/reset/clean; never force-push, use AI branch prefixes, or add Co-Authored-By."
+      "model_hint": "Ask user via ask_question (or chat on CLI) for push/reset/clean; never force-push, use AI branch prefixes, or add Co-Authored-By."
     },
     "TEAM": {
       "chuyen_gi": "Thao tác sửa file sai vùng phân công nhóm hoặc trước pha `implement`.",

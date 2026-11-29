@@ -64,7 +64,7 @@ Trạng thái plan: ĐÃ DUYỆT
 | Chuỗi phiên bản `0.111.0` (`Cargo.toml`, 4 tệp Python & 3 tệp JSON) & binary 3 OS | `T2.1`, `T2.2`, `T2.3`, `T2.4` | `T3.1`, `T3.2`, `T3.3`, `T4.1`, `T4.2` |
 
 ## P1 — Cầu nối UI `transcriptPath`, Lỗi dây chuyền & Tối ưu Gói 1–2
-- Tiến độ: Đã xong T1.2 (`ccr_hash` filter_entry + `--paths-file` + parity tests 102 passed); đang làm T1.3 (Python UI bridge & guidance)
+- Tiến độ: Đã xong T1.2; T1.3 đã sửa gate_guidance, _common.py, bash_gate.py, đang hoàn tất prompt_context.py + agy_hooks.py
 
 - [x] **T1.1** (e18m) Xây cầu nối `transcriptPath` cho `ask_question`, vá `extract_spawned_conversation_id` + `resolve_rel_in_project`, lọc RTK và `SessionStart` nhanh trong Rust — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --quiet`
   - Dùng: `agy-customizations`
@@ -93,9 +93,10 @@ Trạng thái plan: ĐÃ DUYỆT
   - Logic cốt lõi: Gắn `WalkBuilder::filter_entry` kiểm tên thư mục bị loại trước khi vào con hoặc gọi `fs::canonicalize`; thêm cờ `--paths-file` đọc danh sách đường dẫn theo từng dòng; trong `archify_artifacts.py` gọi `tdq-dispatch cli archify-hash --paths-file` với fallback Python an toàn nếu thiếu binary.
   - Ca góc hiểm & Assert: Đường dẫn chứa symlink hoặc đường dẫn không tồn tại trong `source_paths` → khớp đúng quy tắc báo lý do thiếu tệp của Python cũ · `assert sha_rust == sha_python`
 
-- [~] **T1.3** (e12m) Đồng bộ cầu nối UI `transcriptPath` trên Python fallback và đổi toàn bộ guidance bị chặn sang ưu tiên `ask_question` — Test: `py -3 -X utf8 -m pytest tests/test_prompt_context.py tests/test_gate_guidance.py -q`
+- [x] **T1.3** (e12m) Đồng bộ cầu nối UI `transcriptPath` trên Python fallback và đổi toàn bộ guidance bị chặn sang ưu tiên `ask_question` — Test: `py -3 -X utf8 -m pytest tests/test_prompt_context.py tests/test_gate_guidance.py -q`
+  - Tiến độ: Hoàn tất `T1.3` (kể cả nối `subagent_stop.py` + đồng bộ `agy_hooks.py`); `pytest tests/test_prompt_context.py tests/test_gate_guidance.py tests/test_luat_subagent_pr.py tests/test_subagent_start.py -q` -> `81 passed, 132 subtests`.
   - Req: `Spec §1 Nhóm A1, A2, §3c #1, §4 #1–#3, §6 Q1, Q2, Q3` · Ngoài phạm vi: Không tự ý bỏ fallback chat trên host CLI không có hook UI
-  - Chạm: `hooks/scripts/_common.py`, `hooks/scripts/prompt_context.py`, `hooks/scripts/search_observe.py`, `hooks/scripts/bash_gate.py`, `tools/patches/gate_guidance.json`, `tools/patches/agy_hooks.py`, `tests/test_prompt_context.py`, `tests/test_gate_guidance.py`
+  - Chạm: `hooks/scripts/_common.py`, `hooks/scripts/prompt_context.py`, `hooks/scripts/search_observe.py`, `hooks/scripts/subagent_stop.py`, `hooks/scripts/bash_gate.py`, `tools/patches/gate_guidance.json`, `tools/patches/gate_guidance.py`, `tools/patches/agy_hooks.py`, `tests/test_prompt_context.py`, `tests/test_gate_guidance.py`
   - Cần: Không
   - Giao tiếp: Consumes: schema `TurnMeta.pending_ui_call` từ `T1.1` và `gate_guidance` contract | Produces: parity Python đọc `transcriptPath` + hint `[TDQ:APPROVE]`/`[TDQ:GIT]` hướng về `ask_question`
   - Neo & Công cụ: `Edit` trên `_common.py`, `prompt_context.py:307,614,976`, `search_observe.py`, `bash_gate.py:117-126`, `gate_guidance.json:67-80`, `agy_hooks.py`
@@ -104,7 +105,7 @@ Trạng thái plan: ĐÃ DUYỆT
   - Logic cốt lõi: Thêm helper đọc đuôi `512 KB` `transcriptPath` theo `step_idx` dùng chung giữa `search_observe.py` & `prompt_context.py`; lưu `pending_ui_call` trong `_common.py` `TurnMeta`; sửa `gate_guidance.json`, `bash_gate.py`, `prompt_context.py` và `agy_hooks.py` sang thông điệp UI-first.
   - Ca góc hiểm & Assert: Lệch regex khi `tools/patches/agy_hooks.py` vá `prompt_context.py` → chạy thử patch trên thư mục tạm ngay trong test · `assert patched_ok and python_ui_approved`
 
-- [ ] **T1.4** (e10m) Mở khóa luật gate UI-first trong `tests/test_luat_gate_chat.py` và cập nhật toàn bộ cổng hỏi trong `skills/` (giữ CLI fallback) — Test: `py -3 -X utf8 -m pytest tests/test_luat_gate_chat.py -q`
+- [~] **T1.4** (e10m) Mở khóa luật gate UI-first trong `tests/test_luat_gate_chat.py` và cập nhật toàn bộ cổng hỏi trong `skills/` (giữ CLI fallback) — Test: `py -3 -X utf8 -m pytest tests/test_luat_gate_chat.py -q`
   - Dùng: `antigravity-guide`
   - Để: bám chuẩn `ask_question` UI và CLI `agy` fallback trong tài liệu Antigravity khi viết lại các cổng duyệt `skills/`
   - Ra: `skills/tdq-conventions/references/approval.md`

@@ -16,9 +16,11 @@ import re
 import sys
 
 from _common import (INVESTIGATE_GON_TEXT, _shard_turn_path,
-                     already_reminded, approve_hint,
-                     detect_subagent, emit_context, flush_pending_reminders,
-                     is_agy, payload_cwd, plan_mode, read_payload, session_id)
+                     already_reminded, approve_hint, clear_pending_ui_ticket_py,
+                     detect_subagent, emit_context, extract_step_idx,
+                     flush_pending_reminders, is_agy, parse_strict_a_answers_py,
+                     payload_cwd, plan_mode, read_agy_transcript_step_py,
+                     read_payload, read_turn_meta, session_id, write_turn_meta)
 # Keep this AFTER `from _common`: `_common` is what injects `scripts/` into sys.path. Use a
 # from-import (not module attribute access) so graphify can emit the cross-file `calls` edge.
 from tdq_state import (MODE_ALIASES, _info, cong_dang_cho, effective_lane,  # noqa: E402
@@ -496,26 +498,15 @@ def _has_force_push_intent_py(for_grant, q_for_grant):
 
 def _ui_reset_turn_meta_open(cwd, sid, git_grants=None):
     """Reset turn_closed=False and per-turn git_grants on non-AGY UserPromptSubmit turns."""
-    import json
-    rt_dir = os.path.join(cwd, "docs", "tdq", ".tdq-runtime")
-    mpath = os.path.join(rt_dir, f"turn-meta-{sid}.json")
-    try:
-        with open(mpath, "r", encoding="utf-8") as fh:
-            meta = json.load(fh)
-        if not isinstance(meta, dict):
-            meta = {}
-        existed = True
-    except (OSError, ValueError):
-        meta = {}
-        existed = False
+    meta = read_turn_meta(cwd, sid)
+    existed = bool(meta)
     grants = list(git_grants or [])
     if not existed and not grants:
         return
-    os.makedirs(rt_dir, exist_ok=True)
     meta["turn_closed"] = False
     meta["git_grants"] = grants
-    with open(mpath, "w", encoding="utf-8") as fh:
-        json.dump(meta, fh, ensure_ascii=False)
+    meta.pop("pending_ui_call", None)
+    write_turn_meta(cwd, sid, meta)
 
 
 def _ui_pair_git_grants(pair):
@@ -541,18 +532,9 @@ def _ui_pair_git_grants(pair):
 
 
 def _ui_update_turn_meta(cwd, sid, git_grants, chosen_mode):
-    import json
-    rt_dir = os.path.join(cwd, "docs", "tdq", ".tdq-runtime")
-    os.makedirs(rt_dir, exist_ok=True)
-    mpath = os.path.join(rt_dir, f"turn-meta-{sid}.json")
-    try:
-        with open(mpath, "r", encoding="utf-8") as fh:
-            meta = json.load(fh)
-        if not isinstance(meta, dict):
-            meta = {}
-    except (OSError, ValueError):
-        meta = {}
+    meta = read_turn_meta(cwd, sid)
     meta["turn_closed"] = False
+    meta.pop("pending_ui_call", None)
     if chosen_mode:
         meta["mode"] = chosen_mode
     cur = meta.get("git_grants") if isinstance(meta.get("git_grants"), list) else []
@@ -560,8 +542,7 @@ def _ui_update_turn_meta(cwd, sid, git_grants, chosen_mode):
         if g not in cur:
             cur.append(g)
     meta["git_grants"] = cur
-    with open(mpath, "w", encoding="utf-8") as fh:
-        json.dump(meta, fh, ensure_ascii=False)
+    write_turn_meta(cwd, sid, meta)
 
 
 def _ui_is_mcp_spoof(payload):
@@ -601,14 +582,132 @@ def _effective_ui_pending_gate(cwd, state):
 
 def _ui_turn_is_closed(cwd, sid):
     """Return True when turn-meta-<sid>.json exists and marks turn_closed=True."""
-    import json
-    mpath = os.path.join(cwd, "docs", "tdq", ".tdq-runtime", f"turn-meta-{sid}.json")
-    try:
-        with open(mpath, "r", encoding="utf-8") as fh:
-            meta = json.load(fh)
-        return isinstance(meta, dict) and meta.get("turn_closed") is True
-    except (OSError, ValueError):
+    meta = read_turn_meta(cwd, sid)
+    return bool(meta.get("turn_closed") is True)
+
+
+def _is_ui_ticket_expired_py(ticket):
+    from datetime import datetime, timezone
+    cap = str((ticket or {}).get("captured_at") or "").strip()
+    if not cap:
         return False
+    try:
+        dt = datetime.fromisoformat(cap.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        age = (datetime.now(timezone.utc) - dt).total_seconds()
+        return age > 1800
+    except ValueError:
+        return False
+
+
+def _persist_ui_outcomes(cwd, sid, out, chosen_mode):
+    """Write turn_meta and UI approval/git_grant signal rows without empty turn_start."""
+    if not (out["matched"] or out["git_grants"]):
+        return
+    _ui_update_turn_meta(cwd, sid, out["git_grants"], chosen_mode)
+    if out["matched"]:
+        turn_log_append(cwd, "signal", session=sid, event="approve_pending",
+                        target=out["target"], matched=True, via="ui",
+                        mode_conflict=out["mode_conflict"])
+        _ui_log(f"ui approve_pending sid={sid} target={out['target']} conflict={out['mode_conflict']}")
+    if out["git_grants"]:
+        turn_log_append(cwd, "signal", session=sid, event="git_grant",
+                        target="git_grant", via="ui", grants=out["git_grants"])
+        _ui_log(f"ui git_grant minted sid={sid} grants={out['git_grants']}")
+
+
+def _accumulate_and_persist_ui(cwd, sid, pairs):
+    state = load(cwd, heal=False) or {}
+    pending = _effective_ui_pending_gate(cwd, state)
+    out = {"matched": False, "target": None, "mode_conflict": False, "git_grants": [], "rejected_reason": None}
+    chosen_mode = None
+    planned = plan_mode(cwd, state) if pending in ("plan", "mode") else None
+    for pair in pairs:
+        for g in _ui_pair_git_grants(pair):
+            if g not in out["git_grants"]:
+                out["git_grants"].append(g)
+        if pending and not out["matched"] and _ui_pair_matches_pending(pair, pending):
+            out["matched"] = True
+            out["target"] = pending
+            m = MODE.search(pair["primary_label"])
+            said = normalize_mode(m.group(0)) if m else None
+            if pending == "mode":
+                chosen_mode = said
+            elif pending == "plan" and said and planned and said != planned:
+                out["mode_conflict"] = True
+    _persist_ui_outcomes(cwd, sid, out, chosen_mode)
+    return out
+
+
+def _build_strict_transcript_pairs(questions, raw_body):
+    ans = parse_strict_a_answers_py(raw_body, len(questions))
+    pairs = []
+    for idx, q in enumerate(questions):
+        raw_ans = str(ans.get(idx) or "").strip()
+        if not raw_ans:
+            continue
+        opts = _extract_declared_opts(q)
+        primary, from_decl = strip_matched_ui_explanation_py(raw_ans, opts)
+        pairs.append({
+            "question": str(q.get("question") or q.get("header") or "").strip(),
+            "declared_options": opts,
+            "raw_answer": raw_ans,
+            "primary_label": primary,
+            "from_declared": from_decl,
+        })
+    return pairs
+
+
+def _resolve_ui_via_transcript_py(payload, cwd, sid, tinput=None, is_lazy=False):
+    empty = {"matched": False, "target": None, "mode_conflict": False, "git_grants": []}
+    err = str((payload or {}).get("error") or "").strip()
+    if err:
+        clear_pending_ui_ticket_py(cwd, sid)
+        _ui_log(f"ui rejected sid={sid} reason=tool_error err={err}")
+        return {**empty, "rejected_reason": "empty_qa"}
+    meta = read_turn_meta(cwd, sid)
+    ticket = meta.get("pending_ui_call") if isinstance(meta.get("pending_ui_call"), dict) else None
+    if ticket and _is_ui_ticket_expired_py(ticket):
+        clear_pending_ui_ticket_py(cwd, sid)
+        _ui_log(f"ui rejected sid={sid} reason=ticket_expired step_idx={ticket.get('step_idx')}")
+        return {**empty, "rejected_reason": "ticket_expired"}
+    qs_arg = (tinput or {}).get("questions") if isinstance(tinput, dict) else None
+    questions = qs_arg if (isinstance(qs_arg, list) and qs_arg) else ((ticket or {}).get("questions") or [])
+    step_idx = (ticket or {}).get("step_idx") if is_lazy else (extract_step_idx(payload) if extract_step_idx(payload) is not None else (ticket or {}).get("step_idx"))
+    tpath = (payload or {}).get("transcriptPath") or (payload or {}).get("transcript_path") or (ticket or {}).get("transcript_path")
+    if step_idx is None or not tpath or not questions:
+        _ui_log(f"ui rejected sid={sid} reason=empty_qa")
+        return {**empty, "rejected_reason": "empty_qa"}
+    status, body = read_agy_transcript_step_py(tpath, step_idx, ("ask_question", "ask_user_question", "AskUserQuestion"), len(questions))
+    if status == "pending":
+        _ui_log(f"ui pending_deferred sid={sid} step_idx={step_idx}")
+        return {**empty, "rejected_reason": "pending_deferred"}
+    if status == "cancelled":
+        clear_pending_ui_ticket_py(cwd, sid)
+        _ui_log(f"ui rejected sid={sid} reason=empty_qa step_idx={step_idx}")
+        return {**empty, "rejected_reason": "empty_qa"}
+    pairs = _build_strict_transcript_pairs(questions, body)
+    out = _accumulate_and_persist_ui(cwd, sid, pairs)
+    clear_pending_ui_ticket_py(cwd, sid)
+    _ui_log(f"ui transcript_resolved sid={sid} step_idx={step_idx} matched={out['matched']} grants={out['git_grants']}")
+    return out
+
+
+def lazy_resolve_pending_ui_py(payload, cwd, sid=None):
+    """Resolve deferred Antigravity pending_ui_call at PreInvocation or PreToolUse."""
+    if not is_agy():
+        return False
+    cur_sid = sid or session_id(payload)
+    if (detect_subagent(payload, cwd).get("is_subagent") or (payload or {}).get("is_subagent") is True
+            or (payload or {}).get("agent_id") or (payload or {}).get("agentId")
+            or (payload or {}).get("agent_type") or (payload or {}).get("agentType")):
+        return False
+    meta = read_turn_meta(cwd, cur_sid)
+    if meta.get("turn_closed") is True or not isinstance(meta.get("pending_ui_call"), dict):
+        return False
+    out = _resolve_ui_via_transcript_py(payload, cwd, cur_sid, tinput=None, is_lazy=True)
+    return bool(out.get("matched") or out.get("git_grants"))
 
 
 def _ui_precheck_call(payload, cwd, is_agy_host):
@@ -631,53 +730,26 @@ def _ui_precheck_call(payload, cwd, is_agy_host):
     if _ui_turn_is_closed(cwd, sid):
         _ui_log(f"ui rejected sid={sid} reason=turn_closed")
         return None, None, {**empty, "rejected_reason": "turn_closed"}
-    pairs = extract_ui_answer_pairs_py(payload)
-    if not pairs:
-        return None, None, {**empty, "rejected_reason": "empty_qa"}
-    return sid, pairs, None
-
-
-def _persist_ui_outcomes(cwd, sid, out, chosen_mode):
-    """Write turn_meta and UI approval/git_grant signal rows without empty turn_start."""
-    if not (out["matched"] or out["git_grants"]):
-        return
-    _ui_update_turn_meta(cwd, sid, out["git_grants"], chosen_mode)
-    if out["matched"]:
-        turn_log_append(cwd, "signal", session=sid, event="approve_pending",
-                        target=out["target"], matched=True, via="ui",
-                        mode_conflict=out["mode_conflict"])
-        _ui_log(f"ui approve_pending sid={sid} target={out['target']} conflict={out['mode_conflict']}")
-    if out["git_grants"]:
-        turn_log_append(cwd, "signal", session=sid, event="git_grant",
-                        target="git_grant", via="ui", grants=out["git_grants"])
-        _ui_log(f"ui git_grant minted sid={sid} grants={out['git_grants']}")
+    if _parse_ui_json_response(payload) is not None:
+        pairs = extract_ui_answer_pairs_py(payload)
+        clear_pending_ui_ticket_py(cwd, sid)
+        if not pairs:
+            _ui_log(f"ui rejected sid={sid} reason=empty_qa")
+            return None, None, {**empty, "rejected_reason": "empty_qa"}
+        return sid, pairs, None
+    if agy:
+        tinput = (payload or {}).get("tool_input") or (payload or {}).get("toolInput") or {}
+        return None, None, _resolve_ui_via_transcript_py(payload, cwd, sid, tinput=tinput, is_lazy=False)
+    _ui_log(f"ui rejected sid={sid} reason=empty_qa")
+    return None, None, {**empty, "rejected_reason": "empty_qa"}
 
 
 def evaluate_ui_tool_approval_py(payload, cwd, is_agy_host=None):
     """Verify 4 anti-spoof guards and record approve_pending/git_grants from UI tool response."""
-    sid, pairs, rejected = _ui_precheck_call(payload, cwd, is_agy_host)
-    if rejected is not None:
-        return rejected
-    state = load(cwd, heal=False) or {}
-    pending = _effective_ui_pending_gate(cwd, state)
-    out = {"matched": False, "target": None, "mode_conflict": False, "git_grants": [], "rejected_reason": None}
-    chosen_mode = None
-    planned = plan_mode(cwd, state) if pending in ("plan", "mode") else None
-    for pair in pairs:
-        for g in _ui_pair_git_grants(pair):
-            if g not in out["git_grants"]:
-                out["git_grants"].append(g)
-        if pending and not out["matched"] and _ui_pair_matches_pending(pair, pending):
-            out["matched"] = True
-            out["target"] = pending
-            m = MODE.search(pair["primary_label"])
-            said = normalize_mode(m.group(0)) if m else None
-            if pending == "mode":
-                chosen_mode = said
-            elif pending == "plan" and said and planned and said != planned:
-                out["mode_conflict"] = True
-    _persist_ui_outcomes(cwd, sid, out, chosen_mode)
-    return out
+    sid, pairs, outcome = _ui_precheck_call(payload, cwd, is_agy_host)
+    if outcome is not None:
+        return outcome
+    return _accumulate_and_persist_ui(cwd, sid, pairs)
 
 
 evaluate_ui_tool_approval = evaluate_ui_tool_approval_py
@@ -975,9 +1047,8 @@ def main():
         else:
             waiting = ("the user to pick a mode" if pending == "mode"
                        else f"{pending} approval")
-            lines.append(f"[TDQ:APPROVE] Waiting for {waiting}. This prompt is NOT clearly an "
-                         f"approval → do not guess: ASK again, or print "
-                         f"\"{approve_hint(pending, planned)}\".")
+            lines.append(f"[TDQ:APPROVE] Waiting for {waiting}. Open `ask_question` on IDE "
+                         f"(CLI fallback: \"{approve_hint(pending, planned)}\"); never guess.")
         lines.append(render_next(cwd, state, brief=True))
         # No dedupe: every turn must see the "do not guess an approval" warning again —
         # compacting it to "(same as last turn)" here would swallow that very safety warning.

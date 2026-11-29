@@ -755,3 +755,249 @@ class ShaDriftTest(unittest.TestCase):
         self.ghi(self.HEADER + self.THAN.replace("làm X", "làm X và Z"))
         _rc, out = _run(self.cwd)
         self.assertIn("[TDQ:APPROVE]", out)
+
+
+class TestAgyTranscriptUiBridge(unittest.TestCase):
+    """T1.3: Bridge Antigravity PostToolUse(ask_question) via PreToolUse ticket + transcript_full tail."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.cwd = self._tmp.name
+        self.addCleanup(self._tmp.cleanup)
+
+    def _transcript_paths(self, name="transcript.jsonl"):
+        tdir = os.path.join(self.cwd, ".agy_conv")
+        os.makedirs(tdir, exist_ok=True)
+        return os.path.join(tdir, name), os.path.join(tdir, "transcript_full.jsonl")
+
+    def test_agy_transcript_bridge_pre_post_and_spoof_guards(self):
+        write_state(
+            self.cwd, active_request="2026-11-29-ui-bridge", lane="full",
+            phase="spec", spec_file="docs/tdq/spec/ui-bridge.md", spec_approved=False,
+        )
+        tpath, tfull = self._transcript_paths()
+        with open(tpath, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"step_index": 0, "type": "USER_INPUT", "content": "check spec"}) + "\n")
+
+        questions = [{
+            "question": "Ban duyet spec nay chu?",
+            "options": ["(Recommended) Duyet spec", "Chinh sua lai"],
+        }]
+        # 1. PreToolUse(ask_question) stashes pending_ui_call in turn-meta
+        rc, _, err = run_hook("ask_gate.py", {
+            "hook_event_name": "PreToolUse",
+            "cwd": self.cwd,
+            "conversationId": "conv-ui-bridge",
+            "stepIdx": 7,
+            "transcriptPath": tpath,
+            "toolName": "ask_question",
+            "toolCall": {"id": "tc-7", "name": "ask_question"},
+            "toolInput": {"questions": questions},
+        }, env={"TDQ_HOST": "antigravity", "TDQ_LOG": "0"})
+        self.assertEqual(rc, 0, err)
+        meta_path = os.path.join(self.cwd, "docs", "tdq", ".tdq-runtime", "turn-meta-conv-ui-bridge.json")
+        with open(meta_path, "r", encoding="utf-8") as fh:
+            meta = json.load(fh)
+        self.assertEqual(meta["pending_ui_call"]["step_idx"], 7)
+
+        # 2. Fake read_file step at step_index=8 + valid ask_question GENERIC at step_index=7 in sibling transcript_full
+        with open(tfull, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"step_index": 0, "type": "USER_INPUT", "content": "check spec"}) + "\n")
+            fh.write(json.dumps({
+                "step_index": 6, "type": "PLANNER_RESPONSE",
+                "tool_calls": [{"name": "ask_question"}],
+            }) + "\n")
+            fh.write(json.dumps({
+                "step_index": 7, "type": "GENERIC", "status": "DONE",
+                "content": "Created At: 2026-11-29T07:00:00Z\nCompleted At: 2026-11-29T07:00:05Z\n\nA1: (Recommended) Duyệt spec",
+            }) + "\n")
+            fh.write(json.dumps({
+                "step_index": 8, "type": "GENERIC", "status": "DONE",
+                "content": "A1: Duyệt plan",
+            }) + "\n")
+
+        # 3. PostToolUse(ask_question) WITHOUT response resolves step 7 and clears ticket
+        rc, _, err = run_hook("search_observe.py", {
+            "hook_event_name": "PostToolUse",
+            "cwd": self.cwd,
+            "conversationId": "conv-ui-bridge",
+            "stepIdx": 7,
+            "transcriptPath": tpath,
+            "toolName": "ask_question",
+            "toolInput": {"questions": questions},
+        }, env={"TDQ_HOST": "antigravity", "TDQ_LOG": "0"})
+        self.assertEqual(rc, 0, err)
+        with open(meta_path, "r", encoding="utf-8") as fh:
+            meta_after = json.load(fh)
+        self.assertNotIn("pending_ui_call", meta_after)
+
+        # Verify approve_pending signal landed in turn ledger (merged .tdq-turn.jsonl + shard)
+        rows = tdq_state.turn_log_read(self.cwd, session="conv-ui-bridge")
+        self.assertTrue(any(
+            r.get("event") == "approve_pending" and r.get("target") == "spec" and r.get("matched") is True
+            for r in rows
+        ), rows)
+
+        # 4. Spoof guards: call_mcp_tool, subagent, wrong tool_calls, turn_closed all fail closed
+        self.assertEqual(pc.evaluate_ui_tool_approval_py({
+            "hook_event_name": "PostToolUse", "cwd": self.cwd, "conversationId": "conv-ui-bridge",
+            "tool_name": "call_mcp_tool", "tool_input": {"ToolName": "ask_question", "questions": questions},
+            "stepIdx": 7, "transcriptPath": tpath,
+        }, self.cwd, is_agy_host=True)["rejected_reason"], "mcp_wrapper")
+        self.assertEqual(pc.evaluate_ui_tool_approval_py({
+            "hook_event_name": "PostToolUse", "cwd": self.cwd, "conversationId": "conv-ui-bridge",
+            "agentId": "sub-1", "tool_name": "ask_question",
+            "tool_input": {"questions": questions}, "stepIdx": 7, "transcriptPath": tpath,
+        }, self.cwd, is_agy_host=True)["rejected_reason"], "subagent")
+
+    def test_agy_delayed_flush_lazy_resolve_via_bash_gate_and_expired_ticket(self):
+        write_state(
+            self.cwd, active_request="2026-11-29-ui-lazy", lane="full",
+            phase="implement", implement_mode="subagent", spec_approved=True, plan_approved=True,
+        )
+        tpath, tfull = self._transcript_paths("delayed.jsonl")
+        with open(tpath, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"step_index": 0, "type": "USER_INPUT", "content": "tiep tuc"}) + "\n")
+        questions = [{"question": "Cho phép git push lên origin?", "options": ["Đồng ý git push", "Không"]}]
+
+        # PreToolUse(ask_question) stashes ticket
+        rc, _, err = run_hook("ask_gate.py", {
+            "hook_event_name": "PreToolUse",
+            "cwd": self.cwd,
+            "conversationId": "conv-lazy",
+            "stepIdx": 12,
+            "transcriptPath": tpath,
+            "toolName": "ask_question",
+            "toolInput": {"questions": questions},
+        }, env={"TDQ_HOST": "antigravity", "TDQ_LOG": "0"})
+        self.assertEqual(rc, 0, err)
+
+        # PostToolUse before transcript flush: stays deferred, keeps ticket
+        with open(tfull, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"step_index": 0, "type": "USER_INPUT", "content": "tiep tuc"}) + "\n")
+        rc, _, err = run_hook("search_observe.py", {
+            "hook_event_name": "PostToolUse",
+            "cwd": self.cwd,
+            "conversationId": "conv-lazy",
+            "stepIdx": 12,
+            "transcriptPath": tpath,
+            "toolName": "ask_question",
+            "toolInput": {"questions": questions},
+        }, env={"TDQ_HOST": "antigravity", "TDQ_LOG": "0"})
+        self.assertEqual(rc, 0, err)
+        meta_path = os.path.join(self.cwd, "docs", "tdq", ".tdq-runtime", "turn-meta-conv-lazy.json")
+        with open(meta_path, "r", encoding="utf-8") as fh:
+            self.assertIn("pending_ui_call", json.load(fh))
+
+        # Transcript flushes step 12 later; bash_gate PreToolUse(git push) lazy-resolves ticket first
+        with open(tfull, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"step_index": 11, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "ask_question"}]}) + "\n")
+            fh.write(json.dumps({
+                "step_index": 12, "type": "GENERIC", "status": "DONE",
+                "content": "Created At: 2026-11-29T07:05:00Z\nCompleted At: 2026-11-29T07:05:06Z\n\nA1: Đồng ý git push",
+            }) + "\n")
+        rc, out, err = run_hook("bash_gate.py", {
+            "hookEventName": "PreToolUse",
+            "cwd": self.cwd,
+            "conversationId": "conv-lazy",
+            "transcriptPath": tpath,
+            "toolName": "run_command",
+            "toolInput": {"CommandLine": "git push origin feat/demo"},
+        }, env={"TDQ_HOST": "antigravity", "TDQ_LOG": "0"})
+        self.assertEqual(rc, 0, err)
+        decision = json.loads(out)
+        self.assertEqual(decision.get("decision"), "allow", out)
+        with open(meta_path, "r", encoding="utf-8") as fh:
+            meta_done = json.load(fh)
+        self.assertNotIn("pending_ui_call", meta_done)
+        self.assertIn("push", meta_done.get("git_grants", []))
+
+        # Expired ticket (>1800s) clears even if transcript holds A1 answer, and mints no grant
+        with open(tfull, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"step_index": 12, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "ask_question"}]}) + "\n")
+            fh.write(json.dumps({
+                "step_index": 13, "type": "GENERIC", "status": "DONE",
+                "content": "Created At: 2026-11-29T07:10:00Z\nCompleted At: 2026-11-29T07:10:02Z\n\nA1: Đồng ý git push",
+            }) + "\n")
+        exp_meta_path = os.path.join(self.cwd, "docs", "tdq", ".tdq-runtime", "turn-meta-conv-expired.json")
+        with open(exp_meta_path, "w", encoding="utf-8") as fh:
+            json.dump({
+                "turn_closed": False,
+                "git_grants": [],
+                "pending_ui_call": {
+                    "step_idx": 13, "questions": questions, "transcript_path": tpath,
+                    "captured_at": "2020-01-01T00:00:00Z",
+                },
+            }, fh)
+        rc, _, err = run_hook("bash_gate.py", {
+            "hookEventName": "PreToolUse",
+            "cwd": self.cwd,
+            "conversationId": "conv-expired",
+            "transcriptPath": tpath,
+            "toolName": "run_command",
+            "toolInput": {"CommandLine": "git status"},
+        }, env={"TDQ_HOST": "antigravity", "TDQ_LOG": "0"})
+        self.assertEqual(rc, 0, err)
+        with open(exp_meta_path, "r", encoding="utf-8") as fh:
+            meta_exp = json.load(fh)
+        self.assertNotIn("pending_ui_call", meta_exp)
+        self.assertNotIn("push", meta_exp.get("git_grants", []))
+
+    def test_agy_subagent_cid_transcript_fallback_and_apply_all_parity(self):
+        import shutil
+        import subprocess
+        from pathlib import Path
+        root = Path(tdq_state.__file__).resolve().parent.parent
+        sys.path.insert(0, str(root / "tools"))
+        from patches import agy_dispatch, agy_hooks
+
+        stage = Path(self.cwd) / "staged_plugin"
+        shutil.copytree(root / "scripts", stage / "scripts")
+        shutil.copytree(root / "hooks", stage / "hooks")
+        agy_hooks.apply_all(stage / "hooks" / "scripts")
+        agy_dispatch.apply_dispatch(stage / "hooks" / "scripts")
+
+        proj = Path(self.cwd) / "proj"
+        proj.mkdir()
+        write_state(str(proj), active_request="2026-11-29-ui-stage", lane="full",
+                    phase="spec", spec_file="docs/tdq/spec/ui-stage.md", spec_approved=False)
+        tdir = proj / ".agy_logs"
+        tdir.mkdir()
+        tpath = str(tdir / "transcript.jsonl")
+        tfull = str(tdir / "transcript_full.jsonl")
+        with open(tfull, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"step_index": 0, "type": "USER_INPUT", "content": "run"}) + "\n")
+            fh.write(json.dumps({
+                "step_index": 5, "type": "GENERIC", "status": "DONE",
+                "content": '{"conversationId": "sub-cid-99887766"}',
+            }) + "\n")
+
+        dispatch_py = str(stage / "hooks" / "scripts" / "dispatch.py")
+        env = dict(os.environ, TDQ_PROJECT_DIR=str(proj), TDQ_HOST="antigravity", TDQ_LOG="0")
+
+        # 1. Verify UI-first [TDQ:APPROVE] hint via staged PreInvocation
+        p_hint = subprocess.run(
+            [sys.executable, "-X", "utf8", dispatch_py, "--event", "PreInvocation"],
+            input=json.dumps({"cwd": str(proj), "conversationId": "conv-st", "user_message": "giải thích thêm"}),
+            capture_output=True, text=True, encoding="utf-8", env=env, timeout=20, check=False,
+        )
+        self.assertEqual(p_hint.returncode, 0, p_hint.stderr)
+        self.assertIn("ask_question", p_hint.stdout)
+
+        # 2. Verify invoke_subagent PostToolUse registers role via transcript_full fallback
+        p_sub = subprocess.run(
+            [sys.executable, "-X", "utf8", dispatch_py, "--event", "PostToolUse"],
+            input=json.dumps({
+                "cwd": str(proj), "conversationId": "conv-st",
+                "stepIdx": 5, "transcriptPath": tpath,
+                "toolName": "invoke_subagent",
+                "toolInput": {"TypeName": "tdq-implementer", "Role": "Worker"},
+            }),
+            capture_output=True, text=True, encoding="utf-8", env=env, timeout=20, check=False,
+        )
+        self.assertEqual(p_sub.returncode, 0, p_sub.stderr)
+        sessions_file = proj / "docs" / "tdq" / ".tdq-runtime" / "sessions.json"
+        self.assertTrue(sessions_file.is_file())
+        sessions_data = json.loads(sessions_file.read_text(encoding="utf-8"))
+        self.assertIn("sub-cid-99887766", sessions_data)
+        self.assertEqual(sessions_data["sub-cid-99887766"]["role"], "tdq-implementer")
