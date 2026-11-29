@@ -172,7 +172,8 @@ Trạng thái plan: ĐÃ DUYỆT
   - Logic cốt lõi: Thay `"0.110.0"` thành `"0.111.0"` ở đúng `3` khóa phiên bản.
   - Ca góc hiểm & Assert: Lỗi dấu phẩy JSON hoặc sót chuỗi cũ → xác thực trực tiếp bằng `json.loads` · `assert remaining_json_0110 == 0`
 
-- [ ] **T2.4** (e8m) Biên dịch + `cargo test` `tdq-dispatch 0.111.0` qua SSH `ubuntu-100-95` (Linux musl) và `mbair` (macOS arm64) — Test: `py -3 -X utf8 -c "import pathlib; assert pathlib.Path('bin/tdq-dispatch-linux-x86_64').read_bytes()[:4]==b'\x7fELF' and pathlib.Path('bin/tdq-dispatch-darwin-arm64').read_bytes()[:4]==b'\xcf\xfa\xed\xfe'"`
+- [x] **T2.4** (e8m) Biên dịch + `cargo test` `tdq-dispatch 0.111.0` qua SSH `ubuntu-100-95` (Linux musl) và `mbair` (macOS arm64) — Test: `py -3 -X utf8 -c "import pathlib; assert pathlib.Path('bin/tdq-dispatch-linux-x86_64').read_bytes()[:4]==b'\x7fELF' and pathlib.Path('bin/tdq-dispatch-darwin-arm64').read_bytes()[:4]==b'\xcf\xfa\xed\xfe'"`
+  - Tiến độ: Đã chạy `cargo test --quiet` (`58` + `4` = `62` passed) & `--version` (`0.111.0 (757bf6e9)`) trên cả `ubuntu-100-95` (`x86_64-unknown-linux-musl`) và `mbair` (`darwin-arm64`), `scp` về `bin/` (xác nhận `\x7fELF` và `\xcf\xfa\xed\xfe`), và dọn sạch `/tmp/tdq-build-0111*`.
   - Req: `Spec §1 Nhóm C, §2 #1, §6 Q8` · Ngoài phạm vi: Không build `darwin-x64` từ Windows; không sửa CI workflow
   - Chạm: `bin/tdq-dispatch-linux-x86_64`, `bin/tdq-dispatch-darwin-arm64`
   - Cần: `T2.1`
