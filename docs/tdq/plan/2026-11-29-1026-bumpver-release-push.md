@@ -3,7 +3,7 @@
 Ngày: 2026-11-29 · Spec: ../spec/2026-11-29-1026-bumpver-release-push.md (bản 1.0, ĐÃ DUYỆT)
 Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-conventions/references/soul.md
 Mode thực thi: subagent — đo thực tế tdq_bench (he-so-agent 1.5) đạt Winner: đội (nhanh hơn 10.1 phút: 12.3 phút vs 22.4 phút, tách 5 task vào 4 đợt với vùng Chạm rời nhau hoàn toàn và không có nhãn (mcp)) (ĐỀ XUẤT, user chốt lúc duyệt)
-Trạng thái plan: ĐÃ DUYỆT
+Trạng thái plan: HOÀN THÀNH
 
 > **Tóm tắt dễ hiểu:** Đợt 1 nâng đồng loạt 8 tệp khai báo phiên bản lên `0.110.0` và biên dịch binary Rust trên 3 hệ điều hành thật. Đợt 2 đóng gói lại plugin Antigravity, cài vào cấu hình cục bộ và đồng bộ đồ thị kiến trúc. Đợt 3–4 chạy trọn bộ kiểm thử, cập nhật nhật ký phát hành rồi đẩy 4 ref cùng trang phát hành GitHub.
 
@@ -185,7 +185,7 @@ Trạng thái plan: ĐÃ DUYỆT
   - Logic cốt lõi: Thu thập chứng cứ không suy diễn, ticks đủ `Q1`–`Q5` sau khi chạy `tdq-security-reviewer`, kết xuất và khóa manifest báo cáo HTML.
   - Ca góc hiểm & Assert: Báo cáo thiếu 1 trong 4 mục bắt buộc hoặc còn heading lệch → chạy `doc_lint.py` kiểm trực tiếp trước khi xong · `assert meta_rc == 0 and report_status == "current"`
 
-- [~] **T4.2** (e6m) Đóng state `idle`, commit & merge `--no-ff` vào `dev`, xuất `main` + `release/antigravity`, gắn tag `v0.110.0`, push 4 ref và tạo GitHub Release — Test: `gh release view v0.110.0 --json tagName,targetCommitish,url`
+- [x] **T4.2** (e6m) Đóng state `idle`, commit & merge `--no-ff` vào `dev`, xuất `main` + `release/antigravity`, gắn tag `v0.110.0`, push 4 ref và tạo GitHub Release — Test: `gh release view v0.110.0 --json tagName,targetCommitish,url`
   - Req: `Spec §1, §2 #5, §3c Bước 4, §6 Q5` · Ngoài phạm vi: Không dùng `--force` push; không tạo commit có `Co-Authored-By:`; không bỏ sót xóa nhánh `chore/bumpver-release-push`
   - Chạm: Không (thao tác đóng request, Git plumbing `build_portable.py`, tag, `git push` 4 ref và `gh release create`)
   - Cần: `T4.1`
@@ -214,4 +214,4 @@ Không có đường dẫn nào bị từ `2` task trở lên khai trùng ở `C
 - [x] Q2 Cả `3` binary Rust `tdq-dispatch` (`Windows x64`, `Linux musl` qua `ubuntu-100-95`, `macOS arm64` qua `mbair`) biên dịch ở `0.110.0`, vượt `cargo test` `100%` trên 3 OS thật và đã dọn sạch `/tmp/tdq-build-0110*` — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --quiet`
 - [x] Q3 Gói `plugins/tdq-workflow-agy/` `0.110.0` đạt `0` findings ở validator `agy`, khớp SHA-256 `3/3` với `bin/` và bản cài cục bộ `~/.gemini/`, tắt/bật chuẩn `TDQ_LOG=0/1`, và không rò đường dẫn `Users/admin` — `py -3 -X utf8 tools/run_full_verification.py`
 - [x] Q4 Kiểm thử mức `full` (`smoke-e2e`, `tron-bo`, và solo rerun nếu có tranh chấp CPU) đạt `0` lỗi thật, `tdq_archify.py status` đạt `current` (`0` reasons), AST `<= 50` dòng & biên lớp sạch, và `tdq-security-reviewer` xác nhận CLEAN — `py -3 -X utf8 scripts/tdq_archify.py status`
-- [ ] Q5 Nhánh `chore/bumpver-release-push` hợp nhất `--no-ff` vào `dev` và đã xóa, `git ls-remote origin` khớp `4/4` tham chiếu (`dev`, `main`, `release/antigravity`, `refs/tags/v0.110.0`), `gh release view v0.110.0` thành công và `0` commit/tag chứa `Co-Authored-By:` — `gh release view v0.110.0 --json tagName,url`
+- [x] Q5 Nhánh `chore/bumpver-release-push` hợp nhất `--no-ff` vào `dev` và đã xóa, `git ls-remote origin` khớp `4/4` tham chiếu (`dev`, `main`, `release/antigravity`, `refs/tags/v0.110.0`), `gh release view v0.110.0` thành công và `0` commit/tag chứa `Co-Authored-By:` — `gh release view v0.110.0 --json tagName,url`

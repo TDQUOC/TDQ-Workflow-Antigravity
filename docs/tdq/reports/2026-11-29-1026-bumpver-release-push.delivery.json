@@ -1,21 +1,21 @@
 {
   "schemaVersion": 1,
-  "receiptId": "0ab46484-1f7f-420e-af1a-5747bb1b7cfc",
+  "receiptId": "a5484731-cea6-487f-864d-3bb81007ea65",
   "status": "current",
   "command": "deliver",
   "type": "explainer",
   "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-1026-bumpver-release-push\\bao-cao.archify.md",
-  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.af4cb76997ad4982993fafd93c9f20c2.html",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.ebba78de7a2441cc8bfc2d4c14b6da18.html",
   "specification": {
-    "sha256": "aa5cc44d5a9c0be37e59f49fc86c54e359a741c2c0036699d30e19615ad15dc4",
-    "bytes": 2375
+    "sha256": "0afd444e8cf91c6fdbe9b17b6350bea2d962d0d47441e2134ad8f0a62c86362b",
+    "bytes": 2413
   },
   "artifact": {
-    "sha256": "931f60202d1149044aa58bda280c8ee5e71f7549203352fa010bc9dbb976f52d",
-    "bytes": 1579029
+    "sha256": "0de430ccfe1c54695aae0b19dbcf4e9640af1fd9e0a4b219c0d5289a1cbdefaf",
+    "bytes": 1579315
   },
   "explainer": {
-    "preparedSha256": "a27a8206bb9afa9f87d99808f861ffc45780520c6ca385d99587cfe7b18b2722",
+    "preparedSha256": "79f28bb6f95e04b4f64f1d81ccdc21fa62559c81f05a19ca62620368aef77ca3",
     "dependencies": [
       {
         "kind": "diagram-spec",
@@ -35,15 +35,15 @@
         "kind": "diagram-spec",
         "id": "pub-check",
         "inline": true,
-        "sha256": "c8ef942b89d967dfe1bc8ac0a29dc3270b7b455be7d4ec7d2c0cd5b49065f085",
-        "bytes": 886
+        "sha256": "933884e5de87e3094e10cc7b10aeccd4d1918f366fc5a1af34e998adb731119c",
+        "bytes": 896
       },
       {
         "kind": "diagram-spec",
         "id": "pub-release",
         "inline": true,
-        "sha256": "cb758e93e6e5e4420a39afb6cb9559f640da737db7d5cd486ce92e95dbd21f58",
-        "bytes": 881
+        "sha256": "3261ceca7c1ae811f740b9200a986e60d4f67882d8b82dd00ebd533cb9b7f0d0",
+        "bytes": 887
       }
     ]
   }

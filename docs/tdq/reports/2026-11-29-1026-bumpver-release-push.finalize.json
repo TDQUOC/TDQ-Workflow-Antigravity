@@ -5,16 +5,16 @@
   "status": "pass",
   "type": "explainer",
   "quality": "showcase",
-  "startedAt": "2026-11-29T04:57:20.331Z",
+  "startedAt": "2026-11-29T05:07:50.661Z",
   "specification": {
     "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-1026-bumpver-release-push\\bao-cao.archify.md",
-    "sha256": "aa5cc44d5a9c0be37e59f49fc86c54e359a741c2c0036699d30e19615ad15dc4",
-    "bytes": 2375
+    "sha256": "0afd444e8cf91c6fdbe9b17b6350bea2d962d0d47441e2134ad8f0a62c86362b",
+    "bytes": 2413
   },
   "artifact": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.af4cb76997ad4982993fafd93c9f20c2.html",
-    "sha256": "931f60202d1149044aa58bda280c8ee5e71f7549203352fa010bc9dbb976f52d",
-    "bytes": 1579029
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.ebba78de7a2441cc8bfc2d4c14b6da18.html",
+    "sha256": "0de430ccfe1c54695aae0b19dbcf4e9640af1fd9e0a4b219c0d5289a1cbdefaf",
+    "bytes": 1579315
   },
   "stages": {
     "browser-check": {
@@ -27,12 +27,12 @@
       "durationMs": null,
       "execution": "embedded-in-deliver",
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\29148_1795928238540\\node.EXE",
+        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\33708_1795928868797\\node.EXE",
         "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
         "deliver",
         "explainer",
         "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-1026-bumpver-release-push\\bao-cao.archify.md",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.af4cb76997ad4982993fafd93c9f20c2.html",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.ebba78de7a2441cc8bfc2d4c14b6da18.html",
         "--quality",
         "showcase",
         "--repo-root",
@@ -44,8 +44,8 @@
         "ok": true,
         "command": "validate",
         "specification": {
-          "sha256": "aa5cc44d5a9c0be37e59f49fc86c54e359a741c2c0036699d30e19615ad15dc4",
-          "bytes": 2375
+          "sha256": "0afd444e8cf91c6fdbe9b17b6350bea2d962d0d47441e2134ad8f0a62c86362b",
+          "bytes": 2413
         },
         "validation": {
           "checksPassed": 4,
@@ -60,14 +60,14 @@
     "deliver": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 1452,
+      "durationMs": 1472,
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\29148_1795928238540\\node.EXE",
+        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\33708_1795928868797\\node.EXE",
         "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
         "deliver",
         "explainer",
         "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-1026-bumpver-release-push\\bao-cao.archify.md",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.af4cb76997ad4982993fafd93c9f20c2.html",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.ebba78de7a2441cc8bfc2d4c14b6da18.html",
         "--quality",
         "showcase",
         "--repo-root",
@@ -76,14 +76,14 @@
       ],
       "receipt": {
         "schemaVersion": 1,
-        "receiptId": "0ab46484-1f7f-420e-af1a-5747bb1b7cfc",
+        "receiptId": "a5484731-cea6-487f-864d-3bb81007ea65",
         "ok": true,
         "command": "deliver",
         "type": "explainer",
         "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-1026-bumpver-release-push\\bao-cao.archify.md",
-        "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.af4cb76997ad4982993fafd93c9f20c2.html",
+        "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.ebba78de7a2441cc8bfc2d4c14b6da18.html",
         "explainer": {
-          "preparedSha256": "a27a8206bb9afa9f87d99808f861ffc45780520c6ca385d99587cfe7b18b2722",
+          "preparedSha256": "79f28bb6f95e04b4f64f1d81ccdc21fa62559c81f05a19ca62620368aef77ca3",
           "dependencies": [
             {
               "kind": "diagram-spec",
@@ -103,25 +103,25 @@
               "kind": "diagram-spec",
               "id": "pub-check",
               "inline": true,
-              "sha256": "c8ef942b89d967dfe1bc8ac0a29dc3270b7b455be7d4ec7d2c0cd5b49065f085",
-              "bytes": 886
+              "sha256": "933884e5de87e3094e10cc7b10aeccd4d1918f366fc5a1af34e998adb731119c",
+              "bytes": 896
             },
             {
               "kind": "diagram-spec",
               "id": "pub-release",
               "inline": true,
-              "sha256": "cb758e93e6e5e4420a39afb6cb9559f640da737db7d5cd486ce92e95dbd21f58",
-              "bytes": 881
+              "sha256": "3261ceca7c1ae811f740b9200a986e60d4f67882d8b82dd00ebd533cb9b7f0d0",
+              "bytes": 887
             }
           ]
         },
         "specification": {
-          "sha256": "aa5cc44d5a9c0be37e59f49fc86c54e359a741c2c0036699d30e19615ad15dc4",
-          "bytes": 2375
+          "sha256": "0afd444e8cf91c6fdbe9b17b6350bea2d962d0d47441e2134ad8f0a62c86362b",
+          "bytes": 2413
         },
         "artifact": {
-          "sha256": "931f60202d1149044aa58bda280c8ee5e71f7549203352fa010bc9dbb976f52d",
-          "bytes": 1579029
+          "sha256": "0de430ccfe1c54695aae0b19dbcf4e9640af1fd9e0a4b219c0d5289a1cbdefaf",
+          "bytes": 1579315
         },
         "validation": {
           "checksPassed": 4,
@@ -147,21 +147,21 @@
     "check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 778,
+      "durationMs": 790,
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\29148_1795928238540\\node.EXE",
+        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\33708_1795928868797\\node.EXE",
         "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
         "check",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.af4cb76997ad4982993fafd93c9f20c2.html",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.ebba78de7a2441cc8bfc2d4c14b6da18.html",
         "--require-provenance"
       ],
       "receipt": {
         "ok": true,
-        "file": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.af4cb76997ad4982993fafd93c9f20c2.html",
+        "file": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.ebba78de7a2441cc8bfc2d4c14b6da18.html",
         "family": "explainer",
         "artifact": {
-          "sha256": "931f60202d1149044aa58bda280c8ee5e71f7549203352fa010bc9dbb976f52d",
-          "bytes": 1579029
+          "sha256": "0de430ccfe1c54695aae0b19dbcf4e9640af1fd9e0a4b219c0d5289a1cbdefaf",
+          "bytes": 1579315
         },
         "checks": [
           {
@@ -208,7 +208,7 @@
               "id": "rel-before",
               "receipt": {
                 "ok": true,
-                "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\archify-explainer-check-VWVZkj\\child.html",
+                "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\archify-explainer-check-1RXP7a\\child.html",
                 "artifact": {
                   "sha256": "477ad123a5fa1acf3cfd8c3a42afb5b11fce0b0d5ff7f10e9bee16e82cc30354",
                   "bytes": 809304
@@ -333,7 +333,7 @@
               "id": "rel-after",
               "receipt": {
                 "ok": true,
-                "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\archify-explainer-check-AYJr60\\child.html",
+                "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\archify-explainer-check-M4R2I8\\child.html",
                 "artifact": {
                   "sha256": "a8215b5c6d0c545b438428ce6a26651460d897c612e31a9d19a8d773121d344b",
                   "bytes": 809306
@@ -458,10 +458,10 @@
               "id": "pub-check",
               "receipt": {
                 "ok": true,
-                "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\archify-explainer-check-oJ9gcg\\child.html",
+                "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\archify-explainer-check-v0SxVN\\child.html",
                 "artifact": {
-                  "sha256": "969520095fab47ce93610cd0af173622f5e2438e59343b9886f25dadf5dacafa",
-                  "bytes": 809266
+                  "sha256": "0a64209a33cc96d4d6fa6685b53bd50be1bcc6fb4f192545aba60abeef95f4c7",
+                  "bytes": 809338
                 },
                 "checks": [
                   {
@@ -531,7 +531,7 @@
                     "minLabelRouteClearance": null,
                     "desktopReadabilityIssues": 0,
                     "viewportHeightIssues": 0,
-                    "minProjectedNodeTextPx": 9.174887892376681,
+                    "minProjectedNodeTextPx": 8.98945518453427,
                     "maxBends": 0,
                     "routesOverSuggestedBends": 0,
                     "maxStretch": 1,
@@ -572,7 +572,7 @@
                       "id": "q1"
                     },
                     "minimumSourceTextPx": 11,
-                    "minimumProjectedTextPx": 9.174887892376681,
+                    "minimumProjectedTextPx": 8.98945518453427,
                     "semanticTextCount": 4
                   },
                   "issues": []
@@ -583,10 +583,10 @@
               "id": "pub-release",
               "receipt": {
                 "ok": true,
-                "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\archify-explainer-check-Llx1Z0\\child.html",
+                "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\archify-explainer-check-b0OqMR\\child.html",
                 "artifact": {
-                  "sha256": "5eecde7c330eb3b6078cf7a7288bd03331ad9b0b9667b0622e2c8d8f3b3628f5",
-                  "bytes": 808954
+                  "sha256": "2a7501cf70f967a741c4b62592524d8b89a1151a39c97610f66f40cd6a00ed0f",
+                  "bytes": 808948
                 },
                 "checks": [
                   {
@@ -656,7 +656,7 @@
                     "minLabelRouteClearance": null,
                     "desktopReadabilityIssues": 0,
                     "viewportHeightIssues": 0,
-                    "minProjectedNodeTextPx": 9.67833491012299,
+                    "minProjectedNodeTextPx": 8.91891891891892,
                     "maxBends": 0,
                     "routesOverSuggestedBends": 0,
                     "maxStretch": 1,
@@ -697,7 +697,7 @@
                       "id": "p1"
                     },
                     "minimumSourceTextPx": 11,
-                    "minimumProjectedTextPx": 9.67833491012299,
+                    "minimumProjectedTextPx": 8.91891891891892,
                     "semanticTextCount": 4
                   },
                   "issues": []
@@ -708,7 +708,7 @@
         },
         "diagnostics": [],
         "provenance": "current",
-        "deliveryReceiptId": "0ab46484-1f7f-420e-af1a-5747bb1b7cfc"
+        "deliveryReceiptId": "a5484731-cea6-487f-864d-3bb81007ea65"
       }
     }
   },
@@ -718,12 +718,12 @@
   },
   "diagnostics": [],
   "evidence": {
-    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.af4cb76997ad4982993fafd93c9f20c2.finalize.json",
-    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.af4cb76997ad4982993fafd93c9f20c2.finalize-summary.json"
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.ebba78de7a2441cc8bfc2d4c14b6da18.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.ebba78de7a2441cc8bfc2d4c14b6da18.finalize-summary.json"
   },
   "visualReview": "not-requested",
-  "finishedAt": "2026-11-29T04:57:23.179Z",
-  "durationMs": 2848,
+  "finishedAt": "2026-11-29T05:07:53.430Z",
+  "durationMs": 2768,
   "update": {
     "status": "unavailable",
     "installedVersion": null,

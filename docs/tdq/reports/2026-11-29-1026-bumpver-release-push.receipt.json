@@ -7,13 +7,13 @@
   "quality": "showcase",
   "specification": {
     "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-1026-bumpver-release-push\\bao-cao.archify.md",
-    "sha256": "aa5cc44d5a9c0be37e59f49fc86c54e359a741c2c0036699d30e19615ad15dc4",
-    "bytes": 2375
+    "sha256": "0afd444e8cf91c6fdbe9b17b6350bea2d962d0d47441e2134ad8f0a62c86362b",
+    "bytes": 2413
   },
   "artifact": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.af4cb76997ad4982993fafd93c9f20c2.html",
-    "sha256": "931f60202d1149044aa58bda280c8ee5e71f7549203352fa010bc9dbb976f52d",
-    "bytes": 1579029
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.ebba78de7a2441cc8bfc2d4c14b6da18.html",
+    "sha256": "0de430ccfe1c54695aae0b19dbcf4e9640af1fd9e0a4b219c0d5289a1cbdefaf",
+    "bytes": 1579315
   },
   "gates": {
     "validate": "pass",
@@ -28,11 +28,11 @@
     "truncated": false
   },
   "evidence": {
-    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.af4cb76997ad4982993fafd93c9f20c2.finalize.json",
-    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.af4cb76997ad4982993fafd93c9f20c2.finalize-summary.json"
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.ebba78de7a2441cc8bfc2d4c14b6da18.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.ebba78de7a2441cc8bfc2d4c14b6da18.finalize-summary.json"
   },
   "visualReview": "not-requested",
-  "durationMs": 2848,
+  "durationMs": 2768,
   "browserCheck": {
     "requested": false,
     "ran": false

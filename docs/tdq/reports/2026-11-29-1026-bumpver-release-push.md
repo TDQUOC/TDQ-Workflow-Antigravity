@@ -1,10 +1,10 @@
 # Báo cáo Request: Phát hành đồng bộ 0.110.0, xuất nhánh release, push GitHub và tạo GitHub Release
 
 - Request: `2026-11-29-1026-bumpver-release-push`
-- Nhánh làm việc: `chore/bumpver-release-push` (từ `dev = 7f7e1f7b`) · Ngày: `2026-11-29`
+- Nhánh làm việc: `chore/bumpver-release-push` (đã merge vào `dev = d80f9661` và xóa nhánh tạm) · Ngày: `2026-11-29`
 - Gói phát hành cục bộ: `tdq-workflow-agy` v`0.110.0`
 
-> **Tóm tắt dễ hiểu:** Phiên bản mới `0.110.0` đã được đồng bộ trên toàn bộ tệp cấu hình, tài liệu và ba bộ nhị phân Rust cho Windows, Linux và macOS. Toàn bộ gói mở rộng Antigravity, bản cài đặt cục bộ và bản đồ kiến trúc đều đã được kiểm thử trọn gói và xác nhận sạch lỗi. Hệ thống hiện chỉ còn chờ bạn xác nhận mở khóa bước đẩy mã nguồn, gắn thẻ phiên bản và phát hành công khai lên GitHub.
+> **Tóm tắt dễ hiểu:** Phiên bản mới `0.110.0` đã được đồng bộ trên toàn bộ tệp cấu hình, tài liệu và ba bộ nhị phân Rust cho Windows, Linux và macOS. Toàn bộ gói mở rộng Antigravity, bản cài đặt cục bộ và bản đồ kiến trúc đều đã vượt qua kiểm định bảo mật và trọn bộ kiểm thử. Nhánh phát triển, nhánh chính, nhánh phát hành Antigravity, thẻ phiên bản và trang phát hành công khai trên GitHub cũng đã được xuất bản đồng bộ.
 
 - [Xem sơ đồ tương tác (Archify HTML)](file:///c:/Users/admin/Documents/Projects/TDQ-Workflow-Antigravity/docs/tdq/reports/2026-11-29-1026-bumpver-release-push.html)
 - Spec: [2026-11-29-1026-bumpver-release-push.md](file:///c:/Users/admin/Documents/Projects/TDQ-Workflow-Antigravity/docs/tdq/spec/2026-11-29-1026-bumpver-release-push.md) · Plan: [2026-11-29-1026-bumpver-release-push.md](file:///c:/Users/admin/Documents/Projects/TDQ-Workflow-Antigravity/docs/tdq/plan/2026-11-29-1026-bumpver-release-push.md) · QC: [2026-11-29-1026-bumpver-release-push.md](file:///c:/Users/admin/Documents/Projects/TDQ-Workflow-Antigravity/docs/tdq/qc/2026-11-29-1026-bumpver-release-push.md)
@@ -20,13 +20,13 @@ Sau khi nhánh `dev` tiếp nhận bản vá lỗi hook duyệt UI tại commit 
 
 ## 2. Sau request
 
-Request đã đồng bộ toàn diện lên mốc `0.110.0` (chưa đẩy từ xa ở `T4.2` theo cổng xác nhận `push`):
+Request đã đồng bộ và xuất bản toàn diện lên mốc `0.110.0`:
 
 - **Đồng bộ phiên bản `8/8` + `4/4` gói Antigravity (`T1.1`–`T1.3`, `T2.1`):** Nâng đồng loạt lên `0.110.0` tại đủ `8` tệp nguồn gốc, gói biên dịch `plugins/tdq-workflow-agy/` (`287` tệp cài đặt) và cài đặt đồng bộ sang `~/.gemini/config/plugins/tdq-workflow-agy/` mà vẫn bảo toàn `rtk 1.2.0` cùng `3` MCP server bọc Caveman (`lsp`, `chrome-devtools`, `tavily-primary`).
 - **Biên dịch & kiểm chứng Rust `tdq-dispatch` trên `3` hệ điều hành thật (`T1.1`, `T1.4`):** Biên dịch bản release `0.110.0 (7f7e1f7b)` cho Windows x64 (`bin/tdq-dispatch.exe`), Linux x86_64 musl qua SSH `ubuntu-100-95` (`bin/tdq-dispatch-linux-x86_64`), và macOS arm64 qua SSH `mbair` (`bin/tdq-dispatch-darwin-arm64`), xóa sạch `/tmp/tdq-build-0110*` trên cả 2 máy từ xa; target `darwin-x64` giữ bàn giao CI hợp lệ qua `--allow-host-only-skew`.
 - **Làm mới Graphify & Master Map `current` (`T2.2`):** Chạy `graphify extract . --code-only` (`10,439` nút, `27,883` cạnh, `399` cộng đồng) và `tdq_archify.py sync-master`, đưa `docs/architecture/manifest.json` và `status.json` về `current` (`0` lý do `stale`).
 - **Cập nhật tài liệu phát hành (`T3.3`):** Bổ sung `## 0.110.0 — 2026-11-29` vào `CHANGELOG.md` (`442 <= 500` dòng), nâng `README-Antigravity.md` lên `v0.110.0`, và cập nhật badge + số test `5.136 passed` trong `README.md`.
-- **Kiểm định độc lập (`T4.1`):** `tdq-security-reviewer` (`080d104a`) và `tdq-qc-tester` (`cd97934b`) xác nhận sạch toàn bộ tiêu chí `Q1`–`Q4` và sẵn sàng trước push cho `Q5`; tác vụ `T4.2` (commit, merge `dev`, xuất `main` + `release/antigravity`, gắn tag `v0.110.0`, push `4` ref và `gh release create`) đang mở chờ xác nhận `push` từ người dùng.
+- **Kiểm định độc lập & Xuất bản công khai (`T4.1`–`T4.2`):** `tdq-security-reviewer` (`080d104a`) và `tdq-qc-tester` (`cd97934b`) xác nhận sạch toàn bộ tiêu chí `Q1`–`Q4`; sau xác nhận `duyệt git push` từ người dùng, đã hợp nhất `chore/bumpver-release-push` (`f159b90d`) vào `dev@d80f9661` và xóa nhánh tạm, xuất `main@70d3a6de` (`220` file) + `release/antigravity@5604383e` (`222` file), gắn tag `v0.110.0` (`44918cdb`), đẩy đồng bộ `4/4` ref lên `origin` và phát hành [GitHub Release v0.110.0](https://github.com/TDQUOC/TDQ-Workflow-Antigravity/releases/tag/v0.110.0).
 
 ## 3. Đã test gì
 
@@ -53,7 +53,7 @@ Toàn bộ kiểm thử được thực thi sau khi hoàn tất đồng bộ phi
 
 - Phiên bản & tài liệu: `hooks/rust/tdq-dispatch/Cargo.toml`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `docs/tdq/.tdq-phat-hanh.json`, `scripts/tdq_rust_cli.py`, `tools/build_agy_plugin.py`, `tools/patches/__init__.py`, `tools/patches/agy_manifests.py`, `CHANGELOG.md`, `README.md`, `README-Antigravity.md`, `docs/verification_evidence.json`.
 - Nhị phân, gói & kiến trúc: `bin/tdq-dispatch.exe`, `bin/tdq-dispatch-linux-x86_64`, `bin/tdq-dispatch-darwin-arm64`, `plugins/tdq-workflow-agy/`, `~/.gemini/config/plugins/tdq-workflow-agy/`, `graphify-out/`, `docs/architecture/`.
-- Hồ sơ TDQ: [QC](file:///c:/Users/admin/Documents/Projects/TDQ-Workflow-Antigravity/docs/tdq/qc/2026-11-29-1026-bumpver-release-push.md), [Báo cáo Archify HTML](file:///c:/Users/admin/Documents/Projects/TDQ-Workflow-Antigravity/docs/tdq/reports/2026-11-29-1026-bumpver-release-push.html), và [nhật ký 2026-11-29](file:///c:/Users/admin/Documents/Projects/TDQ-Workflow-Antigravity/docs/workinglog/2026-11-29.md).
+- Hồ sơ TDQ & biên nhận: [QC](file:///c:/Users/admin/Documents/Projects/TDQ-Workflow-Antigravity/docs/tdq/qc/2026-11-29-1026-bumpver-release-push.md), [Báo cáo Archify HTML](file:///c:/Users/admin/Documents/Projects/TDQ-Workflow-Antigravity/docs/tdq/reports/2026-11-29-1026-bumpver-release-push.html), [release-receipt.json](file:///c:/Users/admin/Documents/Projects/TDQ-Workflow-Antigravity/docs/tdq/artifacts/2026-11-29-1026-bumpver-release-push/release-receipt.json), [GitHub Release v0.110.0](https://github.com/TDQUOC/TDQ-Workflow-Antigravity/releases/tag/v0.110.0), và [nhật ký 2026-11-29](file:///c:/Users/admin/Documents/Projects/TDQ-Workflow-Antigravity/docs/workinglog/2026-11-29.md).
 
 ## Giới hạn
 
@@ -63,7 +63,6 @@ Toàn bộ kiểm thử được thực thi sau khi hoàn tất đồng bộ phi
   - `module`: `python:. → CHUA_KIEM (chưa chạy kịch bản)` (đã đối chiếu 3 chiều LSP + Grep + Graphify trong `analyze`).
 - Đóng gói dùng `--allow-host-only-skew` cho riêng target `tdq-dispatch-darwin-x64` (Windows không biên dịch chéo macOS Intel; giao lại cho GitHub Actions CI `build-rust-hooks.yml`).
 - Trong `tron-bo` song song (`-n auto`), `test_setup_log_service.py` và `test_rust_latency_benchmark.py` nhạy tải CPU và đã đạt `100%` khi chạy solo (`7/7` và `1/1` không lỗi).
-- Tác vụ `T4.2` (merge `--no-ff` vào `dev`, xuất `main` + `release/antigravity`, gắn tag `v0.110.0`, push `4` ref lên `origin` và tạo GitHub Release) đang chờ người dùng bấm/nhập xác nhận `push`.
 
 ## Lệch spec chờ duyệt
 
@@ -71,7 +70,7 @@ Toàn bộ kiểm thử được thực thi sau khi hoàn tất đồng bộ phi
 
 ## Git
 
-- Nhánh hiện tại: `chore/bumpver-release-push` (`HEAD = c24935d1`, mở từ `nhanh_goc = dev` tại `7f7e1f7b`), `0` worktree mở, sẵn sàng đóng `idle` và thực thi `T4.2` ngay khi nhận lệnh xác nhận `push`.
+- Nhánh làm việc `chore/bumpver-release-push` đã hợp nhất `--no-ff` vào `dev@d80f9661` và xóa sạch nhánh tạm (`0` worktree mở); `origin` đã đồng bộ `4/4` ref (`dev=d80f9661`, `main=70d3a6de`, `release/antigravity=5604383e`, `refs/tags/v0.110.0=44918cdb` trỏ `70d3a6de`) cùng trang phát hành `v0.110.0`.
 
 ### Thời gian thực hiện (`tdq_timing.py show`)
 
@@ -113,5 +112,5 @@ Host metrics unavailable (5 hidden: api_request_seconds, tool_call_seconds, back
 - **Kiểm chứng:** `cargo test` `57/57` trên cả `3` OS thật; parity `60/60`; `run_full_verification.py` `28/28` + `0` findings `agy --strict`; `smoke-e2e` `430/430`; `tron-bo` `5134/5173` + solo `7/7` & `1/1` (`5,136` distinct passed); `tdq_archify.py status` = `current`; `tdq_meta_gate` `PASS (4/4)`; `tdq-security-reviewer` `CLEAN`.
 <!-- tdq-archify-binding:start -->
 <!-- manifest: 2026-11-29-1026-bumpver-release-push.manifest.json -->
-<!-- manifest_digest: 59f33d90b090c3b6a22a22d4a13198cd01bd5dcfaf7baf2a8a327981d493aa22 -->
+<!-- manifest_digest: 128ad08945c99cc82a6f46b6fa67068dfa79b47d128be5ff3a5ec57d2f6a78a5 -->
 <!-- tdq-archify-binding:end -->

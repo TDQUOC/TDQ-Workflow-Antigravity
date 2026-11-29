@@ -30,24 +30,24 @@ Sau đồng bộ, ba hệ điều hành thật đều vượt toàn bộ bài ki
 
 ## 2. Kiểm thử toàn diện mức full và cổng phát hành GitHub {#qc-publish-flow}
 
-@workflow id=pub-check title="Kiểm định độc lập: full suite, bảo mật và sẵn sàng trước push"
+@workflow id=pub-check title="Kiểm định độc lập: full suite, bảo mật và đạt toàn bộ DoD Q1–Q5"
 | q1 | smoke-e2e 430 ca xanh | frontend |
 | q2 | tron-bo 5136 ca sạch lỗi | backend |
 | q3 | Hai đặc vụ QC đều sạch | security |
-| q4 | Cổng push chờ duyệt T4.2 | external |
+| q4 | ls-remote 4 ref và Release xanh | external |
 | q1 > q2 | |
 | q2 > q3 | |
 | q3 > q4 | |
 
-Kiểm toán bảo mật và kiểm định độc lập đều xác nhận sạch, chỉ còn cổng xác nhận đẩy nhánh.
+Kiểm toán bảo mật, kiểm định độc lập và toàn bộ năm tiêu chí chấp nhận đều đạt trạng thái sạch.
 
-@workflow id=pub-release title="Đợt T4.2 sau khi user duyệt push: merge dev, xuất main/release, tag và Release"
-| p1 | Đóng sổ và merge về dev | messagebus |
+@workflow id=pub-release title="Xuất bản hoàn tất: merge dev, main/release, tag v0.110.0 và GitHub Release"
+| p1 | Merge chore vào dev 70d | messagebus |
 | p2 | Xuất main và release | cloud |
-| p3 | Gắn tag push 4 ref | external |
-| p4 | Tạo Release bằng gh | external |
+| p3 | Đẩy tag v0.110.0 lên origin | external |
+| p4 | Tạo Release v0.110.0 bằng gh | external |
 | p1 > p2 | |
 | p2 > p3 | |
 | p3 > p4 | |
 
-Sau khi người dùng xác nhận đẩy mã, hệ thống hợp nhất nhánh và xuất bản trang phát hành.
+Sau xác nhận người dùng, toàn bộ bốn tham chiếu và trang phát hành GitHub đã được xuất bản đồng bộ.

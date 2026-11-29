@@ -5,11 +5,11 @@
   "evidence_kind": "working-tree",
   "revision": null,
   "document_path": "docs/tdq/reports/2026-11-29-1026-bumpver-release-push.md",
-  "document_digest": "30090dc59ba9ca416bb7298310b9a53f5383fbc340cc3c00f5c8bfc3a2d7af6a",
+  "document_digest": "9dc65d6db07f32687c933048f2b905b98c0e5fd585a10365d7bd9e6c814197b9",
   "candidate_path": "docs/tdq/artifacts/2026-11-29-1026-bumpver-release-push/bao-cao.archify.md",
-  "candidate_digest": "aa5cc44d5a9c0be37e59f49fc86c54e359a741c2c0036699d30e19615ad15dc4",
+  "candidate_digest": "0afd444e8cf91c6fdbe9b17b6350bea2d962d0d47441e2134ad8f0a62c86362b",
   "artifact_path": "docs/tdq/reports/2026-11-29-1026-bumpver-release-push.html",
-  "artifact_digest": "b815c7825db508849ee9f104fbef413cf17feaa1ca9ea09a817f78a631a86d12",
+  "artifact_digest": "aa35779c25c15bc662e3a69a331e79a0366c26e2bc0cb2d8e2d4ed178bb82d68",
   "source_paths": [
     ".agents/plugins.json",
     ".agents/plugins/marketplace.json",
@@ -1522,7 +1522,7 @@
     "install.ps1": "f947e7ea074f3f13ab7a225d9ee1f32f517c53c43818471c71bb1ee795a28002",
     "install.py": "8a5736f1a6b15bacaf652b08217599bd733fa14ab7fd8bcb0bcccca4bc61c465",
     "install.sh": "3aa336512458aed5886e8390cd98c4a852d1ec96ba2e8d1568dfbd6bc72bdf7d",
-    "plugins/tdq-workflow-agy/README.md": "258baaf468c7d1fd3f14d591e979c86b6c0816563387b765b50a660129bd7daa",
+    "plugins/tdq-workflow-agy/README.md": "fc1e0bf00295936f2d6ed6fbe21ac10c8d95f6c5eddb477599866ebb514cf3c8",
     "plugins/tdq-workflow-agy/agents/tdq-build-resolver.md": "84bdcce30f5b762a018892728cda86c47bdc6549076ed44054c40a0c6b42cedf",
     "plugins/tdq-workflow-agy/agents/tdq-debugger.md": "ac7e7f1e98afe415fc83fc01a30c68b9de79cd78d42f99187e9a49d29f0bd015",
     "plugins/tdq-workflow-agy/agents/tdq-explorer.md": "9bb1e4290968ced33ec06d8e8b4276ed0c2826b05ccb6cc58543dd380997330e",
@@ -1556,9 +1556,9 @@
     "plugins/tdq-workflow-agy/hooks/scripts/stop_gate.py": "1240cbd0228b4f46d752a61dc5aa747c639bcfb3e53c341d9f4556f58a0f591c",
     "plugins/tdq-workflow-agy/hooks/scripts/subagent_dispatch_gate.py": "fe34c689f956599a738425dbd2be432d8ba20334eb75ded442059eb47f71fb59",
     "plugins/tdq-workflow-agy/hooks/scripts/subagent_stop.py": "55ccd0432ad224ba6517e8511d791a9dd84c2685e88ad6f43d31d90cb61b5d9d",
-    "plugins/tdq-workflow-agy/manifest.json": "df079912be703c0f47ee5ef337c193a431e60c17ee3095c5bc24b9873389d446",
+    "plugins/tdq-workflow-agy/manifest.json": "4473c6cf2ff023d557a46c71348322f085bb1aec0301d86e5cfd69b70889f9e0",
     "plugins/tdq-workflow-agy/mcp_config.json": "d48655e7e33ffd5eb7f6bb3202ea28b7f16a7680edfc199672742eb5a1d3471b",
-    "plugins/tdq-workflow-agy/plugin.json": "e30e6a846c376a4b49788a5a4be8e8a63c1ede32ffd63be9af140d1206fc8059",
+    "plugins/tdq-workflow-agy/plugin.json": "b5b6de9d5f2b56a2d9d69af59f66121c61c9f4e814836969ce6372b04a1f8c5f",
     "plugins/tdq-workflow-agy/rules/AGENTS.md": "0b517842a0e54fe4307a94a099773c6f7de9c977119e7ce23a1e68539813b34b",
     "plugins/tdq-workflow-agy/rules/domain-git-safety.md": "cf541e35f05ee77f220c02bd9dfad8096bf6eda9b3bf6ec8279bdfbf42df9998",
     "plugins/tdq-workflow-agy/rules/domain-mcp-first.md": "55b23cda15e7f4af1a991b4950c65777b5e6f70c2b5fdc2cb8ff66440dc30380",
@@ -2251,13 +2251,13 @@
     "quality": "showcase",
     "specification": {
       "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-1026-bumpver-release-push\\bao-cao.archify.md",
-      "sha256": "aa5cc44d5a9c0be37e59f49fc86c54e359a741c2c0036699d30e19615ad15dc4",
-      "bytes": 2375
+      "sha256": "0afd444e8cf91c6fdbe9b17b6350bea2d962d0d47441e2134ad8f0a62c86362b",
+      "bytes": 2413
     },
     "artifact": {
-      "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.af4cb76997ad4982993fafd93c9f20c2.html",
-      "sha256": "931f60202d1149044aa58bda280c8ee5e71f7549203352fa010bc9dbb976f52d",
-      "bytes": 1579029
+      "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.ebba78de7a2441cc8bfc2d4c14b6da18.html",
+      "sha256": "0de430ccfe1c54695aae0b19dbcf4e9640af1fd9e0a4b219c0d5289a1cbdefaf",
+      "bytes": 1579315
     },
     "gates": {
       "validate": "pass",
@@ -2272,11 +2272,11 @@
       "truncated": false
     },
     "evidence": {
-      "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.af4cb76997ad4982993fafd93c9f20c2.finalize.json",
-      "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.af4cb76997ad4982993fafd93c9f20c2.finalize-summary.json"
+      "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.ebba78de7a2441cc8bfc2d4c14b6da18.finalize.json",
+      "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1026-bumpver-release-push.ebba78de7a2441cc8bfc2d4c14b6da18.finalize-summary.json"
     },
     "visualReview": "not-requested",
-    "durationMs": 2848,
+    "durationMs": 2768,
     "browserCheck": {
       "requested": false,
       "ran": false

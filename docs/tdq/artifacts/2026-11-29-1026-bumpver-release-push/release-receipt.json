@@ -1,0 +1,18 @@
+{
+  "request": "2026-11-29-1026-bumpver-release-push",
+  "version": "0.110.0",
+  "published_at": "2026-11-29T12:05:54+07:00",
+  "tag": "v0.110.0",
+  "tag_oid": "44918cdb8b981f54fa1717be999e2c51746d7bc7",
+  "tag_target_commit": "70d3a6de0771b33c886fd805a99472b08385bf1e",
+  "branches": {
+    "dev": "d80f9661fff1eeed32127b8edf6d3039f4004fa8",
+    "main": "70d3a6de0771b33c886fd805a99472b08385bf1e",
+    "release/antigravity": "5604383eb22a7c7eb81b6f2f3d3db698727c1abc"
+  },
+  "origin_ls_remote_matched": 4,
+  "github_release_url": "https://github.com/TDQUOC/TDQ-Workflow-Antigravity/releases/tag/v0.110.0",
+  "github_release_name": "TDQ Workflow (Antigravity) v0.110.0 — Đồng bộ đa nền tảng & duyệt UI",
+  "merged_from": "chore/bumpver-release-push@f159b90d",
+  "co_authored_by_count": 0
+}
