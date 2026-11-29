@@ -52,19 +52,28 @@ EFFECTS = {
 }
 
 
+def _is_outside_repo_path(path):
+    """Return True when path escapes workspace via '../' or is absolute outside cwd."""
+    clean = str(path or "").replace("\\", "/").strip()
+    return not clean or clean == ".." or clean.startswith("../") or os.path.isabs(clean)
+
+
 def _snapshot(rows):
-    """The start-of-turn snapshot — take the NEWEST row.
+    """The start-of-turn snapshot — prefer newest row carrying repo_sha.
 
     Normally there is one row per turn (turn_log_clear wipes the ledger at turn start). If
     that wipe was missed, the leftover row belongs to the previous turn: taking it as the
     baseline means comparing against a state up to 6 hours old → the previous turn's changes
-    get blamed on this one.
+    get blamed on this one. Snapshotless turn_start rows must never shadow a real snapshot.
     """
-    found = None
+    real_found = None
+    fallback = None
     for row in rows:
         if row.get("kind") == "turn_start":
-            found = row
-    return found
+            fallback = row
+            if isinstance(row.get("repo_sha"), str):
+                real_found = row
+    return real_found if real_found is not None else fallback
 
 
 def _sha(path):
@@ -300,7 +309,8 @@ def main():
 
     edited = [r.get("path", "") for r in rows
               if r.get("kind") == "observe" and r.get("event") == "edit"
-              and not str(r.get("path", "")).startswith(log_dir)]
+              and not str(r.get("path", "")).startswith(log_dir)
+              and not _is_outside_repo_path(r.get("path", ""))]
     logged = any(r.get("kind") == "observe" and r.get("event") == "log_written" for r in rows)
 
     # Second piece of evidence, independent of the tool name: the real effect on disk.
