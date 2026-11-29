@@ -1,6 +1,18 @@
 {
   "schema_version": 1,
-  "status": "current",
-  "reasons": [],
-  "checked_at": "2026-11-29T06:38:49Z"
+  "status": "stale",
+  "reasons": [
+    "Source file modified: hooks/rust/tdq-dispatch/src/cli/ccr_hash.rs",
+    "Source file modified: hooks/rust/tdq-dispatch/src/events/mod.rs",
+    "Source file modified: hooks/rust/tdq-dispatch/src/events/post_tool_use.rs",
+    "Source file modified: hooks/rust/tdq-dispatch/src/events/pre_invocation.rs",
+    "Source file modified: hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+    "Source file modified: hooks/rust/tdq-dispatch/src/events/user_prompt_submit.rs",
+    "Source file modified: hooks/rust/tdq-dispatch/src/main.rs",
+    "Source file modified: hooks/rust/tdq-dispatch/src/protocol.rs",
+    "Source file modified: hooks/rust/tdq-dispatch/src/storage.rs",
+    "Source file modified: scripts/archify_artifacts.py",
+    "Source file added: hooks/rust/tdq-dispatch/src/events/session_start.rs"
+  ],
+  "checked_at": "2026-11-29T07:44:05Z"
 }
