@@ -2,6 +2,14 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 0.110.0 — 2026-11-29
+
+Sửa dứt điểm lỗi tự chặn duyệt hộp thoại UI (Phương án A), khắc phục kẹt gói đóng dấu phiên bản `tdq_rust_cli.py`, và phát hành đồng bộ `0.110.0` đa nền tảng.
+
+- **Khớp duyệt UI & Ngoại lệ ngoài repo (`EV-001`–`EV-008`, `post_tool_use.rs`, `stop_streak.rs`, `prompt_context.py`, `stop_gate.py`):** Cầu nối `PostToolUse` ghi nhận câu trả lời từ `ask_question` / `ask_user_question` / `AskUserQuestion` để mở khóa `quick`, `spec`, `plan`, `mode` và `push` qua nhiều lượt. Khóa 4 nhánh giả mạo (`call_mcp_tool`, subagent, phủ định `Other`, sai cổng/`turn_closed`), đồng thời miễn lặp `[TDQ:LOG]` cho tệp ngoài repo.
+- **Đóng gói Antigravity & Phiên bản `0.110.0` (`hooks/rust/tdq-dispatch/`, `scripts/tdq_rust_cli.py`, `tools/`, `.claude-plugin/`, `.codex-plugin/`):** Nâng đồng loạt `8/8` tệp nguồn lên `0.110.0` và xử lý lỗi `racy-stat` khiến bản `tdq_rust_cli.py` trong gói AGY bị bỏ qua khi commit. Biên dịch và chạy `cargo test --locked` (`57/57`) trên `3` hệ điều hành thật (Windows x64, Linux `x86_64` musl, macOS `arm64`; `darwin-x64` giao CI).
+- **Đồng bộ cục bộ & Kiến trúc (`plugins/tdq-workflow-agy/`, `graphify-out/`, `docs/architecture/`):** Cài bản `0.110.0` vào `~/.gemini/` giữ nguyên RTK/Caveman, xác minh `TDQ_LOG=0/1` (`9.2 ms` trung vị), làm mới Graphify (`10.439` node) và đưa Master Map về `current`.
+
 ## 0.109.0 — 2026-11-28
 
 Hợp nhất 2 cột mốc nâng cấp hiệu năng Rust/Python (`2026-11-28-1257`) và ưu tiên Native Question UI (`2026-11-28-1537`), đồng bộ phát hành `0.109.0` trên Antigravity, Claude Code và bộ binary đa nền tảng.

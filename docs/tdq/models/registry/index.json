@@ -199,8 +199,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/scripts/stop_gate.py",
-        "line": 155,
-        "end_line": 175
+        "line": 164,
+        "end_line": 184
       },
       "summary_sha256": "9483a696203718ffaa98d1768c1ce97b67a9c5f1fb547709e22bea7442910358",
       "sub_flow_slice_id": null,
@@ -334,12 +334,12 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "hooks/scripts/edit_gate.py:main",
-      "ast_symbol_sha256": "2b8bd30e79be689819c8afb83eaa180fdc77250c587114458d6813c792a9c328",
+      "ast_symbol_sha256": "a116f1e3baefee3876699736292e061bfe048f33af79cfc893faca68ba6dad4d",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/scripts/edit_gate.py",
         "line": 176,
-        "end_line": 409
+        "end_line": 410
       },
       "summary_sha256": "d3f0b4d2edfa6798593f8fe4883cc822125c1c588c38852b26a4d119072f0036",
       "sub_flow_slice_id": "slice-gate-edit-guard",
@@ -381,12 +381,12 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "hooks/scripts/stop_gate.py:main",
-      "ast_symbol_sha256": "16927558414c492898c8a84b5478f17143473c664a6d43c79e406f5332538548",
+      "ast_symbol_sha256": "7bf6dd1a6f204c94ffb8658bb488c45319f2130b08a4792b879d0f4d1e68e181",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/scripts/stop_gate.py",
-        "line": 274,
-        "end_line": 387
+        "line": 283,
+        "end_line": 397
       },
       "summary_sha256": "2a7429641c38d0fef297d994aab83987f199e42643d6baa17972923c6cf7c200",
       "sub_flow_slice_id": "slice-gate-stop-verify",
@@ -477,8 +477,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/scripts/stop_gate.py",
-        "line": 91,
-        "end_line": 101
+        "line": 100,
+        "end_line": 110
       },
       "summary_sha256": "45ef012f77391085165ffbf5c717bafa2985b635947874aba94daad265b62b69",
       "sub_flow_slice_id": "slice-stop-disk-diff-check",
