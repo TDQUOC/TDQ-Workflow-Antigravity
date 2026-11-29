@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .common_utils import EXCLUDED_SCRIPTS, make_rule_markdown, write_utf8
 
-PLUGIN_VERSION = "0.109.0"
+PLUGIN_VERSION = "0.110.0"
 
 
 def generate_plugin_json(plugin_root: Path) -> None:
