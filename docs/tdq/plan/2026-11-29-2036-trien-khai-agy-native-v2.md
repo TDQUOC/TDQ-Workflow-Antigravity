@@ -191,7 +191,7 @@ Trạng thái plan: ĐÃ DUYỆT
   - Logic cốt lõi: Chạy subprocess `tdq-dispatch.exe` và `mcp_policy.py` với `TDQ_LOG=1` và `TDQ_LOG=0`, assert `stderr` & `stdout`
   - Ca góc hiểm & Assert: Cấm `ANTI-2` · `assert proc_off.stderr.strip() == ""`
 
-- [~] **T5.2** (e4m) Chạy kiểm tra 1 lệnh chốt toàn bộ unit test Rust + Python + JS (`cargo test` + `pytest tests/ -q` + `node --check`) trước khi chuyển phase `qc` — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml && py -3 -X utf8 -m pytest tests/ -q && node --check scripts/tdq_mcp_launcher.mjs`
+- [x] **T5.2** (e4m) Chạy kiểm tra 1 lệnh chốt toàn bộ unit test Rust + Python + JS (`cargo test` + `pytest tests/ -q` + `node --check`) trước khi chuyển phase `qc` — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml && py -3 -X utf8 -m pytest tests/ -q && node --check scripts/tdq_mcp_launcher.mjs`
   - Req: `§4 Yêu cầu bắt buộc, §6 Q1, Q4` · Ngoài phạm vi: Không chạy `eval` (opt-in)
   - Chạm: `docs/tdq/plan/2026-11-29-2036-trien-khai-agy-native-v2.md`
   - Cần: `T4.2`, `T5.1`
@@ -201,6 +201,8 @@ Trạng thái plan: ĐÃ DUYỆT
   - Tiêu chí chấp nhận (EARS): KHI chạy xong chuỗi lệnh, cả `cargo test`, `pytest` và `node --check` PHẢI thoát mã 0
   - Logic cốt lõi: Chạy tuần tự 3 suite và ghi số ca PASS vào working log qua `tdq_finish.py --phase qc`
   - Ca góc hiểm & Assert: Không bỏ qua bất kỳ test thất bại nào · `exit 0`
+
+- [x] **QC1.1** (e3m) Sửa triệt để lỗi rò `.pyc` lúc chạy thực tế từ phát hiện QC độc lập `Q4`: thêm `PYTHONDONTWRITEBYTECODE="1"` vào `buildChildEnv` trong `scripts/tdq_mcp_launcher.mjs` (đồng bộ sang plugin), bật `sys.dont_write_bytecode = True` khi nạp module plugin trong `tests/test_ntfs_concurrency.py`, gắn `serial_timing` cho `tests/test_bench.py`, cài lại local plugin và xác nhận `0 .pyc` cả trước và sau `tdq_simulate_verify.py` — Test: `py -3 -B -X utf8 -m pytest tests/test_ntfs_concurrency.py tests/test_agy_launcher_v2.py -q`
 
 **Xong P5 khi**: `T5.1` và `T5.2` đều PASS 100%, sẵn sàng chạy `tdq_finish.py --phase qc` và cử subagent `tdq-qc-tester` độc lập (`ultra`).
 

@@ -15,8 +15,11 @@ import tempfile
 import unittest
 from unittest import mock
 
+import pytest
 import helper  # noqa: F401  — chèn scripts/ vào sys.path
 import tdq_bench
+
+pytestmark = pytest.mark.xdist_group("serial_timing")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BENCH = os.path.join(ROOT, "scripts", "tdq_bench.py")

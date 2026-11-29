@@ -307,6 +307,7 @@ export function buildChildEnv(
   const existingPath = readEnvPath(env, platform);
   stripPathKeys(env, platform);
   env.PATH = expandUserPath(existingPath, homeDir, platform, env);
+  env.PYTHONDONTWRITEBYTECODE = "1";
   return env;
 }
 
