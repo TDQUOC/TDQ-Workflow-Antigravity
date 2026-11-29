@@ -104,6 +104,7 @@ def _prepare_unix_binary(bin_dir: Path) -> str | None:
 
 
 _HOOK_CMD_PREFIXES = (
+    "<INSTALLER_BIN> --event",
     "node scripts/tdq_hook_launcher.mjs --event",
     "bin\\tdq-dispatch.exe --event",
     "./bin/tdq-dispatch --event",
@@ -126,7 +127,7 @@ def _is_temp_binary_path(bin_path: Path) -> bool:
 
 
 def smoke_test_rust_binary(bin_path: Path) -> bool:
-    """Run `--event PostInvocation` with `{}` on `bin_path` and verify JSON object output."""
+    """Run `--event SessionStart --silent-on-idle` with `{}` and verify JSON object output."""
     candidate = Path(bin_path)
     if not candidate.is_file():
         _log(f"smoke_test_rust_binary missing binary: {candidate}")
@@ -146,7 +147,11 @@ def smoke_test_rust_binary(bin_path: Path) -> bool:
     if os.name == "nt":
         kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     try:
-        proc = subprocess.run([str(candidate), "--event", "PostInvocation"], check=False, **kw)
+        proc = subprocess.run(
+            [str(candidate), "--event", "SessionStart", "--silent-on-idle"],
+            check=False,
+            **kw,
+        )
     except (OSError, subprocess.SubprocessError) as exc:
         _log(f"smoke_test_rust_binary error for {candidate}: {exc}")
         return False
@@ -483,6 +488,29 @@ def _handle_caveman(
     }
 
 
+def _clean_legacy_gemini_md(src: Path, gemini_md: Path | None) -> bool:
+    """Strip legacy <!-- TDQ:TOOLS --> block from GEMINI.md unless guarded by dry mode."""
+    target = (
+        Path(gemini_md).expanduser()
+        if gemini_md is not None
+        else (Path.home() / ".gemini" / "GEMINI.md")
+    )
+    if os.environ.get("TDQ_KHONG_CHAM_MAY") == "1" and not _is_temp_binary_path(target):
+        _log(f"skipping GEMINI.md cleanup under dry guard: {target}")
+        return False
+    if not target.is_file():
+        return False
+    for cand in (str(ROOT_DIR / "scripts"), str(Path(src) / "scripts")):
+        if cand not in sys.path and os.path.isdir(cand):
+            sys.path.insert(0, cand)
+    import tdq_setup
+
+    cleaned = bool(tdq_setup.strip_tdq_block_from_gemini_md(target))
+    if cleaned:
+        _log(f"cleaned legacy TDQ:TOOLS block from {target}")
+    return cleaned
+
+
 def parse_args(argv=None) -> argparse.Namespace:
     """Parse CLI arguments for the Antigravity native plugin installer."""
     ap = argparse.ArgumentParser(
@@ -490,6 +518,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     )
     ap.add_argument("--src", type=Path, default=DEFAULT_SRC)
     ap.add_argument("--target", type=Path, default=DEFAULT_DST)
+    ap.add_argument("--gemini-md", type=Path, default=None)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--sync-local-mcp", action="store_true")
     ap.add_argument("--with-rtk", action="store_true")
@@ -541,6 +570,7 @@ def main(argv=None) -> int:
     )
     backup_path = backup_plugin_dir(args.target) if should_backup else None
     files_copied = _copy_plugin(args.src, args.target)
+    gemini_md_cleaned = _clean_legacy_gemini_md(args.src, args.gemini_md)
     mcp_res = (
         _sync_local_mcp(args.target)
         if args.sync_local_mcp
@@ -561,6 +591,7 @@ def main(argv=None) -> int:
         "installed_to": str(args.target),
         "files": files_copied,
         **mcp_res,
+        "gemini_md_cleaned": gemini_md_cleaned,
         "python_probe": python_probe,
         "rtk": rtk_status,
         "caveman": caveman_status,

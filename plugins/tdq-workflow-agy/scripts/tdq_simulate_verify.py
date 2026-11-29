@@ -7,11 +7,11 @@ directories and child process trees in `finally`.
 
 Layers:
   T1: Plugin manifest/structure validation (`agy plugin validate`) + `tdq_setup_probe.mjs`
-  T2: All 6 lifecycle hooks (`SessionStart`..`Stop`) with `< 50ms` Rust hot-path check
+  T2: All 3 v2 lifecycle hooks (`SessionStart`, `PreToolUse`, `Stop`) with `< 50ms` Rust hot-path check
   T3: Interactive JSON-RPC pipe handshakes (`lsp` + `caveman` + optional `tavily-primary`/`chrome-devtools`)
   T4: Live `agent-lsp` semantic check (`start_lsp` + `find_symbol`) + `graphify` on sample repo
   T5: Collision-free `rtk` + `rg` smoke check + sandboxed `archify_delivery` HTML render
-  T6: Integrity of 8 `agents/*.md` manifests + subagent lifecycle hook simulation
+  T6: Integrity of 4 `agents/*.md` manifests (read-only reviewer) + v2 subagent edit-guard simulation
 
 Env:
   TDQ_LOG: Set to "0" to silence ISO-timestamped stderr and log-file output.
@@ -55,23 +55,22 @@ HOT_HOOK_BUDGET_MS = 50.0
 DEFAULT_TIMEOUT_SEC = 90.0
 LIFECYCLE_EVENTS = (
     "SessionStart",
-    "PreInvocation",
     "PreToolUse",
-    "PostToolUse",
-    "PostInvocation",
     "Stop",
 )
-HOT_EVENTS = frozenset({"PreToolUse", "PostToolUse", "PostInvocation", "Stop"})
+HOT_EVENTS = frozenset({"SessionStart", "PreToolUse", "Stop"})
+_V2_EVENT_FLAGS: dict[str, tuple[str, ...]] = {
+    "SessionStart": ("--silent-on-idle",),
+    "PreToolUse": ("--profile", "guided", "--edit-guard"),
+    "Stop": ("--deep-only",),
+}
 EXPECTED_AGENTS = (
-    "tdq-build-resolver.md",
-    "tdq-debugger.md",
     "tdq-explorer.md",
     "tdq-implementer.md",
     "tdq-qc-tester.md",
-    "tdq-refactor-cleaner.md",
     "tdq-reviewer.md",
-    "tdq-security-reviewer.md",
 )
+_REVIEWER_FORBIDDEN_TOOLS = frozenset({"edit_file", "write_file", "run_command"})
 _PERSONAL_PATH_RE = re.compile(r"(?:/Users/|C:\\\\?Users\\\\?)", re.IGNORECASE)
 _FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n(.*)$", re.DOTALL)
 _RECOVERABLE_ERRORS = (
@@ -526,12 +525,13 @@ def _find_bundle_root(plugin_root: Path) -> tuple[str, Path]:
 
 
 def _validate_manifest_files(layout: str, bundle_root: Path, plugin_root: Path) -> list[str]:
-    """Validate JSON syntax and path portability of plugin manifest files."""
+    """Validate JSON syntax and path portability of v2 bundle manifest files."""
+    _ = (layout, plugin_root)
     errors: list[str] = []
     targets = (
-        (bundle_root / "plugin.json", bundle_root / "hooks.json", bundle_root / "mcp_config.json")
-        if layout in ("compiled", "repo_with_bundle")
-        else (plugin_root / ".claude-plugin" / "plugin.json", plugin_root / "hooks" / "hooks.json")
+        bundle_root / "plugin.json",
+        bundle_root / "hooks.json",
+        bundle_root / "mcp_config.json",
     )
     for path in targets:
         if not path.is_file():
@@ -641,59 +641,49 @@ def _resolve_rust_binary(plugin_root: Path) -> Path | None:
 def _hook_cmd_for_event(
     plugin_root: Path, event: str, rust_bin: Path | None
 ) -> tuple[str, list[str] | None]:
-    """Resolve subprocess command for one lifecycle hook event."""
+    """Resolve subprocess command for one v2 lifecycle hook event."""
+    extra = list(_V2_EVENT_FLAGS.get(event, ()))
     if rust_bin is not None:
-        return "rust_binary", [str(rust_bin), "--event", event]
+        return "rust_binary", [str(rust_bin), "--event", event, *extra]
     dispatch_py = plugin_root / "hooks" / "scripts" / "dispatch.py"
     if dispatch_py.is_file():
-        return "python_fallback", [sys.executable, "-X", "utf8", str(dispatch_py), "--event", event]
-    script_map = {
-        "SessionStart": "session_start.py",
-        "PreInvocation": "prompt_context.py",
-        "PreToolUse": "read_gate.py",
-        "PostToolUse": "search_observe.py",
-        "PostInvocation": "post_invocation.py",
-        "Stop": "stop_gate.py",
-        "SubagentStart": "subagent_start.py",
-        "SubagentStop": "subagent_stop.py",
-    }
-    target = plugin_root / "hooks" / "scripts" / script_map.get(event, "")
-    if target.is_file():
-        return "python_fallback", [sys.executable, "-X", "utf8", str(target), "--event", event]
+        return "python_fallback", [sys.executable, "-X", "utf8", str(dispatch_py), "--event", event, *extra]
     return "python_fallback", None
 
 
 def _event_payloads(sample_repo: Path) -> dict[str, dict[str, Any]]:
-    """Construct minimal valid Antigravity payloads for the 6 lifecycle events."""
+    """Construct minimal valid Antigravity payloads for the 3 v2 lifecycle events."""
     return {
         "SessionStart": {"cwd": str(sample_repo), "conversation_id": "sim-t2", "source": "startup"},
-        "PreInvocation": {"cwd": str(sample_repo), "conversation_id": "sim-t2", "user_message": "status check"},
         "PreToolUse": {
             "cwd": str(sample_repo),
             "conversation_id": "sim-t2",
-            "toolName": "read_file",
-            "toolInput": {"AbsolutePath": str(sample_repo / "util.py"), "StartLine": 1, "EndLine": 2},
+            "toolName": "edit_file",
+            "toolInput": {
+                "Path": str(sample_repo / "util.py"),
+                "Target": "return a + b",
+                "Replacement": "return a + b",
+            },
         },
-        "PostToolUse": {
-            "cwd": str(sample_repo),
-            "conversation_id": "sim-t2",
-            "toolName": "grep_search",
-            "toolInput": {"Query": "calc_sum"},
-        },
-        "PostInvocation": {"cwd": str(sample_repo), "conversation_id": "sim-t2"},
         "Stop": {"cwd": str(sample_repo), "conversation_id": "sim-t2", "continuationActive": False},
     }
 
 
-def _is_json_dict_output(out: str) -> bool:
-    """Return True when hook stdout is empty or ends with a JSON object."""
+def _parse_json_dict_output(out: str) -> dict[str, Any] | None:
+    """Parse hook stdout into a JSON object (empty stdout maps to empty dict)."""
     stripped = out.strip()
     if not stripped:
-        return True
+        return {}
     try:
-        return isinstance(json.loads(stripped.splitlines()[-1]), dict)
+        parsed = json.loads(stripped.splitlines()[-1])
     except ValueError:
-        return False
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _is_json_dict_output(out: str) -> bool:
+    """Return True when hook stdout is empty or ends with a JSON object."""
+    return _parse_json_dict_output(out) is not None
 
 
 def _evaluate_hook_attempt(
@@ -704,12 +694,14 @@ def _evaluate_hook_attempt(
     raw_payload: str,
     must_be_hot: bool,
     best_ms: float | None,
+    expect_empty_idle: bool = False,
 ) -> tuple[bool, int, str, float, bool]:
     """Run one hook invocation and evaluate exit code, JSON dict, and hot latency."""
     rc, out, err, cur_ms = _run_cmd(
         cmd, sample_repo, sandbox_env, _remaining_sec(deadline, 10.0), raw_payload
     )
-    json_ok = _is_json_dict_output(out)
+    parsed = _parse_json_dict_output(out)
+    json_ok = parsed is not None and ((not expect_empty_idle) or parsed == {})
     new_best = cur_ms if best_ms is None else min(best_ms, cur_ms)
     hot_ok = (not must_be_hot) or (new_best < HOT_HOOK_BUDGET_MS)
     return json_ok, rc, err, new_best, hot_ok
@@ -745,12 +737,20 @@ def _run_single_lifecycle_hook(
         return True, {"returncode": 0, "elapsed_ms": 0.0, "skipped": True}
     raw_payload = json.dumps(payload)
     must_be_hot = (engine == "rust_binary") and (event in HOT_EVENTS)
+    expect_empty_idle = event in ("SessionStart", "Stop")
     attempts = 3 if must_be_hot else 1
     best_ms: float | None = None
     rc, err, json_ok, hot_ok = 1, "", False, False
     for _ in range(attempts):
         json_ok, rc, err, best_ms, hot_ok = _evaluate_hook_attempt(
-            cmd, sample_repo, sandbox_env, deadline, raw_payload, must_be_hot, best_ms
+            cmd,
+            sample_repo,
+            sandbox_env,
+            deadline,
+            raw_payload,
+            must_be_hot,
+            best_ms,
+            expect_empty_idle=expect_empty_idle,
         )
         if rc != 0 or not json_ok or hot_ok:
             break
@@ -764,7 +764,7 @@ def _run_t2_lifecycle_hooks(
     deadline: float,
     log_file: Path | None,
 ) -> dict[str, Any]:
-    """T2: Simulate all 6 lifecycle hooks in sandbox and enforce < 50ms hot Rust paths."""
+    """T2: Simulate all 3 v2 lifecycle hooks in sandbox and enforce < 50ms hot Rust paths."""
     t0 = time.perf_counter()
     rust_bin = _resolve_rust_binary(plugin_root)
     engine = "rust_binary" if rust_bin is not None else "python_fallback"
@@ -1151,8 +1151,31 @@ def _run_t5_rtk_and_archify(
     }
 
 
+def _extract_frontmatter_tools(header: str) -> set[str]:
+    """Extract declared tool names from YAML frontmatter `tools:` field."""
+    lines = header.splitlines()
+    tools: set[str] = set()
+    for idx, line in enumerate(lines):
+        match = re.match(r"^tools:\s*(.*)$", line)
+        if not match:
+            continue
+        inline = match.group(1).strip()
+        if inline:
+            cleaned = inline.strip("[]")
+            tools.update(t.strip().strip("'\"") for t in cleaned.split(",") if t.strip().strip("'\""))
+            return tools
+        for sub in lines[idx + 1 :]:
+            item = re.match(r"^\s*-\s*([^\s#]+)", sub)
+            if item:
+                tools.add(item.group(1).strip("'\""))
+            elif sub.strip():
+                break
+        return tools
+    return tools
+
+
 def _validate_agent_markdown(path: Path, *, require_tools: bool = True) -> bool:
-    """Return True when agent markdown has valid frontmatter and non-empty body."""
+    """Return True when agent markdown has valid frontmatter, non-empty body, and safe reviewer tools."""
     if not path.is_file():
         return False
     text = path.read_text(encoding="utf-8", errors="replace")
@@ -1166,7 +1189,12 @@ def _validate_agent_markdown(path: Path, *, require_tools: bool = True) -> bool:
     for key in req_keys:
         if not re.search(rf"^{re.escape(key)}\s*\S+", header, re.MULTILINE):
             return False
-    return bool(re.search(rf"^name:\s*{re.escape(path.stem)}\s*$", header, re.MULTILINE))
+    if not re.search(rf"^name:\s*{re.escape(path.stem)}\s*$", header, re.MULTILINE):
+        return False
+    return not (
+        path.name == "tdq-reviewer.md"
+        and bool(_extract_frontmatter_tools(header) & _REVIEWER_FORBIDDEN_TOOLS)
+    )
 
 
 def _simulate_subagent_hooks(
@@ -1175,39 +1203,49 @@ def _simulate_subagent_hooks(
     sandbox_env: dict[str, str],
     deadline: float,
 ) -> tuple[bool, dict[str, dict[str, Any]]]:
-    """Run PreInvocation, SubagentStop, and optional SubagentStart inside sandbox."""
+    """Simulate v2 PreToolUse --profile guided --edit-guard for tdq-explorer inside sandbox."""
     rust_bin = _resolve_rust_binary(plugin_root)
-    sub_payloads: dict[str, dict[str, Any]] = {
-        "PreInvocation": {
+    _, cmd = _hook_cmd_for_event(plugin_root, "PreToolUse", rust_bin)
+    if cmd is None:
+        return True, {}
+    cases: dict[str, dict[str, Any]] = {
+        "PreToolUse:explorer_artifact": {
             "cwd": str(sample_repo),
             "conversation_id": "sim-sub-1",
             "agent_type": "tdq-explorer",
-            "source": "resume",
+            "toolName": "write_file",
+            "toolInput": {"Path": str(sample_repo / "docs" / "tdq" / "artifacts" / "sim" / "note.md")},
         },
-        "SubagentStop": {
+        "PreToolUse:explorer_state_deny": {
             "cwd": str(sample_repo),
             "conversation_id": "sim-sub-1",
             "agent_type": "tdq-explorer",
-            "last_assistant_message": "Done.",
+            "toolName": "write_file",
+            "toolInput": {"Path": str(sample_repo / "docs" / "tdq" / "state.json")},
         },
     }
-    if (plugin_root / "hooks" / "scripts" / "subagent_start.py").is_file():
-        sub_payloads["SubagentStart"] = {
-            "cwd": str(sample_repo),
-            "session_id": "sim-sub-1",
-            "agent_type": "tdq-explorer",
-        }
     sub_events: dict[str, dict[str, Any]] = {}
     hooks_ok = True
-    for ev, payload in sub_payloads.items():
-        _, cmd = _hook_cmd_for_event(plugin_root, ev, rust_bin if ev != "SubagentStart" else None)
-        if cmd is None:
-            continue
-        rc, _, err, ms = _run_cmd(
+    for label, payload in cases.items():
+        rc, out, err, ms = _run_cmd(
             cmd, sample_repo, sandbox_env, _remaining_sec(deadline, 10.0), json.dumps(payload)
         )
-        hooks_ok = hooks_ok and (rc == 0)
-        sub_events[ev] = {"returncode": rc, "elapsed_ms": ms, "err_head": err.strip()[:120] if rc else ""}
+        parsed = _parse_json_dict_output(out)
+        json_ok = parsed is not None
+        decision = str((parsed or {}).get("decision", ""))
+        if rust_bin is not None:
+            decision_ok = (decision != "deny") if label.endswith("artifact") else (decision == "deny")
+        else:
+            decision_ok = True
+        case_ok = (rc == 0) and json_ok and decision_ok
+        hooks_ok = hooks_ok and case_ok
+        sub_events[label] = {
+            "returncode": rc,
+            "elapsed_ms": ms,
+            "json_ok": json_ok,
+            "decision": decision,
+            "err_head": "" if case_ok else err.strip()[:120],
+        }
     return hooks_ok, sub_events
 
 
@@ -1218,7 +1256,7 @@ def _run_t6_agents_and_subagent_hooks(
     deadline: float,
     log_file: Path | None,
 ) -> dict[str, Any]:
-    """T6: Validate 8 `agents/*.md` definitions and simulate subagent hooks."""
+    """T6: Validate 4 `agents/*.md` definitions and simulate v2 subagent edit-guard hooks."""
     t0 = time.perf_counter()
     agents_dir = plugin_root / "agents"
     require_tools = (plugin_root / "plugin.json").is_file()
