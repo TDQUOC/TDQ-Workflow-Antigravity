@@ -5,13 +5,6 @@ Creators raise ValueError on invalid inputs. Gate consumes individual A/B trial 
 not report verdicts. Callers resolve symlinks and supply project-relative paths; a git
 symlink mode in diff is review-required. Runtime scripts require explicit target context.
 """
-import os as _tdq_os, sys as _tdq_sys
-_tdq_here = _tdq_os.path.dirname(_tdq_os.path.abspath(__file__))
-_tdq_scripts = _tdq_os.path.normpath(_tdq_os.path.join(_tdq_here, '..', '..', 'scripts'))
-for _p in (_tdq_scripts, _tdq_here):
-    if _tdq_os.path.isdir(_p) and _p not in _tdq_sys.path:
-        _tdq_sys.path.insert(0, _p)
-import utf8_io  # noqa: E402,F401
 from copy import deepcopy
 from datetime import datetime, timezone
 import hashlib

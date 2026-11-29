@@ -103,6 +103,25 @@ function buildUserBinDirs(homeDir, platform, envVars) {
   return dedupeDirs(dirs, platform);
 }
 
+function readEnvPath(envVars, platform) {
+  if (!envVars || typeof envVars !== "object") return "";
+  if (platform !== "win32") return String(envVars.PATH || "");
+  const parts = [];
+  for (const [key, val] of Object.entries(envVars)) {
+    if (key.toLowerCase() === "path" && typeof val === "string" && val) {
+      parts.push(val);
+    }
+  }
+  return parts.join(";");
+}
+
+function stripPathKeys(envVars, platform) {
+  if (platform !== "win32") return;
+  for (const key of Object.keys(envVars)) {
+    if (key.toLowerCase() === "path") delete envVars[key];
+  }
+}
+
 function candidateBinDirs(
   envPath = process.env.PATH || "",
   homeDir = os.homedir(),
@@ -285,8 +304,21 @@ export function buildChildEnv(
   if (!allowTavily) {
     delete env.TAVILY_API_KEY;
   }
-  env.PATH = expandUserPath(env.PATH || "", homeDir, platform, env);
+  const existingPath = readEnvPath(env, platform);
+  stripPathKeys(env, platform);
+  env.PATH = expandUserPath(existingPath, homeDir, platform, env);
   return env;
+}
+
+function wrapBatchSpawn(command, args, platform) {
+  if (platform === "win32" && /\.(cmd|bat)$/i.test(String(command || ""))) {
+    return {
+      command: process.env.ComSpec || "cmd.exe",
+      args: ["/d", "/s", "/c", command, ...args],
+      shell: false,
+    };
+  }
+  return { command, args, shell: false };
 }
 
 export function buildSpawnSpec(
@@ -307,7 +339,7 @@ export function buildSpawnSpec(
     return { command: "npx", args: [...forwardedArgs], shell: false };
   }
   if (mode === "lsp") {
-    return { command: lspCmd, args: [...forwardedArgs], shell: false };
+    return wrapBatchSpawn(lspCmd, [...forwardedArgs], platform);
   }
   if (mode === "caveman") {
     const dashIdx = forwardedArgs.indexOf("--");
@@ -323,14 +355,11 @@ export function buildSpawnSpec(
     const shrinkScriptPath = path.join(here, "tdq_mcp_shrink.py");
     const hostPath =
       platform === process.platform
-        ? expandUserPath(process.env.PATH || "", os.homedir(), platform)
+        ? expandUserPath(readEnvPath(process.env, platform), os.homedir(), platform, process.env)
         : "";
     const py = resolvePythonSpec(platform, hostPath, pythonSpec);
-    return {
-      command: py.command,
-      args: [...py.prefix, "-u", shrinkScriptPath, ...beforeDash, "--", ...afterDash],
-      shell: false,
-    };
+    const pyArgs = [...py.prefix, "-u", shrinkScriptPath, ...beforeDash, "--", ...afterDash];
+    return wrapBatchSpawn(py.command, pyArgs, platform);
   }
   throw new Error(`Unsupported MCP launcher mode: ${mode}`);
 }

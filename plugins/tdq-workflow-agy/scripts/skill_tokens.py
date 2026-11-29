@@ -24,13 +24,6 @@ Log service: ISO timestamps on stderr, on by default, muted with `TDQ_LOG=0`.
 The table always goes to stdout so it can be piped.
 Exit: 0 finished · 2 bad syntax · 3 token-counting library missing.
 """
-import os as _tdq_os, sys as _tdq_sys
-_tdq_here = _tdq_os.path.dirname(_tdq_os.path.abspath(__file__))
-_tdq_scripts = _tdq_os.path.normpath(_tdq_os.path.join(_tdq_here, '..', '..', 'scripts'))
-for _p in (_tdq_scripts, _tdq_here):
-    if _tdq_os.path.isdir(_p) and _p not in _tdq_sys.path:
-        _tdq_sys.path.insert(0, _p)
-import utf8_io  # noqa: E402,F401
 import argparse
 import glob
 import json
@@ -106,13 +99,8 @@ def nap_bo_dem():
     try:
         from anthropic_tokenizer import count_tokens
         return count_tokens
-    except ImportError:
-        try:
-            import tiktoken
-            _enc = tiktoken.get_encoding("cl100k_base")
-            return lambda text: len(_enc.encode(text or ""))
-        except ImportError as exc:
-            raise ThieuThuVienDem(CAI_DAT) from exc
+    except ImportError as exc:
+        raise ThieuThuVienDem(CAI_DAT) from exc
 
 
 LENH_DEM_LO = (
