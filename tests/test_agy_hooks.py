@@ -685,6 +685,61 @@ class TestAgySmartHardeningStaged(unittest.TestCase):
                 self.assertEqual(parsed(out).get("decision"), "deny")
                 self.assertIn(code, parsed(out).get("reason", ""))
 
+    def test_resumed_turn_reopens_ui_gate_without_reminting_stale_git_grants(self):
+        from pathlib import Path
+
+        self._init_implement(plan_text="- [x] **T1** a\n")
+        sid = "conv-resume-ui"
+        tdir = Path(self._tmp.name) / "tr_res"
+        tdir.mkdir()
+        tr, tfull = tdir / "transcript.jsonl", tdir / "transcript_full.jsonl"
+        row_u1 = json.dumps({"step_index": 1, "type": "USER_INPUT", "source": "USER_EXPLICIT", "created_at": "2026-11-22T02:00:00Z", "content": "ok push lên origin đi"}) + "\n"  # i18n-allow
+        tr.write_text(row_u1, encoding="utf-8")
+        tfull.write_text(row_u1, encoding="utf-8")
+        self._run_staged("PreInvocation", {"conversationId": sid, "transcriptPath": str(tr)})
+        self._load_staged_module("_common").mark_turn_closed(str(self.project), sid)
+
+        self._run_staged("PreInvocation", {"conversationId": sid, "transcriptPath": str(tr)})
+        meta_path = self.project / "docs" / "tdq" / ".tdq-runtime" / f"turn-meta-{sid}.json"
+        meta_res = json.loads(meta_path.read_text(encoding="utf-8"))
+        self.assertIs(meta_res["turn_closed"], False)
+        self.assertEqual(meta_res["git_grants"], [])
+        self.assertEqual(self._run_staged("PreToolUse", {"conversationId": sid, "tool_name": "run_command", "tool_input": {"CommandLine": "git push origin dev"}}).get("decision"), "deny")
+
+        qs = [{"question": "Cho phép git push lên origin?", "options": ["(Recommended) Đồng ý git push 4 ref lên origin (không force-push)", "Không"]}]  # i18n-allow
+        self._run_staged("PreToolUse", {"conversationId": sid, "stepIdx": 20, "transcriptPath": str(tr), "toolName": "ask_question", "toolInput": {"questions": qs}})
+        ans_body = "Created At: t1\nCompleted At: t2\nCreated At: t1\nCompleted At: t2\nA1: (Recommended) Đồng ý git push 4 ref lên origin (không force-push)"  # i18n-allow
+        tfull.write_text(
+            row_u1
+            + json.dumps({"step_index": 19, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "ask_question"}]}) + "\n"
+            + json.dumps({"step_index": 20, "type": "GENERIC", "status": "DONE", "content": ans_body}, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        self._run_staged("PostToolUse", {"conversationId": sid, "stepIdx": 20, "transcriptPath": str(tr), "toolName": "ask_question", "toolInput": {"questions": qs}})
+        meta_ui = json.loads(meta_path.read_text(encoding="utf-8"))
+        self.assertIn("push", meta_ui["git_grants"])
+        self.assertNotIn("pending_ui_call", meta_ui)
+        self.assertEqual(self._run_staged("PreToolUse", {"conversationId": sid, "tool_name": "run_command", "tool_input": {"CommandLine": "git push origin dev"}}).get("decision"), "allow")
+
+    def test_resumed_turn_64kb_rollover_blocks_stale_prompt_grants(self):
+        import hashlib
+        from pathlib import Path
+
+        self._init_implement(plan_text="- [x] **T1** a\n")
+        sid_roll = "conv-roll-stale"
+        pad_tr = Path(self._tmp.name) / "roll_transcript.jsonl"
+        pad_tr.write_text((json.dumps({"step_index": 2, "type": "GENERIC", "content": "x" * 1000}) + "\n") * 75, encoding="utf-8")
+        stale_prompt = "ok push lên origin đi"  # i18n-allow
+        psha = hashlib.sha256(stale_prompt.encode("utf-8")).hexdigest()[:16]
+        meta_file = self.project / "docs" / "tdq" / ".tdq-runtime" / f"turn-meta-{sid_roll}.json"
+        meta_file.parent.mkdir(parents=True, exist_ok=True)
+        meta_file.write_text(json.dumps({"last_user_sig": "ui:1:2026-11-22T02:00:00Z", "turn_closed": True, "prompt_sha": psha, "git_grants": []}), encoding="utf-8")
+        self._run_staged("PreInvocation", {"conversationId": sid_roll, "prompt": stale_prompt, "transcriptPath": str(pad_tr)})
+        meta_roll = json.loads(meta_file.read_text(encoding="utf-8"))
+        self.assertIs(meta_roll["turn_closed"], False)
+        self.assertEqual(meta_roll["git_grants"], [])
+        self.assertEqual(self._run_staged("PreToolUse", {"conversationId": sid_roll, "tool_name": "run_command", "tool_input": {"CommandLine": "git push origin dev"}}).get("decision"), "deny")
+
 
 if __name__ == "__main__":
     unittest.main()

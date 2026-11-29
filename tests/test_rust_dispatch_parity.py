@@ -2027,3 +2027,47 @@ def test_v0111_transcript_ui_bridge_rtk_skip_worktree_and_archify_hash_parity(tm
     _verify_v0111_spoof_guards(run_both, repos)
     _verify_v0111_rtk_worktree_and_cli(run_both, repos, root_rust_bin, tmp_path)
 
+
+def test_resumed_turn_ui_ask_after_stop_parity(tmp_path: Path) -> None:
+    """Verify Stop -> stale resumed PreInvocation denies stale git push and opens UI ask_question parity."""
+    root_rust_bin = REPO_ROOT / "bin" / ("tdq-dispatch.exe" if os.name == "nt" else "tdq-dispatch")
+    if not root_rust_bin.is_file():
+        pytest.skip(f"Root Rust binary missing at {root_rust_bin}")
+    staged = _stage_repo_agy_plugin(tmp_path)
+    (r_repo, r_home), (p_repo, p_home) = _setup_twin_repos(tmp_path, "2026-11-29-1405-resui", phase="report", spec_approved=True, plan_approved=True)
+    agy_env = {"TDQ_HOST": "agy", "TDQ_AGY": "1"}
+    sid = "v111-res-ui"
+
+    def run_both(event: str, make_payload: Callable[[Path], dict]) -> tuple[dict, dict]:
+        return (
+            run_rust_hook(event, make_payload(r_repo), r_repo, r_home, binary=root_rust_bin, plugin_root=staged, extra_env=agy_env),
+            _run_staged_agy_py(staged, event, make_payload(p_repo), p_repo, p_home),
+        )
+
+    init_row = [{"step_index": 1, "type": "USER_INPUT", "source": "USER_EXPLICIT", "created_at": "2026-11-29T09:00:00Z", "content": "ok push lên origin đi"}]  # i18n-allow
+    _write_twin_transcript((r_repo, p_repo), init_row)
+    for repo in (r_repo, p_repo):
+        (repo / "transcript.jsonl").write_text(json.dumps(init_row[0], ensure_ascii=False) + "\n", encoding="utf-8")
+    run_both("PreInvocation", lambda r: {"conversationId": sid, "transcriptPath": str(r / "transcript.jsonl")})
+    run_both("Stop", lambda _: {"conversationId": sid, "terminationReason": "USER_CANCELED"})
+    run_both("PreInvocation", lambda r: {"conversationId": sid, "transcriptPath": str(r / "transcript.jsonl")})
+    r_dn, p_dn = run_both("PreToolUse", lambda r: _cmd_payload(r, sid, "git push origin dev"))
+    assert_full_json_parity(r_dn, p_dn, expected_code="GIT")
+    assert _extract_decision_kind(r_dn) == "deny"
+
+    qs = [{"question": "Cho phép git push lên origin?", "options": ["(Recommended) Đồng ý git push lên origin (không force-push)", "Không"]}]  # i18n-allow
+    ans_body = "Created At: t1\nCompleted At: t2\nCreated At: t1\nCompleted At: t2\nA1: (Recommended) Đồng ý git push lên origin (không force-push)"  # i18n-allow
+    tfull_raw = "\n".join(json.dumps(x, ensure_ascii=False) for x in init_row + [
+        {"type": "PLANNER_RESPONSE", "step_index": 19, "tool_calls": [{"name": "ask_question"}]},
+        {"type": "GENERIC", "step_index": 20, "status": "DONE", "content": ans_body},
+    ]) + "\n"
+    for repo in (r_repo, p_repo):
+        (repo / "transcript_full.jsonl").write_text(tfull_raw, encoding="utf-8")
+    ask_pre = lambda r: {"conversationId": sid, "stepIdx": 20, "transcriptPath": str(r / "transcript.jsonl"), "toolCall": {"id": "c_res_20", "name": "ask_question", "args": {"questions": qs}}}
+    run_both("PreToolUse", ask_pre)
+    run_both("PostToolUse", ask_pre)
+    r_ok, p_ok = run_both("PreToolUse", lambda r: _cmd_payload(r, sid, "git push origin dev"))
+    assert_full_json_parity(r_ok, p_ok)
+    assert _extract_decision_kind(r_ok) == "allow"
+
+
