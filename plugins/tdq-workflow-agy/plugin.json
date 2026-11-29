@@ -1,14 +1,14 @@
 {
   "name": "tdq-workflow-agy",
   "displayName": "TDQ Workflow (Antigravity)",
-  "version": "0.111.0",
+  "version": "2.0.0",
   "repository": "https://github.com/TDQUOC/TDQ-Workflow-Antigravity",
-  "description": "Spec-driven engineering workflow for Google Antigravity: intake -> spec -> plan -> implement -> QC -> report. Includes 23 [TDQ:*] lifecycle gates, LSP-first 3-tier search discipline, Chrome DevTools & Archify verification, and 8 domain subagents.",
+  "description": "AGY-Native v2.0.0 engineering workflow for Google Antigravity: zero-ceremony Fast Path, guided Deep Path (spec -> plan -> implement -> QC -> report), direct O(1) Rust hooks, LSP-first search, and Archify deliverables.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "/tdq-intake Open a new feature/bugfix/hotfix request under TDQ Workflow",
-    "/tdq-check-status Recover or inspect current TDQ request state from disk evidence",
-    "/tdq-setup Verify and configure 3-tier search (LSP, Graphify, Chrome DevTools)"
+    "/tdq-deep Open or resume a TDQ Deep Path / Express engineering request",
+    "/tdq-spec Draft a specification with Archify BA preview for approval",
+    "/tdq-setup Verify 3-tier search (LSP, Graphify, MCP) and trust external MCP servers"
   ],
   "author": {
     "name": "TDQ"
@@ -17,11 +17,11 @@
   "keywords": [
     "tdq-workflow-agy",
     "tdq-workflow",
+    "antigravity",
     "spec-driven",
     "sdd",
     "lsp",
     "qc",
-    "hooks",
-    "antigravity"
+    "hooks"
   ]
 }

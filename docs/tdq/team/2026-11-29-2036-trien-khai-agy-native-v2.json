@@ -1,10 +1,10 @@
 {
   "slug": "2026-11-29-2036-trien-khai-agy-native-v2",
   "plan_file": "docs\\tdq\\plan\\2026-11-29-2036-trien-khai-agy-native-v2.md",
-  "plan_sha": "fece7ac26cd0be75f0ae5acb48c576a47a4cf7432adf78df1c2cebdb32e6a1fe",
+  "plan_sha": "7f26a6dd1e933dfdaa90aafadd41cced212ea1c38f2939a929d7d7cb4952cc83",
   "projection_version": "v1",
   "projection_mode": "explicit",
-  "plan_assignment_sha": "ca2042a38d5576373e04ad4961146586e773b830d4a22120cca654d4d91ff508",
+  "plan_assignment_sha": "8f8a5782d20e89ac93e86dcbfacd0db1f3a88c7df2f74d306939ebd9aa842f9f",
   "tasks": {
     "T1.1": {
       "quyet_dinh": "tu_lam",
@@ -42,14 +42,33 @@
       "dot": 1
     },
     "T2.1": {
-      "quyet_dinh": "giao",
-      "ly_do": "",
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
       "vung_file": [
         "plugins/tdq-workflow-agy/plugin.json",
         "plugins/tdq-workflow-agy/hooks.json",
+        "plugins/tdq-workflow-agy/tdq-config.json",
         "plugins/tdq-workflow-agy/rules/AGENTS.md",
         "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md",
+        "plugins/tdq-workflow-agy/rules/domain-mcp-first.md",
         "plugins/tdq-workflow-agy/agents/tdq-reviewer.md",
+        "plugins/tdq-workflow-agy/agents/tdq-explorer.md",
+        "plugins/tdq-workflow-agy/agents/tdq-implementer.md",
+        "plugins/tdq-workflow-agy/agents/tdq-qc-tester.md",
+        "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
+        "plugins/tdq-workflow-agy/skills/tdq-spec/SKILL.md",
+        "plugins/tdq-workflow-agy/skills/tdq-plan/SKILL.md",
+        "plugins/tdq-workflow-agy/skills/tdq-qc-report/SKILL.md",
+        "plugins/tdq-workflow-agy/skills/tdq-setup/SKILL.md",
+        "skills/tdq-deep/SKILL.md",
+        "skills/tdq-spec/SKILL.md",
+        "skills/tdq-plan/SKILL.md",
+        "skills/tdq-qc-report/SKILL.md",
+        "skills/tdq-setup/SKILL.md",
+        "agents/tdq-reviewer.md",
+        "agents/tdq-explorer.md",
+        "agents/tdq-implementer.md",
+        "agents/tdq-qc-tester.md",
         "tools/patches/gate_guidance.json",
         "tdq-config.json",
         "tests/test_agy_v2_budget.py"
