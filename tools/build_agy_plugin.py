@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile TDQ-Workflow v0.109.0 source into plugins/tdq-workflow-agy/."""
+"""Compile TDQ-Workflow v0.110.0 source into plugins/tdq-workflow-agy/."""
 import argparse
 import hashlib
 import json
@@ -617,7 +617,7 @@ def build(
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Compile TDQ-Workflow v0.109.0 into Antigravity plugin.")
+    ap = argparse.ArgumentParser(description="Compile TDQ-Workflow v0.110.0 into Antigravity plugin.")
     ap.add_argument("--upstream", type=Path, default=DEFAULT_UPSTREAM, help="Source TDQ-Workflow directory.")
     ap.add_argument("--output", type=Path, default=PLUGIN_OUT, help="Destination compiled plugin directory.")
     ap.add_argument(
