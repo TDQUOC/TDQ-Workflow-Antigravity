@@ -91,5 +91,5 @@ Request `2026-11-29-2036-trien-khai-agy-native-v2` · lane full · opened at 202
 - **Xác minh:** `cargo test` `70/70` · `pytest tests/` `2,928/2,928` (`+714` subtests) · `tdq_simulate_verify` `core_gate=PASS` · `agy plugin validate --strict` `0 findings` · `tdq-qc-tester` `ultra` `VERDICT: PASS everything`.
 <!-- tdq-archify-binding:start -->
 <!-- manifest: 2026-11-29-2036-trien-khai-agy-native-v2.manifest.json -->
-<!-- manifest_digest: e9726ba0d725287237dea0765a1dd72316e2bc9102a8f1ceb22b57fb0c654074 -->
+<!-- manifest_digest: 020ce5a293d92ff4be0f1eb521fbf7e1893eef7539fbef33245ccf4fad7eae37 -->
 <!-- tdq-archify-binding:end -->

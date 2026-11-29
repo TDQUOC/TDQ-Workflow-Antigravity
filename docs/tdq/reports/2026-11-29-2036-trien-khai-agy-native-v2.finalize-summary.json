@@ -11,7 +11,7 @@
     "bytes": 1497
   },
   "artifact": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2036-trien-khai-agy-native-v2.8f3861df15f7473f8ff237dd195a73c5.html",
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2036-trien-khai-agy-native-v2.3a2d2ac21d0649f883f81ab331bd4f3a.html",
     "sha256": "18953ed4825df754e1daae7e2a257cee6071ddef3a1b825c80a9a68fdb284a38",
     "bytes": 862889
   },
@@ -28,11 +28,11 @@
     "truncated": false
   },
   "evidence": {
-    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2036-trien-khai-agy-native-v2.8f3861df15f7473f8ff237dd195a73c5.finalize.json",
-    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2036-trien-khai-agy-native-v2.8f3861df15f7473f8ff237dd195a73c5.finalize-summary.json"
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2036-trien-khai-agy-native-v2.3a2d2ac21d0649f883f81ab331bd4f3a.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2036-trien-khai-agy-native-v2.3a2d2ac21d0649f883f81ab331bd4f3a.finalize-summary.json"
   },
   "visualReview": "not-requested",
-  "durationMs": 1887,
+  "durationMs": 1924,
   "browserCheck": {
     "requested": false,
     "ran": false

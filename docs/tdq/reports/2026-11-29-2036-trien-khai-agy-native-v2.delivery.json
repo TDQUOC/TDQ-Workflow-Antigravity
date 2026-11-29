@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "receiptId": "f95f979d-fdd1-4377-a72b-f0b315aa252b",
+  "receiptId": "35f865b5-4a01-403e-864c-eec1ea7f1553",
   "status": "current",
   "command": "deliver",
   "type": "explainer",
   "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-2036-trien-khai-agy-native-v2\\report-final.archify.md",
-  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2036-trien-khai-agy-native-v2.8f3861df15f7473f8ff237dd195a73c5.html",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2036-trien-khai-agy-native-v2.3a2d2ac21d0649f883f81ab331bd4f3a.html",
   "specification": {
     "sha256": "22612f6a6c8e3b2b18a128c2ce168e91ecf7410802e8b9531a06b8c98c32f1d0",
     "bytes": 1497
@@ -15,7 +15,7 @@
     "bytes": 862889
   },
   "explainer": {
-    "preparedSha256": "e38123c8584347dd39be45b44d14f38f2945ae7b413a7e3f2c03bb51dba4ba3e",
+    "preparedSha256": "0ba0fa86a2fac575f8e5d0c5b11209ca1ad1773666b9885adf37dfd32c2964cf",
     "dependencies": [
       {
         "kind": "diagram-spec",
