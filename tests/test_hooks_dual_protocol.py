@@ -579,12 +579,12 @@ def test_ec17_command_gate_rtk_collapse_and_setup_notice(tmp_path):
     git_rows = _common.turn_rows(str(repo), {"cwd": str(repo), "conversation_id": "conv-ec17-git"})
     assert any(r.get("kind") == "block" and r.get("code") == "GIT" for r in git_rows)
 
-    # 3. git status with fake rtk shim -> allow + overwrite.CommandLine = "rtk git status"
+    # 3. Selective RTK skip: git status allowed without overwrite; git log -n 5 rewritten via fake rtk shim
     status_res = _run_hook(
         "command_gate.py",
         {
             "workspacePaths": [str(repo)],
-            "conversation_id": "conv-ec17-rtk",
+            "conversation_id": "conv-ec17-rtk-skip",
             "tool_name": "run_command",
             "tool_input": {"CommandLine": "git status"},
         },
@@ -593,9 +593,24 @@ def test_ec17_command_gate_rtk_collapse_and_setup_notice(tmp_path):
         extra_env=rtk_env,
     )
     assert status_res.returncode == 0
-    assert json.loads(status_res.stdout.strip()) == {
+    assert json.loads(status_res.stdout.strip()) == {"decision": "allow"}
+
+    log_res = _run_hook(
+        "command_gate.py",
+        {
+            "workspacePaths": [str(repo)],
+            "conversation_id": "conv-ec17-rtk",
+            "tool_name": "run_command",
+            "tool_input": {"CommandLine": "git log -n 5"},
+        },
+        event="PreToolUse",
+        cwd=PLUGIN_DIR,
+        extra_env=rtk_env,
+    )
+    assert log_res.returncode == 0
+    assert json.loads(log_res.stdout.strip()) == {
         "decision": "allow",
-        "overwrite": {"CommandLine": "rtk git status"},
+        "overwrite": {"CommandLine": "rtk git log -n 5"},
     }
 
     # 4. Compiled session_start.py without rtk on PATH emits [TDQ:SETUP] --with-rtk once, skips when muted

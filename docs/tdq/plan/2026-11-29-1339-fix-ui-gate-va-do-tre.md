@@ -188,7 +188,8 @@ Trạng thái plan: ĐÃ DUYỆT
 
 ## P3 — Đóng gói AGY, Đồng bộ Cục bộ, Graphify/Master Map, Benchmark & Full Suite
 
-- [ ] **T3.1** (e6m) Biên dịch `plugins/tdq-workflow-agy/` (`0.111.0`), `agy plugin validate --strict`, cập nhật & chạy `tools/install_agy_plugin.py` (giữ direct binary + Caveman bỏ `lsp`) và `tools/run_full_verification.py` — Test: `py -3 -X utf8 -m pytest tests/test_agy_plugin_validate.py tests/test_tdq_rust_cli.py -q`
+- [x] **T3.1** (e6m) Biên dịch `plugins/tdq-workflow-agy/` (`0.111.0`), `agy plugin validate --strict`, cập nhật & chạy `tools/install_agy_plugin.py` (giữ direct binary + Caveman bỏ `lsp`) và `tools/run_full_verification.py` — Test: `py -3 -X utf8 -m pytest tests/test_agy_plugin_validate.py tests/test_tdq_rust_cli.py -q`
+  - Tiến độ: Đã đóng gói `plugins/tdq-workflow-agy/` `0.111.0`, `agy.exe plugin validate --strict` `0` findings, cài `241` tệp sang `~/.gemini/` (SHA-256 3 chiều khớp, `lsp` bỏ bọc Caveman), `run_full_verification.py --allow-host-only-skew` đạt `28/28`, và `62 passed` trên 5 suite kiểm isolation + validate + CLI (`test_rust_dispatch_parity.py` + `test_rust_latency_benchmark.py` cũng đạt `0` lỗi).
   - Req: `Spec §1 Nhóm B1, C, §2 #3, #5, §6 Q3, Q5, Q8` · Ngoài phạm vi: Không ghi đè tệp cá nhân ngoài `~/.gemini/config/plugins/tdq-workflow-agy/` và `~/.gemini/config/config.json` (nếu cần)
   - Chạm: `tools/install_agy_plugin.py`, `plugins/tdq-workflow-agy/plugin.json`, `plugins/tdq-workflow-agy/manifest.json`, `plugins/tdq-workflow-agy/README.md`, `plugins/tdq-workflow-agy/scripts/tdq_rust_cli.py`, `plugins/tdq-workflow-agy/bin/tdq-dispatch.exe`, `plugins/tdq-workflow-agy/bin/tdq-dispatch-linux-x86_64`, `plugins/tdq-workflow-agy/bin/tdq-dispatch-darwin-arm64`
   - Cần: `T2.1`, `T2.2`, `T2.3`, `T2.4`

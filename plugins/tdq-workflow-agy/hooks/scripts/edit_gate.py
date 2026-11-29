@@ -180,6 +180,19 @@ def _kiem_p1_zero_downgrade(cwd, payload, state):
     return True
 
 
+def _strip_worktree_rel_prefix(rel_path):
+    """Strip .tdq-worktrees/<slug>/<task>/ prefix so inner docs/ and state paths match."""
+    norm = str(rel_path or "").replace("\\", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    prefix = ".tdq-worktrees/"
+    if len(norm) > len(prefix) and norm[:len(prefix)].lower() == prefix:
+        parts = norm[len(prefix):].split("/", 2)
+        if len(parts) == 3 and parts[2]:
+            return parts[2]
+    return norm
+
+
 def main():
     payload = read_payload()
     cwd = payload_cwd(payload)
@@ -200,6 +213,7 @@ def main():
         rel_target = os.path.relpath(abs_target, os.path.realpath(cwd))
     except ValueError:
         rel_target = abs_target
+    logical_low = _strip_worktree_rel_prefix(rel_target).lower()
 
     log_rel = today_log_rel()
     log_dir = os.path.realpath(os.path.join(cwd, "docs", "workinglog"))
@@ -218,8 +232,16 @@ def main():
     abs_norm = os.path.normcase(os.path.normpath(abs_target))
     state_norm = os.path.normcase(os.path.normpath(state_file))
     state_md_norm = os.path.normcase(os.path.normpath(state_md))
-    in_runtime = within(abs_target, runtime_dir)
-    is_protected_state = abs_norm in (state_norm, state_md_norm) or in_runtime
+    in_runtime = (
+        within(abs_target, runtime_dir)
+        or logical_low == "docs/tdq/.tdq-runtime"
+        or logical_low.startswith("docs/tdq/.tdq-runtime/")
+    )
+    is_state_mirror = (
+        abs_norm in (state_norm, state_md_norm)
+        or logical_low in ("docs/tdq/state.json", "docs/tdq/state.md")
+    )
+    is_protected_state = is_state_mirror or in_runtime
     if is_protected_state and (payload.get("agent_id") or payload.get("agentId") or is_agy()):
         block(cwd, payload, "TDQ:STATE", [
             "A sub-agent may not write TDQ state, runtime files, or generated mirrors.",
@@ -232,7 +254,7 @@ def main():
             "Only verified TDQ hooks manage single-turn runtime files.",
         ])
         return
-    if abs_norm in (state_norm, state_md_norm):
+    if is_state_mirror:
         remind(cwd, payload, "TDQ:STATE", [
             "Do not hand-edit the state file — write it through the CLI.",
             "How: python3 scripts/tdq_state.py set <key>=<value> (or approve/init/reset).",
@@ -242,7 +264,7 @@ def main():
     state = load(cwd)
     if state is None or not state.get("active_request"):
         return
-    if within(abs_target, os.path.realpath(os.path.join(cwd, "docs"))):
+    if within(abs_target, os.path.realpath(os.path.join(cwd, "docs"))) or logical_low == "docs" or logical_low.startswith("docs/"):
         return  # docs/** needs no reminder: brief/spec/plan/research/log
     if _kiem_p0_runtime_guard(cwd, payload, state):
         return

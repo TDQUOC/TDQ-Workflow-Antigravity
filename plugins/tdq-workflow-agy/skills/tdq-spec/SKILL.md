@@ -82,7 +82,7 @@ Selected `deep_ultracode` spec review follows the [Ultracode contract](../tdq-co
    quote that block as an example, label the quote right before it, in the user's document
    language: "(template — for later questions, not this turn's question)". The point: someone
    re-reading the transcript must not mistake it for a question being asked again.
-   Then present the approval via the native question UI (or end the turn for chat reply on CLI hosts without UI). Do not write plan. The user comments
+   Then present the approval via `ask_question` native UI (fall back to ending the turn for chat reply on CLI hosts without popup UI). Do not write plan. The user comments
    instead of approving → fix the spec, bump the version number, present again, wait again.
 
 5. **The user approves → record it IMMEDIATELY:**

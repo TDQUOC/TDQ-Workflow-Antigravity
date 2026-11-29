@@ -440,11 +440,24 @@ def _apply_agy_normalization(payload, event):
     return has_args
 
 
+_AGY_EVENT_ALIASES = {
+    "pre_tool_use": "PreToolUse",
+    "post_tool_use": "PostToolUse",
+    "pre_invocation": "PreInvocation",
+    "post_invocation": "PostInvocation",
+    "session_start": "SessionStart",
+    "user_prompt_submit": "UserPromptSubmit",
+    "stop": "Stop",
+}
+
+
 def normalize_payload(raw, event=None):
     """Normalize Antigravity 2.0 and Claude Code hook payloads into one canonical dict."""
     resolved_event = event if event is not None else _parse_event_flag()
     if not resolved_event and isinstance(raw, dict) and raw.get("hookEventName"):
         resolved_event = str(raw.get("hookEventName"))
+    if resolved_event:
+        resolved_event = _AGY_EVENT_ALIASES.get(str(resolved_event).strip().lower(), str(resolved_event))
     agy = _is_antigravity_payload(raw, event=resolved_event)
     _RUNTIME_STATE.update({
         "event": resolved_event or None,
@@ -470,6 +483,13 @@ def normalize_payload(raw, event=None):
     else:
         _RUNTIME_STATE["raw_tool_name"] = str(payload.get("tool_name") or "")
     _sanitize_payload_fields(payload, has_args)
+    if (
+        agy
+        and str(payload.get("hook_event_name") or "") == "PreToolUse"
+        and payload.get("tool_name") in ("ask_question", "ask_user_question")
+        and _RUNTIME_STATE.get("raw_tool_name") != "call_mcp_tool"
+    ):
+        maybe_stash_pending_ui_call_py(payload)
     return payload
 
 
@@ -694,14 +714,15 @@ def write_turn_meta(cwd, conv_id, meta):
 
 
 def mark_turn_closed(cwd, conv_id):
-    """Set turn_closed=True and clear git_grants in turn-meta-<sid>.json."""
+    """Set turn_closed=True and clear git_grants and pending_ui_call in turn-meta-<sid>.json."""
     if not conv_id:
         return
     meta = read_turn_meta(cwd, conv_id)
-    if meta.get("turn_closed") is True and not meta.get("git_grants"):
+    if meta.get("turn_closed") is True and not meta.get("git_grants") and "pending_ui_call" not in meta:
         return
     meta["turn_closed"] = True
     meta["git_grants"] = []
+    meta.pop("pending_ui_call", None)
     write_turn_meta(cwd, conv_id, meta)
 
 
@@ -1409,3 +1430,240 @@ def detect_subagent(payload, cwd):
         except (OSError, ValueError):
             pass
     return {"is_subagent": False, "role": None, "task": ""}
+
+
+_TRANSCRIPT_TAIL_BYTES = 524288
+_UI_TICKET_MAX_AGE_SECS = 1800
+_AGY_UI_LINE_ANS_RE = re.compile(r"^\s*a(\d+):\s*(.*)$", re.IGNORECASE)
+_AGY_CID_TEXT_RE = re.compile(
+    r"""(?i)(?:conversation_?id|agent_?id|conversation://)["':=\s]*([A-Za-z0-9_-]{8,64})"""
+)
+
+
+def clear_pending_ui_ticket_py(cwd, sid):
+    """Remove pending_ui_call from turn-meta-<sid>.json if present."""
+    if not sid:
+        return
+    meta = read_turn_meta(cwd, sid)
+    if not isinstance(meta, dict) or "pending_ui_call" not in meta:
+        return
+    meta.pop("pending_ui_call", None)
+    write_turn_meta(cwd, sid, meta)
+
+
+def extract_step_idx(payload):
+    """Return Antigravity integer stepIdx across casing aliases, or None."""
+    if not isinstance(payload, dict):
+        return None
+    for key in ("stepIdx", "step_idx", "stepIndex", "step_index"):
+        val = payload.get(key)
+        if isinstance(val, int) and not isinstance(val, bool):
+            return val
+        if isinstance(val, str) and val.strip().lstrip("-").isdigit():
+            try:
+                return int(val.strip())
+            except ValueError:
+                pass
+    return None
+
+
+def _resolve_transcript_read_path(tpath):
+    if not isinstance(tpath, str) or not tpath.strip():
+        return None
+    parent = os.path.dirname(tpath)
+    if parent:
+        full = os.path.join(parent, "transcript_full.jsonl")
+        if os.path.isfile(full):
+            return full
+    return tpath if os.path.isfile(tpath) else None
+
+
+def _read_tail_jsonl_records(path, max_bytes=_TRANSCRIPT_TAIL_BYTES):
+    recs = []
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            start = max(0, fh.tell() - max_bytes)
+            fh.seek(start)
+            if start > 0:
+                fh.readline()
+            for raw_line in fh:
+                line = raw_line.decode("utf-8", "replace").strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                    if isinstance(obj, dict):
+                        recs.append(obj)
+                except ValueError:
+                    continue
+    except OSError:
+        return []
+    return recs
+
+
+def _planner_calls_match(recs, generic_pos, expected_tools):
+    planner = next(
+        (r for r in reversed(recs[:generic_pos]) if r.get("type") == "PLANNER_RESPONSE"),
+        None,
+    )
+    if not isinstance(planner, dict):
+        return True
+    calls = planner.get("tool_calls") or planner.get("toolCalls")
+    if not isinstance(calls, list) or not calls:
+        return True
+    names = []
+    for c in calls:
+        if not isinstance(c, dict):
+            continue
+        raw = str(c.get("name") or c.get("tool_name") or c.get("toolName") or "").strip()
+        if raw.startswith("CORTEX_STEP_TYPE_"):
+            raw = raw[len("CORTEX_STEP_TYPE_"):]
+        if raw:
+            names.append(raw.lower())
+    if not names:
+        return True
+    exp_set = {t.lower() for t in expected_tools}
+    return any(n in exp_set for n in names)
+
+
+def _strip_agy_header_lines(raw):
+    in_header = True
+    kept = []
+    for line in str(raw or "").splitlines():
+        trimmed = line.strip()
+        if in_header:
+            low = trimmed.lower()
+            if not trimmed or low.startswith(("created at:", "completed at:")):
+                continue
+            in_header = False
+        kept.append(line)
+    return "\n".join(kept).strip()
+
+
+def parse_strict_a_answers_py(raw_text, total_questions):
+    """Parse strictly ^A<n>: keyed answers without bare single-question fallback."""
+    if total_questions <= 0:
+        return {}
+    out = {}
+    cur_idx = None
+    for line in str(raw_text or "").splitlines():
+        m = _AGY_UI_LINE_ANS_RE.match(line)
+        if m:
+            idx = int(m.group(1)) - 1
+            if idx >= 0:
+                cur_idx = idx
+                out[idx] = m.group(2).strip()
+                continue
+        if cur_idx is not None and line.strip():
+            out[cur_idx] = (out[cur_idx] + "\n" + line.strip()).strip()
+    return out
+
+
+def read_agy_transcript_step_py(tpath, step_idx, expected_tools, total_questions):
+    """Read bounded tail of AGY transcriptPath for exact step_idx GENERIC UI result."""
+    real_path = _resolve_transcript_read_path(tpath)
+    if not real_path:
+        return "pending", ""
+    recs = _read_tail_jsonl_records(real_path)
+    pos = next(
+        (i for i in range(len(recs) - 1, -1, -1)
+         if recs[i].get("step_index") == step_idx and recs[i].get("type") == "GENERIC"),
+        None,
+    )
+    if pos is None:
+        return "pending", ""
+    rec = recs[pos]
+    if str(rec.get("error") or "").strip():
+        return "cancelled", ""
+    status = str(rec.get("status") or "").strip().upper()
+    if status in ("CANCELLED", "CANCELED", "ERROR", "FAILED", "REJECTED"):
+        return "cancelled", ""
+    if status != "DONE":
+        return "pending", ""
+    if not _planner_calls_match(recs, pos, expected_tools):
+        return "cancelled", ""
+    raw = str(rec.get("content") or rec.get("text") or "")
+    body = _strip_agy_header_lines(raw)
+    ans = parse_strict_a_answers_py(body, total_questions)
+    if total_questions > 0 and all(str(ans.get(i) or "").strip() for i in range(total_questions)):
+        return "ready", body
+    return "cancelled", ""
+
+
+def extract_spawned_cid_transcript_py(payload):
+    """Fallback conversationId extractor for AGY PostToolUse(invoke_subagent) via transcriptPath."""
+    step_idx = extract_step_idx(payload)
+    tpath = (payload or {}).get("transcriptPath") or (payload or {}).get("transcript_path")
+    real_path = _resolve_transcript_read_path(tpath) if step_idx is not None else None
+    if not real_path:
+        return None
+    recs = _read_tail_jsonl_records(real_path)
+    rec = next(
+        (r for r in reversed(recs)
+         if r.get("step_index") == step_idx
+         and r.get("type") in ("GENERIC", "TOOL_RESPONSE")
+         and not str(r.get("error") or "").strip()),
+        None,
+    )
+    if not rec:
+        return None
+    for key in ("conversationId", "agentId"):
+        val = str(rec.get(key) or "").strip()
+        if val:
+            return val
+    content = str(rec.get("content") or rec.get("text") or "")
+    if content.strip().startswith("{"):
+        try:
+            obj = json.loads(content)
+            for cand in (
+                (obj.get("result") or {}).get("conversationId") if isinstance(obj.get("result"), dict) else None,
+                obj.get("conversationId"),
+                obj.get("agentId"),
+            ):
+                if isinstance(cand, str) and cand.strip():
+                    return cand.strip()
+        except ValueError:
+            pass
+    m = _AGY_CID_TEXT_RE.search(content)
+    return m.group(1).strip() if m else None
+
+
+def _log_ui_common(msg):
+    _log(msg)
+
+
+def maybe_stash_pending_ui_call_py(payload, cwd=None):
+    """Stash ask_question ticket on AGY PreToolUse for PostToolUse transcriptPath bridge."""
+    root = cwd or payload_cwd(payload)
+    sid = session_id(payload)
+    if not sid or _RUNTIME_STATE.get("raw_tool_name") == "call_mcp_tool":
+        return
+    if (detect_subagent(payload, root).get("is_subagent") or payload.get("agent_id")
+            or payload.get("agentId") or payload.get("agent_type") or payload.get("agentType")):
+        return
+    tinput = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    questions = tinput.get("questions") if isinstance(tinput.get("questions"), list) else []
+    step_idx = extract_step_idx(payload)
+    if not questions and step_idx is None:
+        return
+    meta = read_turn_meta(root, sid)
+    if meta.get("turn_closed") is True:
+        _log_ui_common(f"ui stash skipped sid={sid} reason=turn_closed")
+        return
+    tc = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
+    call_id = str(tc.get("id") or payload.get("toolCallId") or "")
+    st = tdq_state.load(root, heal=False) or {}
+    gate = tdq_state.cong_dang_cho(st, cwd=root)
+    from datetime import timezone
+    meta["pending_ui_call"] = {
+        "step_idx": step_idx,
+        "tool_call_id": call_id,
+        "tool_name": str(payload.get("tool_name") or "ask_question"),
+        "questions": questions,
+        "pending_gate": gate,
+        "captured_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "transcript_path": payload.get("transcriptPath") or payload.get("transcript_path"),
+    }
+    write_turn_meta(root, sid, meta)
+    _log_ui_common(f"ui ticket_stashed sid={sid} step_idx={step_idx} gate={gate}")

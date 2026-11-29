@@ -66,6 +66,7 @@ def _isolate_agy_env(
     monkeypatch.setenv("TDQ_HOST", "antigravity")
     monkeypatch.setenv("TDQ_LOG", os.environ.get("TDQ_LOG", "1"))
     monkeypatch.setenv("TDQ_KHONG_CHAM_MAY", "1" if dry else "0")
+    monkeypatch.setattr(tdq_lsp, "__file__", str(SCRIPTS_DIR / "tdq_lsp.py"))
 
 
 def test_scan_json_on_synthetic_agy_home_zero_claude_debt(
