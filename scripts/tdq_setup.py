@@ -2461,17 +2461,62 @@ def _active_agy_plugin_root(home: Optional[Path] = None) -> str:
     return GOC_REPO
 
 
+_TDQ_TOOLS_BLOCK_RE = re.compile(
+    r"(?:\r?\n)*[ \t]*<!-- TDQ:TOOLS -->.*?<!-- /TDQ:TOOLS -->[ \t]*(?:\r?\n)*",
+    re.DOTALL,
+)
+
+
+def _atomic_write_utf8(target: Path, content: str) -> None:
+    """Write UTF-8 text atomically via a sibling temp file and os.replace."""
+    fd, tmp_name = tempfile.mkstemp(prefix=".gemini-md-", suffix=".tmp", dir=str(target.parent))
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(content.encode("utf-8"))
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, target)
+    except OSError:
+        if os.path.lexists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+
+
+def strip_tdq_block_from_gemini_md(gemini_md_path: Path | str) -> bool:
+    """Strip legacy <!-- TDQ:TOOLS --> block from GEMINI.md while preserving personal content."""
+    target = Path(gemini_md_path).expanduser()
+    if not target.is_file():
+        return False
+    original = target.read_bytes().decode("utf-8")
+    if MOC_MO not in original or MOC_DONG not in original:
+        return False
+    bom = "\ufeff" if original.startswith("\ufeff") else ""
+    body = original[len(bom):]
+    nl = "\r\n" if "\r\n" in body else "\n"
+
+    def _replace(match: re.Match[str]) -> str:
+        if match.start() == 0:
+            return ""
+        if match.end() == len(body):
+            return nl
+        return nl * 2
+
+    cleaned = bom + _TDQ_TOOLS_BLOCK_RE.sub(_replace, body)
+    if cleaned == original:
+        return False
+    _atomic_write_utf8(target, cleaned)
+    _log(f"stripped legacy TDQ:TOOLS block from {target}")
+    return True
+
+
 def pin_agy_gemini_md(
-    gemini_md_path: Optional[str] = None, plugin_root: Optional[str] = None
+    gemini_md_path: str | None = None, plugin_root: str | None = None
 ) -> bool:
-    """Pin the Antigravity <!-- TDQ:TOOLS --> block atomically into ~/.gemini/GEMINI.md."""
+    """Clean any legacy <!-- TDQ:TOOLS --> block from ~/.gemini/GEMINI.md (AGY v2 no-pin)."""
+    _ = plugin_root
     home = _resolve_home()
     target = Path(gemini_md_path).expanduser() if gemini_md_path else (home / ".gemini" / "GEMINI.md")
-    root = plugin_root or _active_agy_plugin_root(home)
-    block = f"{MOC_MO}\n{khoi_huong_dan_agy(root)}\n{MOC_DONG}"
-    if len(block.encode("utf-8")) >= GEMINI_PIN_MAX_BYTES:
-        raise ValueError(f"Antigravity GEMINI pin exceeds {GEMINI_PIN_MAX_BYTES} bytes")
-    return _ORIG_GHIM_HUONG_DAN(str(target), goc=root, khoi_fn=khoi_huong_dan_agy)
+    return strip_tdq_block_from_gemini_md(target)
 
 
 def _find_archify_for_home(home: Path) -> Optional[Path]:
@@ -2723,31 +2768,25 @@ def _run_agy_plugin_cmd(args: list[str], home: Path) -> tuple[bool, str]:
 
 
 def _inspect_gemini_md(home: Path) -> dict[str, Any]:
-    """Inspect ~/.gemini/GEMINI.md presence, markers, byte size, and Antigravity compliance."""
+    """Inspect ~/.gemini/GEMINI.md presence, legacy TDQ block status, and byte size."""
     path = home / ".gemini" / "GEMINI.md"
     if not path.is_file():
         return {
             "path": str(path), "exists": False, "pinned": False,
-            "bytes": 0, "under_budget": True, "valid_agy_pin": False,
+            "bytes": 0, "under_budget": True, "valid_agy_pin": True, "clean": True,
         }
     raw = path.read_bytes()
     text = raw.decode("utf-8", errors="replace")
     pinned = (MOC_MO in text) and (MOC_DONG in text)
-    forbidden = ("mcp__lsp__", "CLAUDE_" + "PLUGIN_ROOT", "EnterPlanMode", "AskUserQuestion")
-    required = ("start_lsp", "tdq-intake", "/plan", "ask_question")
-    valid_pin = (
-        pinned
-        and len(raw) < GEMINI_PIN_MAX_BYTES
-        and all(tok in text for tok in required)
-        and not any(tok in text for tok in forbidden)
-    )
+    clean = not pinned
     return {
         "path": str(path),
         "exists": True,
         "pinned": pinned,
         "bytes": len(raw),
         "under_budget": len(raw) < GEMINI_PIN_MAX_BYTES,
-        "valid_agy_pin": valid_pin,
+        "valid_agy_pin": clean,
+        "clean": clean,
     }
 
 
@@ -2833,8 +2872,8 @@ def _build_manifest_actions(
     actions: list[dict[str, Any]] = []
     if not lsp_core["ok"]:
         actions.append({"id": "fix_core_lsp", "category": "core", "blocking": True})
-    if not gemini_info["valid_agy_pin"]:
-        actions.append({"id": "pin_gemini_md", "category": "core", "blocking": True})
+    if gemini_info.get("pinned"):
+        actions.append({"id": "clean_gemini_md", "category": "core", "blocking": False})
     if not rtk_ok:
         actions.append({"id": "install_rtk_rg", "category": "addon", "blocking": False})
     if not caveman_info.get("active"):
@@ -3208,10 +3247,10 @@ def apply_setup_manifest(
         addons_res = _apply_addons_agy(project, home, setupfully, dry_run, applied, skipped)
         optional_res = _apply_optional_companions_agy(home, setupfully, dry_run, applied, skipped)
     if _can_write_home(home):
-        if pin_agy_gemini_md(str(home / ".gemini" / "GEMINI.md"), _active_agy_plugin_root(home)):
-            applied.append("gemini_md_pinned")
+        if strip_tdq_block_from_gemini_md(home / ".gemini" / "GEMINI.md"):
+            applied.append("gemini_md_cleaned")
     else:
-        skipped.append("gemini_md_pin:dry_mode")
+        skipped.append("gemini_md_clean:dry_mode")
     fp, persisted = _persist_awaiting_restart_state(project, setupfully, state_dir)
     _write_setup_log(state_dir, f"apply_setup_manifest setupfully={setupfully} dry_run={dry_run}")
     _log(f"apply_setup_manifest status=awaiting_restart pending=True dry_run={dry_run}")
