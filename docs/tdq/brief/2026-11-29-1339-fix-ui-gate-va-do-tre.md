@@ -1,5 +1,7 @@
 # Brief — Xử lý triệt để lỗi duyệt UI `ask_question`, lệch kênh UI/chat và tối ưu độ trễ (Đợt 1 + Đợt 2)
 
+Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-conventions/references/soul.md
+
 - Mã yêu cầu: `2026-11-29-1339-fix-ui-gate-va-do-tre`
 - Nhánh: `feat/fix-ui-gate-va-do-tre` (từ `dev@3d8ea387`)
 - Tuyến: `full` (`work_kind=build`, `domain_id=code-build`, `loai_request=feat`)

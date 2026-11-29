@@ -287,6 +287,14 @@ class ProtocolTest(unittest.TestCase):
             os.path.join(ROOT, "scripts", "mcp_policy.py"),
             os.path.join(ROOT, "scripts", "tdq_codex.py"),
         }
+        # Spec 2026-11-29-1339-fix-ui-gate-va-do-tre: Antigravity PostToolUse omits tool_response
+        # per hooks.md:248, so AGY-only UI/subagent bridge helpers in `_common.py` and
+        # `prompt_context.py` mirror Rust `storage::PendingUiCall.transcript_path`. Claude Code
+        # hooks still never read `transcript_path`.
+        transcript_allowed = {
+            os.path.join(ROOT, "hooks", "scripts", "_common.py"),
+            os.path.join(ROOT, "hooks", "scripts", "prompt_context.py"),
+        }
         hits = []
         for folder in ("hooks", "scripts"):
             for root, _, files in os.walk(os.path.join(ROOT, folder)):
@@ -298,6 +306,8 @@ class ProtocolTest(unittest.TestCase):
                         text = f.read()
                     for pattern in (r"transcript_path", r'"deny"'):
                         if pattern == r'"deny"' and path in deny_allowed:
+                            continue
+                        if pattern == r"transcript_path" and path in transcript_allowed:
                             continue
                         if re.search(pattern, text):
                             hits.append(f"{path}: {pattern}")

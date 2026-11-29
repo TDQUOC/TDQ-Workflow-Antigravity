@@ -236,8 +236,9 @@ class CaDaDoTest(unittest.TestCase):
         # 2026-10-25: 3 → 4 (test_ask_gate, test_hook_windows, test_subagent_start, test_tdq_test).
         # 2026-11-28: nhac 4 → 5 (+test_rust_dispatch_parity tests Rust/Python parity for ask_gate.py);
         #             mods 10 → 11 (+test_claude_rust_hooks scans hooks/ + test_rust_dispatch_parity).
-        self.assertLessEqual(len(nhac), 5, sorted(nhac))
-        self.assertLessEqual(len(mods), 11, mods)
+        # 2026-11-29: nhac 5 → 6, mods 11 → 12 (+test_prompt_context exercises ask_gate.py AGY PreToolUse stash).
+        self.assertLessEqual(len(nhac), 6, sorted(nhac))
+        self.assertLessEqual(len(mods), 12, mods)
 
     def test_ban_kinh_ca_da_do_stop_gate(self):
         mods, ly_do = tdq_test.ban_kinh(["hooks/scripts/stop_gate.py"], ROOT)

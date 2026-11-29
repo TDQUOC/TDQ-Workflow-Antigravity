@@ -1047,8 +1047,10 @@ def main():
         else:
             waiting = ("the user to pick a mode" if pending == "mode"
                        else f"{pending} approval")
-            lines.append(f"[TDQ:APPROVE] Waiting for {waiting}. Open `ask_question` on IDE "
-                         f"(CLI fallback: \"{approve_hint(pending, planned)}\"); never guess.")
+            lines.append(
+                f"[TDQ:APPROVE] Waiting for {waiting} — NOT clearly an approval. "
+                f"Use `ask_question` (CLI: \"{approve_hint(pending, planned)}\")."
+            )
         lines.append(render_next(cwd, state, brief=True))
         # No dedupe: every turn must see the "do not guess an approval" warning again —
         # compacting it to "(same as last turn)" here would swallow that very safety warning.
