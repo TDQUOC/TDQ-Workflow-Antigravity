@@ -200,7 +200,8 @@ Trạng thái plan: ĐÃ DUYỆT
   - Logic cốt lõi: Kiểm tra `install_agy_plugin.py` khi đồng bộ `--sync-local-mcp` gọi lại `caveman_config` để tháo bọc `lsp` nếu trước đó từng bật; chạy `build_agy_plugin.py --allow-host-only-skew`, `install_agy_plugin.py`, `agy plugin validate --strict` và `run_full_verification.py`.
   - Ca góc hiểm & Assert: Sót đường dẫn `Users/admin` hay thiếu file patch trong `plugins/tdq-workflow-agy/` → kiểm tra sạch bằng `run_full_verification.py` · `assert agy_findings == 0 and sha_3way_match`
 
-- [ ] **T3.2** (e5m) Tái tạo Graphify với `.graphifyignore`, đồng bộ Master Map `docs/architecture/` về `current`, kiểm `TDQ_LOG=0/1` trên binary cục bộ & chạy `bench_latency.py --runs 5` đối chứng — Test: `py -3 -X utf8 scripts/tdq_archify.py status`
+- [x] **T3.2** (e5m) Tái tạo Graphify với `.graphifyignore`, đồng bộ Master Map `docs/architecture/` về `current`, kiểm `TDQ_LOG=0/1` trên binary cục bộ & chạy `bench_latency.py --runs 5` đối chứng — Test: `py -3 -X utf8 scripts/tdq_archify.py status`
+  - Tiến độ: Đã tái tạo Graphify (`8.65 MB`, `7,026` nodes, `0` hits `plugins/tdq-workflow-agy/`), `tdq_archify sync-master` đạt `status=current` (`reasons=[]`), probe `TDQ_LOG=0/1` đạt `0`/`90` bytes, và xuất `bench-after.json` (`archify_rust_cli_hash=247.08 ms`, `hook_rust_pretool_bash_rtk=22.37 ms`, `archify_verify_report=532.06 ms`, `graphify_query_readonly=915.74 ms`).
   - Req: `Spec §1 Nhóm B1, B2, C, §4 #5–#9, §6 Q4, Q5, Q7, Q9` · Ngoài phạm vi: Không sửa mã sản phẩm nếu không có lỗi thật phát sinh từ phép đo
   - Chạm: `graphify-out/graph.json`, `docs/architecture/manifest.json`, `docs/architecture/index.html`, `docs/architecture/status.json`, `docs/tdq/artifacts/2026-11-29-1339-fix-ui-gate-va-do-tre/bench-after.json`
   - Cần: `T3.1`

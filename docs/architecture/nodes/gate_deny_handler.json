@@ -10,8 +10,8 @@
     "ast_symbol_sha256": "35364380690e6d1609cf0f8efb299ca6fab7b2a250a2168587e6952cc3194a95",
     "span_binding": {
       "path": "hooks/scripts/_common.py",
-      "line": 732,
-      "end_line": 774
+      "line": 742,
+      "end_line": 784
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "hooks/scripts/_common.py",
-      "line": 732,
-      "end_line": 774
+      "line": 742,
+      "end_line": 784
     }
   ],
   "reused_by": [

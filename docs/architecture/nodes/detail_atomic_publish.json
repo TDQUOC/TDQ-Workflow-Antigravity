@@ -10,8 +10,8 @@
     "ast_symbol_sha256": "6f471b6057bf5c303c8b598e75696e742cbb2945c66f84696ebd9b919aed0419",
     "span_binding": {
       "path": "scripts/archify_artifacts.py",
-      "line": 1205,
-      "end_line": 1228
+      "line": 1246,
+      "end_line": 1269
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "scripts/archify_artifacts.py",
-      "line": 1205,
-      "end_line": 1228
+      "line": 1246,
+      "end_line": 1269
     }
   ],
   "reused_by": [
