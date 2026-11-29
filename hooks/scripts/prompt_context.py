@@ -1025,8 +1025,14 @@ def _is_stale_or_nonhuman_grant_turn(payload, prev_meta, sig):
     src = str((payload or {}).get("source") or "").strip().lower()
     if src in ("compact", "resume", "system"):
         return True
+    if (prev_meta or {}).get("turn_closed") is not True:
+        return False
     prev_sig = str((prev_meta or {}).get("last_user_sig") or "")
-    return bool((prev_meta or {}).get("turn_closed") is True and sig and prev_sig and sig == prev_sig)
+    if sig and prev_sig and sig == prev_sig:
+        return True
+    psha = _prompt_sha(payload)
+    prev_psha = str((prev_meta or {}).get("prompt_sha") or "")
+    return bool(psha and prev_psha and psha == prev_psha and not str(sig or "").startswith("ui:"))
 
 
 def _mint_agy_turn_meta(cwd, payload, sid, sig):
@@ -1041,15 +1047,13 @@ def _mint_agy_turn_meta(cwd, payload, sid, sig):
     stale = _is_stale_or_nonhuman_grant_turn(payload, prev_meta, sig)
     if stale:
         grants = []
-        keep_closed = bool(prev_meta.get("turn_closed") is True)
     else:
         raw_prompt = str(payload.get("prompt") or payload.get("user_message") or payload.get("lastUserInput") or "")
         if not raw_prompt.strip():
             raw_prompt = _extract_transcript_human_prompt(payload.get("transcriptPath") or payload.get("transcript_path"))
         grants = extract_git_grants(raw_prompt)
-        keep_closed = False
     _RUNTIME_STATE["git_grants"] = list(grants)
-    write_turn_meta(cwd, sid, {"last_user_sig": sig, "turn_closed": keep_closed, "prompt_sha": _prompt_sha(payload), "phase_anchor": str(prev_meta.get("phase_anchor") or ""), "mode": str(st_cur.get("implement_mode") or ""), "git_grants": grants})
+    write_turn_meta(cwd, sid, {"last_user_sig": sig, "turn_closed": False, "prompt_sha": _prompt_sha(payload), "phase_anchor": str(prev_meta.get("phase_anchor") or ""), "mode": str(st_cur.get("implement_mode") or ""), "git_grants": grants})
     if grants:
         _info(f"prompt_context: git_grant minted sid={sid} grants={grants}")
 
