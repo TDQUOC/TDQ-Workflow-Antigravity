@@ -7,11 +7,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "hooks/scripts/stop_gate.py:main",
-    "ast_symbol_sha256": "16927558414c492898c8a84b5478f17143473c664a6d43c79e406f5332538548",
+    "ast_symbol_sha256": "7bf6dd1a6f204c94ffb8658bb488c45319f2130b08a4792b879d0f4d1e68e181",
     "span_binding": {
       "path": "hooks/scripts/stop_gate.py",
-      "line": 274,
-      "end_line": 387
+      "line": 283,
+      "end_line": 397
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "hooks/scripts/stop_gate.py",
-      "line": 274,
-      "end_line": 387
+      "line": 283,
+      "end_line": 397
     }
   ],
   "reused_by": [

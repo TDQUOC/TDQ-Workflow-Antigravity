@@ -5,14 +5,14 @@
   "status": "pass",
   "type": "lifecycle",
   "quality": "showcase",
-  "startedAt": "2026-11-28T15:50:06.177Z",
+  "startedAt": "2026-11-29T04:28:16.032Z",
   "specification": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\models\\pipeline-lifecycle.json",
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\tdq\\models\\pipeline-lifecycle.json",
     "sha256": "15c8bdede572f4eebed294b93d2c2a3545c85d87b9811dd1305b8bf4d2574bc1",
     "bytes": 4128
   },
   "artifact": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f25db07cd0b44e5e9704b950391bd2e4\\pipeline-lifecycle.html",
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\.staging.569c377ce68a4fada69818dbe6017f70\\pipeline-lifecycle.html",
     "sha256": "71a30a835c55ce430f5bde38452b25f274ad8f6bfe56c42b819648f13f522b8d",
     "bytes": 824757
   },
@@ -23,16 +23,16 @@
       "durationMs": null,
       "execution": "embedded-in-deliver",
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\8188_1795880992215\\node.EXE",
+        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\37984_1795926494800\\node.EXE",
         "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
         "deliver",
         "lifecycle",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\models\\pipeline-lifecycle.json",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f25db07cd0b44e5e9704b950391bd2e4\\pipeline-lifecycle.html",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\tdq\\models\\pipeline-lifecycle.json",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\.staging.569c377ce68a4fada69818dbe6017f70\\pipeline-lifecycle.html",
         "--quality",
         "showcase",
         "--repo-root",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2",
         "--json"
       ],
       "receipt": {
@@ -56,28 +56,28 @@
     "deliver": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 567,
+      "durationMs": 566,
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\8188_1795880992215\\node.EXE",
+        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\37984_1795926494800\\node.EXE",
         "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
         "deliver",
         "lifecycle",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\models\\pipeline-lifecycle.json",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f25db07cd0b44e5e9704b950391bd2e4\\pipeline-lifecycle.html",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\tdq\\models\\pipeline-lifecycle.json",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\.staging.569c377ce68a4fada69818dbe6017f70\\pipeline-lifecycle.html",
         "--quality",
         "showcase",
         "--repo-root",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2",
         "--json"
       ],
       "receipt": {
         "schemaVersion": 1,
-        "receiptId": "be6004fe-5e5d-41ec-be2a-68e8d1fef164",
+        "receiptId": "d5981e8f-6853-4efa-ab6e-c5c315bcaee1",
         "ok": true,
         "command": "deliver",
         "type": "lifecycle",
-        "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\models\\pipeline-lifecycle.json",
-        "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f25db07cd0b44e5e9704b950391bd2e4\\pipeline-lifecycle.html",
+        "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\tdq\\models\\pipeline-lifecycle.json",
+        "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\.staging.569c377ce68a4fada69818dbe6017f70\\pipeline-lifecycle.html",
         "specification": {
           "sha256": "15c8bdede572f4eebed294b93d2c2a3545c85d87b9811dd1305b8bf4d2574bc1",
           "bytes": 4128
@@ -110,17 +110,17 @@
     "check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 246,
+      "durationMs": 255,
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\8188_1795880992215\\node.EXE",
+        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\37984_1795926494800\\node.EXE",
         "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
         "check",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f25db07cd0b44e5e9704b950391bd2e4\\pipeline-lifecycle.html",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\.staging.569c377ce68a4fada69818dbe6017f70\\pipeline-lifecycle.html",
         "--require-provenance"
       ],
       "receipt": {
         "ok": true,
-        "file": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f25db07cd0b44e5e9704b950391bd2e4\\pipeline-lifecycle.html",
+        "file": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\.staging.569c377ce68a4fada69818dbe6017f70\\pipeline-lifecycle.html",
         "artifact": {
           "sha256": "71a30a835c55ce430f5bde38452b25f274ad8f6bfe56c42b819648f13f522b8d",
           "bytes": 824757
@@ -240,18 +240,18 @@
           "issues": []
         },
         "provenance": "current",
-        "deliveryReceiptId": "be6004fe-5e5d-41ec-be2a-68e8d1fef164"
+        "deliveryReceiptId": "d5981e8f-6853-4efa-ab6e-c5c315bcaee1"
       }
     },
     "browser-check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 1579,
+      "durationMs": 1553,
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\8188_1795880992215\\node.EXE",
+        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\37984_1795926494800\\node.EXE",
         "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
         "browser-check",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f25db07cd0b44e5e9704b950391bd2e4\\pipeline-lifecycle.html",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\.staging.569c377ce68a4fada69818dbe6017f70\\pipeline-lifecycle.html",
         "--json",
         "--require-provenance"
       ],
@@ -264,9 +264,9 @@
         "status": "pass",
         "visualReview": "not-requested",
         "provenance": "current",
-        "deliveryReceiptId": "be6004fe-5e5d-41ec-be2a-68e8d1fef164",
+        "deliveryReceiptId": "d5981e8f-6853-4efa-ab6e-c5c315bcaee1",
         "artifact": {
-          "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f25db07cd0b44e5e9704b950391bd2e4\\pipeline-lifecycle.html",
+          "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\.staging.569c377ce68a4fada69818dbe6017f70\\pipeline-lifecycle.html",
           "sha256": "71a30a835c55ce430f5bde38452b25f274ad8f6bfe56c42b819648f13f522b8d",
           "bytes": 824757
         },
@@ -961,13 +961,13 @@
   },
   "diagnostics": [],
   "evidence": {
-    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f25db07cd0b44e5e9704b950391bd2e4\\pipeline-lifecycle.finalize.json",
-    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f25db07cd0b44e5e9704b950391bd2e4\\pipeline-lifecycle.finalize-summary.json",
-    "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f25db07cd0b44e5e9704b950391bd2e4\\pipeline-lifecycle.browser-check.json"
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\.staging.569c377ce68a4fada69818dbe6017f70\\pipeline-lifecycle.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\.staging.569c377ce68a4fada69818dbe6017f70\\pipeline-lifecycle.finalize-summary.json",
+    "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\.tdq-worktrees\\2026-11-29-1026-bumpver-release-push\\t2.2\\docs\\.staging.569c377ce68a4fada69818dbe6017f70\\pipeline-lifecycle.browser-check.json"
   },
   "visualReview": "not-requested",
-  "finishedAt": "2026-11-28T15:50:09.197Z",
-  "durationMs": 3019,
+  "finishedAt": "2026-11-29T04:28:19.207Z",
+  "durationMs": 3175,
   "update": {
     "status": "unavailable",
     "installedVersion": null,

@@ -7,11 +7,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "hooks/scripts/edit_gate.py:main",
-    "ast_symbol_sha256": "2b8bd30e79be689819c8afb83eaa180fdc77250c587114458d6813c792a9c328",
+    "ast_symbol_sha256": "a116f1e3baefee3876699736292e061bfe048f33af79cfc893faca68ba6dad4d",
     "span_binding": {
       "path": "hooks/scripts/edit_gate.py",
       "line": 176,
-      "end_line": 409
+      "end_line": 410
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,7 +41,7 @@
     {
       "path": "hooks/scripts/edit_gate.py",
       "line": 176,
-      "end_line": 409
+      "end_line": 410
     }
   ],
   "reused_by": [
