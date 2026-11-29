@@ -1,10 +1,10 @@
 {
   "slug": "2026-11-29-2036-trien-khai-agy-native-v2",
   "plan_file": "docs\\tdq\\plan\\2026-11-29-2036-trien-khai-agy-native-v2.md",
-  "plan_sha": "7f26a6dd1e933dfdaa90aafadd41cced212ea1c38f2939a929d7d7cb4952cc83",
+  "plan_sha": "41bb632916430eccec7a71a0d5fab8824a7567e6da7b11cbbf155545eb24bf41",
   "projection_version": "v1",
   "projection_mode": "explicit",
-  "plan_assignment_sha": "8f8a5782d20e89ac93e86dcbfacd0db1f3a88c7df2f74d306939ebd9aa842f9f",
+  "plan_assignment_sha": "6e2d286785bc01a18009069c43d9bbbc1b81d6525158f9d29110d1f3d96d3df8",
   "tasks": {
     "T1.1": {
       "quyet_dinh": "tu_lam",
@@ -81,6 +81,7 @@
       "vung_file": [
         "tools/install_agy_plugin.py",
         "tools/patches/agy_manifests.py",
+        "tools/patches/common_utils.py",
         "scripts/tdq_simulate_verify.py",
         "plugins/tdq-workflow-agy/scripts/tdq_simulate_verify.py",
         "tests/test_install_agy_v2.py"
