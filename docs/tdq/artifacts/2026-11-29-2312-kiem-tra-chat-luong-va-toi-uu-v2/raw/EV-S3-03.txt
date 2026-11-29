@@ -1,0 +1,18 @@
+# EV-S3-03: Claude Code & v0.111.0 Legacy Drift + Undefined ${PLUGIN_ROOT} in run_command
+
+1) ${CLAUDE_PLUGIN_ROOT} (9 occurrences in plugins/tdq-workflow-agy/skills/):
+- archify-ba.md:28,29,39,40,41: python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_archify.py" ...
+- qc.md:30: python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_state.py" get muc_qc
+- qc.md:87: python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_meta_gate.py" / tdq_test.py ...
+- report-template.md:93,99: python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_state.py" set ...
+
+2) ${PLUGIN_ROOT} in SKILL.md shell commands vs actual run_command env:
+- Measured in run_command: `Write-Output "PLUGIN_ROOT=$env:PLUGIN_ROOT"` -> `PLUGIN_ROOT=` (empty!)
+- Per https://antigravity.google/docs/build-plugins.md: PLUGIN_ROOT is injected into MCP servers and hooks.json, NOT arbitrary workspace run_command shells.
+
+3) Stale v0.111.0 manifests & linters:
+- plugins/tdq-workflow-agy/manifest.json:3: "version": "0.111.0", lists 12 old skills & 8 old agents.
+- plugins/tdq-workflow-agy/README.md:1,8,9: "v0.111.0", "Skills (12)", "Subagents (8)".
+- plugins/tdq-workflow-agy/scripts/doc_lint.py:41-134: SKILL_LINE_LIMITS lists 12 old skills (missing tdq-deep, tdq-qc-report).
+- plan-template.md:122 & report-template.md:40 cite `[TDQ:DOD]` from Stop hook; `rg -n "TDQ:DOD" hooks/rust/tdq-dispatch/src/` returns 0 matches (only legacy hooks/scripts/stop_gate.py:132,160 has it).
+- qc.md:63 cites deleted `tdq-security-reviewer`.

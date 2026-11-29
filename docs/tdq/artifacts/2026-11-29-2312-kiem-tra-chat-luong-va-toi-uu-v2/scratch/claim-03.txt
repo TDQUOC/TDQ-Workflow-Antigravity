@@ -1,0 +1,1 @@
+pytest.ini lacks testpaths=tests and norecursedirs, causing bare pytest at repo root to fail collection with 20 errors across docs/tdq/artifacts/**/tests, scripts/tdq_test.py, and tests/test_common.py, whereas pytest tests --collect-only collects 2,935 tests cleanly in 1.40s.

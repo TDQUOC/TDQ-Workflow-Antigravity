@@ -1,0 +1,27 @@
+# Source 1: install.py:31-65, 348-379, 438-474
+def _copy_tree(src: Path, dst: Path) -> int:
+    ...
+    for root, _dirs, files in os.walk(dst, topdown=False):
+        rel_root = Path(root).relative_to(dst)
+        for name in files:
+            rel_file = rel_root / name if rel_root != Path(".") else Path(name)
+            if rel_file not in expected_files:
+                stale = Path(root) / name
+                os.chmod(stale, stat.S_IWRITE)
+                stale.unlink()
+...
+    if getattr(args, "skip_caveman", False):
+        print("   [NOTE] Caveman MCP shrink trigger skipped (--skip-caveman).")
+        return 0
+...
+    print("\n1. Installing plugin files into user-level directory...")
+    file_count = _copy_tree(src, target)
+    ...
+    print("\n6. Checking optional Caveman MCP schema shrink (opt-in)...")
+    caveman_rc = _handle_caveman_trigger(args, src=src, target=target)
+
+# Source 2: plugins/tdq-workflow-agy/scripts/caveman_config.py:338-341
+    bak_path = mcp_path.with_name(f"{mcp_path.name}.bak")
+    if not bak_path.exists():
+        _atomic_write_text(bak_path, raw_text)
+    _atomic_write_json(mcp_path, data)

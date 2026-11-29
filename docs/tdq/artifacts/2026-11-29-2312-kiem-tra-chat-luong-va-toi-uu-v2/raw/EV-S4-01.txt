@@ -1,0 +1,39 @@
+v2 tdq-dispatch SessionStart (idle): rc=0 n=10 min=6.7ms med=7.2ms mean=7.2ms p95=7.6ms max=7.6ms
+  stdout: {}
+  stderr: [2026-11-29T16:27:58Z] tdq-dispatch: event=SessionStart route=hot sid=s4-bench ms=0.15
+v2 tdq-dispatch PreToolUse (guided): rc=0 n=10 min=6.7ms med=6.9ms mean=7.1ms p95=7.8ms max=7.8ms
+  stdout: {"decision":"allow"}
+  stderr: [2026-11-29T16:27:58Z] tdq-dispatch: event=PreToolUse route=hot sid=default ms=0.18
+v2 tdq-dispatch Stop (idle): rc=0 n=10 min=6.2ms med=7.0ms mean=6.9ms p95=7.3ms max=7.3ms
+  stdout: {}
+  stderr: [2026-11-29T16:27:58Z] tdq-dispatch: event=Stop route=hot sid=s4-bench ms=0.13
+v0.111.0 bin/tdq-dispatch --version: rc=0 n=10 min=6.0ms med=6.4ms mean=6.5ms p95=7.0ms max=7.0ms
+  stdout: tdq-dispatch 0.111.0 (e1341f32)
+  stderr: 
+v0.111.0 bin/tdq-dispatch PreToolUse: rc=0 n=10 min=8.2ms med=9.1ms mean=9.1ms p95=10.1ms max=10.1ms
+  stdout: {"decision":"allow"}
+  stderr: [2026-11-29T16:27:58Z] tdq-dispatch: event=PreToolUse route=hot sid=default ms=2.65
+plugins/../tdq_state.py next: rc=0 n=5 min=276.8ms med=284.0ms mean=283.0ms p95=288.8ms max=288.8ms
+  stdout: [TDQ:NEXT] 2026-11-29-2312-kiem-tra-chat-luong-va-toi-uu-v2 · lane full · phase implement · Project: …/TDQ-Workflow-Antigravity · kind:inv | Lean level: full | QC level: ultra | Next: Investigate via Shard+Merge, checkpoint on Weighted Burden, draft report | Command: | 
+  stderr: [2026-11-29T23:27:59] tdq_rust_cli: rust cli delegated subcmd=state-next (rc=20)
+scripts/tdq_state.py next: rc=0 n=5 min=184.5ms med=190.0ms mean=188.9ms p95=192.0ms max=192.0ms
+  stdout: [TDQ:NEXT] 2026-11-29-2312-kiem-tra-chat-luong-va-toi-uu-v2 · lane full · phase implement · Project: …/TDQ-Workflow-Antigravity · kind:inv | Lean level: full | QC level: ultra | Next: Investigate via Shard+Merge, checkpoint on Weighted Burden, draft report | Command: | 
+  stderr: [2026-11-29T23:28:00] tdq_rust_cli: version mismatch for tdq-dispatch.exe: got 0.111.0, expected 2.0.0
+plugins/../tdq_timing.py status: rc=0 n=5 min=2074.1ms med=2118.4ms mean=2128.2ms p95=2215.0ms max=2215.0ms
+  stdout: ⏱ implement (all entries) wall 4 min · phase observed 2 min [partial] · whole request 15 min · API request — [partial] · Tool wait 5 min [partial] · Background job — [unavailable] · Observed union 5 min [partial] · Unattributed 10 min [partial]
+  stderr: [2026-11-29T23:28:11+07:00] transcript: antigravity rejected: missing_metadata; counters={'missing_metadata': 1} | [2026-11-29T23:28:11+07:00] transcript: antigravity rejected: missing_metadata; counters={'missing_metadata': 1} | [2026-11-29T23:28:11+07:00] transc
+plugins/../tdq_timing.py show: rc=0 n=5 min=2054.5ms med=2102.5ms mean=2113.6ms p95=2178.2ms max=2178.2ms
+  stdout: Request `2026-11-29-2312-kiem-tra-chat-luong-va-toi-uu-v2` · lane full · opened at 2026-11-29T23:13:00+07:00 |  | | Phase | Wall clock | API request | Tool wait | Background job | Observed union | Unattributed | Times entered | | |---|---|---|---|---|---|---|---| | | 
+  stderr: [2026-11-29T23:28:21+07:00] transcript: antigravity rejected: missing_metadata; counters={'missing_metadata': 1} | [2026-11-29T23:28:21+07:00] transcript: antigravity rejected: missing_metadata; counters={'missing_metadata': 1} | [2026-11-29T23:28:21+07:00] transc
+plugins/../doc_lint.py (1 file): rc=0 n=5 min=93.2ms med=97.0ms mean=96.7ms p95=98.9ms max=98.9ms
+  stdout: 
+  stderr: [2026-11-29T23:28:22] doc_lint: lint 1 file: SKILL.md | [2026-11-29T23:28:22] doc_lint: done — 0 violation(s) total, exit 0
+plugins/../doc_lint.py (all skills): rc=0 n=5 min=103.0ms med=104.8ms mean=106.0ms p95=109.6ms max=109.6ms
+  stdout: 
+  stderr: [2026-11-29T23:28:22] doc_lint: lint 11 file: SKILL.md, soul.md, SKILL.md, plan-template.md, SKILL.md, qc.md, report-template.md, SKILL.md, SKILL.md, archify-ba.md, spec-template.md | [2026-11-29T23:28:22] doc_lint: done — 0 violation(s) total, exit 0
+plugins/../token_budget.py --kiem: rc=0 n=5 min=106.6ms med=114.8ms mean=114.1ms p95=119.3ms max=119.3ms
+  stdout: 
+  stderr: 
+scripts/token_budget.py --kiem: rc=0 n=5 min=91.0ms med=94.4ms mean=93.8ms p95=94.9ms max=94.9ms
+  stdout: 
+  stderr: [2026-11-29T23:28:23] tdq_rust_cli: version mismatch for tdq-dispatch.exe: got 0.111.0, expected 2.0.0

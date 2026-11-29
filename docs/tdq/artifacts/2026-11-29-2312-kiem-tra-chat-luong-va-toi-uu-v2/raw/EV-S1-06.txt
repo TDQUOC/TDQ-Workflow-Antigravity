@@ -1,0 +1,41 @@
+# Source 1: plugins/tdq-workflow-agy/scripts/tdq_mcp_launcher.mjs:314-364
+function wrapBatchSpawn(command, args, platform) {
+  if (platform === "win32" && /\.(cmd|bat)$/i.test(String(command || ""))) {
+    return {
+      command: process.env.ComSpec || "cmd.exe",
+      args: ["/d", "/s", "/c", command, ...args],
+      shell: false,
+    };
+  }
+  return { command, args, shell: false };
+}
+...
+  if (mode === "npx") {
+    if (platform === "win32") {
+      return {
+        command: "cmd.exe",
+        args: ["/d", "/s", "/c", "npx.cmd", ...forwardedArgs],
+        shell: false,
+      };
+    }
+    return { command: "npx", args: [...forwardedArgs], shell: false };
+  }
+...
+    const hostPath =
+      platform === process.platform
+        ? expandUserPath(readEnvPath(process.env, platform), os.homedir(), platform, process.env)
+        : "";
+    const py = resolvePythonSpec(platform, hostPath, pythonSpec);
+    const pyArgs = [...py.prefix, "-u", shrinkScriptPath, ...beforeDash, "--", ...afterDash];
+    return wrapBatchSpawn(py.command, pyArgs, platform);
+
+# Source 2: C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy\mcp_config.json:10-22
+    "chrome-devtools": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/scripts/tdq_mcp_launcher.mjs",
+        "caveman", "--", "node",
+        "${PLUGIN_ROOT}/scripts/tdq_mcp_launcher.mjs",
+        "npx", "-y", "chrome-devtools-mcp@latest",
+        "--userDataDir=${PLUGIN_DATA}/chrome-devtools-profile"
+      ],

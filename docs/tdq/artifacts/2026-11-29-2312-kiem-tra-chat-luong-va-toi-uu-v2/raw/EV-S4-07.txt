@@ -1,0 +1,23 @@
+=== BINARIES ===
+bin/tdq-dispatch.exe: sha256=a111a049c7f4ee95 size=2818560 ver='tdq-dispatch 0.111.0 (e1341f32)'
+bin/tdq-dispatch-darwin-arm64: sha256=14e2073a65168c59 size=2519632 ver=''
+bin/tdq-dispatch-linux-x86_64: sha256=c29ac70c1056736c size=3275864 ver=''
+plugins/tdq-workflow-agy/bin/tdq-dispatch.exe: sha256=fa01e5f89d9b054c size=2872832 ver='tdq-dispatch 2.0.0 (a73c91a4)'
+plugins/tdq-workflow-agy/bin/tdq-dispatch-darwin-arm64: sha256=14e2073a65168c59 size=2519632 ver=''
+plugins/tdq-workflow-agy/bin/tdq-dispatch-linux-x86_64: sha256=c29ac70c1056736c size=3275864 ver=''
+hooks/rust/tdq-dispatch/target/release/tdq-dispatch.exe: sha256=fa01e5f89d9b054c size=2872832 ver='tdq-dispatch 2.0.0 (a73c91a4)'
+
+=== TIMING TRANSCRIPT CACHE AUTO (WARM) ===
+warm_cache_auto_ms=3513.0 rc=0
+stdout: ⏱ implement (all entries) wall 9 min · phase observed 6 min [partial] · whole request 20 min · API request — [partial] · Tool wait 9 min [partial] · Background job — [unavailable] · Observed union 9 min [partial] · Unattributed 12 min [partial]
+
+=== TRANSCRIPT CANDIDATES (started_at=2026-11-29T23:13:00+07:00, count=6) ===
+C:\Users\admin\.gemini\antigravity\brain\3813bec1-8582-4350-b946-524e4ee41331\.system_generated\logs\transcript.jsonl: 211806 bytes
+C:\Users\admin\.gemini\antigravity\brain\a8dac4f8-e3bf-4152-910d-37872ebff07f\.system_generated\logs\transcript.jsonl: 5105384 bytes
+C:\Users\admin\.gemini\antigravity\brain\abe6cf12-94b6-46ba-83f6-eef084b8cc15\.system_generated\logs\transcript.jsonl: 83570370 bytes
+C:\Users\admin\.gemini\antigravity\brain\b86e87bb-d89f-4221-ab76-dfa1c919c210\.system_generated\logs\transcript.jsonl: 350222 bytes
+C:\Users\admin\.gemini\antigravity\brain\c2b62821-63fd-48b1-89b0-a8aa6c790e0b\.system_generated\logs\transcript.jsonl: 288602 bytes
+C:\Users\admin\.gemini\antigravity\brain\f9e0c5e2-8cac-4797-b2a7-b2f0057201e2\.system_generated\logs\transcript.jsonl: 402403 bytes
+
+=== LSP CONG_INIT ===
+(False, ['javascript:. → HET_HAN (file mốc hoặc dòng MCP của ngôn ngữ đã đổi)', 'python:. → CHUA_KIEM (chưa chạy kịch bản)', 'rust:hooks/rust/tdq-dispatch → HET_HAN (file mốc hoặc dòng MCP của ngôn ngữ đã đổi)'])

@@ -1,0 +1,27 @@
+# EV-S3-01: Approval UX Gate Clauses Across Rules, Skills & Templates
+
+[plugins/tdq-workflow-agy/rules/AGENTS.md:17]
+1. Never switch into harness `/plan` mode on your own; use `ask_question` for approvals and user choices.
+
+[plugins/tdq-workflow-agy/rules/domain-deep-workflow.md:9-11]
+- Full pipeline: `analyze -> spec -> [ask_question approve spec] -> plan -> [ask_question approve plan + mode] -> implement (red->green per task) -> qc -> report -> [set phase=idle]`.
+- Express lane (`quick`): `analyze -> quick_analyze -> mini-plan -> [ask_question approve quick] -> implement -> qc -> report -> [set phase=idle]`.
+
+[plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md:22]
+- **Express (`quick`):** Write brief + mini-plan -> open `ask_question` -> `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_state.py" approve quick --by "<choice>"` -> implement -> QC -> report.
+
+[plugins/tdq-workflow-agy/skills/tdq-spec/SKILL.md:24,31]
+5. Present a concise summary + clickable links to spec and preview HTML, then open `ask_question` for approval.
+Next step: present summary + links, wait for `ask_question` approval, then invoke `tdq-plan`.
+
+[plugins/tdq-workflow-agy/skills/tdq-plan/SKILL.md:24,28]
+5. Present a concise summary + clickable plan link, then open `ask_question` to approve the plan and choose `subagent` vs `main`.
+Next step: present summary + link, wait for `ask_question` approval + mode, then run `tdq-deep`.
+
+[plugins/tdq-workflow-agy/skills/tdq-qc-report/SKILL.md:31,34]
+- Present a concise Before -> After -> Result summary + clickable links in chat, then open `ask_question` for commit/merge approval (never add `Co-Authored-By:` trailers).
+Next step: open `ask_question` for commit/merge approval, then set `phase=idle`.
+
+[plugins/tdq-workflow-agy/skills/tdq-qc-report/references/report-template.md:48-49]
+    be listed in the report). Open `AskUserQuestion` after step 9 summary (or fall back to merging into
+    one block per [user-facing-block.md](../../tdq-conventions/references/user-facing-block.md)):

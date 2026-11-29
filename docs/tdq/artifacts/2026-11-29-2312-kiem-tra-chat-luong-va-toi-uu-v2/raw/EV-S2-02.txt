@@ -1,0 +1,67 @@
+=== plugins/tdq-workflow-agy/manifest.json ===
+version=0.111.0 upstream_commit=dcc21724
+missing_scripts(26): ['claude_export.py', 'doc_dup.py', 'doc_index.py', 'i18n_check.py', 'kiem_no_marker.py', 'luat_phan_loai.py', 'scan_block_symbols.py', 'search_replay.py', 'setup_status.py', 'setup_status_render.py', 'step_audit.py', 'tdq_bench.py', 'tdq_checkportable.py', 'tdq_checkstatus.py', 'tdq_codex.py', 'tdq_codex_mcp.py', 'tdq_eval.py', 'tdq_eval_hosts.py', 'tdq_harvest.py', 'tdq_knowledge.py', 'tdq_meta_gate.py', 'tdq_paperclip_bridge.py', 'tdq_runtime_bench.py', 'tdq_skill_eval.py', 'tdq_vungfile.py', 'token_audit.py']
+extra_scripts(2): ['tdq_mcp_launcher.mjs', 'tdq_setup_probe.mjs']
+missing_skills(9): ['tdq-browser-research', 'tdq-browser-test', 'tdq-build', 'tdq-check-status', 'tdq-checkportable', 'tdq-conventions', 'tdq-intake', 'tdq-lean', 'tdq-status']
+extra_skills(2): ['tdq-deep', 'tdq-qc-report']
+missing_agents(4): ['tdq-build-resolver.md', 'tdq-debugger.md', 'tdq-refactor-cleaner.md', 'tdq-security-reviewer.md']
+
+=== plugins/tdq-workflow-agy/README.md (lines 1-11) ===
+ 1: # TDQ Workflow (`tdq-workflow-agy`) — Google Antigravity Native Plugin (`v0.111.0`)
+ 2: 
+ 3: Spec-driven engineering workflow compiled for Google Antigravity (`agy`).
+ 4: Forked and improved from upstream [TDQ-Workflow](https://github.com/TDQUOC/TDQ-Workflow.git) (`v0.97.0` @ `b423ee06`). Details: `UPSTREAM-TRACE.md`.
+ 5: 
+ 6: - **Hooks:** `hooks.json` at plugin root (`SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, `PostInvocation`, `Stop`).
+ 7: - **Rules:** 2-tier `rules/AGENTS.md` + `rules/lang-*.md` (`glob`) + `rules/domain-*.md` (`model_decision`).
+ 8: - **Skills (12):** tdq-browser-research, tdq-browser-test, tdq-build, tdq-check-status, tdq-checkportable, tdq-conventions, tdq-intake, tdq-lean, tdq-plan, tdq-setup, tdq-spec, tdq-status.
+ 9: - **Subagents (8):** tdq-build-resolver.md, tdq-debugger.md, tdq-explorer.md, tdq-implementer.md, tdq-qc-tester.md, tdq-refactor-cleaner.md, tdq-reviewer.md, tdq-security-reviewer.md.
+10: - **MCP:** `lsp` (`agent-lsp`), `chrome-devtools`, `tavily-primary`.
+
+=== root README.md (lines 1-7, 255-272) ===
+  1: # TDQ-Workflow — Hệ Điều Hành Spec-Driven & Kiến Trúc Tương Tác Cho AI Coding Agents
+  2: 
+  3: ![Version](https://img.shields.io/badge/version-0.111.0-2563eb?style=for-the-badge)
+  4: ![Tests](https://img.shields.io/badge/tests-5212%20passed-16a34a?style=for-the-badge)
+  5: ![Search](https://img.shields.io/badge/search-3--tier%20LSP%20%C2%B7%20Graphify%20%C2%B7%20Grep-0d9488?style=for-the-badge)
+  6: ![Visual BA](https://img.shields.io/badge/archify-2--tier%20Personal%20BA%20%26%20Master%20Map-7c3aed?style=for-the-badge)
+  7: ![Hosts](https://img.shields.io/badge/hosts-Claude%20%C2%B7%20Codex%20%C2%B7%20OpenCode%20%C2%B7%20Antigravity-ea580c?style=for-the-badge)
+255: ```bash
+256: # Xem trạng thái request đang mở và bước kế tiếp
+257: python3 scripts/tdq_state.py next
+258: 
+259: # Chạy kiểm thử thông minh theo vùng chạm + bán kính phụ thuộc AST
+260: python3 scripts/tdq_test.py vung-cham
+261: 
+262: # Chạy toàn bộ bộ kiểm thử tại cổng QC
+263: python3 scripts/tdq_test.py tron-bo
+264: 
+265: # Khóa sổ cuối lượt: kiểm tra khóa token + lint tài liệu + ghi workinglog + đánh dấu độ tươi Master Map
+266: python3 scripts/tdq_finish.py --files <danh-sách-file> --log "<tóm tắt công việc>"
+267: ```
+268: 
+269: ### Quy trình Bump Version & Phát hành
+270: 
+271: 1. Cập nhật cùng một số `version` trong `.claude-plugin/plugin.json` và `.codex-plugin/plugin.json`.
+272: 2. Ghi mục thay đổi mới lên đầu tệp `CHANGELOG.md` (giữ tổng số dòng dưới 500 theo luật R6).
+
+=== install.py fallback chain (lines 171-187) ===
+171: def _adjust_hooks_for_platform(installed_dir: Path) -> None:
+172:     """Smoke-test native binary and rewrite hooks.json directly, else fall back to Node/Python."""
+173:     hooks_file = installed_dir / "hooks.json"
+174:     bin_dir = installed_dir / "bin"
+175:     if not hooks_file.is_file():
+176:         return
+177:     native_bin, direct_prefix = _prepare_native_binary(bin_dir, installed_dir)
+178:     if native_bin and smoke_test_rust_binary(native_bin):
+179:         _rewrite_hooks_command_prefix(hooks_file, direct_prefix)
+180:         return
+181:     has_node = bool(shutil.which("node")) and (installed_dir / "scripts" / "tdq_hook_launcher.mjs").is_file()
+182:     if has_node:
+183:         _rewrite_hooks_command_prefix(hooks_file, "node scripts/tdq_hook_launcher.mjs --event")
+184:         return
+185:     py_cmd = "py -3 -X utf8 hooks/scripts/dispatch.py --event" if platform.system() == "Windows" else "python3 -X utf8 hooks/scripts/dispatch.py --event"
+186:     _rewrite_hooks_command_prefix(hooks_file, py_cmd)
+187: 
+tdq_hook_launcher.mjs exists in plugin: False
+hooks/scripts/dispatch.py exists in plugin: False

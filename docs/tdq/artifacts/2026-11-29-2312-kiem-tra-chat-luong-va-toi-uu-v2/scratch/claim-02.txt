@@ -1,0 +1,1 @@
+tdq_simulate_verify.py --json --khong-log passes all 6 core layers (T1-T6) in 7,857.9ms (T5=3,583.74ms, T4=1,996.25ms), while T1 toolchain reports archify usable=false despite T5 rendering 110,619 bytes via archify_delivery.

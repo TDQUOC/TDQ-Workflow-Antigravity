@@ -1,0 +1,1 @@
+Rust v2.0.0 hooks run in 6.9-7.2ms median, whereas scripts/tdq_state.py next (190ms) and scripts/token_budget.py (94.4ms) hit bin/tdq-dispatch.exe 0.111.0 mismatch, plugins/.../tdq_state.py next pays +94ms (284ms) delegating rc=20 back to Python, and tdq_timing.py status/show takes 2,102-2,118ms.

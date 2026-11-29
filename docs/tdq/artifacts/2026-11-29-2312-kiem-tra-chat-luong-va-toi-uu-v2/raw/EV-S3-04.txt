@@ -1,0 +1,18 @@
+# EV-S3-04: Subagent Definitions (agents/*.md) vs Antigravity 2.0 Spec & Search Order Conflict
+
+Official AGY 2.0 Spec (https://antigravity.google/docs/build-plugins.md & subagents.md):
+- `mainAgent` defaults to `true` (allows selecting subagent as primary session agent).
+- `tools`: Allowlist of built-in tools (`send_message` always included).
+- `model`: `"inherit"`, `"flash_lite"`, `"flash"`, or `"pro"`.
+- Known issue in subagents.md: unmapped/misspelled tool names in `tools` can hang subagent.
+
+Observed in plugins/tdq-workflow-agy/agents/*.md & `agy agents` CLI:
+- `agy agents` lists all 4 (`tdq-explorer`, `tdq-implementer`, `tdq-qc-tester`, `tdq-reviewer`) because `mainAgent: false` is omitted on all 4.
+- `tdq-explorer.md:4`: `tools: [read_file, edit_file, write_file, run_command, manage_task, search_web, send_message]`
+  - Omits `call_mcp_tool` / `inheritMcp` while line 11 instructs `1. LSP first (find_symbol, find_references, go_to_definition)`.
+  - Grants `edit_file`, `write_file` (relying solely on Rust PreToolUse hook to block non-artifact writes).
+- `tdq-implementer.md:4` & `tdq-qc-tester.md:4`: same explicit `tools:` list omitting `call_mcp_tool`, and omit `commandExecutionPolicy`.
+- Search order contradiction:
+  - `AGENTS.md:21` & `tdq-deep/SKILL.md:20`: `LSP -> Grep -> Graphify`
+  - `tdq-explorer.md:11-13`: `1. LSP first -> 2. Graphify -> 3. Targeted Grep last`
+- Model tier mismatch: all 4 agents hardcode `model: inherit` while `plugins/tdq-workflow-agy/tdq-config.json:16-63` & `tdq_config.py:146-163` define 4-tier ladder (`tdq-explorer` tier 1 `flash`).

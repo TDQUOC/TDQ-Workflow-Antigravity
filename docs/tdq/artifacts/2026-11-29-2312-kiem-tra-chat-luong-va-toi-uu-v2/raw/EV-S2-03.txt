@@ -1,0 +1,62 @@
+=== docs/architecture/manifest.json & status.json ===
+total_source_files=262 missing_on_disk=99
+first_10_missing=['agents/tdq-build-resolver.md', 'agents/tdq-debugger.md', 'agents/tdq-refactor-cleaner.md', 'agents/tdq-security-reviewer.md', 'hooks/hooks.json', 'hooks/scripts/agy_pretooluse_gate.py', 'hooks/scripts/agy_stop_gate.py', 'hooks/scripts/codex_edit_gate.py', 'hooks/scripts/doc_file_gate.py', 'hooks/scripts/stop_batch_checker.py']
+status=stale checked_at=2026-11-29T16:20:49Z total_reasons=126
+first_10_reasons=['Source file deleted: agents/tdq-build-resolver.md', 'Source file deleted: agents/tdq-debugger.md', 'Source file modified: agents/tdq-explorer.md', 'Source file modified: agents/tdq-implementer.md', 'Source file modified: agents/tdq-qc-tester.md', 'Source file deleted: agents/tdq-refactor-cleaner.md', 'Source file modified: agents/tdq-reviewer.md', 'Source file deleted: agents/tdq-security-reviewer.md', 'Source file deleted: hooks/hooks.json', 'Source file modified: hooks/rust/tdq-dispatch/Cargo.lock']
+
+=== plugins/tdq-workflow-agy/scripts/tdq_finish.py (lines 240-282) ===
+240:     manifest_path = os.path.join(project, "docs", "architecture", "manifest.json")
+241:     if not os.path.isfile(manifest_path):
+242:         return Step("archify", "skip", "no manifest")
+243: 
+244:     sys.path.insert(0, SCRIPTS_DIR)
+245:     try:
+246:         import archify_artifacts
+247:     except ImportError as exc:
+248:         return Step("archify", "fail", f"archify_artifacts not available: {exc}")
+249: 
+250:     try:
+251:         res = archify_artifacts.mark_stale(project)
+252:     except (OSError, ValueError, TypeError, KeyError) as exc:
+253:         return Step("archify", "fail", f"{type(exc).__name__}: {str(exc)[:100]}")
+254:     except Exception as exc:  # noqa: BLE001
+255:         return Step("archify", "fail", f"{type(exc).__name__}: {str(exc)[:100]}")
+256: 
+257:     if not isinstance(res, dict):
+258:         return Step("archify", "fail", f"invalid mark_stale result type: {type(res).__name__}")
+259: 
+260:     raw_reasons = res.get("reasons", [])
+261:     if not isinstance(raw_reasons, (list, tuple)):
+262:         return Step("archify", "fail", f"invalid reasons type in mark_stale: {type(raw_reasons).__name__}")
+263:     reasons = [str(r) for r in raw_reasons]
+264: 
+265:     status_val = res.get("status")
+266: 
+267:     if status_val == "skip":
+268:         return Step("archify", "skip", "no manifest")
+269: 
+270:     if status_val == "invalid":
+271:         detail = reasons[0] if reasons else "manifest invalid"
+272:         return Step("archify", "fail", detail[:120])
+273: 
+274:     if status_val == "stale":
+275:         reason_txt = reasons[0] if reasons else "source or revision changed"
+276:         prefix = (
+277:             f"refresh needed before {phase} (sync-master + verify or disclose fallback)"
+278:             if phase in ("report", "idle")
+279:             else "refresh needed"
+280:         )
+281:         return Step("archify", "stale", f"{prefix}: {reason_txt}"[:120])
+282: 
+
+=== plugins/tdq-workflow-agy/scripts/tdq_archify.py (lines 1079-1086) ===
+1079:     raw_out = Path(out) if out is not None else Path("docs") / "architecture"
+1080:     dest_dir = raw_out.resolve() if raw_out.is_absolute() else (project_root / raw_out).resolve()
+1081:     raw_m = Path(model) if model is not None else Path("docs") / "architecture" / "master.model.json"
+1082:     model_file = raw_m.resolve() if raw_m.is_absolute() else (project_root / raw_m).resolve()
+1083:     if not model_file.is_file():
+1084:         sys.stderr.write(f"Error: Master model file not found: {model_file}\n")
+1085:         return None
+1086:     return project_root, dest_dir, model_file
+docs/architecture/master.model.json exists: False
+docs/tdq/models/master.model.json exists: True

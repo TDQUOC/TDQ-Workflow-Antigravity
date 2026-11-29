@@ -1,0 +1,27 @@
+# Source 1: plugins/tdq-workflow-agy/scripts/tdq_rust_cli.py:125-236
+def _probe_binary_version(bin_path: Path) -> tuple[bool, str, str]:
+    ...
+    cache_key = (str(bin_path), mtime_ns)
+    ...
+    result = _run_version_probe(bin_path) // Spawns `tdq-dispatch.exe --version` once per Python process!
+...
+    proc = subprocess.run([str(bin_path), "cli", subcmd, *args], **run_kwargs)
+    if proc.returncode == DELEGATE_EXIT_CODE:
+        return None // Caller falls back to Python after 2 subprocesses already spawned!
+
+# Source 2: hooks/rust/tdq-dispatch/src/cli/state_cmd.rs:30, 107-124
+    if clean.chars().count() <= 45 { return clean.to_string(); } // vs TRAN_DUONG_HIEN_THI = 32 in tdq_state.py:2135
+    if !brief { return DELEGATE_EXIT; }
+    ...
+    if lane != "full" || !matches!(phase, "analyze" | "spec" | "plan") || work_kind != "build" {
+        return DELEGATE_EXIT;
+    }
+
+# Source 3: plugins/tdq-workflow-agy/scripts/tdq_state.py:3636-3650
+        lsp_bo_qua = _cong_lsp(cwd, bo_qua_lsp)
+        ...
+        state = default_state()
+        state["active_request"] = argv[1]
+        state["previous_request"] = old_slug
+        state["started_at"] = now_iso()
+        ghi_moc_phase(state, state["phase"], state["started_at"]) // records {"phase": "idle", ...} at init!

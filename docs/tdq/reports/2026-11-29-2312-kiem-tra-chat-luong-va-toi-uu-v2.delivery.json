@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "ff3025d7-75f1-4cca-98fd-1ae339f56595",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-2312-kiem-tra-chat-luong-va-toi-uu-v2\\report-visual.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2312-kiem-tra-chat-luong-va-toi-uu-v2.272e28eec5864423bced6fbfe5fae02e.html",
+  "specification": {
+    "sha256": "da1a565a43681542c017ab953f592949abcccf01f5b79f692c4fbb36e0aeac0d",
+    "bytes": 1515
+  },
+  "artifact": {
+    "sha256": "0fcee8870f02da680c74db874b1e9fcdb9ef9b09c70bf2e003532a200e17cb9a",
+    "bytes": 848721
+  },
+  "explainer": {
+    "preparedSha256": "0ed9187f99a7df2794c7bf0fdd8b664ed13a9edab05ea8edfd95e0813876ae33",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "wf-audit-gaps",
+        "inline": true,
+        "sha256": "efbbd370e321eb829d1a69c81c7303caa277124ee2b6e98cc00d14da5f0739ef",
+        "bytes": 1042
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "wf-fix-waves",
+        "inline": true,
+        "sha256": "e9b129aa5d1b0d58c6f9243d9dc76098395894684877d702983188ed7286552f",
+        "bytes": 951
+      }
+    ]
+  }
+}

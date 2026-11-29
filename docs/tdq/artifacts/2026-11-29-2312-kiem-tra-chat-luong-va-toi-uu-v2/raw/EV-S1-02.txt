@@ -1,0 +1,58 @@
+# Source 1: hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs:2441-2454, 2536-2558, 2953-2964
+        pub fn is_tool_approved(&self, server: &str, tool_name: &str, raw_tool_name: &str) -> bool {
+            if self.approved_tools.is_empty() {
+                return false;
+            }
+            ...
+            self.approved_tools.keys().any(|k| {
+                cands.iter().any(|c| !c.is_empty() && k.eq_ignore_ascii_case(c))
+            })
+        }
+...
+    const V2_READ_WORDS: &[&str] = &[
+        "read", "get", "list", "select", "search", "find", "inspect", "explore", "view", "show",
+        "describe", "status", "check", "query", "fetch", "detect", "preview", "callers", "type",
+        "go", "take", "wait",
+    ];
+    pub fn classify_mcp_v2_tier(short: &str) -> McpV2Tier {
+        ...
+        if matches!(low.as_str(), "blast_radius" | "start_lsp" | "take_snapshot" | "take_screenshot" | "wait_for")
+            || words.first().is_some_and(|w| V2_READ_WORDS.iter().any(|r| w == r))
+        {
+            return McpV2Tier::Read;
+        }
+        McpV2Tier::Write
+    }
+...
+    if v2_policy::is_v2_baseline_trusted(&server) {
+        return RouteOutcome::Decided(HookDecision::allow());
+    }
+    let user_policy = v2_policy::load_user_mcp_policy();
+    if user_policy.is_server_trusted(&server)
+        || user_policy.is_tool_approved(&server, &tool_name, &norm.tool_name)
+    {
+        return RouteOutcome::Decided(HookDecision::allow());
+    }
+
+# Source 2: plugins/tdq-workflow-agy/scripts/mcp_policy.py:30,219-225,506-517
+POLICY_DEFAULT_REL = "scripts/defaults/mcp-policy.default.json"
+...
+def _load_baseline() -> dict[str, Any]:
+    default_path = SCRIPT_ROOT.parent / POLICY_DEFAULT_REL
+    data, corrupt = _read_json_dict(default_path, "default")
+    if corrupt or data is None:
+        return copy.deepcopy(_BUILTIN_DEFAULT_POLICY)
+...
+    if isinstance(user_approved, dict):
+        entry = _lookup_approved_entry(user_approved, server, tool_name)
+        if entry is not None and entry.get("sha256") == sha256:
+            return True
+    ...
+    proj_approved = project_policy.get("approved_tools")
+    if isinstance(proj_approved, dict):
+        entry = _lookup_approved_entry(proj_approved, server, tool_name)
+        if entry is not None and entry.get("sha256") == sha256:
+            return True
+
+# Source 3: file check output
+plugins/tdq-workflow-agy/scripts/defaults/mcp-policy.default.json -> file does not exist (only at scripts/defaults/mcp-policy.default.json)
