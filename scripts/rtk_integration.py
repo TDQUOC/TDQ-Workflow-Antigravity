@@ -34,10 +34,16 @@ TDQ_INTERNAL_SCRIPTS = frozenset({
 SHELL_WRAPPERS = frozenset({"env", "sudo", "command", "time", "nohup", "nice", "&"})
 PYTHON_VALUE_FLAGS = frozenset({"-X", "-W", "--check-hash-based-pycs"})
 GIT_VALUE_FLAGS = frozenset({
-    "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix",
+    "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env",
 })
 AUDIT_ROLES = ("qc", "reviewer", "security")
 DUMP_GIT_SUBCOMMANDS = frozenset({"log", "diff", "show"})
+SHORT_GIT_SUBCOMMANDS = frozenset({
+    "status", "branch", "switch", "checkout", "add", "commit", "merge",
+    "rebase", "cherry-pick", "tag", "rev-parse", "remote", "config",
+    "ls-remote", "stash", "restore", "reset", "clean", "push", "pull",
+    "fetch", "worktree", "init",
+})
 NON_RTK_BUILTINS = frozenset({
     "echo", "printf", "cd", "pwd", "pushd", "popd", "true", "false",
     "exit", "export", "set", "unset", "alias", "type", "mkdir", "rmdir",
@@ -45,6 +51,8 @@ NON_RTK_BUILTINS = frozenset({
     "test", "write-output", "set-location", "get-location", "new-item",
     "remove-item", "copy-item", "move-item", "out-null", "select-object",
     "format-table", "sort-object", "measure-object",
+    "ls", "dir", "cat", "gc", "gci", "gl", "sl", "select-string",
+    "sls", "get-content", "get-childitem", "where-object", "foreach-object",
 })
 _REWRITE_CACHE_MAX = 128
 
@@ -439,7 +447,7 @@ def _segment_skip_reason(tokens: list[str], audit_role: bool) -> str | None:
 
 
 def _all_segments_non_rtk(segments: list[tuple[str, str]]) -> bool:
-    """True when every non-empty command segment is a basic shell builtin never rewritten by rtk."""
+    """True when every non-empty command segment is a shell builtin or short git subcommand."""
     saw_segment = False
     for _, seg in segments:
         core = _strip_wrappers(_tokenize_segment(seg))
@@ -447,8 +455,11 @@ def _all_segments_non_rtk(segments: list[tuple[str, str]]) -> bool:
             continue
         saw_segment = True
         _, stem, _ = _basename_stem(core[0])
-        if stem not in NON_RTK_BUILTINS:
-            return False
+        if stem in NON_RTK_BUILTINS:
+            continue
+        if stem == "git" and _git_subcommand(core) in SHORT_GIT_SUBCOMMANDS:
+            continue
+        return False
     return saw_segment
 
 

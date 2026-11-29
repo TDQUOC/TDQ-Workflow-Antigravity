@@ -138,7 +138,8 @@ Trạng thái plan: ĐÃ DUYỆT
 
 ## P2 — Đồng bộ phiên bản `0.111.0`, Build Rust 3 OS thật & Parity
 
-- [ ] **T2.1** (e8m) Nâng crate `Cargo.toml` lên `0.111.0`, kiểm `cargo clippy -- -D warnings`, biên dịch `bin/tdq-dispatch.exe` Windows & mở rộng + chạy `tests/test_rust_dispatch_parity.py` — Test: `py -3 -X utf8 -m pytest tests/test_rust_dispatch_parity.py -q`
+- [x] **T2.1** (e8m) Nâng crate `Cargo.toml` lên `0.111.0`, kiểm `cargo clippy -- -D warnings`, biên dịch `bin/tdq-dispatch.exe` Windows & mở rộng + chạy `tests/test_rust_dispatch_parity.py` — Test: `py -3 -X utf8 -m pytest tests/test_rust_dispatch_parity.py -q`
+  - Tiến độ: Đã nâng `Cargo.toml` lên `0.111.0`, pass `cargo clippy` + `62` Rust tests (`58 + 4`), atomic-copy `bin/tdq-dispatch.exe` (`0.111.0`), đồng bộ Python `scripts/rtk_integration.py` + `hooks/scripts/edit_gate.py`, pass `tests/test_edit_gate.py tests/test_rtk_integration.py` (`68 passed, 3 subtests`) và `test_v0111` parity (`1 passed`).
   - Req: `Spec §1 Nhóm C, §2 #1–#2, §6 Q1, Q2, Q8, Q9` · Ngoài phạm vi: Không sửa mã sự kiện khác ngoài nâng phiên bản & kiểm parity
   - Chạm: `hooks/rust/tdq-dispatch/Cargo.toml`, `bin/tdq-dispatch.exe`, `tests/test_rust_dispatch_parity.py`
   - Cần: `T1.1`, `T1.2`, `T1.3`
@@ -149,7 +150,7 @@ Trạng thái plan: ĐÃ DUYỆT
   - Logic cốt lõi: Cập nhật `version = "0.111.0"`, thêm các test case parity mới vào `test_rust_dispatch_parity.py`, kiểm `clippy`, `cargo test`, build release sang `bin/tdq-dispatch.exe` (dùng target dir riêng nếu `tdq-dispatch.exe` đang bị process giữ khóa).
   - Ca góc hiểm & Assert: `bin/tdq-dispatch.exe` bị Windows khóa khi đang chạy hook → đóng ghi an toàn qua copy nguyên tử hoặc ghi sang tệp tạm rồi `os.replace` · `assert ("0.111.0" in ver_out) and parity_rc == 0`
 
-- [ ] **T2.2** (e4m) Đồng bộ `0.111.0` trên `4` tệp Python CLI & công cụ đóng gói Antigravity (`Uniform Mechanical Sweep`) — Test: `py -3 -X utf8 -c "import pathlib; fs=['scripts/tdq_rust_cli.py','tools/patches/agy_manifests.py','tools/patches/__init__.py','tools/build_agy_plugin.py']; assert all('0.111.0' in pathlib.Path(f).read_text(encoding='utf-8') for f in fs)"`
+- [>] **T2.2** (e4m) Đồng bộ `0.111.0` trên `4` tệp Python CLI & công cụ đóng gói Antigravity (`Uniform Mechanical Sweep`) — Test: `py -3 -X utf8 -c "import pathlib; fs=['scripts/tdq_rust_cli.py','tools/patches/agy_manifests.py','tools/patches/__init__.py','tools/build_agy_plugin.py']; assert all('0.111.0' in pathlib.Path(f).read_text(encoding='utf-8') for f in fs)"`
   - Req: `Spec §1 Nhóm C, §2 #2, §6 Q9` · Ngoài phạm vi: `GIỮ NGUYÊN` logic runtime ngoài các chuỗi phiên bản `0.110.0` → `0.111.0`
   - Chạm: `scripts/tdq_rust_cli.py`, `tools/patches/agy_manifests.py`, `tools/patches/__init__.py`, `tools/build_agy_plugin.py`
   - Cần: `T1.3`, `T1.4`, `T1.5`
@@ -160,7 +161,7 @@ Trạng thái plan: ĐÃ DUYỆT
   - Logic cốt lõi: Sửa đúng các hằng số và trợ giúp phiên bản ở `4` tệp theo mẫu đồng nhất.
   - Ca góc hiểm & Assert: Sót chuỗi `0.110.0` ở dòng trợ giúp CLI `build_agy_plugin.py` → kiểm tra cả dòng đầu lẫn phần `argparse` · `assert remaining_py_0110 == 0`
 
-- [ ] **T2.3** (e3m) Đồng bộ `0.111.0` trên `3` tệp JSON metadata phát hành (`Uniform Mechanical Sweep`) — Test: `py -3 -X utf8 -c "import json, pathlib; fs=['.claude-plugin/plugin.json','.codex-plugin/plugin.json','docs/tdq/.tdq-phat-hanh.json']; assert all('0.111.0' in json.dumps(json.loads(pathlib.Path(f).read_text(encoding='utf-8'))) for f in fs)"`
+- [>] **T2.3** (e3m) Đồng bộ `0.111.0` trên `3` tệp JSON metadata phát hành (`Uniform Mechanical Sweep`) — Test: `py -3 -X utf8 -c "import json, pathlib; fs=['.claude-plugin/plugin.json','.codex-plugin/plugin.json','docs/tdq/.tdq-phat-hanh.json']; assert all('0.111.0' in json.dumps(json.loads(pathlib.Path(f).read_text(encoding='utf-8'))) for f in fs)"`
   - Req: `Spec §1 Nhóm C, §2 #2, §6 Q9` · Ngoài phạm vi: `GIỮ NGUYÊN` mọi trường metadata khác ngoài phiên bản `0.110.0` → `0.111.0`
   - Chạm: `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `docs/tdq/.tdq-phat-hanh.json`
   - Cần: `T1.4`, `T1.5`
