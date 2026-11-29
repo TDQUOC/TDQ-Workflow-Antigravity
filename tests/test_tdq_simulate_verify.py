@@ -508,3 +508,47 @@ def test_hot_hook_latency_retry_and_noisy_stderr_mcp_handshake(
     assert ok is True
     assert row["hot_ok"] is True
     assert row["elapsed_ms"] == 14.0
+
+
+def test_verify_lsp_symbol_calls_uses_list_symbols_and_retries_transient_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Confirm T4 calls list_symbols before find_symbol, retries empty hits, and fails closed on isError."""
+    recorded_names: list[list[str]] = []
+    sleeps: list[float] = []
+    responses = iter([
+        {"extra": [
+            {"result": {"content": [{"text": "started"}]}},
+            {"result": {"content": [{"text": "calc_sum"}]}},
+            {"result": {"content": [{"text": "symbols=0"}]}},
+        ]},
+        {"extra": [
+            {"result": {"content": [{"text": "started"}]}},
+            {"result": {"content": [{"text": "calc_sum"}]}},
+            {"result": {"content": [{"text": "calc_sum 1.00"}]}},
+        ]},
+    ])
+
+    def _fake_handshake(*_args: object, extra_calls: list[tuple[str, dict[str, object]]] | None = None, **_kw: object) -> dict[str, object]:
+        recorded_names.append([str(c[1].get("name")) for c in (extra_calls or [])])
+        return next(responses)
+
+    monkeypatch.setattr(sim_verify, "run_mcp_jsonrpc_handshake", _fake_handshake)
+    monkeypatch.setattr(sim_verify.time, "sleep", lambda sec: sleeps.append(float(sec)))
+    sample_repo = tmp_path / "repo"
+    sample_repo.mkdir()
+    assert sim_verify._verify_lsp_symbol_calls("agent-lsp", sample_repo, dict(os.environ), time.monotonic() + 20.0) is True
+    assert recorded_names == [["start_lsp", "list_symbols", "find_symbol"], ["start_lsp", "list_symbols", "find_symbol"]]
+    assert sleeps == [0.5]
+
+    recorded_names.clear()
+    responses = iter([
+        {"extra": [
+            {"result": {"content": [{"text": "started"}]}},
+            {"result": {"isError": True, "content": [{"text": "boom"}]}},
+            {"result": {"content": [{"text": "calc_sum"}]}},
+        ]},
+    ])
+    assert sim_verify._verify_lsp_symbol_calls("agent-lsp", sample_repo, dict(os.environ), time.monotonic() + 20.0) is False
+    assert len(recorded_names) == 1
+
