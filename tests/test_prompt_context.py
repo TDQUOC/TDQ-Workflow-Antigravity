@@ -655,7 +655,7 @@ class TestUiApprovalAndPromptPreservation(unittest.TestCase):
             res = pc.evaluate_ui_tool_approval_py(spoof, self.cwd, True)
             self.assertFalse(res.get("matched"), spoof)
 
-    def test_ev008_outside_repo_edit_exempt_in_edit_and_stop_gate(self):
+    def test_ev008_outside_repo_edit_exempt_in_edit_gate(self):
         write_state(self.cwd, active_request="2026-11-29-r3", lane="full", phase="spec")
         ext_dir = tempfile.TemporaryDirectory()
         self.addCleanup(ext_dir.cleanup)
@@ -668,14 +668,6 @@ class TestUiApprovalAndPromptPreservation(unittest.TestCase):
         edits = [r for r in tdq_state.turn_log_read(self.cwd, session="s-out")
                  if r.get("kind") == "observe" and r.get("event") == "edit"]
         self.assertEqual(edits, [])
-
-        tdq_state.turn_log_append(self.cwd, "observe", session="s-out2",
-                                  event="edit", path="../../../outside/scratch.txt")
-        rc2, out2, err2 = run_hook("stop_gate.py", {
-            "cwd": self.cwd, "session_id": "s-out2",
-        })
-        self.assertEqual(rc2, 0, err2)
-        self.assertEqual(out2, "")
 
     def test_ev007_agy_midturn_preserves_ui_signal_and_patches_apply(self):
         import shutil

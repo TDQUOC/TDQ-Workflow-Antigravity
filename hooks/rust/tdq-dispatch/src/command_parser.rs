@@ -553,7 +553,7 @@ fn has_prompt_grant_blockers(trimmed: &str) -> bool {
     );
     let neg = compiled_regex(
         &RE_NEG,
-        r"(?i)\b(?:không|khong|ko|chưa|chua|đừng|not|don'?t|do\s+not|never|cancel|wait|hold\s+on|maybe|nope|no)\b",
+        r"(?i)\b(?:không|khong|ko|chưa|chua|đừng|dung|hủy|huy|từ\s*chối|tu\s*choi|bỏ\s*qua|bo\s*qua|not|don'?t|do\s+not|never|cancel|reject(?:ed)?|avoid|skip|wait|hold\s+on|maybe|nope|no)\b",
     );
     meta.is_match(trimmed) || neg.is_match(trimmed)
 }

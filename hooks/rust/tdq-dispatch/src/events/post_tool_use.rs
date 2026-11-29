@@ -6,9 +6,8 @@ use crate::events::pre_tool_use::detect_subagent_role;
 use crate::protocol::{HookDecision, HookPayload, HostKind, NormalizedToolCall};
 use crate::storage::{
     append_jsonl_record, append_turn_row, check_and_store_ccr, cong_dang_cho, effective_phase,
-    khoa_hien_tai, now_iso_utc, read_tdq_state, read_turn_meta, read_turn_rows,
-    register_sessions_role, reset_stop_streak, search_ledger_path, unix_timestamp_f64,
-    write_turn_meta, TdqState,
+    khoa_hien_tai, now_iso_utc, read_tdq_state, read_turn_meta, register_sessions_role,
+    reset_stop_streak, search_ledger_path, unix_timestamp_f64, write_turn_meta, TdqState,
 };
 use crate::RouteOutcome;
 use regex::Regex;
@@ -382,6 +381,41 @@ fn collect_claude_answers(obj: &Map<String, Value>, questions: &[Value]) -> Hash
 }
 
 /// Extract structured Q&A pairs across Antigravity `ask_question` and Claude `AskUserQuestion`.
+fn collect_ui_ans_map(resp: &Value, questions: &[Value]) -> HashMap<usize, String> {
+    match resp {
+        Value::String(raw) => parse_antigravity_answers(raw, questions.len()),
+        Value::Object(obj) => {
+            let mut m = collect_claude_answers(obj, questions);
+            if m.is_empty() {
+                if let Some(text) = obj.get("response").or_else(|| obj.get("output")).and_then(|v| v.as_str()) {
+                    m = parse_antigravity_answers(text, questions.len());
+                }
+            }
+            m
+        }
+        _ => HashMap::new(),
+    }
+}
+
+fn build_ui_answer_pair(q: &Value, raw_ans: &str) -> UiAnswerPair {
+    let question = q
+        .get("question")
+        .or_else(|| q.get("header"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let declared_options = extract_declared_options(q);
+    let (primary_label, from_declared) = strip_matched_ui_explanation(raw_ans, &declared_options);
+    UiAnswerPair {
+        question,
+        declared_options,
+        raw_answer: raw_ans.to_string(),
+        primary_label,
+        from_declared,
+    }
+}
+
 pub fn extract_ui_answer_pairs(
     payload: &HookPayload,
     norm: &NormalizedToolCall,
@@ -395,42 +429,17 @@ pub fn extract_ui_answer_pairs(
     let Some(resp) = parse_response_value(payload) else {
         return Vec::new();
     };
-    let ans_by_idx = match &resp {
-        Value::String(raw) => parse_antigravity_answers(raw, questions.len()),
-        Value::Object(obj) => {
-            let mut m = collect_claude_answers(obj, questions);
-            if m.is_empty() {
-                if let Some(text) = obj.get("response").or_else(|| obj.get("output")).and_then(|v| v.as_str()) {
-                    m = parse_antigravity_answers(text, questions.len());
-                }
-            }
-            m
-        }
-        _ => HashMap::new(),
-    };
-    let mut pairs = Vec::with_capacity(questions.len());
-    for (idx, q) in questions.iter().enumerate() {
-        let Some(raw_ans) = ans_by_idx.get(&idx).filter(|s| !s.trim().is_empty()) else {
-            continue;
-        };
-        let question = q
-            .get("question")
-            .or_else(|| q.get("header"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        let declared_options = extract_declared_options(q);
-        let (primary_label, from_declared) = strip_matched_ui_explanation(raw_ans, &declared_options);
-        pairs.push(UiAnswerPair {
-            question,
-            declared_options,
-            raw_answer: raw_ans.clone(),
-            primary_label,
-            from_declared,
-        });
-    }
-    pairs
+    let ans_by_idx = collect_ui_ans_map(&resp, questions);
+    questions
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, q)| {
+            ans_by_idx
+                .get(&idx)
+                .filter(|s| !s.trim().is_empty())
+                .map(|raw_ans| build_ui_answer_pair(q, raw_ans))
+        })
+        .collect()
 }
 
 fn normalize_ui_mode(raw: &str) -> Option<&'static str> {
@@ -500,7 +509,7 @@ fn has_ui_approval_blocker(primary: &str, from_declared: bool) -> bool {
     {
         return true;
     }
-    if re_slot(&RE_NEG_DECL, r"(?i)\b(?:chưa|chua|không|khong|ko|not|don'?t|nope|no|reject(?:ed)?|cancel|hold\s+on|wait|chỉnh\s*sửa|sửa\s*lại|từ\s*chối|hủy|quay\s*lại|dừng)\b") // i18n-allow
+    if re_slot(&RE_NEG_DECL, r"(?i)\b(?:chưa|chua|không|khong|ko|đừng|dung|not|don'?t|never|avoid|skip|nope|no|reject(?:ed)?|cancel|hold\s+on|wait|chỉnh\s*sửa|sửa\s*lại|từ\s*chối|hủy|bỏ\s*qua|quay\s*lại|dừng)\b") // i18n-allow
         .is_some_and(|re| re.is_match(trimmed))
     {
         return true;
@@ -541,11 +550,19 @@ fn cross_gate_mismatch(q_low: &str, l_low: &str, pending: &str) -> bool {
         "spec" => ((q_plan || q_quick) && !q_spec) || ((l_plan || l_quick) && !l_spec),
         "plan" => ((q_spec || q_quick) && !q_plan) || ((l_spec || l_quick) && !l_plan),
         "quick" => {
-            let asks_qc = (q_low.contains("mức qc") || q_low.contains("muc_qc") || q_low.contains("qc")) // i18n-allow
+            let asks_qc_strict = q_low.contains("mức qc") || q_low.contains("muc_qc"); // i18n-allow
+            let asks_qc_loose = q_low.contains("qc")
                 && !q_quick
-                && !q_low.contains("duyệt"); // i18n-allow
-            let picks_deep = l_low.contains("chuyên sâu") || l_low.contains("deep"); // i18n-allow
-            asks_qc || ((q_spec || q_plan) && !q_quick) || ((l_spec || l_plan || picks_deep) && !l_quick)
+                && !q_low.contains("duyệt") // i18n-allow
+                && !q_low.contains("duyet")
+                && !q_low.contains("approve");
+            let picks_deep = l_low.contains("chuyên sâu") // i18n-allow
+                || l_low.contains("deep")
+                || l_low.contains("tiêu chuẩn") // i18n-allow
+                || l_low.contains("tieu chuan")
+                || l_low.contains("standard")
+                || (l_low.contains("full") && !l_quick);
+            asks_qc_strict || asks_qc_loose || picks_deep || ((q_spec || q_plan) && !q_quick) || ((l_spec || l_plan) && !l_quick)
         }
         "mode" => {
             let pure_git = (q_low.contains("git push") || q_low.contains("reset --hard") || q_low.contains("clean -f"))
@@ -556,10 +573,28 @@ fn cross_gate_mismatch(q_low: &str, l_low: &str, pending: &str) -> bool {
     }
 }
 
-fn ui_pair_matches_pending(pair: &UiAnswerPair, pending: &str) -> bool {
+fn matches_agree_and_target(pair: &UiAnswerPair, pending: &str, q_low: &str, l_low: &str) -> bool {
     static RE_AGREE: OnceLock<Option<Regex>> = OnceLock::new();
     static RE_OBJ: OnceLock<Option<Regex>> = OnceLock::new();
     static RE_PRON: OnceLock<Option<Regex>> = OnceLock::new();
+    let agreed = re_slot(
+        &RE_AGREE,
+        r"(?i)\b(?:duyệt|duyet|ok|oke|okay|đồng\s*ý|dong\s*y|chốt|chot|approve[sd]?|accept(?:ed)?|confirm(?:ed)?|agree[d]?|yes|yep|lgtm|go\s*ahead|proceed|ship\s*it|làm\s*đi|tiến\s*hành|triển\s*khai|triển|thực\s*hiện)\b", // i18n-allow
+    )
+    .is_some_and(|re| re.is_match(l_low));
+    if !agreed {
+        return false;
+    }
+    if let Some(caps) = re_slot(&RE_OBJ, r"(?i)\b(spec|plan|quick|mini-?plan)\b").and_then(|re| re.captures(l_low)) {
+        let said = caps.get(1).map(|m| m.as_str().to_ascii_lowercase().replace('-', "")).unwrap_or_default();
+        return said == pending || (pending == "quick" && matches!(said.as_str(), "quick" | "miniplan"));
+    }
+    let pron = re_slot(&RE_PRON, r"(?i)(?:cái\s*này|cái\s*đó|cái\s*trên|\bthis\b|\bthat\b|\bthe\s+above\b)") // i18n-allow
+        .is_some_and(|re| re.is_match(l_low));
+    pron || (pair.from_declared && q_mentions_pending(q_low, pending))
+}
+
+fn ui_pair_matches_pending(pair: &UiAnswerPair, pending: &str) -> bool {
     static RE_LETTER: OnceLock<Option<Regex>> = OnceLock::new();
     static RE_FAST_DECL: OnceLock<Option<Regex>> = OnceLock::new();
     static RE_FAST_TEXT: OnceLock<Option<Regex>> = OnceLock::new();
@@ -593,38 +628,46 @@ fn ui_pair_matches_pending(pair: &UiAnswerPair, pending: &str) -> bool {
             return true;
         }
     }
-    let agreed = re_slot(
-        &RE_AGREE,
-        r"(?i)\b(?:duyệt|duyet|ok|oke|okay|đồng\s*ý|dong\s*y|chốt|chot|approve[sd]?|accept(?:ed)?|confirm(?:ed)?|agree[d]?|yes|yep|lgtm|go\s*ahead|proceed|ship\s*it|làm\s*đi|tiến\s*hành|triển\s*khai|triển|thực\s*hiện)\b", // i18n-allow
+    matches_agree_and_target(pair, pending, &q_low, &l_low)
+}
+
+fn strip_benign_force_note(text: &str) -> String {
+    static RE_BENIGN_FP: OnceLock<Option<Regex>> = OnceLock::new();
+    match re_slot(&RE_BENIGN_FP, r"(?i)\s*\((?:không|khong|no|without)\s+force[- ]?push\)\s*") { // i18n-allow
+        Some(re) => re.replace_all(text, " ").trim().to_string(),
+        None => text.trim().to_string(),
+    }
+}
+
+fn has_force_push_intent(for_grant: &str, q_for_grant: &str) -> bool {
+    static RE_FORCE: OnceLock<Option<Regex>> = OnceLock::new();
+    static RE_SHORT_F: OnceLock<Option<Regex>> = OnceLock::new();
+    let base_force = re_slot(
+        &RE_FORCE,
+        r"(?i)(?:--force(?:-with-lease|-if-includes)?|\bforce[- ]?push\b|\bpush\b[^\n]*\s\+[A-Za-z0-9_./-]+)",
     )
-    .is_some_and(|re| re.is_match(&l_low));
-    if !agreed {
-        return false;
+    .is_some_and(|re| re.is_match(for_grant) || re.is_match(q_for_grant));
+    if base_force {
+        return true;
     }
-    if let Some(caps) = re_slot(&RE_OBJ, r"(?i)\b(spec|plan|quick|mini-?plan)\b").and_then(|re| re.captures(&l_low)) {
-        let said = caps.get(1).map(|m| m.as_str().to_ascii_lowercase().replace('-', "")).unwrap_or_default();
-        return said == pending || (pending == "quick" && matches!(said.as_str(), "quick" | "miniplan"));
-    }
-    let pron = re_slot(&RE_PRON, r"(?i)(?:cái\s*này|cái\s*đó|cái\s*trên|\bthis\b|\bthat\b|\bthe\s+above\b)") // i18n-allow
-        .is_some_and(|re| re.is_match(&l_low));
-    pron || (pair.from_declared && q_mentions_pending(&q_low, pending))
+    let ans_low = for_grant.to_lowercase();
+    let q_low = q_for_grant.to_lowercase();
+    let is_pure_clean = (ans_low.contains("clean") || q_low.contains("clean"))
+        && !ans_low.contains("push")
+        && !q_low.contains("push");
+    !is_pure_clean
+        && re_slot(&RE_SHORT_F, r"(?i)(?:^|\s)-[A-Za-z]*f[A-Za-z]*\b")
+            .is_some_and(|re| re.is_match(for_grant) || re.is_match(q_for_grant))
 }
 
 fn extract_ui_git_grants_for_pair(pair: &UiAnswerPair) -> Vec<String> {
-    static RE_BENIGN_FP: OnceLock<Option<Regex>> = OnceLock::new();
-    static RE_FORCE: OnceLock<Option<Regex>> = OnceLock::new();
     static RE_AGREE: OnceLock<Option<Regex>> = OnceLock::new();
-    let for_grant = if pair.from_declared {
-        match re_slot(&RE_BENIGN_FP, r"(?i)\s*\((?:không|khong|no|without)\s+force[- ]?push\)\s*") { // i18n-allow
-            Some(re) => re.replace_all(&pair.primary_label, " ").trim().to_string(),
-            None => pair.primary_label.clone(),
-        }
-    } else {
-        pair.primary_label.clone()
-    };
-    if re_slot(&RE_FORCE, r"(?i)(?:--force(?:-with-lease|-if-includes)?|\bpush\s+-f\b)")
-        .is_some_and(|re| re.is_match(&for_grant))
-    {
+    let for_grant = if pair.from_declared { strip_benign_force_note(&pair.primary_label) } else { pair.primary_label.clone() };
+    let q_for_grant = strip_benign_force_note(&pair.question);
+    if has_force_push_intent(&for_grant, &q_for_grant) {
+        return Vec::new();
+    }
+    if has_ui_approval_blocker(&for_grant, pair.from_declared) {
         return Vec::new();
     }
     let direct = extract_git_grants(&for_grant);
@@ -639,7 +682,7 @@ fn extract_ui_git_grants_for_pair(pair: &UiAnswerPair) -> Vec<String> {
     if !agrees || has_ui_approval_blocker(&for_grant, false) {
         return Vec::new();
     }
-    let q_low = pair.question.to_lowercase();
+    let q_low = q_for_grant.to_lowercase();
     if q_low.contains("git push") {
         vec!["push".to_string()]
     } else if q_low.contains("reset --hard") {
@@ -670,45 +713,7 @@ fn effective_pending_gate(state: &TdqState) -> Option<&'static str> {
     }
 }
 
-fn ensure_turn_start_row(workspace_root: &Path, sid: &str) {
-    let has_start = read_turn_rows(workspace_root, sid)
-        .iter()
-        .any(|row| row.get("kind").and_then(|v| v.as_str()) == Some("turn_start"));
-    if !has_start {
-        append_turn_row(
-            workspace_root,
-            sid,
-            &serde_json::json!({
-                "ts": now_iso_utc(),
-                "kind": "turn_start",
-                "session": sid,
-                "via": "ui",
-            }),
-        );
-    }
-}
-
-fn persist_ui_outcomes(
-    workspace_root: &Path,
-    sid: &str,
-    outcome: &UiApprovalOutcome,
-    chosen_mode: Option<&str>,
-) {
-    if !outcome.matched && outcome.git_grants.is_empty() {
-        return;
-    }
-    ensure_turn_start_row(workspace_root, sid);
-    let mut meta = read_turn_meta(workspace_root, sid).unwrap_or_default();
-    meta.turn_closed = false;
-    if let Some(m) = chosen_mode {
-        meta.mode = m.to_string();
-    }
-    for g in &outcome.git_grants {
-        if !meta.git_grants.contains(g) {
-            meta.git_grants.push(g.clone());
-        }
-    }
-    let _ = write_turn_meta(workspace_root, sid, &meta);
+fn append_ui_outcome_signals(workspace_root: &Path, sid: &str, outcome: &UiApprovalOutcome) {
     if outcome.matched {
         if let Some(ref target) = outcome.target {
             append_turn_row(
@@ -752,50 +757,71 @@ fn persist_ui_outcomes(
     }
 }
 
-/// Verify all 4 anti-spoofing guards and mint `approve_pending` / `git_grants` runtime state.
-pub fn evaluate_ui_tool_approval(
+fn persist_ui_outcomes(
+    workspace_root: &Path,
+    sid: &str,
+    outcome: &UiApprovalOutcome,
+    chosen_mode: Option<&str>,
+) {
+    if !outcome.matched && outcome.git_grants.is_empty() {
+        return;
+    }
+    let mut meta = read_turn_meta(workspace_root, sid).unwrap_or_default();
+    meta.turn_closed = false;
+    if let Some(m) = chosen_mode {
+        meta.mode = m.to_string();
+    }
+    for g in &outcome.git_grants {
+        if !meta.git_grants.contains(g) {
+            meta.git_grants.push(g.clone());
+        }
+    }
+    let _ = write_turn_meta(workspace_root, sid, &meta);
+    append_ui_outcome_signals(workspace_root, sid, outcome);
+}
+
+fn validate_ui_call_context(
     payload: &HookPayload,
     norm: &NormalizedToolCall,
     host: HostKind,
     workspace_root: &Path,
-) -> UiApprovalOutcome {
+) -> Result<(String, Vec<UiAnswerPair>), UiApprovalOutcome> {
     if norm.is_mcp_wrapper || norm.server_name.is_some() {
         if matches!(norm.tool_name.as_str(), "ask_question" | "ask_user_question" | "AskUserQuestion") {
             log_ui_event("ui rejected reason=mcp_wrapper");
         }
-        return UiApprovalOutcome {
-            rejected_reason: Some("mcp_wrapper".to_string()),
-            ..Default::default()
-        };
+        return Err(UiApprovalOutcome { rejected_reason: Some("mcp_wrapper".to_string()), ..Default::default() });
     }
     if !is_ui_question_tool(host, &norm.tool_name) {
-        return UiApprovalOutcome {
-            rejected_reason: Some("non_ui_tool".to_string()),
-            ..Default::default()
-        };
+        return Err(UiApprovalOutcome { rejected_reason: Some("non_ui_tool".to_string()), ..Default::default() });
     }
     let sid = payload.canonical_session_id();
     let is_sub = detect_subagent_role(payload, workspace_root, &sid).is_some()
         || payload.extra.get("is_subagent").and_then(|v| v.as_bool()) == Some(true);
     if is_sub {
         log_ui_event(&format!("ui rejected sid={} reason=subagent", sid));
-        return UiApprovalOutcome {
-            rejected_reason: Some("subagent".to_string()),
-            ..Default::default()
-        };
+        return Err(UiApprovalOutcome { rejected_reason: Some("subagent".to_string()), ..Default::default() });
+    }
+    if read_turn_meta(workspace_root, &sid).is_some_and(|m| m.turn_closed) {
+        log_ui_event(&format!("ui rejected sid={} reason=turn_closed", sid));
+        return Err(UiApprovalOutcome { rejected_reason: Some("turn_closed".to_string()), ..Default::default() });
     }
     let pairs = extract_ui_answer_pairs(payload, norm);
     if pairs.is_empty() {
-        return UiApprovalOutcome {
-            rejected_reason: Some("empty_qa".to_string()),
-            ..Default::default()
-        };
+        return Err(UiApprovalOutcome { rejected_reason: Some("empty_qa".to_string()), ..Default::default() });
     }
-    let state = read_tdq_state(workspace_root);
-    let pending = state.as_ref().and_then(effective_pending_gate);
+    Ok((sid, pairs))
+}
+
+fn accumulate_ui_pairs(
+    pairs: &[UiAnswerPair],
+    pending: Option<&'static str>,
+    state: Option<&TdqState>,
+    workspace_root: &Path,
+) -> (UiApprovalOutcome, Option<&'static str>) {
     let mut outcome = UiApprovalOutcome::default();
     let mut chosen_mode: Option<&'static str> = None;
-    for pair in &pairs {
+    for pair in pairs {
         for grant in extract_ui_git_grants_for_pair(pair) {
             if !outcome.git_grants.contains(&grant) {
                 outcome.git_grants.push(grant);
@@ -808,17 +834,30 @@ pub fn evaluate_ui_tool_approval(
                 if gate == "mode" {
                     chosen_mode = normalize_ui_mode(&pair.primary_label);
                 } else if gate == "plan" {
-                    if let (Some(said), Some(st)) = (normalize_ui_mode(&pair.primary_label), state.as_ref()) {
-                        if let Some(planned) = read_plan_mode(workspace_root, st) {
-                            if said != planned {
-                                outcome.mode_conflict = true;
-                            }
-                        }
+                    if let (Some(said), Some(st)) = (normalize_ui_mode(&pair.primary_label), state) {
+                        outcome.mode_conflict = read_plan_mode(workspace_root, st).is_some_and(|p| said != p);
                     }
                 }
             }
         }
     }
+    (outcome, chosen_mode)
+}
+
+/// Verify all 4 anti-spoofing guards and mint `approve_pending` / `git_grants` runtime state.
+pub fn evaluate_ui_tool_approval(
+    payload: &HookPayload,
+    norm: &NormalizedToolCall,
+    host: HostKind,
+    workspace_root: &Path,
+) -> UiApprovalOutcome {
+    let (sid, pairs) = match validate_ui_call_context(payload, norm, host, workspace_root) {
+        Ok(ok) => ok,
+        Err(rejected) => return rejected,
+    };
+    let state = read_tdq_state(workspace_root);
+    let pending = state.as_ref().and_then(effective_pending_gate);
+    let (outcome, chosen_mode) = accumulate_ui_pairs(&pairs, pending, state.as_ref(), workspace_root);
     persist_ui_outcomes(workspace_root, &sid, &outcome, chosen_mode);
     outcome
 }

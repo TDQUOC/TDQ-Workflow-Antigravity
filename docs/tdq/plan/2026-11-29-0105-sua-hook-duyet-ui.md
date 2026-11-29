@@ -3,7 +3,7 @@
 Ngày: 2026-11-29 · Spec: ../spec/2026-11-29-0105-sua-hook-duyet-ui.md (bản 1.1, ĐÃ DUYỆT)
 Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-conventions/references/soul.md
 Mode thực thi: subagent — đo simulate đạt winner: đội (6.1 phút so với 8.1 phút của main, chênh 2.0 phút ở hệ số 1.5) (ĐỀ XUẤT, user chốt lúc duyệt)
-Trạng thái plan: ĐÃ DUYỆT
+Trạng thái plan: HOÀN THÀNH
 
 > **Tóm tắt dễ hiểu:** Kế hoạch chia thành hai đợt thực thi độc lập vùng tệp. Đợt một mở cấu hình thu nhận hộp thoại giao diện và xây dựng cầu nối xử lý trên cả Rust lẫn Python dự phòng kèm bốn chốt chống giả mạo. Đợt hai biên dịch lại nhị phân Windows, đóng gói và cài đồng bộ thẳng vào máy kèm bộ kiểm thử đối xứng toàn trình.
 
@@ -103,7 +103,7 @@ Trạng thái plan: ĐÃ DUYỆT
 
 ## P2 — Biên dịch nhị phân, đóng gói plugin Antigravity, đồng bộ local và kiểm thử parity E2E
 
-- [>] **T2.1** (e10m) Biên dịch `tdq-dispatch.exe`, cập nhật `bin/`, đóng gói `plugins/tdq-workflow-agy/`, đồng bộ vào `~/.gemini/config/plugins/tdq-workflow-agy` và khóa test parity E2E `EV-001`..`EV-008` — Test: `py -3 -X utf8 -m pytest tests/test_rust_dispatch_parity.py -q -k ui_approval`
+- [x] **T2.1** (e10m) Biên dịch `tdq-dispatch.exe`, cập nhật `bin/`, đóng gói `plugins/tdq-workflow-agy/`, đồng bộ vào `~/.gemini/config/plugins/tdq-workflow-agy` và khóa test parity E2E `EV-001`..`EV-008` — Test: `py -3 -X utf8 -m pytest tests/test_rust_dispatch_parity.py -q -k ui_approval`
   - Req: `§1, §2(#4,#5), §4, §5, §6(Q1..Q9)` · Ngoài phạm vi: `GIỮ NGUYÊN` phiên bản `0.109.0`, không chạy `git push` và không biên dịch chéo Linux/macOS
   - Chạm: `bin/tdq-dispatch.exe`, `plugins/tdq-workflow-agy/hooks.json`, `plugins/tdq-workflow-agy/hooks/scripts/dispatch.py`, `plugins/tdq-workflow-agy/hooks/scripts/prompt_context.py`, `tests/test_rust_dispatch_parity.py`
   - Cần: `T1.1, T1.2, T1.3`
@@ -131,12 +131,12 @@ Nghĩa vụ dịch vụ log ISO stderr mặc định bật (`TDQ_LOG=0` để t�
 
 ## Definition of Done
 
-- [ ] Q1 Đăng ký `PostToolUse` khớp `AskUserQuestion` và `ask_question|ask_user_question` ở 2 host — `py -3 -X utf8 -m pytest tests/test_agy_plugin_validate.py -q -k post_tool_ask`
-- [ ] Q2 `PostToolUse` mở khóa `[TDQ:APPROVE]` cho `quick`, `spec`, `plan`, `mode` trên Rust lẫn Python (`EV-001`, `EV-002`) — `py -3 -X utf8 -m pytest tests/test_rust_dispatch_parity.py -q -k "ui_approval"`
-- [ ] Q3 Duyệt nối tiếp `spec -> plan -> mode` và bảo toàn tín hiệu qua `PreInvocation` giữa lượt (`EV-003`, `EV-007`) — `py -3 -X utf8 -m pytest tests/test_rust_dispatch_parity.py -q -k "ui_approval"`
-- [ ] Q4 Bộ phân loại nhận đúng định dạng `"A1: (Recommended) ..."` và giữ nguyên `user_message` / `lastUserInput` / `transcriptPath` (`EV-004`, `EV-006`) — `py -3 -X utf8 -m pytest tests/test_prompt_context.py -q`
-- [ ] Q5 Cổng `[TDQ:GIT]` cấp `"push"` khi xác nhận UI hợp lệ (kể cả mô tả `(không force-push)`) và chặn `--force` (`EV-005`) — `py -3 -X utf8 -m pytest tests/test_rust_dispatch_parity.py -q -k "ui_approval"`
-- [ ] Q6 Bốn chốt chống giả mạo từ chối `100%` ca `call_mcp_tool`, subagent, `Other` phủ định và sai cổng — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml`
-- [ ] Q7 Đóng gói `plugins/tdq-workflow-agy/` và đồng bộ `~/.gemini/config/plugins/tdq-workflow-agy` khớp SHA-256 cùng toàn bộ test xanh mức `full` — `py -3 -X utf8 -m pytest -q`
-- [ ] Q8 Độ trễ trung vị gọi `tdq-dispatch.exe --event PostToolUse --host agy` không quá `50 ms` và `TDQ_LOG=0` tắt log sạch — `py -3 -X utf8 -m pytest tests/test_rust_dispatch_parity.py -q -k "ui_approval"`
-- [ ] Q9 Tệp ngoài repo `../` và chạy `tdq_finish.py` khi thiếu `turn_start` không gây vòng lặp `[TDQ:LOG]` ở `Stop` (`EV-008`) — `py -3 -X utf8 -m pytest tests/test_rust_dispatch_parity.py -q -k "ui_approval or sh2_log"`
+- [x] Q1 Đăng ký `PostToolUse` khớp `AskUserQuestion` và `ask_question|ask_user_question` ở 2 host — `py -3 -X utf8 -m pytest tests/test_agy_plugin_validate.py -q -k post_tool_ask`
+- [x] Q2 `PostToolUse` mở khóa `[TDQ:APPROVE]` cho `quick`, `spec`, `plan`, `mode` trên Rust lẫn Python (`EV-001`, `EV-002`) — `py -3 -X utf8 -m pytest tests/test_rust_dispatch_parity.py -q -k "ui_approval"`
+- [x] Q3 Duyệt nối tiếp `spec -> plan -> mode` và bảo toàn tín hiệu qua `PreInvocation` giữa lượt (`EV-003`, `EV-007`) — `py -3 -X utf8 -m pytest tests/test_rust_dispatch_parity.py -q -k "ui_approval"`
+- [x] Q4 Bộ phân loại nhận đúng định dạng `"A1: (Recommended) ..."` và giữ nguyên `user_message` / `lastUserInput` / `transcriptPath` (`EV-004`, `EV-006`) — `py -3 -X utf8 -m pytest tests/test_prompt_context.py -q`
+- [x] Q5 Cổng `[TDQ:GIT]` cấp `"push"` khi xác nhận UI hợp lệ (kể cả mô tả `(không force-push)`) và chặn `--force` (`EV-005`) — `py -3 -X utf8 -m pytest tests/test_rust_dispatch_parity.py -q -k "ui_approval"`
+- [x] Q6 Bốn chốt chống giả mạo từ chối `100%` ca `call_mcp_tool`, subagent, `Other` phủ định và sai cổng — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml`
+- [x] Q7 Đóng gói `plugins/tdq-workflow-agy/` và đồng bộ `~/.gemini/config/plugins/tdq-workflow-agy` khớp SHA-256 cùng toàn bộ test xanh mức `full` — `py -3 -X utf8 -m pytest -q`
+- [x] Q8 Độ trễ trung vị gọi `tdq-dispatch.exe --event PostToolUse --host agy` không quá `50 ms` và `TDQ_LOG=0` tắt log sạch — `py -3 -X utf8 -m pytest tests/test_rust_dispatch_parity.py -q -k "ui_approval"`
+- [x] Q9 Tệp ngoài repo `../` và chạy `tdq_finish.py` khi thiếu `turn_start` không gây vòng lặp `[TDQ:LOG]` ở `Stop` (`EV-008`) — `py -3 -X utf8 -m pytest tests/test_rust_dispatch_parity.py -q -k "ui_approval or sh2_log"`

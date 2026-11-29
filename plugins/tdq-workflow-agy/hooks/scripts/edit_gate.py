@@ -344,7 +344,7 @@ def main():
                 "reason, then run audit.",
             ])
 
-    # (2c) H1: `Chạm:` used to be a declaration nobody checked. A sub-agent writing from its
+    # (2c) H1: `Chạm:` used to be a declaration nobody checked. A sub-agent writing from its  # i18n-allow
     # own worktree to a file outside its declared area is exactly how two agents of one wave
     # end up on the same file and only find out at merge time.
     from tdq_team import ngoai_vung_khai  # noqa: E402 — imported only when truly needed
@@ -353,7 +353,7 @@ def main():
         block(cwd, payload, "TDQ:TEAM", [
             f"{ngoai_vung['duong']} is outside the file area {ngoai_vung['ma']} declared.",
             f"Task {ngoai_vung['ma']} may write in: {', '.join(ngoai_vung['vung_file'])}.",
-            "Really need this file → report it to the leader so the task's `Chạm:` is widened "
+            "Really need this file → report it to the leader so the task's `Chạm:` is widened "  # i18n-allow
             "and the waves are cut again; do not write it from here.",
         ])
 

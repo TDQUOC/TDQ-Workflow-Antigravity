@@ -2639,7 +2639,7 @@ def _patch_prompt_context(hooks_scripts_dir: Path) -> None:
         "        mid_sig = None\n"
         "        if agy_mode and not is_new_turn:\n"
         "            for _r in reversed(turn_rows(cwd, payload)):\n"
-        '                if _r.get("kind") == "signal" and _r.get("target") == pending and _r.get("matched") is True:\n'
+        '                if _r.get("kind") == "signal" and _r.get("target") == pending and _r.get("matched") is True and _r.get("via") == "ui":\n'
         "                    mid_sig = _r\n"
         "                    break\n"
         "        if mid_sig is not None:\n"
