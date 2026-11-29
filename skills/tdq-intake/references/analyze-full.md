@@ -95,8 +95,8 @@ already written in Part A), `## Hiểu & kiến thức`, `## Hỏi đáp`. <!-- 
 
 5c. **Ask the QC level — the last thing before the spec.** The level decides how much phase
    `qc` runs, so it has to be settled BEFORE §6 of the spec is written; asking after that means
-   rewriting a section the user already approved. One question, in the same block as the rest of
-   the round, options per [interview.md](interview.md):
+   rewriting a section the user already approved. Prefer `AskUserQuestion` native UI (fall back
+   to the numbered chat block below on CLI hosts), options per [interview.md](interview.md):
 
 <!-- i18n-allow: question block written in the default document language -->
 ```

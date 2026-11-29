@@ -688,7 +688,7 @@ def _expected_launch(workers, phase):
     count = 0 if collect or workers == 1 else workers
     return {"schema_version": 1, "backend": "pytest", "valid": True,
             "numprocesses": count, "workers": 1 if count == 0 else count,
-            "dist": "no" if count == 0 else "loadfile", "collect_only": collect}
+            "dist": "no" if count == 0 else "loadgroup", "collect_only": collect}
 
 
 def _cache_business(value, group):

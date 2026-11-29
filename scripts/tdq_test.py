@@ -931,6 +931,7 @@ def _print_result(result, seconds, scope, *, silent=False):
 def _run_options(args):
     return {"workers": _worker_count(getattr(args, "workers", None),
                                      getattr(args, "parallel", False)),
+            "dist": getattr(args, "dist", DEFAULT_XDIST_DIST),
             "timeout_seconds": getattr(args, "timeout", 1800),
             "fresh": getattr(args, "fresh", False),
             "reuse": getattr(args, "reuse", "off"),
@@ -1115,17 +1116,28 @@ def _persist_result(result, directory):
     result["result_artifact"] = _artifact_digest(path)
 
 
+DEFAULT_XDIST_DIST = "loadgroup"
+XDIST_DIST_CHOICES = ("no", "load", "loadscope", "loadfile", "loadgroup", "worksteal")
+
+
 def _pytest_command(job, selectors, workers, report, *, collect=False):
     command = [sys.executable, "-m", "pytest", "-p", "tdq_test_manifest",
                *job.pytest_args(), "-q", "--tb=line", "--rootdir=" + str(job.repo)]
     if importlib.util.find_spec("xdist") is not None:
         command += ["-n", str(0 if collect or workers == 1 else workers)]
     if workers > 1 and not collect:
-        command += ["--dist=loadfile"]
+        command += [f"--dist={DEFAULT_XDIST_DIST}"]
     command += ["--junitxml=" + str(report)]
     if collect:
         command.append("--collect-only")
     return command + selectors
+
+
+def _apply_dist_override(command, workers, phase, dist):
+    if dist == DEFAULT_XDIST_DIST or workers <= 1 or phase == "collection":
+        return tuple(command)
+    default_flag = f"--dist={DEFAULT_XDIST_DIST}"
+    return tuple(f"--dist={dist}" if item == default_flag else item for item in command)
 
 
 def _launch_options(command):
@@ -1133,8 +1145,7 @@ def _launch_options(command):
     import argparse
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
     parser.add_argument("-n", "--numprocesses", type=int, default=0)
-    parser.add_argument("--dist", choices=("no", "load", "loadscope", "loadfile", "loadgroup", "worksteal"),
-                        default="no")
+    parser.add_argument("--dist", choices=XDIST_DIST_CHOICES, default="no")
     parser.add_argument("--collect-only", action="store_true")
     launch = {"schema_version": 1, "backend": "pytest", "valid": False,
               "numprocesses": None, "workers": None, "dist": None, "collect_only": None}
@@ -1148,24 +1159,29 @@ def _launch_options(command):
     return launch
 
 
-def _launch_matches_request(launch, workers, phase):
+def _launch_matches_request(launch, workers, phase, dist=DEFAULT_XDIST_DIST):
     collect = phase == "collection"
     numprocesses = 0 if collect or workers == 1 else workers
+    expected_dist = dist if numprocesses else "no"
     return (launch["valid"] and launch["numprocesses"] == numprocesses
-            and launch["dist"] == ("loadfile" if numprocesses else "no")
+            and launch["dist"] == expected_dist
             and launch["collect_only"] == collect)
 
 
-def _run_phase(job, directory, selectors, workers, scope, phase):
+def _run_phase(job, directory, selectors, workers, scope, phase, *, dist=DEFAULT_XDIST_DIST):
     sidecar, report = directory / (phase + ".json"), directory / (phase + ".xml")
     job.env.update(TDQ_TEST_MANIFEST_OUTPUT=str(sidecar), TDQ_TEST_SCOPE=scope)
     job.env.pop("TDQ_TEST_FINGERPRINT", None)
-    command = tuple(_pytest_command(job, selectors, workers, report, collect=phase == "collection"))
+    raw_cmd = _pytest_command(job, selectors, workers, report, collect=phase == "collection")
+    command = _apply_dist_override(raw_cmd, workers, phase, dist)
     launch = _launch_options(command)
     if not launch["valid"]:
         raise ValueError("Unsupported pytest launch options")
     process = job.run(command, phase=phase)
-    process.update(launch_options=launch, launch_matches_request=_launch_matches_request(launch, workers, phase))
+    process.update(
+        launch_options=launch,
+        launch_matches_request=_launch_matches_request(launch, workers, phase, dist=dist),
+    )
     for name in ("stdout", "stderr"):
         (directory / (phase + "." + name + ".txt")).write_text(
             process.get(name, ""), encoding="utf-8")
@@ -1216,7 +1232,8 @@ def source_fingerprint(repo, request, *, environment=None):
 def _execute_cases(context):
     process, evidence = _run_phase(context["job"], context["directory"],
                                   context["selectors"], context["workers"],
-                                  context["scope"], "execution")
+                                  context["scope"], "execution",
+                                  dist=context.get("dist", DEFAULT_XDIST_DIST))
     result = _phase_result(context["directory"], "execution", process, evidence,
                            context["inventory"], context["manifest"])
     result["process"] = {"execution": process}
@@ -1263,8 +1280,9 @@ def _run_receipted_cases(context):
 
 
 def _collect_and_execute(job, directory, selectors, inventory, options):
+    dist = options.get("dist", DEFAULT_XDIST_DIST)
     process, evidence = _run_phase(job, directory, selectors, options["workers"],
-                                  options["scope"], "collection")
+                                  options["scope"], "collection", dist=dist)
     manifest = evidence["manifest"]
     inventory = _case_inventory(inventory, manifest)
     if (process["exit_code"] != 0 or not manifest["complete"]
@@ -1324,16 +1342,25 @@ def _proof_error_result(result, error, stage, start, verify_seconds):
     return result
 
 
-def _run_pytest(repo, inventory, stream=None, *, selectors=None, scope="full",
-                workers=1, timeout_seconds=1800, fresh=False, reuse="off",
-                request=None, artifact_dir=None, environment=None,
-                job_classification="correctness"):
-    start = time.monotonic()
+def _validate_pytest_prereqs(repo, workers, dist):
+    if dist not in XDIST_DIST_CHOICES:
+        raise ValueError(f"Unsupported xdist mode: {dist}")
     if not Path(repo, "tests").is_dir():
         return tdq_test_result.empty_result("pytest", "No test modules")
     if not _pytest_available(workers):
         return tdq_test_result.empty_result(
             "pytest", "pytest/xdist unavailable before launch; full evidence required", status="ERROR")
+    return None
+
+
+def _run_pytest(repo, inventory, stream=None, *, selectors=None, scope="full",
+                workers=1, dist=DEFAULT_XDIST_DIST, timeout_seconds=1800,
+                fresh=False, reuse="off", request=None, artifact_dir=None,
+                environment=None, job_classification="correctness"):
+    start = time.monotonic()
+    prereq_err = _validate_pytest_prereqs(repo, workers, dist)
+    if prereq_err is not None:
+        return prereq_err
     result, stage, verify_seconds = None, "prepare", 0
     try:
         directory = _artifact_directory(repo, request, artifact_dir)
@@ -1341,8 +1368,10 @@ def _run_pytest(repo, inventory, stream=None, *, selectors=None, scope="full",
         # Snapshot the exact inherited/overridden envelope before private HOME/TMP
         # are assigned. Partial overrides must not hide inherited feature flags.
         environment = dict(job.env)
-        options = dict(workers=workers, scope=scope, reuse=reuse, fresh=fresh,
-                       request=request, environment=environment)
+        options = {
+            "workers": workers, "dist": dist, "scope": scope, "reuse": reuse,
+            "fresh": fresh, "request": request, "environment": environment,
+        }
         verifying = time.monotonic()
         before = _source_fingerprint(repo, request, environment)
         options["implementation"] = before["implementation"]
@@ -1372,8 +1401,9 @@ def _run_pytest(repo, inventory, stream=None, *, selectors=None, scope="full",
 
 
 def chay_tron_bo_result(repo, stream=None, parallel=False, *, workers=None,
-                        timeout_seconds=1800, fresh=False, reuse="off", request=None,
-                        job_kind=None, artifact_dir=None, environment=None):
+                        dist=DEFAULT_XDIST_DIST, timeout_seconds=1800, fresh=False,
+                        reuse="off", request=None, job_kind=None, artifact_dir=None,
+                        environment=None):
     """Run the full mixed suite; optional ledger classification is explicit."""
     workers = _worker_count(workers, parallel)
     if timeout_seconds <= 0 or reuse not in {"off", "auto"}:
@@ -1383,7 +1413,7 @@ def chay_tron_bo_result(repo, stream=None, parallel=False, *, workers=None,
     state = _doc_state(repo)
     request = state.get("active_request") if request is None else request
     inventory = _result_inventory(repo)
-    result = _run_pytest(repo, inventory, stream, workers=workers,
+    result = _run_pytest(repo, inventory, stream, workers=workers, dist=dist,
                          timeout_seconds=timeout_seconds, fresh=fresh, reuse=reuse,
                          request=request, artifact_dir=artifact_dir, environment=environment,
                          job_classification=job_kind or "correctness")
@@ -1875,6 +1905,8 @@ def _add_run_options(parser):
                        help="bounded worker count or 'auto' (default 1; serial pytest)")
     group.add_argument("--parallel", "-n", action="store_true", default=False,
                        help="compatibility alias for two workers")
+    parser.add_argument("--dist", choices=XDIST_DIST_CHOICES, default=DEFAULT_XDIST_DIST,
+                        help="pytest-xdist distribution mode (default: loadgroup)")
     parser.add_argument("--timeout", "--timeout-seconds", dest="timeout",
                         type=_positive_number, default=1800,
                         help="shared collection/execution deadline in seconds")

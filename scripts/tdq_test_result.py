@@ -262,7 +262,8 @@ def _output_failures(output, inventory):
 
 
 def _summary_identity(identifier):
-    return (identifier.replace("\\", "/").replace("::", ".")
+    cleaned = tdq_test_manifest.strip_xdist_group(identifier)
+    return (cleaned.replace("\\", "/").replace("::", ".")
             .replace(".py.", ".").removesuffix(".py").replace("/", ".")
             .removeprefix("tests.").rstrip("."))
 
@@ -326,7 +327,7 @@ def _reason(status, issues):
 
 
 def _xml_case_key(case):
-    return case.get("classname", ""), case.get("name", "")
+    return case.get("classname", ""), tdq_test_manifest.strip_xdist_group(case.get("name", ""))
 
 
 def _junit_case_key(identifier):

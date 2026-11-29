@@ -99,7 +99,7 @@ scope. Spec approved → plan NOW.
    ```
    The body is ≤ 14 lines and a REAL summary; a bare status line ("written to the log, waiting for
    approval") is banned. Quoting a template as an example → label it right before the excerpt, in the
-   user's language: "(template — not this turn's question)". Then present the approval via the native question UI (or end the turn for chat reply on CLI hosts without UI); comments → fix,
+   user's language: "(template — not this turn's question)". Then present the approval via `AskUserQuestion` native UI (fall back to ending the turn for chat reply on CLI hosts without UI); comments → fix,
    present again, wait.
 
 6. **The user approves → record it IMMEDIATELY, then ask about the run mode in the SAME turn:**
@@ -108,7 +108,7 @@ scope. Spec approved → plan NOW.
    ```
    Approval sentence already names a mode (`main`, `subagent`, `codex`, or a label such as
    `inline`)? Add `--mode <that value>`, **skip** the gate below, build now; re-asking is banned.
-   No mode named → state stops at phase `mode`; print the question block then STOP. Never type the
+   No mode named → state stops at phase `mode`; present the mode choices via `AskUserQuestion` native UI (proposal always at A) then STOP, or fall back to printing the chat question block on CLI hosts. Never type the
    options from memory: `modes --json` says which exist on this machine, and the block lives
    verbatim in [references/mode-gate.md](references/mode-gate.md), proposal always at A.
    Right under the options: a **"Vì sao đề xuất"** paragraph, 1–3 lines, no generalities. <!-- i18n-allow: canonical name of the block -->
