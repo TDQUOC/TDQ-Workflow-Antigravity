@@ -12,6 +12,8 @@ tests/
 
 # Tài liệu và bản đóng gói: không phải mã chạy
 docs/
+docs/tdq/artifacts/
+plugins/tdq-workflow-agy/
 portable_claude/
 portable_codex/
 portable_src/
