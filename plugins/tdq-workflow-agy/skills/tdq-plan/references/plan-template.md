@@ -73,7 +73,7 @@ Trạng thái plan: CHỜ DUYỆT
   - Chạm: `<src/file.py>`
   - Cần: `<mã task hoặc Không>`
   - Giao tiếp: Consumes: `<input/hợp đồng>` | Produces: `<hàm/schema>`
-  - Neo & Công cụ: `edit_file` trên `<file>` tại `<hàm neo()>` (hoặc `write_file` cho file mới)
+  - Neo & Công cụ: `Edit` trên `<file>` tại `<hàm neo()>` (hoặc `Write` cho file mới)
   - Trước → Sau: `<trạng thái cũ> → <trạng thái mới>`
   - Tiêu chí chấp nhận (EARS): KHI `<điều kiện>`, HỆ THỐNG PHẢI `<kết quả>`
   - Logic cốt lõi: <1–3 gạch đầu dòng ngắn hoặc pseudo-code>

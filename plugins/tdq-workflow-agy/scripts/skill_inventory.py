@@ -21,13 +21,6 @@ command to see them all. `--tat-ca` prints everything, like the default (so that
 line points at a command that really exists). Exit 0 for every data hiccup (missing file,
 broken JSON → warn and print the rest); exit 2 only on bad command syntax.
 """
-import os as _tdq_os, sys as _tdq_sys
-_tdq_here = _tdq_os.path.dirname(_tdq_os.path.abspath(__file__))
-_tdq_scripts = _tdq_os.path.normpath(_tdq_os.path.join(_tdq_here, '..', '..', 'scripts'))
-for _p in (_tdq_scripts, _tdq_here):
-    if _tdq_os.path.isdir(_p) and _p not in _tdq_sys.path:
-        _tdq_sys.path.insert(0, _p)
-import utf8_io  # noqa: E402,F401
 import glob
 import json
 import os

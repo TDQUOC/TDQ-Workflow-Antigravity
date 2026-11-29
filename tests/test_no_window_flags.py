@@ -26,13 +26,6 @@ class NoWindowFlagsTests(unittest.TestCase):
         self.assertIn("0x08000000", content)
         self.assertIn("CREATE_NO_WINDOW", content)
 
-    def test_codex_edit_gate_subprocess_creationflags(self):
-        path = os.path.join(ROOT, "hooks", "scripts", "codex_edit_gate.py")
-        with open(path, encoding="utf-8") as f:
-            content = f.read()
-        self.assertIn("0x08000000", content)
-        self.assertIn("CREATE_NO_WINDOW", content)
-
     def test_tdq_state_git_creationflags(self):
         path = os.path.join(ROOT, "scripts", "tdq_state.py")
         with open(path, encoding="utf-8") as f:

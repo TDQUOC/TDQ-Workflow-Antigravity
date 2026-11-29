@@ -9,6 +9,8 @@ Env:
     TDQ_MAX_QC_SUBAGENTS          Override qc.ultra_max_subagents (positive int or unlimited/0/none).
     TDQ_DOMAIN_ROUTER_ENABLED     Override p1.domain_router_enabled (0/false/no/off or 1/true/yes/on).
     TDQ_ZERO_DOWNGRADE_ENABLED    Override p1.zero_downgrade_enabled (0/false/no/off or 1/true/yes/on).
+    TDQ_ENFORCEMENT_PROFILE       Override p0.enforcement_profile (guided or strict).
+    TDQ_MCP_QUARANTINE_ENABLED    Override p0.mcp_quarantine_enabled (0/false/no/off or 1/true/yes/on).
     PAPERCLIP_BRIDGE_ENABLED      Override paperclip_bridge.enabled (1/0).
     TDQ_PAPERCLIP_BRIDGE_ENABLED  Override paperclip_bridge.enabled (1/0, takes precedence).
     TDQ_PROJECT_DIR               Fallback project root when --cwd is omitted.
@@ -45,11 +47,14 @@ _BOOL_STR_MAP: dict[str, bool] = {
     "no": False,
     "off": False,
 }
+_ENFORCEMENT_PROFILES: tuple[str, ...] = ("guided", "strict")
 _SECTION_BOOL_KEYS: dict[str, tuple[str, ...]] = {
+    "p0": ("mcp_quarantine_enabled",),
     "p1": ("domain_router_enabled", "zero_downgrade_enabled"),
     "paperclip_bridge": ("enabled",),
 }
 _SECTION_BOOL_ENV_OVERRIDES: tuple[tuple[str, str, str], ...] = (
+    ("TDQ_MCP_QUARANTINE_ENABLED", "p0", "mcp_quarantine_enabled"),
     ("TDQ_DOMAIN_ROUTER_ENABLED", "p1", "domain_router_enabled"),
     ("TDQ_ZERO_DOWNGRADE_ENABLED", "p1", "zero_downgrade_enabled"),
     ("PAPERCLIP_BRIDGE_ENABLED", "paperclip_bridge", "enabled"),
@@ -121,6 +126,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "breaker_consecutive_failures": 3,
         "mcp_quarantine_enabled": True,
         "mcp_mode": "balanced",
+        "enforcement_profile": "guided",
         "oldest_dispatch_share": 4,
         "budget_caps": {
             "soft_warn_ratio": 0.8,
@@ -251,6 +257,22 @@ def _apply_flat_p1_fallback(config: dict[str, Any], layer: dict[str, Any]) -> No
         p1_cfg["domain_router_enabled"] = parsed
 
 
+def _normalize_enforcement_profile(
+    config: dict[str, Any], prev_p0: dict[str, Any], layer: dict[str, Any]
+) -> None:
+    layer_p0 = layer.get("p0")
+    if not isinstance(layer_p0, dict) or "enforcement_profile" not in layer_p0:
+        return
+    p0_cfg = config.setdefault("p0", {})
+    if not isinstance(p0_cfg, dict):
+        return
+    parsed = _parse_enforcement_profile(layer_p0["enforcement_profile"], "p0.enforcement_profile")
+    if parsed is not None:
+        p0_cfg["enforcement_profile"] = parsed
+    elif "enforcement_profile" in prev_p0:
+        p0_cfg["enforcement_profile"] = prev_p0["enforcement_profile"]
+
+
 def _merge_config_layer(config: dict[str, Any], layer: dict[str, Any]) -> None:
     prev_sections = {
         sec: copy.deepcopy(config.get(sec)) if isinstance(config.get(sec), dict) else {}
@@ -261,6 +283,7 @@ def _merge_config_layer(config: dict[str, Any], layer: dict[str, Any]) -> None:
         layer_sec = layer.get(sec)
         if isinstance(layer_sec, dict):
             _normalize_section_booleans(config, prev_sections[sec], layer_sec, sec, keys)
+    _normalize_enforcement_profile(config, prev_sections["p0"], layer)
     _apply_flat_p1_fallback(config, layer)
 
 
@@ -277,6 +300,26 @@ def _apply_section_bool_env_overrides(config: dict[str, Any]) -> None:
             section_cfg[key] = parsed
 
 
+def _parse_enforcement_profile(raw: Any, label: str) -> str | None:
+    if isinstance(raw, str):
+        norm = raw.strip().lower()
+        if norm in _ENFORCEMENT_PROFILES:
+            return norm
+    _log(f"WARN invalid {label}={raw!r}; ignoring override")
+    return None
+
+
+def _apply_profile_env_override(config: dict[str, Any]) -> None:
+    raw_profile = os.environ.get("TDQ_ENFORCEMENT_PROFILE")
+    if raw_profile is None or not raw_profile.strip():
+        return
+    parsed = _parse_enforcement_profile(raw_profile, "TDQ_ENFORCEMENT_PROFILE")
+    if parsed is not None:
+        p0_cfg = config.setdefault("p0", {})
+        if isinstance(p0_cfg, dict):
+            p0_cfg["enforcement_profile"] = parsed
+
+
 def _apply_env_override(config: dict[str, Any]) -> None:
     raw_env = os.environ.get("TDQ_MAX_QC_SUBAGENTS")
     if raw_env is not None:
@@ -286,6 +329,7 @@ def _apply_env_override(config: dict[str, Any]) -> None:
             if isinstance(qc_cfg, dict):
                 qc_cfg["ultra_max_subagents"] = _parse_env_value(stripped)
     _apply_section_bool_env_overrides(config)
+    _apply_profile_env_override(config)
 
 
 def load_config(cwd: str | Path | None = None) -> dict[str, Any]:
@@ -340,6 +384,15 @@ def _parse_max_qc(raw: Any, keywords: set[str]) -> int | None:
             pass
     _log(f"WARN invalid ultra_max_subagents={raw!r}; falling back to {DEFAULT_MAX_QC_SUBAGENTS}")
     return DEFAULT_MAX_QC_SUBAGENTS
+
+
+def get_enforcement_profile(project_dir: str | Path | None = None) -> str:
+    """Return effective enforcement profile ('guided' or 'strict')."""
+    cfg = load_config(cwd=project_dir)
+    p0_cfg = cfg.get("p0") if isinstance(cfg.get("p0"), dict) else {}
+    raw = p0_cfg.get("enforcement_profile", "guided")
+    parsed = _parse_enforcement_profile(raw, "p0.enforcement_profile")
+    return parsed if parsed is not None else "guided"
 
 
 def max_qc_subagents(cwd: str | Path | None = None) -> int | None:

@@ -266,6 +266,62 @@ pub fn handle_stop_streak(payload: &HookPayload, workspace_root: &Path) -> Route
     RouteOutcome::DelegatePython
 }
 
+fn handle_stop_deep_only(payload: &HookPayload, workspace_root: &Path) -> RouteOutcome {
+    if is_terminal_stop(payload) || payload.continuation_active == Some(true) {
+        return RouteOutcome::Decided(HookDecision::empty_json());
+    }
+    let Some(state) = read_tdq_state(workspace_root) else {
+        return RouteOutcome::Decided(HookDecision::empty_json());
+    };
+    let req = state
+        .active_request
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("");
+    let phase = effective_phase(&state);
+    if req.is_empty() || phase == "idle" || !matches!(phase, "implement" | "qc") {
+        return RouteOutcome::Decided(HookDecision::empty_json());
+    }
+    let paused = state
+        .implement_pause
+        .as_ref()
+        .map(|v| !v.is_null() && v.as_str() != Some(""))
+        .unwrap_or(false);
+    if paused {
+        return RouteOutcome::Decided(HookDecision::empty_json());
+    }
+    let tick = read_plan_tick_state(workspace_root, &state);
+    let open_count = tick.total.saturating_sub(tick.done_count);
+    if !tick.exists || open_count == 0 || tick.dispatched_count > 0 {
+        return RouteOutcome::Decided(HookDecision::empty_json());
+    }
+    let streak = record_stop_streak(workspace_root, &tick.sha);
+    if streak > 1 {
+        return RouteOutcome::Decided(HookDecision::empty_json());
+    }
+    let next_step = match next_open_task_hint(workspace_root, &state) {
+        Some(t) => format!(" Next: {}.", t),
+        None => String::new(),
+    };
+    let msg = format!(
+        "[TDQ:UNFINISHED] {} open task(s) remain in active Deep plan.{} Finish and tick [x] or pause.",
+        open_count, next_step
+    );
+    RouteOutcome::Decided(HookDecision::continue_run(msg))
+}
+
+/// Handle `Stop` with AGY-Native v2 `--deep-only` O(1) mode (max 1 streak).
+pub fn handle_stop_streak_v2(
+    payload: &HookPayload,
+    workspace_root: &Path,
+    deep_only: bool,
+) -> RouteOutcome {
+    if deep_only {
+        return handle_stop_deep_only(payload, workspace_root);
+    }
+    handle_stop_streak(payload, workspace_root)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,6 +329,56 @@ mod tests {
     use crate::protocol::DecisionKind;
     use serde_json::json;
     use std::fs;
+
+    #[test]
+    fn test_stop_deep_only_o1_and_max_one_streak() {
+        let tmp = std::env::temp_dir().join(format!("tdq_stop_deep_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq/plan")).unwrap();
+        let p = HookPayload::default();
+
+        // Missing state.json -> {}
+        assert_eq!(
+            handle_stop_streak_v2(&p, &tmp, true),
+            RouteOutcome::Decided(HookDecision::empty_json())
+        );
+
+        // Idle -> {}
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":null,"phase":"idle"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            handle_stop_streak_v2(&p, &tmp, true),
+            RouteOutcome::Decided(HookDecision::empty_json())
+        );
+
+        // Active Deep Path with open task -> streak 1 Continue, streak 2 Empty ({})
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-d","lane":"full","phase":"implement","plan_file":"docs/tdq/plan/req-d.md"}"#,
+        )
+        .unwrap();
+        fs::write(
+            tmp.join("docs/tdq/plan/req-d.md"),
+            "- [~] **T1.1** active — Test: `cargo test`\n- [ ] **T1.2** todo\n",
+        )
+        .unwrap();
+        match handle_stop_streak_v2(&p, &tmp, true) {
+            RouteOutcome::Decided(d) => {
+                assert_eq!(d.decision, DecisionKind::Continue);
+                assert!(d.reason.as_deref().unwrap_or("").contains("[TDQ:UNFINISHED]"));
+            }
+            RouteOutcome::DelegatePython => panic!("deep-only stop must stay in Rust O(1)"),
+        }
+        // Second stop exceeds max 1 streak -> {}
+        assert_eq!(
+            handle_stop_streak_v2(&p, &tmp, true),
+            RouteOutcome::Decided(HookDecision::empty_json())
+        );
+        let _ = fs::remove_dir_all(&tmp);
+    }
 
     #[test]
     fn test_post_tool_and_stop_hybrid_routes() {

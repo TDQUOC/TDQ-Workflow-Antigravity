@@ -21,13 +21,6 @@ Also here: the orphan `agent-lsp daemon-broker` sweep and the free-commit probe 
 
 Env: TDQ_LOG=0 silences the log.
 """
-import os as _tdq_os, sys as _tdq_sys
-_tdq_here = _tdq_os.path.dirname(_tdq_os.path.abspath(__file__))
-_tdq_scripts = _tdq_os.path.normpath(_tdq_os.path.join(_tdq_here, '..', '..', 'scripts'))
-for _p in (_tdq_scripts, _tdq_here):
-    if _tdq_os.path.isdir(_p) and _p not in _tdq_sys.path:
-        _tdq_sys.path.insert(0, _p)
-import utf8_io  # noqa: E402,F401
 import hashlib
 import json
 import os
@@ -632,7 +625,6 @@ def _agy_mcp_candidate_files():
     plugin_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     return [
         os.path.join(plugin_root, "mcp_config.json"),
-        os.path.expanduser("~/.gemini/config/mcp_config.json"),
         os.path.expanduser("~/.gemini/antigravity/mcp_config.json"),
         os.path.expanduser("~/.gemini/config/plugins/tdq-workflow-agy/mcp_config.json"),
         os.path.expanduser("~/.gemini/config/plugins/tdq-workflow/mcp_config.json"),

@@ -384,9 +384,98 @@ pub fn handle_session_start(
     RouteOutcome::Decided(HookDecision::inject(final_out, None))
 }
 
+fn handle_session_start_silent_on_idle(workspace_root: &Path) -> RouteOutcome {
+    let Some(state) = read_tdq_state(workspace_root) else {
+        return RouteOutcome::Decided(HookDecision::empty_json());
+    };
+    let req = state
+        .active_request
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("");
+    let phase = effective_phase(&state);
+    if req.is_empty() || phase == "idle" {
+        return RouteOutcome::Decided(HookDecision::empty_json());
+    }
+    let lane = state
+        .lane
+        .as_deref()
+        .filter(|s| matches!(*s, "quick" | "full"))
+        .unwrap_or("full");
+    let plan_part = state
+        .plan_file
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|p| format!(" \u{00b7} plan {}", p))
+        .unwrap_or_default();
+    let line = format!(
+        "[TDQ:NEXT] {} \u{00b7} lane {} \u{00b7} phase {}{}",
+        req, lane, phase, plan_part
+    );
+    RouteOutcome::Decided(HookDecision::inject(line, None))
+}
+
+/// Handle `SessionStart` with AGY-Native v2 `--silent-on-idle` O(1) fast path.
+pub fn handle_session_start_v2(
+    payload: &HookPayload,
+    workspace_root: &Path,
+    host: HostKind,
+    silent_on_idle: bool,
+) -> RouteOutcome {
+    if silent_on_idle {
+        return handle_session_start_silent_on_idle(workspace_root);
+    }
+    handle_session_start(payload, workspace_root, host)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_session_start_silent_on_idle_v2() {
+        let tmp = std::env::temp_dir().join(format!("tdq_ss_silent_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq")).unwrap();
+        let p = HookPayload::default();
+
+        // Missing state.json -> {} (0 bytes extra systemMessage)
+        assert_eq!(
+            handle_session_start_v2(&p, &tmp, HostKind::Agy, true),
+            RouteOutcome::Decided(HookDecision::empty_json())
+        );
+
+        // Idle phase -> {}
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":null,"phase":"idle"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            handle_session_start_v2(&p, &tmp, HostKind::Agy, true),
+            RouteOutcome::Decided(HookDecision::empty_json())
+        );
+
+        // Active Deep Path -> concise 1-line resume context
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-v2","lane":"full","phase":"implement","plan_file":"docs/tdq/plan/req-v2.md"}"#,
+        )
+        .unwrap();
+        match handle_session_start_v2(&p, &tmp, HostKind::Agy, true) {
+            RouteOutcome::Decided(dec) => {
+                let steps = dec.inject_steps.expect("injectSteps for active deep path");
+                let msg = &steps[0].system_message.system_message;
+                assert!(!msg.contains('\n'), "expected 1-line resume context: {}", msg);
+                assert!(msg.contains("[TDQ:NEXT] req-v2"), "{}", msg);
+                assert!(msg.contains("phase implement"), "{}", msg);
+                assert!(msg.contains("docs/tdq/plan/req-v2.md"), "{}", msg);
+            }
+            RouteOutcome::DelegatePython => panic!("silent-on-idle must stay in Rust O(1)"),
+        }
+        let _ = fs::remove_dir_all(&tmp);
+    }
 
     #[test]
     fn test_session_start_delegates_without_git_or_stamp() {

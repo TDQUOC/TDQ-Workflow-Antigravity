@@ -1,14 +1,14 @@
 # TDQ STATE (generated — do not hand-edit)
-Updated: 2026-11-29T20:25:02+07:00 · Project: C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity · schema 3
+Updated: 2026-11-29T22:53:42+07:00 · Project: C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity · schema 3
 
 | Field | Value |
 |---|---|
-| Request | 2026-11-29-1945-tai-thiet-ke-agy-nhanh |
-| Work kind | investigate |
+| Request | 2026-11-29-2036-trien-khai-agy-native-v2 |
+| Work kind | build |
 | Lane | full |
 | Phase | report |
-| Spec | docs/tdq/spec/2026-11-29-1945-tai-thiet-ke-agy-nhanh.md — ✔ approved |
-| Plan | docs/tdq/plan/2026-11-29-1945-tai-thiet-ke-agy-nhanh.md — ✔ approved |
+| Spec | docs/tdq/spec/2026-11-29-2036-trien-khai-agy-native-v2.md — ✔ approved |
+| Plan | docs/tdq/plan/2026-11-29-2036-trien-khai-agy-native-v2.md — ✔ approved |
 | Quick approval | (not applicable) |
 | Doc language | vi |
 | Lean level | full |

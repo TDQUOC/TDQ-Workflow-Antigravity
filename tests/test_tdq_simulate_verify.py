@@ -178,19 +178,12 @@ def test_full_six_layer_verify_compiled_plugin_and_snapshot_invariant(
     if shutil.which("agy") or shutil.which("agy.EXE"):
         assert t1_details["agy_validate"]["ok"] is True
 
-    # T2: all 6 lifecycle hooks + Rust hot hooks < 50ms
+    # T2: AGY-Native v2.0.0 3 lifecycle hooks + Rust hot hooks < 50ms
     t2_details = layers["T2"]["details"]
     assert t2_details["engine"] == "rust_binary"
     events = t2_details["events"]
-    assert set(events.keys()) == {
-        "SessionStart",
-        "PreInvocation",
-        "PreToolUse",
-        "PostToolUse",
-        "PostInvocation",
-        "Stop",
-    }
-    for hot in ("PreToolUse", "PostToolUse", "PostInvocation", "Stop"):
+    assert set(events.keys()) == {"SessionStart", "PreToolUse", "Stop"}
+    for hot in ("SessionStart", "PreToolUse", "Stop"):
         assert events[hot]["returncode"] == 0
         assert events[hot]["elapsed_ms"] < 50.0, f"Hot hook {hot} took {events[hot]['elapsed_ms']}ms"
 
@@ -212,11 +205,11 @@ def test_full_six_layer_verify_compiled_plugin_and_snapshot_invariant(
     if t5_details["archify"]["status"] == "PASS":
         assert "tdq_sim_" in t5_details["archify"]["output_path"]
 
-    # T6: 8 agents + subagent lifecycle hooks
+    # T6: 4 clean agents + subagent PreToolUse guard hook
     t6_details = layers["T6"]["details"]
-    assert t6_details["agents_count"] == 8
-    assert t6_details["subagent_hooks"]["PreInvocation"]["returncode"] == 0
-    assert t6_details["subagent_hooks"]["SubagentStop"]["returncode"] == 0
+    assert t6_details["agents_count"] == 4
+    assert t6_details["subagent_hooks"]["PreToolUse:explorer_artifact"]["returncode"] == 0
+    assert t6_details["subagent_hooks"]["PreToolUse:explorer_state_deny"]["returncode"] == 0
 
 
 def test_repo_root_python_hook_fallback_and_missing_optional_addons(
@@ -238,14 +231,10 @@ def test_repo_root_python_hook_fallback_and_missing_optional_addons(
     assert result["layers"]["T2"]["details"]["engine"] == "python_fallback"
     assert set(result["layers"]["T2"]["details"]["events"].keys()) == {
         "SessionStart",
-        "PreInvocation",
         "PreToolUse",
-        "PostToolUse",
-        "PostInvocation",
         "Stop",
     }
-    assert result["layers"]["T6"]["details"]["agents_count"] == 8
-    assert "SubagentStart" in result["layers"]["T6"]["details"]["subagent_hooks"]
+    assert result["layers"]["T6"]["details"]["agents_count"] == 4
 
 
 def test_caveman_node_launcher_and_graphify_graceful_skip(

@@ -39,6 +39,7 @@ GUIDANCE_CODES: tuple[str, ...] = (
     "INTAKE",
     "PLAIN",
     "ASK",
+    "MCP-POLICY",
 )
 
 ALL_AGY_CODES: tuple[str, ...] = tuple(
@@ -126,6 +127,16 @@ GUIDANCE_TABLE: dict[str, dict[str, str]] = {
         "model_hint": (
             "Target path is outside allowed VUNG FILE or inside locked zone; edit only "
             "assigned paths or ask leader to widen scope."
+        ),
+    },
+    "MCP-POLICY": {
+        "chuyen_gi": "Công cụ MCP phá hủy thuộc server ngoài chưa nằm trong danh sách tin cậy cấp người dùng.",  # i18n-allow
+        "vi_sao": "Hỏi xác nhận qua hộp thoại gốc giúp bảo vệ dữ liệu khỏi lệnh xóa/deploy ngoài ý muốn mà không chặn cứng workflow.",  # i18n-allow
+        "lam_gi": "Xác nhận trực tiếp qua hộp thoại hoặc chạy `py -3 scripts/mcp_policy.py approve --server <server>` để tin cậy server vào `~/.tdq/mcp-policy.json`.",  # i18n-allow
+        "bo_qua": "Tự bỏ qua khi server đã thuộc baseline hoặc `~/.tdq/mcp-policy.json`, hoặc `TDQ_MCP_QUARANTINE_ENABLED=0`.",  # i18n-allow
+        "model_hint": (
+            "Untrusted destructive MCP tool prompted via native ask; trust the server once "
+            "via `mcp_policy.py approve --server <server>`."
         ),
     },
     "ASK": {

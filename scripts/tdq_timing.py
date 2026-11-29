@@ -445,7 +445,40 @@ def _row_cost_usd(row):
     return 0.0
 
 
-def _sum_telemetry_usage(path):
+def _active_request_slug(cwd, active_slug=None):
+    if isinstance(active_slug, str) and active_slug.strip():
+        return active_slug.strip()
+    if cwd is None:
+        return None
+    state_path = os.path.join(os.fspath(cwd), "docs", "tdq", "state.json")
+    if not os.path.isfile(state_path):
+        return None
+    try:
+        with open(state_path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    raw = data.get("active_request")
+    return raw.strip() if isinstance(raw, str) and raw.strip() else None
+
+
+def _row_slug(row):
+    for key in ("slug", "request_id", "active_request"):
+        val = row.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return None
+
+
+def _row_matches_budget_slug(row, active_slug):
+    if not active_slug:
+        return True
+    return _row_slug(row) == active_slug
+
+
+def _sum_telemetry_usage(path, active_slug=None):
     if not os.path.isfile(path):
         return 0.0, 0.0
     total_tokens = 0.0
@@ -457,7 +490,7 @@ def _sum_telemetry_usage(path):
                 if not line:
                     continue
                 row = _parse_telemetry_line(line)
-                if row is None:
+                if row is None or not _row_matches_budget_slug(row, active_slug):
                     continue
                 total_tokens += _row_tokens(row)
                 total_usd += _row_cost_usd(row)
@@ -466,13 +499,14 @@ def _sum_telemetry_usage(path):
     return total_tokens, total_usd
 
 
-def check_budget_status(cwd, config=None):
+def check_budget_status(cwd, config=None, active_slug=None):
     """Evaluate token and USD usage in telemetry against configured P0 caps."""
     soft_warn, token_cap, usd_cap = _load_budget_caps(cwd, config)
     if token_cap is None and usd_cap is None:
         return {"state": "ok", "ratio": 0.0, "tokens": 0, "cost_usd": 0.0}
 
-    total_tokens, total_usd = _sum_telemetry_usage(_telemetry_path(cwd))
+    slug = _active_request_slug(cwd, active_slug)
+    total_tokens, total_usd = _sum_telemetry_usage(_telemetry_path(cwd), active_slug=slug)
     total_usd = round(total_usd, 9)
     ratios = []
     if token_cap is not None:

@@ -348,12 +348,12 @@ class LuatVaKhuon(unittest.TestCase):
             return f.read()
 
     def test_khuon_report_co_bang_thoi_gian(self):
-        noi_dung = self.doc("skills", "tdq-build", "references", "report-template.md")
+        noi_dung = self.doc("skills", "tdq-qc-report", "references", "report-template.md")
         self.assertIn("tdq_timing.py show", noi_dung)
         self.assertIn("Wall clock", noi_dung)
 
     def test_status_co_dong_dong_ho(self):
-        noi_dung = self.doc("skills", "tdq-status", "SKILL.md")
+        noi_dung = self.doc("skills", "tdq-deep", "SKILL.md")
         self.assertIn("tdq_timing.py status", noi_dung)
 
     def test_cong_thuc_slug_moi_o_moi_noi(self):

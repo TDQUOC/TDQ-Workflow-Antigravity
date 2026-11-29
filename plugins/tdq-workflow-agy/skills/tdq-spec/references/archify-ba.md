@@ -25,8 +25,8 @@ Validate before rendering: `node <archify>/bin/archify.mjs validate explainer <c
 Run from the target project's root, using the plugin's absolute CLI path. Check Node and Archify first. Replace placeholders with actual paths; the command is a template, not evidence that it ran.
 
 ```sh
-python3 "${PLUGIN_ROOT}/scripts/tdq_archify.py" check
-python3 "${PLUGIN_ROOT}/scripts/tdq_archify.py" render --type explainer --candidate "docs/tdq/artifacts/<slug>/truoc-sau.archify.md" --out "docs/tdq/spec/<slug>-preview.html" --document "docs/tdq/spec/<slug>.md" --request "<slug>" --lane full --evidence-kind planned
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_archify.py" check
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_archify.py" render --type explainer --candidate "docs/tdq/artifacts/<slug>/truoc-sau.archify.md" --out "docs/tdq/spec/<slug>-preview.html" --document "docs/tdq/spec/<slug>.md" --request "<slug>" --lane full --evidence-kind planned
 ```
 
 A request with nothing before and a single view may still render `--type workflow` from `candidate.json`.
@@ -36,9 +36,9 @@ Finish the spec's content before rendering/binding. The CLI writes a manifest be
 Only show a preview link when the command succeeded and the output exists. A failed gate, missing engine or unavailable browser must be disclosed; keep the textual BA/Mermaid as a labelled fallback, never present an old HTML as newly verified. Native browser checks and explainer checks differ; distinguish static validation from actual visual inspection.
 
 ```sh
-python3 "${PLUGIN_ROOT}/scripts/tdq_archify.py" verify --document "docs/tdq/spec/<slug>.md" --manifest "docs/tdq/spec/<slug>-preview.manifest.json"
-python3 "${PLUGIN_ROOT}/scripts/tdq_archify.py" open "docs/tdq/spec/<slug>-preview.html"
-python3 "${PLUGIN_ROOT}/scripts/tdq_archify.py" serve "docs/tdq/spec" --port 8765
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_archify.py" verify --document "docs/tdq/spec/<slug>.md" --manifest "docs/tdq/spec/<slug>-preview.manifest.json"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_archify.py" open "docs/tdq/spec/<slug>-preview.html"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_archify.py" serve "docs/tdq/spec" --port 8765
 ```
 
 For multi-level interactive flows (up to 4 levels), `--type drilldown` renders a self-contained portal HTML (`render_drilldown_standalone`) via `archify_portal` without modifying native SVG nodes. Plan references the approved preview and manifest rather than creating another design. No HTML asset replaces the spec's measurable requirements. A standalone HTML is a snapshot, not a live project scanner.

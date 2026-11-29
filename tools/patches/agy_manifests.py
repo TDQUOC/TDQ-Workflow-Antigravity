@@ -1,33 +1,43 @@
 """Generate Antigravity-native plugin manifests, hooks.json, mcp_config.json, and 2-tier rules."""
 import json
+import os
 from pathlib import Path
 
 from .common_utils import EXCLUDED_SCRIPTS, make_rule_markdown, write_utf8
 
-PLUGIN_VERSION = "0.111.0"
+PLUGIN_VERSION = "2.0.0"
 
 
 def generate_plugin_json(plugin_root: Path) -> None:
-    """Write Antigravity-native plugin.json at plugin root (no userConfig/variables trap)."""
+    """Write Antigravity-native plugin.json at plugin root (AGY-Native v2.0.0)."""
     payload = {
         "name": "tdq-workflow-agy",
         "displayName": "TDQ Workflow (Antigravity)",
         "version": PLUGIN_VERSION,
         "repository": "https://github.com/TDQUOC/TDQ-Workflow-Antigravity",
         "description": (
-            "Spec-driven engineering workflow for Google Antigravity: intake -> spec -> plan -> "
-            "implement -> QC -> report. Includes 23 [TDQ:*] lifecycle gates, LSP-first 3-tier "
-            "search discipline, Chrome DevTools & Archify verification, and 8 domain subagents."
+            "AGY-Native v2.0.0 engineering workflow for Google Antigravity: zero-ceremony Fast Path, "
+            "guided Deep Path (spec -> plan -> implement -> QC -> report), direct O(1) Rust hooks, "
+            "LSP-first search, and Archify deliverables."
         ),
         "logo": "assets/logo.svg",
         "suggestedPrompts": [
-            "/tdq-intake Open a new feature/bugfix/hotfix request under TDQ Workflow",
-            "/tdq-check-status Recover or inspect current TDQ request state from disk evidence",
-            "/tdq-setup Verify and configure 3-tier search (LSP, Graphify, Chrome DevTools)",
+            "/tdq-deep Open or resume a TDQ Deep Path / Express engineering request",
+            "/tdq-spec Draft a specification with Archify BA preview for approval",
+            "/tdq-setup Verify 3-tier search (LSP, Graphify, MCP) and trust external MCP servers",
         ],
         "author": {"name": "TDQ"},
         "license": "MIT",
-        "keywords": ["tdq-workflow-agy", "tdq-workflow", "spec-driven", "sdd", "lsp", "qc", "hooks", "antigravity"],
+        "keywords": [
+            "tdq-workflow-agy",
+            "tdq-workflow",
+            "antigravity",
+            "spec-driven",
+            "sdd",
+            "lsp",
+            "qc",
+            "hooks",
+        ],
     }
     write_utf8(plugin_root / "plugin.json", json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
 
@@ -51,58 +61,51 @@ def generate_logo_svg(plugin_root: Path) -> None:
     write_utf8(plugin_root / "assets" / "logo.svg", svg)
 
 
-def _hook_cmd(script_name: str, event_name: str) -> dict[str, str]:
-    """Return cross-platform unquoted Node.js launcher command for hooks.json."""
-    _ = script_name
+def _default_dispatch_bin() -> str:
+    """Return OS-specific relative tdq-dispatch binary path for hooks.json."""
+    return "bin\\tdq-dispatch.exe" if os.name == "nt" else "./bin/tdq-dispatch"
+
+
+def _hook_cmd(bin_cmd: str, event_args: str) -> dict[str, str]:
+    """Return direct Rust dispatch command entry for Antigravity hooks.json."""
     return {
         "type": "command",
-        "command": f"node scripts/tdq_hook_launcher.mjs --event {event_name}",
+        "command": f"{bin_cmd} --event {event_args}",
     }
 
 
-def generate_hooks_json(plugin_root: Path) -> None:
-    """Write top-level Antigravity hooks.json wiring all 6 active lifecycle events via dispatch.py."""
-    pre_tool_matchers = (
-        "edit_file|write_to_file|write_file|replace_file_content|multi_replace_file_content|notebook_edit",
-        "read_file|view_file",
-        "run_command",
-        "grep_search|find_by_name|list_dir|search_directory|find_file|list_directory",
-        "mcp_.*|call_mcp_tool",
-        "ask_question|ask_user_question",
-        "invoke_subagent|swarm|define_subagent",
+def generate_hooks_json(plugin_root: Path, bin_cmd: str | None = None) -> None:
+    """Write top-level Antigravity v2.0.0 hooks.json (5 entries across 3 O(1) Rust events)."""
+    resolved_bin = bin_cmd if bin_cmd else _default_dispatch_bin()
+    pre_tool_entries = (
+        (
+            "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content",
+            "PreToolUse --profile guided --edit-guard",
+        ),
+        (
+            "run_command",
+            "PreToolUse --profile guided --shell-guard",
+        ),
+        (
+            "mcp_.*(delete|remove|drop|destroy|purge|truncate|wipe|reset|deploy|push|exec|execute|run|start_lsp|blast_radius)|call_mcp_tool",
+            "PreToolUse --profile guided --mcp-guard",
+        ),
     )
     spec = {
         "tdq-session-start": {
             "enabled": True,
-            "SessionStart": [_hook_cmd("dispatch.py", "SessionStart")],
+            "SessionStart": [_hook_cmd(resolved_bin, "SessionStart --silent-on-idle")],
         },
-        "tdq-pre-invocation": {
-            "enabled": True,
-            "PreInvocation": [_hook_cmd("dispatch.py", "PreInvocation")],
-        },
-        "tdq-pre-tool-gates": {
+        "tdq-pre-tool-guards": {
             "enabled": True,
             "PreToolUse": [
-                {"matcher": matcher, "hooks": [_hook_cmd("dispatch.py", "PreToolUse")]}
-                for matcher in pre_tool_matchers
+                {"matcher": matcher, "hooks": [_hook_cmd(resolved_bin, event_args)]}
+                for matcher, event_args in pre_tool_entries
             ],
         },
-        "tdq-post-tool-observe": {
+        "tdq-stop-deep-only": {
             "enabled": True,
-            "PostToolUse": [
-                {
-                    "matcher": "grep_search|find_by_name|list_dir|search_directory|find_file|list_directory|mcp_.*(lsp|graphify|txtai).*|call_mcp_tool|invoke_subagent|swarm|define_subagent|ask_question|ask_user_question",
-                    "hooks": [_hook_cmd("dispatch.py", "PostToolUse")],
-                },
-            ],
-        },
-        "tdq-post-invocation": {
-            "enabled": True,
-            "PostInvocation": [_hook_cmd("dispatch.py", "PostInvocation")],
-        },
-        "tdq-stop-gate": {
-            "enabled": True,
-            "Stop": [_hook_cmd("dispatch.py", "Stop")],
+            "Stop": [_hook_cmd(resolved_bin, "Stop --deep-only")],
         },
     }
     write_utf8(plugin_root / "hooks.json", json.dumps(spec, indent=2, ensure_ascii=False) + "\n")

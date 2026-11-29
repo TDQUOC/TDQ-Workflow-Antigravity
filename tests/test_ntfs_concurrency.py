@@ -9,7 +9,7 @@ from pathlib import Path
 WORKSPACE = Path(__file__).resolve().parent.parent
 PLUGIN_DIR = WORKSPACE / "plugins" / "tdq-workflow-agy"
 SCRIPTS_DIR = PLUGIN_DIR / "scripts"
-HOOKS_DIR = PLUGIN_DIR / "hooks" / "scripts"
+HOOKS_DIR = WORKSPACE / "hooks" / "scripts"
 REAL_SUBAGENT_TRANSCRIPT = Path(
     r"C:\Users\admin\.gemini\antigravity\brain\3b9ddf2b-58ed-4fbd-86f1-72cd99655459\.system_generated\logs\transcript.jsonl"
 )
@@ -38,12 +38,21 @@ def test_ntfs_8process_320_writes_zero_loss(tmp_path):
 
 
 def test_real_antigravity_transcript_parsing():
-    if str(SCRIPTS_DIR) not in sys.path:
-        sys.path.insert(0, str(SCRIPTS_DIR))
-    spec = importlib.util.spec_from_file_location("_agy_plugin_tdq_transcript", SCRIPTS_DIR / "tdq_transcript.py")
-    tdq_transcript = importlib.util.module_from_spec(spec)
-    sys.modules["_agy_plugin_tdq_transcript"] = tdq_transcript
-    spec.loader.exec_module(tdq_transcript)
+    prev_bytecode = sys.dont_write_bytecode
+    inserted = False
+    sys.dont_write_bytecode = True
+    try:
+        if str(SCRIPTS_DIR) not in sys.path:
+            sys.path.insert(0, str(SCRIPTS_DIR))
+            inserted = True
+        spec = importlib.util.spec_from_file_location("_agy_plugin_tdq_transcript", SCRIPTS_DIR / "tdq_transcript.py")
+        tdq_transcript = importlib.util.module_from_spec(spec)
+        sys.modules["_agy_plugin_tdq_transcript"] = tdq_transcript
+        spec.loader.exec_module(tdq_transcript)
+    finally:
+        if inserted and str(SCRIPTS_DIR) in sys.path:
+            sys.path.remove(str(SCRIPTS_DIR))
+        sys.dont_write_bytecode = prev_bytecode
 
     if REAL_SUBAGENT_TRANSCRIPT.is_file():
         content = REAL_SUBAGENT_TRANSCRIPT.read_bytes()

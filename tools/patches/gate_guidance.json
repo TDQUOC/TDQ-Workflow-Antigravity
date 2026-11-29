@@ -27,7 +27,8 @@
     "DOD",
     "INTAKE",
     "PLAIN",
-    "ASK"
+    "ASK",
+    "MCP-POLICY"
   ],
   "all_agy_codes": [
     "APPROVE",
@@ -52,7 +53,8 @@
     "DOD",
     "INTAKE",
     "PLAIN",
-    "ASK"
+    "ASK",
+    "MCP-POLICY"
   ],
   "lean_removed_codes": [
     "ZERO-POPUP",
@@ -98,6 +100,13 @@
       "lam_gi": "Dừng ghi file; chỉ đọc/chạy kiểm thử và trả kết quả về cho leader.",
       "bo_qua": "Không có ngoại lệ ghi file cho vai trò reviewer, qc-tester hay browser.",
       "model_hint": "Read-only subagent cannot modify files; run diagnostics only and return structured findings to the leader."
+    },
+    "MCP-POLICY": {
+      "chuyen_gi": "Công cụ MCP phá hủy thuộc server ngoài chưa nằm trong danh sách tin cậy cấp người dùng.",
+      "vi_sao": "Hỏi xác nhận qua hộp thoại gốc giúp bảo vệ dữ liệu khỏi lệnh xóa/deploy ngoài ý muốn mà không chặn cứng workflow.",
+      "lam_gi": "Xác nhận trực tiếp qua hộp thoại hoặc chạy `py -3 scripts/mcp_policy.py approve --server <server>` để tin cậy server vào `~/.tdq/mcp-policy.json`.",
+      "bo_qua": "Tự bỏ qua khi server đã thuộc baseline hoặc `~/.tdq/mcp-policy.json`, hoặc `TDQ_MCP_QUARANTINE_ENABLED=0`.",
+      "model_hint": "Untrusted destructive MCP tool prompted via native ask; trust the server once via `mcp_policy.py approve --server <server>`."
     },
     "VUNG": {
       "chuyen_gi": "Đường dẫn ghi nằm ngoài `VÙNG FILE` được cấp hoặc vào vùng khóa.",

@@ -1,1 +1,1 @@
-"""Modular patchers compiling TDQ-Workflow v0.111.0 into the Antigravity native plugin."""
+"""Modular patchers compiling TDQ-Workflow v2.0.0 into the Antigravity native plugin."""

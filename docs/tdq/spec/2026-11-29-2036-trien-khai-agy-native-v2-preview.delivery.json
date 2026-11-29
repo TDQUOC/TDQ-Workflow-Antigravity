@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "e83b7a26-3570-4644-aa5e-7ae10bdbf997",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-2036-trien-khai-agy-native-v2\\truoc-sau.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-29-2036-trien-khai-agy-native-v2-preview.1ab43ab57bc3485b99779102b0fcbc5f.html",
+  "specification": {
+    "sha256": "e3335a3a286a6e9f85bb4dcd029443e8118c52490f0fd555afe594732ab80054",
+    "bytes": 1501
+  },
+  "artifact": {
+    "sha256": "112a36409aea8a676102c4f08b9241b776b45823e3c51e3c1acbc3d29bef632b",
+    "bytes": 860336
+  },
+  "explainer": {
+    "preparedSha256": "c5d736dd1ef53222fcaf06474f5ea9e51f40b3acaa11f8615503fe58597c8088",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "before-v0111-flow",
+        "inline": true,
+        "sha256": "3f7de2886b4476a10d385322c52c2a219c93c5f253f58022224fa6f11ff62ee3",
+        "bytes": 1074
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "after-v200-flow",
+        "inline": true,
+        "sha256": "f56b89f262702ba46ed53e0e835ccd3f85fe5c75501a331e1a4de5b8f8d6e908",
+        "bytes": 1253
+      }
+    ]
+  }
+}

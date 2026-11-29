@@ -429,26 +429,14 @@ def test_mcp_policy_wires_check_only_and_fallbacks(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """In AGY-Native v2.0.0, mcp_policy check runs user-trust policy directly in Python."""
     import mcp_policy
     import tdq_rust_cli
 
-    calls: list[tuple[str, list[str]]] = []
-
-    def fake_rust(subcmd: str, args: list[str], **_kwargs: object) -> tuple[int, str, str] | None:
-        calls.append((subcmd, list(args)))
-        return (0, '{"decision": "allow"}\n', "")
-
-    monkeypatch.setattr(tdq_rust_cli, "try_run_rust_cli", fake_rust)
-    assert mcp_policy.main(["check", "tdq-workflow-agy_lsp", "find_symbol", "--cwd", str(tmp_path), "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["decision"] == "allow"
-    assert len(calls) == 1 and calls[0][0] == "mcp-policy"
-
-    # Fallback on None
-    monkeypatch.setattr(tdq_rust_cli, "try_run_rust_cli", lambda *_a, **_kw: None)
+    monkeypatch.setenv("TDQ_USER_MCP_POLICY", str(tmp_path / "user-mcp-policy.json"))
     assert mcp_policy.main(["check", "tdq-workflow-agy_lsp", "find_symbol", "--cwd", str(tmp_path), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["decision"] == "allow"
 
-    # Non-check commands must NOT route to Rust
     non_check: list[str] = []
     monkeypatch.setattr(tdq_rust_cli, "try_run_rust_cli", lambda sub, *_a, **_kw: non_check.append(sub) or None)
     assert mcp_policy.main(["approve", "srv", "tool_a", "--cwd", str(tmp_path), "--json"]) == 0
@@ -653,7 +641,7 @@ def test_real_rust_binary_symmetry_across_all_seven_scripts(
     assert r_set.returncode == 0
     assert json.loads((proj / "docs" / "tdq" / "state.json").read_text(encoding="utf-8"))["phase"] == "analyze"
 
-    # 2. mcp_policy.py: allow & deny parity
+    # 2. mcp_policy.py: v2 user-trust policy allow & guided write check
     for cli_args in (
         ["check", "tdq-workflow-agy_lsp", "find_symbol", "--cwd", str(proj), "--json"],
         ["check", "custom_srv", "write_item", "--cwd", str(proj), "--json"],
@@ -669,7 +657,7 @@ def test_real_rust_binary_symmetry_across_all_seven_scripts(
         cwd=proj,
         env={**env_rust, "TDQ_LOG": "1"},
     )
-    assert b"tdq-dispatch cli mcp-policy:" in logged_mcp.stderr
+    assert b"mcp_policy:" in logged_mcp.stderr
 
     # 3. tdq_domains.py: ASCII route + non-ASCII Vietnamese delegation parity
     for prompt in ("fix react component bug", "s\u1eeda l\u1ed7i react component"):
