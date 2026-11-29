@@ -228,7 +228,7 @@ Trạng thái plan: ĐÃ DUYỆT
 
 ## P4 — Nghiệm thu QC mức `full`, Báo cáo + Archify HTML & Phát hành GitHub `v0.111.0`
 
-- [ ] **T4.1** (e8m) Kiểm định độc lập `tdq-security-reviewer` + `tdq-qc-tester`, xuất biên bản QC, báo cáo hoàn tất MD + Archify HTML `current` và chạy `tdq_meta_gate --all --check-cli` — Test: `py -3 -X utf8 scripts/tdq_meta_gate.py --all --check-cli`
+- [x] **T4.1** (e8m) Kiểm định độc lập `tdq-security-reviewer` + `tdq-qc-tester`, xuất biên bản QC, báo cáo hoàn tất MD + Archify HTML `current` và chạy `tdq_meta_gate --all --check-cli` — Test: `py -3 -X utf8 scripts/tdq_meta_gate.py --all --check-cli`
   - Req: `Spec §2 #7, §6 Q1–Q9` · Ngoài phạm vi: Không đóng `phase=idle` trước khi xuất đủ QC, báo cáo MD + HTML và `tdq_meta_gate`
   - Chạm: `docs/tdq/qc/2026-11-29-1339-fix-ui-gate-va-do-tre.md`, `docs/tdq/reports/2026-11-29-1339-fix-ui-gate-va-do-tre.md`, `docs/tdq/reports/2026-11-29-1339-fix-ui-gate-va-do-tre.html`, `docs/tdq/artifacts/2026-11-29-1339-fix-ui-gate-va-do-tre/bao-cao.archify.md`
   - Cần: `T3.3`
@@ -264,13 +264,13 @@ Không có tệp nào xuất hiện trùng `Chạm:` giữa hai task trong cùng
 
 ## Definition of Done
 
-- [ ] Q1 Cầu nối `ask_question` qua `transcriptPath` trên Rust & Python mở thông cả `5` cổng (`spec`, `plan`, `quick`, `mode`, `git push`) với payload chuẩn `hooks.md:248` — `py -3 -X utf8 -m pytest tests/test_rust_dispatch_parity.py tests/test_prompt_context.py -q`
-- [ ] Q2 Giữ nguyên `4` guard anti-spoofing + `git push` safety + chống replay và sửa đủ `extract_spawned_conversation_id` AGY + `resolve_rel_in_project` worktree — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --quiet`
-- [ ] Q3 Thống nhất `100%` kênh UI-first trong `skills/`, `gate_guidance`, `bash_gate`, `prompt_context` & `plugins/tdq-workflow-agy/skills/` — `py -3 -X utf8 -m pytest tests/test_luat_gate_chat.py tests/test_gate_guidance.py -q`
-- [ ] Q4 Tăng tốc `archify-hash` Rust (`filter_entry`, `< 400 ms`) & `archify_artifacts.py` (`--paths-file`) với hash SHA-256 khớp `100%` — `py -3 -X utf8 -m pytest tests/test_archify_artifacts.py tests/test_tdq_archify.py -q`
-- [ ] Q5 Lọc thông minh RTK (bỏ lệnh git ngắn & alias PowerShell), `SessionStart` nhanh và `CAVEMAN_MCP_SERVERS` bỏ bọc `lsp` — `py -3 -X utf8 -m pytest tests/test_caveman_setup.py tests/test_caveman_agy_launcher.py -q`
-- [ ] Q6 Telemetry Antigravity trong `tdq_transcript.py` & `tdq_timing.py` trả `observed_union_seconds > 0` (loại trừ giờ chờ `ask_question`) — `py -3 -X utf8 -m pytest tests/test_transcript.py tests/test_timing.py -q`
-- [ ] Q7 Cô lập test tranh chấp qua `--dist=loadgroup` + `xdist_group` (`tron-bo` pass không flake) và `.graphifyignore` thu gọn `graph.json < 9 MB` — `py -3 -X utf8 -m pytest tests/test_tdq_runner_integration.py tests/test_tdq_test_manifest.py -q`
-- [ ] Q8 Biên dịch `tdq-dispatch 0.111.0` trên `3` OS thật, đồng bộ SHA-256 `3` chiều ra `~/.gemini/` và đạt chuẩn `agy plugin validate` + `smoke-e2e` + `tron-bo` + `TDQ_LOG=0/1` — `py -3 -X utf8 -m pytest tests/test_agy_plugin_validate.py tests/test_tdq_rust_cli.py -q`
-- [ ] Q9 Đồng bộ `8/8` nguồn phiên bản `0.111.0`, Master Map `current`, `CHANGELOG.md <= 500` dòng, `README.md`, `README-Antigravity.md`, `doc_lint`, `i18n_check` và `tdq_meta_gate --all --check-cli` PASS — `py -3 -X utf8 scripts/tdq_meta_gate.py --all --check-cli`
+- [x] Q1 Cầu nối `ask_question` qua `transcriptPath` trên Rust & Python mở thông cả `5` cổng (`spec`, `plan`, `quick`, `mode`, `git push`) với payload chuẩn `hooks.md:248` — `py -3 -X utf8 -m pytest tests/test_rust_dispatch_parity.py tests/test_prompt_context.py -q`
+- [x] Q2 Giữ nguyên `4` guard anti-spoofing + `git push` safety + chống replay và sửa đủ `extract_spawned_conversation_id` AGY + `resolve_rel_in_project` worktree — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --quiet`
+- [x] Q3 Thống nhất `100%` kênh UI-first trong `skills/`, `gate_guidance`, `bash_gate`, `prompt_context` & `plugins/tdq-workflow-agy/skills/` — `py -3 -X utf8 -m pytest tests/test_luat_gate_chat.py tests/test_gate_guidance.py -q`
+- [x] Q4 Tăng tốc `archify-hash` Rust (`filter_entry`, `< 400 ms`) & `archify_artifacts.py` (`--paths-file`) với hash SHA-256 khớp `100%` — `py -3 -X utf8 -m pytest tests/test_archify_artifacts.py tests/test_tdq_archify.py -q`
+- [x] Q5 Lọc thông minh RTK (bỏ lệnh git ngắn & alias PowerShell), `SessionStart` nhanh và `CAVEMAN_MCP_SERVERS` bỏ bọc `lsp` — `py -3 -X utf8 -m pytest tests/test_caveman_setup.py tests/test_caveman_agy_launcher.py -q`
+- [x] Q6 Telemetry Antigravity trong `tdq_transcript.py` & `tdq_timing.py` trả `observed_union_seconds > 0` (loại trừ giờ chờ `ask_question`) — `py -3 -X utf8 -m pytest tests/test_transcript.py tests/test_timing.py -q`
+- [x] Q7 Cô lập test tranh chấp qua `--dist=loadgroup` + `xdist_group` (`tron-bo` pass không flake) và `.graphifyignore` thu gọn `graph.json < 9 MB` — `py -3 -X utf8 -m pytest tests/test_tdq_runner_integration.py tests/test_tdq_test_manifest.py -q`
+- [x] Q8 Biên dịch `tdq-dispatch 0.111.0` trên `3` OS thật, đồng bộ SHA-256 `3` chiều ra `~/.gemini/` và đạt chuẩn `agy plugin validate` + `smoke-e2e` + `tron-bo` + `TDQ_LOG=0/1` — `py -3 -X utf8 -m pytest tests/test_agy_plugin_validate.py tests/test_tdq_rust_cli.py -q`
+- [x] Q9 Đồng bộ `8/8` nguồn phiên bản `0.111.0`, Master Map `current`, `CHANGELOG.md <= 500` dòng, `README.md`, `README-Antigravity.md`, `doc_lint`, `i18n_check` và `tdq_meta_gate --all --check-cli` PASS — `py -3 -X utf8 scripts/tdq_meta_gate.py --all --check-cli`
 - [ ] Q10 Sau xác nhận `[TDQ:GIT]`: merge `--no-ff` về `dev`, xuất `main` + `release/antigravity`, tag `v0.111.0`, đẩy `4/4` ref lên `origin` (`TDQUOC/TDQ-Workflow-Antigravity`) & xuất bản GitHub Release `v0.111.0` — `gh release view v0.111.0 --repo TDQUOC/TDQ-Workflow-Antigravity --json tagName,targetCommitish,url`
