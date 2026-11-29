@@ -79,6 +79,9 @@ docs/tdq/artifacts/**/trials/env/
 docs/tdq/.tdq-runtime/
 .tdq-runtime/
 docs/tdq/.tdq-*.lock
+docs/tdq/cache/
+docs/tdq/*.lock
+docs/architecture/status.json
 *.bak
 *.local.json
 *.corrupt-*
