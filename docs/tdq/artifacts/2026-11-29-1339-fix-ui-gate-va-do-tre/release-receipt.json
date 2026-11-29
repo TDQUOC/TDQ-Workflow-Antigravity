@@ -1,0 +1,31 @@
+{
+  "request": "2026-11-29-1339-fix-ui-gate-va-do-tre",
+  "version": "0.111.0",
+  "released_at": "2026-11-29T17:49:27+07:00",
+  "repository": "TDQUOC/TDQ-Workflow-Antigravity",
+  "remote": "origin",
+  "remote_url": "https://github.com/TDQUOC/TDQ-Workflow-Antigravity.git",
+  "release_url": "https://github.com/TDQUOC/TDQ-Workflow-Antigravity/releases/tag/v0.111.0",
+  "refs": {
+    "dev": "c36aa839ac61908d9c1a3ea960efa8f834a04d91",
+    "main": "9d9082be3b56b34df531c03bdc627e7653ebf02b",
+    "release/antigravity": "2f881e451a2141c01389f203f43f5e34284fa156",
+    "tag_v0.111.0_object": "6cb41317485363a67199d029a188693b29500907",
+    "tag_v0.111.0_commit": "9d9082be3b56b34df531c03bdc627e7653ebf02b"
+  },
+  "ls_remote_matched": 4,
+  "force_push_used": false,
+  "upstream_touched": false,
+  "co_authored_trailers": 0,
+  "turn_closed_hotfix": {
+    "commit": "c36aa839ac61908d9c1a3ea960efa8f834a04d91",
+    "files": [
+      "tools/patches/agy_hooks.py",
+      "tests/test_agy_hooks.py",
+      "tests/test_rust_dispatch_parity.py"
+    ],
+    "targeted_6_suites": "189 passed, 143 subtests passed in 139.65s",
+    "run_full_verification": "28/28 passed, agy_validate=0 findings, linters=6/6 rc=0",
+    "live_e2e_proof": "Local plugin reinstall automatically reopened turn_closed=false on next PreInvocation; ask_question UI click minted git_grants=['push'] via transcript_full.jsonl and allowed git push origin dev main release/antigravity v0.111.0 natively."
+  }
+}

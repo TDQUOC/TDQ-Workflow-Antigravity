@@ -7,13 +7,13 @@
   "quality": "showcase",
   "specification": {
     "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-1339-fix-ui-gate-va-do-tre\\bao-cao.archify.md",
-    "sha256": "8a0bb84066cdc1c74cb63b96560903e1b4afd92d3573658aee5cabdfd43b4213",
-    "bytes": 2132
+    "sha256": "0fd3662d80b108d7c86585a8323b2fb1d13b4f0a894e42bc5775cba3dd087ba6",
+    "bytes": 2171
   },
   "artifact": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1339-fix-ui-gate-va-do-tre.99a63b49bed646788118693d1d4908db.html",
-    "sha256": "7f8607f91bf67846ff48391fe5a6c666dfd522ad936e9e2f7fe59a21e8d67c86",
-    "bytes": 1230449
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1339-fix-ui-gate-va-do-tre.7da52a1bb0ab41659f389ccf4e356cc5.html",
+    "sha256": "2509fcff7c5a13448cd7ac851b7d05a1753514576b4f8c9cec5e2e64472f0579",
+    "bytes": 1230324
   },
   "gates": {
     "validate": "pass",
@@ -28,11 +28,11 @@
     "truncated": false
   },
   "evidence": {
-    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1339-fix-ui-gate-va-do-tre.99a63b49bed646788118693d1d4908db.finalize.json",
-    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1339-fix-ui-gate-va-do-tre.99a63b49bed646788118693d1d4908db.finalize-summary.json"
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1339-fix-ui-gate-va-do-tre.7da52a1bb0ab41659f389ccf4e356cc5.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1339-fix-ui-gate-va-do-tre.7da52a1bb0ab41659f389ccf4e356cc5.finalize-summary.json"
   },
   "visualReview": "not-requested",
-  "durationMs": 2257,
+  "durationMs": 2338,
   "browserCheck": {
     "requested": false,
     "ran": false

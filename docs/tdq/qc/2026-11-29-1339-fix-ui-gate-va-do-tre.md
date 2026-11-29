@@ -5,9 +5,9 @@ Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-conve
 - Spec: [2026-11-29-1339-fix-ui-gate-va-do-tre.md](file:///c:/Users/admin/Documents/Projects/TDQ-Workflow-Antigravity/docs/tdq/spec/2026-11-29-1339-fix-ui-gate-va-do-tre.md)
 - Plan: [2026-11-29-1339-fix-ui-gate-va-do-tre.md](file:///c:/Users/admin/Documents/Projects/TDQ-Workflow-Antigravity/docs/tdq/plan/2026-11-29-1339-fix-ui-gate-va-do-tre.md)
 - Báo cáo hoàn tất: [2026-11-29-1339-fix-ui-gate-va-do-tre.md](file:///c:/Users/admin/Documents/Projects/TDQ-Workflow-Antigravity/docs/tdq/reports/2026-11-29-1339-fix-ui-gate-va-do-tre.md)
-- Nhánh: `feat/fix-ui-gate-va-do-tre` (từ `dev@3d8ea387`, hiện tại `8366e693`, `23` commit)
+- Nhánh: `dev` (đã merge `--no-ff` `feat/fix-ui-gate-va-do-tre` tại `dcc21724`, hotfix `turn_closed` tại `c36aa839`; xuất `main@9d9082be`, `release/antigravity@2f881e45`, tag `v0.111.0@6cb41317`)
 
-> **Tóm tắt dễ hiểu:** Đợt kiểm định độc lập xác nhận các nâng cấp UI `ask_question`, vá lỗi dây chuyền worktree, tối ưu tốc độ và đóng gói đa nền tảng bản 0.111.0 hoạt động ổn định. Kiểm định bảo mật đạt PASS với không lỗi nghiêm trọng hay cao, còn bộ kiểm thử toàn repo năm nghìn hai trăm mười hai ca vượt qua toàn bộ. Mục phát hành git từ xa giữ trạng thái chờ xác nhận cuối cùng ở bước kế tiếp.
+> **Tóm tắt dễ hiểu:** Đợt kiểm định độc lập xác nhận các nâng cấp UI `ask_question`, vá lỗi dây chuyền worktree, hotfix mở lại phiên sau subagent, tối ưu tốc độ và đóng gói đa nền tảng bản 0.111.0 đều đạt yêu cầu. Kiểm định bảo mật đạt PASS với không lỗi nghiêm trọng hay cao, trọn bộ kiểm thử và bộ sáu suite hồi quy sau hotfix đều vượt qua toàn bộ. Bốn nhánh và nhãn `v0.111.0` đã đẩy lên `origin` qua duyệt hộp thoại thật và phát hành công khai trên GitHub.
 
 ---
 
@@ -53,10 +53,10 @@ Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-conve
 | `Q7` | `--dist=loadgroup`, `strip_xdist_group`, ổn định `T4`, gọn `graphify-out` | `test_tdq_runner_integration.py` + `test_tdq_test_manifest.py` + `test_tdq_test_result.py` + `test_tdq_simulate_verify.py`: xanh hoàn toàn; `graphify-out/graph.json` giảm `14.98 MB → 8.65 MB` (`7,026` node); `tron-bo` `5,212 passed, 12 skipped` | PASS |
 | `Q8` | Phiên bản `0.111.0`, build/test `3` OS thật, SHA-256 `3` chiều & cài cục bộ `~/.gemini/` | `9/9` nguồn ở `0.111.0`; `tdq-dispatch.exe`, `-linux-x86_64`, `-darwin-arm64` khớp SHA-256 `3` chiều; `test_agy_plugin_validate` + `test_tdq_rust_cli` + `test_docs_consistency`: `43 passed`; `darwin-x64` bàn giao CI | PASS |
 | `Q9` | Tài liệu release, `CHANGELOG <= 500`, Master Map `current`, QC/Report/Archify HTML & Meta-Gate | `CHANGELOG.md` `450` dòng; `tdq_archify.py status` & Report HTML `current`; `doc_lint` `0` lỗi; `tdq_meta_gate --files ... --check-cli` PASS (`--all`: `0` lỗi `doc_lint`/`token_budget`/`co_author`, `1,025` nền cũ `i18n` không tăng) | PASS |
-| `Q10` | Merge `dev`, xuất `main` & `release/antigravity`, tag `v0.111.0`, `[TDQ:GIT]`, push & Release GitHub | Đang chờ thực hiện tại `T4.2` ngay sau khi commit hồ sơ `T4.1` | PENDING (`T4.2`) |
+| `Q10` | Merge `dev`, xuất `main` & `release/antigravity`, tag `v0.111.0`, `[TDQ:GIT]`, push & Release GitHub | Hotfix `turn_closed` (`c36aa839`, 6 suite `189 passed, 143 subtests passed`, `run_full_verification.py` `28/28`) mở lại UI trên lượt resume; `ask_question` cấp trực tiếp `git_grants=["push"]`; `git ls-remote origin` khớp `4/4` (`dev@c36aa839`, `main@9d9082be`, `release/antigravity@2f881e45`, `v0.111.0@6cb41317`); Release công khai tại [v0.111.0](https://github.com/TDQUOC/TDQ-Workflow-Antigravity/releases/tag/v0.111.0) (`0` `Co-Authored-By:`, không chạm `upstream`) | PASS |
 
 ---
 
-## 4. Kết luận QC (`T4.1`)
+## 4. Kết luận QC (`T4.1` & `T4.2`)
 
-**PASS (cho toàn bộ phạm vi mã nguồn, kiểm thử, đóng gói `0.111.0` và `Q1`–`Q9`)** — sẵn sàng chuyển sang `T4.2` để gộp `dev`, xuất nhánh phát hành `main` và `release/antigravity`, gắn nhãn `v0.111.0`, xin duyệt `[TDQ:GIT]` qua `ask_question` trước khi đẩy lên `origin` và tạo GitHub Release.
+**PASS (`10/10` hạng mục `Q1`–`Q10` đạt chuẩn `muc_qc=full`)** — toàn bộ mã nguồn, cầu nối UI (đã chứng minh trực tiếp trên lượt đẩy thật), tối ưu hiệu năng, đóng gói `3` OS `0.111.0`, `4/4` ref trên `origin` và GitHub Release `v0.111.0` đã nghiệm thu hoàn tất.

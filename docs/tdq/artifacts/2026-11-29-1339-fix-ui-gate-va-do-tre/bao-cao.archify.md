@@ -32,13 +32,13 @@ Tách được thời gian chờ người dùng qua `observed_union_seconds` th�
 
 ## 3. Kiểm định độc lập & Phát hành `0.111.0` {#release-qc-01110}
 
-@workflow id=release-verification title="Trọn bộ 5,212 ca xanh, Security PASS, 3-OS SHA-256 khớp chuẩn 0.111.0"
+@workflow id=release-verification title="Trọn bộ 5,212 ca xanh, Security PASS, phát hành công khai v0.111.0"
 | r1 | cargo test 62P và 3 OS khớp SHA | backend |
-| r2 | tron-bo 5,212 passed trên 6 worker | messagebus |
-| r3 | Security 0 Critical/High/Med/Low | security |
-| r4 | Chờ T4.2 merge và phát hành 0.111.0 | cloud |
+| r2 | tron-bo 5,212P và 6 suite 189P | messagebus |
+| r3 | Security PASS và live UI git push | security |
+| r4 | Push 4 ref origin và Release v0.111.0 | cloud |
 | r1 > r2 | |
 | r2 > r3 | |
 | r3 > r4 | |
 
-Đủ 9/9 nguồn mang `0.111.0`, cài cục bộ 230 tệp qua kiểm tra và Master Map ở trạng thái `current`.
+Đủ 9/9 nguồn mang `0.111.0`, cài cục bộ 230 tệp qua kiểm tra, `4/4` ref khớp `origin`, Release công khai và Master Map ở trạng thái `current`.

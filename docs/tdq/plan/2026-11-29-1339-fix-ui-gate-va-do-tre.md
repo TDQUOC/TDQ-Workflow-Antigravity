@@ -3,7 +3,7 @@
 Ngày: 2026-11-29 · Spec: ../spec/2026-11-29-1339-fix-ui-gate-va-do-tre.md (bản 1.1, ĐÃ DUYỆT)
 Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-conventions/references/soul.md
 Mode thực thi: subagent — đo thực tế tdq_bench (he-so-agent 1.5) đạt Winner: đội (nhanh hơn 10.1 phút: 18.4 phút vs 28.5 phút, 14 task / 6 wave, giao 7 và giữ 7 task phụ thuộc/cổng) (ĐỀ XUẤT, user chốt lúc duyệt)
-Trạng thái plan: ĐÃ DUYỆT
+Trạng thái plan: HOÀN THÀNH
 
 > **Tóm tắt dễ hiểu:** Kế hoạch gồm bốn đợt để vá triệt để lỗi nút duyệt hộp thoại, tối ưu cả hai đợt độ trễ và phát hành bản 0.111.0. Đợt đầu sửa song song cầu nối transcript trên Rust, Python parity, kỹ năng ưu tiên hộp thoại, hàm băm thư mục và đồng hồ kiểm thử. Các đợt tiếp theo đồng bộ phiên bản trên ba hệ điều hành thật, đóng gói cục bộ, chạy trọn bộ kiểm thử, kiểm định bảo mật và xuất bản lên GitHub.
 
@@ -239,7 +239,8 @@ Trạng thái plan: ĐÃ DUYỆT
   - Logic cốt lõi: Chạy `tdq-security-reviewer` soi toàn bộ diff Rust/Python (4 guard + path traversal + chống replay `pending_ui_call`), chạy `tdq-qc-tester` xác minh AST `<= 50` dòng + `i18n_check.py` + số liệu thực, viết báo cáo kèm bảng `Trước vs Sau` `bench_latency.py` và xuất Archify HTML.
   - Ca góc hiểm & Assert: Báo cáo thiếu phần `Trước` / `Sau` / `Đã test gì` / `Kết quả test` hoặc còn gợi ý chưa làm → kiểm tra tự động bằng `doc_lint.py` và `tdq_meta_gate.py` · `assert meta_rc == 0 and report_status == "current"`
 
-- [ ] **T4.2** (e6m) Đóng `idle`, commit sạch (không `Co-Authored-By:`), merge `--no-ff` vào `dev`, xuất `main` + `release/antigravity`, gắn tag `v0.111.0`, xin xác nhận `[TDQ:GIT]`, push `4/4` ref lên `origin` và tạo GitHub Release `v0.111.0` — Test: `gh release view v0.111.0 --repo TDQUOC/TDQ-Workflow-Antigravity --json tagName,targetCommitish,url`
+- [x] **T4.2** (e6m) Đóng `idle`, commit sạch (không `Co-Authored-By:`), merge `--no-ff` vào `dev`, xuất `main` + `release/antigravity`, gắn tag `v0.111.0`, xin xác nhận `[TDQ:GIT]`, push `4/4` ref lên `origin` và tạo GitHub Release `v0.111.0` — Test: `gh release view v0.111.0 --repo TDQUOC/TDQ-Workflow-Antigravity --json tagName,targetCommitish,url`
+  - Tiến độ: Đã gộp `feat/fix-ui-gate-va-do-tre` vào `dev` (`dcc21724`), vá hotfix mở lại `turn_closed=false` khi resume từ subagent (`c36aa839`, 6 suite `189 passed`), xuất `main@9d9082be` + `release/antigravity@2f881e45`, gắn tag `v0.111.0@6cb41317`, duyệt trực tiếp qua `ask_question` UI (`git_grants=["push"]`), đẩy `4/4` ref lên `origin` và phát hành [v0.111.0](https://github.com/TDQUOC/TDQ-Workflow-Antigravity/releases/tag/v0.111.0).
   - Req: `Spec §1 Nhóm C, §2 #6, §6 Q10` · Ngoài phạm vi: Tuyệt đối không dùng `--force`; không đẩy lên `upstream`; không ghi `Co-Authored-By:`
   - Chạm: Không (thao tác đóng request, Git plumbing `scripts/build_portable.py`, tag, `git push origin` và `gh release create`)
   - Cần: `T4.1`
@@ -273,4 +274,4 @@ Không có tệp nào xuất hiện trùng `Chạm:` giữa hai task trong cùng
 - [x] Q7 Cô lập test tranh chấp qua `--dist=loadgroup` + `xdist_group` (`tron-bo` pass không flake) và `.graphifyignore` thu gọn `graph.json < 9 MB` — `py -3 -X utf8 -m pytest tests/test_tdq_runner_integration.py tests/test_tdq_test_manifest.py -q`
 - [x] Q8 Biên dịch `tdq-dispatch 0.111.0` trên `3` OS thật, đồng bộ SHA-256 `3` chiều ra `~/.gemini/` và đạt chuẩn `agy plugin validate` + `smoke-e2e` + `tron-bo` + `TDQ_LOG=0/1` — `py -3 -X utf8 -m pytest tests/test_agy_plugin_validate.py tests/test_tdq_rust_cli.py -q`
 - [x] Q9 Đồng bộ `8/8` nguồn phiên bản `0.111.0`, Master Map `current`, `CHANGELOG.md <= 500` dòng, `README.md`, `README-Antigravity.md`, `doc_lint`, `i18n_check` và `tdq_meta_gate --all --check-cli` PASS — `py -3 -X utf8 scripts/tdq_meta_gate.py --all --check-cli`
-- [ ] Q10 Sau xác nhận `[TDQ:GIT]`: merge `--no-ff` về `dev`, xuất `main` + `release/antigravity`, tag `v0.111.0`, đẩy `4/4` ref lên `origin` (`TDQUOC/TDQ-Workflow-Antigravity`) & xuất bản GitHub Release `v0.111.0` — `gh release view v0.111.0 --repo TDQUOC/TDQ-Workflow-Antigravity --json tagName,targetCommitish,url`
+- [x] Q10 Sau xác nhận `[TDQ:GIT]`: merge `--no-ff` về `dev`, xuất `main` + `release/antigravity`, tag `v0.111.0`, đẩy `4/4` ref lên `origin` (`TDQUOC/TDQ-Workflow-Antigravity`) & xuất bản GitHub Release `v0.111.0` — `gh release view v0.111.0 --repo TDQUOC/TDQ-Workflow-Antigravity --json tagName,targetCommitish,url`
