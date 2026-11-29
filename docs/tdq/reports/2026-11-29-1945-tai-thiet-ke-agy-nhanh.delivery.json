@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "f22c006a-490b-4292-9506-14f789bbf5be",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-1945-tai-thiet-ke-agy-nhanh\\bao-cao.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1945-tai-thiet-ke-agy-nhanh.d9d3bec1dee34abcb6d41f3a919ed917.html",
+  "specification": {
+    "sha256": "dc9ed466cac8f12d261ba432341d9354b3007ad10f3de77181aec5eb30a7b402",
+    "bytes": 2204
+  },
+  "artifact": {
+    "sha256": "7e1d72f53c31692ce2fe467bd523778c8ef30d76ec000a1c2959c72831739f69",
+    "bytes": 1235087
+  },
+  "explainer": {
+    "preparedSha256": "1163903dd720547c5a6629b320f537f8030fe130d85117296212b33eade20c40",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "current-tdq-bottlenecks",
+        "inline": true,
+        "sha256": "3132aab95d5d195d3470e7e923575c349c6fe843929c299e5a4a134ef19874f4",
+        "bytes": 1109
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "target-agy-v2-architecture",
+        "inline": true,
+        "sha256": "bf95fbaabe4d20204405b9700510998caea91aa43c9d309d6b91bf83c269dc39",
+        "bytes": 1042
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "ultra-redteam-qc",
+        "inline": true,
+        "sha256": "c39411fd2603b169095b4a79184e08afeb6a3129c270bd7f5821caaa5a435001",
+        "bytes": 1146
+      }
+    ]
+  }
+}

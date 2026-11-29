@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "89871faa-4d72-458c-9c81-0d260c95383e",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-1912-chuyen-chan-sang-nhac-nho\\bao-cao.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1912-chuyen-chan-sang-nhac-nho.981d0a5271d94bd9bb0455bbf80b4b98.html",
+  "specification": {
+    "sha256": "93be1236d4d058b2b6b5e19d4f59e5e4c402bbabe5d2036379e54268a28a8344",
+    "bytes": 2800
+  },
+  "artifact": {
+    "sha256": "c5a0b4ebcae6ac13d57b365e3aa21f1a10818f216f4f0f4522305194ac776178",
+    "bytes": 1241757
+  },
+  "explainer": {
+    "preparedSha256": "dc5637d6d17cd9fd12928415241fb30c84d1689727f7bbdd94b283a52b45cbbf",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "current-hard-blocks",
+        "inline": true,
+        "sha256": "c68c72130a978c76ad1190490e40527c561c4017814956809c08087210074d91",
+        "bytes": 1159
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "proposed-pa2-roadmap",
+        "inline": true,
+        "sha256": "4042cba2d9a99d7a58a9d03ccf8e9ec5a54ff195fd3cff39011594a8474ac5eb",
+        "bytes": 1218
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "qc-verification-results",
+        "inline": true,
+        "sha256": "b4fb510db3e7bc9a4e10ec1cadfc0ac2e579aa7e0c2515ff276d1377188a6c77",
+        "bytes": 1189
+      }
+    ]
+  }
+}
