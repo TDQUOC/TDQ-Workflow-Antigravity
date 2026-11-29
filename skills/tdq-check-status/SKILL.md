@@ -46,9 +46,9 @@ so use it only when context was lost.
 
 4. Branch on the exact `## Kết luận` line: <!-- i18n-allow: verdict/section string printed verbatim -->
    - `TIẾP TỤC ĐƯỢC` → report one line, then carry on with the work under `## Việc kế tiếp`. <!-- i18n-allow: verdict/section string printed verbatim -->
-   - `VÁ RỒI TIẾP TỤC` → print the `## Lệnh vá đề xuất` block and ask the user exactly one <!-- i18n-allow: verdict/section string printed verbatim -->
-     question: whether to run these patch commands and continue. **STOP and wait for the user.**
-   - `CẦN USER QUYẾT` → print the `chan`-level cases, lay out the choices per the option <!-- i18n-allow: verdict/section string printed verbatim -->
+   - `VÁ RỒI TIẾP TỤC` → print the `## Lệnh vá đề xuất` block and prefer `AskUserQuestion` native UI to ask whether <!-- i18n-allow: verdict/section string printed verbatim -->
+     to run these patch commands and continue (or fall back to chat on CLI hosts), then **STOP and wait for the user.**
+   - `CẦN USER QUYẾT` → print the `chan`-level cases, open `AskUserQuestion` (or fall back to the option <!-- i18n-allow: verdict/section string printed verbatim -->
      template of conventions, **STOP and wait for the user**. Run no patch command at all.
 
 5. The user nods at step 4 → run each command of the patch block verbatim, in order.

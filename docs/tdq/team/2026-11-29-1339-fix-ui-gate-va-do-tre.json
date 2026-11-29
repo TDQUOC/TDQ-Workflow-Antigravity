@@ -1,10 +1,10 @@
 {
   "slug": "2026-11-29-1339-fix-ui-gate-va-do-tre",
   "plan_file": "docs\\tdq\\plan\\2026-11-29-1339-fix-ui-gate-va-do-tre.md",
-  "plan_sha": "91074683bca7895589ec3ee2a114150f5938c72d1001d20f8e39255a104b225c",
+  "plan_sha": "5536bc28afa9091596e547de2921ed2ea73ff4a5a4a464f584d8fe56d396def6",
   "projection_version": "v1",
   "projection_mode": "explicit",
-  "plan_assignment_sha": "8b6de7b8cf5c749c15d01252e654bf40f862952edb29ed9e9564bf1aef379c11",
+  "plan_assignment_sha": "19ebe409296f86912ce80cede025fea8dac13d3183034b432c6450dad08b0725",
   "tasks": {
     "T1.1": {
       "quyet_dinh": "tu_lam",
@@ -38,8 +38,10 @@
         "hooks/scripts/_common.py",
         "hooks/scripts/prompt_context.py",
         "hooks/scripts/search_observe.py",
+        "hooks/scripts/subagent_stop.py",
         "hooks/scripts/bash_gate.py",
         "tools/patches/gate_guidance.json",
+        "tools/patches/gate_guidance.py",
         "tools/patches/agy_hooks.py",
         "tests/test_prompt_context.py",
         "tests/test_gate_guidance.py"

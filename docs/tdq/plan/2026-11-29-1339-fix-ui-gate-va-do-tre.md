@@ -105,7 +105,8 @@ Trạng thái plan: ĐÃ DUYỆT
   - Logic cốt lõi: Thêm helper đọc đuôi `512 KB` `transcriptPath` theo `step_idx` dùng chung giữa `search_observe.py` & `prompt_context.py`; lưu `pending_ui_call` trong `_common.py` `TurnMeta`; sửa `gate_guidance.json`, `bash_gate.py`, `prompt_context.py` và `agy_hooks.py` sang thông điệp UI-first.
   - Ca góc hiểm & Assert: Lệch regex khi `tools/patches/agy_hooks.py` vá `prompt_context.py` → chạy thử patch trên thư mục tạm ngay trong test · `assert patched_ok and python_ui_approved`
 
-- [~] **T1.4** (e10m) Mở khóa luật gate UI-first trong `tests/test_luat_gate_chat.py` và cập nhật toàn bộ cổng hỏi trong `skills/` (giữ CLI fallback) — Test: `py -3 -X utf8 -m pytest tests/test_luat_gate_chat.py -q`
+- [x] **T1.4** (e10m) Mở khóa luật gate UI-first trong `tests/test_luat_gate_chat.py` và cập nhật toàn bộ cổng hỏi trong `skills/` (giữ CLI fallback) — Test: `py -3 -X utf8 -m pytest tests/test_luat_gate_chat.py -q`
+  - Tiến độ: Hoàn tất `T1.4`, cập nhật `token-budget.json` qua `.venv-tokens`; `pytest test_doc_lint test_docs_consistency test_luat_gate_chat test_token_budget test_luat_skill test_skill_tokens test_skill_shape -q` -> `150 passed, 409 subtests`.
   - Dùng: `antigravity-guide`
   - Để: bám chuẩn `ask_question` UI và CLI `agy` fallback trong tài liệu Antigravity khi viết lại các cổng duyệt `skills/`
   - Ra: `skills/tdq-conventions/references/approval.md`
