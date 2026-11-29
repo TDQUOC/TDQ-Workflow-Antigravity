@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "explainer",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-1945-tai-thiet-ke-agy-nhanh\\bao-cao.archify.md",
+    "sha256": "dc9ed466cac8f12d261ba432341d9354b3007ad10f3de77181aec5eb30a7b402",
+    "bytes": 2204
+  },
+  "artifact": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1945-tai-thiet-ke-agy-nhanh.d9d3bec1dee34abcb6d41f3a919ed917.html",
+    "sha256": "7e1d72f53c31692ce2fe467bd523778c8ef30d76ec000a1c2959c72831739f69",
+    "bytes": 1235087
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "not-run"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1945-tai-thiet-ke-agy-nhanh.d9d3bec1dee34abcb6d41f3a919ed917.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-1945-tai-thiet-ke-agy-nhanh.d9d3bec1dee34abcb6d41f3a919ed917.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2230,
+  "browserCheck": {
+    "requested": false,
+    "ran": false
+  }
+}
