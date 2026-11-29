@@ -1,13 +1,11 @@
 """Shared filesystem, AST, byte-budget, and text transformation helpers."""
 import ast
-import io
 import os
 import shutil
 import stat
 import sys
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Tuple
-
 
 EXCLUDED_SCRIPTS = {
     "build_portable.py",
@@ -42,13 +40,78 @@ def force_writable_rmtree(path: Path) -> None:
     shutil.rmtree(path, onexc=_on_exc)
 
 
+_SYNC_SKIP_DIRS = frozenset({"__pycache__", ".pytest_cache", ".ruff_cache"})
+_SYNC_SKIP_SUFFIXES = (".pyc", ".pyo")
+
+
+def _cleanup_old_exe_backups(directory: Path, base_name: str) -> None:
+    """Best-effort cleanup of stale `<base_name>.old.*` files from prior locked updates."""
+    prefix = f"{base_name}.old."
+    for entry in directory.iterdir():
+        if entry.name.startswith(prefix) and entry.is_file():
+            try:
+                os.chmod(entry, stat.S_IWRITE)
+                entry.unlink()
+            except OSError:
+                pass
+
+
+def _copy_file_inplace(src_file: Path, dst_file: Path) -> Path | None:
+    """Copy `src_file` to `dst_file`; rotate locked Windows `.exe` target to `<name>.old.<pid>`."""
+    is_exe = dst_file.suffix.lower() == ".exe"
+    if is_exe and dst_file.parent.is_dir():
+        _cleanup_old_exe_backups(dst_file.parent, dst_file.name)
+    if dst_file.exists():
+        try:
+            os.chmod(dst_file, stat.S_IWRITE)
+        except OSError:
+            pass
+    try:
+        shutil.copy2(src_file, dst_file)
+        return None
+    except PermissionError:
+        if os.name != "nt" or not is_exe or not dst_file.exists():
+            raise
+        rotated = dst_file.with_name(f"{dst_file.name}.old.{os.getpid()}")
+        if rotated.exists():
+            rotated = dst_file.with_name(f"{dst_file.name}.old.{os.getpid()}.{id(dst_file)}")
+        dst_file.rename(rotated)
+        shutil.copy2(src_file, dst_file)
+        return rotated
+
+
+def _remove_stale_entries(dst: Path, expected_files: set, expected_dirs: set) -> None:
+    """Delete files and directories in `dst` absent from `expected_*` (including stale caches)."""
+    for root, _dirs, files in os.walk(dst, topdown=False):
+        rel_root = Path(root).relative_to(dst)
+        for name in files:
+            rel_file = rel_root / name if rel_root != Path(".") else Path(name)
+            if rel_file in expected_files:
+                continue
+            stale = Path(root) / name
+            try:
+                os.chmod(stale, stat.S_IWRITE)
+                stale.unlink()
+            except PermissionError:
+                if ".old." not in name:
+                    raise
+        if rel_root != Path(".") and rel_root not in expected_dirs:
+            stale_dir = Path(root)
+            try:
+                os.chmod(stale_dir, stat.S_IWRITE)
+                stale_dir.rmdir()
+            except OSError:
+                pass
+
+
 def sync_tree_inplace(src: Path, dst: Path) -> int:
-    """Sync src contents into dst without removing dst itself (avoids WinError 32 on live plugin dir)."""
+    """Sync src into dst without removing dst itself, excluding caches and rotating locked .exe."""
     dst.mkdir(parents=True, exist_ok=True)
     expected_files = set()
     expected_dirs = set()
     count = 0
     for root, dirs, files in os.walk(src):
+        dirs[:] = sorted(d for d in dirs if d not in _SYNC_SKIP_DIRS)
         rel_root = Path(root).relative_to(src)
         if rel_root != Path("."):
             expected_dirs.add(rel_root)
@@ -56,29 +119,16 @@ def sync_tree_inplace(src: Path, dst: Path) -> int:
         out_dir.mkdir(parents=True, exist_ok=True)
         for d in dirs:
             expected_dirs.add(rel_root / d if rel_root != Path(".") else Path(d))
-        for name in files:
+        for name in sorted(files):
+            if name.endswith(_SYNC_SKIP_SUFFIXES):
+                continue
             rel_file = rel_root / name if rel_root != Path(".") else Path(name)
             expected_files.add(rel_file)
-            target_file = out_dir / name
-            if target_file.exists():
-                os.chmod(target_file, stat.S_IWRITE)
-            shutil.copy2(Path(root) / name, target_file)
+            rotated = _copy_file_inplace(Path(root) / name, out_dir / name)
+            if rotated is not None:
+                expected_files.add(rotated.relative_to(dst))
             count += 1
-    for root, _dirs, files in os.walk(dst, topdown=False):
-        rel_root = Path(root).relative_to(dst)
-        for name in files:
-            rel_file = rel_root / name if rel_root != Path(".") else Path(name)
-            if rel_file not in expected_files:
-                stale = Path(root) / name
-                os.chmod(stale, stat.S_IWRITE)
-                stale.unlink()
-        if rel_root != Path(".") and rel_root not in expected_dirs:
-            stale_dir = Path(root)
-            try:
-                os.chmod(stale_dir, stat.S_IWRITE)
-                stale_dir.rmdir()
-            except PermissionError:
-                pass
+    _remove_stale_entries(dst, expected_files, expected_dirs)
     return count
 
 
@@ -107,7 +157,7 @@ def read_utf8(path: Path) -> str:
 def write_utf8(path: Path, text: str) -> None:
     """Write UTF-8 text with LF newlines, creating parent folders."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with io.open(path, "w", encoding="utf-8", newline="\n") as fh:
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
 
 
@@ -160,10 +210,10 @@ def ensure_utf8_import(path: Path) -> bool:
     return True
 
 
-def verify_all_py_ast(root: Path) -> Tuple[int, List[str]]:
+def verify_all_py_ast(root: Path) -> tuple[int, list[str]]:
     """Parse every .py file under root with Python AST to catch syntax/escape faults."""
     checked = 0
-    errors: List[str] = []
+    errors: list[str] = []
     for path in sorted(root.rglob("*.py")):
         checked += 1
         try:
@@ -173,10 +223,10 @@ def verify_all_py_ast(root: Path) -> Tuple[int, List[str]]:
     return checked, errors
 
 
-def check_md_byte_budgets(root: Path, limit_bytes: int = 24000) -> Tuple[int, List[str]]:
+def check_md_byte_budgets(root: Path, limit_bytes: int = 24000) -> tuple[int, list[str]]:
     """Measure UTF-8 byte lengths of all rules/*.md and skills/*/SKILL.md."""
     checked = 0
-    violations: List[str] = []
+    violations: list[str] = []
     patterns = ("rules/*.md", "skills/*/SKILL.md")
     for pat in patterns:
         for path in sorted(root.glob(pat)):
@@ -188,7 +238,7 @@ def check_md_byte_budgets(root: Path, limit_bytes: int = 24000) -> Tuple[int, Li
     return checked, violations
 
 
-def make_rule_markdown(filename: str, frontmatter: Dict[str, str], body: str) -> str:
+def make_rule_markdown(filename: str, frontmatter: dict[str, str], body: str) -> str:
     """Format an Antigravity rule markdown document with optional YAML frontmatter."""
     if not frontmatter:
         return body.strip() + "\n"
@@ -203,7 +253,7 @@ def make_rule_markdown(filename: str, frontmatter: Dict[str, str], body: str) ->
 
 
 def import_rtk_integration(
-    root_dir: Path, src: Optional[Path] = None
+    root_dir: Path, src: Path | None = None
 ):
     """Import rtk_integration from repo scripts or plugin scripts."""
     candidates = [str(Path(root_dir) / "scripts")]
