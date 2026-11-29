@@ -10,8 +10,8 @@
     "ast_symbol_sha256": "bd554016c9ebda25fd05bbf3c5c7a9a28cbd4caf8b21969f3fd243f9a06cf2ed",
     "span_binding": {
       "path": "hooks/scripts/stop_gate.py",
-      "line": 155,
-      "end_line": 175
+      "line": 164,
+      "end_line": 184
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "hooks/scripts/stop_gate.py",
-      "line": 155,
-      "end_line": 175
+      "line": 164,
+      "end_line": 184
     }
   ],
   "reused_by": [
