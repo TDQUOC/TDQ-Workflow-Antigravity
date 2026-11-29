@@ -2,6 +2,14 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 2.0.0 — 2026-11-29
+
+Tái thiết kế toàn diện theo kiến trúc **AGY-Native v2.0.0** thuần Google Antigravity (`2026-11-29-2036-trien-khai-agy-native-v2`): chuyển từ mô hình chặn cứng đa-host sang cơ chế hướng dẫn/nhắc gốc (`guided`), cắt mạnh độ trễ hook và dung lượng prompt luôn nạp.
+
+- **Lõi Rust `tdq-dispatch 2.0.0` & Chính sách MCP cấp người dùng (`hooks/rust/tdq-dispatch/`, `scripts/mcp_policy.py`, `scripts/tdq_config.py`, `scripts/tdq_timing.py`):** Bổ sung `DecisionKind::Ask` / `ForceAsk`, hồ sơ `--profile guided|strict`, 3 bộ gác O(1) (`--edit-guard`, `--shell-guard`, `--mcp-guard`), `SessionStart --silent-on-idle` và `Stop --deep-only`. Chuyển tin cậy MCP sang `~/.tdq/mcp-policy.json` với `mcp_policy.py approve --server <name>` và tách mã `[TDQ:MCP-POLICY]`. Hồ sơ `guided` cho qua MCP đọc/ghi an toàn và chỉ hỏi `ask` với lệnh phá hủy ngoài danh sách tin cậy. Sửa lỗi cộng dồn telemetry khác slug trong `budget_caps` (`70/70` `cargo test` xanh, `0` cảnh báo `clippy`).
+- **Lớp AGY-Native v2.0.0, Bộ cài OS-aware & Vá Windows Launcher (`plugins/tdq-workflow-agy/`, `scripts/tdq_mcp_launcher.mjs`, `scripts/tdq_setup.py`, `tools/install_agy_plugin.py`, `scripts/tdq_simulate_verify.py`):** Nén always-on prompt từ `19,160 B` còn `3,128 B` (`-83.7%`). Bản mới gồm `AGENTS.md` tĩnh `2,199 B` (ngưỡng Fast Path `<= 2` tệp & `<= 30` LOC, ví dụ `RIGHT`/`WRONG`), `domain-deep-workflow.md`, `5` progressive skills và `4` agents (`tdq-reviewer.md` đọc thuần cấp host). Tệp `hooks.json` thu gọn còn `5` entries trên `3` events gọi trực tiếp `tdq-dispatch`. Vá chuẩn hóa `Path`/`PATH` Windows, bọc `caveman` `.cmd`/`.bat` qua `cmd.exe /d /s /c`, lọc sạch `.pyc` và gỡ khối `8.4 KB` `<!-- TDQ:TOOLS -->` khỏi `~/.gemini/GEMINI.md` vẫn giữ nguyên dòng cá nhân.
+- **Dọn 100% đa-host/legacy, Cài local & Benchmark thực đo Windows (`bench-v2.json`):** Xóa sạch `.claude-plugin/`, `.codex/`, `.codex-plugin/`, `.opencode/`, `.agents/`, `hooks/hooks.json`, bộ portable/Codex/Paperclip và các bài test đa-host cũ (`plugins/tdq-workflow-agy/` từ `319` tệp / `58 .pyc` xuống **`86` tệp / `0 .pyc`**; `agy plugin validate --strict` `0` findings). Đo thực tế trên máy Windows cài `v2.0.0` (`N=10`): `SessionStart` idle từ `271.77 ms` (`685 B`) xuống **`6.72 ms`** (`{}` · `-97.5%`), `PreToolUse` từ `72.71 ms` xuống **`6.77 ms`** (`-90.7%`), `tdq_simulate_verify.py` `core_gate=PASS` (`T1`–`T6`, `7.37s`).
+
 ## 0.111.0 — 2026-11-29
 
 Sửa triệt để lỗi duyệt UI `ask_question` trên Antigravity qua cầu nối `transcriptPath`, khắc phục `2` lỗi dây chuyền worktree/subagent, triển khai trọn `2` đợt tối ưu độ trễ + đồng hồ telemetry và phát hành đồng bộ `0.111.0` đa nền tảng (`2026-11-29-1339-fix-ui-gate-va-do-tre`).

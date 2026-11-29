@@ -1,0 +1,95 @@
+{
+  "measured_at": "2026-11-29T22:01:58+0700",
+  "host_os": "win32",
+  "before_v0111": {
+    "version": "0.111.0",
+    "installed_files": 319,
+    "installed_pycs": 58,
+    "gemini_md_bytes": 8738,
+    "gemini_tdq_bytes": 8418,
+    "always_on_bytes": 19160,
+    "hook_entries": 12,
+    "hook_events": [
+      "SessionStart",
+      "PreInvocation",
+      "PreToolUse",
+      "PostToolUse",
+      "PostInvocation",
+      "Stop"
+    ],
+    "pretool_node_launcher_median_ms": 72.71,
+    "pretool_node_launcher_p95_ms": 105.45,
+    "session_start_idle_median_ms": 271.77,
+    "session_start_idle_p95_ms": 309.35,
+    "session_start_idle_stdout_bytes": 685
+  },
+  "after_v200": {
+    "version": "2.0.0",
+    "installed_files": 86,
+    "installed_pycs": 0,
+    "gemini_md_bytes": 239,
+    "gemini_tdq_bytes": 0,
+    "always_on_bytes": 3128,
+    "always_on_breakdown": {
+      "agents_md_bytes": 2199,
+      "skills_5_desc_bytes": 506,
+      "agents_4_desc_bytes": 423
+    },
+    "hook_entries": 5,
+    "hook_events": [
+      "SessionStart",
+      "PreToolUse",
+      "Stop"
+    ],
+    "session_start_idle": {
+      "n": 10,
+      "median_ms": 6.72,
+      "p95_ms": 7.75,
+      "min_ms": 6.12,
+      "stdout_bytes": 2,
+      "sample_stdout": "{}"
+    },
+    "pretool_edit_guard_idle": {
+      "n": 10,
+      "median_ms": 6.89,
+      "p95_ms": 7.74,
+      "min_ms": 6.29,
+      "stdout_bytes": 20,
+      "sample_stdout": "{\"decision\":\"allow\"}"
+    },
+    "pretool_shell_guard_idle": {
+      "n": 10,
+      "median_ms": 6.77,
+      "p95_ms": 7.66,
+      "min_ms": 6.29,
+      "stdout_bytes": 20,
+      "sample_stdout": "{\"decision\":\"allow\"}"
+    },
+    "pretool_mcp_guard_destructive": {
+      "n": 10,
+      "median_ms": 6.79,
+      "p95_ms": 8.03,
+      "min_ms": 6.23,
+      "stdout_bytes": 201,
+      "sample_stdout": "{\"decision\":\"ask\",\"reason\":\"[TDQ:MCP-POLICY] Untrusted destructive MCP tool 'robloxstudio::delete_world'. Confirm to exe"
+    },
+    "stop_deep_only_idle": {
+      "n": 10,
+      "median_ms": 6.5,
+      "p95_ms": 7.2,
+      "min_ms": 5.89,
+      "stdout_bytes": 2,
+      "sample_stdout": "{}"
+    }
+  },
+  "gates": {
+    "always_on_le_5000": true,
+    "pretool_median_le_30ms": true,
+    "session_start_idle_le_35ms": true,
+    "session_start_idle_silent": true,
+    "installed_files_le_90": true,
+    "installed_pycs_zero": true,
+    "gemini_tdq_zero": true,
+    "mcp_destructive_guided_ask": true
+  }
+}

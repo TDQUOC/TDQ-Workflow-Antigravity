@@ -154,7 +154,7 @@ Trạng thái plan: ĐÃ DUYỆT
 
 ## P4 — Cài Antigravity local v2.0.0, Benchmark thực đo & Cập nhật tài liệu (M6)
 
-- [~] **T4.1** (e10m) Cài thực tế `tdq-workflow-agy` `v2.0.0` lên Antigravity local (`C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy`, dùng `--backup`, KHÔNG đụng máy `haolt`), xác minh `~/.gemini/GEMINI.md` sạch khối `<!-- TDQ:TOOLS -->`, chạy live `tdq_simulate_verify.py --json` (`core_gate=PASS`), và chạy benchmark đo tốc độ thực tế `PreToolUse` + `SessionStart --silent-on-idle` + always-on bytes (lưu vào `docs/tdq/artifacts/2026-11-29-2036-trien-khai-agy-native-v2/bench-v2.json`) — Test: `py -3 -X utf8 C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy\scripts\tdq_simulate_verify.py --plugin-root C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy --json`
+- [x] **T4.1** (e10m) Cài thực tế `tdq-workflow-agy` `v2.0.0` lên Antigravity local (`C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy`, dùng `--backup`, KHÔNG đụng máy `haolt`), xác minh `~/.gemini/GEMINI.md` sạch khối `<!-- TDQ:TOOLS -->`, chạy live `tdq_simulate_verify.py --json` (`core_gate=PASS`), và chạy benchmark đo tốc độ thực tế `PreToolUse` + `SessionStart --silent-on-idle` + always-on bytes (lưu vào `docs/tdq/artifacts/2026-11-29-2036-trien-khai-agy-native-v2/bench-v2.json`) — Test: `py -3 -X utf8 C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy\scripts\tdq_simulate_verify.py --plugin-root C:\Users\admin\.gemini\config\plugins\tdq-workflow-agy --json`
   - Req: `§1 M6, §2 #5, §6 Q2, Q3, Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` máy `haolt` và các dòng cá nhân ngoài khối TDQ trong `~/.gemini/GEMINI.md`
   - Chạm: `docs/tdq/artifacts/2026-11-29-2036-trien-khai-agy-native-v2/bench-v2.json` (tạo mới)
   - Cần: `T3.2`
@@ -165,7 +165,7 @@ Trạng thái plan: ĐÃ DUYỆT
   - Logic cốt lõi: Cài với `--backup` an toàn; đo `N=10` lần `SessionStart --silent-on-idle`, `PreToolUse run_command`, `PreToolUse --edit-guard`, `PreToolUse --mcp-guard`, `Stop --deep-only` bằng Python `perf_counter`
   - Ca góc hiểm & Assert: Nếu file `.exe` cũ đang bị lock trên Windows thì đổi tên `.old` trước khi ghi mới · `core_gate == "PASS"`
 
-- [ ] **T4.2** (e6m) Cập nhật `docs/kien-truc.md` (ghi mốc `## Đã chốt` cho kiến trúc `AGY-Native v2.0.0`) và `CHANGELOG.md` (mục `2.0.0` tóm tắt breaking changes, tốc độ đo được và danh mục gỡ bỏ đa-host), chạy `doc_lint.py` exit 0 — Test: `py -3 -X utf8 scripts/doc_lint.py docs/kien-truc.md CHANGELOG.md`
+- [x] **T4.2** (e6m) Cập nhật `docs/kien-truc.md` (ghi mốc `## Đã chốt` cho kiến trúc `AGY-Native v2.0.0`) và `CHANGELOG.md` (mục `2.0.0` tóm tắt breaking changes, tốc độ đo được và danh mục gỡ bỏ đa-host), chạy `doc_lint.py` exit 0 — Test: `py -3 -X utf8 scripts/doc_lint.py docs/kien-truc.md CHANGELOG.md`
   - Req: `§1 M6, §5` · Ngoài phạm vi: `GIỮ NGUYÊN` trần `<= 500` dòng của `CHANGELOG.md` (xoay phần cũ vào `docs/archive/` nếu vượt)
   - Chạm: `docs/kien-truc.md`, `CHANGELOG.md`
   - Cần: `T4.1`
@@ -191,7 +191,7 @@ Trạng thái plan: ĐÃ DUYỆT
   - Logic cốt lõi: Chạy subprocess `tdq-dispatch.exe` và `mcp_policy.py` với `TDQ_LOG=1` và `TDQ_LOG=0`, assert `stderr` & `stdout`
   - Ca góc hiểm & Assert: Cấm `ANTI-2` · `assert proc_off.stderr.strip() == ""`
 
-- [ ] **T5.2** (e4m) Chạy kiểm tra 1 lệnh chốt toàn bộ unit test Rust + Python + JS (`cargo test` + `pytest tests/ -q` + `node --check`) trước khi chuyển phase `qc` — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml && py -3 -X utf8 -m pytest tests/ -q && node --check scripts/tdq_mcp_launcher.mjs`
+- [~] **T5.2** (e4m) Chạy kiểm tra 1 lệnh chốt toàn bộ unit test Rust + Python + JS (`cargo test` + `pytest tests/ -q` + `node --check`) trước khi chuyển phase `qc` — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml && py -3 -X utf8 -m pytest tests/ -q && node --check scripts/tdq_mcp_launcher.mjs`
   - Req: `§4 Yêu cầu bắt buộc, §6 Q1, Q4` · Ngoài phạm vi: Không chạy `eval` (opt-in)
   - Chạm: `docs/tdq/plan/2026-11-29-2036-trien-khai-agy-native-v2.md`
   - Cần: `T4.2`, `T5.1`

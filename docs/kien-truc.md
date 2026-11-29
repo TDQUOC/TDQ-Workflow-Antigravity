@@ -116,3 +116,14 @@ khai ở dòng `Chạm:` của plan:
   dev/canvas/audit. Quá trình xuất bản dùng Git plumbing (`commit-tree` trên `GIT_INDEX_FILE` tạm,
   nối 1 parent vào `main` cũ để tránh xung đột `modify/delete`). `scripts/tdq_test.py` tự động ưu
   tiên `dev` làm `nhanh_goc` mặc định khi `refs/heads/dev` tồn tại.
+- 2026-11-29 (yêu cầu 2036): **kiến trúc thuần Antigravity `AGY-Native v2.0.0`.** Gỡ bỏ 100% adapter
+  và công cụ đa-host (`.claude-plugin/`, `.codex/`, `.codex-plugin/`, `.opencode/`, `.agents/`,
+  `hooks/hooks.json`, `build_portable.py`, `tdq_codex*.py`, `tdq_paperclip_bridge.py`). Thu gọn
+  `plugins/tdq-workflow-agy/` từ `319` tệp (`58 .pyc`) xuống `86` tệp (`0 .pyc`), nén ngân sách
+  always-on từ `19,160 B` xuống `3,128 B` (`AGENTS.md` 2,199 B tĩnh + 5 progressive skills + 4
+  agents với `tdq-reviewer.md` khóa đọc thuần cấp host; `GEMINI.md` sạch `0 B` khối TDQ thừa).
+  `hooks.json` chạy trực tiếp binary Rust `tdq-dispatch 2.0.0` (5 entries trên 3 events
+  `SessionStart`, `PreToolUse`, `Stop`; 0 `PostToolUse`/`PreInvocation`/`PostInvocation`), áp dụng
+  hồ sơ `guided` mặc định với native `ask`/`force_ask`, chính sách tin cậy MCP theo server tại
+  `~/.tdq/mcp-policy.json` (`[TDQ:MCP-POLICY]`), đạt `6.72 ms` `SessionStart` idle (`-97.5%`) và
+  `6.77 ms` `PreToolUse` (`-90.7%`).
