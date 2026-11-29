@@ -30,8 +30,10 @@ from _common import (
     observe,
     payload_cwd,
     read_payload,
+    read_turn_meta,
     remind,
     remind_force,
+    session_id,
     turn_rows,
 )
 # Keep this AFTER `from _common`: `_common` is what injects `scripts/` into sys.path.
@@ -124,7 +126,7 @@ def _check_signal_mismatch(cwd, payload, target, rows):
     lines = [
         (f"The user's prompt this turn did not approve {target} (or the mode differs) "
          "— STOP, do not run this command."),
-        f"How: present {target}, END the turn, wait for the user's own approval message.",
+        f"How: open ask_question to get {target} approval (or present {target} and wait on CLI).",
         echo_line("TDQ:APPROVE", "asked again and got a clear confirmation"),
     ]
     if any(r.get("kind") == "turn_start" for r in rows):
@@ -1148,6 +1150,11 @@ def eval_bash(payload, suppress_output_remind=False):
     if not isinstance(cmd, str) or not cmd:
         return True
     cwd = payload_cwd(payload)
+    if is_agy():
+        meta = read_turn_meta(cwd, session_id(payload))
+        if meta.get("pending_ui_call"):
+            import prompt_context
+            prompt_context.lazy_resolve_pending_ui_py(payload, cwd)
     if _enforce_agy_bash_guards(payload, cwd):
         return False
     rows = turn_rows(cwd, payload)  # P0-3: read once, reused by every check below

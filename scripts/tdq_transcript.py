@@ -28,16 +28,21 @@ from pathlib import Path
 import tdq_transcript_cache
 
 KINDS = ("api", "tool", "job")
-PARSER_VERSION = "normalized-trace-1"
+PARSER_VERSION = "normalized-trace-2"
 UTC = datetime.timezone.utc
 CLAUDE_TYPES = {"api-request", "assistant", "user", "system", "progress"}
 CODEX_TYPES = {"session_meta", "response_item", "event_msg", "turn_context"}
 AGY_TYPES = {"USER_INPUT", "PLANNER_RESPONSE", "SYSTEM", "TOOL_RESPONSE"}
+AGY_EXTRA_TYPES = {"GENERIC", "SYSTEM_MESSAGE", "CHECKPOINT", "ERROR_MESSAGE"}
 UNTIMED_TYPES = {"api-request-shape", "api-request-blob", "last-prompt", "cost-state",
                  "file-history-snapshot", "queue-operation", "summary", "custom-title",
                  "agent-name", "agent-color", "tag", "saved_hook_context", "pr-link",
                  "token_usage_record", "compacted", "world_state",
                  "GENERIC", "SYSTEM_MESSAGE", "CHECKPOINT", "ERROR_MESSAGE"}
+
+_AGY_HEADER_RE = re.compile(r"^(Created At|Completed At):\s*(.+)$", re.IGNORECASE)
+_AGY_ASK_BODY_RE = re.compile(r"^A\d+:", re.IGNORECASE)
+_AGY_ASK_TOOLS = frozenset({"ask_question", "ask_user_question"})
 
 
 def _log(message):
@@ -196,7 +201,7 @@ def _normalize_line(line):
         _read_metadata(record, metadata)
         _read_claude(record, events)
         _read_codex(record, events)
-        _read_agy(record, events)
+        _read_antigravity(record, events)
     return [_normalized_delta(metadata), _normalized_delta(events)]
 
 
@@ -224,7 +229,7 @@ def _ingest_line(line, source, project, host, session_ids):
         return True
     _read_claude(record, source)
     _read_codex(record, source)
-    _read_agy(record, source)
+    _read_antigravity(record, source)
     return False
 
 
@@ -329,6 +334,26 @@ def _normalize_project_uri(value):
     return path
 
 
+def _read_codex_metadata(event_type, record, source):
+    source["_hosts"].add("codex")
+    payload = record.get("payload")
+    if not isinstance(payload, dict):
+        _issue(source, "invalid_records")
+        return
+    if event_type in ("session_meta", "turn_context"):
+        _identity_value(source, payload.get("cwd"), "_projects")
+    if event_type == "session_meta":
+        _identity_value(source, payload.get("id", payload.get("session_id")), "_sessions")
+
+
+def _read_agy_metadata(record, source):
+    source["_hosts"].add("antigravity")
+    proj = (record.get("workspace_root") or record.get("workspace")
+            or record.get("cwd") or record.get("project"))
+    _identity_value(source, _normalize_project_uri(proj), "_projects")
+    _identity_value(source, record.get("conversation_id") or record.get("conversationId"), "_sessions")
+
+
 def _read_metadata(record, source):
     event_type = record.get("type")
     if event_type in CLAUDE_TYPES:
@@ -336,21 +361,9 @@ def _read_metadata(record, source):
         _identity_value(source, record.get("cwd"), "_projects")
         _identity_value(source, record.get("sessionId"), "_sessions")
     elif event_type in CODEX_TYPES:
-        source["_hosts"].add("codex")
-        payload = record.get("payload")
-        if not isinstance(payload, dict):
-            _issue(source, "invalid_records")
-            return
-        if event_type in ("session_meta", "turn_context"):
-            _identity_value(source, payload.get("cwd"), "_projects")
-        if event_type == "session_meta":
-            _identity_value(source, payload.get("id", payload.get("session_id")), "_sessions")
-    elif event_type in AGY_TYPES:
-        source["_hosts"].add("antigravity")
-        proj = (record.get("workspace_root") or record.get("workspace")
-                or record.get("cwd") or record.get("project"))
-        _identity_value(source, _normalize_project_uri(proj), "_projects")
-        _identity_value(source, record.get("conversation_id") or record.get("conversationId"), "_sessions")
+        _read_codex_metadata(event_type, record, source)
+    elif event_type in AGY_TYPES or event_type in AGY_EXTRA_TYPES:
+        _read_agy_metadata(record, source)
     elif event_type not in UNTIMED_TYPES:
         _issue(source, "unknown_events")
 
@@ -492,7 +505,58 @@ def _select_source(source, path, project, host, session_ids, explicit):
     return _select_session(source, path, sessions, session_ids)
 
 
-def _read_source(path, project, host, session_ids, explicit, *, cache):
+def _read_runtime_sessions_json(sess_path, sids):
+    if not sess_path.is_file():
+        return
+    try:
+        with open(sess_path, encoding="utf-8", errors="replace") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError, TypeError):
+        return
+    if isinstance(data, dict):
+        sids.update(key for key in data if isinstance(key, str) and key)
+
+
+def _runtime_agy_sessions(project_dir):
+    """Collect Antigravity session IDs recorded under <project>/docs/tdq/.tdq-runtime/."""
+    rt_dir = Path(_absolute_project(project_dir)) / "docs" / "tdq" / ".tdq-runtime"
+    if not rt_dir.is_dir():
+        return set()
+    sids = set()
+    patterns = (
+        ("turn-meta-", ".json"),
+        ("turns-", ".jsonl"),
+        ("pending-reminders-", ".jsonl"),
+        ("checkpoint-", ".json"),
+    )
+    try:
+        for entry in os.scandir(rt_dir):
+            name = entry.name
+            for prefix, suffix in patterns:
+                if name.startswith(prefix) and name.endswith(suffix):
+                    sid = name[len(prefix):-len(suffix)]
+                    if sid:
+                        sids.add(sid)
+                    break
+    except OSError:
+        pass
+    _read_runtime_sessions_json(rt_dir / "sessions.json", sids)
+    return sids
+
+
+def _apply_agy_runtime_attribution(source, path, project, runtime_sessions):
+    if "antigravity" not in source["_hosts"]:
+        return
+    agy_sid = _agy_dir_session(path)
+    if agy_sid is None:
+        return
+    if not source["_sessions"]:
+        source["_sessions"].add(agy_sid)
+    if not source["_projects"] and agy_sid in runtime_sessions:
+        source["_projects"].add(project)
+
+
+def _read_source(path, project, host, session_ids, explicit, *, cache, runtime_sessions=()):
     source = _new_source(path)
     if cache.directory is None:
         _, issue = cache.read(
@@ -513,6 +577,7 @@ def _read_source(path, project, host, session_ids, explicit, *, cache):
             if _selection_rejection(source, project, host, session_ids):
                 break
             _apply_delta(source, events)
+    _apply_agy_runtime_attribution(source, path, project, runtime_sessions)
     reason = _select_source(source, path, project, host, session_ids, explicit)
     if reason is None:
         reason = "metadata_partial" if "missing_metadata" in source["_general"] else "metadata_matched"
@@ -640,11 +705,17 @@ def read_transcripts(project_dir, transcript_dir=None, host="auto", session_ids=
     project = normalize_project(project_dir)
     min_mtime = _min_mtime_from_started(started_at)
     paths = _candidate_paths(project_dir, transcript_dir, host, home, min_mtime=min_mtime)
+    runtime_sessions = _runtime_agy_sessions(project_dir) if host in ("auto", "antigravity") else set()
     reader = tdq_transcript_cache.TranscriptCache(
         project, request_id, mode=cache, stats=cache_stats,
         max_bytes=cache_max_bytes, max_age_seconds=cache_max_age_seconds)
-    sources = [_read_source(path, project, host, selected, transcript_dir is not None, cache=reader)
-               for path in paths]
+    sources = [
+        _read_source(
+            path, project, host, selected, transcript_dir is not None,
+            cache=reader, runtime_sessions=runtime_sessions,
+        )
+        for path in paths
+    ]
     spans = _pair_spans(sources)
     qualities = {kind: _quality(sources, kind) for kind in KINDS}
     if not paths:
@@ -675,29 +746,81 @@ def _decode_double_json(raw_args):
     return val
 
 
-def _read_agy(record, source):
-    """Extract API and Double-JSON tool timing marks from Antigravity transcript.jsonl records."""
+def _generic_text(record):
+    text = record.get("content")
+    if not isinstance(text, str):
+        text = record.get("text")
+    return text if isinstance(text, str) and text else ""
+
+
+def _extract_agy_generic_times(record):
+    """Extract `(created_at, completed_at)` from AGY GENERIC headers, skipping ask_question."""
+    text = _generic_text(record)
+    if not text:
+        return None
+    headers = {"created at": None, "completed at": None}
+    lines = text.splitlines()
+    idx = 0
+    for idx, raw in enumerate(lines):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        match = _AGY_HEADER_RE.match(stripped)
+        if not match:
+            break
+        headers[match.group(1).lower()] = match.group(2).strip()
+    else:
+        idx = len(lines)
+    body = "\n".join(lines[idx:]).lstrip()
+    if not headers["created at"] or not headers["completed at"] or _AGY_ASK_BODY_RE.match(body):
+        return None
+    return headers["created at"], headers["completed at"]
+
+
+def _read_antigravity_planner(record, source, step_id, at_val):
+    """Emit safe API and non-ask tool timing marks from AGY PLANNER_RESPONSE."""
+    end_val = record.get("completed_at") or record.get("ended_at")
+    if end_val:
+        _mark(source, {"timestamp": at_val}, "api", "start", f"api:{step_id}", step_id)
+        _mark(source, {"timestamp": end_val}, "api", "end", f"api:{step_id}", step_id)
+    else:
+        _mark(source, {"timestamp": at_val}, "api", "end", f"step:{step_id}", step_id)
+    tcalls = record.get("tool_calls") or []
+    if not isinstance(tcalls, list) or not tcalls:
+        return
+    for idx, call in enumerate(tcalls):
+        if not isinstance(call, dict) or call.get("name") in _AGY_ASK_TOOLS:
+            continue
+        source["_capabilities"].add("tool")
+        cid = str(call.get("id") or f"agy:{step_id}:{idx}")
+        _mark(source, {"timestamp": at_val}, "tool", "start", cid, step_id)
+        _mark(source, {"timestamp": at_val}, "tool", "end", cid, step_id)
+
+
+def _read_antigravity(record, source):
+    """Extract API and tool timing marks from Antigravity transcript.jsonl records."""
     event_type = record.get("type")
-    if event_type not in AGY_TYPES:
+    if event_type not in AGY_TYPES and event_type not in AGY_EXTRA_TYPES:
+        return
+    step_id = str(record.get("step_index") if record.get("step_index") is not None else "0")
+    if event_type == "GENERIC":
+        times = _extract_agy_generic_times(record)
+        if times is None:
+            return
+        start_val, end_val = times
+        source["_capabilities"].add("tool")
+        _mark(source, {"timestamp": start_val}, "tool", "start", f"step:{step_id}", step_id)
+        _mark(source, {"timestamp": end_val}, "tool", "end", f"step:{step_id}", step_id)
         return
     at_val = record.get("created_at") or record.get("timestamp")
-    ts_rec = {"timestamp": at_val}
-    step_id = str(record.get("step_index") if record.get("step_index") is not None else "0")
     if event_type == "USER_INPUT":
         source["_capabilities"].add("api")
-        _mark(source, ts_rec, "api", "start", f"step:{step_id}", step_id)
-        return
-    if event_type == "PLANNER_RESPONSE":
-        _mark(source, ts_rec, "api", "end", f"step:{step_id}", step_id)
-        tcalls = record.get("tool_calls") or []
-        if isinstance(tcalls, list) and tcalls:
-            source["_capabilities"].add("tool")
-            for idx, call in enumerate(tcalls):
-                if not isinstance(call, dict):
-                    continue
-                cid = str(call.get("id") or f"agy:{step_id}:{idx}")
-                _mark(source, ts_rec, "tool", "start", cid, step_id)
-                _mark(source, ts_rec, "tool", "end", cid, step_id)
+        _mark(source, {"timestamp": at_val}, "api", "start", f"step:{step_id}", step_id)
+    elif event_type == "PLANNER_RESPONSE":
+        _read_antigravity_planner(record, source, step_id, at_val)
+
+
+_read_agy = _read_antigravity
 
 
 def _safe_mtime(path):

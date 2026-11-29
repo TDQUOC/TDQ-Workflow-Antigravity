@@ -1028,23 +1028,32 @@ def _prepare_lsp_socket_env(env: dict[str, str]) -> tuple[dict[str, str], Path |
 def _verify_lsp_symbol_calls(
     lsp_bin: str, sample_repo: Path, env: dict[str, str], deadline: float
 ) -> bool:
-    """Invoke live start_lsp + find_symbol via JSON-RPC and confirm `calc_sum` hits."""
+    """Invoke live start_lsp + list_symbols + find_symbol via JSON-RPC and confirm `calc_sum` hits."""
     calls = [
         ("tools/call", {"name": "start_lsp", "arguments": {"root_dir": str(sample_repo), "language_id": "python"}}),
+        ("tools/call", {"name": "list_symbols", "arguments": {"file_path": str(sample_repo / "util.py")}}),
         ("tools/call", {"name": "find_symbol", "arguments": {"query": "calc_sum"}}),
     ]
-    lsp_env, short_home = _prepare_lsp_socket_env(env)
-    try:
-        extra = run_mcp_jsonrpc_handshake(
-            [lsp_bin], sample_repo, lsp_env, timeout_sec=_remaining_sec(deadline, 15.0), extra_calls=calls
-        )["extra"]
-    finally:
-        if short_home is not None and not _cleanup_sandbox(short_home):
-            _log(f"_verify_lsp_symbol_calls cleanup incomplete: {short_home}")
-    if len(extra) < 2:
+    for attempt in range(3):
+        lsp_env, short_home = _prepare_lsp_socket_env(env)
+        try:
+            extra = run_mcp_jsonrpc_handshake(
+                [lsp_bin], sample_repo, lsp_env, timeout_sec=_remaining_sec(deadline, 15.0), extra_calls=calls
+            )["extra"]
+        finally:
+            if short_home is not None and not _cleanup_sandbox(short_home):
+                _log(f"_verify_lsp_symbol_calls cleanup incomplete: {short_home}")
+        if len(extra) >= 3:
+            has_err = any(bool((item.get("result") or {}).get("isError")) for item in extra[:3])
+            if has_err:
+                return False
+            if "calc_sum" in _extract_rpc_text(extra[2]):
+                return True
+        if attempt < 2 and (deadline - time.monotonic()) > 2.5:
+            time.sleep(0.5)
+            continue
         return False
-    has_err = any(bool((item.get("result") or {}).get("isError")) for item in extra[:2])
-    return (not has_err) and ("calc_sum" in _extract_rpc_text(extra[1]))
+    return False
 
 
 def _run_t4_lsp_and_graphify(

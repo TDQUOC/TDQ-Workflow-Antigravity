@@ -19,10 +19,22 @@ def _log(message):
         print(f"[{datetime.now(timezone.utc).isoformat()}] manifest {message}", file=sys.stderr)
 
 
+def strip_xdist_group(value):
+    """Strip trailing `@<group>` appended by pytest-xdist `--dist=loadgroup` (after any `]`)."""
+    if not isinstance(value, str):
+        return value
+    at = value.rfind("@")
+    if at > 0 and at > value.rfind("]") and at + 1 < len(value) and "::" not in value[at + 1:]:
+        return value[:at]
+    return value
+
+
 def _case_id(value):
     if not isinstance(value, str) or not value.strip() or "\x00" in value:
         return None
     filename, separator, remainder = value.partition("::")
+    if separator:
+        remainder = strip_xdist_group(remainder)
     return posixpath.normpath(filename.replace("\\", "/")) + separator + remainder
 
 

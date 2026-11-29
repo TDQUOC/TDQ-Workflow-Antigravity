@@ -68,6 +68,7 @@ def _extract_spawn_meta(payload: dict) -> dict:
         or resp.get("conversationId")
         or resp.get("agentId")
         or payload.get("agent_id")
+        or _common.extract_spawned_cid_transcript_py(payload)
         or ""
     ).strip()
     role = str(
@@ -131,7 +132,7 @@ def _dirty_worktree_lines(wt_dir: str | None) -> list[str]:
 
 def _handle_spawn_event(payload: dict, cwd: str, event_name: str) -> int:
     meta = _extract_spawn_meta(payload)
-    if meta["conv_id"] and meta["role"]:
+    if meta["conv_id"] and meta["role"] and meta["conv_id"] != session_id(payload):
         register_subagent_role(
             cwd, meta["conv_id"], meta["role"],
             target_task=meta["task_id"], model=meta["model"], effort=meta["effort"],
