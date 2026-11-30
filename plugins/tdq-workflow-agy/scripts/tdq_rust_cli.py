@@ -263,3 +263,16 @@ def try_run_rust_cli(
         if res is not None:
             return res
     return None
+
+
+def try_forward_to_rust_cli(subcmd: str, argv: list[str], single_spawn: bool = True) -> int | None:
+    """Delegate a script CLI invocation to `tdq-dispatch cli <subcmd>` and replay stdio/rc."""
+    res = try_run_rust_cli(subcmd, list(argv), single_spawn=single_spawn)
+    if res is None:
+        return None
+    rc, out, err = res
+    if err:
+        sys.stderr.write(err)
+    if out:
+        sys.stdout.write(out)
+    return rc

@@ -691,7 +691,7 @@ def main(argv: list[str] | None = None) -> int:
             raw_argv = list(sys.argv[1:] if argv is None else argv)
             if args.cwd is None:
                 raw_argv.extend(["--cwd", str(_resolve_cwd(args.cwd))])
-            res = tdq_rust_cli.try_run_rust_cli("domains-route", raw_argv)
+            res = tdq_rust_cli.try_run_rust_cli("domains-route", raw_argv, single_spawn=True)
             if res is not None:
                 sys.stderr.write(res[2])
                 sys.stdout.write(res[1])

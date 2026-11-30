@@ -175,7 +175,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
 **Xong P4 khi**: `tdq finish` và toàn bộ bộ điều phối `tdq team` đạt `100%` parity với Python.
 
 ## P5 — Lớp tương thích ngược Python, Chuyển chỉ dẫn `tdq` & Build 3 OS
-- [~] **T5.1** (e20m) M5: Gắn shim `single_spawn=True` cho `scripts/*.py`, nâng R10 kiểm cờ `tdq` & đồng bộ `0` drift — Test: `py -3 -B -X utf8 scripts/sync_plugin_scripts.py --check; py -3 -B -X utf8 -m pytest tests/test_plugin_scripts_parity.py -q`
+- [x] **T5.1** (e20m) M5: Gắn shim `single_spawn=True` cho `scripts/*.py`, nâng R10 kiểm cờ `tdq` & đồng bộ `0` drift — Test: `py -3 -B -X utf8 scripts/sync_plugin_scripts.py --check; py -3 -B -X utf8 -m pytest tests/test_plugin_scripts_parity.py -q`
   - Req: `§2 #5, §4, §6 Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` toàn bộ chữ ký CLI và hành vi fallback khi đặt `TDQ_RUST_CLI=0`
   - Chạm: `plugins/tdq-workflow-agy/scripts/tdq_rust_cli.py`, `plugins/tdq-workflow-agy/scripts/tdq_state.py`, `plugins/tdq-workflow-agy/scripts/tdq_finish.py`, `plugins/tdq-workflow-agy/scripts/doc_lint.py`, `plugins/tdq-workflow-agy/scripts/mcp_policy.py`, `plugins/tdq-workflow-agy/scripts/skill_inventory.py`, `plugins/tdq-workflow-agy/scripts/tdq_doc_server.py`, `plugins/tdq-workflow-agy/scripts/tdq_timing.py`, `plugins/tdq-workflow-agy/scripts/tdq_plan_scaffold.py`, `plugins/tdq-workflow-agy/scripts/tdq_team.py`, `plugins/tdq-workflow-agy/scripts/tdq_archify.py`, `plugins/tdq-workflow-agy/scripts/tdq_domains.py`, `plugins/tdq-workflow-agy/scripts/tdq_config.py`, `scripts/`
   - Cần: `T4.1, T4.2`
@@ -190,7 +190,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Ra: `plugins/tdq-workflow-agy/scripts/doc_lint.py`, `plugins/tdq-workflow-agy/scripts/tdq_plan_scaffold.py`
   - Kiểm: `py -3 -B -X utf8 scripts/sync_plugin_scripts.py --check`
   - Không dùng cho: Không sửa nội dung các file Markdown hướng dẫn ở task này (thuộc `T5.2`)
-- [ ] **T5.2** (e20m) M5: Chuyển chỉ dẫn trong `rules/`, `skills/`, `agents/` sang dùng `tdq`, cập nhật ngân sách token & `CHANGELOG.md` — Test: `py -3 -B -X utf8 scripts/token_budget.py --kiem; py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/skills; py -3 -B -X utf8 scripts/i18n_check.py`
+- [~] **T5.2** (e20m) M5: Chuyển chỉ dẫn trong `rules/`, `skills/`, `agents/` sang dùng `tdq`, cập nhật ngân sách token & `CHANGELOG.md` — Test: `py -3 -B -X utf8 scripts/token_budget.py --kiem; py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/skills; py -3 -B -X utf8 scripts/i18n_check.py`
   - Req: `§2 #5, §4, §5, §6 Q6` · Ngoài phạm vi: `GIỮ NGUYÊN` `AGENTS.md <= 2,500 B`, tổng `always-on <= 5,000 B` và nội dung tiếng Anh cố định trong `rules/`/`skills/`
   - Chạm: `plugins/tdq-workflow-agy/rules/AGENTS.md`, `plugins/tdq-workflow-agy/rules/domain-deep-workflow.md`, `plugins/tdq-workflow-agy/rules/domain-mcp-first.md`, `plugins/tdq-workflow-agy/skills/**`, `plugins/tdq-workflow-agy/agents/*.md`, `skills/**`, `docs/tdq/token-budget.json`, `CHANGELOG.md`
   - Cần: `T5.1`

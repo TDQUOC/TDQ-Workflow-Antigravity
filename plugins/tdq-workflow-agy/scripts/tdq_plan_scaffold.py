@@ -1148,6 +1148,11 @@ def _run_verify_or_wave(is_verify: bool, plan: Optional[str], args: argparse.Nam
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """CLI entrypoint."""
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    import tdq_rust_cli
+    rust_rc = tdq_rust_cli.try_forward_to_rust_cli("plan", raw_argv)
+    if rust_rc is not None:
+        return rust_rc
     parser = _build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
     files, refs = _flatten_list_args(args.files), _flatten_list_args(args.refs)

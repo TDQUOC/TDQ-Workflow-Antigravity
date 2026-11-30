@@ -514,6 +514,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """Run tdq_config CLI subcommands."""
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    import tdq_rust_cli
+    rust_rc = tdq_rust_cli.try_forward_to_rust_cli("config", raw_argv)
+    if rust_rc is not None:
+        return rust_rc
     parser = _build_parser()
     args = parser.parse_args(argv)
     target_cwd = _resolve_project_dir(args.cwd)

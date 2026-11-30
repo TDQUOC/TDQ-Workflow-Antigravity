@@ -1004,6 +1004,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point for approve, reset, check, policy, and preset commands."""
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    import tdq_rust_cli
+    rust_rc = tdq_rust_cli.try_forward_to_rust_cli("mcp", raw_argv)
+    if rust_rc is not None:
+        return rust_rc
     args = _build_parser().parse_args(argv)
     try:
         if args.command == "approve":

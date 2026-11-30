@@ -791,6 +791,10 @@ def _render_inventory(records, opts):
 
 def main(argv):
     """CLI entrypoint for skill discovery and weighted auto-detection."""
+    import tdq_rust_cli
+    rust_rc = tdq_rust_cli.try_forward_to_rust_cli("skill", argv)
+    if rust_rc is not None:
+        return rust_rc
     opts, err = _parse_args(argv)
     if err:
         print(err, file=sys.stderr)

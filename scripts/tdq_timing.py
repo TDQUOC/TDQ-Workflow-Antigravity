@@ -1037,6 +1037,11 @@ def _build_parser():
 
 
 def main(argv=None):
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    import tdq_rust_cli
+    rust_rc = tdq_rust_cli.try_forward_to_rust_cli("timing", raw_argv)
+    if rust_rc is not None:
+        return rust_rc
     args = _build_parser().parse_args(argv)
     cwd = args.project or tdq_state.resolve_project_dir()
     try:

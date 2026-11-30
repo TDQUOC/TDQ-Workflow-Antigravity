@@ -3272,6 +3272,10 @@ def main(argv=None):
         chinh_thuc = tdq_ten_lenh.giai_ten(argv[0], BANG_TEN)
         if chinh_thuc is not None:
             argv[0] = chinh_thuc
+    import tdq_rust_cli
+    rust_rc = tdq_rust_cli.try_forward_to_rust_cli("team", argv)
+    if rust_rc is not None:
+        return rust_rc
     parser = build_parser()
     args = parser.parse_args(argv)
     if not args.lenh:

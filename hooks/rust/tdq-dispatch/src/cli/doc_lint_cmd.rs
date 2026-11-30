@@ -75,7 +75,9 @@ fn re_slot(slot: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
 
 fn log_msg(message: &str) {
     if env::var("TDQ_LOG").as_deref() != Ok("0") {
-        eprintln!("[{}] doc_lint: {}", now_iso_utc(), message);
+        let stamp = now_iso_utc();
+        let clean = stamp.strip_suffix('Z').unwrap_or(&stamp);
+        eprintln!("[{}] doc_lint: {}", clean, message);
     }
 }
 
@@ -1969,9 +1971,9 @@ fn probe_help_flags(script_path: &Path, subcommand: Option<&str>) -> HashSet<Str
     static RE_FLAG: OnceLock<Regex> = OnceLock::new();
     let flag_re = re_slot(&RE_FLAG, r"--[A-Za-z0-9][A-Za-z0-9-]*");
     let cands: &[(&str, &[&str])] = if cfg!(windows) {
-        &[("py", &["-3"]), ("python", &[])]
+        &[("py", &["-3", "-B"]), ("python", &["-B"])]
     } else {
-        &[("python3", &[]), ("python", &[])]
+        &[("python3", &["-B"]), ("python", &["-B"])]
     };
     for (prog, prefix) in cands {
         let mut cmd = Command::new(prog);

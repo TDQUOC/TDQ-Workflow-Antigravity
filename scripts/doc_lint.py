@@ -1002,6 +1002,31 @@ CLI_DOC_SCENARIO_MAX_LINES = 40
 _CLI_SCRIPT_RE = re.compile(
     r"(?:^|[\s`\"'(|])(?:\./)?scripts/([A-Za-z0-9_.-]+\.py)\b(.*)"
 )
+_CLI_TDQ_RE = re.compile(
+    r"(?:^|[\s`\"'(|\$])tdq\s+([A-Za-z][A-Za-z0-9_-]*)\b(.*)$"
+)
+_TDQ_GROUP_SCRIPTS = {
+    "state": "tdq_state.py", "state-get": "tdq_state.py", "state-next": "tdq_state.py",
+    "finish": "tdq_finish.py", "lint": "doc_lint.py", "doc-lint": "doc_lint.py",
+    "mcp": "mcp_policy.py", "mcp-policy": "mcp_policy.py",
+    "budget": "token_budget.py", "token-budget": "token_budget.py",
+    "domains": "tdq_domains.py", "domains-route": "tdq_domains.py",
+    "ccr": "tdq_ccr.py", "archify": "tdq_archify.py", "archify-hash": "tdq_archify.py",
+    "plan": "tdq_plan_scaffold.py", "skill": "skill_inventory.py",
+    "doc": "tdq_doc_server.py", "url": "tdq_doc_server.py", "timing": "tdq_timing.py",
+    "config": "tdq_config.py", "lease": "tdq_lease.py", "readiness": "tdq_readiness.py",
+    "lsp": "tdq_lsp.py", "team": "tdq_team.py", "test": "tdq_test.py",
+    "setup": "tdq_setup.py", "vision-diff": "tdq_vision_diff.py",
+    "simulate": "tdq_simulate_verify.py", "graphify": "tdq_graphify.py",
+    "i18n-check": "i18n_check.py", "devtool-mcp": "tdq_devtool_mcp.py",
+}
+_TDQ_EXTRA_FLAGS = {
+    "lint": {"--pair", "--help", "--version"},
+    "doc-lint": {"--pair", "--help", "--version"},
+    "state": {"--cwd", "--json", "--expect-version", "--help", "--version"},
+    "mcp": {"--cwd", "--json", "--schema-json", "--profile", "--help", "--version"},
+    "budget": {"--kiem", "--goc", "--help", "--version"},
+}
 _CLI_FLAG_RE = re.compile(r"^(--[A-Za-z0-9][A-Za-z0-9-]*)(?:=.*)?$")
 _CLI_FLAG_SCAN_RE = re.compile(r"--[A-Za-z0-9][A-Za-z0-9-]*")
 _CLI_SHELL_SPLIT_RE = re.compile(r"\s*(?:&&|\|\||[;|#])\s*")
@@ -1087,7 +1112,7 @@ def _parse_script_flags(source: str) -> tuple[set[str], set[str], bool]:
 
 def _help_cli_flags(script_path: str, subcommand: str | None) -> set[str]:
     """Probe `<script> [subcommand] --help` safely to catch dynamic argparse options."""
-    cmd = [sys.executable, script_path]
+    cmd = [sys.executable, "-B", script_path]
     if subcommand:
         cmd.append(subcommand)
     cmd.append("--help")
@@ -1142,40 +1167,50 @@ def _tokenize_cli_tail(raw_tail: str) -> tuple[str | None, list[str]]:
     return subcommand, flags
 
 
-def _extract_cli_invocations(line: str, is_fenced: bool) -> list[tuple[str, str | None, list[str]]]:
-    """Extract (script_name, subcommand, [--flags]) invocations from one markdown line."""
+def _extract_cli_invocations(line: str, is_fenced: bool) -> list[tuple[str, str | None, list[str], str | None]]:
+    """Extract (script_name, subcommand, [--flags], tdq_group) invocations from one markdown line."""
     segments = [line] if is_fenced else [
         *[m.group(0)[1:-1] for m in INLINE_CODE.finditer(line)],
         INLINE_CODE.sub(" ", line),
     ]
-    found: list[tuple[str, str | None, list[str]]] = []
+    found: list[tuple[str, str | None, list[str], str | None]] = []
     for seg in segments:
         match = _CLI_SCRIPT_RE.search(seg)
-        if not match:
+        if match:
+            subcommand, flags = _tokenize_cli_tail(match.group(2))
+            found.append((match.group(1), subcommand, flags, None))
             continue
-        subcommand, flags = _tokenize_cli_tail(match.group(2))
-        found.append((match.group(1), subcommand, flags))
+        tdq_m = _CLI_TDQ_RE.search(seg)
+        if tdq_m:
+            group = tdq_m.group(1).lower()
+            script_name = _TDQ_GROUP_SCRIPTS.get(group)
+            if script_name:
+                subcommand, flags = _tokenize_cli_tail(tdq_m.group(2))
+                found.append((script_name, subcommand, flags, group))
     return found
 
 
-def _check_cli_invocation(doc: Doc, idx: int, invocation: tuple[str, str | None, list[str]],
+def _check_cli_invocation(doc: Doc, idx: int, invocation: tuple[str, str | None, list[str], str | None],
                           effective_root: str | None, out: list[str]) -> None:
-    """Validate one extracted `scripts/<name>.py` invocation against `effective_root`."""
-    script_name, subcommand, flags = invocation
+    """Validate one extracted `scripts/<name>.py` or `tdq <group>` invocation against `effective_root`."""
+    script_name, subcommand, flags, tdq_group = invocation
     script_path = _resolve_cli_script(script_name, effective_root)
     if not script_path:
         _report(out, doc, idx, "R16", f"referenced script `scripts/{script_name}` does not exist")
         return
     valid, has_argparse = _valid_script_flags(script_path, subcommand)
+    if tdq_group is not None:
+        valid = valid | _TDQ_EXTRA_FLAGS.get(tdq_group, {"--cwd", "--json", "--expect-version", "--help", "--version"})
     help_probed = False
+    label = f"tdq {tdq_group}" if tdq_group else f"scripts/{script_name}"
     for flag in flags:
         if flag in valid:
             continue
         if has_argparse and not help_probed:
-            valid.update(_help_cli_flags(script_path, subcommand))
+            valid = valid | _help_cli_flags(script_path, subcommand)
             help_probed = True
         if flag not in valid:
-            _report(out, doc, idx, "R16", f"unknown CLI flag `{flag}` for `scripts/{script_name}`")
+            _report(out, doc, idx, "R16", f"unknown CLI flag `{flag}` for `{label}`")
 
 
 def validate_cli_flags(doc: Doc, repo_root: str | None = None) -> list[str]:
@@ -2186,6 +2221,10 @@ def collect(paths):
 
 
 def main(argv):
+    import tdq_rust_cli
+    rust_rc = tdq_rust_cli.try_forward_to_rust_cli("lint", argv)
+    if rust_rc is not None:
+        return rust_rc
     if argv and argv[0] == "--pair":
         if len(argv) != 3:
             print("Usage: doc_lint.py --pair <spec.md> <plan.md>", file=sys.stderr)
