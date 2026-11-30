@@ -190,7 +190,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Ra: `plugins/tdq-workflow-agy/scripts/doc_lint.py`, `plugins/tdq-workflow-agy/scripts/tdq_plan_scaffold.py`
   - Kiểm: `py -3 -B -X utf8 scripts/sync_plugin_scripts.py --check`
   - Không dùng cho: Không sửa nội dung các file Markdown hướng dẫn ở task này (thuộc `T5.2`)
-- [~] **T5.2** (e20m) M5: Chuyển chỉ dẫn trong `rules/`, `skills/`, `agents/` sang dùng `tdq`, cập nhật ngân sách token & `CHANGELOG.md` — Test: `py -3 -B -X utf8 scripts/token_budget.py --kiem; py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/skills; py -3 -B -X utf8 scripts/i18n_check.py`
+- [x] **T5.2** (e20m) M5: Chuyển chỉ dẫn trong `rules/`, `skills/`, `agents/` sang dùng `tdq`, cập nhật ngân sách token & `CHANGELOG.md` — Test: `py -3 -B -X utf8 scripts/token_budget.py --kiem; py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/skills; py -3 -B -X utf8 scripts/i18n_check.py`
   - Req: `§2 #5, §4, §5, §6 Q6` · Ngoài phạm vi: `GIỮ NGUYÊN` `AGENTS.md <= 2,500 B`, tổng `always-on <= 5,000 B` và nội dung tiếng Anh cố định trong `rules/`/`skills/`
   - Chạm: `plugins/tdq-workflow-agy/rules/AGENTS.md`, `plugins/tdq-workflow-agy/rules/domain-deep-workflow.md`, `plugins/tdq-workflow-agy/rules/domain-mcp-first.md`, `plugins/tdq-workflow-agy/skills/**`, `plugins/tdq-workflow-agy/agents/*.md`, `skills/**`, `docs/tdq/token-budget.json`, `CHANGELOG.md`
   - Cần: `T5.1`
@@ -205,7 +205,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Ra: `plugins/tdq-workflow-agy/skills/tdq-spec/SKILL.md`, `docs/tdq/token-budget.json`
   - Kiểm: `py -3 -B -X utf8 scripts/token_budget.py --kiem`
   - Không dùng cho: Không tự động cài đè bản local hay đẩy nhánh git ở bước này
-- [ ] **T5.3** (e25m) M5: Build Rust 3 OS thật, đồng bộ `bin/`, kiểm kích thước `<= 4.5 MB`, làm mới Master Portal & `agy plugin validate` — Test: `agy plugin validate --strict plugins/tdq-workflow-agy; py -3 -B -X utf8 scripts/tdq_simulate_verify.py; py -3 -B -X utf8 scripts/tdq_archify.py status --json`
+- [~] **T5.3** (e25m) M5: Build Rust 3 OS thật, đồng bộ `bin/`, kiểm kích thước `<= 4.5 MB`, làm mới Master Portal & `agy plugin validate` — Test: `agy plugin validate --strict plugins/tdq-workflow-agy; py -3 -B -X utf8 scripts/tdq_simulate_verify.py; py -3 -B -X utf8 scripts/tdq_archify.py status --json`
   - Req: `§2 #5, §6 Q5 & Q6` · Ngoài phạm vi: `GIỮ NGUYÊN` `0 .pyc` và không chạm file cấu hình cá nhân ngoài repo
   - Chạm: `plugins/tdq-workflow-agy/bin/**`, `bin/**`, `docs/architecture/**`
   - Cần: `T5.2`

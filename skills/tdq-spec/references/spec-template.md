@@ -119,4 +119,4 @@ DoD: <điều kiện đủ để tuyên bố xong; thêm `tdq_vision_diff.py` n�
 
 ## Mode Notes
 - `build`: pair `§2c` with interactive 4-level Archify Drill-Down preview ([archify-ba.md](archify-ba.md)); `investigate`: keep `§3b` and `§6`, waive `§2b`, Archify preview, and R14 numeric baselines.
-- Present a natural Zone-1 summary + Mermaid diagram + clickable `file:///` AND live Tailscale/LAN HTTP URL (`tdq_doc_server.py url`) side by side for every `.md`/`.html` file in a plain chat turn (zero `ask_question` popup).
+- Present a natural Zone-1 summary + Mermaid diagram + clickable `file:///` AND live Tailscale/LAN HTTP URL (`tdq doc url`) side by side for every `.md`/`.html` file in a plain chat turn (zero `ask_question` popup).
