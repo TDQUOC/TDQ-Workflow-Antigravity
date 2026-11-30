@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "receiptId": "56ccb1ed-594e-4cca-9691-dbd17fde16a0",
+  "receiptId": "2679ad9e-22f6-48d3-871b-249de076286e",
   "status": "current",
   "command": "deliver",
   "type": "explainer",
   "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2\\truoc-sau.archify.md",
-  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.785b2f48b0494dcb99626e03675c0823.html",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.11b7480379934d439ba9d09dca459358.html",
   "specification": {
     "sha256": "1ba64fc3e712c7974516153a89c717c0407a4f0549114fb7565bcdc8bbb765e6",
     "bytes": 1568
@@ -15,7 +15,7 @@
     "bytes": 858274
   },
   "explainer": {
-    "preparedSha256": "62442e3e32c7eadc8d8ab7ed747b313745ff242c02fb739296c97a26b7c8dda4",
+    "preparedSha256": "a198d02213726398edf2ef0d6aff52d0089a318f6ff60115694a3d6236a16793",
     "dependencies": [
       {
         "kind": "diagram-spec",

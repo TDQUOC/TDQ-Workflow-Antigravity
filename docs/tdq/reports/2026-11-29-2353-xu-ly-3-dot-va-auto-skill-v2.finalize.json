@@ -5,14 +5,14 @@
   "status": "pass",
   "type": "explainer",
   "quality": "showcase",
-  "startedAt": "2026-11-29T19:56:14.612Z",
+  "startedAt": "2026-11-30T04:18:54.335Z",
   "specification": {
     "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2\\truoc-sau.archify.md",
     "sha256": "1ba64fc3e712c7974516153a89c717c0407a4f0549114fb7565bcdc8bbb765e6",
     "bytes": 1568
   },
   "artifact": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.785b2f48b0494dcb99626e03675c0823.html",
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.11b7480379934d439ba9d09dca459358.html",
     "sha256": "0f724274d248da66f4a80c1533dc1f8eb55dd553ded218b3f7ae8e275364580b",
     "bytes": 858274
   },
@@ -27,12 +27,12 @@
       "durationMs": null,
       "execution": "embedded-in-deliver",
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\29396_1795982173504\\node.EXE",
+        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\16956_1796012333281\\node.EXE",
         "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
         "deliver",
         "explainer",
         "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2\\truoc-sau.archify.md",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.785b2f48b0494dcb99626e03675c0823.html",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.11b7480379934d439ba9d09dca459358.html",
         "--quality",
         "showcase",
         "--repo-root",
@@ -60,14 +60,14 @@
     "deliver": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 899,
+      "durationMs": 929,
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\29396_1795982173504\\node.EXE",
+        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\16956_1796012333281\\node.EXE",
         "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
         "deliver",
         "explainer",
         "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2\\truoc-sau.archify.md",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.785b2f48b0494dcb99626e03675c0823.html",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.11b7480379934d439ba9d09dca459358.html",
         "--quality",
         "showcase",
         "--repo-root",
@@ -76,14 +76,14 @@
       ],
       "receipt": {
         "schemaVersion": 1,
-        "receiptId": "56ccb1ed-594e-4cca-9691-dbd17fde16a0",
+        "receiptId": "2679ad9e-22f6-48d3-871b-249de076286e",
         "ok": true,
         "command": "deliver",
         "type": "explainer",
         "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2\\truoc-sau.archify.md",
-        "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.785b2f48b0494dcb99626e03675c0823.html",
+        "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.11b7480379934d439ba9d09dca459358.html",
         "explainer": {
-          "preparedSha256": "62442e3e32c7eadc8d8ab7ed747b313745ff242c02fb739296c97a26b7c8dda4",
+          "preparedSha256": "a198d02213726398edf2ef0d6aff52d0089a318f6ff60115694a3d6236a16793",
           "dependencies": [
             {
               "kind": "diagram-spec",
@@ -133,17 +133,17 @@
     "check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 443,
+      "durationMs": 455,
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\29396_1795982173504\\node.EXE",
+        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\16956_1796012333281\\node.EXE",
         "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
         "check",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.785b2f48b0494dcb99626e03675c0823.html",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.11b7480379934d439ba9d09dca459358.html",
         "--require-provenance"
       ],
       "receipt": {
         "ok": true,
-        "file": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.785b2f48b0494dcb99626e03675c0823.html",
+        "file": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.11b7480379934d439ba9d09dca459358.html",
         "family": "explainer",
         "artifact": {
           "sha256": "0f724274d248da66f4a80c1533dc1f8eb55dd553ded218b3f7ae8e275364580b",
@@ -192,7 +192,7 @@
               "id": "before-audit-flow",
               "receipt": {
                 "ok": true,
-                "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\archify-explainer-check-bkZ2JD\\child.html",
+                "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\archify-explainer-check-2fS0Rs\\child.html",
                 "artifact": {
                   "sha256": "3e33015bef2c1bb824b028a1521a8a9e294683fe2881b9085dd4787b9a7aa2f4",
                   "bytes": 810244
@@ -317,7 +317,7 @@
               "id": "after-v200plus-flow",
               "receipt": {
                 "ok": true,
-                "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\archify-explainer-check-xzF4NT\\child.html",
+                "file": "C:\\Users\\admin\\AppData\\Local\\Temp\\archify-explainer-check-mEmj3v\\child.html",
                 "artifact": {
                   "sha256": "70cc63c08804e9214d1b19c9d15f480457d36ffe316345f2f4b46f71397b097d",
                   "bytes": 810161
@@ -442,7 +442,7 @@
         },
         "diagnostics": [],
         "provenance": "current",
-        "deliveryReceiptId": "56ccb1ed-594e-4cca-9691-dbd17fde16a0"
+        "deliveryReceiptId": "2679ad9e-22f6-48d3-871b-249de076286e"
       }
     }
   },
@@ -452,12 +452,12 @@
   },
   "diagnostics": [],
   "evidence": {
-    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.785b2f48b0494dcb99626e03675c0823.finalize.json",
-    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.785b2f48b0494dcb99626e03675c0823.finalize-summary.json"
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.11b7480379934d439ba9d09dca459358.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.11b7480379934d439ba9d09dca459358.finalize-summary.json"
   },
   "visualReview": "not-requested",
-  "finishedAt": "2026-11-29T19:56:16.418Z",
-  "durationMs": 1805,
+  "finishedAt": "2026-11-30T04:18:56.205Z",
+  "durationMs": 1870,
   "update": {
     "status": "unavailable",
     "installedVersion": null,

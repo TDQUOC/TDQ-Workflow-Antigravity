@@ -11,7 +11,7 @@
     "bytes": 1568
   },
   "artifact": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.785b2f48b0494dcb99626e03675c0823.html",
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.11b7480379934d439ba9d09dca459358.html",
     "sha256": "0f724274d248da66f4a80c1533dc1f8eb55dd553ded218b3f7ae8e275364580b",
     "bytes": 858274
   },
@@ -28,11 +28,11 @@
     "truncated": false
   },
   "evidence": {
-    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.785b2f48b0494dcb99626e03675c0823.finalize.json",
-    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.785b2f48b0494dcb99626e03675c0823.finalize-summary.json"
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.11b7480379934d439ba9d09dca459358.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.11b7480379934d439ba9d09dca459358.finalize-summary.json"
   },
   "visualReview": "not-requested",
-  "durationMs": 1805,
+  "durationMs": 1870,
   "browserCheck": {
     "requested": false,
     "ran": false
