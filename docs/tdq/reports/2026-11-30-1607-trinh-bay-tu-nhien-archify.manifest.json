@@ -2,7 +2,7 @@
   "schema_version": 1,
   "request": "2026-11-30-1607-trinh-bay-tu-nhien-archify",
   "lane": "full",
-  "evidence_kind": "committed",
+  "evidence_kind": "working-tree",
   "revision": null,
   "document_path": "docs/tdq/reports/2026-11-30-1607-trinh-bay-tu-nhien-archify.md",
   "document_digest": "688e3217ab36b3e64f17c90fdd31a94d86e7fe0348a31001c0ccd7d31cac98cd",
