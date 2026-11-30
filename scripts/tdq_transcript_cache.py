@@ -55,19 +55,21 @@ class TranscriptCache:
 
     def __init__(self, project, request_id, *, mode="off", stats=None,
                  max_bytes=DEFAULT_MAX_BYTES, max_age_seconds=DEFAULT_MAX_AGE):
-        if mode not in ("off", "auto"):
-            raise ValueError("cache must be off or auto")
+        if mode not in ("off", "auto", "incremental"):
+            raise ValueError("cache must be off, auto, or incremental")
         if not all(math.isfinite(value) and value >= 0 for value in (max_bytes, max_age_seconds)):
             raise ValueError("cache retention limits must be nonnegative")
+        self.mode = mode
         self.max_bytes, self.max_age = max_bytes, max_age_seconds
         self.stats = stats if stats is not None else {}
-        self.stats.update(hits=0, misses=0, bytes_hashed=0, unstable=0,
+        self.stats.update(hits=0, misses=0, bytes_hashed=0, bytes_incremental=0, unstable=0,
                           unreadable=0, verify_seconds=0.0, parse_seconds=0.0,
                           write_seconds=0.0, wall_seconds=0.0)
-        self.directory = _request_directory(project, request_id, mode)
+        cache_mode = "auto" if mode in ("auto", "incremental") else "off"
+        self.directory = _request_directory(project, request_id, cache_mode)
         self.started = time.perf_counter()
-        self.stats["mode"] = "auto" if self.directory else "off"
-        if mode == "auto" and self.directory is None:
+        self.stats["mode"] = mode if self.directory else "off"
+        if mode in ("auto", "incremental") and self.directory is None:
             _log("disabled: missing-or-invalid-request")
 
     def _entry(self, path, content_sha, parser_version, host):
@@ -188,6 +190,111 @@ class TranscriptCache:
         self._write(entry, key, trace)
         _log("miss: parsed-current-snapshot")
         return trace, None
+
+    def _inc_entry(self, path, parser_version, host, project, session_ids):
+        key = {"path": os.path.normcase(str(path.resolve())), "parser": parser_version,
+               "host": host, "project": project, "sessions": sorted(session_ids or ()),
+               "schema": SCHEMA_VERSION}
+        return key, (self.directory / ("inc-" + _digest(key)[:24] + ".json")) if self.directory else None
+
+    def _load_inc(self, entry, key, stat_now):
+        if entry is None or not self._local_entry(entry):
+            return None
+        try:
+            cstat = entry.stat()
+            if cstat.st_size > self.max_bytes or time.time() - cstat.st_mtime > self.max_age:
+                return None
+            env = json.loads(entry.read_text(encoding="utf-8"))
+            state = env["state"]
+            if (env["key"] == key and env["digest"] == _digest(state)
+                    and env.get("dev") == stat_now.st_dev and env.get("ino") == stat_now.st_ino
+                    and isinstance(env.get("last_offset"), int)
+                    and 0 <= env["last_offset"] <= env.get("size", -1)):
+                return env
+        except (OSError, ValueError, KeyError, TypeError):
+            _log("miss: incremental-cache-invalid")
+        return None
+
+    def _write_inc(self, entry, key, stat_now, offset, rejected, state):
+        if entry is None or not self._local_entry(entry):
+            return
+        started = time.perf_counter()
+        temporary = entry.parent / (".tc-" + uuid.uuid4().hex + ".tmp")
+        try:
+            payload = {"key": key, "dev": stat_now.st_dev, "ino": stat_now.st_ino,
+                       "size": stat_now.st_size, "mtime_ns": stat_now.st_mtime_ns,
+                       "last_offset": offset, "rejected_reason": rejected,
+                       "state": state, "digest": _digest(state)}
+            encoded = json.dumps(payload, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
+            if len(encoded) > self.max_bytes:
+                return
+            entry.parent.mkdir(parents=True, exist_ok=True)
+            if not self._local_entry(entry):
+                return
+            with temporary.open("xb") as stream:
+                stream.write(encoded)
+            temporary.replace(entry)
+        except OSError:
+            _log("incremental-write-unavailable")
+        finally:
+            self._remove_temporary(temporary)
+            self.stats["write_seconds"] += time.perf_counter() - started
+
+    def read_incremental(self, path, *, host, project, session_ids, parser_version,
+                         parse_chunk, validate_state=None):
+        """Read and incrementally cache append-only JSONL state by byte offset."""
+        path = Path(path)
+        try:
+            st_before = path.stat()
+        except OSError:
+            self.stats["unreadable"] += 1
+            return None, None, "unreadable_files"
+        key, entry = self._inc_entry(path, parser_version, host, project, session_ids)
+        cached = self._load_inc(entry, key, st_before)
+        if cached is not None and validate_state is not None and not validate_state(cached["state"]):
+            cached = None
+        if cached is not None and cached["size"] == st_before.st_size and cached["mtime_ns"] == st_before.st_mtime_ns:
+            self.stats["hits"] += 1
+            _log("hit: incremental-stat")
+            return cached["state"], cached.get("rejected_reason"), None
+        neg_reasons = ("project_mismatch", "host_filtered", "conflicting_metadata", "session_filtered")
+        if (cached is not None and cached.get("rejected_reason") in neg_reasons
+                and st_before.st_size >= cached["last_offset"]):
+            self.stats["hits"] += 1
+            _log("hit: incremental-negative")
+            return cached["state"], cached["rejected_reason"], None
+        return self._read_incremental_tail(path, entry, key, st_before, cached, parse_chunk)
+
+    def _read_incremental_tail(self, path, entry, key, st_before, cached, parse_chunk):
+        start_off = cached["last_offset"] if (cached is not None and st_before.st_size >= cached["last_offset"]) else 0
+        base_state = cached["state"] if start_off > 0 else None
+        started = time.perf_counter()
+        try:
+            with open(path, "rb") as stream:
+                if start_off > 0:
+                    stream.seek(start_off)
+                chunk = stream.read()
+            st_after = path.stat()
+        except OSError:
+            self.stats["unreadable"] += 1
+            return None, None, "unreadable_files"
+        self.stats["bytes_incremental"] += len(chunk)
+        self.stats["misses"] += 1
+        last_nl = chunk.rfind(b"\n")
+        committed = chunk[: last_nl + 1] if last_nl >= 0 else b""
+        tail = chunk[last_nl + 1 :] if last_nl >= 0 else chunk
+        committed_state, rejected = parse_chunk(committed, base_state)
+        final_state, final_rejected = (parse_chunk(tail, committed_state) if tail.strip()
+                                       else (committed_state, rejected))
+        self.stats["parse_seconds"] += time.perf_counter() - started
+        stable = (st_before.st_size == st_after.st_size and st_before.st_mtime_ns == st_after.st_mtime_ns
+                  and st_before.st_ino == st_after.st_ino and st_before.st_dev == st_after.st_dev)
+        if not stable:
+            self.stats["unstable"] += 1
+            return final_state, final_rejected, "unstable_source"
+        self._write_inc(entry, key, st_after, start_off + len(committed), rejected, committed_state)
+        _log(f"miss: incremental-offset={start_off}")
+        return final_state, final_rejected, None
 
     def finish(self):
         """Apply request-local age/size retention once, without changing evidence."""

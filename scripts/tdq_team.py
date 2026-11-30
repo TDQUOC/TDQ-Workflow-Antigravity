@@ -21,13 +21,6 @@ whether it bent the rule (the user picked subagent, the leader did the work on m
 Exit code: 0 = fine · 1 = rule broken / conflict / missing facts · 2 = wrong usage.
 Env: TDQ_PROJECT_DIR anchors the project · TDQ_LOG=0 mutes the log · TDQ_WORKTREE_DIR moves worktrees.
 """
-import os as _tdq_os, sys as _tdq_sys
-_tdq_here = _tdq_os.path.dirname(_tdq_os.path.abspath(__file__))
-_tdq_scripts = _tdq_os.path.normpath(_tdq_os.path.join(_tdq_here, '..', '..', 'scripts'))
-for _p in (_tdq_scripts, _tdq_here):
-    if _tdq_os.path.isdir(_p) and _p not in _tdq_sys.path:
-        _tdq_sys.path.insert(0, _p)
-import utf8_io  # noqa: E402,F401
 import argparse
 import ast
 import contextlib
@@ -2135,9 +2128,6 @@ _NON_PY_DECL = re.compile(
     r"|(?:pub(?:\([^)]*\))?\s+)?(?:async\s+|unsafe\s+)?(?:fn|struct|enum|trait|mod|impl(?:\s*<[^>]*>)?)\s+([A-Za-z_][A-Za-z0-9_]*)"
     r")"
 )
-_HANDOFF_SCHEMA_PATH = os.path.join(
-    os.path.dirname(SCRIPTS_DIR), "skills", "tdq-conventions", "references", "handoff-schema.json"
-)
 _HANDOFF_MAX_NOTES = 1500
 _HANDOFF_ALLOWED_STATUS = {"done", "completed", "failed", "blocked"}
 _DEFAULT_HANDOFF_REQUIRED = (
@@ -2509,21 +2499,6 @@ def _read_kien_truc_invariants(project, task, limit=3):
 
 
 def _load_handoff_schema(project=None):
-    candidates = []
-    if project:
-        candidates.append(
-            os.path.join(project, "skills", "tdq-conventions", "references", "handoff-schema.json")
-        )
-    candidates.append(_HANDOFF_SCHEMA_PATH)
-    for path in candidates:
-        if os.path.isfile(path):
-            try:
-                with open(path, encoding="utf-8") as fh:
-                    loaded = json.load(fh)
-                if isinstance(loaded, dict):
-                    return loaded
-            except (OSError, ValueError, UnicodeDecodeError) as exc:
-                _log(f"WARN cannot read handoff-schema.json ({path}): {exc}")
     return {
         "required": list(_DEFAULT_HANDOFF_REQUIRED),
         "properties": {k: {} for k in _DEFAULT_HANDOFF_PROPS},
@@ -2571,7 +2546,7 @@ def _check_handoff_field_types(payload, props, errs):
 
 
 def validate_handoff_payload(payload, project=None):
-    """Validate a handoff payload against the unified handoff-schema.json."""
+    """Validate a handoff payload against the built-in handoff contract."""
     if not isinstance(payload, dict):
         return False, ["payload must be a JSON object"]
     schema = _load_handoff_schema(project)
@@ -2836,13 +2811,13 @@ def suggest_escalation(project, slug, task_id, max_retries=None):
     if len(failures) < threshold:
         return None
     tier_info = tdq_config.resolve_model_for_role(
-        "tdq-build-resolver", attempt=len(failures) + 1, cwd=project
+        "tdq-implementer", attempt=len(failures) + 1, cwd=project
     )
     return {
         "task_id": task_id,
         "failures": len(failures),
         "threshold": threshold,
-        "recommended_agent": "tdq-build-resolver",
+        "recommended_agent": "tdq-implementer",
         "recommended_tier": tier_info.get("tier"),
         "recommended_model": tier_info.get("recommended_swarm_model") or tier_info.get("invoke_model"),
         "last_error": failures[-1].get("error") or failures[-1].get("summary", ""),
@@ -3020,7 +2995,7 @@ def lenh_packet(project, args):
 
 
 def lenh_validate_handoff(project, args):
-    """Validate a subagent handoff JSON or 7-line digest against handoff-schema.json."""
+    """Validate a subagent handoff JSON or 7-line digest against the handoff contract."""
     if getattr(args, "file", None):
         if not os.path.isfile(args.file):
             raise LoiLuat(f"Handoff file not found: {args.file}")
@@ -3231,7 +3206,7 @@ LENH = {
     "clean": (lenh_don, "remove the request's worktrees and prune"),
     "resolve": (lenh_go, "show every stuck file with both sides, changing nothing"),
     "packet": (lenh_packet, "build a self-contained task dispatch packet"),
-    "validate-handoff": (lenh_validate_handoff, "validate a handoff JSON or 7-line digest against handoff-schema.json"),
+    "validate-handoff": (lenh_validate_handoff, "validate a handoff JSON or 7-line digest against the handoff contract"),
     "blackboard": (lenh_blackboard, "read or record shared runtime diagnostics in .tdq-runtime/blackboard"),
     "evidence": (lenh_evidence, "add, merge, or render investigation evidence shards under docs/tdq/artifacts/<slug>/"),
 }

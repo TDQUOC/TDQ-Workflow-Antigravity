@@ -1,6 +1,7 @@
 ---
 trigger: glob
 globs: "**/*.cs"
+description: C#/.NET safety conventions (nullable types, CancellationToken async patterns, IDisposable cleanup).
 ---
 
 # C# / .NET Rules

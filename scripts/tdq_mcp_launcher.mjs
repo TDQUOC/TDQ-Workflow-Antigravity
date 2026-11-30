@@ -5,6 +5,17 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+const UNSAFE_BATCH_CHARS_RE = /[&|<>^%\r\n]/;
+const SHRINK_METHODS = new Set(["tools/list", "prompts/list", "resources/list"]);
+const DROP_SCHEMA_KEYS = new Set(["$schema", "title", "examples", "example", "$comment"]);
+const PROPERTY_MAP_KEYS = new Set(["properties", "patternProperties", "$defs", "definitions"]);
+const VERBATIM_SCHEMA_KEYS = new Set(["const", "default", "enum"]);
+const CONSTRAINT_RE = /(?:\b(?:not|never|only|must|cannot|required|default|const|warning|deprecated)\b|\b\w+n't\b|\$ref)/i;
+const SENT_SPLIT_RE = /(?<!e\.g)(?<!i\.e)(?<!etc)(?<!vs)(?<=[.!?])\s+(?=[A-Z0-9`"'(\[])/;
+const PAREN_EG_RE = /\s*\((?:e\.g\.|for example|such as)(?=[\W_])[^)]*\)/gi;
+const LEAD_FILLER_RE = /^(?:(?:This tool|Use this(?:\s+tool)?\s+to|Allows you to|Enables you to|Used to|In order to)\s+)+/i;
+const FILLER_WORD_RE = /\b(?:please|simply|just|basically|actually|essentially|generally|typically|usually)\b\s*/gi;
+
 function logEnabled() {
   return process.env.TDQ_LOG !== "0";
 }
@@ -101,6 +112,25 @@ function buildUserBinDirs(homeDir, platform, envVars) {
     dirs.push("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin");
   }
   return dedupeDirs(dirs, platform);
+}
+
+function readEnvPath(envVars, platform) {
+  if (!envVars || typeof envVars !== "object") return "";
+  if (platform !== "win32") return String(envVars.PATH || "");
+  const parts = [];
+  for (const [key, val] of Object.entries(envVars)) {
+    if (key.toLowerCase() === "path" && typeof val === "string" && val) {
+      parts.push(val);
+    }
+  }
+  return parts.join(";");
+}
+
+function stripPathKeys(envVars, platform) {
+  if (platform !== "win32") return;
+  for (const key of Object.keys(envVars)) {
+    if (key.toLowerCase() === "path") delete envVars[key];
+  }
 }
 
 function candidateBinDirs(
@@ -285,8 +315,72 @@ export function buildChildEnv(
   if (!allowTavily) {
     delete env.TAVILY_API_KEY;
   }
-  env.PATH = expandUserPath(env.PATH || "", homeDir, platform, env);
+  const existingPath = readEnvPath(env, platform);
+  stripPathKeys(env, platform);
+  env.PATH = expandUserPath(existingPath, homeDir, platform, env);
+  env.PYTHONDONTWRITEBYTECODE = "1";
   return env;
+}
+
+export function assertSafeBatchArgs(command, args = []) {
+  for (const item of [command, ...args]) {
+    const text = String(item ?? "");
+    if (UNSAFE_BATCH_CHARS_RE.test(text)) {
+      throw new Error(`Unsafe shell metacharacter rejected for cmd.exe: ${JSON.stringify(text)}`);
+    }
+  }
+}
+
+export function resolveNpxCliJs(
+  envPath = process.env.PATH || "",
+  execPath = process.execPath,
+  platform = process.platform
+) {
+  const dirs = [];
+  if (execPath) dirs.push(path.dirname(execPath));
+  const npxBin = findRealExecutable("npx", envPath, platform, isWindowsAppsStub);
+  if (npxBin) dirs.push(path.dirname(npxBin));
+  const sep = platform === "win32" ? ";" : ":";
+  for (const d of String(envPath || "").split(sep)) {
+    if (d) dirs.push(d);
+  }
+  for (const dir of dedupeDirs(dirs, platform)) {
+    const candidates = [
+      path.join(dir, "node_modules", "npm", "bin", "npx-cli.js"),
+      path.join(path.dirname(dir), "lib", "node_modules", "npm", "bin", "npx-cli.js"),
+      path.join(path.dirname(dir), "node_modules", "npm", "bin", "npx-cli.js"),
+    ];
+    for (const cand of candidates) {
+      try {
+        if (fs.statSync(cand).isFile()) return cand;
+      } catch {}
+    }
+  }
+  return null;
+}
+
+function wrapBatchSpawn(command, args, platform) {
+  if (platform === "win32" && /\.(cmd|bat)$/i.test(String(command || ""))) {
+    assertSafeBatchArgs(command, args);
+    return {
+      command: process.env.ComSpec || "cmd.exe",
+      args: ["/d", "/s", "/c", command, ...args],
+      shell: false,
+    };
+  }
+  return { command, args, shell: false };
+}
+
+function buildNpxSpawnSpec(forwardedArgs, platform, nodeExecPath = process.execPath) {
+  assertSafeBatchArgs("npx", forwardedArgs);
+  const npxCli = resolveNpxCliJs(readEnvPath(process.env, platform), nodeExecPath, platform);
+  if (npxCli) {
+    return { command: nodeExecPath, args: [npxCli, ...forwardedArgs], shell: false };
+  }
+  if (platform === "win32") {
+    return wrapBatchSpawn("npx.cmd", [...forwardedArgs], platform);
+  }
+  return { command: "npx", args: [...forwardedArgs], shell: false };
 }
 
 export function buildSpawnSpec(
@@ -294,20 +388,17 @@ export function buildSpawnSpec(
   forwardedArgs = [],
   platform = process.platform,
   lspCmd = "agent-lsp",
-  pythonSpec = null
+  pythonSpec = null,
+  nodeExecPath = process.execPath
 ) {
-  if (mode === "npx") {
-    if (platform === "win32") {
-      return {
-        command: "cmd.exe",
-        args: ["/d", "/s", "/c", "npx.cmd", ...forwardedArgs],
-        shell: false,
-      };
-    }
-    return { command: "npx", args: [...forwardedArgs], shell: false };
+  if (mode === "npx" || mode === "caveman-npx") {
+    return buildNpxSpawnSpec(forwardedArgs, platform, nodeExecPath);
   }
   if (mode === "lsp") {
-    return { command: lspCmd, args: [...forwardedArgs], shell: false };
+    if (platform === "win32" && /(?:^|[\\/])npx(?:\.(?:cmd|bat))?$/i.test(String(lspCmd || ""))) {
+      return buildNpxSpawnSpec(forwardedArgs, platform, nodeExecPath);
+    }
+    return wrapBatchSpawn(lspCmd, [...forwardedArgs], platform);
   }
   if (mode === "caveman") {
     const dashIdx = forwardedArgs.indexOf("--");
@@ -323,14 +414,11 @@ export function buildSpawnSpec(
     const shrinkScriptPath = path.join(here, "tdq_mcp_shrink.py");
     const hostPath =
       platform === process.platform
-        ? expandUserPath(process.env.PATH || "", os.homedir(), platform)
+        ? expandUserPath(readEnvPath(process.env, platform), os.homedir(), platform, process.env)
         : "";
     const py = resolvePythonSpec(platform, hostPath, pythonSpec);
-    return {
-      command: py.command,
-      args: [...py.prefix, "-u", shrinkScriptPath, ...beforeDash, "--", ...afterDash],
-      shell: false,
-    };
+    const pyArgs = [...py.prefix, "-u", shrinkScriptPath, ...beforeDash, "--", ...afterDash];
+    return wrapBatchSpawn(py.command, pyArgs, platform);
   }
   throw new Error(`Unsupported MCP launcher mode: ${mode}`);
 }
@@ -355,37 +443,191 @@ function ensureUserDataDir(args) {
   }
 }
 
-export function main(argv = process.argv.slice(2)) {
-  const [mode = "lsp", ...forwarded] = argv;
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const pluginRoot = path.resolve(here, "..");
-  const targetHint = [mode, ...forwarded].join(" ");
-  const childEnv = buildChildEnv(process.env, os.homedir(), process.platform, targetHint);
-  const resolvedArgs = expandTemplateArgs(forwarded, pluginRoot, childEnv);
-  try {
-    ensureUserDataDir(resolvedArgs);
-  } catch (err) {
-    logInfo(`failed creating userDataDir: ${err.message}`);
+function cleanLeadSentence(sentence) {
+  let cleaned = sentence.replace(PAREN_EG_RE, "");
+  cleaned = cleaned.replace(LEAD_FILLER_RE, "");
+  cleaned = cleaned.replace(FILLER_WORD_RE, "");
+  cleaned = cleaned.replace(/\s+/g, " ").trim();
+  if (cleaned && /^[a-z]/.test(cleaned)) {
+    return cleaned[0].toUpperCase() + cleaned.slice(1);
   }
-  const override = childEnv.TDQ_MCP_OVERRIDE_CMD;
-  const resolvedLsp =
-    mode === "lsp" ? override || resolveAgentLspCommand(childEnv.PATH) : "agent-lsp";
-  const pySpec =
-    mode === "caveman" ? resolvePythonSpec(process.platform, childEnv.PATH) : null;
-  const spec = buildSpawnSpec(mode, resolvedArgs, process.platform, resolvedLsp, pySpec);
-  logInfo(`launching mode=${mode} cmd=${spec.command}`);
+  return cleaned;
+}
 
-  const child = spawn(spec.command, spec.args, {
-    env: childEnv,
-    stdio: "inherit",
-    shell: spec.shell,
-    windowsHide: true,
+export function shrinkDescription(text) {
+  if (typeof text !== "string") return text;
+  const stripped = text.trim();
+  if (!stripped) return "";
+  const sentences = stripped.split(SENT_SPLIT_RE).map((s) => s.trim()).filter(Boolean);
+  if (sentences.length === 0) return stripped;
+  const kept = [];
+  for (let i = 0; i < sentences.length; i += 1) {
+    const sent = sentences[i];
+    if (CONSTRAINT_RE.test(sent)) {
+      kept.push(sent);
+    } else if (i === 0) {
+      const cleaned = cleanLeadSentence(sent);
+      if (cleaned) kept.push(cleaned);
+    }
+  }
+  return kept.length > 0 ? kept.join(" ") : sentences[0];
+}
+
+function shrinkSchemaDict(node, inPropMap) {
+  if (inPropMap) {
+    const mapped = {};
+    for (const [k, v] of Object.entries(node)) mapped[k] = shrinkSchemaNode(v);
+    return mapped;
+  }
+  const out = {};
+  for (const [key, val] of Object.entries(node)) {
+    if (DROP_SCHEMA_KEYS.has(key)) continue;
+    if (VERBATIM_SCHEMA_KEYS.has(key)) {
+      out[key] = val;
+    } else if (key === "description" && typeof val === "string") {
+      out[key] = shrinkDescription(val);
+    } else if (PROPERTY_MAP_KEYS.has(key) && val && typeof val === "object" && !Array.isArray(val)) {
+      out[key] = shrinkSchemaDict(val, true);
+    } else {
+      out[key] = shrinkSchemaNode(val);
+    }
+  }
+  return out;
+}
+
+export function shrinkSchemaNode(node) {
+  if (Array.isArray(node)) return node.map((item) => shrinkSchemaNode(item));
+  if (node && typeof node === "object") return shrinkSchemaDict(node, false);
+  return node;
+}
+
+function shrinkToolEntry(tool) {
+  if (!tool || typeof tool !== "object") return tool;
+  const out = { ...tool };
+  if (typeof out.description === "string") out.description = shrinkDescription(out.description);
+  for (const key of ["inputSchema", "outputSchema", "parameters"]) {
+    if (key in out) out[key] = shrinkSchemaNode(out[key]);
+  }
+  return out;
+}
+
+function shrinkResourceEntry(item) {
+  if (!item || typeof item !== "object") return item;
+  const out = { ...item };
+  if (typeof out.description === "string") out.description = shrinkDescription(out.description);
+  return out;
+}
+
+function shrinkPromptEntry(prompt) {
+  if (!prompt || typeof prompt !== "object") return prompt;
+  const out = { ...prompt };
+  if (typeof out.description === "string") out.description = shrinkDescription(out.description);
+  if (Array.isArray(out.arguments)) out.arguments = out.arguments.map(shrinkResourceEntry);
+  return out;
+}
+
+export function transformRpcResponse(msg, method) {
+  if (!msg || typeof msg !== "object" || !SHRINK_METHODS.has(method)) return msg;
+  const result = msg.result;
+  if (!result || typeof result !== "object") return msg;
+  const nextResult = { ...result };
+  if (method === "tools/list" && Array.isArray(nextResult.tools)) {
+    nextResult.tools = nextResult.tools.map(shrinkToolEntry);
+  } else if (method === "prompts/list" && Array.isArray(nextResult.prompts)) {
+    nextResult.prompts = nextResult.prompts.map(shrinkPromptEntry);
+  } else if (method === "resources/list" && Array.isArray(nextResult.resources)) {
+    nextResult.resources = nextResult.resources.map(shrinkResourceEntry);
+  }
+  return { ...msg, result: nextResult };
+}
+
+function idKey(msgId) {
+  return `${typeof msgId}:${String(msgId)}`;
+}
+
+function trackRequestLine(line, pending) {
+  const text = line.trim();
+  if (!text) return;
+  try {
+    const msg = JSON.parse(text);
+    if (msg && typeof msg === "object" && SHRINK_METHODS.has(msg.method) && msg.id != null) {
+      pending.set(idKey(msg.id), msg.method);
+    }
+  } catch {}
+}
+
+function processServerLine(line, pending, passthrough) {
+  if (passthrough || !line.trim()) return `${line}\n`;
+  let msg;
+  try {
+    msg = JSON.parse(line);
+  } catch {
+    return `${line}\n`;
+  }
+  if (msg && typeof msg === "object" && "id" in msg && !("method" in msg)) {
+    const method = pending.get(idKey(msg.id));
+    if (method !== undefined) pending.delete(idKey(msg.id));
+    if (SHRINK_METHODS.has(method)) {
+      const out = `${JSON.stringify(transformRpcResponse(msg, method))}\n`;
+      logInfo(`shrunk ${method} (${Buffer.byteLength(line)}B -> ${Buffer.byteLength(out)}B)`);
+      return out;
+    }
+  }
+  return `${line}\n`;
+}
+
+function pipeLineStream(stream, onLine, onEnd) {
+  let buf = "";
+  stream.setEncoding("utf8");
+  stream.on("data", (chunk) => {
+    buf += chunk;
+    let idx;
+    while ((idx = buf.indexOf("\n")) !== -1) {
+      onLine(buf.slice(0, idx).replace(/\r$/, ""));
+      buf = buf.slice(idx + 1);
+    }
   });
+  stream.on("end", () => {
+    if (buf.length > 0) onLine(buf.replace(/\r$/, ""));
+    if (onEnd) onEnd();
+  });
+}
+
+export function parseCliArgs(argv = []) {
+  const args = [...argv];
+  if (args.length === 0) return { mode: "lsp", forwarded: [] };
+  const first = args[0];
+  if (first === "--mode" && args.length >= 2) return { mode: args[1], forwarded: args.slice(2) };
+  if (first.startsWith("--mode=")) return { mode: first.slice(7), forwarded: args.slice(1) };
+  if (first === "--caveman") return { mode: "caveman", forwarded: args.slice(1) };
+  return { mode: first, forwarded: args.slice(1) };
+}
+
+function resolveCavemanTargetSpec(mode, resolvedArgs, childEnv) {
+  if (mode === "caveman-npx") {
+    const inner = resolvedArgs[0] === "--" ? resolvedArgs.slice(1) : resolvedArgs;
+    if (inner.length === 0) throw new Error("caveman-npx mode requires npx arguments");
+    return buildSpawnSpec("npx", inner, process.platform, "agent-lsp", null, process.execPath);
+  }
+  const dashIdx = resolvedArgs.indexOf("--");
+  const target = dashIdx === -1 ? resolvedArgs : resolvedArgs.slice(dashIdx + 1);
+  if (target.length === 0) throw new Error("Caveman mode requires a target command");
+  if (target.length >= 3 && /(?:^|[\\/])tdq_mcp_launcher\.mjs$/i.test(String(target[1]))) {
+    const innerMode = target[2];
+    const innerArgs = target.slice(3);
+    const lspCmd = innerMode === "lsp" ? childEnv.TDQ_MCP_OVERRIDE_CMD || resolveAgentLspCommand(childEnv.PATH) : "agent-lsp";
+    return buildSpawnSpec(innerMode, innerArgs, process.platform, lspCmd, null, process.execPath);
+  }
+  if (/^(?:npx(?:\.(?:cmd|bat))?)$/i.test(String(target[0]))) {
+    return buildSpawnSpec("npx", target.slice(1), process.platform, "agent-lsp", null, process.execPath);
+  }
+  return wrapBatchSpawn(target[0], target.slice(1), process.platform);
+}
+
+function attachChildLifecycle(child, spec) {
   for (const sig of ["SIGINT", "SIGTERM"]) {
     process.on(sig, () => {
-      try {
-        child.kill(sig);
-      } catch {}
+      try { child.kill(sig); } catch {}
     });
   }
   child.on("error", (err) => {
@@ -396,6 +638,61 @@ export function main(argv = process.argv.slice(2)) {
     if (signal) process.kill(process.pid, signal);
     process.exit(code ?? 1);
   });
+}
+
+function runCavemanProxy(spec, childEnv) {
+  const passthrough = childEnv.TDQ_CAVEMAN === "0";
+  logInfo(`starting 1-process caveman proxy (passthrough=${passthrough}) cmd=${spec.command}`);
+  const child = spawn(spec.command, spec.args, {
+    env: childEnv,
+    stdio: ["pipe", "pipe", "inherit"],
+    shell: spec.shell,
+    windowsHide: true,
+  });
+  const pending = new Map();
+  pipeLineStream(
+    process.stdin,
+    (line) => {
+      if (!passthrough) trackRequestLine(line, pending);
+      if (!child.stdin.destroyed) child.stdin.write(`${line}\n`);
+    },
+    () => { try { child.stdin.end(); } catch {} }
+  );
+  pipeLineStream(child.stdout, (line) => {
+    process.stdout.write(processServerLine(line, pending, passthrough));
+  });
+  attachChildLifecycle(child, spec);
+}
+
+export function main(argv = process.argv.slice(2)) {
+  const { mode, forwarded } = parseCliArgs(argv);
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const pluginRoot = path.resolve(here, "..");
+  const targetHint = [mode, ...forwarded].join(" ");
+  const childEnv = buildChildEnv(process.env, os.homedir(), process.platform, targetHint);
+  const resolvedArgs = expandTemplateArgs(forwarded, pluginRoot, childEnv);
+  try {
+    ensureUserDataDir(resolvedArgs);
+  } catch (err) {
+    logInfo(`failed creating userDataDir: ${err.message}`);
+  }
+  if (mode === "caveman" || mode === "caveman-npx") {
+    const spec = resolveCavemanTargetSpec(mode, resolvedArgs, childEnv);
+    runCavemanProxy(spec, childEnv);
+    return;
+  }
+  const override = childEnv.TDQ_MCP_OVERRIDE_CMD;
+  const resolvedLsp =
+    mode === "lsp" ? override || resolveAgentLspCommand(childEnv.PATH) : "agent-lsp";
+  const spec = buildSpawnSpec(mode, resolvedArgs, process.platform, resolvedLsp, null, process.execPath);
+  logInfo(`launching mode=${mode} cmd=${spec.command}`);
+  const child = spawn(spec.command, spec.args, {
+    env: childEnv,
+    stdio: "inherit",
+    shell: spec.shell,
+    windowsHide: true,
+  });
+  attachChildLifecycle(child, spec);
 }
 
 const isCli =

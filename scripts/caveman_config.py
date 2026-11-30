@@ -22,6 +22,7 @@ CAVEMAN_MCP_SERVERS: tuple[str, ...] = ("chrome-devtools", "tavily-primary")
 LEGACY_CAVEMAN_SERVERS: tuple[str, ...] = ("lsp",)
 PROXY_SCRIPT_NAME = "tdq_mcp_shrink.py"
 LAUNCHER_SCRIPT_NAME = "tdq_mcp_launcher.mjs"
+BACKUP_FILENAME = "caveman-mcp-config.bak.json"
 PROXY_ENV_VARS: dict[str, str] = {
     "PYTHONUTF8": "1",
     "PYTHONUNBUFFERED": "1",
@@ -84,6 +85,51 @@ def config_path(home: str | None = None) -> Path:
     env_home = os.environ.get("HOME") or os.environ.get("USERPROFILE")
     base = Path(env_home).expanduser() if env_home else Path.home()
     return base / ".tdq" / "caveman.json"
+
+
+def backup_path(home: str | None = None) -> Path:
+    """Resolve user-level MCP backup path (~/.tdq/caveman-mcp-config.bak.json)."""
+    return config_path(home=home).parent / BACKUP_FILENAME
+
+
+def _legacy_backup_path(mcp_path: Path) -> Path:
+    """Return legacy in-plugin backup path (`mcp_config.json.bak`) for migration."""
+    return mcp_path.with_name(f"{mcp_path.name}.bak")
+
+
+def migrate_legacy_backup(mcp_file: Path, home: str | None = None) -> Path | None:
+    """Move legacy in-plugin `mcp_config.json.bak` to `~/.tdq/caveman-mcp-config.bak.json`."""
+    legacy_bak = _legacy_backup_path(Path(mcp_file))
+    if not legacy_bak.is_file():
+        return None
+    target_bak = backup_path(home=home)
+    if not target_bak.exists():
+        _atomic_write_text(target_bak, legacy_bak.read_text(encoding="utf-8"))
+        _log(f"migrated legacy backup {legacy_bak} -> {target_bak}")
+    try:
+        legacy_bak.unlink()
+    except OSError:
+        pass
+    return target_bak
+
+
+def restore_mcp_backup(mcp_file: Path, home: str | None = None) -> bool:
+    """Restore `mcp_config.json` from `~/.tdq/caveman-mcp-config.bak.json` or legacy `.bak`."""
+    mcp_path = Path(mcp_file)
+    primary_bak = backup_path(home=home)
+    legacy_bak = _legacy_backup_path(mcp_path)
+    src_bak = primary_bak if primary_bak.is_file() else (legacy_bak if legacy_bak.is_file() else None)
+    if src_bak is None:
+        return False
+    raw = src_bak.read_text(encoding="utf-8")
+    parsed = json.loads(raw)
+    if not isinstance(parsed, dict):
+        raise TypeError(f"Expected JSON object in backup {src_bak}")
+    _atomic_write_text(mcp_path, raw)
+    if src_bak == legacy_bak:
+        migrate_legacy_backup(mcp_path, home=home)
+    _log(f"restore_mcp_backup: {src_bak} -> {mcp_path}")
+    return True
 
 
 def load_config(home: str | None = None) -> dict[str, Any]:
@@ -313,8 +359,9 @@ def wrap_mcp_config(
     mcp_file: Path,
     proxy_script: Path,
     servers: Iterable[str] | None = None,
+    home: str | None = None,
 ) -> list[str]:
-    """Idempotently wrap target MCP servers through Caveman proxy with backup."""
+    """Idempotently wrap target MCP servers through Caveman proxy with user-dir backup."""
     mcp_path = Path(mcp_file)
     proxy_path = Path(proxy_script)
     raw_text = mcp_path.read_text(encoding="utf-8")
@@ -335,7 +382,8 @@ def wrap_mcp_config(
     if not wrapped and not unwrapped_legacy:
         _log(f"wrap_mcp_config: no changes needed for {mcp_path}")
         return []
-    bak_path = mcp_path.with_name(f"{mcp_path.name}.bak")
+    migrate_legacy_backup(mcp_path, home=home)
+    bak_path = backup_path(home=home)
     if not bak_path.exists():
         _atomic_write_text(bak_path, raw_text)
     _atomic_write_json(mcp_path, data)

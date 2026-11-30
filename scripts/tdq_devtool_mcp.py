@@ -214,7 +214,6 @@ def _check_devtool_agy(
     """Inspect Antigravity mcp_config.json paths and chrome-devtools-plugin state."""
     for cand in (
         os.path.expanduser("~/.gemini/config/mcp_config.json"),
-        os.path.expanduser("~/.gemini/antigravity/mcp_config.json"),
         os.path.expanduser("~/.gemini/config/plugins/tdq-workflow-agy/mcp_config.json"),
     ):
         if _has_devtool_in_mcp(cand):

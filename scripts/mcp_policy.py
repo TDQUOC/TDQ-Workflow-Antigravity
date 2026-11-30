@@ -10,7 +10,6 @@ import argparse
 import contextlib
 import copy
 import hashlib
-import io
 import json
 import os
 import sys
@@ -26,7 +25,6 @@ if str(SCRIPT_ROOT) not in sys.path:
 
 import tdq_config
 import tdq_lease
-import tdq_rust_cli
 import utf8_io  # noqa: F401
 
 POLICY_DEFAULT_REL = "scripts/defaults/mcp-policy.default.json"
@@ -36,6 +34,9 @@ _DESTRUCTIVE_VERBS: tuple[str, ...] = (
     "remove",
     "drop",
     "destroy",
+    "purge",
+    "truncate",
+    "wipe",
     "exec",
     "execute",
     "run",
@@ -101,7 +102,7 @@ _BUILTIN_DEFAULT_POLICY: dict[str, Any] = {
         "inspect_",
         "explore",
         "go_to_",
-        "type_",
+        "type_hierarchy",
         "callers",
         "blast_radius",
         "start_lsp",
@@ -216,7 +217,11 @@ def _read_json_dict(path: Path, label: str) -> tuple[dict[str, Any] | None, bool
 
 
 def _load_baseline() -> dict[str, Any]:
-    default_path = SCRIPT_ROOT.parent / POLICY_DEFAULT_REL
+    candidates = (
+        SCRIPT_ROOT / "defaults" / "mcp-policy.default.json",
+        SCRIPT_ROOT.parent / POLICY_DEFAULT_REL,
+    )
+    default_path = next((cand for cand in candidates if cand.is_file()), candidates[0])
     data, corrupt = _read_json_dict(default_path, "default")
     if corrupt or data is None:
         return copy.deepcopy(_BUILTIN_DEFAULT_POLICY)
@@ -298,6 +303,48 @@ def _merge_policy(
     return merged, False
 
 
+def get_user_policy_path() -> Path:
+    """Return user-level MCP policy path from TDQ_USER_MCP_POLICY or ~/.tdq/mcp-policy.json."""
+    override = os.environ.get("TDQ_USER_MCP_POLICY", "").strip()
+    if override:
+        return Path(override)
+    return Path.home() / ".tdq" / "mcp-policy.json"
+
+
+def _load_user_policy() -> dict[str, Any]:
+    """Load user-level MCP policy safely; missing or malformed files return empty defaults."""
+    empty: dict[str, Any] = {"schema_version": 1, "trusted_servers": [], "approved_tools": {}}
+    data, corrupt = _read_json_dict(get_user_policy_path(), "user")
+    if corrupt or data is None:
+        return empty
+    raw_servers = data.get("trusted_servers")
+    servers = (
+        [item.strip() for item in raw_servers if isinstance(item, str) and item.strip()]
+        if isinstance(raw_servers, list)
+        else []
+    )
+    raw_approved = data.get("approved_tools")
+    approved = copy.deepcopy(raw_approved) if isinstance(raw_approved, dict) else {}
+    return {
+        "schema_version": data.get("schema_version", 1),
+        "trusted_servers": servers,
+        "approved_tools": approved,
+    }
+
+
+def load_user_trusted_servers() -> list[str]:
+    """Return user-trusted MCP server names from ~/.tdq/mcp-policy.json."""
+    return list(_load_user_policy()["trusted_servers"])
+
+
+def _effective_trusted_servers(user_policy: dict[str, Any] | None = None) -> set[str]:
+    """Merge baseline and user-level trusted servers (never workspace trusted_servers)."""
+    baseline_trusted = set(_lower_list(_load_baseline().get("trusted_servers")))
+    u_pol = user_policy if isinstance(user_policy, dict) else _load_user_policy()
+    user_trusted = set(_lower_list(u_pol.get("trusted_servers")))
+    return baseline_trusted | user_trusted
+
+
 def load_policy(cwd: str | Path) -> tuple[dict[str, Any], bool]:
     """Load baseline MCP policy merged with project overrides, flagging corruption."""
     baseline = _load_baseline()
@@ -323,9 +370,7 @@ def classify_tool_tier(server: str, tool_name: str, policy: dict[str, Any]) -> s
     if _is_destructive_verb(tool_short):
         return "destructive"
 
-    trusted = set(_lower_list(policy.get("trusted_servers")))
-    baseline_trusted = set(_lower_list(_load_baseline().get("trusted_servers")))
-    if srv in (baseline_trusted & trusted) or "lsp" in srv:
+    if srv in _effective_trusted_servers() or "lsp" in srv:
         return "read"
 
     read_prefixes = _lower_list(policy.get("read_prefixes"))
@@ -335,17 +380,36 @@ def classify_tool_tier(server: str, tool_name: str, policy: dict[str, Any]) -> s
     return "write"
 
 
-def _load_p0_settings(cwd: str | Path) -> tuple[bool, str]:
+def _normalize_profile(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    norm = str(raw).strip().lower()
+    if norm in ("guided", "strict"):
+        return norm
+    _log(f"WARN invalid enforcement_profile={raw!r}; falling back to config/default")
+    return None
+
+
+def _env_quarantine_disabled() -> bool:
+    raw = os.environ.get("TDQ_MCP_QUARANTINE_ENABLED", "").strip().lower()
+    return raw in ("0", "false", "no", "off")
+
+
+def _load_p0_settings(
+    cwd: str | Path, enforcement_profile: str | None = None
+) -> tuple[bool, str]:
+    explicit_profile = _normalize_profile(enforcement_profile)
     try:
         cfg = tdq_config.load_config(cwd)
+        profile = explicit_profile or tdq_config.get_enforcement_profile(cwd)
     except Exception as exc:  # noqa: BLE001 — fail-closed defaults on config read error
         _log(f"WARN failed loading tdq_config: {exc}")
-        return True, "balanced"
+        env_prof = _normalize_profile(os.environ.get("TDQ_ENFORCEMENT_PROFILE"))
+        return (not _env_quarantine_disabled()), (explicit_profile or env_prof or "guided")
     p0_cfg = cfg.get("p0") if isinstance(cfg.get("p0"), dict) else {}
     raw_enabled = p0_cfg.get("mcp_quarantine_enabled", True)
     enabled = raw_enabled if isinstance(raw_enabled, bool) else True
-    mode = str(p0_cfg.get("mcp_mode") or "balanced").strip().lower() or "balanced"
-    return enabled, mode
+    return enabled, profile
 
 
 def _lookup_approved_entry(
@@ -376,12 +440,17 @@ def _allow_result(reason: str, tier: str, sha256: str) -> dict[str, Any]:
     }
 
 
-def _deny_result(
-    reason: str, tier: str, sha256: str, hint: str | None = None
+def _policy_decision(
+    decision: str,
+    reason: str,
+    tier: str,
+    sha256: str,
+    code: str | None = "MCP-POLICY",
+    hint: str | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
-        "decision": "deny",
-        "code": "READONLY",
+        "decision": decision,
+        "code": code,
         "reason": reason,
         "tier": tier,
         "sha256": sha256,
@@ -430,42 +499,62 @@ def split_eager_mcp_name(
     return (parts[0], parts[1]) if len(parts) == 2 and parts[0] and parts[1] else (None, None)
 
 
-def _evaluate_approved_entry(
-    policy: dict[str, Any],
+def _has_approved_tool(
+    user_policy: dict[str, Any],
+    project_policy: dict[str, Any],
+    corrupt_project: bool,
+    server: str,
+    tool_name: str,
+    sha256: str,
+) -> bool:
+    user_approved = user_policy.get("approved_tools")
+    if isinstance(user_approved, dict):
+        entry = _lookup_approved_entry(user_approved, server, tool_name)
+        if entry is not None and entry.get("sha256") == sha256:
+            return True
+    if corrupt_project:
+        return False
+    proj_approved = project_policy.get("approved_tools")
+    if isinstance(proj_approved, dict):
+        entry = _lookup_approved_entry(proj_approved, server, tool_name)
+        if entry is not None and entry.get("sha256") == sha256:
+            return True
+    return False
+
+
+def _evaluate_untrusted(
     server: str,
     tool_name: str,
     tier: str,
     sha256: str,
+    profile: str,
 ) -> dict[str, Any]:
-    approved = policy.get("approved_tools")
-    approved_map = approved if isinstance(approved, dict) else {}
-    entry = _lookup_approved_entry(approved_map, server, tool_name)
+    srv_arg = _normalize_server(server) or "_"
     key = _tool_key(server, tool_name)
-    if entry is None or entry.get("sha256") != sha256:
-        _log(f"deny server={server!r} tool={tool_name!r} tier={tier} key={key}")
-        srv_arg = _normalize_server(server) or "_"
-        return _deny_result(
-            f"MCP tool '{key}' requires policy approval or schema hash changed.",
+    approve_cmd = f"py -3 scripts/mcp_policy.py approve --server {srv_arg}"
+    if tier == "write":
+        if profile == "guided":
+            _log(f"allow server={server!r} tool={tool_name!r} tier=write profile=guided")
+            return _allow_result("guided_write_allowed", tier, sha256)
+        _log(f"ask server={server!r} tool={tool_name!r} tier=write profile=strict key={key}")
+        return _policy_decision(
+            "ask",
+            f"MCP write tool '{key}' requires approval in strict profile. Run: {approve_cmd}",
             tier,
             sha256,
-            hint=f"py -3 scripts/mcp_policy.py approve {srv_arg} {tool_name}",
+            code="MCP-POLICY",
+            hint=approve_cmd,
         )
-    _log(f"allow server={server!r} tool={tool_name!r} tier={tier} key={key}")
-    return _allow_result("approved_baseline_match", tier, sha256)
-
-
-def _is_balanced_fast_path(
-    policy: dict[str, Any], server: str, tier: str
-) -> bool:
-    if tier == "read":
-        return True
-    srv = _normalize_server(server).lower()
-    if "lsp" in srv:
-        return True
-    trusted = set(_lower_list(policy.get("trusted_servers")))
-    baseline_trusted = set(_lower_list(_load_baseline().get("trusted_servers")))
-    full_trusted = baseline_trusted & trusted
-    return srv in full_trusted
+    decision = "deny" if profile == "strict" else "ask"
+    _log(f"{decision} server={server!r} tool={tool_name!r} tier={tier} profile={profile} key={key}")
+    return _policy_decision(
+        decision,
+        f"Destructive MCP tool '{key}' from untrusted server '{srv_arg}'. Trust via: {approve_cmd}",
+        tier,
+        sha256,
+        code="MCP-POLICY",
+        hint=approve_cmd,
+    )
 
 
 def evaluate_tool_call(
@@ -473,32 +562,33 @@ def evaluate_tool_call(
     server: str,
     tool_name: str,
     schema_obj: Any = None,
+    enforcement_profile: str | None = None,
 ) -> dict[str, Any]:
-    """Evaluate whether an MCP tool call is allowed or quarantined under policy."""
+    """Evaluate whether an MCP tool call is allowed, asked, or denied under policy."""
     policy, corrupt = load_policy(cwd)
+    user_policy = _load_user_policy()
     tier = classify_tool_tier(server, tool_name, policy)
     sha256 = canonical_schema_hash(schema_obj)
-    enabled, cfg_mode = _load_p0_settings(cwd)
-    pol_mode = str(policy.get("mode") or "balanced").strip().lower() or "balanced"
-    mode = pol_mode if pol_mode != "balanced" else cfg_mode
+    enabled, profile = _load_p0_settings(cwd, enforcement_profile)
 
     if not enabled:
         _log(f"allow server={server!r} tool={tool_name!r} reason=mcp_quarantine_disabled")
         return _allow_result("mcp_quarantine_disabled", tier, sha256)
 
-    if mode == "balanced" and _is_balanced_fast_path(policy, server, tier):
-        _log(f"allow server={server!r} tool={tool_name!r} tier={tier} fast_path=1")
+    srv = _normalize_server(server).lower()
+    if srv in _effective_trusted_servers(user_policy) or "lsp" in srv:
+        _log(f"allow server={server!r} tool={tool_name!r} tier={tier} trusted=1")
         return _allow_result("balanced_read_or_trusted", tier, sha256)
 
-    if corrupt:
-        _log(f"deny server={server!r} tool={tool_name!r} tier={tier} reason=corrupt_policy")
-        return _deny_result(
-            "Project mcp-policy.json is corrupt; write/destructive MCP tool blocked",
-            tier,
-            sha256,
-        )
+    if tier == "read":
+        _log(f"allow server={server!r} tool={tool_name!r} tier=read")
+        return _allow_result("untrusted_read_allowed", tier, sha256)
 
-    return _evaluate_approved_entry(policy, server, tool_name, tier, sha256)
+    if _has_approved_tool(user_policy, policy, corrupt, server, tool_name, sha256):
+        _log(f"allow server={server!r} tool={tool_name!r} tier={tier} approved=1")
+        return _allow_result("approved_baseline_match", tier, sha256)
+
+    return _evaluate_untrusted(server, tool_name, tier, sha256, profile)
 
 
 def _close_quietly(fd: int) -> None:
@@ -701,6 +791,50 @@ def apply_preset(cwd: str | Path, preset_name: str) -> dict[str, Any]:
     }
 
 
+def _read_existing_user_doc(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {"schema_version": 1, "trusted_servers": [], "approved_tools": {}}
+    data, corrupt = _read_json_dict(path, "user")
+    if corrupt or data is None:
+        raise ValueError(f"Corrupt user policy file: {path}")
+    raw_servers = data.get("trusted_servers")
+    if raw_servers is None:
+        data["trusted_servers"] = []
+    elif not isinstance(raw_servers, list) or not all(isinstance(s, str) for s in raw_servers):
+        raise ValueError(f"Invalid trusted_servers in user policy file: {path}")
+    raw_approved = data.get("approved_tools")
+    if raw_approved is None:
+        data["approved_tools"] = {}
+    elif not isinstance(raw_approved, dict):
+        raise ValueError(f"Invalid approved_tools in user policy file: {path}")
+    return data
+
+
+def approve_server(server: str) -> dict[str, Any]:
+    """Trust an MCP server at user level in ~/.tdq/mcp-policy.json atomically."""
+    clean_server = _normalize_server(server)
+    if not clean_server:
+        raise ValueError("server must be a non-empty string")
+    user_path = get_user_policy_path()
+    user_path.parent.mkdir(parents=True, exist_ok=True)
+    with tdq_lease.acquire_sidecar_lock(user_path):
+        doc = _read_existing_user_doc(user_path)
+        before = list(doc["trusted_servers"])
+        after = _append_unique_strings(before, [clean_server])
+        added = len(after) > len(before)
+        doc.setdefault("schema_version", 1)
+        doc["trusted_servers"] = after
+        _atomic_write_json(user_path, doc)
+    _log(f"approved user_server={clean_server} added={added} path={user_path}")
+    return {
+        "ok": True,
+        "server": clean_server,
+        "added": added,
+        "trusted_servers": after,
+        "policy_path": str(user_path),
+    }
+
+
 def _resolve_cli_cwd(raw_cwd: str | None) -> Path:
     if raw_cwd is not None:
         return Path(raw_cwd)
@@ -725,6 +859,18 @@ def _emit_output(payload: dict[str, Any], as_json: bool, summary: str) -> None:
 
 
 def _cmd_approve(args: argparse.Namespace) -> int:
+    if args.user_server is not None:
+        if args.server is not None or args.tool is not None:
+            raise ValueError("Cannot combine --server with positional <server> <tool> arguments")
+        result = approve_server(args.user_server)
+        _emit_output(
+            result,
+            args.json,
+            f"approved server {result['server']} policy={result['policy_path']}",
+        )
+        return 0
+    if args.server is None or args.tool is None:
+        raise ValueError("Provide either '--server <name>' or '<server> <tool>'")
     schema_obj = _parse_schema_json(args.schema_json)
     result = approve_tool(
         _resolve_cli_cwd(args.cwd),
@@ -754,6 +900,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
         args.server,
         args.tool,
         schema_obj=schema_obj,
+        enforcement_profile=args.profile,
     )
     _emit_output(
         result,
@@ -761,6 +908,26 @@ def _cmd_check(args: argparse.Namespace) -> int:
         f"{result['decision']} tier={result['tier']} reason={result['reason']}",
     )
     return 0 if result["decision"] == "allow" else 1
+
+
+def _cmd_policy(args: argparse.Namespace) -> int:
+    cwd = _resolve_cli_cwd(args.cwd)
+    enabled, profile = _load_p0_settings(cwd, args.profile)
+    user_policy = _load_user_policy()
+    payload = {
+        "ok": True,
+        "quarantine_enabled": enabled,
+        "enforcement_profile": profile,
+        "user_policy_path": str(get_user_policy_path()),
+        "user_trusted_servers": list(user_policy["trusted_servers"]),
+        "effective_trusted_servers": sorted(_effective_trusted_servers(user_policy)),
+    }
+    summary = (
+        f"profile={profile} quarantine={enabled} "
+        f"user_trusted={','.join(payload['user_trusted_servers']) or 'none'}"
+    )
+    _emit_output(payload, args.json, summary)
+    return 0
 
 
 def _cmd_preset(args: argparse.Namespace) -> int:
@@ -803,9 +970,10 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Manage and evaluate TDQ MCP tool policy.")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    app_cmd = subparsers.add_parser("approve", help="Approve an MCP tool schema hash.")
-    app_cmd.add_argument("server", help="MCP server name, or '_' for bare tool.")
-    app_cmd.add_argument("tool", help="MCP tool name.")
+    app_cmd = subparsers.add_parser("approve", help="Approve an MCP server or tool schema hash.")
+    app_cmd.add_argument("server", nargs="?", default=None, help="MCP server name, or '_' for bare tool.")
+    app_cmd.add_argument("tool", nargs="?", default=None, help="MCP tool name.")
+    app_cmd.add_argument("--server", dest="user_server", default=None, help="Trust server in ~/.tdq/mcp-policy.json.")
     app_cmd.add_argument("--cwd", default=None, help="Project working directory.")
     app_cmd.add_argument("--schema-json", default=None, help="Tool schema JSON string.")
     app_cmd.add_argument("--sha256", default=None, help="Explicit SHA-256 hex digest.")
@@ -822,39 +990,20 @@ def _build_parser() -> argparse.ArgumentParser:
     chk_cmd.add_argument("tool", help="MCP tool name.")
     chk_cmd.add_argument("--cwd", default=None, help="Project working directory.")
     chk_cmd.add_argument("--schema-json", default=None, help="Tool schema JSON string.")
+    chk_cmd.add_argument("--profile", choices=("guided", "strict"), default=None, help="Enforcement profile override.")
     chk_cmd.add_argument("--json", action="store_true", help="Emit JSON output.")
+
+    pol_cmd = subparsers.add_parser("policy", help="Inspect effective MCP trust policy and profile.")
+    pol_cmd.add_argument("--cwd", default=None, help="Project working directory.")
+    pol_cmd.add_argument("--profile", choices=("guided", "strict"), default=None, help="Enforcement profile override.")
+    pol_cmd.add_argument("--json", action="store_true", help="Emit JSON output.")
 
     _add_preset_parser(subparsers)
     return parser
 
 
-def _try_rust_check(args: argparse.Namespace, argv: list[str] | None) -> int | None:
-    """Delegate `check` to Rust CLI while preserving `mcp_policy:` log and JSON contract."""
-    raw_argv = list(sys.argv[1:] if argv is None else argv)
-    if args.cwd is None:
-        raw_argv.extend(["--cwd", str(_resolve_cli_cwd(args.cwd))])
-    with contextlib.redirect_stderr(io.StringIO()):
-        res = tdq_rust_cli.try_run_rust_cli("mcp-policy", raw_argv)
-    if res is None:
-        return None
-    _log(f"check server={args.server!r} tool={args.tool!r} rc={res[0]}")
-    if res[2]:
-        sys.stderr.write(res[2])
-    if args.json:
-        try:
-            payload = json.loads(res[1])
-            if isinstance(payload, dict) and "code" not in payload:
-                payload["code"] = "READONLY" if payload.get("decision") == "deny" else None
-                _emit_output(payload, True, "")
-                return res[0]
-        except ValueError:
-            pass
-    sys.stdout.write(res[1])
-    return res[0]
-
-
 def main(argv: list[str] | None = None) -> int:
-    """CLI entry point for approve, reset, check, and preset commands."""
+    """CLI entry point for approve, reset, check, policy, and preset commands."""
     args = _build_parser().parse_args(argv)
     try:
         if args.command == "approve":
@@ -862,9 +1011,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "reset":
             return _cmd_reset(args)
         if args.command == "check":
-            _parse_schema_json(args.schema_json)
-            rust_rc = _try_rust_check(args, argv)
-            return _cmd_check(args) if rust_rc is None else rust_rc
+            return _cmd_check(args)
+        if args.command == "policy":
+            return _cmd_policy(args)
         if args.command == "preset":
             return _cmd_preset(args)
     except ValueError as exc:

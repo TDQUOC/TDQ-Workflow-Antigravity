@@ -4,37 +4,19 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "node scripts/tdq_hook_launcher.mjs --event SessionStart"
+        "command": "bin\\tdq-dispatch.exe --event SessionStart --silent-on-idle"
       }
     ]
   },
-  "tdq-pre-invocation": {
-    "enabled": true,
-    "PreInvocation": [
-      {
-        "type": "command",
-        "command": "node scripts/tdq_hook_launcher.mjs --event PreInvocation"
-      }
-    ]
-  },
-  "tdq-pre-tool-gates": {
+  "tdq-pre-tool-guards": {
     "enabled": true,
     "PreToolUse": [
       {
-        "matcher": "edit_file|write_to_file|write_file|replace_file_content|multi_replace_file_content|notebook_edit",
+        "matcher": "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content",
         "hooks": [
           {
             "type": "command",
-            "command": "node scripts/tdq_hook_launcher.mjs --event PreToolUse"
-          }
-        ]
-      },
-      {
-        "matcher": "read_file|view_file",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node scripts/tdq_hook_launcher.mjs --event PreToolUse"
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --edit-guard"
           }
         ]
       },
@@ -43,16 +25,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node scripts/tdq_hook_launcher.mjs --event PreToolUse"
-          }
-        ]
-      },
-      {
-        "matcher": "grep_search|find_by_name|list_dir|search_directory|find_file|list_directory",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node scripts/tdq_hook_launcher.mjs --event PreToolUse"
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --shell-guard"
           }
         ]
       },
@@ -61,59 +34,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node scripts/tdq_hook_launcher.mjs --event PreToolUse"
-          }
-        ]
-      },
-      {
-        "matcher": "ask_question|ask_user_question",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node scripts/tdq_hook_launcher.mjs --event PreToolUse"
-          }
-        ]
-      },
-      {
-        "matcher": "invoke_subagent|swarm|define_subagent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node scripts/tdq_hook_launcher.mjs --event PreToolUse"
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --mcp-guard"
           }
         ]
       }
     ]
   },
-  "tdq-post-tool-observe": {
-    "enabled": true,
-    "PostToolUse": [
-      {
-        "matcher": "grep_search|find_by_name|list_dir|search_directory|find_file|list_directory|mcp_.*(lsp|graphify|txtai).*|call_mcp_tool|invoke_subagent|swarm|define_subagent|ask_question|ask_user_question",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node scripts/tdq_hook_launcher.mjs --event PostToolUse"
-          }
-        ]
-      }
-    ]
-  },
-  "tdq-post-invocation": {
-    "enabled": true,
-    "PostInvocation": [
-      {
-        "type": "command",
-        "command": "node scripts/tdq_hook_launcher.mjs --event PostInvocation"
-      }
-    ]
-  },
-  "tdq-stop-gate": {
+  "tdq-stop-deep-only": {
     "enabled": true,
     "Stop": [
       {
         "type": "command",
-        "command": "node scripts/tdq_hook_launcher.mjs --event Stop"
+        "command": "bin\\tdq-dispatch.exe --event Stop --deep-only"
       }
     ]
   }
