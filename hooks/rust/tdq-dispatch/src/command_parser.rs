@@ -277,13 +277,13 @@ fn is_env_assignment(tok: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | ':'))
 }
 
-fn cmd_basename_no_exe(tok: &str) -> String {
+pub fn cmd_basename_no_exe(tok: &str) -> String {
     let base = tok.rsplit(['/', '\\']).next().unwrap_or(tok).trim();
     let lower = base.to_ascii_lowercase();
     lower.strip_suffix(".exe").unwrap_or(&lower).to_string()
 }
 
-fn skip_command_wrappers(tokens: &[String]) -> &[String] {
+pub fn skip_command_wrappers(tokens: &[String]) -> &[String] {
     let mut i = 0;
     while i < tokens.len() {
         let tok = tokens[i].as_str();
@@ -656,7 +656,8 @@ fn split_shell_segments(cmd: &str, split_pipe_nl: bool) -> Vec<String> {
     let mut segments = Vec::new();
     let mut buf = String::new();
     let (mut in_single, mut in_double, mut escaped) = (false, false, false);
-    for ch in cleaned.chars() {
+    let mut chars = cleaned.chars().peekable();
+    while let Some(ch) = chars.next() {
         if escaped {
             buf.push(ch);
             escaped = false;
@@ -675,7 +676,9 @@ fn split_shell_segments(cmd: &str, split_pipe_nl: bool) -> Vec<String> {
             buf.push(ch);
         } else if !in_single
             && !in_double
-            && (ch == ';' || ch == '&' || (split_pipe_nl && (ch == '|' || ch == '\n')))
+            && (ch == ';'
+                || (ch == '&' && !buf.ends_with('>') && chars.peek() != Some(&'>'))
+                || (split_pipe_nl && (ch == '|' || ch == '\n')))
         {
             let trimmed = buf.trim();
             if !trimmed.is_empty() {
@@ -1090,10 +1093,12 @@ fn is_state_or_runtime_text(low: &str, seen_cd_tdq: bool, seen_cd_runtime: bool)
     seen_cd_runtime
         || low.contains("docs/tdq/state.json")
         || low.contains("docs/tdq/state.md")
+        || low.contains("docs/tdq/mcp-policy.json")
         || low.contains(".tdq-runtime")
         || (seen_cd_tdq
             && (low.contains("state.json")
                 || low.contains("state.md")
+                || low.contains("mcp-policy.json")
                 || low.contains("turn-meta-")
                 || low.contains("sessions.json")
                 || low.contains("turns-")
@@ -1283,6 +1288,19 @@ pub fn is_search_or_dump_command(cleaned: &str) -> bool {
     re.is_match(cleaned) || cleaned.contains('\n') || cleaned.contains('`') || has_unpaired_quotes(cleaned)
 }
 
+fn is_inline_python_segment(seg: &str) -> bool {
+    let toks = tokenize_command(seg);
+    let cmd_toks = skip_command_wrappers(&toks);
+    let Some(head) = cmd_toks.first() else {
+        return false;
+    };
+    let stem = cmd_basename_no_exe(head);
+    if !matches!(stem.as_str(), "py" | "python" | "python3") && !stem.starts_with("python3.") {
+        return false;
+    }
+    cmd_toks[1..].iter().any(|t| t == "-c")
+}
+
 /// True when `run_command` is an RTK-rewritable shell command (non-search/non-dump).
 pub fn is_rtk_candidate_command(cleaned: &str) -> bool {
     static RE_RTK_CLI: OnceLock<Regex> = OnceLock::new();
@@ -1291,11 +1309,19 @@ pub fn is_rtk_candidate_command(cleaned: &str) -> bool {
     if rtk_off {
         return false;
     }
+    let low = cleaned.to_ascii_lowercase();
+    if low.contains("$env:") || low.contains("[environment]::") || low.contains("set-variable") {
+        return false;
+    }
     let rtk_cli = compiled_regex(
         &RE_RTK_CLI,
-        r"(?i-u)(?:^|[;&|]\s*)(?:rtk|git|pytest|py|python3?|cargo|npm|pnpm|npx|go|ls|dir|find|fd|vitest|jest|eslint|ruff)\b",
+        r"(?i-u)(?:^|[;&|]\s*)(?:rtk|git|pytest|py|python3?|cargo|npm|pnpm|npx|go|find|fd|vitest|jest|eslint|ruff)\b",
     );
-    rtk_cli.is_match(cleaned)
+    if !rtk_cli.is_match(cleaned) {
+        return false;
+    }
+    let segs = split_shell_segments(cleaned, true);
+    !segs.is_empty() && !segs.iter().all(|s| is_inline_python_segment(s))
 }
 
 fn needs_python_command_gate_from_cleaned(cleaned: &str) -> bool {
@@ -1879,5 +1905,21 @@ mod tests {
             has_banned_ai_branch("g'i't checkout -b claude/sneaky").as_deref(),
             Some("claude/sneaky")
         );
+    }
+
+    #[test]
+    fn test_rtk_redirection_and_powershell_env_skip() {
+        assert_eq!(split_shell_segments("ls -Force 2>&1", false), vec!["ls -Force 2>&1"]);
+        assert_eq!(split_shell_segments("cargo test &> out.log", false), vec!["cargo test &> out.log"]);
+        assert_eq!(
+            split_shell_segments("git diff 2>&1 && echo ok", false),
+            vec!["git diff 2>&1", "echo ok"]
+        );
+        assert!(!is_rtk_candidate_command(r#"py -3 -B -X utf8 -c "print(1)""#));
+        assert!(!is_rtk_candidate_command(r#"python -c "import sys""#));
+        assert!(!is_rtk_candidate_command(r#"$env:FOO="a b"; git diff"#));
+        assert!(!is_rtk_candidate_command("ls -Force 2>&1"));
+        assert!(is_rtk_candidate_command("git diff HEAD~1"));
+        assert!(is_rtk_candidate_command("cargo test --quiet"));
     }
 }

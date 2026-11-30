@@ -32,7 +32,7 @@ CLEAN_BODY_15W = (
 def _doc_text(
     title="# SPEC — Cải tiến trình bày",
     meta="Ngày: 2026-11-21 · Bản: 1.0",
-    soul="Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-conventions/references/soul.md",
+    soul="Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/references/soul.md",
     callout="> **Tóm tắt dễ hiểu:** " + CLEAN_BODY_15W,
     extra_opening="",
     layer2_heading="## 1. Mục tiêu & phạm vi",

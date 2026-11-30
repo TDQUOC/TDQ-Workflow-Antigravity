@@ -88,26 +88,47 @@ def _mtime_at_least(path, min_mtime):
         return True
 
 
+def _entry_mtime_at_least(entry, min_mtime):
+    try:
+        return entry.stat().st_mtime >= min_mtime
+    except OSError:
+        return True
+
+
 def _walk_jsonl(directory, min_mtime=None):
     files, errors = [], []
+    root = Path(directory)
     try:
-        Path(directory).stat()
+        root.stat()
     except FileNotFoundError:
         return files, errors
     except OSError:
-        return files, [Path(directory)]
-    for base, dirs, names in os.walk(directory, onerror=errors.append):
-        dirs[:] = [d for d in dirs if d != "chunks"]
-        has_compact = "transcript.jsonl" in names
-        for name in names:
-            if not name.endswith(".jsonl"):
+        return files, [root]
+    stack = [os.fspath(root)]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                entries = list(it)
+        except OSError as exc:
+            errors.append(Path(exc.filename or current))
+            continue
+        has_compact = False
+        jsonl_entries = []
+        for entry in entries:
+            name = entry.name
+            if name.endswith(".jsonl") and entry.is_file():
+                jsonl_entries.append(entry)
+                if name == "transcript.jsonl":
+                    has_compact = True
+            elif name != "chunks" and entry.is_dir():
+                stack.append(entry.path)
+        for entry in jsonl_entries:
+            if has_compact and entry.name == "transcript_full.jsonl":
                 continue
-            if has_compact and name == "transcript_full.jsonl":
-                continue
-            path = Path(base) / name
-            if min_mtime is None or _mtime_at_least(path, min_mtime):
-                files.append(path)
-    return files, [Path(error.filename or directory) for error in errors]
+            if min_mtime is None or _entry_mtime_at_least(entry, min_mtime):
+                files.append(Path(entry.path))
+    return files, errors
 
 
 def _min_mtime_from_started(started_at):
@@ -132,7 +153,34 @@ def _claude_directories(project_dir, home):
         return [expected]
 
 
+def _agy_jsonl_candidates(home=None, min_mtime=None):
+    """Return Antigravity transcript.jsonl (or fallback transcript_full.jsonl) via direct stat."""
+    base = Path(home or Path.home()) / ".gemini" / "antigravity" / "brain"
+    if not base.is_dir():
+        return []
+    found = []
+    try:
+        with os.scandir(base) as it:
+            for entry in it:
+                if not entry.is_dir(follow_symlinks=False):
+                    continue
+                logs_dir = os.path.join(entry.path, ".system_generated", "logs")
+                for fname in ("transcript.jsonl", "transcript_full.jsonl"):
+                    fpath = os.path.join(logs_dir, fname)
+                    try:
+                        st = os.stat(fpath)
+                    except OSError:
+                        continue
+                    if min_mtime is None or st.st_mtime >= min_mtime:
+                        found.append(Path(fpath))
+                    break
+    except OSError:
+        return []
+    return found
+
+
 def _candidate_paths(project_dir, transcript_dir, host, home, min_mtime=None):
+    candidates = []
     if transcript_dir is not None:
         explicit = Path(transcript_dir)
         if not explicit.is_dir():
@@ -143,8 +191,7 @@ def _candidate_paths(project_dir, transcript_dir, host, home, min_mtime=None):
         if host in ("auto", "codex"):
             roots.append(Path(home or Path.home()) / ".codex" / "sessions")
         if host in ("auto", "antigravity", "agy"):
-            roots.extend(_agy_directories(home))
-    candidates = []
+            candidates.extend(_agy_jsonl_candidates(home, min_mtime=min_mtime))
     for root in roots:
         files, errors = _walk_jsonl(root, min_mtime=min_mtime)
         candidates.extend(files + errors)
@@ -549,6 +596,18 @@ def _apply_agy_runtime_attribution(source, path, project, runtime_sessions):
         source["_projects"].add(project)
 
 
+def _parse_incremental_chunk(path, project, host, session_ids, chunk_bytes, base_state):
+    """Parse a newly appended byte slice onto an optional cached source state."""
+    tmp = _new_source(path)
+    if base_state is not None:
+        _apply_delta(tmp, base_state)
+    rejected = _selection_rejection(tmp, project, host, session_ids)
+    if rejected is None and chunk_bytes:
+        _parse_selected_stream(io.BytesIO(chunk_bytes), tmp, project, host, session_ids)
+        rejected = _selection_rejection(tmp, project, host, session_ids)
+    return _normalized_delta(tmp), rejected
+
+
 def _read_source(path, project, host, session_ids, explicit, *, cache, runtime_sessions=()):
     source = _new_source(path)
     if cache.directory is None:
@@ -560,6 +619,17 @@ def _read_source(path, project, host, session_ids, explicit, *, cache, runtime_s
                 host=host, session_ids=session_ids))
         if issue:
             _issue(source, issue)
+    elif getattr(cache, "mode", "auto") == "incremental":
+        state_dict, _, issue = cache.read_incremental(
+            path, host=host, project=project, session_ids=session_ids,
+            parser_version=PARSER_VERSION,
+            parse_chunk=functools.partial(_parse_incremental_chunk, path, project, host, session_ids),
+            validate_state=_valid_delta,
+        )
+        if issue:
+            _issue(source, issue)
+        if state_dict is not None:
+            _apply_delta(source, state_dict)
     else:
         trace, issue = cache.read(path, host=host, parser_version=PARSER_VERSION,
                                   parse=_parse_snapshot, validate=_valid_trace)
@@ -724,7 +794,17 @@ def _agy_directories(home=None):
     base = Path(home or Path.home()) / ".gemini" / "antigravity" / "brain"
     if not base.is_dir():
         return []
-    return sorted(p for p in base.glob("*/.system_generated/logs") if p.is_dir())
+    dirs = []
+    try:
+        with os.scandir(base) as it:
+            for entry in it:
+                if entry.is_dir(follow_symlinks=False):
+                    logs_dir = os.path.join(entry.path, ".system_generated", "logs")
+                    if os.path.isdir(logs_dir):
+                        dirs.append(Path(logs_dir))
+    except OSError:
+        return []
+    return sorted(dirs)
 
 
 def _decode_double_json(raw_args):

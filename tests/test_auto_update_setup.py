@@ -11,10 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from helper import ROOT
 
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-sys.path.insert(0, os.path.join(ROOT, "hooks", "scripts"))
 import search_rules  # noqa: E402
 import tdq_setup  # noqa: E402
-import session_start  # noqa: E402
 
 
 class TestAutoUpdateSetup(unittest.TestCase):
@@ -61,21 +59,6 @@ class TestAutoUpdateSetup(unittest.TestCase):
                 content = f.read()
             self.assertIn("## Bộ tìm kiếm 3 tầng", content)
             self.assertIn("## Nguyên tắc TDQ Workflow bắt buộc", content)
-
-    def test_session_start_kich_hoat_tu_dong_cap_nhat(self):
-        inst_path = os.path.join(self.project, "CLAUDE.md")
-        with mock.patch("tdq_setup.DUONG_INSTRUCTION", inst_path), \
-             mock.patch.object(session_start, "la_project_that", return_value=True), \
-             mock.patch.object(session_start, "can_khoi_tao", return_value=False), \
-             mock.patch("tdq_setup._tim_cong_cu", return_value=None), \
-             mock.patch("tdq_setup.don_may", return_value=([], [])), \
-             mock.patch("sys.stdout", new_callable=mock.MagicMock):
-            # Lần 1: version mới -> tự cập nhật
-            tdq_setup.ghi_phat_hanh(self.project, "0.61.0")
-            with mock.patch.object(session_start, "GOC_PLUGIN", self.plugin_dir):
-                self.assertTrue(tdq_setup.can_cap_nhat_phien_ban(self.project, self.plugin_dir))
-                tdq_setup.tu_dong_cap_nhat_khi_doi_phien_ban(self.project, self.plugin_dir)
-                self.assertFalse(tdq_setup.can_cap_nhat_phien_ban(self.project, self.plugin_dir))
 
     def test_instruction_failure_keeps_stamp_then_retries(self):
         inst_path = os.path.join(self.project, "CLAUDE.md")

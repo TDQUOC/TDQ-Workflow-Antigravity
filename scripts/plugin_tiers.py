@@ -21,7 +21,16 @@ USAGE = "usage: plugin_tiers.py status | reset | enable <plugin-name>"
 
 
 def _claude_dir():
-    return os.path.join(os.path.expanduser("~"), ".claude")
+    home = os.path.expanduser("~")
+    agy_dir = os.path.join(home, ".gemini", "config")
+    claude_dir = os.path.join(home, ".claude")
+    if os.path.isfile(os.path.join(agy_dir, "plugin-tiers.json")):
+        return agy_dir
+    if os.path.isdir(claude_dir):
+        return claude_dir
+    if os.path.isdir(agy_dir):
+        return agy_dir
+    return claude_dir
 
 
 def _now():
@@ -29,7 +38,10 @@ def _now():
 
 
 def _log_on():
-    return os.environ.get("PLUGIN_TIERS_LOG", "1") != "0"
+    return (
+        os.environ.get("PLUGIN_TIERS_LOG", "1") != "0"
+        and os.environ.get("TDQ_LOG", "1") != "0"
+    )
 
 
 def _warn(msg):

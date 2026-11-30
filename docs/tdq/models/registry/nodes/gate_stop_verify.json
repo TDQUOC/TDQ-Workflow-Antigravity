@@ -6,12 +6,12 @@
   "hydration_tier": "eager_l1_l2",
   "evidence_kind": "working-tree",
   "fingerprint": {
-    "symbol_ref": "hooks/scripts/stop_gate.py:main",
-    "ast_symbol_sha256": "7bf6dd1a6f204c94ffb8658bb488c45319f2130b08a4792b879d0f4d1e68e181",
+    "symbol_ref": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs:handle_stop_streak_v2",
+    "ast_symbol_sha256": "82d9e26e05992020d5954c7a3db8bc892876a72c50c01c02929c35ef4cdab31c",
     "span_binding": {
-      "path": "hooks/scripts/stop_gate.py",
-      "line": 283,
-      "end_line": 397
+      "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+      "line": 319,
+      "end_line": 328
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -39,9 +39,9 @@
   },
   "sources": [
     {
-      "path": "hooks/scripts/stop_gate.py",
-      "line": 283,
-      "end_line": 397
+      "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+      "line": 319,
+      "end_line": 328
     }
   ],
   "reused_by": [

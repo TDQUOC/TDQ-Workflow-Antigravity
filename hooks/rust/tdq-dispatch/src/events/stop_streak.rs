@@ -1,6 +1,5 @@
-//! StopStreak / Stop Hybrid Router in pure Rust.
-//! Closes turns and allows immediately when idle/terminal/no-request;
-//! delegates active open-request stops to Python `stop_gate.py`.
+//! StopStreak / Stop Hybrid Router in pure Rust (AGY-Native v2.0.0).
+//! Closes turns and allows immediately when idle/terminal/no-request or non-deep lane.
 
 use crate::protocol::{GuidanceRepo, HookDecision, HookPayload};
 use crate::storage::{
@@ -270,6 +269,10 @@ fn handle_stop_deep_only(payload: &HookPayload, workspace_root: &Path) -> RouteO
     if is_terminal_stop(payload) || payload.continuation_active == Some(true) {
         return RouteOutcome::Decided(HookDecision::empty_json());
     }
+    let sid = payload.canonical_session_id();
+    if crate::events::pre_tool_use::detect_subagent_role(payload, workspace_root, &sid).is_some() {
+        return RouteOutcome::Decided(HookDecision::empty_json());
+    }
     let Some(state) = read_tdq_state(workspace_root) else {
         return RouteOutcome::Decided(HookDecision::empty_json());
     };
@@ -292,7 +295,9 @@ fn handle_stop_deep_only(payload: &HookPayload, workspace_root: &Path) -> RouteO
     }
     let tick = read_plan_tick_state(workspace_root, &state);
     let open_count = tick.total.saturating_sub(tick.done_count);
-    if !tick.exists || open_count == 0 || tick.dispatched_count > 0 {
+    let subagent_mode = state.implement_mode.as_deref() == Some("subagent");
+    let has_in_flight = tick.dispatched_count > 0 || (subagent_mode && tick.doing_count > 0);
+    if !tick.exists || open_count == 0 || has_in_flight {
         return RouteOutcome::Decided(HookDecision::empty_json());
     }
     let streak = record_stop_streak(workspace_root, &tick.sha);
@@ -521,6 +526,50 @@ mod tests {
             handle_stop_streak(&stop_payload, &tmp),
             RouteOutcome::DelegatePython
         ));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_stop_deep_only_exempts_subagents_and_in_flight_tasks() {
+        let tmp = std::env::temp_dir().join(format!("tdq_stop_sub_exempt_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq").join("plan")).unwrap();
+        fs::write(
+            tmp.join("docs").join("tdq").join("state.json"),
+            r#"{"active_request":"req-sub","phase":"implement","lane":"full","implement_mode":"subagent","plan_file":"docs/tdq/plan/req-sub.md"}"#,
+        )
+        .unwrap();
+        fs::write(
+            tmp.join("docs").join("tdq").join("plan").join("req-sub.md"),
+            "- [ ] **T1.1** open task\n- [ ] **T1.2** second task\n",
+        )
+        .unwrap();
+
+        let reviewer_stop = HookPayload {
+            conversation_id: Some("rev-stop-1".to_string()),
+            agent_type: Some("tdq-reviewer".to_string()),
+            ..Default::default()
+        };
+        match handle_stop_streak_v2(&reviewer_stop, &tmp, true) {
+            RouteOutcome::Decided(d) => assert_eq!(d.decision, DecisionKind::Empty),
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        }
+
+        // Parent turn waiting on `[~]` while implement_mode=subagent must be exempt too.
+        fs::write(
+            tmp.join("docs").join("tdq").join("plan").join("req-sub.md"),
+            "- [~] **T1.1** running in subagent\n- [ ] **T1.2** second task\n",
+        )
+        .unwrap();
+        let parent_stop = HookPayload {
+            conversation_id: Some("parent-wait-1".to_string()),
+            ..Default::default()
+        };
+        match handle_stop_streak_v2(&parent_stop, &tmp, true) {
+            RouteOutcome::Decided(d) => assert_eq!(d.decision, DecisionKind::Empty),
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        }
 
         let _ = fs::remove_dir_all(&tmp);
     }

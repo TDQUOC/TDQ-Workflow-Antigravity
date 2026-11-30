@@ -1,14 +1,14 @@
 # TDQ STATE (generated — do not hand-edit)
-Updated: 2026-11-29T23:42:19+07:00 · Project: C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity · schema 3
+Updated: 2026-11-30T02:54:52+07:00 · Project: C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity · schema 3
 
 | Field | Value |
 |---|---|
-| Request | 2026-11-29-2312-kiem-tra-chat-luong-va-toi-uu-v2 |
-| Work kind | investigate |
+| Request | 2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2 |
+| Work kind | build |
 | Lane | full |
 | Phase | report |
-| Spec | docs/tdq/spec/2026-11-29-2312-kiem-tra-chat-luong-va-toi-uu-v2.md — ✔ approved |
-| Plan | docs/tdq/plan/2026-11-29-2312-kiem-tra-chat-luong-va-toi-uu-v2.md — ✔ approved |
+| Spec | docs/tdq/spec/2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.md — ✔ approved |
+| Plan | docs/tdq/plan/2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2.md — ✔ approved |
 | Quick approval | (not applicable) |
 | Doc language | vi |
 | Lean level | full |

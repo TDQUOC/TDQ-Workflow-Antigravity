@@ -12,11 +12,12 @@ trần — giữ đường dẫn tuyệt đối đầy đủ.
 Hai nhóm chạy riêng được bằng `-k`: `header`, `state_md`.
 """
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
 
-from helper import ROOT, bo_duong_dan_plugin, run_hook, write_state
+from helper import ROOT, bo_duong_dan_plugin, resolve_dispatch_bin, write_state
 
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import tdq_state  # noqa: E402
@@ -48,6 +49,22 @@ def duong_dan_dai(goc, so_ky_tu=DAI_MAC_DINH):
     return duong
 
 
+def _chay_next(cwd, brief=False):
+    args = [sys.executable, os.path.join(ROOT, "scripts", "tdq_state.py"), "next"]
+    if brief:
+        args.append("--brief")
+    proc = subprocess.run(
+        args,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "TDQ_PROJECT_DIR": cwd, "TDQ_LOG": "0"},
+        timeout=15,
+        check=False,
+    )
+    return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
+
+
 class HeaderTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -55,17 +72,13 @@ class HeaderTest(unittest.TestCase):
 
     def test_header_duong_dan_dai_khong_lam_tran_khoi_dau(self):
         cwd = duong_dan_dai(self._tmp.name)
-        write_state(cwd, active_request="2026-07-27-0900-mot-request-ten-kha-dai", lane="full",
-                    phase="spec", spec_approved=True, plan_approved=True,
-                    spec_file="docs/tdq/spec/x.md", plan_file="docs/tdq/plan/x.md")
-        rc, out, err = run_hook("session_start.py", {"cwd": cwd, "session_id": "s-dai"})
-        self.assertEqual(rc, 0, err)
+        state = write_state(cwd, active_request="2026-07-27-0900-mot-request-ten-kha-dai", lane="full",
+                            phase="spec", spec_approved=True, plan_approved=True,
+                            spec_file="docs/tdq/spec/x.md", plan_file="docs/tdq/plan/x.md")
+        out = tdq_state.render_next(cwd, state, compact=True)
         dau = khoi_dau(out)
         self.assertLessEqual(len(dau), TRAN_KHOI_DAU,
                              f"khối đầu {len(dau)} ký tự với đường dẫn {len(cwd)} ký tự")
-        # Phân biệt hai dấu `…` khác nhau: một là dấu RÚT GỌN đường dẫn (hợp lệ, do
-        # `duong_hien_thi` đặt), một là dấu BỊ CẮT TRẦN của `cap()` (lỗi). Dấu cắt trần luôn nằm
-        # ở CUỐI khối, và nó cắt mất những dòng cuối — nên đo bằng "dòng cuối còn không".
         self.assertFalse(dau.endswith("…"), "khối đầu bị cắt trần")
         self.assertIn("Command:", dau, "dòng lệnh phải còn nguyên")
         self.assertIn("Done when:", dau, "dòng cuối của khối đầu bị cắt mất")
@@ -77,7 +90,7 @@ class HeaderTest(unittest.TestCase):
             cwd = self._tmp.name if so == 0 else duong_dan_dai(self._tmp.name, so)
             write_state(cwd, active_request="2026-07-27-0900-demo", lane="full", phase="plan",
                         spec_approved=True, spec_file="docs/tdq/spec/x.md")
-            _, out, _ = run_hook("session_start.py", {"cwd": cwd, "session_id": f"s-{ten}"})
+            _, out, _ = _chay_next(cwd)
             do[ten] = len(khoi_dau(out))
         self.assertLess(do["dai"] - do["ngan"], 60,
                         f"header dài thêm {do['dai'] - do['ngan']} ký tự khi đường dẫn dài thêm")
@@ -86,15 +99,25 @@ class HeaderTest(unittest.TestCase):
         """Rút gọn chỉ được ra tay khi cần: đường dẫn ngắn phải hiện đủ, không cắt vô cớ."""
         cwd = self._tmp.name
         write_state(cwd, active_request="2026-07-27-0900-demo", lane="full", phase="spec")
-        _, out, _ = run_hook("session_start.py", {"cwd": cwd, "session_id": "s-ngan"})
+        _, out, _ = _chay_next(cwd)
         self.assertIn(os.path.basename(cwd), out)
 
     def test_header_giu_ten_thu_muc_cuoi(self):
-        """Rút gọn kiểu nào cũng phải giữ tên thư mục cuối — đó là thứ user nhận ra project."""
+        """Rust `state-next --brief` rút gọn Project <= 32 ký tự vẫn giữ phần đuôi tên thư mục cuối."""
+        binary = resolve_dispatch_bin()
+        if not binary:
+            self.skipTest("Native tdq-dispatch binary not built for current OS")
         cwd = duong_dan_dai(self._tmp.name)
         write_state(cwd, active_request="2026-07-27-0900-demo", lane="full", phase="spec")
-        _, out, _ = run_hook("session_start.py", {"cwd": cwd, "session_id": "s-cuoi"})
-        self.assertIn(os.path.basename(cwd), khoi_dau(out))
+        proc = subprocess.run(
+            [binary, "cli", "state-next", "--brief", "--cwd", cwd],
+            capture_output=True, text=True, encoding="utf-8",
+            env={**os.environ, "TDQ_LOG": "0"}, timeout=15, check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        proj_part = proc.stdout.strip().split("Project:", 1)[1].strip()
+        self.assertLessEqual(len(proj_part), 32, proj_part)
+        self.assertIn(os.path.basename(cwd), proj_part)
 
 
 class StateMdTest(unittest.TestCase):

@@ -12,7 +12,7 @@ pub mod storage;
 pub enum RouteOutcome {
     /// Event was resolved synchronously in Rust Hot-path.
     Decided(protocol::HookDecision),
-    /// Cold-path or complex case requires delegation to Python `hooks/scripts/dispatch.py`.
+    /// Complex/unconfigured route falls back to clean no-op allow in v2.0.0.
     DelegatePython,
 }
 

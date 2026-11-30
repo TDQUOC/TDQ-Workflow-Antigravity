@@ -15,23 +15,69 @@ Env: TDQ_PROJECT_DIR picks the project · TDQ_LOG=0 turns the progress log off (
 Exit: 0 even with no open request or no transcript found. 2 = bad syntax.
 """
 
-import argparse
 import datetime
+import hashlib
+import importlib
 import json
 import math
 import os
 from pathlib import Path
 import sys
+import time
 import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import tdq_state  # noqa: E402
+import utf8_io  # noqa: E402,F401 — configure UTF-8 stdio
+import tdq_transcript  # noqa: E402
+import tdq_transcript_cache  # noqa: E402
 from tdq_transcript import (  # noqa: E402
     claude_transcript_dir as default_transcript_dir,  # noqa: F401 - legacy callers
     parse_timestamp,
     read_transcripts,
 )
+
+_ORIG_READ_TRANSCRIPTS = read_transcripts
+
+
+class _LazyTdqState:
+    """Fast proxy avoiding eager `tdq_state` import unless fallback attributes are accessed."""
+
+    def resolve_project_dir(self, start=None):
+        env = os.environ.get("TDQ_PROJECT_DIR")
+        if env and env.strip():
+            return os.path.abspath(os.path.expanduser(env.strip()))
+        cur = os.path.abspath(start or os.getcwd())
+        while True:
+            if (os.path.isfile(os.path.join(cur, "docs", "tdq", "state.json"))
+                    or os.path.exists(os.path.join(cur, ".git"))):
+                return cur
+            parent = os.path.dirname(cur)
+            if parent == cur:
+                break
+            cur = parent
+        return os.path.abspath(start or os.getcwd())
+
+    def load(self, cwd):
+        path = os.path.join(os.fspath(cwd), "docs", "tdq", "state.json")
+        if not os.path.isfile(path):
+            return None
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        if data.get("phase") == "diagram":
+            data["phase"] = "spec"
+        return data
+
+    def __getattr__(self, name):
+        return getattr(importlib.import_module("tdq_state"), name)
+
+
+tdq_state = _LazyTdqState()
 
 TIMING_REL = os.path.join("docs", "tdq", "timing.jsonl")
 TELEMETRY_REL = os.path.join("docs", "tdq", ".tdq-agent-telemetry.jsonl")
@@ -577,6 +623,126 @@ def _compact_sources_fields(record, max_accepted=MAX_COMPACT_SOURCES):
     return out
 
 
+def _snap_fingerprints(paths):
+    fps = []
+    for path in paths:
+        try:
+            st = path.stat()
+        except OSError:
+            return None
+        fps.append([os.path.normcase(str(path)), st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns])
+    return fps
+
+
+def _snap_context(resolved_dir, state, transcript_dir, host, session_ids, cache):
+    if cache not in ("auto", "incremental") or read_transcripts is not _ORIG_READ_TRANSCRIPTS:
+        return None
+    cache_dir = tdq_transcript_cache._request_directory(resolved_dir, state["active_request"], "auto")
+    if cache_dir is None:
+        return None
+    norm_host = "antigravity" if host == "agy" else host
+    min_mtime = tdq_transcript._min_mtime_from_started(state.get("started_at"))
+    paths = tdq_transcript._candidate_paths(resolved_dir, transcript_dir, norm_host, None, min_mtime=min_mtime)
+    fps = _snap_fingerprints(paths)
+    if not fps:
+        return None
+    rt_sids = tdq_transcript._runtime_agy_sessions(resolved_dir) if norm_host in ("auto", "antigravity") else set()
+    sids = [session_ids] if isinstance(session_ids, str) else list(session_ids or ())
+    key = {
+        "project": tdq_transcript.normalize_project(resolved_dir),
+        "host": norm_host,
+        "sessions": sorted(sids),
+        "transcript_dir": str(Path(transcript_dir).resolve()) if transcript_dir else None,
+        "started_at": state.get("started_at"),
+        "runtime_sessions": sorted(rt_sids),
+        "parser": tdq_transcript.PARSER_VERSION,
+        "files": fps,
+        "schema": 4,
+    }
+    return cache_dir, key, cache_dir / f"snap-{tdq_transcript_cache._digest(key)[:24]}.json"
+
+
+def _snap_local(entry, cache_dir):
+    try:
+        return entry.parent.resolve() == cache_dir.resolve() and not entry.is_symlink()
+    except OSError:
+        return False
+
+
+def _load_snap(ctx):
+    if ctx is None:
+        return None
+    cache_dir, key, entry = ctx
+    if not _snap_local(entry, cache_dir):
+        return None
+    try:
+        st = entry.stat()
+        if (st.st_size > tdq_transcript_cache.DEFAULT_MAX_BYTES
+                or time.time() - st.st_mtime > tdq_transcript_cache.DEFAULT_MAX_AGE):
+            return None
+        env = json.loads(entry.read_bytes())
+        payload_raw = env["payload_raw"]
+        if (env.get("key") != key
+                or env.get("digest") != hashlib.sha256(payload_raw.encode("utf-8")).hexdigest()):
+            return None
+        payload = json.loads(payload_raw)
+        utc = datetime.timezone.utc
+        ts_to_dt = datetime.datetime.fromtimestamp
+        raw_iv = payload["intervals"]
+        intervals = {
+            kind: [(ts_to_dt(a, utc), ts_to_dt(b, utc)) for a, b in raw_iv[kind]]
+            for kind in ("api", "tool", "job")
+        }
+        obs = raw_iv["observed"]
+        intervals["observed"] = (
+            intervals[obs[5:]]
+            if isinstance(obs, str) and obs.startswith("same:")
+            else [(ts_to_dt(a, utc), ts_to_dt(b, utc)) for a, b in obs]
+        )
+        return intervals, payload["quality"], payload["attribution"], payload["compacted"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _write_snap(ctx, intervals, quality, attribution, compacted, start):
+    if ctx is None:
+        return
+    cache_dir, key, entry = ctx
+    if not _snap_local(entry, cache_dir):
+        return
+    clipped = {
+        kind: [[a.timestamp(), b.timestamp()] for a, b in intervals[kind] if start is None or b >= start]
+        for kind in ("api", "tool", "job", "observed")
+    }
+    if clipped["observed"] == clipped["tool"]:
+        clipped["observed"] = "same:tool"
+    payload_raw = json.dumps(
+        {"intervals": clipped, "quality": quality, "attribution": attribution, "compacted": compacted},
+        ensure_ascii=True, separators=(",", ":"),
+    )
+    digest = hashlib.sha256(payload_raw.encode("utf-8")).hexdigest()
+    temp = entry.parent / (".ts-" + uuid.uuid4().hex + ".tmp")
+    try:
+        raw = json.dumps({"key": key, "digest": digest, "payload_raw": payload_raw},
+                         ensure_ascii=True, separators=(",", ":")).encode("utf-8")
+        if len(raw) > tdq_transcript_cache.DEFAULT_MAX_BYTES:
+            return
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        if not _snap_local(entry, cache_dir):
+            return
+        with temp.open("xb") as fh:
+            fh.write(raw)
+        temp.replace(entry)
+    except OSError:
+        _log("timing-snap: write-unavailable")
+    finally:
+        try:
+            if _snap_local(temp, cache_dir):
+                temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def tong_hop(state, ket_thuc, transcript_dir=None, *, project_dir=None, host="auto", session_ids=None,
              cache="off", cache_stats=None):
     """Return timing v2; retain the legacy positional caller and never write state."""
@@ -586,29 +752,39 @@ def tong_hop(state, ket_thuc, transcript_dir=None, *, project_dir=None, host="au
     diagnostics = []
     windows = cua_so_phase(state, ket_thuc, diagnostics)
     resolved_dir = project_dir or tdq_state.resolve_project_dir()
-    source = read_transcripts(resolved_dir, transcript_dir,
-                              host=host, session_ids=session_ids, cache=cache,
-                              request_id=state["active_request"], cache_stats=cache_stats,
-                              started_at=state.get("started_at"))
-    intervals = _prepared_intervals(source["spans"])
+    ctx = _snap_context(resolved_dir, state, transcript_dir, host, session_ids, cache)
+    hit = _load_snap(ctx)
+    if hit is not None:
+        intervals, qualities, attribution, compacted = hit
+        if cache_stats is not None:
+            cache_stats["hits"] = cache_stats.get("hits", 0) + 1
+        _log("timing-snap: hit")
+    else:
+        source = read_transcripts(resolved_dir, transcript_dir,
+                                  host=host, session_ids=session_ids, cache=cache,
+                                  request_id=state["active_request"], cache_stats=cache_stats,
+                                  started_at=state.get("started_at"))
+        intervals = _prepared_intervals(source["spans"])
+        qualities, attribution = source["quality"], source["attribution"]
+        compacted = _compact_sources_fields({"sources": source["sources"]})
+        _write_snap(ctx, intervals, qualities, attribution, compacted, start)
     wall = None
     if start is not None and end is not None and end >= start:
         wall = (end - start).total_seconds()
         intervals = {kind: _clip_intervals(values, start, end) for kind, values in intervals.items()}
-    phases = _phase_totals(windows, intervals, source["quality"], diagnostics)
+    phases = _phase_totals(windows, intervals, qualities, diagnostics)
     roles = role_summary(resolved_dir, slug=state["active_request"])
     for reason in sorted(set(diagnostics)):
         _log(f"timing diagnostics: {reason}")
-    compacted = _compact_sources_fields({"sources": source["sources"]})
     payload = {
         "schema_version": 2, "slug": state["active_request"], "lane": state.get("lane"),
         "started_at": state.get("started_at"),
         "closed_at": ket_thuc.isoformat() if isinstance(ket_thuc, datetime.datetime) else ket_thuc,
         "treo_tuong_giay": wall, "model_giay": None, "phases": phases,
-        "metrics": _metrics(intervals, wall, source["quality"]),
+        "metrics": _metrics(intervals, wall, qualities),
         "sources": compacted["sources"],
         "rejected_counts": compacted["rejected_counts"],
-        "attribution": source["attribution"],
+        "attribution": attribution,
         "current_phase": windows[-1][0] if windows else None,
         "diagnostics": sorted(set(diagnostics)),
         "role_telemetry": roles,
@@ -839,6 +1015,7 @@ def _cli_time(value):
 
 
 def _build_parser():
+    import argparse
     parser = argparse.ArgumentParser(
         prog="tdq_timing.py",
         description="Time a TDQ request: wall clock, observed spans and data quality.")
@@ -853,8 +1030,9 @@ def _build_parser():
     parser.add_argument("--slug", help="optional request slug filter for `roles`")
     parser.add_argument("--host", choices=("auto", "claude", "codex", "antigravity", "agy"), default="auto")
     parser.add_argument("--session-id", action="append", default=[], help="select a session; repeatable")
-    parser.add_argument("--transcript-cache", choices=("off", "auto"), default="off",
-                        help="request-local normalized parse cache (default: off)")
+    parser.add_argument("--transcript-cache", choices=("off", "auto", "incremental"),
+                        default="incremental",
+                        help="request-local normalized parse cache (default: incremental)")
     return parser
 
 

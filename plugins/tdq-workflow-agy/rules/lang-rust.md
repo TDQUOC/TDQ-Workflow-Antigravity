@@ -1,6 +1,7 @@
 ---
 trigger: glob
 globs: "**/*.rs"
+description: Rust production safety rules enforcing Result error propagation and cargo check/test verification.
 ---
 
 # Rust Rules

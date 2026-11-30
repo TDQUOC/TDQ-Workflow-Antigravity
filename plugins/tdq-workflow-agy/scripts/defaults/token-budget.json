@@ -1,0 +1,26 @@
+{
+  "skills/tdq-deep/references/soul.md": {
+    "sha256": "46c9eea0b93a4d1873c06caa66c10d83747c806ba0f3d7bdcad9ca5e14a578ca",
+    "token": 2310
+  },
+  "skills/tdq-plan/references/plan-template.md": {
+    "sha256": "093d88785ce21ae60b6ea0684b4c539a691853827585d19742d28c77d4a10f2b",
+    "token": 2206
+  },
+  "skills/tdq-qc-report/references/qc.md": {
+    "sha256": "a377452a70de036e4324e69c430748c2ffd340ec5bddf6de9984e4f8a7755f69",
+    "token": 1456
+  },
+  "skills/tdq-qc-report/references/report-template.md": {
+    "sha256": "fec3911ef72c8de098cf6fc86743a721ecbba47ac5ce83b4387b8fd581e59052",
+    "token": 1661
+  },
+  "skills/tdq-spec/references/archify-ba.md": {
+    "sha256": "a11e3bc50b8b35d196d7ecb315cba4ce4bd3c8f721805e8f4a5a027605b41df6",
+    "token": 1313
+  },
+  "skills/tdq-spec/references/spec-template.md": {
+    "sha256": "6f27a95ff4dfdaab5dd042a30ea62c5159105e6d843e94617a566c40e30fc5f1",
+    "token": 2507
+  }
+}

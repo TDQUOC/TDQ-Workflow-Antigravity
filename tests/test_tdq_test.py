@@ -46,8 +46,8 @@ class RepoTam(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.goc, ignore_errors=True)
         ghi(self.goc, "scripts/lib_a.py", "X = 1\n")
         ghi(self.goc, "scripts/lib_b.py", "import lib_a\n")
-        ghi(self.goc, "hooks/scripts/_common.py", "Y = 2\n")
-        ghi(self.goc, "hooks/scripts/stop_gate.py",
+        ghi(self.goc, "plugins/tdq-workflow-agy/scripts/_common.py", "Y = 2\n")
+        ghi(self.goc, "plugins/tdq-workflow-agy/scripts/stop_gate.py",
             "def main():\n    from _common import Y\n    return Y\n")
         ghi(self.goc, "skills/a/SKILL.md", "# a\n")
         ghi(self.goc, "skills/b/SKILL.md", "# b\n")
@@ -81,7 +81,7 @@ class BanKinhCoBanTest(RepoTam):
 
     def test_ban_kinh_import_trong_ham_cung_tinh(self):
         ghi(self.goc, "tests/test_sg.py", "import stop_gate\n")
-        mods, _ = self.ban_kinh("hooks/scripts/_common.py")
+        mods, _ = self.ban_kinh("plugins/tdq-workflow-agy/scripts/_common.py")
         self.assertEqual(mods, ["test_sg.py"])
 
     def test_ban_kinh_tap_rong(self):
@@ -100,14 +100,14 @@ class TienTrinhConTest(RepoTam):
         ghi(self.goc, "tests/test_qua_tien_trinh.py",
             "from helper import run_hook\n"
             "def test_x():\n    run_hook(\"stop_gate.py\", {})\n")
-        mods, ly_do = self.ban_kinh("hooks/scripts/stop_gate.py")
+        mods, ly_do = self.ban_kinh("plugins/tdq-workflow-agy/scripts/stop_gate.py")
         self.assertIsNone(ly_do)
         self.assertEqual(mods, ["test_qua_tien_trinh.py"])
 
     def test_ban_kinh_tien_trinh_con_qua_module_bi_import(self):
         """Đổi `_common.py` → test gọi `stop_gate.py` (import `_common`) cũng được chọn."""
         ghi(self.goc, "tests/test_qua_tien_trinh.py", "run_hook('stop_gate.py', {})\n")
-        mods, _ = self.ban_kinh("hooks/scripts/_common.py")
+        mods, _ = self.ban_kinh("plugins/tdq-workflow-agy/scripts/_common.py")
         self.assertEqual(mods, ["test_qua_tien_trinh.py"])
 
 
@@ -152,7 +152,7 @@ class QuetThuMucTest(RepoTam):
             self.assertEqual(mods, ["test_duyet_skills.py"], f)
 
     def test_ban_kinh_quet_thu_muc_khong_chon_khi_sua_hooks(self):
-        mods, _ = self.ban_kinh("hooks/scripts/stop_gate.py")
+        mods, _ = self.ban_kinh("plugins/tdq-workflow-agy/scripts/stop_gate.py")
         self.assertNotIn("test_duyet_skills.py", mods)
 
     def test_ban_kinh_quet_thu_muc_qua_tham_so_ham(self):
@@ -162,7 +162,7 @@ class QuetThuMucTest(RepoTam):
             "def duyet(goc):\n    return list(os.walk(goc))\n"
             "def test_x():\n    duyet(SKILLS)\n")
         self.assertIn("test_tham_so.py", self.ban_kinh("skills/a/SKILL.md")[0])
-        self.assertNotIn("test_tham_so.py", self.ban_kinh("hooks/scripts/stop_gate.py")[0])
+        self.assertNotIn("test_tham_so.py", self.ban_kinh("plugins/tdq-workflow-agy/scripts/stop_gate.py")[0])
 
     def test_ban_kinh_quet_thu_muc_vong_for_va_path_glob(self):
         ghi(self.goc, "tests/test_vong_for.py",
@@ -222,9 +222,9 @@ class CaDaDoTest(unittest.TestCase):
         cls.tong = len(tdq_test.tat_ca_module(ROOT))
 
     def test_ban_kinh_ca_da_do_stop_gate(self):
-        mods, ly_do = tdq_test.ban_kinh(["hooks/scripts/stop_gate.py"], ROOT)
+        mods, ly_do = tdq_test.ban_kinh(["scripts/mcp_policy.py"], ROOT)
         self.assertIsNone(ly_do)
-        self.assertIn("test_stop_gate.py", mods)
+        self.assertIn("test_mcp_policy_v2.py", mods)
         self.assertLessEqual(len(mods), 20, mods)
 
     def test_ban_kinh_ca_da_do_qc_md(self):

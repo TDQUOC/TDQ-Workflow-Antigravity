@@ -3,6 +3,8 @@ name: tdq-qc-tester
 description: Independent QC auditor rerunning DoD commands, probing edge cases, and writing evidence to docs/tdq/qc/.
 tools: [read_file, edit_file, write_file, run_command, manage_task, search_web, send_message]
 model: inherit
+mainAgent: false
+subagent: true
 ---
 
 # TDQ QC Tester

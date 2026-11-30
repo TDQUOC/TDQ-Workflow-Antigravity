@@ -127,6 +127,9 @@ SKILL_LINE_LIMITS = {
     # 2026-10-25: two browser MCP skills added in 0.74.0 (measured 51 and 77 lines; caps leave 9 and 8).
     "tdq-browser-research": 60,
     "tdq-browser-test": 85,
+    # 2026-11-29: v2.0.0 skills capped explicitly alongside tdq-spec/tdq-plan/tdq-setup (ISS-20).
+    "tdq-deep": 100,
+    "tdq-qc-report": 100,
 }
 MAX_LINES_ANY = 500
 MAX_SENTENCE_WORDS = 40
@@ -1210,8 +1213,109 @@ def rule_cli_docs(doc, out):
     out.extend(validate_cli_flags(doc, repo_root=repo_root))
 
 
+# --------------------- R17: Plain Chat Turn Approval UX (no legacy AskUserQuestion or gate popups)
+
+_R17_SKILL_RE = re.compile(r"(?:^|/)skills/([^/]+)/SKILL\.md$")
+_R17_REF_RE = re.compile(r"(?:^|/)skills/([^/]+)/(?:.+/)?references/.+\.md$")
+_R17_RULE_RE = re.compile(r"(?:^|/)rules/[^/]+\.md$")
+_R17_LEGACY_TOOL_RE = re.compile(r"\bAskUserQuestion\b")
+_R17_ASK_Q_RE = re.compile(r"\bask_question\b")
+_R17_CLAUSE_SPLIT_RE = re.compile(r";\s*|[.!?](?:\s+|$)")
+_R17_NEGATED_ASK_RE = re.compile(
+    r"(?:\b(?:never|do\s+not|don't|cannot|can't|ban(?:ned)?|forbid(?:den)?|avoid|without|zero|no)\b"
+    r"|instead\s+of|rather\s+than)[^;\n]{0,40}\bask_question\b",
+    re.IGNORECASE,
+)
+_R17_APPROVAL_GATE_RE = re.compile(r"\b(?:approv\w*|commit|merge|confirm)\b", re.IGNORECASE)
+_R17_QUICK_GATE_RE = re.compile(r"\b(?:quick|mini-plan|express)\b", re.IGNORECASE)
+_R17_DISAMBIG_RE = re.compile(r"\b(?:ambiguit\w*|disambiguat\w*|clarif\w*|interview)\b", re.IGNORECASE)
+_R17_PRESENT_RE = re.compile(
+    r"\b(?:present|post|show|print|output)\b[^\n]{0,80}\b(?:summary|links?|clickable)\b",
+    re.IGNORECASE,
+)
+_R17_CHAT_TURN_RE = re.compile(
+    r"\b(?:plain\s+chat(?:\s+turn)?|in\s+chat|chat\s+turn|chat\s+reply|reply\s+in\s+chat|user(?:'s)?\s+reply)\b",
+    re.IGNORECASE,
+)
+_R17_GATE_SKILLS = ("tdq-spec", "tdq-plan", "tdq-qc-report")
+_R17_CHECK2_SKILLS = _R17_GATE_SKILLS + ("tdq-deep",)
+
+
+def _r17_scope(path: str) -> tuple[str | None, str | None]:
+    """Return ('skill'|'reference'|'rule', skill_name) when `path` is under skills/ or rules/."""
+    norm = os.path.abspath(path).replace("\\", "/")
+    m_skill = _R17_SKILL_RE.search(norm)
+    if m_skill:
+        return "skill", m_skill.group(1)
+    m_ref = _R17_REF_RE.search(norm)
+    if m_ref:
+        return "reference", m_ref.group(1)
+    if _R17_RULE_RE.search(norm) and "/references/rules/" not in norm:
+        return "rule", None
+    return None, None
+
+
+def _r17_has_gate_ask_question(line: str) -> bool:
+    """Return True when a line positively instructs calling `ask_question` at an approval gate."""
+    if not _R17_ASK_Q_RE.search(line):
+        return False
+    for clause in _R17_CLAUSE_SPLIT_RE.split(line):
+        if not _R17_ASK_Q_RE.search(clause):
+            continue
+        if _R17_NEGATED_ASK_RE.search(clause):
+            continue
+        if _R17_APPROVAL_GATE_RE.search(clause):
+            return True
+        if _R17_QUICK_GATE_RE.search(clause) and not _R17_DISAMBIG_RE.search(clause):
+            return True
+    return False
+
+
+def _r17_line_allowed_first(doc: Doc) -> bool:
+    """Return True when line 1 carries a file-level R17 exemption comment."""
+    if not doc.lines:
+        return False
+    found = ALLOW.search(doc.lines[0])
+    return bool(found) and found.group(1) == "R17"
+
+
+def r17_loi(doc: Doc) -> list[str]:
+    """Check R17 Plain Chat Approval UX on scoped skills, references, and rules."""
+    kind, skill_name = _r17_scope(doc.path)
+    if kind is None:
+        return []
+    out: list[str] = []
+    check2_active = kind == "rule" or skill_name in _R17_CHECK2_SKILLS
+    for idx, line in enumerate(doc.lines):
+        if _R17_LEGACY_TOOL_RE.search(line):
+            _report(out, doc, idx, "R17",
+                    "legacy `AskUserQuestion` is banned — use plain chat turn "
+                    "(or `ask_question` for disambiguation only)")
+        elif check2_active and _r17_has_gate_ask_question(line):
+            _report(out, doc, idx, "R17",
+                    "approval gate must use plain chat turn, not `ask_question`")
+    if kind == "skill" and skill_name in _R17_GATE_SKILLS and not _r17_line_allowed_first(doc):
+        prose = "\n".join(line for i, line in enumerate(doc.lines) if not doc.in_fence[i])
+        if not (_R17_PRESENT_RE.search(prose) and _R17_CHAT_TURN_RE.search(prose)):
+            out.append(
+                f"{doc.path}:1: [R17] {skill_name}/SKILL.md must instruct presenting "
+                "summary/clickable links in a plain chat turn for approval"
+            )
+    return out
+
+
+def rule_r17(doc, out):
+    """Enforce R17 Plain Chat Approval UX across skills, references, and rules."""
+    kind, _ = _r17_scope(doc.path)
+    if kind is None:
+        return
+    findings = r17_loi(doc)
+    _log(f"R17 {os.path.basename(doc.path)} → {len(findings)} finding(s)")
+    out.extend(findings)
+
+
 RULES = [rule_r1, rule_r2, rule_r3, rule_r4, rule_r5, rule_r6, rule_r7, rule_r8,
-         rule_r9, rule_r10, rule_r11, rule_r15, rule_cli_docs]
+         rule_r9, rule_r10, rule_r11, rule_r15, rule_cli_docs, rule_r17]
 
 # Directories holding records / machine-generated files — bound by R8 only, see lint_file().
 OUTPUT_DIRS = (os.path.join("docs", "tdq"), os.path.join("docs", "workinglog"),

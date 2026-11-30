@@ -1,6 +1,7 @@
 ---
 trigger: glob
 globs: "**/*.ts, **/*.tsx, **/*.js, **/*.jsx"
+description: TypeScript and JavaScript rules for LSP symbol queries, strict boundary typing, and resource disposal.
 ---
 
 # TypeScript & JS Rules

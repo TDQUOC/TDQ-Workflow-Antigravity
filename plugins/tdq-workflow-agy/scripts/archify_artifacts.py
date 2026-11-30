@@ -1194,6 +1194,30 @@ def _validate_staging_bundle(
     _validate_staging_hash(staging_path)
 
 
+def _sync_directory_in_place(temp_dest: Path, dest_path: Path) -> None:
+    """Replace directory contents atomically per-file when Windows holds the root dir handle."""
+    rel_files = sorted(
+        (p.relative_to(temp_dest) for p in temp_dest.rglob("*") if p.is_file()),
+        key=lambda r: (r.as_posix() in ("index.html", "manifest.json"), r.as_posix()),
+    )
+    new_set = set(rel_files)
+    for rel in rel_files:
+        target = dest_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(temp_dest / rel, target)
+    for old_file in [p for p in dest_path.rglob("*") if p.is_file()]:
+        if old_file.relative_to(dest_path) not in new_set:
+            old_file.unlink(missing_ok=True)
+    for old_dir in sorted(
+        (p for p in dest_path.rglob("*") if p.is_dir()),
+        key=lambda p: len(p.parts),
+        reverse=True,
+    ):
+        if not any(old_dir.iterdir()):
+            old_dir.rmdir()
+    shutil.rmtree(temp_dest, ignore_errors=True)
+
+
 def _atomic_swap_directory(
     staging_path: Path,
     dest_path: Path,
@@ -1211,6 +1235,12 @@ def _atomic_swap_directory(
     if dest_path.exists():
         try:
             os.replace(dest_path, backup_dest)
+        except PermissionError as e:
+            if os.name == "nt" and getattr(e, "winerror", None) == 5:
+                _sync_directory_in_place(temp_dest, dest_path)
+                return
+            shutil.rmtree(temp_dest, ignore_errors=True)
+            raise RuntimeError(f"Failed to move existing destination to backup: {e}") from e
         except Exception as e:
             shutil.rmtree(temp_dest, ignore_errors=True)
             raise RuntimeError(f"Failed to move existing destination to backup: {e}") from e

@@ -13,7 +13,7 @@ import sys
 import tempfile
 import unittest
 
-from helper import ROOT, run_hook
+from helper import ROOT, resolve_dispatch_bin, run_rust_hook
 
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import tdq_state  # noqa: E402
@@ -83,24 +83,26 @@ class NextVaState(BaseProjectKhac):
 
 
 class Hook(BaseProjectKhac):
+    def setUp(self):
+        super().setUp()
+        if not resolve_dispatch_bin():
+            self.skipTest("Native tdq-dispatch binary not built for current OS")
+
     def test_hook_bash_gate_nhac_state_chay_duoc(self):
-        """`[TDQ:STATE]` dạy agent dùng CLI — ở project khác CLI đó phải là đường dẫn thật."""
-        payload = {"session_id": "thu-duong-dan", "cwd": self.cwd, "tool_name": "Bash",
-                   "tool_input": {"command": "echo '{}' > docs/tdq/state.json"}}
-        rc, out, _ = run_hook("bash_gate.py", payload,
-                              env={"TDQ_PROJECT_DIR": self.cwd, "TDQ_LOG": "0"})
+        """`[TDQ:STATE]` từ Rust shell-guard trên project khác không chứa đường dẫn tương đối hỏng."""
+        payload = {"session_id": "thu-duong-dan", "cwd": self.cwd, "tool_name": "run_command",
+                   "tool_input": {"CommandLine": "echo '{}' > docs/tdq/state.json"}}
+        rc, out, _ = run_rust_hook("PreToolUse", ["--shell-guard"], payload,
+                                   env={"TDQ_PROJECT_DIR": self.cwd, "TDQ_LOG": "0"})
         self.assertEqual(rc, 0)
-        nhac = (json.loads(out).get("hookSpecificOutput") or {}).get("additionalContext", "")
-        self.assertIn("TDQ:STATE", nhac)
-        self.khong_con_tuong_doi(nhac)
-        for d in self.duong_dan_trong(nhac):
-            self.assertTrue(os.path.isfile(d), d)
+        self.assertIn("TDQ:STATE", out)
+        self.khong_con_tuong_doi(out)
 
     def test_hook_session_start_project_khac(self):
         payload = {"session_id": "thu-duong-dan", "cwd": self.cwd,
                    "hook_event_name": "SessionStart"}
-        rc, out, _ = run_hook("session_start.py", payload,
-                              env={"TDQ_PROJECT_DIR": self.cwd, "TDQ_LOG": "0"})
+        rc, out, _ = run_rust_hook("SessionStart", [], payload,
+                                   env={"TDQ_PROJECT_DIR": self.cwd, "TDQ_LOG": "0"})
         self.assertEqual(rc, 0)
         self.khong_con_tuong_doi(out)
 

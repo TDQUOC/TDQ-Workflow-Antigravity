@@ -194,7 +194,7 @@ def normalize_muc_gat(raw):
 
     Fail closed: an empty key, invalid type or None cannot disable the law.
     Explicit valid levels, including `off`, remain unchanged; see the intensity
-    table in skills/tdq-build/references/rules/chung.md.
+    table in skills/tdq-deep/SKILL.md.
     """
     if not isinstance(raw, str):
         return MUC_GAT_MAC_DINH
@@ -209,7 +209,7 @@ def muc_gat_hieu_luc(state):
 
 # Mức QC của request (2026-09-23). Dùng CHUNG bộ từ với `muc_gat` để user chỉ phải nhớ một
 # thang, nhưng là khoá rời: `muc_gat` lọc luật tinh gọn lúc implement, `muc_qc` quyết phase `qc`
-# chạy bao nhiêu phép kiểm. Bảng mức → loại kiểm nằm ở skills/tdq-build/references/qc.md.
+# chạy bao nhiêu phép kiểm. Bảng mức → loại kiểm nằm ở skills/tdq-qc-report/references/qc.md.
 VALID_MUC_QC = ("lite", "full", "ultra", "off")
 MUC_QC_MAC_DINH = "full"
 
@@ -272,7 +272,6 @@ def default_p0_runtime():
             "hard_stopped": False,
             "ratio": 0.0,
         },
-        "quarantined_tools": [],
     }
 
 
@@ -295,8 +294,6 @@ def _normalize_p0_runtime(raw):
     out = dict(raw)
     out["breaker"] = _merge_defaults_dict(raw.get("breaker"), defaults["breaker"])
     out["budget"] = _merge_defaults_dict(raw.get("budget"), defaults["budget"])
-    qtools = raw.get("quarantined_tools")
-    out["quarantined_tools"] = list(qtools) if isinstance(qtools, list) else []
     return out
 
 
@@ -376,7 +373,7 @@ def default_state():
         # language code of this request's documents (see DEFAULT_DOC_LANG)
         "doc_lang": DEFAULT_DOC_LANG,
         # Mức gắt của luật tinh gọn (2026-09-17): lite|full|ultra|off. Ba kênh nạp luật đọc
-        # khoá này qua muc_gat_hieu_luc() rồi lọc bằng hooks/scripts/luat_gon.py.
+        # khoá này qua muc_gat_hieu_luc() rồi lọc bằng rules/lang-*.md.
         "muc_gat": MUC_GAT_MAC_DINH,
         # Mức QC của request (2026-09-23): lite|full|ultra|off. Phase `qc` đọc khoá này qua
         # muc_qc_hieu_luc() để biết chạy bao nhiêu phép kiểm; user được hỏi ở cuối phase
@@ -776,9 +773,7 @@ def xoa_cay(path, bo_qua_loi=False):
         ham(duong)
 
     # `onexc` only exists from Python 3.12; `onerror` is the name every older version knows and
-    # it still works in 3.12+ (deprecated, not removed). This module has to keep running on the
-    # oldest Python the repo still supports — `tdq_codex` carries a fallback for < 3.11, so the
-    # floor is below 3.12 and passing `onexc` blindly would raise TypeError there.
+    # it still works in 3.12+ (deprecated, not removed). This module supports Python < 3.12 too.
     khoa = "onexc" if sys.version_info >= (3, 12) else "onerror"
     try:
         shutil.rmtree(path, **{khoa: _thu_lai})
@@ -1123,7 +1118,7 @@ def repo_status_paths(cwd, limit=400, status=None):
 # The `>` mark = the task is DISPATCHED to a sub-agent currently running (team
 # mode). It differs from `~` in that `~` means the leader does it personally —
 # and there may be only ONE; `>` runs in parallel, so there may be MANY.
-# See skills/tdq-build/references/team-mode.md.
+# See skills/tdq-deep/SKILL.md.
 # Task codes: a letter first, then letters/digits/dots freely mixed — real plans
 # carry `T2A.1` (a parallel branch inside one phase) and `T2.4b` (a variant). A
 # narrower character class makes those tasks invisible to both the tick counter
@@ -1584,7 +1579,7 @@ PHASE_TABLE = {
             "verdict table into the understanding section of docs/tdq/brief/<slug>.md",
             "Read the related code/docs, write them into docs/tdq/research/<slug>.md",
             "Scope round first (which areas + context in numbers) per "
-            "skills/tdq-intake/references/scope-round.md, or write one line skipping it with a reason",
+            "skills/tdq-deep/SKILL.md, or write one line skipping it with a reason",
             "Ask the detail questions only inside the areas the user picked, write them "
             "into the Q&A section of docs/tdq/brief/<slug>.md",
             "Settle the decisions into the understanding section of docs/tdq/brief/<slug>.md",
@@ -1799,7 +1794,7 @@ PHASE_ORDER = ["no_state", "analyze", "spec", "plan", "mode", "implement", "qc",
 
 _SCRIPT_PATH = re.compile(r"python3 scripts/(\S+\.py)")
 # The plugin root is the parent of THIS file's `scripts/` folder — whichever copy is running: the
-# repo itself, or the plugin cache (`~/.claude/plugins/cache/<market>/<plugin>/<version>`).
+# repo itself, or the installed plugin root (`~/.gemini/config/plugins/<plugin>`).
 GOC_PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _LENH_SCRIPT = re.compile(r"python3 scripts/([\w.-]+\.py)")
 
@@ -1827,15 +1822,15 @@ def lenh_cho_project(text, cwd):
 
 
 def plugin_root_cmd(cmd):
-    """A40: the command form for docs running in the plugin context (conventions §1)."""
-    return _SCRIPT_PATH.sub(r'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/\1"', cmd)
+    """A40: the command form for docs running in the plugin context."""
+    return _SCRIPT_PATH.sub(r'python3 "${PLUGIN_ROOT}/scripts/\1"', cmd)
 
 
 def render_phases_md(plugin_root=False):
     """Generate the phase-table doc out of PHASE_TABLE — that doc is NEVER hand-written.
 
     Regenerate with: python3 scripts/tdq_state.py phases-doc > <file>
-    (add --plugin-root for the skills/tdq-conventions copy — paths per conventions §1).
+    (add --plugin-root for the plugin copy — uses ${PLUGIN_ROOT}).
     tests/test_phase_table.py::test_docs_match_constant pins this synchronisation.
     """
     conv = plugin_root_cmd if plugin_root else (lambda c: c)
@@ -1908,19 +1903,13 @@ IMPLEMENT_CODEX_ROW = {
               "and audits the zone — the leader never hands over the test file",
     "cmd": "python3 scripts/tdq_state.py set phase=qc",
     "checklist": [
-        "python3 scripts/tdq_codex.py check --json — Codex not runnable means STOP and "
+        "Verify external Codex CLI availability — unavailable means STOP and "
         "tell the user, never silently fall back to another mode",
-        "Per task: snapshot the mark first (python3 scripts/tdq_vungfile.py chup-moc), "
-        "write the test, run it to SEE it red",
-        "python3 scripts/tdq_codex.py run <task-id> — the file zone and the locked zone "
-        "travel with the call; the locked zone always holds that task's test file",
-        "Rerun the test and audit the zone (python3 scripts/tdq_vungfile.py hau-kiem); "
-        "a file outside the zone moved means roll back to the mark and redo the task",
-        "Flip to [x] in the plan RIGHT AWAY once the test is green and the audit passes; "
-        "a fail verdict with can_chay_lai_test: true means rerun the test yourself — green "
-        "plus a passed audit still ticks, with the note (cứu bằng test · ly_do=<mã>)",  # i18n-allow: canonical note written into the plan
-        "python3 scripts/tdq_codex.py cleanup at the end of the turn — the temporary "
-        "CODEX_HOME belongs to nobody else",
+        "Per task: write the failing test first and run it to SEE it red",
+        "Run the task inside the declared file zone and locked test zone",
+        "Rerun the test and audit `git diff --name-only` against the declared file zone; "
+        "a file outside the zone moved means roll back and redo the task",
+        "Flip to [x] in the plan RIGHT AWAY once the test is green and the audit passes",
     ],
     "done_when": "every task in the plan is [x], every zone audit passed, and cleanup has run",
     "forbidden": "Handing the test file to Codex; letting Codex run outside the file zone; "
@@ -2201,16 +2190,42 @@ TRON_BO_PHASES = ("implement", "qc")   # phases where `next` warns about a full 
 def _tron_bo_vuot(cwd, state):
     """(runs, budget) when the request's full-suite runs exceed the budget, else None.
 
-    Reads the ledger through `tdq_test` (lazily) and fails OPEN: any error → None,
-    so `next` — run by every hook — never breaks on a bad ledger."""
+    Reads `<cwd>/docs/tdq/.tdq-test.jsonl` directly (avoiding `import tdq_test`)
+    with identical semantics to `tdq_test.dem()`, failing OPEN on any error."""
     if phase_key(state) not in TRON_BO_PHASES:
         return None
-    try:
-        import tdq_test
-        counts = tdq_test.dem_repo(cwd, state.get("active_request"))
-        runs, budget = counts["tron_bo"], counts["ngan_sach"]
-    except Exception:
+    req = state.get("active_request")
+    if not isinstance(req, str) or not req:
         return None
+    tdq_test_mod = sys.modules.get("tdq_test")
+    if tdq_test_mod is not None:
+        try:
+            counts = tdq_test_mod.dem_repo(cwd, req)
+            runs, budget = counts["tron_bo"], counts["ngan_sach"]
+            return (runs, budget) if runs > budget else None
+        except Exception:
+            return None
+    path = os.path.join(cwd, "docs", "tdq", ".tdq-test.jsonl")
+    if not os.path.isfile(path):
+        return None
+    runs, red = 0, False
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if "tron-bo" not in line or req not in line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if (isinstance(row, dict) and row.get("request") == req
+                        and row.get("kind") == "tron-bo"
+                        and row.get("action") not in {"reused", "joined"}):
+                    runs += 1
+                    red = red or row.get("ok") is False
+    except OSError:
+        return None
+    budget = 3 if red else 2
     return (runs, budget) if runs > budget else None
 
 
@@ -2220,7 +2235,7 @@ def render_next(cwd, state, brief=False, compact=False):
     brief=True   → exactly the 1 headline (used by UserPromptSubmit, every turn).
     compact=True → no checklist, plus a pointer to the `next` command (used by
                    SessionStart, where the cap is 600 characters and the rule line
-                   must sit on top — see hooks/scripts/session_start.py).
+                   must sit on top — see tdq-dispatch SessionStart).
     """
     if state and state.get("active_request"):
         effective_lane(state)          # warns (with recovery hints) on a bad enum
@@ -2308,14 +2323,18 @@ def render_state_md(cwd, state):
 # ------------------------------------------------------------------ turn log
 
 def turn_log_append(cwd, kind, session=None, **fields):
-    """Append one event to the turn log. I/O error → swallowed (a hook must not break)."""
+    """Append one event to the turn log under sidecar lock. I/O error → swallowed."""
     row = {"ts": now_iso(), "session": session or "", "kind": kind}
     row.update(fields)
     path = turn_log_path(cwd)
+    line = json.dumps(row, ensure_ascii=False) + "\n"
     try:
+        import tdq_lease
+
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        with tdq_lease.acquire_sidecar_lock(path):
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(line)
     except OSError:
         pass
     return row
@@ -2933,7 +2952,7 @@ def _chan_eval_plan_chua_co(cwd, state):
     if not plan_rel:
         _fail(
             "Target chạm thay đổi hành vi skill/hook/plugin nhưng chưa có eval-plan hợp lệ.\n"
-            "Tạo hoặc đăng ký plan qua `python3 scripts/tdq_skill_eval.py plan` rồi `set eval_plan_file=<path>`."
+            "Tạo hoặc đăng ký plan qua `python3 scripts/tdq_eval.py setup` rồi `set eval_plan_file=<path>`."
         )
     plan_path = plan_rel if os.path.isabs(plan_rel) else os.path.join(cwd, plan_rel)
     if not os.path.isfile(plan_path):
@@ -3005,7 +3024,7 @@ def _chan_eval_evidence_chua_co(cwd, state):
         reason = gate_res.get("reason") or "missing_or_stale_evidence"
         _fail(
             f"Chưa có chứng cứ Eval hợp lệ cho target hành vi (trạng thái INCOMPLETE: {reason}).\n"
-            "Chạy `python3 scripts/tdq_skill_eval.py run/report` hoặc kiểm tra chứng cứ trước khi sang report."
+            "Chạy `python3 scripts/tdq_eval.py run/report` hoặc kiểm tra chứng cứ trước khi sang report."
         )
 
 
@@ -3105,7 +3124,7 @@ def _pop_bo_qua_lsp(argv):
     return argv[:i] + argv[i + 2:], ly_do
 
 
-def _cong_lsp(cwd, bo_qua):
+def _cong_lsp(cwd, bo_qua, work_kind="build"):
     """The LSP gate of `init` (0.59.0) -> the `lsp_bo_qua` value to record (None when it passed).
 
     A request may only open once every LSP module of the project (language, root) has been proven
@@ -3128,6 +3147,9 @@ def _cong_lsp(cwd, bo_qua):
     if bo_qua:
         _warn("Opening past the LSP gate (--bo-qua-lsp): " + "; ".join(dong))
         return {"ly_do": bo_qua[:200], "at": now_iso(), "module": dong}
+    if work_kind == "investigate":
+        _warn("Waiving LSP gate for work_kind=investigate: " + "; ".join(dong))
+        return {"ly_do": "auto-waived for work_kind=investigate", "at": now_iso(), "module": dong}
     _fail(lenh_cho_project(
         "LSP is not proven for every module of this project — init refused:\n  "
         + "\n  ".join(dong)
@@ -3557,13 +3579,18 @@ def cli(argv):
     if _bi_danh is not None:
         argv = [_bi_danh] + list(argv[1:])
     cmd = argv[0]
+    if cmd in ("--help", "-h"):
+        print(USAGE)
+        return
     if not _is_read_only_cli(argv):
         for shadow in find_shadow_states(cwd):
             _warn(f"Stray state found: {shadow} — only {STATE_REL} at the project root counts, "
                   "delete the stray file so no wrong approval state gets read.")
 
-    if cmd in ("get", "next"):
-        res = tdq_rust_cli.try_run_rust_cli(f"state-{cmd}", [*argv[1:], "--cwd", cwd])
+    if cmd == "get" or (cmd == "next" and "--brief" in argv[1:]):
+        res = tdq_rust_cli.try_run_rust_cli(
+            f"state-{cmd}", [*argv[1:], "--cwd", cwd], single_spawn=True
+        )
         if res is not None:
             sys.stderr.write(res[2])
             sys.stdout.write(res[1])
@@ -3633,7 +3660,7 @@ def cli(argv):
         if phan_tich[1] is None:
             _fail(f"Slug missing the hour and minute: {argv[1]}. Formula: {SLUG_FORMULA} "
                   f"(example {phan_tich[0]}-{datetime.now().strftime('%H%M')}-{phan_tich[2]})")
-        lsp_bo_qua = _cong_lsp(cwd, bo_qua_lsp)
+        lsp_bo_qua = _cong_lsp(cwd, bo_qua_lsp, work_kind=work_kind)
         # init = OPEN A NEW REQUEST: it resets the whole state (request, lane, phase,
         # spec/plan file, every approval field, implement_mode). If the open request is
         # still unfinished a warning goes to stderr — it still runs, but leaves a trace.
@@ -3705,7 +3732,7 @@ def cli(argv):
                 cu = muc_qc_hieu_luc(state)
                 if value != cu:
                     _info(f"muc_qc: {cu} → {value} (QC depth for this request; "
-                          "the level table lives in skills/tdq-build/references/qc.md)")
+                          "the level table lives in skills/tdq-qc-report/references/qc.md)")
             if key == "diagrams":
                 _fail(LOI_SO_DO_DA_GO)
             if key == "phase" and value not in VALID_PHASES:

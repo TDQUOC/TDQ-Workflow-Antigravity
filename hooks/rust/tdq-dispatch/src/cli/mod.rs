@@ -32,13 +32,34 @@ pub fn resolve_cli_cwd(cwd_opt: Option<&str>, fallback: &Path) -> PathBuf {
     fallback.to_path_buf()
 }
 
-/// Dispatch `tdq-dispatch cli <subcmd> [args...]`, returning process exit code (`20` = fallback).
+/// Dispatch `tdq-dispatch cli [--expect-version <v>] <subcmd> [args...]`, returning exit code (`20` = fallback).
 pub fn dispatch_cli(args: &[String], workspace_root: &Path) -> i32 {
-    let Some(subcmd) = args.first().map(String::as_str) else {
+    let mut idx = 0usize;
+    if let Some(first) = args.first().map(String::as_str) {
+        if first == "--expect-version" {
+            let Some(expected) = args.get(1).map(String::as_str) else {
+                cli_log("dispatch", "missing --expect-version value -> delegate");
+                return DELEGATE_EXIT;
+            };
+            if expected.trim() != env!("CARGO_PKG_VERSION") {
+                cli_log("dispatch", "version mismatch -> delegate");
+                return DELEGATE_EXIT;
+            }
+            idx = 2;
+        } else if let Some(expected) = first.strip_prefix("--expect-version=") {
+            if expected.trim() != env!("CARGO_PKG_VERSION") {
+                cli_log("dispatch", "version mismatch -> delegate");
+                return DELEGATE_EXIT;
+            }
+            idx = 1;
+        }
+    }
+    let slice = &args[idx..];
+    let Some(subcmd) = slice.first().map(String::as_str) else {
         cli_log("dispatch", "missing subcommand -> delegate");
         return DELEGATE_EXIT;
     };
-    let rest = &args[1..];
+    let rest = &slice[1..];
     match subcmd {
         "state-get" => state_cmd::run_state_get(rest, workspace_root),
         "state-next" => state_cmd::run_state_next(rest, workspace_root),
@@ -65,5 +86,23 @@ mod tests {
         let code = dispatch_cli(&["unknown-subcmd".to_string()], &tmp);
         assert_eq!(code, DELEGATE_EXIT);
         assert_eq!(dispatch_cli(&[], &tmp), DELEGATE_EXIT);
+    }
+
+    #[test]
+    fn test_expect_version_gate_returns_delegate_on_mismatch() {
+        let tmp = std::env::temp_dir();
+        let ver = env!("CARGO_PKG_VERSION").to_string();
+        assert_eq!(
+            dispatch_cli(&["--expect-version".to_string(), "0.111.0".to_string()], &tmp),
+            DELEGATE_EXIT
+        );
+        assert_eq!(
+            dispatch_cli(&["--expect-version=0.111.0".to_string(), "unknown-subcmd".to_string()], &tmp),
+            DELEGATE_EXIT
+        );
+        assert_eq!(
+            dispatch_cli(&["--expect-version".to_string(), ver, "unknown-subcmd".to_string()], &tmp),
+            DELEGATE_EXIT
+        );
     }
 }

@@ -593,7 +593,7 @@ class TestHandoffPacketV2AndBlackboard(unittest.TestCase):
         self.assertEqual(len(board["entries"]), 2)
         esc = tdq_team.suggest_escalation(self.cwd, self.slug, "T2.1")
         self.assertIsNotNone(esc)
-        self.assertEqual(esc["recommended_agent"], "tdq-build-resolver")
+        self.assertEqual(esc["recommended_agent"], "tdq-implementer")
         self.assertEqual(esc["failures"], 2)
 
         rc, out, err = _run_team(self.cwd, "blackboard", "read", "--slug", self.slug, "--json")

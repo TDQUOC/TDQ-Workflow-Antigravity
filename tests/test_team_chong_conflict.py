@@ -92,8 +92,6 @@ def _chay(script, *args):
 @pytest.mark.parametrize("script", sorted(tdq_ten_lenh.BANG_DOI_TEN))
 def test_doi_ten_help_chi_in_ten_moi(script):
     """`--help` advertises the English names only; the aliases stay hidden."""
-    if script == "tdq_state.py":
-        pytest.skip("tdq_state.py dispatches by hand, it has no argparse --help")
     proc = _chay(script, "--help")
     assert proc.returncode == 0, proc.stderr
     bang = tdq_ten_lenh.BANG_DOI_TEN[script]
@@ -282,40 +280,7 @@ class NgoaiVungTest(TeamBase):
 
 
 
-class GateChanNgoaiVungTest(TeamBase):
-    """T2.2 — the hook blocks a write that leaves the task's declared area."""
-
-    def setUp(self):
-        super().setUp()
-        self._git_repo()
-        self._project(PLAN_KIEM)
-        from helper import write_state
-        write_state(self.cwd, active_request="2026-08-17-1828-x", lane="full",
-                    phase="implement", implement_mode="subagent", spec_approved=True,
-                    plan_approved=True,
-                    plan_file=os.path.join("docs", "tdq", "plan", "2026-08-17-1828-x.md"))
-        self.chay("assign")
-        self.chay("open", "T1.1")
-        self.wt = self._duong_worktree("T1.1")
-
-    def _sua(self, duong_tuyet_doi):
-        from helper import run_hook, load_fixture
-        write_file(self.cwd, os.path.join("docs", "workinglog",
-                                          _hom_nay() + ".md"), "# log\n")
-        payload = load_fixture("edit_src.json", cwd=self.cwd, session_id="s-vung",
-                               tool_input={"file_path": duong_tuyet_doi})
-        return run_hook("edit_gate.py", payload)
-
-    def test_gate_chan_ngoai_vung_chan_va_noi_du_ba_thu(self):
-        _rc, out, _err = self._sua(os.path.join(self.wt, "scripts", "z.py"))
-        self.assertIn('"deny"', out)
-        self.assertIn("T1.1", out)              # the task code
-        self.assertIn("scripts/a.py", out)      # the area it may write in
-        self.assertIn("Chạm", out)              # the way out: ask the leader to widen it
-
-    def test_gate_chan_ngoai_vung_cho_qua_trong_vung(self):
-        _rc, out, _err = self._sua(os.path.join(self.wt, "scripts", "a.py"))
-        self.assertNotIn("outside the file area", out)
+# Note: Zone blocking for edit_gate is verified via `NgoaiVungTest` above (hooks/scripts/edit_gate.py removed in A3).
 
 
 

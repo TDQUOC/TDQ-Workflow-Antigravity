@@ -142,15 +142,15 @@ def test_resolve_binary_priority_order(
     release_bin.write_bytes(b"release")
     assert tdq_rust_cli.resolve_rust_cli_binary(tmp_path) == release_bin
 
-    plugin_bin = tmp_path / "plugins" / "tdq-workflow-agy" / "bin" / "tdq-dispatch.exe"
-    plugin_bin.parent.mkdir(parents=True)
-    plugin_bin.write_bytes(b"plugin")
-    assert tdq_rust_cli.resolve_rust_cli_binary(tmp_path) == plugin_bin
-
     root_bin = tmp_path / "bin" / "tdq-dispatch.exe"
     root_bin.parent.mkdir(parents=True)
     root_bin.write_bytes(b"root")
     assert tdq_rust_cli.resolve_rust_cli_binary(tmp_path) == root_bin
+
+    plugin_bin = tmp_path / "plugins" / "tdq-workflow-agy" / "bin" / "tdq-dispatch.exe"
+    plugin_bin.parent.mkdir(parents=True)
+    plugin_bin.write_bytes(b"plugin")
+    assert tdq_rust_cli.resolve_rust_cli_binary(tmp_path) == plugin_bin
 
     env_bin = tmp_path / "custom" / "override.exe"
     env_bin.parent.mkdir(parents=True)

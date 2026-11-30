@@ -20,7 +20,7 @@ is what keeps each one readable.
 The consent is not unlimited. A command only runs when it matches the declared allow-list
 below; anything else becomes a line of debt, never a silent skip and never a guess.
 
-The CLI also declares the lsp MCP server for Codex (`tdq_codex_mcp.khai_mcp_codex`).
+The CLI configures the lsp MCP server and setup verification for Antigravity.
 
 `--nen` is the other mode: the detached background build a SessionStart hook spawns (installs,
 graphify graph) under a pid lock, ending in the readiness stamp
@@ -1705,17 +1705,7 @@ def thuc_hien_setup_bu(project, v_cu, v_moi, goc_plugin=None):
     dong_bo_mcp_plugin_cache()
     ket_qua.append("ghim instruction mới")
 
-    # 3. Đồng bộ Codex MCP & hook nếu có
-    if _tim_cong_cu("codex"):
-        try:
-            import tdq_codex_mcp
-            tdq_codex_mcp.khai_mcp_codex()
-            tdq_codex_mcp.khai_hook_codex(project)
-            ket_qua.append("đồng bộ cấu hình codex")
-        except Exception as exc:  # noqa: BLE001
-            _log(f"lỗi khai codex khi setup bù: {exc}")
-
-    # 4. Kiểm tra Chrome DevTools MCP
+    # 3. Kiểm tra Chrome DevTools MCP
     try:
         tdq_devtool_mcp.check_session_start(cwd=project)
     except Exception:  # noqa: BLE001

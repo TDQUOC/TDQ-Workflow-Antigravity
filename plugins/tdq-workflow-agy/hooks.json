@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bin\\tdq-dispatch.exe --event PreToolUse --profile guided --edit-guard"
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --edit-guard"
           }
         ]
       },
@@ -25,16 +25,16 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bin\\tdq-dispatch.exe --event PreToolUse --profile guided --shell-guard"
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --shell-guard"
           }
         ]
       },
       {
-        "matcher": "mcp_.*(delete|remove|drop|destroy|purge|truncate|wipe|reset|deploy|push|exec|execute|run|start_lsp|blast_radius)|call_mcp_tool",
+        "matcher": "mcp_.*|call_mcp_tool",
         "hooks": [
           {
             "type": "command",
-            "command": "bin\\tdq-dispatch.exe --event PreToolUse --profile guided --mcp-guard"
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --mcp-guard"
           }
         ]
       }

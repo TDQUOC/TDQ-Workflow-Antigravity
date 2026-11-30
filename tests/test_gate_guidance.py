@@ -271,29 +271,6 @@ class TestNormalizeAndFormatters(unittest.TestCase):
             module.build_reminder_entry("UNKNOWN_TEST_CODE")
         self.assertEqual(buf_off.getvalue(), "")
 
-    def test_plain_phase_anchor_emits_only_for_presentation_phases(self):
-        hooks_scripts = str(ROOT / "hooks" / "scripts")
-        if hooks_scripts not in sys.path:
-            sys.path.insert(0, hooks_scripts)
-        import prompt_context  # noqa: E402
-
-        emitted: list[list[str]] = []
-        with patch.object(prompt_context, "emit_context", side_effect=emitted.append), \
-             patch.object(prompt_context, "already_reminded", return_value=False), \
-             patch.object(prompt_context, "turn_log_append"):
-            for pha in ("spec", "plan", "report"):
-                prompt_context._nhac_plain(str(ROOT), {"phase": pha, "active_request": "req-1"}, {}, "sid-1")
-            for other in ("idle", "analyze", "implement", "qc"):
-                prompt_context._nhac_plain(str(ROOT), {"phase": other, "active_request": "req-1"}, {}, "sid-1")
-
-        self.assertEqual(len(emitted), 3)
-        for batch, pha in zip(emitted, ("spec", "plan", "report")):
-            self.assertEqual(len(batch), 1)
-            msg = batch[0]
-            self.assertIn("[TDQ:PLAIN]", msg)
-            self.assertIn(f"({pha})", msg)
-            self.assertLessEqual(len(msg), 240)
-
     def test_approve_and_git_guidance_prioritize_ask_question_with_cli_fallback(self):
         for code in ("APPROVE", "GIT"):
             entry = gate_guidance.GUIDANCE_TABLE[code]

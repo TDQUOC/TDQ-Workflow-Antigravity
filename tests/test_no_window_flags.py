@@ -20,7 +20,7 @@ class NoWindowFlagsTests(unittest.TestCase):
         self.assertEqual(tdq_ten_lenh.tham_so_subprocess_an_cua_so("darwin"), {})
 
     def test_session_start_popen_creationflags(self):
-        path = os.path.join(ROOT, "hooks", "scripts", "session_start.py")
+        path = os.path.join(ROOT, "plugins", "tdq-workflow-agy", "scripts", "tdq_rust_cli.py")
         with open(path, encoding="utf-8") as f:
             content = f.read()
         self.assertIn("0x08000000", content)

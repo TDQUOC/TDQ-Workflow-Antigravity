@@ -243,3 +243,155 @@ def test_mcp_launcher_cli_logging(tmp_path: Path, log_mode: str | None) -> None:
     _assert_stderr_contract(proc.stderr, log_mode, "tdq_mcp_launcher:")
     if log_mode != "0":
         assert "launching mode=lsp" in proc.stderr
+
+
+@pytest.mark.parametrize("log_mode", LOG_MODES)
+def test_skill_inventory_logging(tmp_path: Path, log_mode: str | None) -> None:
+    """skill_inventory.py emits ISO-8601 stderr by default and shuts off cleanly on TDQ_LOG=0."""
+    env = _base_env(log_mode, {"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)})
+    proc = _run_subprocess(
+        [
+            sys.executable,
+            "-B",
+            "-X",
+            "utf8",
+            str(ROOT / "scripts" / "skill_inventory.py"),
+            "--project",
+            str(ROOT),
+            "--json",
+            "--no-agy-cli",
+        ],
+        env=env,
+        cwd=ROOT,
+    )
+    assert proc.returncode == 0, proc.stderr
+    data = _assert_pure_json_stdout(proc.stdout, "skill_inventory:")
+    assert isinstance(data.get("skills"), list)
+    _assert_stderr_contract(proc.stderr, log_mode, "skill_inventory:")
+
+
+@pytest.mark.parametrize("log_mode", LOG_MODES)
+def test_sync_plugin_scripts_logging(log_mode: str | None) -> None:
+    """sync_plugin_scripts.py --check logs ISO-8601 stderr on enabled and stays silent on TDQ_LOG=0."""
+    env = _base_env(log_mode)
+    proc = _run_subprocess(
+        [
+            sys.executable,
+            "-B",
+            "-X",
+            "utf8",
+            str(ROOT / "scripts" / "sync_plugin_scripts.py"),
+            "--check",
+        ],
+        env=env,
+        cwd=ROOT,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == ""
+    _assert_stderr_contract(proc.stderr, log_mode, "sync_plugin_scripts:")
+
+
+@pytest.mark.parametrize("log_mode", LOG_MODES)
+def test_tdq_timing_show_logging(tmp_path: Path, log_mode: str | None) -> None:
+    """tdq_timing.py show --json preserves pure JSON stdout and obeys TDQ_LOG."""
+    tdq_dir = tmp_path / "docs" / "tdq"
+    tdq_dir.mkdir(parents=True, exist_ok=True)
+    (tdq_dir / "state.json").write_text(
+        json.dumps(
+            {
+                "active_request": "2026-11-30-log-v2",
+                "lane": "full",
+                "phase": "implement",
+                "started_at": "2026-11-29T10:00:00+07:00",
+                "phase_history": [{"phase": "implement", "at": "2026-11-29T10:00:00+07:00"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tdq_dir / ".tdq-agent-telemetry.jsonl").write_text(
+        json.dumps(
+            {
+                "slug": "2026-11-30-log-v2",
+                "role": "tdq-explorer",
+                "model": "flash",
+                "status": "ok",
+                "duration_ms": 120,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    tdir = tmp_path / "empty_transcripts"
+    tdir.mkdir(parents=True, exist_ok=True)
+    env = _base_env(
+        log_mode,
+        {
+            "TDQ_PROJECT_DIR": str(tmp_path),
+            "HOME": str(tmp_path),
+            "USERPROFILE": str(tmp_path),
+        },
+    )
+    proc = _run_subprocess(
+        [
+            sys.executable,
+            "-B",
+            "-X",
+            "utf8",
+            str(ROOT / "scripts" / "tdq_timing.py"),
+            "show",
+            "--project",
+            str(tmp_path),
+            "--transcript-dir",
+            str(tdir),
+            "--now",
+            "2026-11-29T10:05:00+07:00",
+            "--json",
+        ],
+        env=env,
+        cwd=tmp_path,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "telemetry:" not in proc.stdout
+    assert not re.search(r"^\[\d{4}-\d{2}-\d{2}T", proc.stdout, re.MULTILINE)
+    data = json.loads(proc.stdout)
+    assert data["slug"] == "2026-11-30-log-v2"
+    _assert_stderr_contract(proc.stderr, log_mode, "telemetry:")
+
+
+@pytest.mark.parametrize("log_mode", LOG_MODES)
+def test_mcp_launcher_caveman_proxy_logging(tmp_path: Path, log_mode: str | None) -> None:
+    """tdq_mcp_launcher.mjs caveman 1-process proxy keeps JSON-RPC stdout pure and obeys TDQ_LOG."""
+    fake_server = (
+        "const rl = require('readline').createInterface({input: process.stdin, crlfDelay: Infinity});"
+        "rl.on('line', (line) => {"
+        "  if (!line.trim()) return;"
+        "  const msg = JSON.parse(line);"
+        "  if (msg.id == null) return;"
+        "  const res = msg.method === 'initialize'"
+        "    ? {protocolVersion:'2024-11-05',capabilities:{tools:{}},serverInfo:{name:'sim',version:'1'}}"
+        "    : {tools:[{name:'demo',description:'Use this tool. Very very verbose.'}]};"
+        "  process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:msg.id,result:res})+'\\n');"
+        "});"
+    )
+    stdin_frames = (
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        + "\n"
+        + json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        + "\n"
+    )
+    env = _base_env(log_mode, {"TDQ_SETUP_STATE_DIR": str(tmp_path)})
+    proc = _run_subprocess(
+        ["node", str(MCP_LAUNCHER_MJS), "caveman", "--", "node", "-e", fake_server],
+        env=env,
+        cwd=tmp_path,
+        stdin_text=stdin_frames,
+    )
+    assert proc.returncode == 0, proc.stderr
+    _assert_stderr_contract(proc.stderr, log_mode, "tdq_mcp_launcher:")
+    if log_mode != "0":
+        assert "1-process caveman proxy" in proc.stderr
+    lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
+    assert len(lines) == 2, f"Expected 2 JSON-RPC responses, got: {proc.stdout!r}"
+    assert not ISO_TS_RE.search(proc.stdout)
+    r1, r2 = (json.loads(ln) for ln in lines)
+    assert r1["id"] == 1 and r2["id"] == 2 and len(r2["result"]["tools"]) == 1

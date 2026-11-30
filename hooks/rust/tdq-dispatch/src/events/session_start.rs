@@ -158,7 +158,7 @@ fn resolve_plugin_root(workspace_root: &Path) -> Option<PathBuf> {
     cands.push(workspace_root.to_path_buf());
     cands
         .into_iter()
-        .find(|root| root.join("skills/tdq-build/references/rules/chung.md").is_file())
+        .find(|root| root.join("skills/tdq-deep/references/soul.md").is_file())
 }
 
 fn display_project_path(workspace_root: &Path) -> String {
@@ -261,7 +261,7 @@ fn filter_gon_law_body(plugin_root: &Path, muc_gat: &str) -> Option<String> {
     if muc_gat == "off" {
         return Some(String::new());
     }
-    let path = plugin_root.join("skills/tdq-build/references/rules/chung.md");
+    let path = plugin_root.join("skills/tdq-deep/references/soul.md");
     let raw = fs::read_to_string(path).ok()?;
     let start = raw.find("<!-- luat-gon:bat-dau -->")?;
     let rest = &raw[start + "<!-- luat-gon:bat-dau -->".len()..];
@@ -365,7 +365,7 @@ pub fn handle_session_start(
     } else if nap_day_du {
         format!("[TDQ:GON] The build-less-than-asked law (muc_gat={}) \u{2014} climb this ladder before you create anything:\n{}", muc, than)
     } else {
-        format!("[TDQ:GON] The build-less-than-asked law (muc_gat={}) \u{2014} full ladder loads during phase implement (see skills/tdq-build/references/rules/chung.md).", muc)
+        format!("[TDQ:GON] The build-less-than-asked law (muc_gat={}) \u{2014} full ladder loads during phase implement (see skills/tdq-deep/references/soul.md).", muc)
     };
     let combined = if law_text.is_empty() { head } else { format!("{}\n\n{}", head, law_text) };
     let rewritten = rewrite_project_script_paths(&combined, workspace_root, &plugin_root);
@@ -393,7 +393,7 @@ fn handle_session_start_silent_on_idle(workspace_root: &Path) -> RouteOutcome {
         .as_deref()
         .map(str::trim)
         .unwrap_or("");
-    let phase = effective_phase(&state);
+    let phase = phase_key_str(&state);
     if req.is_empty() || phase == "idle" {
         return RouteOutcome::Decided(HookDecision::empty_json());
     }
@@ -495,11 +495,11 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join(".git")).unwrap();
         fs::create_dir_all(tmp.join("docs/tdq")).unwrap();
-        fs::create_dir_all(tmp.join("skills/tdq-build/references/rules")).unwrap();
+        fs::create_dir_all(tmp.join("skills/tdq-deep/references")).unwrap();
         fs::create_dir_all(tmp.join("scripts")).unwrap();
         fs::write(tmp.join("scripts/tdq_state.py"), "# stub").unwrap();
         fs::write(
-            tmp.join("skills/tdq-build/references/rules/chung.md"),
+            tmp.join("skills/tdq-deep/references/soul.md"),
             "<!-- luat-gon:bat-dau -->\n1. Rule A\n### Intensity table\nx\n<!-- luat-gon:ket-thuc -->\n",
         )
         .unwrap();
@@ -544,6 +544,28 @@ mod tests {
             let mut pc = p;
             pc.extra.insert("source".to_string(), serde_json::json!("compact"));
             assert_eq!(handle_session_start(&pc, &tmp, HostKind::Agy), RouteOutcome::DelegatePython);
+        }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_silent_on_idle_keeps_unapproved_quick_request_visible() {
+        let tmp = std::env::temp_dir().join(format!("tdq_ss_quick_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq")).unwrap();
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-quick-1","lane":"quick","phase":"idle","quick_approved":false}"#,
+        )
+        .unwrap();
+        let p = HookPayload::default();
+        match handle_session_start_v2(&p, &tmp, HostKind::Agy, true) {
+            RouteOutcome::Decided(dec) => {
+                let s = dec.to_json_string();
+                assert!(s.contains("[TDQ:NEXT] req-quick-1"), "{}", s);
+                assert!(s.contains("lane quick"), "{}", s);
+            }
+            RouteOutcome::DelegatePython => panic!("expected inject for open quick request"),
         }
         let _ = fs::remove_dir_all(&tmp);
     }

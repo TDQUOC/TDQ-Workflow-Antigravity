@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -314,6 +315,7 @@ def test_setup_disk_log_file_created_and_suppressed(tmp_path: Path) -> None:
     assert not (khong_state / "logs" / "setup.log").exists()
 
 
+@pytest.mark.xdist_group("serial_timing")
 def test_simulate_verify_disk_log_file_created_and_suppressed(tmp_path: Path) -> None:
     """Verify PLUGIN_DATA/logs/tdq-simulate-verify.log creation and TDQ_LOG=0 suppression."""
     env_on, _, data_on = _build_isolated_env(
@@ -322,8 +324,16 @@ def test_simulate_verify_disk_log_file_created_and_suppressed(tmp_path: Path) ->
     env_off, _, data_off = _build_isolated_env(
         tmp_path, name="sim_disk_off", tdq_log="0", use_plugin_data=True, dry_run=False
     )
+    sim_tmp = tmp_path / "sim_tmp"
+    sim_tmp.mkdir(parents=True, exist_ok=True)
+    for env_dict in (env_on, env_off):
+        env_dict["TEMP"] = str(sim_tmp)
+        env_dict["TMP"] = str(sim_tmp)
+        env_dict["TMPDIR"] = str(sim_tmp)
+        env_dict["TDQ_TEST_JOB_ROOT"] = tempfile.gettempdir()
     verify_cli = [
         sys.executable,
+        "-B",
         "-X",
         "utf8",
         str(SCRIPTS_DIR / "tdq_simulate_verify.py"),

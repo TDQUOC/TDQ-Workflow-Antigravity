@@ -6,12 +6,12 @@
   "hydration_tier": "eager_l1_l2",
   "evidence_kind": "working-tree",
   "fingerprint": {
-    "symbol_ref": "hooks/scripts/command_gate.py:process_payload",
-    "ast_symbol_sha256": "1f9fe432d38c139def8154d26f2f8e115e0f13b8df2303d2752cb6336822393c",
+    "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs:handle_shell_guard_v2",
+    "ast_symbol_sha256": "a92780f0da58b684c9c5270cd93b25bb1c8bfbaae265bbbf201192068f4bf441",
     "span_binding": {
-      "path": "hooks/scripts/command_gate.py",
-      "line": 59,
-      "end_line": 98
+      "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+      "line": 3132,
+      "end_line": 3172
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -39,9 +39,9 @@
   },
   "sources": [
     {
-      "path": "hooks/scripts/command_gate.py",
-      "line": 59,
-      "end_line": 98
+      "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+      "line": 3132,
+      "end_line": 3172
     }
   ],
   "reused_by": [

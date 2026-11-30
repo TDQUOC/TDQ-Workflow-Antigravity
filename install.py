@@ -14,25 +14,79 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import stat
 import subprocess
 import sys
+import tempfile
+from datetime import datetime
 from pathlib import Path
-
 
 PLUGIN_NAME = "tdq-workflow-agy"
 ROOT_DIR = Path(__file__).resolve().parent
 PLUGIN_SRC = ROOT_DIR / "plugins" / PLUGIN_NAME
 USER_PLUGINS_DIR = Path.home() / ".gemini" / "config" / "plugins"
 TARGET_DIR = USER_PLUGINS_DIR / PLUGIN_NAME
+_SKIP_DIR_NAMES = frozenset({"__pycache__", ".pytest_cache", ".ruff_cache"})
+_SKIP_FILE_EXTS = (".pyc", ".pyo")
+
+
+def _log(message: str) -> None:
+    """Emit an ISO-timestamped diagnostic line to stderr unless TDQ_LOG=0."""
+    if os.environ.get("TDQ_LOG", "1") != "0":
+        stamp = datetime.now().isoformat(timespec="seconds")
+        print(f"[{stamp}] install: {message}", file=sys.stderr)
+
+
+def _rotate_locked_exe(target_file: Path) -> None:
+    """Rotate a locked Windows .exe out of the way before replacement."""
+    for stale in target_file.parent.glob(f"{target_file.name}.old.*"):
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+    rotated = target_file.with_name(f"{target_file.name}.old.{os.getpid()}")
+    os.replace(target_file, rotated)
+
+
+def _copy_file_safe(src_file: Path, target_file: Path) -> None:
+    """Copy a single plugin file, rotating locked Windows .exe files if needed."""
+    if target_file.exists():
+        os.chmod(target_file, stat.S_IWRITE)
+    try:
+        shutil.copy2(src_file, target_file)
+    except PermissionError:
+        if os.name != "nt" or target_file.suffix.lower() != ".exe":
+            raise
+        _rotate_locked_exe(target_file)
+        shutil.copy2(src_file, target_file)
+
+
+def _prune_stale_entries(dst: Path, expected_files: set[Path], expected_dirs: set[Path]) -> None:
+    """Remove files/directories from dst that are no longer in src."""
+    for root, _dirs, files in os.walk(dst, topdown=False):
+        rel_root = Path(root).relative_to(dst)
+        for name in files:
+            rel_file = rel_root / name if rel_root != Path(".") else Path(name)
+            if rel_file not in expected_files and ".old." not in name:
+                stale = Path(root) / name
+                os.chmod(stale, stat.S_IWRITE)
+                stale.unlink()
+        if rel_root != Path(".") and rel_root not in expected_dirs:
+            try:
+                os.chmod(Path(root), stat.S_IWRITE)
+                Path(root).rmdir()
+            except OSError:
+                pass
 
 
 def _copy_tree(src: Path, dst: Path) -> int:
-    """Sync plugin files in-place without removing dst root (avoids WinError 32)."""
+    """Sync plugin files in-place without removing dst root or leaving .pyc caches."""
     dst.mkdir(parents=True, exist_ok=True)
     expected_files, expected_dirs, count = set(), set(), 0
     for root, dirs, files in os.walk(src):
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIR_NAMES]
         rel_root = Path(root).relative_to(src)
         if rel_root != Path("."):
             expected_dirs.add(rel_root)
@@ -41,68 +95,93 @@ def _copy_tree(src: Path, dst: Path) -> int:
         for d in dirs:
             expected_dirs.add(rel_root / d if rel_root != Path(".") else Path(d))
         for name in files:
+            if name.endswith(_SKIP_FILE_EXTS):
+                continue
             rel_file = rel_root / name if rel_root != Path(".") else Path(name)
             expected_files.add(rel_file)
-            target_file = out_dir / name
-            if target_file.exists():
-                os.chmod(target_file, stat.S_IWRITE)
-            shutil.copy2(Path(root) / name, target_file)
+            _copy_file_safe(Path(root) / name, out_dir / name)
             count += 1
-    for root, _dirs, files in os.walk(dst, topdown=False):
-        rel_root = Path(root).relative_to(dst)
-        for name in files:
-            rel_file = rel_root / name if rel_root != Path(".") else Path(name)
-            if rel_file not in expected_files:
-                stale = Path(root) / name
-                os.chmod(stale, stat.S_IWRITE)
-                stale.unlink()
-        if rel_root != Path(".") and rel_root not in expected_dirs:
-            try:
-                os.chmod(Path(root), stat.S_IWRITE)
-                Path(root).rmdir()
-            except PermissionError:
-                pass
+    _prune_stale_entries(dst, expected_files, expected_dirs)
     return count
 
 
-import tempfile
-
 _HOOK_CMD_PREFIXES = (
-    "node scripts/tdq_hook_launcher.mjs --event",
+    "<INSTALLER_BIN> --event",
     "bin\\tdq-dispatch.exe --event",
     "./bin/tdq-dispatch --event",
 )
 
 
 def _is_temp_binary_path(candidate: Path) -> bool:
+    """Return True when `candidate` lives under system temp or active test job root."""
     try:
         resolved = candidate.resolve()
-        tmp_root = Path(tempfile.gettempdir()).resolve()
-        return resolved == tmp_root or tmp_root in resolved.parents
+        roots = [Path(tempfile.gettempdir()).resolve()]
+        job_root = os.environ.get("TDQ_TEST_JOB_ROOT", "").strip()
+        if job_root:
+            roots.append(Path(job_root).resolve())
+        return any(resolved == root or root in resolved.parents for root in roots)
     except OSError:
         return False
 
 
-def smoke_test_rust_binary(bin_path: Path) -> bool:
-    """Run `--event PostInvocation` with `{}` on `bin_path` and verify JSON object output."""
+def _read_expected_version(hint_dir: Path | None = None, default: str = "2.0.0") -> str:
+    """Read expected plugin version from plugin.json, defaulting to 2.0.0."""
+    candidates = []
+    if hint_dir is not None:
+        candidates.append(hint_dir / "plugin.json")
+    candidates.append(PLUGIN_SRC / "plugin.json")
+    for manifest in candidates:
+        if manifest.is_file():
+            try:
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+                ver = str(data.get("version") or "").strip()
+                if ver:
+                    return ver
+            except (OSError, ValueError):
+                pass
+    return default
+
+
+def _subprocess_kwargs(timeout: int = 3) -> dict:
+    """Build cross-platform subprocess.run kwargs with UTF-8 and hidden console on Windows."""
+    kw: dict = {
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "timeout": timeout,
+        "env": dict(os.environ, TDQ_LOG="0"),
+    }
+    if os.name == "nt":
+        kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    return kw
+
+
+def smoke_test_rust_binary(bin_path: Path, expected_version: str | None = None) -> bool:
+    """Verify binary `--version` matches expected and `--event SessionStart --silent-on-idle` emits JSON."""
     candidate = Path(bin_path)
     if not candidate.is_file():
         return False
     if os.environ.get("TDQ_KHONG_CHAM_MAY") == "1" and not _is_temp_binary_path(candidate):
         return False
-    kw: dict = {
-        "input": "{}",
-        "capture_output": True,
-        "text": True,
-        "encoding": "utf-8",
-        "errors": "replace",
-        "timeout": 3,
-        "env": dict(os.environ, TDQ_LOG="0"),
-    }
-    if os.name == "nt":
-        kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    want_ver = expected_version or _read_expected_version(candidate.parent.parent)
     try:
-        proc = subprocess.run([str(candidate), "--event", "PostInvocation"], check=False, **kw)
+        ver_proc = subprocess.run([str(candidate), "--version"], check=False, **_subprocess_kwargs(3))
+        if ver_proc.returncode != 0:
+            _log(f"smoke_test_rust_binary --version failed rc={ver_proc.returncode}")
+            return False
+        ver_out = (ver_proc.stdout or "").strip()
+        ver_pat = rf"(?:^|[\s(v]){re.escape(want_ver)}(?:$|[\s),])"
+        if not re.search(ver_pat, ver_out):
+            _log(f"smoke_test_rust_binary version mismatch: got={ver_out!r} want={want_ver!r}")
+            return False
+        proc = subprocess.run(
+            [str(candidate), "--event", "SessionStart", "--silent-on-idle"],
+            input="{}",
+            check=False,
+            **_subprocess_kwargs(3),
+        )
         if proc.returncode != 0:
             return False
         parsed = json.loads((proc.stdout or "").strip())
@@ -168,22 +247,64 @@ def _prepare_native_binary(bin_dir: Path, installed_dir: Path) -> tuple[Path | N
     return (win_bin if win_bin.is_file() else None), "bin\\tdq-dispatch.exe --event"
 
 
-def _adjust_hooks_for_platform(installed_dir: Path) -> None:
-    """Smoke-test native binary and rewrite hooks.json directly, else fall back to Node/Python."""
+def _try_cargo_build_fallback(
+    installed_dir: Path, repo_root: Path, expected_version: str
+) -> Path | None:
+    """Attempt local `cargo build --release` when prebuilt tdq-dispatch fails or is missing."""
+    if os.environ.get("TDQ_KHONG_CHAM_MAY") == "1":
+        return None
+    cargo_bin = shutil.which("cargo")
+    manifest = repo_root / "hooks" / "rust" / "tdq-dispatch" / "Cargo.toml"
+    if not cargo_bin or not manifest.is_file():
+        return None
+    _log(f"attempting cargo build --release fallback from {manifest}")
+    proc = subprocess.run(
+        [cargo_bin, "build", "--release", "--manifest-path", str(manifest)],
+        check=False,
+        **_subprocess_kwargs(180),
+    )
+    if proc.returncode != 0:
+        _log(f"cargo build fallback failed rc={proc.returncode}")
+        return None
+    bin_name = "tdq-dispatch.exe" if platform.system() == "Windows" else "tdq-dispatch"
+    built_bin = manifest.parent / "target" / "release" / bin_name
+    if not built_bin.is_file():
+        return None
+    dest_bin = installed_dir / "bin" / bin_name
+    dest_bin.parent.mkdir(parents=True, exist_ok=True)
+    _copy_file_safe(built_bin, dest_bin)
+    if platform.system() != "Windows":
+        try:
+            dest_bin.chmod(0o755)
+        except OSError:
+            pass
+    if smoke_test_rust_binary(dest_bin, expected_version=expected_version):
+        return dest_bin
+    return None
+
+
+def _adjust_hooks_for_platform(installed_dir: Path, repo_root: Path | None = None) -> None:
+    """Verify native tdq-dispatch binary (with optional cargo build fallback) and rewrite hooks.json."""
     hooks_file = installed_dir / "hooks.json"
     bin_dir = installed_dir / "bin"
     if not hooks_file.is_file():
         return
+    expected_version = _read_expected_version(installed_dir)
     native_bin, direct_prefix = _prepare_native_binary(bin_dir, installed_dir)
-    if native_bin and smoke_test_rust_binary(native_bin):
+    if native_bin and smoke_test_rust_binary(native_bin, expected_version=expected_version):
         _rewrite_hooks_command_prefix(hooks_file, direct_prefix)
         return
-    has_node = bool(shutil.which("node")) and (installed_dir / "scripts" / "tdq_hook_launcher.mjs").is_file()
-    if has_node:
-        _rewrite_hooks_command_prefix(hooks_file, "node scripts/tdq_hook_launcher.mjs --event")
+    built_bin = _try_cargo_build_fallback(installed_dir, repo_root or ROOT_DIR, expected_version)
+    if built_bin is not None:
+        _rewrite_hooks_command_prefix(hooks_file, direct_prefix)
         return
-    py_cmd = "py -3 -X utf8 hooks/scripts/dispatch.py --event" if platform.system() == "Windows" else "python3 -X utf8 hooks/scripts/dispatch.py --event"
-    _rewrite_hooks_command_prefix(hooks_file, py_cmd)
+    msg = (
+        f"[ERROR] Native tdq-dispatch binary missing or failed v{expected_version} smoke/version check "
+        f"under {bin_dir}. Build it with: cargo build --release --manifest-path "
+        "hooks/rust/tdq-dispatch/Cargo.toml"
+    )
+    print(msg, file=sys.stderr)
+    raise RuntimeError(msg)
 
 
 def _find_agy_cli() -> str:
@@ -204,7 +325,7 @@ def _run_agy_command(*args) -> subprocess.CompletedProcess:
     if platform.system() == "Windows":
         kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     try:
-        return subprocess.run([agy_cmd, *args], **kw)
+        return subprocess.run([agy_cmd, *args], check=False, **kw)
     except FileNotFoundError:
         return subprocess.CompletedProcess([agy_cmd, *args], returncode=127, stdout="", stderr="agy CLI not found on PATH")
 
@@ -215,7 +336,7 @@ def _git_pull_ff_only(repo_root: Path) -> bool:
     if platform.system() == "Windows":
         kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     try:
-        proc = subprocess.run(["git", "-C", str(repo_root), "pull", "--ff-only"], **kw)
+        proc = subprocess.run(["git", "-C", str(repo_root), "pull", "--ff-only"], check=False, **kw)
     except FileNotFoundError:
         print("   [ERROR] git CLI not found on PATH.", file=sys.stderr)
         return False
@@ -291,16 +412,31 @@ def _handle_rtk_trigger(
 
 
 def _import_caveman_config(src: Path | None = None):
-    """Import caveman_config from repo scripts or compiled plugin scripts."""
-    candidates = [str(ROOT_DIR / "scripts")]
+    """Import caveman_config from compiled plugin scripts or repo scripts."""
+    candidates = []
     if src is not None:
         candidates.append(str(Path(src) / "scripts"))
+    candidates.append(str(PLUGIN_SRC / "scripts"))
+    candidates.append(str(ROOT_DIR / "scripts"))
     for cand in candidates:
         if cand not in sys.path and os.path.isdir(cand):
             sys.path.insert(0, cand)
     import caveman_config
 
     return caveman_config
+
+
+def _preserve_legacy_caveman_backup(src: Path, target: Path) -> None:
+    """Migrate any legacy `target/mcp_config.json.bak` to `~/.tdq/caveman-mcp-config.bak.json` before sync."""
+    legacy_bak = target / "mcp_config.json.bak"
+    if not legacy_bak.is_file():
+        return
+    try:
+        caveman_mod = _import_caveman_config(src)
+        if hasattr(caveman_mod, "migrate_legacy_backup"):
+            caveman_mod.migrate_legacy_backup(target / "mcp_config.json")
+    except (ImportError, OSError, ValueError) as exc:
+        _log(f"could not migrate legacy Caveman backup: {exc}")
 
 
 def _prompt_caveman_enable(args, stdin_tty=None, ask_fn=input) -> bool:
@@ -311,7 +447,7 @@ def _prompt_caveman_enable(args, stdin_tty=None, ask_fn=input) -> bool:
     if not is_tty:
         return False
     print("\n   Optional Caveman MCP schema shrink proxy (opt-in).")
-    print("   Wraps lsp, chrome-devtools, tavily-primary via tdq_mcp_shrink.py (~/.tdq/caveman.json).")
+    print("   Wraps chrome-devtools, tavily-primary via tdq_mcp_launcher.mjs (~/.tdq/caveman.json).")
     try:
         ans = ask_fn("   Enable Caveman MCP schema shrink now? [y/N]: ").strip().lower()
     except (EOFError, KeyboardInterrupt):
@@ -379,85 +515,36 @@ def _handle_caveman_trigger(
     return 0
 
 
-def main() -> int:
+def _build_arg_parser() -> argparse.ArgumentParser:
+    """Build CLI argument parser for the Antigravity user-level installer."""
     parser = argparse.ArgumentParser(description=f"Install {PLUGIN_NAME} native plugin to user-level Antigravity.")
     parser.add_argument("--src", type=Path, default=PLUGIN_SRC, help=f"Source plugin directory (default: ./plugins/{PLUGIN_NAME})")
     parser.add_argument("--target", type=Path, default=TARGET_DIR, help=f"Target user-level directory (default: ~/.gemini/config/plugins/{PLUGIN_NAME})")
     parser.add_argument("--dry-run", action="store_true", help="Simulate installation without writing to disk")
     parser.add_argument("--no-enable", action="store_true", help="Do not automatically enable the plugin after install")
     parser.add_argument("--update", action="store_true", help="Run 'git pull --ff-only' in the repository before reinstalling")
-    parser.add_argument(
-        "--with-rtk",
-        action="store_true",
-        help="Download and install SHA256-verified rtk + rg into ~/.local/bin",
-    )
-    parser.add_argument(
-        "--skip-rtk",
-        action="store_true",
-        help="Skip rtk + rg installation check/prompt",
-    )
-    parser.add_argument(
-        "--with-caveman",
-        action="store_true",
-        help="Enable Caveman MCP schema shrink proxy (opt-in -> ~/.tdq/caveman.json)",
-    )
-    parser.add_argument(
-        "--skip-caveman",
-        action="store_true",
-        help="Skip Caveman MCP schema shrink check/prompt",
-    )
-    args = parser.parse_args()
+    parser.add_argument("--with-rtk", action="store_true", help="Download and install SHA256-verified rtk + rg into ~/.local/bin")
+    parser.add_argument("--skip-rtk", action="store_true", help="Skip rtk + rg installation check/prompt")
+    parser.add_argument("--with-caveman", action="store_true", help="Enable Caveman MCP schema shrink proxy (opt-in -> ~/.tdq/caveman.json)")
+    parser.add_argument("--skip-caveman", action="store_true", help="Skip Caveman MCP schema shrink check/prompt")
+    return parser
 
-    if args.update and not args.dry_run:
-        if not _git_pull_ff_only(ROOT_DIR):
-            return 1
 
-    src = args.src.resolve()
-    target = args.target.resolve()
-
-    if not (src / "plugin.json").is_file():
-        print(f"[ERROR] Plugin package not found at: {src}", file=sys.stderr)
-        print("Please ensure you run this installer from the repository root.", file=sys.stderr)
-        return 1
-
-    print("==================================================================")
-    print(f"TDQ-Workflow Antigravity User-Level Installer ({PLUGIN_NAME})")
-    print("==================================================================")
-    print(f"Source Plugin: {src}")
-    print(f"Target (User-Level): {target}")
-    print(f"Operating System: {platform.system()} ({platform.release()})")
-
-    if args.dry_run:
-        if args.update:
-            print("[DRY-RUN] Would run: git -C <repo> pull --ff-only")
-        _handle_rtk_trigger(args, src=src)
-        _handle_caveman_trigger(args, src=src, target=target)
-        print("[DRY-RUN] Verification complete. No files were copied.")
-        return 0
-
-    print("\n1. Installing plugin files into user-level directory...")
-    file_count = _copy_tree(src, target)
-    print(f"   [OK] {file_count} files installed to {target}")
-
-    print("\n2. Adjusting runtime commands for current operating system...")
-    _adjust_hooks_for_platform(target)
-    print("   [OK] Runtime hook commands configured.")
-
+def _validate_and_enable_plugin(target: Path, no_enable: bool) -> None:
+    """Run Antigravity strict plugin validator and enable plugin unless --no-enable."""
     print("\n3. Validating installed user-level plugin with Antigravity validator...")
     val_proc = _run_agy_command("plugin", "validate", str(target), "--strict", "--json")
     if val_proc.returncode == 0:
         try:
-            val_data = json.loads(val_proc.stdout)
-            comps = val_data.get("components", {})
+            comps = json.loads(val_proc.stdout).get("components", {})
             print("   [OK] Validation passed: 0 errors, 0 warnings.")
             print(f"        Components: {comps.get('skills', 0)} skills, {comps.get('agents', 0)} agents, "
                   f"{comps.get('rules', 0)} rules, {comps.get('mcpServers', 0)} MCP servers, {comps.get('hooks', 0)} hooks.")
-        except Exception:
+        except (ValueError, TypeError, AttributeError):
             print("   [OK] agy plugin validate completed.")
     else:
         print(f"   [NOTE] agy CLI check skipped or returned {val_proc.returncode} ({val_proc.stderr.strip()}).")
-
-    if not args.no_enable:
+    if not no_enable:
         print(f"\n4. Enabling plugin '{PLUGIN_NAME}' in Antigravity...")
         enable_proc = _run_agy_command("plugin", "enable", PLUGIN_NAME)
         if enable_proc.returncode == 0:
@@ -466,20 +553,44 @@ def main() -> int:
             print(f"   [NOTE] Could not run 'agy plugin enable {PLUGIN_NAME}' ({enable_proc.stderr.strip()}).")
             print(f"          You can enable it manually in Antigravity UI or with: agy plugin enable {PLUGIN_NAME}")
 
+
+def main() -> int:
+    """Install tdq-workflow-agy plugin to Antigravity user-level plugins directory."""
+    args = _build_arg_parser().parse_args()
+    if args.update and not args.dry_run and not _git_pull_ff_only(ROOT_DIR):
+        return 1
+    src, target = args.src.resolve(), args.target.resolve()
+    if not (src / "plugin.json").is_file():
+        print(f"[ERROR] Plugin package not found at: {src}", file=sys.stderr)
+        print("Please ensure you run this installer from the repository root.", file=sys.stderr)
+        return 1
+    print("==================================================================")
+    print(f"TDQ-Workflow Antigravity User-Level Installer ({PLUGIN_NAME})")
+    print("==================================================================")
+    print(f"Source Plugin: {src}\nTarget (User-Level): {target}\nOperating System: {platform.system()} ({platform.release()})")
+    if args.dry_run:
+        if args.update:
+            print("[DRY-RUN] Would run: git -C <repo> pull --ff-only")
+        _handle_rtk_trigger(args, src=src)
+        _handle_caveman_trigger(args, src=src, target=target)
+        print("[DRY-RUN] Verification complete. No files were copied.")
+        return 0
+    print("\n1. Installing plugin files into user-level directory...")
+    _preserve_legacy_caveman_backup(src, target)
+    print(f"   [OK] {_copy_tree(src, target)} files installed to {target}")
+    print("\n2. Adjusting runtime commands for current operating system...")
+    try:
+        _adjust_hooks_for_platform(target)
+    except RuntimeError:
+        return 1
+    print("   [OK] Runtime hook commands configured.")
+    _validate_and_enable_plugin(target, args.no_enable)
     print("\n5. Checking optional token-saving tools (rtk + rg)...")
     rtk_rc = _handle_rtk_trigger(args, src=src)
-
     print("\n6. Checking optional Caveman MCP schema shrink (opt-in)...")
     caveman_rc = _handle_caveman_trigger(args, src=src, target=target)
-
-    print("\n==================================================================")
-    print("INSTALLATION SUCCESSFUL!")
-    print("==================================================================")
-    print(f"The {PLUGIN_NAME} plugin is now installed at user-level:")
-    print(f"  {target}")
-    print("\nIt will automatically load in any Antigravity workspace.")
-    print("To check status anytime: agy plugin list")
-    print("==================================================================")
+    print("\n==================================================================\nINSTALLATION SUCCESSFUL!\n==================================================================")
+    print(f"The {PLUGIN_NAME} plugin is now installed at user-level:\n  {target}\n\nIt will automatically load in any Antigravity workspace.\nTo check status anytime: agy plugin list\n==================================================================")
     return rtk_rc or caveman_rc
 
 

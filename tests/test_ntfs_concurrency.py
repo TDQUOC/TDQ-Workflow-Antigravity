@@ -16,24 +16,29 @@ REAL_SUBAGENT_TRANSCRIPT = Path(
 
 
 def _worker_observe(args):
-    cwd_str, hook_dir_str, worker_id, count = args
-    sys.path.insert(0, hook_dir_str)
-    import _common
+    cwd_str, scripts_dir_str, worker_id, count = args
+    sys.dont_write_bytecode = True
+    if scripts_dir_str not in sys.path:
+        sys.path.insert(0, scripts_dir_str)
+    import tdq_state
     for idx in range(count):
-        _common.observe(cwd_str, {"conversation_id": "stress-conv"}, "stress", worker=worker_id, seq=idx)
+        tdq_state.turn_log_append(
+            cwd_str, "observe", session="stress-conv", event="stress", worker=worker_id, seq=idx
+        )
 
 
 def test_ntfs_8process_320_writes_zero_loss(tmp_path):
+    root_scripts = WORKSPACE / "scripts"
     ctx = multiprocessing.get_context("spawn")
-    tasks = [(str(tmp_path), str(HOOKS_DIR), w, 40) for w in range(8)]
+    tasks = [(str(tmp_path), str(root_scripts), w, 40) for w in range(8)]
     with ctx.Pool(processes=8) as pool:
         pool.map(_worker_observe, tasks)
 
-    shard = tmp_path / "docs" / "tdq" / ".tdq-runtime" / "turns-stress-conv.jsonl"
-    assert shard.is_file()
-    lines = [l for l in shard.read_text(encoding="utf-8").splitlines() if l.strip()]
-    assert len(lines) == 320, f"Expected 320 rows, got {len(lines)}"
-    parsed = [json.loads(l) for l in lines]
+    if str(root_scripts) not in sys.path:
+        sys.path.insert(0, str(root_scripts))
+    import tdq_state
+    parsed = tdq_state.turn_log_read(str(tmp_path), session="stress-conv")
+    assert len(parsed) == 320, f"Expected 320 rows, got {len(parsed)}"
     assert len({(r["worker"], r["seq"]) for r in parsed}) == 320
 
 

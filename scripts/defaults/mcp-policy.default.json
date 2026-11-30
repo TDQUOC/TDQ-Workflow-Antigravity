@@ -20,7 +20,7 @@
     "inspect_",
     "explore",
     "go_to_",
-    "type_",
+    "type_hierarchy",
     "callers",
     "blast_radius",
     "start_lsp",

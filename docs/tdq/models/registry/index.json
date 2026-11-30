@@ -130,8 +130,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/archify_artifacts.py",
-        "line": 1246,
-        "end_line": 1269
+        "line": 1276,
+        "end_line": 1299
       },
       "summary_sha256": "0cf5d4267ef18e44cad87833151079f612f58efc9d9d1f41400e2bc10c157507",
       "sub_flow_slice_id": null,
@@ -194,13 +194,13 @@
       "node_kind": "decision_branch",
       "hydration_tier": "lazy_l3_plus",
       "evidence_kind": "working-tree",
-      "symbol_ref": "hooks/scripts/stop_gate.py:unfinished_reason",
-      "ast_symbol_sha256": "bd554016c9ebda25fd05bbf3c5c7a9a28cbd4caf8b21969f3fd243f9a06cf2ed",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs:evaluate_open_plan_stop_with_sid",
+      "ast_symbol_sha256": "6174b9cfe1e3a55bf2029bcfc023d8f9c32ad388ee55928c893a48b1cbd3ea7b",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
-        "path": "hooks/scripts/stop_gate.py",
-        "line": 164,
-        "end_line": 184
+        "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+        "line": 126,
+        "end_line": 165
       },
       "summary_sha256": "9483a696203718ffaa98d1768c1ce97b67a9c5f1fb547709e22bea7442910358",
       "sub_flow_slice_id": null,
@@ -240,13 +240,13 @@
       "node_kind": "flow_root",
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
-      "symbol_ref": "hooks/scripts/_common.py:normalize_payload",
-      "ast_symbol_sha256": "feabadf4d094bae229fe9b41879a61555ba006094a52142e96df146a4c60c1da",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs:handle_pre_tool_use_for_host",
+      "ast_symbol_sha256": "485ce44445fa82d3578af2445767351c5571afb51ada96263e97b13a7222c8fb",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
-        "path": "hooks/scripts/_common.py",
-        "line": 316,
-        "end_line": 379
+        "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+        "line": 3330,
+        "end_line": 3391
       },
       "summary_sha256": "216dfe6ad043799e869b78d2328f7869599d8967d29322fddea808a413b23bac",
       "sub_flow_slice_id": "hooks-and-gates",
@@ -286,13 +286,13 @@
       "node_kind": "gate_check",
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
-      "symbol_ref": "hooks/scripts/command_gate.py:process_payload",
-      "ast_symbol_sha256": "1f9fe432d38c139def8154d26f2f8e115e0f13b8df2303d2752cb6336822393c",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs:handle_shell_guard_v2",
+      "ast_symbol_sha256": "a92780f0da58b684c9c5270cd93b25bb1c8bfbaae265bbbf201192068f4bf441",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
-        "path": "hooks/scripts/command_gate.py",
-        "line": 59,
-        "end_line": 98
+        "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+        "line": 3132,
+        "end_line": 3172
       },
       "summary_sha256": "8cf865433a1fe685d3fca0d279a296ff81aa98da877fc91be308a274fda3f5b9",
       "sub_flow_slice_id": "slice-gate-command-rtk",
@@ -309,13 +309,13 @@
       "node_kind": "error_handler",
       "hydration_tier": "lazy_l3_plus",
       "evidence_kind": "working-tree",
-      "symbol_ref": "hooks/scripts/_common.py:block",
-      "ast_symbol_sha256": "35364380690e6d1609cf0f8efb299ca6fab7b2a250a2168587e6952cc3194a95",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs:deny_with_block",
+      "ast_symbol_sha256": "456fef84cca09134e440461ebf1d208599611549d74da7a2f53f860f7565fe16",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
-        "path": "hooks/scripts/_common.py",
-        "line": 742,
-        "end_line": 784
+        "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+        "line": 83,
+        "end_line": 100
       },
       "summary_sha256": "4e7cdaa66ba896a493ee8464dd4bd6398ab4de6bf42ba4ee2f58f43d5e4e04e1",
       "sub_flow_slice_id": null,
@@ -333,13 +333,13 @@
       "node_kind": "gate_check",
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
-      "symbol_ref": "hooks/scripts/edit_gate.py:main",
-      "ast_symbol_sha256": "9728df69e0ba71a4dc513e697fc881559961cc59833b07ac7fd3a019edf921f5",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs:handle_edit_guard_v2",
+      "ast_symbol_sha256": "87dbcba8a904377fc170ac021abf138a88b8147bfb4d2d477c6d981174829360",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
-        "path": "hooks/scripts/edit_gate.py",
-        "line": 189,
-        "end_line": 432
+        "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+        "line": 2932,
+        "end_line": 2984
       },
       "summary_sha256": "d3f0b4d2edfa6798593f8fe4883cc822125c1c588c38852b26a4d119072f0036",
       "sub_flow_slice_id": "slice-gate-edit-guard",
@@ -356,13 +356,13 @@
       "node_kind": "gate_check",
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
-      "symbol_ref": "hooks/scripts/search_gate.py:eval_search",
-      "ast_symbol_sha256": "c7b817b6d82d888c9ab8bb1955c414b1bf7b2ea6cd4e55b887d71d4c576e91b7",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs:handle_search_tool_fast",
+      "ast_symbol_sha256": "558954ba2a41b93be8e0b0e92c4aa4f53ba80094966797432bc0873d4bc19ed4",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
-        "path": "hooks/scripts/search_gate.py",
-        "line": 167,
-        "end_line": 198
+        "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+        "line": 1732,
+        "end_line": 1756
       },
       "summary_sha256": "073424627fee3e1738afb7bed4896100c6c4e6b9d93798223ab5a3486055749f",
       "sub_flow_slice_id": "slice-gate-search-order",
@@ -380,13 +380,13 @@
       "node_kind": "gate_check",
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
-      "symbol_ref": "hooks/scripts/stop_gate.py:main",
-      "ast_symbol_sha256": "7bf6dd1a6f204c94ffb8658bb488c45319f2130b08a4792b879d0f4d1e68e181",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs:handle_stop_streak_v2",
+      "ast_symbol_sha256": "82d9e26e05992020d5954c7a3db8bc892876a72c50c01c02929c35ef4cdab31c",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
-        "path": "hooks/scripts/stop_gate.py",
-        "line": 283,
-        "end_line": 397
+        "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+        "line": 319,
+        "end_line": 328
       },
       "summary_sha256": "2a7429641c38d0fef297d994aab83987f199e42643d6baa17972923c6cf7c200",
       "sub_flow_slice_id": "slice-gate-stop-verify",
@@ -472,13 +472,13 @@
       "node_kind": "gate_check",
       "hydration_tier": "lazy_l3_plus",
       "evidence_kind": "working-tree",
-      "symbol_ref": "hooks/scripts/stop_gate.py:_repo_changed",
-      "ast_symbol_sha256": "81d2de050397160dc2d6a10d6149e8cc299293beb7e59f3e991a32ace703d10c",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs:detect_unlogged_edit_block",
+      "ast_symbol_sha256": "ff93e9c159454fc1062d5ea07453b5fb4ed1ca19adbb40be18e66e136dd15fcf",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
-        "path": "hooks/scripts/stop_gate.py",
-        "line": 100,
-        "end_line": 110
+        "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+        "line": 172,
+        "end_line": 207
       },
       "summary_sha256": "45ef012f77391085165ffbf5c717bafa2985b635947874aba94daad265b62b69",
       "sub_flow_slice_id": "slice-stop-disk-diff-check",

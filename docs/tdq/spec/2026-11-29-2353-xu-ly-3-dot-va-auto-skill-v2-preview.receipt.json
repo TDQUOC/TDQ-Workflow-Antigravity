@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "explainer",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2\\truoc-sau.archify.md",
+    "sha256": "1ba64fc3e712c7974516153a89c717c0407a4f0549114fb7565bcdc8bbb765e6",
+    "bytes": 1568
+  },
+  "artifact": {
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2-preview.450a89cbfdb840ba8ca68b700d17a42e.html",
+    "sha256": "0f724274d248da66f4a80c1533dc1f8eb55dd553ded218b3f7ae8e275364580b",
+    "bytes": 858274
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "not-run"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2-preview.450a89cbfdb840ba8ca68b700d17a42e.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2-preview.450a89cbfdb840ba8ca68b700d17a42e.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 1921,
+  "browserCheck": {
+    "requested": false,
+    "ran": false
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "7a76f4f4-a959-43ce-ba78-ab562348f596",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2\\truoc-sau.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\spec\\.tmp.2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2-preview.450a89cbfdb840ba8ca68b700d17a42e.html",
+  "specification": {
+    "sha256": "1ba64fc3e712c7974516153a89c717c0407a4f0549114fb7565bcdc8bbb765e6",
+    "bytes": 1568
+  },
+  "artifact": {
+    "sha256": "0f724274d248da66f4a80c1533dc1f8eb55dd553ded218b3f7ae8e275364580b",
+    "bytes": 858274
+  },
+  "explainer": {
+    "preparedSha256": "ca6849662d2876eb0061ecebc05ab959beb2f0d6005717db9cede501aea280aa",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "before-audit-flow",
+        "inline": true,
+        "sha256": "d0b99ffa24212c70e62badba4c25d0d2791841364fd2d7b0eb8d85f9bb490717",
+        "bytes": 1091
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "after-v200plus-flow",
+        "inline": true,
+        "sha256": "91bea3fc5aa80c00acba643ce5a04f29e350a8dec5df2017b7a08004b16f639d",
+        "bytes": 1094
+      }
+    ]
+  }
+}
