@@ -83,7 +83,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
 **Xong P1 khi**: `cargo test` và `tests/test_tdq_frontdoor.py` PASS, khung 10 module CLI sẵn sàng để P2–P4 chạy song song không xung đột `cli/mod.rs`.
 
 ## P2 — Wave 1: Vòng lặp lõi (~54% tổng lời gọi)
-- [>] **T2.1** (e35m) M2: Hoàn thiện `tdq state` (đủ nhánh ghi, render `STATE.md`, sửa lỗi `idle` ở `state-next`) — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_state.py tests/test_wave2_python_cli.py -q`
+- [x] **T2.1** (e35m) M2: Hoàn thiện `tdq state` (đủ nhánh ghi, render `STATE.md`, sửa lỗi `idle` ở `state-next`) — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_state.py tests/test_wave2_python_cli.py -q`
   - Req: `§2 #2, §3c, §5, §6 Q1 & Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` lược đồ `state.json` v6 và khóa file nguyên tử
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/state_cmd.rs`, `hooks/rust/tdq-dispatch/src/lock.rs`, `tests/test_rust_parity_state.py`
   - Cần: `T1.1`
@@ -93,7 +93,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Tiêu chí chấp nhận (EARS): KHI chạy mọi lệnh `tdq state`, HỆ THỐNG PHẢI trả đầu ra + `state.json` + `STATE.md` khớp 100% `tdq_state.py` trong `<= 15 ms` và giữ `[TDQ:NEXT]` khi `phase=idle`
   - Logic cốt lõi: Port đủ cổng kiểm `approve spec`/`init` (dùng `tdq_archify`/`tdq_lsp`), ghi tạm + rename nguyên tử trong `lock.rs`, render bảng `STATE.md` UTF-8 LF
   - Ca góc hiểm & Assert: `phase=idle` kèm `active_request` vẫn ra `[TDQ:NEXT] ...` với `rc=0` · `assert rust_out == py_out and rust_rc == py_rc`
-- [>] **T2.2** (e35m) M2: Chuyển trọn `doc_lint` (`R1–R18`, `--pair`, `skills`, kiểm cờ R10 cho `tdq`) vào Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_doc_lint.py tests/test_doc_lint_r18.py -q`
+- [x] **T2.2** (e35m) M2: Chuyển trọn `doc_lint` (`R1–R18`, `--pair`, `skills`, kiểm cờ R10 cho `tdq`) vào Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_doc_lint.py tests/test_doc_lint_r18.py -q`
   - Req: `§2 #2, §5, §6 Q2 & Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` quy tắc `R18_MOC = "2026-11-30-1607"` và 0 vi phạm trên hồ sơ cũ
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs`, `tests/test_rust_parity_doc_lint.py`
   - Cần: `T1.1`
@@ -103,7 +103,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Tiêu chí chấp nhận (EARS): KHI kiểm định `.md`, `--pair` hoặc `skills/`, HỆ THỐNG PHẢI phát hiện đúng mọi vi phạm `R1–R18` khớp 100% Python, nhận diện cờ `tdq` hợp lệ cho R10
   - Logic cốt lõi: Port parser section/bảng Markdown, bộ lọc Vùng 1 (`R16`/`R18`), kiểm cặp `§3b <-> Dùng:` (`--pair`) và kiểm flag R10 cho lệnh `tdq` + `.py`
   - Ca góc hiểm & Assert: Link `[nhãn](http://...)` trong Vùng 1 và URL Tailscale không bị tính làm mã thô R18 · `assert rust_codes == py_codes`
-- [>] **T2.3** (e25m) M2: Hoàn thiện `tdq mcp`, `tdq budget` và gấp dấu tiếng Việt Unicode cho `tdq domains` — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_mcp_budget.py tests/test_mcp_policy.py -q`
+- [x] **T2.3** (e25m) M2: Hoàn thiện `tdq mcp`, `tdq budget` và gấp dấu tiếng Việt Unicode cho `tdq domains` — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_mcp_budget.py tests/test_mcp_policy.py -q`
   - Req: `§2 #2 & #3, §6 Q1 & Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` đường dẫn chính sách `~/.tdq/mcp-policy.json` và 3 tier quyết định
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/scanners.rs`, `tests/test_rust_parity_mcp_budget.py`
   - Cần: `T1.1`
@@ -117,7 +117,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
 **Xong P2 khi**: Cả 3 test parity `T2.1`–`T2.3` đều PASS, đạt tốc độ `<= 15 ms` cho `state`/`mcp`/`budget`.
 
 ## P3 — Wave 2: Tiện ích nóng hằng ngày (Lũy kế ~85% lời gọi)
-- [ ] **T3.1** (e25m) M3: Chuyển `tdq archify verify|status` và `tdq plan --verify-plan|--check-wave` sang Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_archify_plan.py tests/test_tdq_plan_scaffold.py -q`
+- [>] **T3.1** (e25m) M3: Chuyển `tdq archify verify|status` và `tdq plan --verify-plan|--check-wave` sang Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_archify_plan.py tests/test_tdq_plan_scaffold.py -q`
   - Req: `§2 #3, §6 Q2 & Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` `archify render/sync-master/bridge` ở Group C Python/Node
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/archify_status.rs`, `hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs`, `tests/test_rust_parity_archify_plan.py`
   - Cần: `T1.1, T2.1`
@@ -127,7 +127,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Tiêu chí chấp nhận (EARS): KHI chạy `tdq archify verify|status` hoặc `tdq plan --verify-plan|--check-wave`, HỆ THỐNG PHẢI xác minh SHA-256, đồ thị DAG wave và trả mã `0`/`1` khớp Python
   - Logic cốt lõi: Đối chiếu SHA-256 chuẩn cho `document_digest`/`manifest_digest`, phân tích checkbox task + arity hàm trong `plan_cmd.rs`; `render/sync-master` gọi `run_passthrough_group_c`
   - Ca góc hiểm & Assert: Sửa 1 byte trong Spec `.md` phải báo `status=stale` ngay lập tức · `assert status_json["status"] == "stale" and rc == 1`
-- [ ] **T3.2** (e30m) M3: Chuyển `tdq skill` (`--match`, `--loc`) và `tdq doc url|status|stop|ensure` sang Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_skill_doc.py tests/test_skill_inventory.py tests/test_tdq_doc_server.py -q`
+- [>] **T3.2** (e30m) M3: Chuyển `tdq skill` (`--match`, `--loc`) và `tdq doc url|status|stop|ensure` sang Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_skill_doc.py tests/test_skill_inventory.py tests/test_tdq_doc_server.py -q`
   - Req: `§2 #3, §6 Q2 & Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` tiến trình nền HTTP `serve` có sẵn nếu đang chạy và hỗ trợ mở qua Group C khi cần bật server mới
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/skill_cmd.rs`, `hooks/rust/tdq-dispatch/src/cli/doc_cmd.rs`, `tests/test_rust_parity_skill_doc.py`
   - Cần: `T1.1`
@@ -137,7 +137,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Tiêu chí chấp nhận (EARS): KHI gọi `tdq skill --match` hay `tdq doc url|status|stop`, HỆ THỐNG PHẢI quét đủ 4 gốc Antigravity, ưu tiên `Tailscale IPv4 -> LAN -> 127.0.0.1` và kiểm `/__tdq_health` bằng `std::net` trong `<= 25 ms`
   - Logic cốt lõi: Dùng `ignore::WalkBuilder` + cache `agy plugin list` theo `mtime_ns` ở `.tdq-runtime/`, kết nối TCP socket kiểm PID + URL cho `doc_cmd.rs`, fallback `ensure` khi server chưa bật
   - Ca góc hiểm & Assert: Server chết đột ngột hoặc PID sai chủ sở hữu phải được dọn state an toàn trước khi bật lại · `assert url_line.startswith("[") and "http://" in url_line`
-- [ ] **T3.3** (e30m) M3: Chuyển `tdq timing` (`show/status/close/roles`) và nhóm nhỏ `config`/`lease`/`readiness`/`lsp check` sang Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_timing_config.py tests/test_tdq_timing.py -q`
+- [>] **T3.3** (e30m) M3: Chuyển `tdq timing` (`show/status/close/roles`) và nhóm nhỏ `config`/`lease`/`readiness`/`lsp check` sang Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_timing_config.py tests/test_tdq_timing.py -q`
   - Req: `§2 #3, §6 Q2 & Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` định dạng bảng Markdown của `tdq_timing.py show` và cache tăng dần
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/timing_cmd.rs`, `hooks/rust/tdq-dispatch/src/cli/config_cmd.rs`, `tests/test_rust_parity_timing_config.py`
   - Cần: `T1.1, T2.1`
