@@ -1,0 +1,122 @@
+# The spec shape
+
+Copy the block into `docs/tdq/spec/<slug>.md` and fill in every section (for `Work kind: investigate`, waive `§2b`, Archify BA preview, and R14 numeric baselines and state why).
+
+<!-- i18n-allow: spec template written in the default document language -->
+```markdown
+# SPEC — <tên việc>
+
+Ngày: YYYY-MM-DD · Bản: 1.0 · Brief: ../brief/<slug>.md
+Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/references/soul.md
+Lane: full · Work kind: build | investigate · Trạng thái: CHỜ DUYỆT
+
+> **Tóm tắt dễ hiểu:** <2–3 câu (<= 120 từ, <= 35 từ/câu, 0 bọc code quanh số hay đường dẫn): trước vướng gì → nay sửa gì → kết quả thật>.
+
+## Mục lục
+
+- 1. Mục tiêu & phạm vi
+- 1b. Lộ trình
+- 2. Đầu ra cụ thể
+- 2b. Ranh giới module
+- 2c. Luồng hoạt động & Sơ đồ kiến trúc
+- 3. Cách tiếp cận & lý do
+- 3b. Năng lực & công cụ
+- 3c. Giải thuật & Xử lý cốt lõi
+- 3d. Mental Model cho Fresher Dev
+- 4. Yêu cầu bắt buộc
+- 5. Ràng buộc & rủi ro
+- 6. QC & Definition of Done
+- 7. Câu hỏi còn mở
+
+## 1. Mục tiêu & phạm vi
+- Mục tiêu: <1–3 câu, đo được>
+- Trong phạm vi: <gạch đầu dòng>
+- NGOÀI phạm vi: <gạch đầu dòng — chép đủ các mặt đã loại ở brief `### Phạm vi đã chốt`>
+
+## 1b. Lộ trình
+| Bước/phase | Chạy? | Vì sao |
+|---|---|---|
+| Research web | CÓ/BỎ | <lý do> |
+| Interview | CÓ/BỎ | <lý do> |
+| QC độc lập (agent) | CÓ/BỎ | <lý do> |
+
+## 2. Đầu ra cụ thể
+| # | Đầu ra | Đường dẫn/vị trí | Đo "xong" bằng |
+|---|---|---|---|
+| 1 | | | |
+
+## 2b. Ranh giới module
+| Module | Vùng file | Phụ thuộc module | Đầu ra §2 nào <!-- i18n-allow: canonical spec section names --> |
+|---|---|---|---|
+| <tên ngắn> | `<đường/dẫn>` | <tên module khác, hoặc "không"> | <số ở §2> <!-- i18n-allow: canonical spec section names --> |
+
+## 2c. Luồng hoạt động & Sơ đồ kiến trúc
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Người dùng
+    participant Core as Thành phần xử lý
+    participant Store as Lưu trữ
+    User->>Core: Gửi yêu cầu
+    Core->>Store: Đọc/Ghi dữ liệu
+    Store-->>Core: Kết quả
+    Core-->>User: Phản hồi
+```
+
+HTML Trước/Sau theo [Archify BA](archify-ba.md) là nội dung chính (`Hiện trạng: chưa có` nếu dựng mới); bảng dưới chỉ bổ trợ:
+
+| Khía cạnh | Hiện trạng (Trước) | Thiết kế mới (Sau) |
+|---|---|---|
+| Luồng thực thi | <luồng cũ> | <luồng mới> |
+| Thành phần chạm | <cũ> | <mới> |
+| Điểm nghẽn | <vướng mắc> | <cải thiện đo được> |
+
+## 3. Cách tiếp cận & lý do
+- Chọn: <cách làm> — Vì: <lý do / nguồn>
+- Đã loại: <phương án> — Vì: <lý do>
+
+## 3b. Năng lực & công cụ
+Phán quyết chỉ nhận `DÙNG` / `KHÔNG` (+ 1 trong 4 lý do đóng) / `NỀN`; ưu tiên MCP-First.
+
+| Skill | Nguồn | Phán quyết | Dùng ở đâu / Lý do loại |
+|---|---|---|---|
+| <tên> | <user\|project\|plugin:x\|built-in> | DÙNG | <đầu ra hoặc task nào> |
+| Đã xét <N> skill khác | user/plugin/built-in | KHÔNG | khác lĩnh vực |
+
+## 3c. Giải thuật & Xử lý cốt lõi
+- **Từng bước (Step-by-step):** 1) Khởi tạo & đọc đầu vào; 2) Xử lý chính & rẽ nhánh; 3) Tổng hợp & trả kết quả.
+- **Độ phức tạp:** Time $O(\dots)$, Space $O(\dots)$.
+- **Ca góc hiểm:** <đầu vào rỗng/null, timeout/lỗi dữ liệu & phục hồi an toàn>.
+
+## 3d. Mental Model cho Fresher Dev
+- **Ẩn dụ:** <1 ví von trực quan>.
+- **Thuật ngữ:** `<Khái niệm A>`: <giải thích 1 câu>.
+
+## 4. Yêu cầu bắt buộc
+- Log service bật mặc định (ISO-8601 stderr), tắt qua `TDQ_LOG=0` (bỏ nếu không có runtime).
+- Không placeholder/TODO stub; eval opt-in; mỗi thành phần có unit test chạy được bằng một lệnh; bám `rules/lang-*.md`.
+
+## 5. Ràng buộc & rủi ro
+Ràng buộc kiến trúc phải giữ (chép từ `docs/kien-truc.md`, hoặc ghi `không chạm dòng nào — <lý do>`).
+- <nguyên văn dòng luật> — chạm ở <file/hàm>
+
+| Rủi ro | Ảnh hưởng | Cách giảm |
+|---|---|---|
+
+## 6. QC & Definition of Done
+Mọi ngưỡng số BẮT BUỘC có `Đo trước` và `Dự phòng nếu trượt` (R14).
+
+| # | Hạng mục kiểm | Điều kiện PASS | Đo trước | Dự phòng nếu trượt |
+|---|---|---|---|---|
+| Q1 | | | <số đo hoặc —> | <phương án hoặc —> |
+
+DoD: <điều kiện đủ để tuyên bố xong; thêm `tdq_vision_diff.py` nếu đổi UI/HTML>.
+
+## 7. Câu hỏi còn mở
+(Phải RỖNG — còn câu hỏi thì quay lại `analyze`.)
+```
+
+## Mode Notes
+- `build`: pair `§2c` with Archify BA preview ([archify-ba.md](archify-ba.md)); `investigate`: keep `§3b` and `§6`, waive `§2b`, Archify preview, and R14 numeric baselines.
+- Present the complete summary and clickable `file:///` links in a plain chat turn for approval (zero `ask_question` popup).

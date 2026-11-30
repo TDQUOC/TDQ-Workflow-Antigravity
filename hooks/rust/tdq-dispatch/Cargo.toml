@@ -1,0 +1,26 @@
+[package]
+name = "tdq-dispatch"
+version = "2.0.1"
+edition = "2021"
+authors = ["TDQ Workflow Team"]
+description = "High-performance standalone hook dispatcher for Antigravity"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+regex = "1.10"
+sha2 = "0.10"
+lexopt = "0.3"
+ignore = "0.4"
+memchr = "2.8"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+[profile.dev]
+opt-level = 0
+debug = true

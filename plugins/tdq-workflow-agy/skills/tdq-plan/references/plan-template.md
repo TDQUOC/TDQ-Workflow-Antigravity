@@ -1,0 +1,97 @@
+# The plan shape
+<!-- muc-luc-dong:
+  The minute estimate `(eNm)`=66
+-->
+
+Copy into `docs/tdq/plan/<slug>.md`. Keep tasks `<= 30` lines (cap `35`) with `(eNm)` estimates for `tdq_bench.py simulate`.
+
+<!-- i18n-allow: plan template written in the default document language -->
+```markdown
+# PLAN — <tên việc>
+
+Ngày: YYYY-MM-DD · Spec: ../spec/<slug>.md (bản 1.0, ĐÃ DUYỆT)
+Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/references/soul.md
+Mode thực thi: <main|subagent> — <lý do & số đo `tdq_bench.py`> (ĐỀ XUẤT, user chốt lúc duyệt)
+Trạng thái plan: CHỜ DUYỆT
+
+> **Tóm tắt dễ hiểu:** <2–3 câu (<= 120 từ, <= 35 từ/câu, 0 bọc code quanh số hay đường dẫn): chia đợt ra sao → kết quả thế nào>.
+
+## Mục lục
+
+- Phân bổ Model & Effort
+- Quy tắc thi hành
+- Thiết kế Trước vs Sau
+- Ràng buộc toàn cục & Ownership Map
+- P1 — <tên phase>
+- Cụm song song
+- Luật file nóng
+- Px — Log & test bắt buộc
+- Definition of Done
+
+## Phân bổ Model & Effort
+<!-- i18n-allow: canonical model/effort plan allocation table -->
+> User được quyền đổi `model` hoặc `effort` lúc duyệt plan (`flash` cho explorer, `inherit` cho implementer/QC).
+
+| Pha | Vai trò | Model | Effort | Ghi chú |
+|---|---|---|---|---|
+| `implement / qc / report` | `<vai trò>` | `<flash / inherit>` | `<low..xhigh>` | `<quyền đổi / leo thang>` |
+
+## Quy tắc thi hành (áp cho mọi task)
+1. Thứ tự phase là thứ tự phụ thuộc — không đảo.
+2. Checkbox: `[ ]` chưa làm · `[~]` đang làm · `[>]` giao subagent (`Workspace: branch`) · `[x]` xong (test đỏ trước → code → test xanh → tick `[x]` ngay).
+3. Chạy `tdq_test.py vung-cham` mỗi bước (trọn bộ ở QC); không để sót `.pyc`; test chạm state dùng `TDQ_PROJECT_DIR=<tmp>`.
+4. QC FAIL → thêm `- [ ] **QCn.1**` (tối đa 3 vòng); tuân thủ `ANTI-1..ANTI-6`; không tự commit/push.
+
+## Thiết kế Trước vs Sau
+| Khía cạnh | Hiện trạng (Trước) | Thiết kế mới (Sau) |
+|---|---|---|
+| Luồng & Thành phần | <luồng & file cũ> | <luồng & file mới> |
+
+*Đối chiếu sơ đồ kiến trúc:* Tham chiếu HTML và manifest `current` của Spec.
+
+## Ràng buộc toàn cục & Bản đồ Sở hữu Hợp đồng
+- Ngôn ngữ: English comments/CLI · `encoding='utf-8'` · `TDQ_LOG=0` · hàm `<= 50` dòng (`cyc <= 10`, `cog <= 15`) · giữ nguyên chữ ký public trừ khi nêu rõ.
+
+| Hợp đồng / Ký hiệu (§3c) | File & Task sở hữu | Task / File tiêu thụ |
+|---|---|---|
+| `<symbol_or_schema>` | `<owner_file>` (`T1.1`) | `<consumers>` |
+
+## P1 — <tên phase>
+<!-- i18n-allow: mẫu Per-Task Mini-Spec (tối đa 30 dòng/task, cứng 35) -->
+- [ ] **T1.1** (e10m) <việc cụ thể> — Test: `<lệnh test đích>`
+  - Req: `<§mục spec>` · Ngoài phạm vi: `GIỮ NGUYÊN` `<bất biến>`
+  - Chạm: `<src/file.py>`
+  - Cần: `<mã task hoặc Không>`
+  - Giao tiếp: Consumes: `<input>` | Produces: `<output>`
+  - Neo & Công cụ: `Edit` trên `<file>` tại `<hàm()>` (ghi `Write` nếu tạo file mới)
+  - Trước → Sau: `<cũ> → <mới>`
+  - Tiêu chí chấp nhận (EARS): KHI `<điều kiện>`, HỆ THỐNG PHẢI `<kết quả>`
+  - Logic cốt lõi: <1–2 gạch đầu dòng>
+  - Ca góc hiểm & Assert: `<biên lỗi>` · `assert <thực_tế> == <kỳ_vọng>`
+  - Dùng: `<tên skill>` (thêm 5 dòng này nếu dùng skill `DÙNG` ở Spec §3b; thêm ` (mcp)` ngoài backtick nếu cần MCP)
+  - Để: <việc cụ thể, nạp trước bước đỏ>
+  - Ra: `<artifact đầu ra>`
+  - Kiểm: `<lệnh kiểm PASS>`
+  - Không dùng cho: <việc không được lan sang>
+
+**Xong P1 khi**: <điều kiện đo được>
+
+## Cụm song song
+(BẮT BUỘC trong mọi plan; nêu rõ wave độc lập hoặc `một cụm vì <lý do>`, ép `Workspace: branch` cho subagent.)
+
+## Luật file nóng (một file, nhiều task chạm)
+(File có `>= 2` task khai ở `Chạm:` phải nâng lên đợt sớm hoặc gán một chủ ghi duy nhất.)
+
+## Px — Log & test bắt buộc
+(Không có runtime code → bỏ task log, ghi `Log: BỎ — <lý do>`.)
+
+- [ ] **Tx.1** (e6m) Log service bật mặc định (`TDQ_LOG=0` tắt được) — Test: `<lệnh>`
+- [ ] **Tx.2** (e8m) Unit test cho từng thành phần — Test: `<lệnh>`
+
+## Definition of Done
+Liệt kê từng hạng mục §6 Spec + lệnh kiểm:
+
+- [ ] Q1 <điều kiện đủ> — `<lệnh kiểm>`
+```
+
+Mark `[x]` as each item PASSes with evidence in `docs/tdq/qc/<slug>.md`.

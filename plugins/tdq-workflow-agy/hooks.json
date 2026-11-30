@@ -1,0 +1,52 @@
+{
+  "tdq-session-start": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "bin\\tdq-dispatch.exe --event SessionStart --silent-on-idle"
+      }
+    ]
+  },
+  "tdq-pre-tool-guards": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --edit-guard"
+          }
+        ]
+      },
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --shell-guard"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp_.*|call_mcp_tool",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --mcp-guard"
+          }
+        ]
+      }
+    ]
+  },
+  "tdq-stop-deep-only": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "bin\\tdq-dispatch.exe --event Stop --deep-only"
+      }
+    ]
+  }
+}

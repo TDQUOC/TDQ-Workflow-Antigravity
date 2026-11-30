@@ -1,4 +1,5 @@
 {
+  "version": "2.0.1",
   "qc": {
     "ultra_max_subagents": 5,
     "full_light_qc": true,
@@ -62,6 +63,7 @@
     ]
   },
   "p0": {
+    "enforcement_profile": "guided",
     "lease_enabled": true,
     "lease_ttl_sec": 300,
     "breaker_enabled": true,
@@ -78,8 +80,5 @@
   "p1": {
     "domain_router_enabled": true,
     "zero_downgrade_enabled": true
-  },
-  "paperclip_bridge": {
-    "enabled": false
   }
 }
