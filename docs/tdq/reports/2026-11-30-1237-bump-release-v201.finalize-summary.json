@@ -11,7 +11,7 @@
     "bytes": 1477
   },
   "artifact": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-30-1237-bump-release-v201.944e6e40c01a4a078255c0176e767ab9.html",
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-30-1237-bump-release-v201.ab0592fcc1a6482e871785c4cc3450c7.html",
     "sha256": "fd593d86fec4eaf6696a95bcfadee7f32c1bc9c64145540bd67baac15b16eb5f",
     "bytes": 851065
   },
@@ -28,11 +28,11 @@
     "truncated": false
   },
   "evidence": {
-    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-30-1237-bump-release-v201.944e6e40c01a4a078255c0176e767ab9.finalize.json",
-    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-30-1237-bump-release-v201.944e6e40c01a4a078255c0176e767ab9.finalize-summary.json"
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-30-1237-bump-release-v201.ab0592fcc1a6482e871785c4cc3450c7.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-30-1237-bump-release-v201.ab0592fcc1a6482e871785c4cc3450c7.finalize-summary.json"
   },
   "visualReview": "not-requested",
-  "durationMs": 1943,
+  "durationMs": 1971,
   "browserCheck": {
     "requested": false,
     "ran": false

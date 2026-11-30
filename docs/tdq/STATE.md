@@ -1,12 +1,12 @@
 # TDQ STATE (generated — do not hand-edit)
-Updated: 2026-11-30T13:06:55+07:00 · Project: C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity · schema 3
+Updated: 2026-11-30T13:08:57+07:00 · Project: C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity · schema 3
 
 | Field | Value |
 |---|---|
 | Request | 2026-11-30-1237-bump-release-v201 |
 | Work kind | build |
 | Lane | quick |
-| Phase | report |
+| Phase | idle |
 | Spec | (none) |
 | Plan | (none) |
 | Quick approval | ✔ approved |
@@ -16,13 +16,13 @@ Updated: 2026-11-30T13:06:55+07:00 · Project: C:\Users\admin\Documents\Projects
 | Run mode | (not settled) |
 
 ## Where we are
-QC has PASSed. Forbidden: Committing or pushing before the user asks for it.
+Finished, or no request opened yet. Forbidden: Overwriting an unfinished request without asking the user.
 
 ## What comes next
-Write docs/tdq/reports/<slug>.html + Markdown: before/after state & flow, what was tested & actual test results; ask about commit.
+Wait for a new request from the user.
 ```
-python3 scripts/tdq_state.py set phase=idle
+python3 scripts/tdq_state.py init <YYYY-MM-DD-HHMM-slug> <nhanh|chuyen-sau> [--lang <code>]
 ```
-Done when: The report is written and the user has been asked about committing
+Done when: A new request is open
 
 > Write state only through `python3 scripts/tdq_state.py …`. Unsure where you stand → run `tdq_state.py next`.

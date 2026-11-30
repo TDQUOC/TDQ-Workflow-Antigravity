@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "receiptId": "c040a112-8793-4ecc-a77c-0edd1d36c5c1",
+  "receiptId": "f77af0d2-19f1-46db-bb70-2df9aec3964e",
   "status": "current",
   "command": "deliver",
   "type": "explainer",
   "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-30-1237-bump-release-v201\\truoc-sau.archify.md",
-  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-30-1237-bump-release-v201.944e6e40c01a4a078255c0176e767ab9.html",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\reports\\.tmp.2026-11-30-1237-bump-release-v201.ab0592fcc1a6482e871785c4cc3450c7.html",
   "specification": {
     "sha256": "8342dcc0496b308e0c43c6109470f061d60b845091d492178681206831e7c4db",
     "bytes": 1477
@@ -15,7 +15,7 @@
     "bytes": 851065
   },
   "explainer": {
-    "preparedSha256": "b9428491e5a0ed08693e4092c1fd7fdd44a0e7f514ab8f27f552fae0de28793e",
+    "preparedSha256": "617d08643c7da7ac9a2ea23f5ed294a19a865f8a8e7437f8815d3150e776fcf4",
     "dependencies": [
       {
         "kind": "diagram-spec",
