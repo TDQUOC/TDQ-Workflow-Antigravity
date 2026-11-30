@@ -213,7 +213,7 @@
     "skills/tdq-qc-report/references/report-template.md": "cf033f7facf5ad77edce8096fe40baec0ae057d0322ca769d387cd59942d3002",
     "skills/tdq-setup/SKILL.md": "b09854280998d7158b722d1cc12b4dad4a0ccaf5aa648598dfe52420669f78c8",
     "skills/tdq-spec/SKILL.md": "018dd3b2ba0f0aac5be1db0c027ccdc869f9032227d9b00f81273cd411dddde8",
-    "skills/tdq-spec/references/archify-ba.md": "7d51b48328862384fa32c974d4c8583f96e71109b5530a8a80b69787e540ae9a",
+    "skills/tdq-spec/references/archify-ba.md": "994540e8f20d9a77a2ef3f8075b57162d1f499e3d8d38694b0b654617d8aee21",
     "skills/tdq-spec/references/spec-template.md": "bd68aac140223484319282baabe541c6919d86ab514fdaebf17707d246a61f9e",
     "tests/test_agy_v2_budget.py": "1848fe651296e052150ea8c3e5428fa41c70e773c8d31a2878690caf46d91d63",
     "tests/test_archify_finish.py": "5b1c0d6573318a8f65ee6abbb0e433c5fb60e20089fd7747c2195b74cd1fe7da",
@@ -415,7 +415,7 @@
         "bytes": 4128
       },
       "artifact": {
-        "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.018de8d604a74853b4832bfae68c3078\\pipeline-lifecycle.html",
+        "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de89a36396c347e9b990678df5ad11ca\\pipeline-lifecycle.html",
         "sha256": "71a30a835c55ce430f5bde38452b25f274ad8f6bfe56c42b819648f13f522b8d",
         "bytes": 824757
       },
@@ -432,12 +432,12 @@
         "truncated": false
       },
       "evidence": {
-        "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.018de8d604a74853b4832bfae68c3078\\pipeline-lifecycle.finalize.json",
-        "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.018de8d604a74853b4832bfae68c3078\\pipeline-lifecycle.finalize-summary.json",
-        "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.018de8d604a74853b4832bfae68c3078\\pipeline-lifecycle.browser-check.json"
+        "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de89a36396c347e9b990678df5ad11ca\\pipeline-lifecycle.finalize.json",
+        "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de89a36396c347e9b990678df5ad11ca\\pipeline-lifecycle.finalize-summary.json",
+        "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de89a36396c347e9b990678df5ad11ca\\pipeline-lifecycle.browser-check.json"
       },
       "visualReview": "not-requested",
-      "durationMs": 2735,
+      "durationMs": 2729,
       "browserCheck": {
         "requested": true,
         "ran": true
@@ -456,7 +456,7 @@
         "bytes": 4663
       },
       "artifact": {
-        "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.018de8d604a74853b4832bfae68c3078\\search-and-archify.html",
+        "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de89a36396c347e9b990678df5ad11ca\\search-and-archify.html",
         "sha256": "b8c61b7c7b928309fe3c274247065ea51be1e87721553f9fef2c33758219f33e",
         "bytes": 824633
       },
@@ -473,12 +473,12 @@
         "truncated": false
       },
       "evidence": {
-        "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.018de8d604a74853b4832bfae68c3078\\search-and-archify.finalize.json",
-        "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.018de8d604a74853b4832bfae68c3078\\search-and-archify.finalize-summary.json",
-        "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.018de8d604a74853b4832bfae68c3078\\search-and-archify.browser-check.json"
+        "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de89a36396c347e9b990678df5ad11ca\\search-and-archify.finalize.json",
+        "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de89a36396c347e9b990678df5ad11ca\\search-and-archify.finalize-summary.json",
+        "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de89a36396c347e9b990678df5ad11ca\\search-and-archify.browser-check.json"
       },
       "visualReview": "not-requested",
-      "durationMs": 2771,
+      "durationMs": 2741,
       "browserCheck": {
         "requested": true,
         "ran": true
@@ -497,7 +497,7 @@
         "bytes": 4900
       },
       "artifact": {
-        "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.018de8d604a74853b4832bfae68c3078\\hooks-and-gates.html",
+        "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de89a36396c347e9b990678df5ad11ca\\hooks-and-gates.html",
         "sha256": "a802cd6ae2f5f2a3d444eec7cdfb4db63fa367f20595fb4575d4288964a2da9d",
         "bytes": 823086
       },
@@ -514,12 +514,12 @@
         "truncated": false
       },
       "evidence": {
-        "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.018de8d604a74853b4832bfae68c3078\\hooks-and-gates.finalize.json",
-        "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.018de8d604a74853b4832bfae68c3078\\hooks-and-gates.finalize-summary.json",
-        "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.018de8d604a74853b4832bfae68c3078\\hooks-and-gates.browser-check.json"
+        "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de89a36396c347e9b990678df5ad11ca\\hooks-and-gates.finalize.json",
+        "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de89a36396c347e9b990678df5ad11ca\\hooks-and-gates.finalize-summary.json",
+        "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de89a36396c347e9b990678df5ad11ca\\hooks-and-gates.browser-check.json"
       },
       "visualReview": "not-requested",
-      "durationMs": 3260,
+      "durationMs": 3231,
       "browserCheck": {
         "requested": true,
         "ran": true
@@ -538,7 +538,7 @@
         "bytes": 4891
       },
       "artifact": {
-        "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.018de8d604a74853b4832bfae68c3078\\runtime-verification.html",
+        "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de89a36396c347e9b990678df5ad11ca\\runtime-verification.html",
         "sha256": "1baa8767763441c77436fba4151fe3ec992831404dceae7643a23b0548bc679a",
         "bytes": 822816
       },
@@ -580,12 +580,12 @@
         "truncated": false
       },
       "evidence": {
-        "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.018de8d604a74853b4832bfae68c3078\\runtime-verification.finalize.json",
-        "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.018de8d604a74853b4832bfae68c3078\\runtime-verification.finalize-summary.json",
-        "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.018de8d604a74853b4832bfae68c3078\\runtime-verification.browser-check.json"
+        "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de89a36396c347e9b990678df5ad11ca\\runtime-verification.finalize.json",
+        "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de89a36396c347e9b990678df5ad11ca\\runtime-verification.finalize-summary.json",
+        "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de89a36396c347e9b990678df5ad11ca\\runtime-verification.browser-check.json"
       },
       "visualReview": "not-requested",
-      "durationMs": 2978,
+      "durationMs": 2966,
       "browserCheck": {
         "requested": true,
         "ran": true
