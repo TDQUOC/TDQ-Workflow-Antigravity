@@ -1,9 +1,8 @@
 //! tdq-dispatch: standalone Hybrid 2-tier hook router for Google Antigravity 2.0.
 
 use std::env;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::Instant;
 use tdq_dispatch::cli::dispatch_cli;
 use tdq_dispatch::events::notification::handle_notification;
@@ -20,12 +19,6 @@ use tdq_dispatch::events::user_prompt_submit::handle_user_prompt_submit;
 use tdq_dispatch::protocol::{HookDecision, HookPayload, HostKind};
 use tdq_dispatch::storage::now_iso_utc;
 use tdq_dispatch::RouteOutcome;
-
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
-
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CliFlags {
@@ -171,137 +164,6 @@ fn resolve_workspace_root(payload: &HookPayload) -> PathBuf {
     find_project_ancestor(&fallback)
 }
 
-fn resolve_dispatch_script_with(
-    plugin_root: Option<&Path>,
-    exe_path: Option<&Path>,
-    workspace_root: &Path,
-) -> Option<PathBuf> {
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(root) = plugin_root {
-        candidates.push(root.join("hooks").join("scripts").join("dispatch.py"));
-    }
-    if let Some(exe) = exe_path {
-        if let Some(bin_dir) = exe.parent() {
-            if let Some(bundle_root) = bin_dir.parent() {
-                candidates.push(
-                    bundle_root
-                        .join("hooks")
-                        .join("scripts")
-                        .join("dispatch.py"),
-                );
-            }
-        }
-    }
-    candidates.push(
-        workspace_root
-            .join("plugins")
-            .join("tdq-workflow-agy")
-            .join("hooks")
-            .join("scripts")
-            .join("dispatch.py"),
-    );
-    candidates.push(
-        workspace_root
-            .join("hooks")
-            .join("scripts")
-            .join("dispatch.py"),
-    );
-    candidates.into_iter().find(|p| p.is_file())
-}
-
-fn resolve_dispatch_script(workspace_root: &Path) -> Option<PathBuf> {
-    let env_root = env::var_os("PLUGIN_ROOT")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from);
-    let exe = env::current_exe().ok();
-    resolve_dispatch_script_with(env_root.as_deref(), exe.as_deref(), workspace_root)
-}
-
-fn spawn_python_dispatch(
-    program: &str,
-    prefix_args: &[&str],
-    dispatch_script: &Path,
-    event_name: &str,
-    host: HostKind,
-    raw_stdin: &str,
-) -> io::Result<std::process::Output> {
-    let mut cmd = Command::new(program);
-    cmd.args(prefix_args)
-        .arg("-X")
-        .arg("utf8")
-        .arg(dispatch_script);
-    if host == HostKind::Agy {
-        cmd.arg("--event").arg(event_name);
-    } else {
-        cmd.env("TDQ_HOST", "claude");
-    }
-    cmd.stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit());
-    #[cfg(windows)]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-
-    let mut child = cmd.spawn()?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(raw_stdin.as_bytes());
-    }
-    child.wait_with_output()
-}
-
-fn should_retry_python_fallback(output: &std::process::Output) -> bool {
-    !output.status.success() && output.stdout.is_empty()
-}
-
-fn is_windowsapps_stub(path: &Path) -> bool {
-    path.to_string_lossy()
-        .to_ascii_lowercase()
-        .contains("windowsapps")
-}
-
-fn resolve_non_stub_windows_python(env_path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
-    let raw = env_path?;
-    for dir in env::split_paths(raw) {
-        if is_windowsapps_stub(&dir) {
-            continue;
-        }
-        let cand = dir.join("python.exe");
-        if cand.is_file() && !is_windowsapps_stub(&cand) {
-            return Some(cand);
-        }
-    }
-    None
-}
-
-fn execute_python_fallback(
-    event_name: &str,
-    host: HostKind,
-    raw_stdin: &str,
-    workspace_root: &Path,
-) -> io::Result<i32> {
-    let dispatch_script = resolve_dispatch_script(workspace_root).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::NotFound,
-            "hooks/scripts/dispatch.py not found via PLUGIN_ROOT, current_exe, or workspace",
-        )
-    })?;
-    let output = if cfg!(windows) {
-        if let Some(real_py) = resolve_non_stub_windows_python(env::var_os("PATH").as_deref()) {
-            let prog = real_py.to_string_lossy().into_owned();
-            match spawn_python_dispatch(&prog, &[], &dispatch_script, event_name, host, raw_stdin) {
-                Ok(out) if !should_retry_python_fallback(&out) => out,
-                _ => spawn_python_dispatch("py", &["-3"], &dispatch_script, event_name, host, raw_stdin)?,
-            }
-        } else {
-            spawn_python_dispatch("py", &["-3"], &dispatch_script, event_name, host, raw_stdin)?
-        }
-    } else {
-        spawn_python_dispatch("python3", &[], &dispatch_script, event_name, host, raw_stdin)?
-    };
-    let _ = io::stdout().write_all(&output.stdout);
-    let _ = io::stdout().flush();
-    Ok(output.status.code().unwrap_or(0))
-}
-
 fn route_event_with_flags(
     event_name: &str,
     payload: &HookPayload,
@@ -387,18 +249,6 @@ fn main() {
     let workspace_root = resolve_workspace_root(&payload);
     let sid = payload.canonical_session_id();
 
-    if env::var("TDQ_HOOK_ENGINE").as_deref() == Ok("python") {
-        if let Ok(exit_code) = execute_python_fallback(&event_name, host, &raw_stdin, &workspace_root) {
-            emit_log(
-                &event_name,
-                "cold-forced",
-                start.elapsed().as_secs_f64() * 1000.0,
-                &sid,
-            );
-            std::process::exit(exit_code);
-        }
-    }
-
     match route_event_with_flags(&event_name, &payload, &workspace_root, &flags) {
         RouteOutcome::Decided(decision) => {
             println!("{}", decision.to_json_for_host(host, &event_name));
@@ -419,26 +269,13 @@ fn main() {
                 );
                 std::process::exit(tdq_dispatch::cli::DELEGATE_EXIT);
             }
-            match execute_python_fallback(&event_name, host, &raw_stdin, &workspace_root) {
-                Ok(code) => {
-                    emit_log(
-                        &event_name,
-                        "cold",
-                        start.elapsed().as_secs_f64() * 1000.0,
-                        &sid,
-                    );
-                    std::process::exit(code);
-                }
-                Err(err) => {
-                    emit_log(
-                        &event_name,
-                        &format!("cold-err:{}", err),
-                        start.elapsed().as_secs_f64() * 1000.0,
-                        &sid,
-                    );
-                    println!("{}", HookDecision::empty_json().to_json_for_host(host, &event_name));
-                }
-            }
+            println!("{}", HookDecision::empty_json().to_json_for_host(host, &event_name));
+            emit_log(
+                &event_name,
+                "v2-noop",
+                start.elapsed().as_secs_f64() * 1000.0,
+                &sid,
+            );
         }
     }
 }
@@ -516,23 +353,25 @@ mod tests {
     }
 
     #[test]
-    fn test_resolve_dispatch_script_prefers_plugin_root_and_exe() {
-        let tmp = std::env::temp_dir().join(format!("tdq_plugin_root_test_{}", std::process::id()));
-        let plugin = tmp.join("ext-plugin");
-        let other_proj = tmp.join("external-proj");
-        let dispatch_rel = plugin.join("hooks").join("scripts").join("dispatch.py");
-        let _ = fs::create_dir_all(dispatch_rel.parent().unwrap());
-        let _ = fs::create_dir_all(&other_proj);
-        fs::write(&dispatch_rel, "# stub").unwrap();
-
-        let via_plugin = resolve_dispatch_script_with(Some(&plugin), None, &other_proj);
-        assert_eq!(via_plugin, Some(dispatch_rel.clone()));
-
-        let fake_exe = plugin.join("bin").join("tdq-dispatch.exe");
-        let via_exe = resolve_dispatch_script_with(None, Some(&fake_exe), &other_proj);
-        assert_eq!(via_exe, Some(dispatch_rel));
-
-        let _ = fs::remove_dir_all(&tmp);
+    fn test_v2_noop_without_legacy_dispatch_probe() {
+        let ws = std::env::temp_dir().join(format!("tdq_v2_noop_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&ws);
+        fs::create_dir_all(&ws).unwrap();
+        let ss_flags = parse_cli_flags_from(["tdq-dispatch", "SessionStart"].into_iter().map(String::from));
+        assert_eq!(
+            route_event_with_flags("SessionStart", &HookPayload::default(), &ws, &ss_flags),
+            RouteOutcome::DelegatePython
+        );
+        let ptu_flags = parse_cli_flags_from(["tdq-dispatch", "PreToolUse"].into_iter().map(String::from));
+        assert_eq!(
+            route_event_with_flags("PreToolUse", &HookPayload::default(), &ws, &ptu_flags),
+            RouteOutcome::Decided(HookDecision::allow())
+        );
+        assert_eq!(
+            HookDecision::empty_json().to_json_for_host(HostKind::Agy, "SessionStart"),
+            "{}"
+        );
+        let _ = fs::remove_dir_all(&ws);
     }
 
     #[test]

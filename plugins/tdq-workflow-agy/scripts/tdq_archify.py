@@ -1078,7 +1078,7 @@ def _resolve_sync_paths(
         return None
     raw_out = Path(out) if out is not None else Path("docs") / "architecture"
     dest_dir = raw_out.resolve() if raw_out.is_absolute() else (project_root / raw_out).resolve()
-    raw_m = Path(model) if model is not None else Path("docs") / "architecture" / "master.model.json"
+    raw_m = Path(model) if model is not None else Path("docs") / "tdq" / "models" / "master.model.json"
     model_file = raw_m.resolve() if raw_m.is_absolute() else (project_root / raw_m).resolve()
     if not model_file.is_file():
         sys.stderr.write(f"Error: Master model file not found: {model_file}\n")
@@ -2038,7 +2038,7 @@ def _add_render_and_bridge_parsers(subparsers: Any) -> None:
 def _add_sync_and_lifecycle_parsers(subparsers: Any) -> None:
     """Register sync-master, status, verify, and serve subparsers."""
     sp = subparsers.add_parser("sync-master", help="Synchronize master architecture bundle")
-    sp.add_argument("--model", default=None, help="Path to master model JSON (default: docs/architecture/master.model.json)")
+    sp.add_argument("--model", default=None, help="Path to master model JSON (default: docs/tdq/models/master.model.json)")
     sp.add_argument("--project", default=None, help="Target project root directory")
     sp.add_argument("--out", default=None, help="Output destination directory (default: docs/architecture)")
     sp.add_argument("--quality", default="showcase", choices=["standard", "showcase"], help="Rendering quality")

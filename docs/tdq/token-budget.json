@@ -1,30 +1,26 @@
 {
-  "skills/tdq-conventions/references/soul.md": {
-    "sha256": "46c9eea0b93a4d1873c06caa66c10d83747c806ba0f3d7bdcad9ca5e14a578ca",
-    "token": 2310
-  },
   "skills/tdq-deep/references/soul.md": {
     "sha256": "46c9eea0b93a4d1873c06caa66c10d83747c806ba0f3d7bdcad9ca5e14a578ca",
     "token": 2310
   },
   "skills/tdq-plan/references/plan-template.md": {
-    "sha256": "71bf1d0ff029fb65e4921cc90c012b88871d797ddfb4b15ca5500c44726d090e",
-    "token": 3465
+    "sha256": "093d88785ce21ae60b6ea0684b4c539a691853827585d19742d28c77d4a10f2b",
+    "token": 2206
   },
   "skills/tdq-qc-report/references/qc.md": {
-    "sha256": "528205c93fc6a640e9046ae4d522d846d7f35c5b4f2ce00edf6f4178c63cb561",
-    "token": 3344
+    "sha256": "a377452a70de036e4324e69c430748c2ffd340ec5bddf6de9984e4f8a7755f69",
+    "token": 1456
   },
   "skills/tdq-qc-report/references/report-template.md": {
-    "sha256": "470619c142eebcebe123fc874daf5a60d58d33ee6bf0cbf48fcb00dabe8ac110",
-    "token": 3433
+    "sha256": "fec3911ef72c8de098cf6fc86743a721ecbba47ac5ce83b4387b8fd581e59052",
+    "token": 1661
   },
   "skills/tdq-spec/references/archify-ba.md": {
-    "sha256": "81dcc5476d40227e8872af639ac1895bca04667e920f3a808c44ba63c3964e97",
-    "token": 1328
+    "sha256": "a11e3bc50b8b35d196d7ecb315cba4ce4bd3c8f721805e8f4a5a027605b41df6",
+    "token": 1313
   },
   "skills/tdq-spec/references/spec-template.md": {
-    "sha256": "0bf5b18ba3d732e27bebfffb1f45e4a6bcbd91589a3d61695e606c01423435da",
-    "token": 3370
+    "sha256": "6f27a95ff4dfdaab5dd042a30ea62c5159105e6d843e94617a566c40e30fc5f1",
+    "token": 2507
   }
 }

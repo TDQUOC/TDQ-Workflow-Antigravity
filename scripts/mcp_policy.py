@@ -102,7 +102,7 @@ _BUILTIN_DEFAULT_POLICY: dict[str, Any] = {
         "inspect_",
         "explore",
         "go_to_",
-        "type_",
+        "type_hierarchy",
         "callers",
         "blast_radius",
         "start_lsp",
@@ -217,7 +217,11 @@ def _read_json_dict(path: Path, label: str) -> tuple[dict[str, Any] | None, bool
 
 
 def _load_baseline() -> dict[str, Any]:
-    default_path = SCRIPT_ROOT.parent / POLICY_DEFAULT_REL
+    candidates = (
+        SCRIPT_ROOT / "defaults" / "mcp-policy.default.json",
+        SCRIPT_ROOT.parent / POLICY_DEFAULT_REL,
+    )
+    default_path = next((cand for cand in candidates if cand.is_file()), candidates[0])
     data, corrupt = _read_json_dict(default_path, "default")
     if corrupt or data is None:
         return copy.deepcopy(_BUILTIN_DEFAULT_POLICY)

@@ -15,3 +15,10 @@ docs/tdq/** -text
 docs/architecture/** -text
 docs/.staging.*/** -text
 *.sh text eol=lf
+plugins/tdq-workflow-agy/** text eol=lf
+plugins/tdq-workflow-agy/bin/*.exe binary
+plugins/tdq-workflow-agy/bin/tdq-dispatch-darwin-* binary
+plugins/tdq-workflow-agy/bin/tdq-dispatch-linux-* binary
+bin/*.exe binary
+bin/tdq-dispatch-darwin-* binary
+bin/tdq-dispatch-linux-* binary

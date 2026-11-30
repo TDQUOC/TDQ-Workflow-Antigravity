@@ -1,14 +1,14 @@
-# TDQ-Workflow — Hệ Điều Hành Spec-Driven & Kiến Trúc Tương Tác Cho AI Coding Agents
+# TDQ-Workflow — Hệ Điều Hành Spec-Driven & Kiến Trúc Cho Google Antigravity (`AGY-Native v2.0.0`)
 
-![Version](https://img.shields.io/badge/version-0.111.0-2563eb?style=for-the-badge)
-![Tests](https://img.shields.io/badge/tests-5212%20passed-16a34a?style=for-the-badge)
-![Search](https://img.shields.io/badge/search-3--tier%20LSP%20%C2%B7%20Graphify%20%C2%B7%20Grep-0d9488?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-2.0.0-2563eb?style=for-the-badge)
+![Tests](https://img.shields.io/badge/tests-pytest%20%2B%20cargo-16a34a?style=for-the-badge)
+![Search](https://img.shields.io/badge/search-3--tier%20LSP%20%C2%B7%20Grep%20%C2%B7%20Graphify-0d9488?style=for-the-badge)
 ![Visual BA](https://img.shields.io/badge/archify-2--tier%20Personal%20BA%20%26%20Master%20Map-7c3aed?style=for-the-badge)
-![Hosts](https://img.shields.io/badge/hosts-Claude%20%C2%B7%20Codex%20%C2%B7%20OpenCode%20%C2%B7%20Antigravity-ea580c?style=for-the-badge)
+![Host](https://img.shields.io/badge/host-Google%20Antigravity%202.0-ea580c?style=for-the-badge)
 
-**TDQ-Workflow** biến AI Agent từ một công cụ sinh mã tự phát thành một **Kỹ sư Phần mềm & Chuyên gia Phân tích Nghiệp vụ (Personal BA)** làm đúng ngay từ lần triển khai đầu tiên.
+**TDQ-Workflow** biến AI Agent trên **Google Antigravity 2.0** thành một **Kỹ sư Phần mềm & Chuyên gia Phân tích Nghiệp vụ (Personal BA)** làm đúng ngay từ lần triển khai đầu tiên.
 
-Mọi yêu cầu đều đi qua chu trình kỷ luật: **Khảo sát 3 chiều (LSP + Graphify + Grep) → Phỏng vấn → Đặc tả & Archify HTML → Bạn duyệt bằng chat**. Sau đó, hệ thống lập **Kế hoạch Red-Green → Thực thi qua Git Worktree → Kiểm định QC Loop → Báo cáo nghiệm thu**.
+Mọi yêu cầu đều đi qua chu trình kỷ luật: **Auto-Skill + Khảo sát 3 chiều (`LSP -> Grep -> Graphify`) → Phỏng vấn ngắn → Đặc tả & Archify HTML → Bạn duyệt thẳng bằng Chat Turn (0 popup che nội dung)**. Sau đó, hệ thống lập **Kế hoạch Red-Green → Thực thi song song qua `Workspace: branch` → Kiểm định QC Loop (`ultra`) → Báo cáo nghiệm thu**.
 
 > **Nguồn gốc & Truy vết Upstream:** Kho mã nguồn này phát triển độc lập cho Google Antigravity 2.0 từ bản gốc [TDQ-Workflow](https://github.com/TDQUOC/TDQ-Workflow.git) (`v0.97.0` @ `b423ee06`). Xem toàn bộ lịch sử cải tiến, mã băm commit và hướng dẫn đồng bộ tại [UPSTREAM-TRACE.md](UPSTREAM-TRACE.md).
 

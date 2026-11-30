@@ -27,7 +27,7 @@ fn display_project_path(workspace_root: &Path) -> String {
     let abs = fs::canonicalize(workspace_root).unwrap_or_else(|_| workspace_root.to_path_buf());
     let s = abs.to_string_lossy();
     let clean = s.strip_prefix(r"\\?\").unwrap_or(&s);
-    if clean.chars().count() <= 45 {
+    if clean.chars().count() <= 32 {
         return clean.to_string();
     }
     let clean_norm = clean.replace('\\', "/");
@@ -35,12 +35,12 @@ fn display_project_path(workspace_root: &Path) -> String {
     for take in [2usize, 1usize] {
         if parts.len() >= take {
             let short = format!("…/{}", parts[parts.len() - take..].join("/"));
-            if short.chars().count() <= 45 {
+            if short.chars().count() <= 32 {
                 return short;
             }
         }
     }
-    let tail: String = clean.chars().rev().take(44).collect::<String>().chars().rev().collect();
+    let tail: String = clean.chars().rev().take(31).collect::<String>().chars().rev().collect();
     format!("…{}", tail)
 }
 
@@ -89,6 +89,29 @@ pub fn run_state_get(args: &[String], default_root: &Path) -> i32 {
     0
 }
 
+/// Return true when `docs/tdq/.tdq-test.jsonl` has > 2 `tron-bo` runs for `active_req`.
+fn has_full_suite_overrun_candidate(workspace_root: &Path, active_req: &str) -> bool {
+    let test_log = workspace_root.join("docs").join("tdq").join(".tdq-test.jsonl");
+    let Ok(raw) = fs::read_to_string(&test_log) else {
+        return false;
+    };
+    let mut full_runs = 0usize;
+    for line in raw.lines() {
+        let Ok(row) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if row.get("kind").and_then(|v| v.as_str()) == Some("tron-bo")
+            && row.get("request").and_then(|v| v.as_str()) == Some(active_req)
+        {
+            full_runs += 1;
+            if full_runs > 2 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Execute read-only `state-next --brief [--cwd <dir>]`, returning 20 on full/complex states.
 pub fn run_state_next(args: &[String], default_root: &Path) -> i32 {
     let mut parser = lexopt::Parser::from_args(args);
@@ -119,7 +142,13 @@ pub fn run_state_next(args: &[String], default_root: &Path) -> i32 {
     let lane = val.get("lane").and_then(|v| v.as_str()).unwrap_or("");
     let phase = val.get("phase").and_then(|v| v.as_str()).unwrap_or("");
     let work_kind = val.get("work_kind").and_then(|v| v.as_str()).unwrap_or("build");
-    if lane != "full" || !matches!(phase, "analyze" | "spec" | "plan") || work_kind != "build" {
+    if !matches!(lane, "full" | "quick")
+        || !matches!(phase, "analyze" | "spec" | "plan" | "mode" | "implement" | "qc" | "report")
+        || !matches!(work_kind, "build" | "investigate")
+    {
+        return DELEGATE_EXIT;
+    }
+    if matches!(phase, "implement" | "qc") && has_full_suite_overrun_candidate(&root, req) {
         return DELEGATE_EXIT;
     }
     println!(
@@ -164,6 +193,36 @@ mod tests {
         )
         .unwrap();
         assert_eq!(run_state_get(&["phase".to_string()], &tmp), DELEGATE_EXIT);
+
+        // Quick + investigate + implement phases avoid rc=20 roundtrip on --brief
+        for (lane, wk, phase) in [
+            ("quick", "build", "implement"),
+            ("full", "investigate", "implement"),
+            ("full", "build", "qc"),
+        ] {
+            fs::write(
+                tmp.join("docs").join("tdq").join("state.json"),
+                json!({
+                    "schema_version": 6,
+                    "active_request": "req-fast",
+                    "lane": lane,
+                    "work_kind": wk,
+                    "phase": phase
+                })
+                .to_string(),
+            )
+            .unwrap();
+            assert_eq!(run_state_next(&["--brief".to_string()], &tmp), 0);
+        }
+        let long_path = tmp.join("very_long_folder_name_segment_alpha").join("nested_folder_beta");
+        assert!(display_project_path(&long_path).chars().count() <= 32);
+
+        // Full-suite overrun (> 2 tron-bo entries in implement/qc) must delegate to Python
+        let row = json!({ "kind": "tron-bo", "request": "req-fast", "ok": true }).to_string();
+        fs::write(tmp.join("docs").join("tdq").join(".tdq-test.jsonl"), format!("{0}\n{0}\n", row)).unwrap();
+        assert_eq!(run_state_next(&["--brief".to_string()], &tmp), 0);
+        fs::write(tmp.join("docs").join("tdq").join(".tdq-test.jsonl"), format!("{0}\n{0}\n{0}\n", row)).unwrap();
+        assert_eq!(run_state_next(&["--brief".to_string()], &tmp), DELEGATE_EXIT);
 
         let _ = fs::remove_dir_all(&tmp);
     }

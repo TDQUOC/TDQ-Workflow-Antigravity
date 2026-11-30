@@ -3,6 +3,8 @@ name: tdq-reviewer
 description: Read-only adversarial reviewer auditing specs, plans, diffs, and security risks for gaps or defects.
 tools: [read_file, search_web, send_message]
 model: inherit
+mainAgent: false
+subagent: true
 ---
 
 # TDQ Reviewer (Strict Read-Only)

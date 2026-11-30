@@ -1,6 +1,7 @@
 ---
 trigger: glob
 globs: "**/*.go"
+description: Go engineering rules requiring explicit error handling and cohesive race-tested packages.
 ---
 
 # Go Rules

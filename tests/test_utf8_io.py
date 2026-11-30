@@ -24,7 +24,10 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import utf8_io  # noqa: E402 — the module under test
 
 
-SCRIPT_DIRS = (os.path.join(ROOT, "scripts"), os.path.join(ROOT, "hooks", "scripts"))
+SCRIPT_DIRS = (
+    os.path.join(ROOT, "scripts"),
+    os.path.join(ROOT, "plugins", "tdq-workflow-agy", "scripts"),
+)
 # A source line that proves the file reaches the module, directly or through a shared one.
 REACHES = ("import utf8_io", "import tdq_state", "_common")
 
@@ -116,7 +119,7 @@ class ChokepointTest(unittest.TestCase):
             self.assertIn("import utf8_io", f.read())
 
     def test_chokepoint_common_nap_utf8_io(self):
-        path = os.path.join(ROOT, "hooks", "scripts", "_common.py")
+        path = os.path.join(ROOT, "plugins", "tdq-workflow-agy", "scripts", "tdq_state.py")
         with io.open(path, encoding="utf-8") as f:
             self.assertIn("import utf8_io", f.read())
 

@@ -6,17 +6,17 @@
 - **Zero-Ceremony Fast Path** (NO `tdq_state.py init`, NO spec/plan):
   - Pure Q&A, code reading, explanations, status checks, or small edits `<= 2` files AND `<= 30` LOC diff.
   - **Exclusions (MUST escalate to Deep Path):** auth/security, payment/billing, DB schema/migration, public API contract, multi-module refactor, or formal investigation (`investigate`).
-- **Express Lane** (`tdq_state.py init <slug> quick`): bounded tasks > 2 files or > 30 LOC -> brief + mini-plan -> `ask_question` approve -> implement -> QC -> report.
-- **Deep Path** (`tdq_state.py init <slug> full` via `tdq-deep` skill): features, architecture refactors, investigations, or any excluded domain -> `analyze -> spec -> [approve] -> plan -> [approve] -> implement (red->green) -> qc -> report`.
+- **Express Lane** (`tdq_state.py init <slug> quick`): bounded tasks > 2 files or > 30 LOC -> brief + mini-plan -> plain chat approval -> implement -> QC -> report.
+- **Deep Path** (`tdq_state.py init <slug> full` via `tdq-deep` skill): features, refactors, investigations, or excluded domains -> `analyze -> spec -> [chat approve] -> plan -> [chat approve] -> implement (red->green) -> qc -> report`.
 
 **Routing Examples**
 - **RIGHT:** "Rename variable `cnt` to `count` in `util.py` (1 file, 6 LOC)" -> Fast Path direct edit + run test.
 - **WRONG:** "Add OAuth JWT refresh + DB migration" -> Fast Path (excluded security/schema domain; MUST open Deep Path).
 
 ## 2. Six Core Invariants
-1. Never switch into harness `/plan` mode on your own; use `ask_question` for approvals and user choices.
+1. Never switch into harness `/plan` mode. At approval gates (`quick`, `spec`, `plan`, `commit`), present structured summary + clickable links in a plain chat turn and STOP (never call `ask_question` for approval; reserve `ask_question` for short disambiguation/setup).
 2. Mutate workflow state ONLY via `scripts/tdq_state.py`; never hand-edit `state.json`, `STATE.md`, or `.tdq-runtime/**`.
 3. Never force-push (`--force`), use AI branch prefixes (`claude`/`gemini`/`antigravity`/`codex`), or add `Co-Authored-By:` trailers.
-4. Keep code clean (`<= 50` LOC/function, no swallowed errors, `TDQ_LOG=0` disables stderr logging, real `red->green` tests); preserve intentional Clean Architecture layers.
-5. Search order: LSP (`start_lsp`/`find_symbol`/`find_references`) -> Grep -> Graphify. Use MCP tools first; trust external servers via `mcp_policy.py approve --server <name>`.
-6. Concurrent code writers MUST use `Workspace: branch` (never `share`). Present user-facing summaries plainly (Before -> After -> Result; symbols `➤ · — → – …` only, no emojis).
+4. Keep code clean (`<= 50` LOC/function, no swallowed errors, `TDQ_LOG=0` disables stderr logging, real `red->green` tests); preserve Clean Architecture layers.
+5. Search order: LSP (`start_lsp`/`find_symbol`/`find_references`) -> Grep -> Graphify. Auto-check relevant skills via `skill_inventory.py --match` before execution; use MCP tools first (`mcp_policy.py approve --server <name>`).
+6. Concurrent writers MUST use `Workspace: branch` (never `share`). Present user summaries plainly (Before -> After -> Result; symbols `➤ · — → – …` only, no emojis).

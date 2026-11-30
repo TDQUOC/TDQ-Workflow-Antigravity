@@ -138,10 +138,12 @@ class TestMcpConfigWrapping(unittest.TestCase):
         original_text = json.dumps(SAMPLE_MCP_CONFIG, indent=2) + "\n"
         self.mcp_file.write_text(original_text, encoding="utf-8")
 
-        wrapped = caveman_config.wrap_mcp_config(self.mcp_file, self.proxy_script)
+        wrapped = caveman_config.wrap_mcp_config(
+            self.mcp_file, self.proxy_script, home=str(self.tmp)
+        )
         self.assertEqual(wrapped, ["chrome-devtools", "tavily-primary"])
 
-        bak_file = self.tmp / "mcp_config.json.bak"
+        bak_file = caveman_config.backup_path(home=str(self.tmp))
         self.assertTrue(bak_file.is_file())
         self.assertEqual(bak_file.read_text(encoding="utf-8"), original_text)
 
@@ -166,7 +168,9 @@ class TestMcpConfigWrapping(unittest.TestCase):
         )
 
         # Second wrap call must be a clean no-op and keep backup untouched.
-        second = caveman_config.wrap_mcp_config(self.mcp_file, self.proxy_script)
+        second = caveman_config.wrap_mcp_config(
+            self.mcp_file, self.proxy_script, home=str(self.tmp)
+        )
         self.assertEqual(second, [])
         self.assertEqual(
             json.loads(self.mcp_file.read_text(encoding="utf-8")),
@@ -193,7 +197,9 @@ class TestMcpConfigWrapping(unittest.TestCase):
         }
         self.mcp_file.write_text(json.dumps(partial, indent=2), encoding="utf-8")
 
-        wrapped = caveman_config.wrap_mcp_config(self.mcp_file, self.proxy_script)
+        wrapped = caveman_config.wrap_mcp_config(
+            self.mcp_file, self.proxy_script, home=str(self.tmp)
+        )
         self.assertEqual(wrapped, ["tavily-primary"])
         after = json.loads(self.mcp_file.read_text(encoding="utf-8"))
         self.assertEqual(
@@ -277,7 +283,7 @@ class TestMcpConfigWrapping(unittest.TestCase):
     def test_wrap_missing_file_raises(self) -> None:
         with self.assertRaises(FileNotFoundError):
             caveman_config.wrap_mcp_config(
-                self.tmp / "nonexistent.json", self.proxy_script
+                self.tmp / "nonexistent.json", self.proxy_script, home=str(self.tmp)
             )
 
 
@@ -307,7 +313,7 @@ class TestProbeAndLogging(unittest.TestCase):
             ["chrome-devtools", "tavily-primary"],
         )
 
-        wrapped = caveman_config.wrap_mcp_config(self.mcp_file, self.proxy)
+        wrapped = caveman_config.wrap_mcp_config(self.mcp_file, self.proxy, home=str(self.tmp))
         caveman_config.enable_caveman(
             approve=True, wrapped_servers=wrapped, home=str(self.tmp)
         )
@@ -382,7 +388,9 @@ class TestProbeAndLogging(unittest.TestCase):
         (agy_dir / "scripts" / "tdq_mcp_launcher.mjs").write_text("// launcher\n", encoding="utf-8")
         mcp_path = agy_dir / "mcp_config.json"
         mcp_path.write_text(json.dumps(SAMPLE_MCP_CONFIG, indent=2), encoding="utf-8")
-        wrapped = caveman_config.wrap_mcp_config(mcp_path, self.tmp / "tdq_mcp_shrink.py")
+        wrapped = caveman_config.wrap_mcp_config(
+            mcp_path, self.tmp / "tdq_mcp_shrink.py", home=str(self.tmp)
+        )
         self.assertEqual(wrapped, ["chrome-devtools", "tavily-primary"])
         cfg = json.loads(mcp_path.read_text(encoding="utf-8"))
         self.assertEqual(cfg["mcpServers"]["lsp"], SAMPLE_MCP_CONFIG["mcpServers"]["lsp"])

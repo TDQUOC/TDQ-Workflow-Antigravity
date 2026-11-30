@@ -9,12 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from helper import HOOKS, read_state, run_state_cli, tdq_state
-
-sys.path.insert(0, HOOKS)
-import _common  # noqa: E402
-import bash_gate  # noqa: E402
-import prompt_context  # noqa: E402
+from helper import read_state, run_state_cli, tdq_state
 
 LABEL_QUICK = "express mode"
 LABEL_FULL = "deep mode"
@@ -71,53 +66,6 @@ class LaneCliAliasTest(unittest.TestCase):
                 code, _, err = run_state_cli(tmp, "approve", alias, "--by", "duyệt " + alias)
                 self.assertEqual(code, 0, err)
                 self.assertTrue(read_state(tmp)["quick_approved"])
-
-
-class ApprovalPhraseTest(unittest.TestCase):
-    """Câu duyệt bằng từ mới. Rủi ro nặng nhất của việc đổi nhãn là duyệt OAN:
-    `nhanh` là tính từ rất thường gặp trong chat, nên chỉ nhận khi nó đứng NGAY
-    SAU một từ đồng ý (duyệt/chốt/approve)."""
-
-    DUONG = ["duyệt quick", "duyệt nhanh", "duyệt express", "duyet nhanh",
-             "chốt nhanh", "approve express", "Duyệt Chế Độ Nhanh"]
-    AM = ["làm nhanh giúp tôi", "ok làm nhanh nhé", "nhanh lên", "ok tôi hiểu rồi",
-          "duyệt nhanh chưa?", "chạy nhanh hơn được không"]
-
-    def test_cau_duyet_duong(self):
-        for prompt in self.DUONG:
-            with self.subTest(prompt=prompt):
-                self.assertTrue(prompt_context.looks_like_approval(prompt, "quick"))
-
-    def test_cau_khong_phai_duyet(self):
-        for prompt in self.AM:
-            with self.subTest(prompt=prompt):
-                self.assertFalse(prompt_context.looks_like_approval(prompt, "quick"))
-
-    def test_bi_danh_khong_duyet_lam_cho_spec_plan(self):
-        self.assertFalse(prompt_context.looks_like_approval("duyệt nhanh", "spec"))
-        self.assertFalse(prompt_context.looks_like_approval("duyệt nhanh", "plan"))
-
-
-class BashGateAliasTest(unittest.TestCase):
-    def test_approve_cli_nhan_bi_danh(self):
-        for cmd in ("python3 scripts/tdq_state.py approve quick",
-                    "python3 scripts/tdq_state.py approve nhanh",
-                    "python3 scripts/tdq_state.py approve express"):
-            with self.subTest(cmd=cmd):
-                self.assertTrue(bash_gate.APPROVE_CLI.search(cmd))
-
-    def test_khong_nhan_tu_la(self):
-        self.assertIsNone(bash_gate.APPROVE_CLI.search(
-            "python3 scripts/tdq_state.py approve xyz"))
-
-
-class ApproveHintTest(unittest.TestCase):
-    def test_hint_quick_neu_tu_moi_va_khong_qua_dai(self):
-        hint = _common.APPROVE_HINTS["quick"]
-        self.assertIn("approve quick", hint)
-        trimmed = _common.trim([hint])
-        self.assertLessEqual(len(trimmed), _common.MAX_REMIND_CHARS)
-        self.assertLessEqual(len(trimmed.splitlines()), _common.MAX_REMIND_LINES)
 
 
 class UsageLabelTest(unittest.TestCase):

@@ -148,18 +148,10 @@ ROLE_DEFAULT_TIERS: dict[str, int] = {
     "explorer": 1,
     "tdq-implementer": 2,
     "implementer": 2,
-    "tdq-refactor-cleaner": 2,
-    "refactor-cleaner": 2,
-    "tdq-build-resolver": 2,
-    "build-resolver": 2,
     "tdq-qc-tester": 3,
     "qc-tester": 3,
     "tdq-reviewer": 3,
     "reviewer": 3,
-    "tdq-debugger": 3,
-    "debugger": 3,
-    "tdq-security-reviewer": 4,
-    "security-reviewer": 4,
 }
 
 

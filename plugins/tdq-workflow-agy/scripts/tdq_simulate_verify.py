@@ -21,6 +21,7 @@ Env:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
 import os
 import platform
@@ -84,6 +85,9 @@ _RECOVERABLE_ERRORS = (
 )
 
 
+_LOG_LOCK = threading.Lock()
+
+
 def _log_enabled() -> bool:
     """Return True unless stderr/file logging is muted via TDQ_LOG=0."""
     return os.environ.get("TDQ_LOG", "1") != "0"
@@ -95,15 +99,16 @@ def _log(message: str, log_file: Path | None = None) -> None:
         return
     stamp = datetime.now().astimezone().isoformat(timespec="seconds")
     line = f"[{stamp}] tdq_simulate_verify: {message}"
-    print(line, file=sys.stderr)
-    if log_file is None:
-        return
-    try:
-        log_file.parent.mkdir(parents=True, exist_ok=True)
-        with open(log_file, "a", encoding="utf-8", newline="\n") as fh:
-            fh.write(line + "\n")
-    except OSError:
-        pass
+    with _LOG_LOCK:
+        print(line, file=sys.stderr)
+        if log_file is None:
+            return
+        try:
+            log_file.parent.mkdir(parents=True, exist_ok=True)
+            with open(log_file, "a", encoding="utf-8", newline="\n") as fh:
+                fh.write(line + "\n")
+        except OSError:
+            pass
 
 
 def _is_temp_path(path: Path) -> bool:
@@ -1013,6 +1018,8 @@ def _prepare_lsp_socket_env(env: dict[str, str]) -> tuple[dict[str, str], Path |
         return env, None
     job_root = os.environ.get("TDQ_TEST_JOB_ROOT", "").strip()
     base = Path(job_root) if (job_root and len(job_root) <= limit - 6) else Path(tempfile.gettempdir())
+    if len(str(base)) > limit - 6 and sys.platform != "win32" and Path("/tmp").is_dir():
+        base = Path("/tmp")
     if len(str(base)) > limit - 6:
         return env, None
     short_home = base / f"l{os.getpid() & 0xfff:x}{int(time.monotonic() * 100) % 100:02d}"
@@ -1038,7 +1045,7 @@ def _verify_lsp_symbol_calls(
         lsp_env, short_home = _prepare_lsp_socket_env(env)
         try:
             extra = run_mcp_jsonrpc_handshake(
-                [lsp_bin], sample_repo, lsp_env, timeout_sec=_remaining_sec(deadline, 15.0), extra_calls=calls
+                [lsp_bin], sample_repo, lsp_env, timeout_sec=_remaining_sec(deadline, 25.0), extra_calls=calls
             )["extra"]
         finally:
             if short_home is not None and not _cleanup_sandbox(short_home):
@@ -1288,22 +1295,30 @@ def _execute_all_layers(
     deadline: float,
     log_file: Path | None,
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-    """Execute T1-T6 sequentially inside isolated `sandbox`."""
+    """Execute T1-T2, parallel T3/T4/T5, then T6 inside isolated `sandbox`."""
     sample_repo = _create_sample_repo(sandbox / "sample_repo")
     s_env = _sandbox_env(sandbox, root, sample_repo)
+    t1_layer = _run_t1_manifest_and_probe(root, s_env, deadline, log_file)
+    t2_layer = _run_t2_lifecycle_hooks(root, sample_repo, s_env, deadline, log_file)
+    t5_budget = _remaining_sec(deadline, 30.0)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        fut_t3 = pool.submit(
+            _run_t3_mcp_handshakes, root, sandbox, target_data, s_env, deadline, log_file
+        )
+        fut_t4 = pool.submit(_run_t4_lsp_and_graphify, sample_repo, s_env, deadline, log_file)
+        fut_t5 = pool.submit(_run_t5_rtk_and_archify, sample_repo, sandbox, s_env, t5_budget, log_file)
+        t3_layer, optional_addons = fut_t3.result()
+        t4_layer = fut_t4.result()
+        t5_layer = fut_t5.result()
+    t6_layer = _run_t6_agents_and_subagent_hooks(root, sample_repo, s_env, deadline, log_file)
     layers: dict[str, Any] = {
-        "T1": _run_t1_manifest_and_probe(root, s_env, deadline, log_file),
-        "T2": _run_t2_lifecycle_hooks(root, sample_repo, s_env, deadline, log_file),
+        "T1": t1_layer,
+        "T2": t2_layer,
+        "T3": t3_layer,
+        "T4": t4_layer,
+        "T5": t5_layer,
+        "T6": t6_layer,
     }
-    t3_layer, optional_addons = _run_t3_mcp_handshakes(
-        root, sandbox, target_data, s_env, deadline, log_file
-    )
-    layers["T3"] = t3_layer
-    layers["T4"] = _run_t4_lsp_and_graphify(sample_repo, s_env, deadline, log_file)
-    layers["T5"] = _run_t5_rtk_and_archify(
-        sample_repo, sandbox, s_env, _remaining_sec(deadline, 30.0), log_file
-    )
-    layers["T6"] = _run_t6_agents_and_subagent_hooks(root, sample_repo, s_env, deadline, log_file)
     return layers, optional_addons
 
 

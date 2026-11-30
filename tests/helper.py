@@ -2,12 +2,14 @@
 import functools
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PLUGIN_BIN_DIR = os.path.join(ROOT, "plugins", "tdq-workflow-agy", "bin")
 HOOKS = os.path.join(ROOT, "hooks", "scripts")
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -24,6 +26,41 @@ os.environ["TDQ_KHOI_TAO_NEN"] = "0"
 # agent-lsp brokers by itself. Under this flag those three refuse the REAL machine; a test that
 # exercises them passes fake targets (download function, config path, process list).
 os.environ["TDQ_KHONG_CHAM_MAY"] = "1"
+
+
+def resolve_dispatch_bin():
+    """Return path to the native Rust `tdq-dispatch` binary for this OS, or None."""
+    if sys.platform == "win32":
+        cand = os.path.join(PLUGIN_BIN_DIR, "tdq-dispatch.exe")
+        return cand if os.path.isfile(cand) else None
+    arch = platform.machine().lower()
+    if sys.platform == "darwin":
+        names = ("tdq-dispatch-darwin-arm64",) if "arm" in arch or "aarch64" in arch else ()
+    else:
+        names = ("tdq-dispatch-linux-x86_64",) if arch in ("x86_64", "amd64") else ()
+    for name in (*names, "tdq-dispatch"):
+        cand = os.path.join(PLUGIN_BIN_DIR, name)
+        if os.path.isfile(cand):
+            return cand
+    return None
+
+
+def run_rust_hook(event, flags, payload, env=None):
+    """Run native Rust `tdq-dispatch <event> [*flags]` with JSON payload on stdin."""
+    binary = resolve_dispatch_bin()
+    if not binary:
+        raise FileNotFoundError(f"Missing tdq-dispatch binary in {PLUGIN_BIN_DIR}")
+    full_env = {**os.environ, "TDQ_KHOI_TAO_NEN": "0"}
+    fixture_cwd = payload.get("cwd") if isinstance(payload, dict) else None
+    if isinstance(fixture_cwd, str) and fixture_cwd:
+        full_env["TDQ_PROJECT_DIR"] = tdq_state.resolve_project_dir(fixture_cwd, env=None)
+    full_env.update(env or {})
+    proc = subprocess.run(
+        [binary, event, *list(flags)],
+        input=json.dumps(payload), capture_output=True, encoding="utf-8", text=True, timeout=30,
+        env=full_env,
+    )
+    return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
 
 
 def run_hook(script, payload, env=None):

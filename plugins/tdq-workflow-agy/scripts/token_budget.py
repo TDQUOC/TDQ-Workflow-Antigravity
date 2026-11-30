@@ -33,12 +33,14 @@ import os
 import sys
 from datetime import datetime
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "scripts"))
+SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(SCRIPTS_DIR)
+sys.path.insert(0, SCRIPTS_DIR)
 import tdq_rust_cli  # noqa: E402
 import utf8_io  # noqa: E402,F401 — imported so stdout/stderr become UTF-8
 
 FILE_KHOA = os.path.join("docs", "tdq", "token-budget.json")
+DEFAULT_FILE_KHOA = os.path.join(SCRIPTS_DIR, "defaults", "token-budget.json")
 # The cap for one rule file. Settled 2026-10-02 by the user's choice: 3,500 NOW, not a cap relaxed
 # to fit the current state. The three files that were over it (plan-template 5,067, quick-lane
 # 4,356, team-mode 3,652) had their CONDITIONAL parts moved to a sibling file rather than squeezed
@@ -79,11 +81,23 @@ def file_luat(goc=ROOT):
     return sorted(ra)
 
 
+def _resolve_lock_path(goc=ROOT):
+    """Return project lockfile or bundled plugin default lockfile when applicable."""
+    duong = os.path.join(goc, FILE_KHOA)
+    if os.path.isfile(duong):
+        return duong
+    if os.path.realpath(goc) == os.path.realpath(ROOT):
+        bundled = os.path.join(SCRIPTS_DIR, "defaults", "token-budget.json")
+        if os.path.isfile(bundled):
+            return bundled
+    return None
+
+
 def doc_khoa(goc=ROOT):
     """-> the lock's content; {} when there is none. A corrupt lock also yields {} — the check
     is what says so."""
-    duong = os.path.join(goc, FILE_KHOA)
-    if not os.path.isfile(duong):
+    duong = _resolve_lock_path(goc)
+    if duong is None:
         return {}
     try:
         return json.loads(_doc(duong))
@@ -125,7 +139,7 @@ def kiem_khoa(goc=ROOT):
     Three failures, three different sentences — merging them into one "bad lock" line would force
     the reader to guess what they have to do: regenerate the lock, or cut the file.
     """
-    if not os.path.isfile(os.path.join(goc, FILE_KHOA)):
+    if _resolve_lock_path(goc) is None:
         # Never having generated a lock is not the rule file's fault. An EMPTY lock is different:
         # somebody did generate it, and every file is missing its record — that has to be said.
         return []
@@ -158,11 +172,22 @@ def parse_args(argv):
 def main(argv):
     args = parse_args(argv)
     if args.kiem:
-        res = tdq_rust_cli.try_run_rust_cli("token-budget", ["--kiem", "--goc", str(args.goc)])
+        res = tdq_rust_cli.try_run_rust_cli(
+            "token-budget", ["--kiem", "--goc", str(args.goc)], single_spawn=True
+        )
         if res is not None:
             sys.stderr.write(res[2])
             sys.stdout.write(res[1])
             return res[0]
+        if _resolve_lock_path(args.goc) is None:
+            rels = file_luat(args.goc)
+            if rels:
+                print(
+                    f"token_budget.py: missing lockfile ({FILE_KHOA}) for {len(rels)} rule file(s) "
+                    "— run `token_budget.py`",
+                    file=sys.stderr,
+                )
+                return 1
         loi = kiem_khoa(args.goc)
         for d in loi:
             print(d)

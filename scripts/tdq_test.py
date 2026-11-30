@@ -97,7 +97,7 @@ from tdq_test_process import IsolatedJob  # noqa: E402
 TOP_DIRS = frozenset({"scripts", "hooks", "skills", "tests", "agents"})
 # Under these top dirs a file matches by path only; so does every file outside `TOP_DIRS`.
 PATH_ONLY_DIRS = frozenset({"skills", "agents"})
-SOURCE_DIRS = ("scripts", "hooks/scripts")
+SOURCE_DIRS = ("scripts", "plugins/tdq-workflow-agy/scripts")
 TEST_DIR = "tests"
 # Data kinds: outside `TOP_DIRS` these match by path only. Anything else there (`.py .ps1 .sh
 # .js .ts .cmd .bat`, or an extension not listed) is code or unknown -> the full suite runs.
@@ -151,13 +151,18 @@ def _nguon_test(repo):
 
 # ---------- (b) path mentions ----------
 
+def _in_known_top(path):
+    """Return True when `path` lies under `TOP_DIRS` or a configured `SOURCE_DIRS` tree."""
+    return path.split("/")[0] in TOP_DIRS or os.path.dirname(path) in SOURCE_DIRS
+
+
 def _mau_duong_dan(path):
     """Regexes that count as a mention of `path` inside test source."""
     segs = path.split("/")
     patterns = [SEGMENT_SEAM.join(re.escape(s) for s in segs)]
     if len(segs) >= 3:  # the path below the top dir, e.g. `tdq-build/references/qc.md`
         patterns.append(SEGMENT_SEAM.join(re.escape(s) for s in segs[1:]))
-    if segs[0] in TOP_DIRS and segs[0] not in PATH_ONLY_DIRS:
+    if _in_known_top(path) and segs[0] not in PATH_ONLY_DIRS:
         patterns.append(re.escape(segs[-1]))
     return [re.compile(r"(?<![\w.-])" + p + r"(?![\w-])") for p in patterns]
 
@@ -490,7 +495,7 @@ def la_du_lieu(path):
 def _ly_do_ngoai(paths):
     """Reason to run everything: a code or unknown-kind file outside `TOP_DIRS`; else None."""
     outside = sorted(p for p in paths
-                     if p.split("/")[0] not in TOP_DIRS and not la_du_lieu(p))
+                     if not _in_known_top(p) and not la_du_lieu(p))
     if outside:
         return "changed code or unknown-kind file outside %s: %s" % (
             "/ ".join(sorted(TOP_DIRS)) + "/", outside[0])

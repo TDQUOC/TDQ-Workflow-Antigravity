@@ -917,14 +917,23 @@ class TestRealArchifySchemaValidation(unittest.TestCase):
         self.temp_dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.temp_dir, True)
 
-        # Locate archify binary
-        archify_bin = Path(r"C:\Users\admin\Documents\archify\archify\bin\archify.mjs")
-        if not archify_bin.is_file():
-            self.skipTest(f"Archify CLI not found at {archify_bin}")
-        self.archify_bin = archify_bin
-
-        if not shutil.which("node"):
-            self.skipTest("Node.js is not available on PATH")
+        # Locate archify binary portably via env var, sibling checkout, home folder, or PATH
+        env_bin = os.environ.get("ARCHIFY_BIN", "").strip()
+        candidates = [
+            Path(env_bin) if env_bin else None,
+            Path(__file__).resolve().parent.parent.parent / "archify" / "archify" / "bin" / "archify.mjs",
+            Path.home() / "Documents" / "archify" / "archify" / "bin" / "archify.mjs",
+        ]
+        mjs_bin = next((c for c in candidates if c is not None and c.is_file()), None)
+        path_bin = shutil.which("archify")
+        if mjs_bin is not None:
+            if not shutil.which("node"):
+                self.skipTest("Node.js is not available on PATH")
+            self.archify_cmd = ["node", str(mjs_bin)]
+        elif path_bin:
+            self.archify_cmd = [path_bin]
+        else:
+            self.skipTest("Archify CLI not found (set ARCHIFY_BIN or install archify on PATH)")
 
     def test_archify_real_validate_undirected_architecture(self):
         """Verifies graphify_to_archify output passes real archify validate CLI."""
@@ -949,8 +958,7 @@ class TestRealArchifySchemaValidation(unittest.TestCase):
         env["ARCHIFY_UPDATE_CHECK_DISABLED"] = "1"
 
         cmd = [
-            "node",
-            str(self.archify_bin),
+            *self.archify_cmd,
             "validate",
             "architecture",
             str(cand_file),
@@ -991,8 +999,7 @@ class TestRealArchifySchemaValidation(unittest.TestCase):
         env["ARCHIFY_UPDATE_CHECK_DISABLED"] = "1"
 
         cmd = [
-            "node",
-            str(self.archify_bin),
+            *self.archify_cmd,
             "validate",
             "architecture",
             str(cand_file),

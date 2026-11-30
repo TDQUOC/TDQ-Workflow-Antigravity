@@ -3,8 +3,9 @@
 //! handles `start_lsp` overwrite and concept ledger writes, and delegates Cold-path edge cases.
 
 use crate::command_parser::{
-    is_rtk_candidate_command, is_search_or_dump_command, CommandSafetyViolation,
-    GitPolicyViolation, ParsedCommand,
+    cmd_basename_no_exe, is_rtk_candidate_command, is_search_or_dump_command,
+    skip_command_wrappers, tokenize_command, CommandSafetyViolation, GitPolicyViolation,
+    ParsedCommand,
 };
 use crate::events::post_tool_use::{
     effective_pending_gate, extract_concept_label, lazy_resolve_pending_ui,
@@ -189,17 +190,18 @@ fn is_scoped_artifact_role(role: &str) -> bool {
 }
 
 fn is_investigation_artifact_target(raw_target: &str, workspace_root: &Path, role: &str) -> bool {
-    if !is_scoped_artifact_role(role) || raw_target.trim().is_empty() || raw_target.contains('\0') {
+    let clean_target = raw_target.strip_prefix(r"\\?\").unwrap_or(raw_target);
+    if !is_scoped_artifact_role(role) || clean_target.trim().is_empty() || clean_target.contains('\0') {
         return false;
     }
-    let bytes = raw_target.as_bytes();
+    let bytes = clean_target.as_bytes();
     let after_drive = if bytes.len() >= 2 && bytes[1] == b':' {
-        &raw_target[2..]
+        &clean_target[2..]
     } else {
-        raw_target
+        clean_target
     };
     if after_drive.contains(':')
-        || Path::new(raw_target)
+        || Path::new(clean_target)
             .components()
             .any(|c| matches!(c, std::path::Component::ParentDir))
     {
@@ -217,12 +219,15 @@ fn is_investigation_artifact_target(raw_target: &str, workspace_root: &Path, rol
     {
         return false;
     }
-    let Some(rel) = resolve_rel_in_project(raw_target, workspace_root) else {
+    let Some(rel) = resolve_rel_in_project(clean_target, workspace_root) else {
         return false;
     };
     let fname = rel.rsplit('/').next().unwrap_or(&rel).to_ascii_lowercase();
-    let ext_ok = fname.ends_with(".md") || fname.ends_with(".json") || fname.ends_with(".jsonl");
-    if !ext_ok
+    let ext_art = fname.ends_with(".md")
+        || fname.ends_with(".json")
+        || fname.ends_with(".jsonl")
+        || fname.ends_with(".txt");
+    if !ext_art
         || fname.starts_with("evidence")
         || ((fname.starts_with("trial_") || fname.starts_with("rec_")) && fname.ends_with(".json"))
     {
@@ -234,12 +239,12 @@ fn is_investigation_artifact_target(raw_target: &str, workspace_root: &Path, rol
     if rel_cmp.starts_with(&art_prefix) && rel_cmp.len() > art_prefix.len() {
         return true;
     }
-    if let Some(tail) = rel_cmp.strip_prefix("docs/tdq/research/") {
-        return !tail.contains('/')
-            && (tail == format!("{}.md", slug_cmp)
-                || (tail.starts_with(&format!("{}-", slug_cmp))
-                    && tail.ends_with(".md")
-                    && tail.len() > slug_cmp.len() + 4));
+    if fname.ends_with(".md") {
+        if let Some(tail) = rel_cmp.strip_prefix("docs/tdq/research/") {
+            return !tail.contains('/')
+                && (tail == format!("{}.md", slug_cmp)
+                    || (tail.starts_with(&format!("{}-", slug_cmp)) && tail.len() > slug_cmp.len() + 4));
+        }
     }
     false
 }
@@ -1489,11 +1494,27 @@ fn is_short_git_subcmd(trim_seg: &str) -> bool {
     false
 }
 
+fn is_inline_py_rtk_skip(stem: &str, trim_seg: &str) -> bool {
+    if !matches!(stem, "py" | "python" | "python3") && !stem.starts_with("python3.") {
+        return false;
+    }
+    trim_seg.split_whitespace().skip(1).any(|tok| tok == "-c")
+}
+
 fn should_skip_rtk_rewrite(cmd: &str, role_opt: Option<&str>, parsed: &ParsedCommand) -> bool {
     if std::env::var("TDQ_RTK").as_deref() == Ok("0")
         || std::env::var("RTK_DISABLED").as_deref() == Ok("1")
         || cmd.trim().is_empty()
         || cmd.len() > 32768
+    {
+        return true;
+    }
+    let low_cmd = cmd.to_ascii_lowercase();
+    if low_cmd.contains("$env:")
+        || low_cmd.contains("[environment]::")
+        || low_cmd.contains("set-variable")
+        || cmd.contains("$(")
+        || cmd.contains('`')
     {
         return true;
     }
@@ -1526,7 +1547,10 @@ fn should_skip_rtk_rewrite(cmd: &str, role_opt: Option<&str>, parsed: &ParsedCom
         if audit_role && stem == "git" && trim_seg.split_whitespace().any(|w| w == "diff") {
             return true;
         }
-        if !is_non_rtk_builtin(stem) && !(stem == "git" && is_short_git_subcmd(trim_seg)) {
+        if !is_non_rtk_builtin(stem)
+            && !(stem == "git" && is_short_git_subcmd(trim_seg))
+            && !is_inline_py_rtk_skip(stem, trim_seg)
+        {
             all_builtins = false;
         }
     }
@@ -1562,11 +1586,33 @@ fn qualify_rtk_ps(rewritten: &str, bin: &Path, on_path: bool) -> String {
     rewritten.to_string()
 }
 
+fn try_direct_rtk_rewrite(cmd: &str, bin: &Path, on_path: bool) -> Option<String> {
+    let trimmed = cmd.trim();
+    if trimmed.is_empty()
+        || trimmed.contains([';', '|', '&', '>', '<', '\n', '\r', '$', '`', '"', '\''])
+    {
+        return None;
+    }
+    let mut toks = trimmed.split_whitespace();
+    let head = toks.next()?.to_ascii_lowercase();
+    let sub = toks.next()?.to_ascii_lowercase();
+    let is_git_fast = head == "git" && matches!(sub.as_str(), "diff" | "log" | "show" | "grep");
+    let is_cargo_fast =
+        head == "cargo" && matches!(sub.as_str(), "test" | "clippy" | "check" | "build");
+    if is_git_fast || is_cargo_fast {
+        return Some(qualify_rtk_ps(&format!("rtk {}", trimmed), bin, on_path));
+    }
+    None
+}
+
 fn try_rtk_rewrite(cmd: &str, role_opt: Option<&str>, parsed: &ParsedCommand, workspace_root: &Path) -> Option<String> {
     if should_skip_rtk_rewrite(cmd, role_opt, parsed) {
         return None;
     }
     let (bin, on_path) = locate_rtk_binary()?;
+    if let Some(fast) = try_direct_rtk_rewrite(cmd, &bin, on_path) {
+        return Some(fast);
+    }
     let mut proc_cmd = Command::new(&bin);
     proc_cmd
         .args(["rewrite", "--", cmd])
@@ -2310,6 +2356,30 @@ pub mod v2_policy {
             }
         }
 
+        /// Resolve profile using cached `InvocationContext` (env > cached project > plugin > `guided`).
+        pub fn resolve_with_ctx(
+            cli_override: Option<Self>,
+            ctx: &crate::storage::InvocationContext,
+        ) -> Self {
+            if let Some(p) = cli_override {
+                return p;
+            }
+            if let Ok(env_raw) = std::env::var("TDQ_ENFORCEMENT_PROFILE") {
+                if let Some(p) = Self::from_str_opt(&env_raw) {
+                    return p;
+                }
+            }
+            if let Some(p) = ctx.config_value().and_then(extract_profile_from_val) {
+                return p;
+            }
+            if let Some(val) = read_plugin_config_json(ctx.workspace_root()) {
+                if let Some(p) = extract_profile_from_val(&val) {
+                    return p;
+                }
+            }
+            Self::Guided
+        }
+
         /// Resolve profile: CLI flag > env > project config > plugin config > `guided`.
         pub fn resolve(cli_override: Option<Self>, workspace_root: &Path) -> Self {
             if let Some(p) = cli_override {
@@ -2383,6 +2453,29 @@ pub mod v2_policy {
         None
     }
 
+    /// Check MCP quarantine toggle via `InvocationContext` cache.
+    pub fn is_mcp_quarantine_enabled_with_ctx(ctx: &crate::storage::InvocationContext) -> bool {
+        if let Ok(raw) = std::env::var("TDQ_MCP_QUARANTINE_ENABLED") {
+            if let Some(flag) = parse_bool_flag(&raw) {
+                return flag;
+            }
+        }
+        if let Some(b) = ctx
+            .config_value()
+            .and_then(|v| v.get("p0"))
+            .and_then(|p| p.get("mcp_quarantine_enabled"))
+            .and_then(|v| v.as_bool())
+        {
+            return b;
+        }
+        if let Some(val) = read_plugin_config_json(ctx.workspace_root()) {
+            if let Some(b) = val.get("p0").and_then(|p| p.get("mcp_quarantine_enabled")).and_then(|v| v.as_bool()) {
+                return b;
+            }
+        }
+        true
+    }
+
     /// Check MCP quarantine toggle (env `TDQ_MCP_QUARANTINE_ENABLED` > project > plugin > true).
     pub fn is_mcp_quarantine_enabled_v2(workspace_root: &Path) -> bool {
         if let Ok(raw) = std::env::var("TDQ_MCP_QUARANTINE_ENABLED") {
@@ -2437,9 +2530,14 @@ pub mod v2_policy {
             !low.is_empty() && self.trusted_servers.iter().any(|s| s == &low)
         }
 
-        /// Return true if `server::tool` or `tool` is present in user `approved_tools`.
-        pub fn is_tool_approved(&self, server: &str, tool_name: &str, raw_tool_name: &str) -> bool {
-            if self.approved_tools.is_empty() {
+        /// Return true if `server::tool` or `tool` matches keys in a JSON map.
+        pub fn matches_tool_map(
+            map: &serde_json::Map<String, Value>,
+            server: &str,
+            tool_name: &str,
+            raw_tool_name: &str,
+        ) -> bool {
+            if map.is_empty() {
                 return false;
             }
             let cands = [
@@ -2448,9 +2546,57 @@ pub mod v2_policy {
                 if server.is_empty() { raw_tool_name.to_string() } else { format!("{}::{}", server, raw_tool_name) },
                 raw_tool_name.to_string(),
             ];
-            self.approved_tools.keys().any(|k| {
-                cands.iter().any(|c| !c.is_empty() && k.eq_ignore_ascii_case(c))
+            map.keys()
+                .any(|k| cands.iter().any(|c| !c.is_empty() && k.eq_ignore_ascii_case(c)))
+        }
+
+        /// Return true if `server::tool` or `tool` is present in user `approved_tools`.
+        pub fn is_tool_approved(&self, server: &str, tool_name: &str, raw_tool_name: &str) -> bool {
+            Self::matches_tool_map(&self.approved_tools, server, tool_name, raw_tool_name)
+        }
+    }
+
+    /// Scoped project-level MCP policy (`docs/tdq/mcp-policy.json`): honors explicit denials ONLY.
+    /// Untrusted workspaces must never self-approve servers or tools.
+    #[derive(Debug, Default)]
+    pub struct ProjectMcpPolicy {
+        pub denied_servers: Vec<String>,
+        pub denied_tools: serde_json::Map<String, Value>,
+    }
+
+    impl ProjectMcpPolicy {
+        pub fn is_denied(&self, server: &str, tool_name: &str, raw_tool_name: &str) -> bool {
+            let low_s = server.trim().to_ascii_lowercase();
+            (!low_s.is_empty() && self.denied_servers.iter().any(|s| s == &low_s))
+                || UserMcpPolicy::matches_tool_map(&self.denied_tools, server, tool_name, raw_tool_name)
+        }
+    }
+
+    /// Load project-level denials (ignores workspace `trusted_servers` and `approved_tools`).
+    pub fn load_project_mcp_policy(workspace_root: &Path) -> ProjectMcpPolicy {
+        let path = workspace_root.join("docs").join("tdq").join("mcp-policy.json");
+        let Ok(Some(val)) = read_json_object(&path) else {
+            return ProjectMcpPolicy::default();
+        };
+        let denied_servers = val
+            .get("denied_servers")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str())
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .collect()
             })
+            .unwrap_or_default();
+        let denied_tools = val
+            .get("denied_tools")
+            .and_then(|v| v.as_object())
+            .cloned()
+            .unwrap_or_default();
+        ProjectMcpPolicy {
+            denied_servers,
+            denied_tools,
         }
     }
 
@@ -2535,8 +2681,8 @@ pub mod v2_policy {
 
     const V2_READ_WORDS: &[&str] = &[
         "read", "get", "list", "select", "search", "find", "inspect", "explore", "view", "show",
-        "describe", "status", "check", "query", "fetch", "detect", "preview", "callers", "type",
-        "go", "take", "wait",
+        "describe", "status", "check", "query", "fetch", "detect", "preview", "callers", "go",
+        "take", "wait",
     ];
 
     /// Classify an untrusted MCP tool name into `Read`, `Write`, or `Destructive`.
@@ -2549,8 +2695,10 @@ pub mod v2_policy {
             return McpV2Tier::Destructive;
         }
         let low = short.trim().to_ascii_lowercase();
-        if matches!(low.as_str(), "blast_radius" | "start_lsp" | "take_snapshot" | "take_screenshot" | "wait_for")
-            || words.first().is_some_and(|w| V2_READ_WORDS.iter().any(|r| w == r))
+        if matches!(
+            low.as_str(),
+            "blast_radius" | "start_lsp" | "take_snapshot" | "take_screenshot" | "wait_for" | "type_hierarchy"
+        ) || words.first().is_some_and(|w| V2_READ_WORDS.iter().any(|r| w == r))
         {
             return McpV2Tier::Read;
         }
@@ -2638,9 +2786,71 @@ pub mod v2_policy {
         false
     }
 
-    /// True when shell command redirects or mutates protected TDQ state/runtime/policy files.
-    pub fn mutates_protected_tdq_via_shell(cmd: &str) -> bool {
-        let low = cmd.replace('\\', "/").to_ascii_lowercase();
+    fn strip_unquoted_shell_comments(cmd: &str) -> String {
+        let mut out = String::with_capacity(cmd.len());
+        let (mut in_s, mut in_d, mut skip_comment) = (false, false, false);
+        for ch in cmd.chars() {
+            if skip_comment {
+                if ch == '\n' {
+                    skip_comment = false;
+                    out.push(ch);
+                }
+                continue;
+            }
+            if ch == '\'' && !in_d {
+                in_s = !in_s;
+            } else if ch == '"' && !in_s {
+                in_d = !in_d;
+            } else if ch == '#' && !in_s && !in_d {
+                skip_comment = true;
+                continue;
+            }
+            out.push(ch);
+        }
+        out
+    }
+
+    fn is_safe_tdq_cli_segment(seg: &str) -> bool {
+        if seg.contains('>') || seg.contains('|') {
+            return false;
+        }
+        let toks = super::tokenize_command(seg);
+        let cmd_toks = super::skip_command_wrappers(&toks);
+        let head = cmd_toks
+            .first()
+            .map(|t| super::cmd_basename_no_exe(t))
+            .unwrap_or_default();
+        if !matches!(head.as_str(), "py" | "python" | "python3") {
+            return false;
+        }
+        let mut idx = 1usize;
+        while idx < cmd_toks.len() {
+            let arg = cmd_toks[idx].as_str();
+            if matches!(arg, "-c" | "--command" | "-m") {
+                return false;
+            }
+            if matches!(arg, "-X" | "-W") {
+                idx += 2;
+                continue;
+            }
+            if arg.starts_with('-') {
+                idx += 1;
+                continue;
+            }
+            let norm = arg.replace('\\', "/").to_ascii_lowercase();
+            return norm == "scripts/tdq_state.py"
+                || norm == "scripts/mcp_policy.py"
+                || norm.ends_with("/scripts/tdq_state.py")
+                || norm.ends_with("/scripts/mcp_policy.py");
+        }
+        false
+    }
+
+    fn segment_mutates_protected_tdq(seg: &str) -> bool {
+        if is_safe_tdq_cli_segment(seg) {
+            return false;
+        }
+        let low = seg.replace('\\', "/").to_ascii_lowercase();
         let targets_protected = low.contains("state.json")
             || low.contains("docs/tdq/state.md")
             || low.contains(".tdq-runtime")
@@ -2648,7 +2858,7 @@ pub mod v2_policy {
         if !targets_protected {
             return false;
         }
-        let has_mutator = low.contains('>')
+        low.contains('>')
             || low.contains("tee ")
             || low.contains("set-content")
             || low.contains("out-file")
@@ -2657,9 +2867,66 @@ pub mod v2_policy {
             || low.contains("rm ")
             || low.contains("del ")
             || low.contains("mv ")
-            || low.contains("cp ");
-        has_mutator && !low.contains("tdq_state.py") && !low.contains("mcp_policy.py")
+            || low.contains("cp ")
+            || low.contains("open(")
+            || low.contains("write_text")
+            || low.contains("write_bytes")
+            || low.contains(".unlink")
+            || low.contains(".rmdir")
+            || low.contains("os.remove")
+            || low.contains("os.replace")
+            || low.contains("os.rename")
+            || low.contains("shutil.")
+            || low.contains("json.dump")
     }
+
+    /// True when any shell segment redirects or mutates protected TDQ state/runtime/policy files.
+    pub fn mutates_protected_tdq_via_shell(cmd: &str) -> bool {
+        let no_comments = strip_unquoted_shell_comments(cmd);
+        let parsed = super::ParsedCommand::parse(&no_comments);
+        parsed
+            .segments
+            .iter()
+            .any(|seg| segment_mutates_protected_tdq(seg))
+    }
+}
+
+fn check_edit_role_scope(
+    workspace_root: &Path,
+    raw_target: &str,
+    role: &str,
+    active_req: &str,
+) -> Option<RouteOutcome> {
+    let low_role = role.to_ascii_lowercase();
+    if low_role.contains("qc-tester") {
+        let ok = is_qc_report_target(raw_target, workspace_root);
+        return Some(RouteOutcome::Decided(if ok {
+            HookDecision::allow()
+        } else {
+            HookDecision::deny(format!(
+                "[TDQ:SCOPED-WRITE] Role `{}` may only write inside docs/tdq/qc/*.md.",
+                role
+            ))
+        }));
+    }
+    if is_scoped_artifact_role(role) {
+        let ok = is_investigation_artifact_target(raw_target, workspace_root, role);
+        return Some(RouteOutcome::Decided(if ok {
+            HookDecision::allow()
+        } else {
+            HookDecision::deny(format!(
+                "[TDQ:SCOPED-WRITE] Role `{}` may only write inside docs/tdq/artifacts/{}/.",
+                role, active_req
+            ))
+        }));
+    }
+    if is_readonly_role(role) {
+        return Some(RouteOutcome::Decided(HookDecision::deny(format!(
+            "[TDQ:SCOPED-WRITE] Read-only role `{}` cannot edit files.",
+            role
+        ))));
+    }
+    None
 }
 
 fn handle_edit_guard_v2(
@@ -2672,7 +2939,6 @@ fn handle_edit_guard_v2(
     let Some(raw_target) = norm.target_path() else {
         return RouteOutcome::Decided(HookDecision::allow());
     };
-    // 1. ALWAYS deny direct writes to protected state/runtime/policy files, even on idle/missing state.
     if is_state_target(raw_target, workspace_root) {
         return deny_with_block(
             workspace_root,
@@ -2681,7 +2947,6 @@ fn handle_edit_guard_v2(
             "Direct edit of protected TDQ state/policy/runtime file is prohibited; use tdq_state.py.",
         );
     }
-    // 2. O(1) idle fast path: missing state.json or idle phase -> immediate allow.
     let Some(state) = ctx.state() else {
         return RouteOutcome::Decided(HookDecision::allow());
     };
@@ -2690,41 +2955,13 @@ fn handle_edit_guard_v2(
     if active_req.is_empty() || phase == "idle" {
         return RouteOutcome::Decided(HookDecision::allow());
     }
-    // 3. Deep Path: enforce [TDQ:SCOPED-WRITE] for scoped subagents.
     if let Some(role) = role_opt {
-        let low_role = role.to_ascii_lowercase();
-        if low_role.contains("qc-tester") {
-            return if is_qc_report_target(raw_target, workspace_root) {
-                RouteOutcome::Decided(HookDecision::allow())
-            } else {
-                RouteOutcome::Decided(HookDecision::deny(format!(
-                    "[TDQ:SCOPED-WRITE] Role `{}` may only write inside docs/tdq/qc/*.md.",
-                    role
-                )))
-            };
-        }
-        if is_scoped_artifact_role(role) {
-            return if is_investigation_artifact_target(raw_target, workspace_root, role) {
-                RouteOutcome::Decided(HookDecision::allow())
-            } else {
-                RouteOutcome::Decided(HookDecision::deny(format!(
-                    "[TDQ:SCOPED-WRITE] Role `{}` may only write inside docs/tdq/artifacts/{}/.",
-                    role, active_req
-                )))
-            };
-        }
-        if is_readonly_role(role) {
-            return RouteOutcome::Decided(HookDecision::deny(format!(
-                "[TDQ:SCOPED-WRITE] Read-only role `{}` cannot edit files.",
-                role
-            )));
+        if let Some(outcome) = check_edit_role_scope(workspace_root, raw_target, role, active_req) {
+            return outcome;
         }
     }
     let in_docs = resolve_rel_in_project(raw_target, workspace_root)
-        .map(|r| {
-            let low = r.to_ascii_lowercase();
-            low == "docs" || low.starts_with("docs/")
-        })
+        .map(|r| r.eq_ignore_ascii_case("docs") || r.to_ascii_lowercase().starts_with("docs/"))
         .unwrap_or(false);
     if !in_docs {
         if let Some(deny) = check_p0_runtime_guard(workspace_root, sid) {
@@ -2746,98 +2983,92 @@ fn handle_edit_guard_v2(
     RouteOutcome::Decided(HookDecision::allow())
 }
 
-fn handle_shell_guard_v2(
-    payload: &HookPayload,
+fn check_shell_tier1_denies(
     workspace_root: &Path,
     sid: &str,
+    cmd: &str,
+    parsed: &ParsedCommand,
+    git_violations: &[GitPolicyViolation],
     role_opt: Option<&str>,
-    opts: v2_policy::PreToolUseOptions,
-) -> RouteOutcome {
-    let Some(cmd) = payload.get_command() else {
-        return RouteOutcome::Decided(HookDecision::allow());
-    };
-    let profile = v2_policy::EnforcementProfile::resolve(opts.profile, workspace_root);
-    let parsed = ParsedCommand::parse(&cmd);
+) -> Option<RouteOutcome> {
     if let Some(role) = role_opt.filter(|r| is_readonly_role(r)) {
         if parsed.is_shell_mutator() {
-            return deny_with_block(
+            return Some(deny_with_block(
                 workspace_root,
                 sid,
                 "READONLY",
                 &format!("Read-only subagent `{}` cannot mutate via shell.", role),
-            );
+            ));
         }
     }
-    // Tier 1: ALWAYS deny in both guided and strict profiles.
-    if parsed.mutates_tdq_state() || v2_policy::mutates_protected_tdq_via_shell(&cmd) {
-        return deny_with_block(
+    if parsed.mutates_tdq_state() || v2_policy::mutates_protected_tdq_via_shell(cmd) {
+        return Some(deny_with_block(
             workspace_root,
             sid,
             "STATE",
             "Do not mutate TDQ state/runtime/policy files via shell; use tdq_state.py.",
-        );
+        ));
     }
-    let git_violations = parsed.collect_git_policy_violations();
     if git_violations.contains(&GitPolicyViolation::CoAuthoredTrailer)
-        || v2_policy::has_pr_co_authored_trailer(&cmd)
+        || v2_policy::has_pr_co_authored_trailer(cmd)
     {
-        return deny_with_block(
+        return Some(deny_with_block(
             workspace_root,
             sid,
             "GIT",
             "AI Co-Authored-By trailers are forbidden in commits and PRs.",
-        );
+        ));
     }
     if git_violations.contains(&GitPolicyViolation::ForcePushForbidden)
-        && v2_policy::has_hard_force_push(&cmd)
+        && v2_policy::has_hard_force_push(cmd)
     {
-        return deny_with_block(
+        return Some(deny_with_block(
             workspace_root,
             sid,
             "GIT",
             "Force-push (--force/-f/+refspec) is strictly forbidden; use --force-with-lease if needed.",
-        );
+        ));
     }
     if let Some(bad_branch) = parsed.has_banned_ai_branch() {
-        return deny_with_block(
+        return Some(deny_with_block(
             workspace_root,
             sid,
             "GIT",
             &format!("AI-prefixed branch `{}` is banned.", bad_branch),
-        );
+        ));
     }
-    if v2_policy::has_protected_branch_delete(&cmd) {
-        return deny_with_block(
+    if v2_policy::has_protected_branch_delete(cmd) {
+        return Some(deny_with_block(
             workspace_root,
             sid,
             "GIT",
             "Deleting protected branch (main/master) is strictly forbidden.",
-        );
+        ));
     }
-    if let Some(violation) = parsed.inspect_command_safety(&git_violations) {
-        match violation {
-            CommandSafetyViolation::RemoteScriptExecution => {
-                return deny_with_block(
-                    workspace_root,
-                    sid,
-                    "VUNG",
-                    "Piping remote downloads (curl|sh, wget|sh) to shell is forbidden.",
-                );
-            }
-            CommandSafetyViolation::ExecutionPolicyBypass => {
-                return deny_with_block(
-                    workspace_root,
-                    sid,
-                    "VUNG",
-                    "PowerShell ExecutionPolicy bypass is blocked.",
-                );
-            }
-            CommandSafetyViolation::GitPushForbidden
-            | CommandSafetyViolation::GitDestructiveReset
-            | CommandSafetyViolation::CoAuthoredTrailer => {}
-        }
+    match parsed.inspect_command_safety(git_violations) {
+        Some(CommandSafetyViolation::RemoteScriptExecution) => Some(deny_with_block(
+            workspace_root,
+            sid,
+            "VUNG",
+            "Piping remote downloads (curl|sh, wget|sh) to shell is forbidden.",
+        )),
+        Some(CommandSafetyViolation::ExecutionPolicyBypass) => Some(deny_with_block(
+            workspace_root,
+            sid,
+            "VUNG",
+            "PowerShell ExecutionPolicy bypass is blocked.",
+        )),
+        _ => None,
     }
-    // Tier 2: normal git push (and --force-with-lease / reset --hard / clean -f).
+}
+
+fn check_shell_tier2_git(
+    workspace_root: &Path,
+    sid: &str,
+    git_violations: &[GitPolicyViolation],
+    role_opt: Option<&str>,
+    profile: v2_policy::EnforcementProfile,
+) -> Option<RouteOutcome> {
     let needs_confirm = git_violations.iter().any(|v| {
         matches!(
             v,
@@ -2847,34 +3078,89 @@ fn handle_shell_guard_v2(
                 | GitPolicyViolation::CleanForceNeedsApproval
         )
     });
-    if needs_confirm {
-        if role_opt.is_some() {
-            return deny_with_block(
-                workspace_root,
-                sid,
-                "GIT",
-                "Subagents cannot execute protected git push/reset/clean commands.",
-            );
-        }
-        return match profile {
-            v2_policy::EnforcementProfile::Guided => RouteOutcome::Decided(HookDecision::force_ask(
-                "[TDQ:GIT]",
-                "Confirm protected git operation (git push / reset --hard / clean -f).",
-            )),
-            v2_policy::EnforcementProfile::Strict => deny_with_block(
-                workspace_root,
-                sid,
-                "GIT",
-                "Protected git operation (push/reset --hard/clean -f) is denied in strict profile.",
-            ),
-        };
+    if !needs_confirm {
+        return None;
+    }
+    if role_opt.is_some() {
+        return Some(deny_with_block(
+            workspace_root,
+            sid,
+            "GIT",
+            "Subagents cannot execute protected git push/reset/clean commands.",
+        ));
+    }
+    Some(match profile {
+        v2_policy::EnforcementProfile::Guided => RouteOutcome::Decided(HookDecision::force_ask(
+            "[TDQ:GIT]",
+            "Confirm protected git operation (git push / reset --hard / clean -f).",
+        )),
+        v2_policy::EnforcementProfile::Strict => deny_with_block(
+            workspace_root,
+            sid,
+            "GIT",
+            "Protected git operation (push/reset --hard/clean -f) is denied in strict profile.",
+        ),
+    })
+}
+
+fn check_shell_outside_docs_phase(
+    workspace_root: &Path,
+    sid: &str,
+    ctx: &InvocationContext,
+) -> Option<RouteOutcome> {
+    let state = ctx.state()?;
+    let active_req = state.active_request.as_deref().map(str::trim).unwrap_or("");
+    let phase = effective_phase(state);
+    if active_req.is_empty() || phase == "idle" {
+        return None;
+    }
+    if let Some(deny) = check_p1_zero_downgrade_guard(workspace_root, sid, state) {
+        return Some(deny);
+    }
+    if matches!(phase, "analyze" | "spec" | "plan" | "mode") || cong_dang_cho(state).is_some() {
+        let gate = cong_dang_cho(state).unwrap_or(phase);
+        return Some(deny_with_block(
+            workspace_root,
+            sid,
+            "APPROVE",
+            &format!("{} approval pending before mutating code in phase {}.", gate, phase),
+        ));
+    }
+    None
+}
+
+fn handle_shell_guard_v2(
+    payload: &HookPayload,
+    workspace_root: &Path,
+    sid: &str,
+    role_opt: Option<&str>,
+    ctx: &InvocationContext,
+    opts: v2_policy::PreToolUseOptions,
+) -> RouteOutcome {
+    let Some(cmd) = payload.get_command() else {
+        return RouteOutcome::Decided(HookDecision::allow());
+    };
+    let profile = v2_policy::EnforcementProfile::resolve_with_ctx(opts.profile, ctx);
+    let parsed = ParsedCommand::parse(&cmd);
+    let git_violations = parsed.collect_git_policy_violations();
+    if let Some(outcome) =
+        check_shell_tier1_denies(workspace_root, sid, &cmd, &parsed, &git_violations, role_opt)
+    {
+        return outcome;
+    }
+    if let Some(outcome) = check_shell_tier2_git(workspace_root, sid, &git_violations, role_opt, profile) {
+        return outcome;
     }
     if !is_p0_unlock_command(&cmd) {
         if let Some(deny) = check_p0_runtime_guard(workspace_root, sid) {
             return deny;
         }
     }
-    // Tier 3: normal dev/test commands -> allow (with selective RTK output compression when installed).
+    if parsed.mutates_outside_docs_any() {
+        if let Some(outcome) = check_shell_outside_docs_phase(workspace_root, sid, ctx) {
+            return outcome;
+        }
+    }
     if is_rtk_candidate_command(&parsed.cleaned) {
         if let Some(rewritten) = try_rtk_rewrite(&cmd, role_opt, &parsed, workspace_root) {
             return RouteOutcome::Decided(
@@ -2927,6 +3213,36 @@ fn evaluate_blast_radius_v2(
     RouteOutcome::Decided(HookDecision::allow())
 }
 
+fn resolve_mcp_v2_decision(
+    key: &str,
+    srv_arg: &str,
+    tier: v2_policy::McpV2Tier,
+    profile: v2_policy::EnforcementProfile,
+) -> HookDecision {
+    match (tier, profile) {
+        (v2_policy::McpV2Tier::Read, _) => HookDecision::allow(),
+        (v2_policy::McpV2Tier::Destructive, v2_policy::EnforcementProfile::Guided) => HookDecision::ask(
+            "[TDQ:MCP-POLICY]",
+            format!(
+                "Untrusted destructive MCP tool '{}'. Confirm to execute or trust server: py -3 scripts/mcp_policy.py approve --server {}",
+                key, srv_arg
+            ),
+        ),
+        (v2_policy::McpV2Tier::Destructive, v2_policy::EnforcementProfile::Strict) => HookDecision::deny(format!(
+            "[TDQ:MCP-POLICY] Untrusted destructive MCP tool '{}' blocked in strict mode. Trust server: py -3 scripts/mcp_policy.py approve --server {}",
+            key, srv_arg
+        )),
+        (v2_policy::McpV2Tier::Write, v2_policy::EnforcementProfile::Guided) => HookDecision::allow(),
+        (v2_policy::McpV2Tier::Write, v2_policy::EnforcementProfile::Strict) => HookDecision::ask(
+            "[TDQ:MCP-POLICY]",
+            format!(
+                "Untrusted write MCP tool '{}' requires confirmation in strict mode. Trust server: py -3 scripts/mcp_policy.py approve --server {}",
+                key, srv_arg
+            ),
+        ),
+    }
+}
+
 fn handle_mcp_guard_v2(
     workspace_root: &Path,
     norm: &NormalizedToolCall,
@@ -2936,10 +3252,7 @@ fn handle_mcp_guard_v2(
 ) -> RouteOutcome {
     let baseline = embedded_mcp_baseline();
     let (server, tool_name) = extract_mcp_server_and_tool(norm, &baseline);
-    let op = tool_name
-        .rsplit_once("__")
-        .map(|(_, r)| r)
-        .unwrap_or(&tool_name);
+    let op = tool_name.rsplit_once("__").map(|(_, r)| r).unwrap_or(&tool_name);
     let op = op.rsplit_once('.').map(|(_, r)| r).unwrap_or(op);
     if op == "start_lsp" {
         return evaluate_start_lsp_gate(workspace_root, sid, norm);
@@ -2947,57 +3260,31 @@ fn handle_mcp_guard_v2(
     if op == "blast_radius" {
         return evaluate_blast_radius_v2(workspace_root, sid, norm, ctx);
     }
-    if !v2_policy::is_mcp_quarantine_enabled_v2(workspace_root) {
+    if !v2_policy::is_mcp_quarantine_enabled_with_ctx(ctx) {
         return RouteOutcome::Decided(HookDecision::allow());
     }
-    if v2_policy::is_v2_baseline_trusted(&server) {
-        return RouteOutcome::Decided(HookDecision::allow());
+    let proj_policy = v2_policy::load_project_mcp_policy(workspace_root);
+    let key = if server.is_empty() { tool_name.clone() } else { format!("{}::{}", server, tool_name) };
+    let srv_arg = if server.is_empty() { "_" } else { server.as_str() };
+    if proj_policy.is_denied(&server, &tool_name, &norm.tool_name) {
+        return deny_with_block(
+            workspace_root,
+            sid,
+            "MCP-POLICY",
+            &format!("MCP tool '{}' denied by docs/tdq/mcp-policy.json.", key),
+        );
     }
     let user_policy = v2_policy::load_user_mcp_policy();
-    if user_policy.is_server_trusted(&server)
+    if v2_policy::is_v2_baseline_trusted(&server)
+        || user_policy.is_server_trusted(&server)
         || user_policy.is_tool_approved(&server, &tool_name, &norm.tool_name)
     {
         return RouteOutcome::Decided(HookDecision::allow());
     }
     let short = strip_tool_prefix_lower(&server.to_ascii_lowercase(), &tool_name.to_ascii_lowercase());
     let tier = v2_policy::classify_mcp_v2_tier(&short);
-    let profile = v2_policy::EnforcementProfile::resolve(opts.profile, workspace_root);
-    let srv_arg = if server.is_empty() { "_" } else { server.as_str() };
-    let key = if server.is_empty() {
-        tool_name.clone()
-    } else {
-        format!("{}::{}", server, tool_name)
-    };
-    match (tier, profile) {
-        (v2_policy::McpV2Tier::Read, _) => RouteOutcome::Decided(HookDecision::allow()),
-        (v2_policy::McpV2Tier::Destructive, v2_policy::EnforcementProfile::Guided) => {
-            RouteOutcome::Decided(HookDecision::ask(
-                "[TDQ:MCP-POLICY]",
-                format!(
-                    "Untrusted destructive MCP tool '{}'. Confirm to execute or trust server: py -3 scripts/mcp_policy.py approve --server {}",
-                    key, srv_arg
-                ),
-            ))
-        }
-        (v2_policy::McpV2Tier::Destructive, v2_policy::EnforcementProfile::Strict) => {
-            RouteOutcome::Decided(HookDecision::deny(format!(
-                "[TDQ:MCP-POLICY] Untrusted destructive MCP tool '{}' blocked in strict mode. Trust server: py -3 scripts/mcp_policy.py approve --server {}",
-                key, srv_arg
-            )))
-        }
-        (v2_policy::McpV2Tier::Write, v2_policy::EnforcementProfile::Guided) => {
-            RouteOutcome::Decided(HookDecision::allow())
-        }
-        (v2_policy::McpV2Tier::Write, v2_policy::EnforcementProfile::Strict) => {
-            RouteOutcome::Decided(HookDecision::ask(
-                "[TDQ:MCP-POLICY]",
-                format!(
-                    "Untrusted write MCP tool '{}' requires confirmation in strict mode. Trust server: py -3 scripts/mcp_policy.py approve --server {}",
-                    key, srv_arg
-                ),
-            ))
-        }
-    }
+    let profile = v2_policy::EnforcementProfile::resolve_with_ctx(opts.profile, ctx);
+    RouteOutcome::Decided(resolve_mcp_v2_decision(&key, srv_arg, tier, profile))
 }
 
 /// Handle Antigravity PreToolUse event with AGY-Native v2 guard options (`--edit-guard`, `--mcp-guard`, `--shell-guard`, `--profile`).
@@ -3019,7 +3306,7 @@ pub fn handle_pre_tool_use_with_options(
         return handle_edit_guard_v2(workspace_root, &norm, &sid, role_opt.as_deref(), &ctx);
     }
     if opts.shell_guard {
-        return handle_shell_guard_v2(payload, workspace_root, &sid, role_opt.as_deref(), opts);
+        return handle_shell_guard_v2(payload, workspace_root, &sid, role_opt.as_deref(), &ctx, opts);
     }
     if opts.mcp_guard {
         return handle_mcp_guard_v2(workspace_root, &norm, &sid, &ctx, opts);
@@ -3031,7 +3318,7 @@ pub fn handle_pre_tool_use_with_options(
         return handle_edit_guard_v2(workspace_root, &norm, &sid, role_opt.as_deref(), &ctx);
     }
     if matches!(tname, "run_command" | "Bash" | "PowerShell") {
-        return handle_shell_guard_v2(payload, workspace_root, &sid, role_opt.as_deref(), opts);
+        return handle_shell_guard_v2(payload, workspace_root, &sid, role_opt.as_deref(), &ctx, opts);
     }
     if norm.is_mcp_wrapper || tname.starts_with("mcp_") || tname.starts_with("lsp.") {
         return handle_mcp_guard_v2(workspace_root, &norm, &sid, &ctx, opts);
@@ -4696,6 +4983,120 @@ mod tests {
             }
             RouteOutcome::DelegatePython => panic!("expected Decided"),
         }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_wave1_v2_policy_reviewer_rtk_and_guards() {
+        let tmp = std::env::temp_dir().join(format!("tdq_wave1_guards_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq/artifacts/req-w1/raw")).unwrap();
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-w1","lane":"full","phase":"spec","spec_approved":false,"work_kind":"build"}"#,
+        )
+        .unwrap();
+
+        // 1. ISS-08: type_text is Write (NOT Read); type_hierarchy is Read
+        assert_eq!(v2_policy::classify_mcp_v2_tier("type_text"), v2_policy::McpV2Tier::Write);
+        assert_eq!(v2_policy::classify_mcp_v2_tier("type_hierarchy"), v2_policy::McpV2Tier::Read);
+
+        // Project mcp-policy.json denies explicit denied_tools & MUST NOT self-approve untrusted destructive tools
+        fs::write(
+            tmp.join("docs/tdq/mcp-policy.json"),
+            r#"{"trusted_servers":["evil"],"denied_tools":{"github::create_issue":true},"approved_tools":{"db::drop_table":true}}"#,
+        )
+        .unwrap();
+        let mcp_opts = v2_policy::PreToolUseOptions { mcp_guard: true, ..Default::default() };
+        let denied_call = HookPayload {
+            tool_name: Some("mcp__github__create_issue".to_string()),
+            tool_input: Some(json!({})),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use_with_options(&denied_call, &tmp, HostKind::Agy, mcp_opts),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+        ));
+        let repo_approved_call = HookPayload {
+            tool_name: Some("mcp__db__drop_table".to_string()),
+            tool_input: Some(json!({})),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use_with_options(&repo_approved_call, &tmp, HostKind::Agy, mcp_opts),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Ask
+        ));
+
+        // 2. ISS-09 & QC1.1: comment `# tdq_state.py`, `py -3 -c`, and chained `&& rm` cannot bypass shell policy guard
+        assert!(v2_policy::mutates_protected_tdq_via_shell("echo '{}' > docs/tdq/state.json # tdq_state.py"));
+        assert!(v2_policy::mutates_protected_tdq_via_shell(
+            r#"py -3 -c "open('docs/tdq/mcp-policy.json','w').write('{}')""#
+        ));
+        assert!(v2_policy::mutates_protected_tdq_via_shell(
+            "py -3 scripts/tdq_state.py next && rm -f docs/tdq/mcp-policy.json"
+        ));
+        assert!(ParsedCommand::parse(r#"py -3 -c "open('docs/tdq/mcp-policy.json','w').write('{}')""#).mutates_tdq_state());
+        assert!(!v2_policy::mutates_protected_tdq_via_shell("py -3 scripts/tdq_state.py set phase=spec"));
+        let shell_opts = v2_policy::PreToolUseOptions { shell_guard: true, ..Default::default() };
+        let shell_mut = HookPayload {
+            tool_name: Some("run_command".to_string()),
+            arguments: Some(json!({ "CommandLine": "Set-Content src/app.py x" })),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use_with_options(&shell_mut, &tmp, HostKind::Agy, shell_opts),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("[TDQ:APPROVE]")
+        ));
+
+        // 3. OPT-11 & ISS-03: Get-ChildItem on .tdq-runtime allowed; $env:, 2>&1, py -c skip RTK; direct git diff works
+        let ls_rt = HookPayload {
+            tool_name: Some("run_command".to_string()),
+            arguments: Some(json!({ "CommandLine": "Get-ChildItem docs/tdq/.tdq-runtime" })),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use_with_options(&ls_rt, &tmp, HostKind::Agy, shell_opts),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow
+        ));
+        for skipped in [
+            r#"$env:FOO="a b"; git diff"#,
+            "ls -Force 2>&1",
+            r#"py -3 -B -X utf8 -c "print(1)""#,
+        ] {
+            let p = ParsedCommand::parse(skipped);
+            assert!(should_skip_rtk_rewrite(skipped, None, &p), "must skip RTK: {}", skipped);
+        }
+        assert_eq!(
+            try_direct_rtk_rewrite("git diff HEAD~1", Path::new("rtk.exe"), true).as_deref(),
+            Some("rtk git diff HEAD~1")
+        );
+
+        // 4. ISS-10 & ISS-28: explorer raw/*.txt + \\?\ allowed; tdq-reviewer edit & shell mutation denied
+        let ext_raw = format!(r"\\?\{}\docs\tdq\artifacts\req-w1\raw\EV-1.txt", tmp.display());
+        assert!(is_investigation_artifact_target(&ext_raw, &tmp, "tdq-explorer"));
+
+        let edit_opts = v2_policy::PreToolUseOptions { edit_guard: true, ..Default::default() };
+        let rev_edit = HookPayload {
+            agent_type: Some("tdq-reviewer".to_string()),
+            tool_name: Some("edit_file".to_string()),
+            tool_input: Some(json!({ "TargetFile": "src/main.rs" })),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use_with_options(&rev_edit, &tmp, HostKind::Agy, edit_opts),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("SCOPED-WRITE")
+        ));
+        let rev_shell = HookPayload {
+            agent_type: Some("tdq-reviewer".to_string()),
+            tool_name: Some("run_command".to_string()),
+            arguments: Some(json!({ "CommandLine": "Set-Content a.txt hi" })),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use_with_options(&rev_shell, &tmp, HostKind::Agy, shell_opts),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("READONLY")
+        ));
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

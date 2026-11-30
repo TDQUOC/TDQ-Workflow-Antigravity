@@ -209,9 +209,9 @@
             "detail": "Kiểm tra mốc LSP/Graphify trước khi cho phép Grep",
             "sources": [
               {
-                "path": "hooks/scripts/search_gate.py",
-                "line": 132,
-                "end_line": 197
+                "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+                "line": 1731,
+                "end_line": 1755
               }
             ]
           },
@@ -221,14 +221,14 @@
             "detail": "command_gate gộp search + bash + rtk rewrite qua overwrite.CommandLine",
             "sources": [
               {
-                "path": "hooks/scripts/command_gate.py",
-                "line": 40,
-                "end_line": 98
+                "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+                "line": 2939,
+                "end_line": 3097
               },
               {
-                "path": "scripts/rtk_integration.py",
-                "line": 248,
-                "end_line": 522
+                "path": "hooks/rust/tdq-dispatch/src/command_parser.rs",
+                "line": 1,
+                "end_line": 220
               }
             ]
           },
@@ -238,9 +238,9 @@
             "detail": "Kiểm tra trạng thái duyệt, tick plan và SHA-256 team map",
             "sources": [
               {
-                "path": "hooks/scripts/edit_gate.py",
-                "line": 77,
-                "end_line": 278
+                "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+                "line": 2855,
+                "end_line": 2937
               }
             ]
           },
@@ -250,14 +250,14 @@
             "detail": "Đối chiếu thay đổi thực trên đĩa và chặn báo cáo dở dang",
             "sources": [
               {
-                "path": "hooks/scripts/stop_gate.py",
-                "line": 154,
-                "end_line": 340
+                "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+                "line": 320,
+                "end_line": 329
               },
               {
-                "path": "tests/test_context_hooks.py",
-                "line": 541,
-                "end_line": 653
+                "path": "tests/test_agy_v2_budget.py",
+                "line": 1,
+                "end_line": 128
               }
             ]
           }

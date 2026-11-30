@@ -1,6 +1,6 @@
 ---
 trigger: model_decision
-description: When choosing tools for web research, browser testing, code navigation, AST architecture diagrams, or external MCP integrations.
+description: Activate when choosing MCP tools (LSP, Chrome DevTools, Tavily), web research, browser UI checks, Archify diagrams, or companion add-ons.
 ---
 
 # Domain Rule: MCP-First & Antigravity Companion Extensions

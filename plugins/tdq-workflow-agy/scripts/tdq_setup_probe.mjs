@@ -319,7 +319,35 @@ function resolveArchifyEntry(rootDir) {
   return null;
 }
 
-function probeArchify(env) {
+function gatherArchifyCandidates(env, platform = process.platform, cwd = process.cwd()) {
+  const rawHomes =
+    platform === "win32"
+      ? [env?.USERPROFILE, env?.HOME]
+      : [env?.HOME, env?.USERPROFILE];
+  const homes = [];
+  for (const h of rawHomes) {
+    const val = String(h || "").trim();
+    if (val && !homes.includes(val)) homes.push(val);
+  }
+  const candidates = [];
+  for (const home of homes) {
+    candidates.push(path.join(home, ".local", "share", "archify"));
+    candidates.push(path.join(home, "Documents", "archify"));
+  }
+  let cur = path.dirname(fileURLToPath(import.meta.url));
+  for (let i = 0; i < 6; i += 1) {
+    candidates.push(path.join(cur, "archify"));
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  try {
+    candidates.push(path.join(path.dirname(path.resolve(cwd)), "archify"));
+  } catch {}
+  return [...new Set(candidates)];
+}
+
+function probeArchify(env, platform = process.platform) {
   const explicit = String(env?.ARCHIFY_ROOT || "").trim();
   if (explicit) {
     const hit = resolveArchifyEntry(explicit);
@@ -327,15 +355,7 @@ function probeArchify(env) {
       ? { usable: true, path: hit.bin, root: hit.root, version: hit.version, reason: "ok" }
       : { usable: false, path: null, root: explicit, version: null, reason: "invalid_archify_root" };
   }
-  const home = env?.HOME || env?.USERPROFILE || "";
-  if (!home) {
-    return { usable: false, path: null, root: null, version: null, reason: "not_found" };
-  }
-  const candidates = [
-    path.join(home, ".local", "share", "archify"),
-    path.join(home, "Documents", "archify"),
-  ];
-  for (const root of candidates) {
+  for (const root of gatherArchifyCandidates(env, platform)) {
     const hit = resolveArchifyEntry(root);
     if (hit) {
       return { usable: true, path: hit.bin, root: hit.root, version: hit.version, reason: "ok" };
@@ -364,7 +384,7 @@ export function probeToolchain(env = process.env, platform = process.platform) {
     rtk: probeRtk(dirs, safeEnv, platform),
     rg: probeBinary(["rg"], ["--version"], dirs, safeEnv, platform),
     browser: probeBrowser(dirs, safeEnv, platform),
-    archify: probeArchify(safeEnv),
+    archify: probeArchify(safeEnv, platform),
     elapsed_ms: Date.now() - t0,
   };
   logInfo(

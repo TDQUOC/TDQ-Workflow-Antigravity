@@ -1,6 +1,6 @@
 ---
 name: tdq-setup
-description: Verify Antigravity 3-tier search (LSP, Graphify, Grep), MCP connectivity, and user-level MCP server trust.
+description: Check and configure Antigravity 3-tier search (LSP, Grep, Graphify), MCP connectivity, and user-level server trust when setting up TDQ.
 ---
 
 # TDQ Setup & MCP Trust (Antigravity)
@@ -20,7 +20,7 @@ Two supported Antigravity setup modes exist:
    - Print one concise manifest table (core rungs, add-ons, optional Tavily/Chrome).
    - Ask ONCE via `ask_question`, then run `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_setup.py" --apply-manifest --json`.
 3. **Gate-0 on a fresh machine (no Python or Node yet):**
-   - Run `scripts/bootstrap.ps1` (Windows) or `scripts/bootstrap.sh` (macOS/Linux) from the TDQ-Workflow repository first.
+   - Clone or open the repository root and run `scripts/bootstrap.ps1` (Windows) or `scripts/bootstrap.sh` (macOS/Linux) first.
 
 ## 2. Core 7-Rung Search Ladder
 Run `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_lsp.py" check` to verify all seven search rungs:

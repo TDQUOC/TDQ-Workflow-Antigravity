@@ -97,6 +97,7 @@ def test_resolve_plugin_data_dir_gemini_config_variants(
     assert resolved_explicit == expected_explicit
 
 
+@pytest.mark.xdist_group("serial_timing")
 def test_compute_host_session_fingerprint_real_and_fast() -> None:
     """Measure real host session fingerprint within 20 ms and verify schema."""
     first = setup_state.compute_host_session_fingerprint()

@@ -342,7 +342,6 @@ def _agy_mcp_configs():
     )
     raw = [
         os.path.expanduser("~/.gemini/config/mcp_config.json"),
-        os.path.expanduser("~/.gemini/antigravity/mcp_config.json"),
         os.path.expanduser("~/.gemini/config/plugins/tdq-workflow-agy/mcp_config.json"),
         plugin_cfg,
     ]

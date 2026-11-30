@@ -42,3 +42,10 @@ jobs:
       - if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13'
         continue-on-error: true
         run: python scripts/context_surface.py
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked
+      - run: cargo clippy --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --all-targets -- -D warnings

@@ -1,6 +1,6 @@
 ---
 trigger: model_decision
-description: When creating branches, worktrees, commits, merges, or running git cleanup operations in TDQ Workflow.
+description: Always check when creating git branches, worktrees, commits, merges, or cleanup commands in TDQ Workflow.
 ---
 
 # Domain Rule: Git Isolation & Forbidden Prefixes

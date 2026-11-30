@@ -132,8 +132,7 @@ def can_nhac_ten_lenh(nen_tang=None, tim_lenh=None):
     if not la_windows(nen_tang) or co_shim_python3(tim_lenh):
         return ""
     return (f"[TDQ] On this machine `python3` is not a command: type `{LENH_PYTHON_WINDOWS}` "
-            f"instead, or install the shim once with "
-            f"`{LENH_PYTHON_WINDOWS} scripts/tdq_checkportable.py setup --shim`.")
+            f"instead, or configure a `python3` shim on PATH (`{LENH_PYTHON_WINDOWS} -m pip --version`).")
 
 
 def tham_so_subprocess_an_cua_so(nen_tang=None):

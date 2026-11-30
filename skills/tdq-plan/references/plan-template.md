@@ -1,66 +1,56 @@
 # The plan shape
 <!-- muc-luc-dong:
-  The minute estimate `(eNm)`=124
+  The minute estimate `(eNm)`=66
 -->
 
-Copy the whole block into `docs/tdq/plan/<slug>.md` and fill it in. File em:
-Read [planner-rules.md](planner-rules.md) (`<= 30` invariants) and [plan-examples.md](plan-examples.md) before drafting.
-Read [plan-template-co-che.md](plan-template-co-che.md) (conditional sections) and
-[plan-template-huong-dan.md](plan-template-huong-dan.md) (`eNm`, Adaptive 3-Tier, `Mode thực thi`). <!-- i18n-allow -->
+Copy into `docs/tdq/plan/<slug>.md`. Keep tasks `<= 30` lines (cap `35`) with `(eNm)` estimates for `tdq_bench.py simulate`.
 
 <!-- i18n-allow: plan template written in the default document language -->
 ```markdown
 # PLAN — <tên việc>
 
 Ngày: YYYY-MM-DD · Spec: ../spec/<slug>.md (bản 1.0, ĐÃ DUYỆT)
-Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-conventions/references/soul.md
-Mode thực thi: <main|subagent|codex> — <lý do> (ĐỀ XUẤT, user chốt lúc duyệt)
+Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/references/soul.md
+Mode thực thi: <main|subagent> — <lý do & số đo `tdq_bench.py`> (ĐỀ XUẤT, user chốt lúc duyệt)
 Trạng thái plan: CHỜ DUYỆT
 
-> **Tóm tắt dễ hiểu:** <2–3 câu ngắn: chia đợt ra sao → kết quả thế nào>.
+> **Tóm tắt dễ hiểu:** <2–3 câu (<= 120 từ, <= 35 từ/câu, 0 bọc code quanh số hay đường dẫn): chia đợt ra sao → kết quả thế nào>.
 
 ## Mục lục
 
 - Phân bổ Model & Effort
-- Quy tắc thi hành (áp cho mọi task)
-- Thiết kế Trước vs Sau (khi bổ sung hoặc refactor)
+- Quy tắc thi hành
+- Thiết kế Trước vs Sau
+- Ràng buộc toàn cục & Ownership Map
 - P1 — <tên phase>
-- P2 — <tên phase>
 - Cụm song song
-- Luật file nóng (một file, nhiều task chạm)
-- Khuôn khối hợp đồng skill (đặt NGAY DƯỚI dòng task dùng skill đó, ≤6 dòng)
+- Luật file nóng
 - Px — Log & test bắt buộc
 - Definition of Done
 
 ## Phân bổ Model & Effort
 <!-- i18n-allow: canonical model/effort plan allocation table -->
-> User được quyền đổi `type model` hoặc `effort` lúc duyệt plan. Thang model: [subagent-tuning.md](../../tdq-conventions/references/subagent-tuning.md).
+> User được quyền đổi `model` hoặc `effort` lúc duyệt plan (`flash` cho explorer, `inherit` cho implementer/QC).
 
 | Pha | Vai trò | Model | Effort | Ghi chú |
 |---|---|---|---|---|
-| `implement / qc / report` | `<vai trò>` | `<gemini-3.8-flash..4-carbon / inherit>` | `<low..xhigh>` | `<quyền đổi / leo thang>` |
+| `implement / qc / report` | `<vai trò>` | `<flash / inherit>` | `<low..xhigh>` | `<quyền đổi / leo thang>` |
 
 ## Quy tắc thi hành (áp cho mọi task)
 1. Thứ tự phase là thứ tự phụ thuộc — không đảo.
-2. Mỗi task: đánh `[~]` khi bắt đầu → viết test trước (đỏ) → code → test xanh → đổi sang
-   `[x]` NGAY vào file này. Trạng thái checkbox: `[ ]` chưa làm · `[~]` đang làm · `[x]` xong.
-3. Mỗi bước: `tdq_test.py vung-cham`; trọn bộ chỉ ở QC.
-4. Lệnh nào chạm state của workflow phải có `TDQ_PROJECT_DIR=<thư mục tạm>` ngay trên chính lệnh đó.
-5. QC FAIL → thêm task fix vào mục QC của file này (không cần duyệt lại), loop đến khi pass.
-6. Không commit/push cho đến khi user yêu cầu.
-7. Tuân thủ 6 mã cấm cơ học (ANTI-1 Fake Red, ANTI-2 Blind Assertion, ANTI-3 Dirty State Git, ANTI-4 Late Tick, ANTI-5 Raw Dump, ANTI-6 Broad Area).
+2. Checkbox: `[ ]` chưa làm · `[~]` đang làm · `[>]` giao subagent (`Workspace: branch`) · `[x]` xong (test đỏ trước → code → test xanh → tick `[x]` ngay).
+3. Chạy `tdq_test.py vung-cham` mỗi bước (trọn bộ ở QC); không để sót `.pyc`; test chạm state dùng `TDQ_PROJECT_DIR=<tmp>`.
+4. QC FAIL → thêm `- [ ] **QCn.1**` (tối đa 3 vòng); tuân thủ `ANTI-1..ANTI-6`; không tự commit/push.
 
-## Thiết kế Trước vs Sau (áp dụng khi Refactor hoặc bổ sung tính năng)
+## Thiết kế Trước vs Sau
 | Khía cạnh | Hiện trạng (Trước) | Thiết kế mới (Sau) |
 |---|---|---|
-| Luồng thực thi | <mô tả luồng cũ> | <mô tả luồng mới tối ưu> |
-| Thành phần chạm | <danh sách thành phần cũ> | <thành phần mới / thay thế> |
+| Luồng & Thành phần | <luồng & file cũ> | <luồng & file mới> |
 
-*Đối chiếu sơ đồ kiến trúc:* Khi spec có Archify preview, tham chiếu lại HTML và manifest đã duyệt. WBS ánh xạ task tới node, boundary, quy tắc và tiêu chí nghiệm thu; không sinh bản thiết kế khác trong plan. Kiểm binding trước code; thay đổi thiết kế thì dùng lại cổng duyệt spec hiện có.
+*Đối chiếu sơ đồ kiến trúc:* Tham chiếu HTML và manifest `current` của Spec.
 
-## Ràng buộc toàn cục & Bản đồ Sở hữu Hợp đồng (Ownership Map)
-
-- Ngôn ngữ: English comments/CLI · `utf8_io` · `TDQ_LOG=0` tắt log · hàm `<= 50` dòng (`cyc <= 10`, `cog <= 15`) · `GIỮ NGUYÊN` chữ ký cũ trừ khi task nêu rõ.
+## Ràng buộc toàn cục & Bản đồ Sở hữu Hợp đồng
+- Ngôn ngữ: English comments/CLI · `encoding='utf-8'` · `TDQ_LOG=0` · hàm `<= 50` dòng (`cyc <= 10`, `cog <= 15`) · giữ nguyên chữ ký public trừ khi nêu rõ.
 
 | Hợp đồng / Ký hiệu (§3c) | File & Task sở hữu | Task / File tiêu thụ |
 |---|---|---|
@@ -68,59 +58,40 @@ Trạng thái plan: CHỜ DUYỆT
 
 ## P1 — <tên phase>
 <!-- i18n-allow: mẫu Per-Task Mini-Spec (tối đa 30 dòng/task, cứng 35) -->
-- [ ] **T1.1** (e6m) <việc cụ thể> — Test: `<lệnh test đích>`
+- [ ] **T1.1** (e10m) <việc cụ thể> — Test: `<lệnh test đích>`
   - Req: `<§mục spec>` · Ngoài phạm vi: `GIỮ NGUYÊN` `<bất biến>`
   - Chạm: `<src/file.py>`
   - Cần: `<mã task hoặc Không>`
-  - Giao tiếp: Consumes: `<input/hợp đồng>` | Produces: `<hàm/schema>`
-  - Neo & Công cụ: `Edit` trên `<file>` tại `<hàm neo()>` (hoặc `Write` cho file mới)
-  - Trước → Sau: `<trạng thái cũ> → <trạng thái mới>`
+  - Giao tiếp: Consumes: `<input>` | Produces: `<output>`
+  - Neo & Công cụ: `Edit` trên `<file>` tại `<hàm()>` (ghi `Write` nếu tạo file mới)
+  - Trước → Sau: `<cũ> → <mới>`
   - Tiêu chí chấp nhận (EARS): KHI `<điều kiện>`, HỆ THỐNG PHẢI `<kết quả>`
-  - Logic cốt lõi: <1–3 gạch đầu dòng ngắn hoặc pseudo-code>
-  - Ca góc hiểm & Assert: `<biên null/rỗng/lỗi>` · `assert <thực_tế> == <kỳ_vọng>` (cấm `ANTI-2`)
-- [ ] **T1.2** (e12m) <việc cụ thể> — Test: <...>
+  - Logic cốt lõi: <1–2 gạch đầu dòng>
+  - Ca góc hiểm & Assert: `<biên lỗi>` · `assert <thực_tế> == <kỳ_vọng>`
+  - Dùng: `<tên skill>` (thêm 5 dòng này nếu dùng skill `DÙNG` ở Spec §3b; thêm ` (mcp)` ngoài backtick nếu cần MCP)
+  - Để: <việc cụ thể, nạp trước bước đỏ>
+  - Ra: `<artifact đầu ra>`
+  - Kiểm: `<lệnh kiểm PASS>`
+  - Không dùng cho: <việc không được lan sang>
 
 **Xong P1 khi**: <điều kiện đo được>
 
-## P2 — <tên phase>
-- [ ] **T2.1** (e20m) <...> — Test: <...>
-
 ## Cụm song song
-
-Mục này BẮT BUỘC có trong mọi plan (kể cả một cụm: ghi rõ lý do). Chi tiết: [plan-template-co-che.md](plan-template-co-che.md).
+(BẮT BUỘC trong mọi plan; nêu rõ wave độc lập hoặc `một cụm vì <lý do>`, ép `Workspace: branch` cho subagent.)
 
 ## Luật file nóng (một file, nhiều task chạm)
+(File có `>= 2` task khai ở `Chạm:` phải nâng lên đợt sớm hoặc gán một chủ ghi duy nhất.)
 
-Đường dẫn bị từ 2 task trở lên khai ở `Chạm:` là FILE NÓNG. Chọn một trong hai cách: **nâng lên đợt sớm** (mặc định) hoặc **một chủ ghi duy nhất**. Chi tiết: [plan-template-co-che.md](plan-template-co-che.md).
-
-## Khuôn khối hợp đồng skill (đặt NGAY DƯỚI dòng task dùng skill đó, ≤6 dòng)
-- [ ] **T<x.y>** <việc của task> — Test: <...>
-  - Dùng: `<tên skill>`
-  - Để: <việc cụ thể skill lo>, nạp skill TRƯỚC bước đỏ
-  - Ra: <artifact phải tồn tại sau task, có đường dẫn>
-  - Kiểm: <một lệnh chạy được, PASS đo được>
-  - Không dùng cho: <việc kề bên mà skill này KHÔNG được lan sang>
-
-Skill cần MCP tool lúc chạy → dòng `Dùng:` phải kết thúc bằng nhãn ` (mcp)` NGOÀI backtick. Năm
-trường và luật nhãn đầy đủ (gồm MCP-First): mục `Khuôn khối hợp đồng skill` của
-[plan-template-co-che.md](plan-template-co-che.md).
 ## Px — Log & test bắt buộc
-Phase này bắt buộc **chỉ khi việc này có runtime** — tức có ít nhất một task tạo hoặc sửa
-file mã nguồn chạy được. Không có runtime (chỉ sửa tài liệu, khuôn mẫu, cấu hình) → bỏ
-task log, giữ task test, và ghi đúng một dòng `Log: BỎ — <lý do một câu>`.
+(Không có runtime code → bỏ task log, ghi `Log: BỎ — <lý do>`.)
 
-- [ ] **Tx.1** Log service bật mặc định (timestamp, mức log, tắt được qua config) — Test: <...>
-- [ ] **Tx.2** Unit test cho từng thành phần, chạy bằng một lệnh — Test: <lệnh>
+- [ ] **Tx.1** (e6m) Log service bật mặc định (`TDQ_LOG=0` tắt được) — Test: `<lệnh>`
+- [ ] **Tx.2** (e8m) Unit test cho từng thành phần — Test: `<lệnh>`
 
 ## Definition of Done
-Trỏ về §6 của spec. Liệt kê lại từng hạng mục QC + lệnh kiểm, MỖI DÒNG MỘT Ô TICK:
+Liệt kê từng hạng mục §6 Spec + lệnh kiểm:
 
-- [ ] Q1 <điều kiện đủ> — <lệnh kiểm>
-- [ ] Q2 <điều kiện đủ> — <lệnh kiểm>
+- [ ] Q1 <điều kiện đủ> — `<lệnh kiểm>`
 ```
 
-Mark `[x]` when that item PASSes and evidence sits in the qc file. Hook `Stop` checks these boxes via `[TDQ:DOD]`.
-
-## The minute estimate `(eNm)`
-
-Goes **right after the task code**: `- [ ] **T2.1** (e12m) <work> — Test: ...`. `eNm` = estimated minutes to execute (integer 1–999). Details in [plan-template-huong-dan.md](plan-template-huong-dan.md).
+Mark `[x]` as each item PASSes with evidence in `docs/tdq/qc/<slug>.md`.

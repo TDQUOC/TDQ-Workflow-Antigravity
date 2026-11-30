@@ -81,25 +81,27 @@ def _platform_binary_names() -> tuple[tuple[str, ...], str]:
     return ("tdq-dispatch",), "tdq-dispatch"
 
 
-def resolve_rust_cli_binary(repo_root: Path | None = None) -> Path | None:
-    """Locate `tdq-dispatch` binary in env override, repo bin, plugin bin, or release."""
+def _candidate_binaries(repo_root: Path | None = None) -> list[Path]:
+    """Return existing `tdq-dispatch` candidates in priority order."""
     env_bin = os.environ.get("TDQ_RUST_BIN", "").strip()
     if env_bin:
         cand = Path(env_bin)
-        if cand.is_file():
-            return cand
+        return [cand] if cand.is_file() else []
 
     root = Path(repo_root) if repo_root is not None else PLUGIN_ROOT
     names, native_exe = _platform_binary_names()
     candidates = [
-        *(root / "bin" / name for name in names),
         *(root / "plugins" / "tdq-workflow-agy" / "bin" / name for name in names),
+        *(root / "bin" / name for name in names),
         root / "hooks" / "rust" / "tdq-dispatch" / "target" / "release" / native_exe,
     ]
-    for cand in candidates:
-        if cand.is_file():
-            return cand
-    return None
+    return [cand for cand in candidates if cand.is_file()]
+
+
+def resolve_rust_cli_binary(repo_root: Path | None = None) -> Path | None:
+    """Locate `tdq-dispatch` binary in env override, repo bin, plugin bin, or release."""
+    cands = _candidate_binaries(repo_root)
+    return cands[0] if cands else None
 
 
 def _read_expected_version(repo_root: Path | None) -> str:
@@ -193,23 +195,24 @@ def _verify_binary(
     return True
 
 
-def try_run_rust_cli(
+def _run_candidate_binary(
+    bin_path: Path,
     subcmd: str,
     args: list[str],
-    stdin_text: str | None = None,
-    expected_version: str | None = None,
-    repo_root: Path | None = None,
+    stdin_text: str | None,
+    expected_version: str | None,
+    repo_root: Path | None,
+    single_spawn: bool,
 ) -> tuple[int, str, str] | None:
-    """Run `tdq-dispatch cli <subcmd> ...` or return `None` to delegate to Python."""
-    if os.environ.get("TDQ_RUST_CLI", "1") == "0" or os.environ.get("TDQ_HOOK_ENGINE") == "python":
-        return None
-
-    bin_path = resolve_rust_cli_binary(repo_root)
-    if bin_path is None:
-        _log(f"binary missing for subcmd={subcmd}; falling back to python")
-        return None
-    if not _verify_binary(bin_path, expected_version, repo_root):
-        return None
+    """Execute one candidate binary via `--expect-version` or `--version` probe."""
+    use_single = single_spawn or os.environ.get("TDQ_RUST_SINGLE_SPAWN", "0") == "1"
+    if use_single:
+        target = expected_version if expected_version is not None else _read_expected_version(repo_root)
+        cmd = [str(bin_path), "cli", "--expect-version", target, subcmd, *args]
+    else:
+        if not _verify_binary(bin_path, expected_version, repo_root):
+            return None
+        cmd = [str(bin_path), "cli", subcmd, *args]
 
     run_kwargs: dict[str, Any] = {
         "capture_output": True,
@@ -226,7 +229,7 @@ def try_run_rust_cli(
         run_kwargs["input"] = stdin_text
 
     try:
-        proc = subprocess.run([str(bin_path), "cli", subcmd, *args], **run_kwargs)
+        proc = subprocess.run(cmd, **run_kwargs)
     except (OSError, subprocess.SubprocessError) as exc:
         _log(f"rust cli error on {subcmd}: {exc}")
         return None
@@ -235,3 +238,28 @@ def try_run_rust_cli(
         _log(f"rust cli delegated subcmd={subcmd} (rc={DELEGATE_EXIT_CODE})")
         return None
     return proc.returncode, proc.stdout, proc.stderr
+
+
+def try_run_rust_cli(
+    subcmd: str,
+    args: list[str],
+    stdin_text: str | None = None,
+    expected_version: str | None = None,
+    repo_root: Path | None = None,
+    single_spawn: bool = False,
+) -> tuple[int, str, str] | None:
+    """Run `tdq-dispatch cli <subcmd> ...` or return `None` to delegate to Python."""
+    if os.environ.get("TDQ_RUST_CLI", "1") == "0" or os.environ.get("TDQ_HOOK_ENGINE") == "python":
+        return None
+
+    candidates = _candidate_binaries(repo_root)
+    if not candidates:
+        _log(f"binary missing for subcmd={subcmd}; falling back to python")
+        return None
+    for bin_path in candidates:
+        res = _run_candidate_binary(
+            bin_path, subcmd, args, stdin_text, expected_version, repo_root, single_spawn
+        )
+        if res is not None:
+            return res
+    return None

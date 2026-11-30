@@ -18,27 +18,27 @@ A request that changes something that already exists (extended feature, bugfix, 
 - A brand-new feature with nothing before: one line `Hiện trạng: chưa có`, after diagrams only.
 - Put `@meta locale=en` right under the title so the engine avoids `zh-CN` fallback. When `doc_lang=vi`, `tdq_archify.py` automatically localizes explainer HTML chrome and `#explainer-reader-words` to Vietnamese before manifest hashing. Skip `lane` rows: measured 2026-11-02, a lane workflow inside an explainer rendered 0×0.
 
-Validate before rendering: `node <archify>/bin/archify.mjs validate explainer <candidate>`.
+Validate before rendering via `tdq_archify.py check` (or local Archify CLI when installed).
 
 ## Render and bind before approval
 
-Run from the target project's root, using the plugin's absolute CLI path. Check Node and Archify first. Replace placeholders with actual paths; the command is a template, not evidence that it ran.
+Run from the target project's root, using `${PLUGIN_ROOT}` (installed `~/.gemini/config/plugins/tdq-workflow-agy` or repo `plugins/tdq-workflow-agy`). Check Node and Archify first.
 
 ```sh
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_archify.py" check
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_archify.py" render --type explainer --candidate "docs/tdq/artifacts/<slug>/truoc-sau.archify.md" --out "docs/tdq/spec/<slug>-preview.html" --document "docs/tdq/spec/<slug>.md" --request "<slug>" --lane full --evidence-kind planned
+py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_archify.py" check
+py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_archify.py" render --type explainer --candidate "docs/tdq/artifacts/<slug>/truoc-sau.archify.md" --out "docs/tdq/spec/<slug>-preview.html" --document "docs/tdq/spec/<slug>.md" --request "<slug>" --lane full --evidence-kind planned
 ```
 
 A request with nothing before and a single view may still render `--type workflow` from `candidate.json`.
 
-Finish the spec's content before rendering/binding. The CLI writes a manifest beside the HTML and binds its hash to the document. Any later content edit requires rerender/rebinding before presentation. After approval, do not rewrite the binding silently: a design change needs the existing spec approval again.
+Finish the spec's content before rendering/binding. The CLI writes a manifest beside the HTML and binds its hash to the document. Any later content edit requires rerender/rebinding before presentation. After approval, do not rewrite the binding silently: a design change needs spec approval again.
 
-Only show a preview link when the command succeeded and the output exists. A failed gate, missing engine or unavailable browser must be disclosed; keep the textual BA/Mermaid as a labelled fallback, never present an old HTML as newly verified. Native browser checks and explainer checks differ; distinguish static validation from actual visual inspection.
+Only show a preview link when the command succeeded and the output exists. Disclose any failed gate, missing engine, or unavailable browser and keep Mermaid as fallback.
 
 ```sh
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_archify.py" verify --document "docs/tdq/spec/<slug>.md" --manifest "docs/tdq/spec/<slug>-preview.manifest.json"
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_archify.py" open "docs/tdq/spec/<slug>-preview.html"
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_archify.py" serve "docs/tdq/spec" --port 8765
+py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_archify.py" verify --document "docs/tdq/spec/<slug>.md" --manifest "docs/tdq/spec/<slug>-preview.manifest.json"
+py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_archify.py" open "docs/tdq/spec/<slug>-preview.html"
+py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_archify.py" serve "docs/tdq/spec" --port 8765
 ```
 
 For multi-level interactive flows (up to 4 levels), `--type drilldown` renders a self-contained portal HTML (`render_drilldown_standalone`) via `archify_portal` without modifying native SVG nodes. Plan references the approved preview and manifest rather than creating another design. No HTML asset replaces the spec's measurable requirements. A standalone HTML is a snapshot, not a live project scanner.

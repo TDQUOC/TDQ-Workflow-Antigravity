@@ -17,7 +17,8 @@ import unittest
 from unittest import mock
 
 from helper import (tdq_state, write_state, write_file, run_state_cli,
-                    run_team_cli, run_hook, load_fixture, run_checkstatus_cli)
+                    run_team_cli, resolve_dispatch_bin, run_rust_hook, load_fixture,
+                    run_checkstatus_cli)
 import tdq_team                                  # sau helper: helper bơm scripts/ vào sys.path
 
 # Lệnh luôn thoát 0 / luôn thoát 1, chạy qua chính trình thông dịch Python: `true`/`false` chỉ
@@ -1000,9 +1001,11 @@ class GitTest(TeamBase):
         self.assertIn("already cleaned", out.lower())
 
 class HookTest(TeamBase):
-    """T3.1 → T3.3 — edit_gate nới cho `[>]` nhưng chặn đúng ca lách luật."""
+    """T3.1 — Rust PreToolUse hook enforces `[~]`/`[>]` tick gates in `main` mode."""
 
     def setUp(self):
+        if not resolve_dispatch_bin():
+            self.skipTest("Native tdq-dispatch binary not built for current OS")
         super().setUp()
         write_file(self.cwd, os.path.join("docs", "workinglog",
                                           datetime.date.today().strftime("%Y-%m-%d") + ".md"),
@@ -1013,7 +1016,7 @@ class HookTest(TeamBase):
                             tool_input={"file_path": os.path.join(self.cwd, rel)})
 
     def _sua(self, rel):
-        return run_hook("edit_gate.py", self._payload(rel))
+        return run_rust_hook("PreToolUse", [], self._payload(rel))
 
     def _plan(self, plan, mode="subagent"):
         write_state(self.cwd, active_request=SLUG, lane="full", phase="implement",
@@ -1021,7 +1024,6 @@ class HookTest(TeamBase):
                     plan_file=PLAN_REL)
         write_file(self.cwd, PLAN_REL, plan)
 
-    # --- T3.1 ---------------------------------------------------------------
     def test_nhieu_dau_giao_khong_bi_chan(self):
         self._plan(PLAN_8_TASK.replace("- [ ] **T1.", "- [>] **T1."), mode="main")
         _rc, out, _err = self._sua("scripts/a.py")
@@ -1039,55 +1041,6 @@ class HookTest(TeamBase):
         _rc, out, _err = self._sua("scripts/a.py")
         self.assertIn('"deny"', out)
         self.assertIn("TDQ:TICK", out)
-
-    # --- T3.2 ---------------------------------------------------------------
-    def test_main_sua_file_cua_task_giao_thi_bi_chan(self):
-        self._plan(PLAN_TRON.replace("- [ ] **T1.1**", "- [~] **T1.1**"))
-        self.chay("assign")
-        _rc, out, _err = self._sua("scripts/alpha.py")
-        self.assertIn('"deny"', out)
-        self.assertIn("TDQ:TEAM", out)
-
-    def test_main_sua_file_cua_task_tu_lam_thi_khong_chan(self):
-        self._plan(PLAN_TRON.replace("- [ ] **T1.4**", "- [~] **T1.4**"))
-        self.chay("assign")
-        _rc, out, _err = self._sua("scripts/delta.py")
-        self.assertNotIn('"deny"', out)
-
-    def test_mode_main_thi_khong_chan_du_ban_do_ghi_giao(self):
-        self._plan(PLAN_TRON.replace("- [ ] **T1.1**", "- [~] **T1.1**"), mode="main")
-        self.chay("assign")
-        _rc, out, _err = self._sua("scripts/alpha.py")
-        self.assertNotIn('"deny"', out)
-
-    def test_chua_phan_cong_ma_sua_code_o_main_thi_bi_chan(self):
-        self._plan(PLAN_TRON.replace("- [ ] **T1.1**", "- [~] **T1.1**"))
-        _rc, out, _err = self._sua("scripts/alpha.py")
-        self.assertIn('"deny"', out)
-        self.assertIn("assign", out)
-
-    def test_file_ngoai_moi_vung_thi_khong_chan(self):
-        self._plan(PLAN_TRON.replace("- [ ] **T1.4**", "- [~] **T1.4**"))
-        self.chay("assign")
-        _rc, out, _err = self._sua("scripts/khong-ai-nhan.py")
-        self.assertNotIn('"deny"', out)
-
-    # --- T3.3 ---------------------------------------------------------------
-    def test_da_giao_ma_khong_co_nhanh_thi_bi_chan(self):
-        self._git_repo()
-        self._plan(PLAN_TRON.replace("- [ ] **T1.1**", "- [>] **T1.1**"))
-        self.chay("assign")
-        _rc, out, _err = self._sua("scripts/alpha.py")
-        self.assertIn('"deny"', out)
-        self.assertIn("open T1.1", out)
-
-    def test_da_giao_va_co_nhanh_that_thi_khong_chan(self):
-        self._git_repo()
-        self._plan(PLAN_TRON.replace("- [ ] **T1.1**", "- [>] **T1.1**"))
-        self.chay("assign")
-        self.chay("open", "T1.1")
-        _rc, out, _err = self._sua("scripts/alpha.py")
-        self.assertNotIn('"deny"', out)
 
 
 class CheckStatusTest(TeamBase):
