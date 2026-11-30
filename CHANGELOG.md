@@ -2,6 +2,14 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 2.0.1 — 2026-11-30
+
+Xử lý trọn vẹn `3` đợt kiểm toán chất lượng và tối ưu (`29` vấn đề và `11` cải tiến hiệu năng) trên kho `TDQ-Workflow-Antigravity`. Đợt phát hành cũng chuẩn hóa cổng duyệt chat không popup, bật tự động nhận diện skill `4` gốc Antigravity và phát hành đồng bộ `v2.0.1` trên `3` hệ điều hành (`2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2`, `2026-11-30-1237-bump-release-v201`).
+
+- **Cổng duyệt Chat Turn & Auto-Skill 4 gốc (`doc_lint.py` R17, `skill_inventory.py`, `skills/`, `rules/`):** Bỏ hoàn toàn `ask_question` ở các cổng duyệt `quick`, `spec`, `plan`, `commit` để trình bày đầy đủ nội dung kèm liên kết ngay trong lượt chat; bổ sung luật `R17` và `3` bài test khóa hợp đồng duyệt. Nâng cấp `skill_inventory.py` quét đủ `4` gốc Antigravity (`builtin`, `plugin`, `user`, `workspace`, `36` skills) kèm `--match` theo trọng số và kích hoạt theo miền.
+- **Lõi Rust `2.0.1` đa OS, An toàn MCP & Hợp nhất SSOT (`hooks/rust/tdq-dispatch/`, `tdq_mcp_launcher.mjs`, `scripts/sync_plugin_scripts.py`):** Vá RTK quoting `$env:` / `2>&1`, miễn `Stop` cho subagent cùng task `[~]`/`[>]` và gỡ hardcode `--profile` khỏi `hooks.json`. Bảo vệ `docs/tdq/mcp-policy.json`, loại bỏ `approved_tools` cấp project không tin cậy, gỡ `14` tệp `hooks/scripts/` cùng `52` bản trùng nhờ một nguồn chân lý `plugins/tdq-workflow-agy/scripts/`, và hợp nhất Caveman Node ESM proxy còn `1` tiến trình.
+- **Tăng tốc CLI & Phát hành `v2.0.1` (`tdq_timing.py`, `tdq_transcript.py`, `tdq_state.py`, `tdq_simulate_verify.py`):** Thêm Snapshot Result Cache và quét `os.scandir` trực tiếp, giúp `tdq_timing.py status` giảm từ `1.379 ms` còn `118 ms` và `tdq_state.py next` giảm từ `270 ms` còn `115 ms`. Đặt `tdq-explorer` mặc định `model: flash` và sửa fallback socket `/tmp` cho macOS. Biên dịch `tdq-dispatch 2.0.1` (`76/76` `cargo test` xanh, `0` cảnh báo `clippy`) trên `Windows x64`, `Linux musl` (`ubuntu-100-95` + `nuc`) và `macOS arm64` (`mbair`), đồng bộ bản cài cục bộ bảo toàn `GEMINI.md` và Caveman.
+
 ## 2.0.0 — 2026-11-29
 
 Tái thiết kế toàn diện theo kiến trúc **AGY-Native v2.0.0** thuần Google Antigravity (`2026-11-29-2036-trien-khai-agy-native-v2`): chuyển từ mô hình chặn cứng đa-host sang cơ chế hướng dẫn/nhắc gốc (`guided`), cắt mạnh độ trễ hook và dung lượng prompt luôn nạp.
