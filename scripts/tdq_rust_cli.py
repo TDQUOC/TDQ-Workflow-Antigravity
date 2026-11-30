@@ -31,7 +31,7 @@ if SCRIPTS_DIR not in sys.path:
 import utf8_io  # noqa: F401 — forces UTF-8 stdio on Windows
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_PLUGIN_VERSION = "2.0.1"
+DEFAULT_PLUGIN_VERSION = "2.1.0"
 DELEGATE_EXIT_CODE = 20
 _CLI_TIMEOUT_SEC = 15.0
 _VERSION_TIMEOUT_SEC = 5.0

@@ -5,6 +5,7 @@ Provides:
 - TREE_SITTER_PACKAGES & check_tree_sitter_support: inspect tree-sitter and grammar availability.
 - extract_symbol_ast_hash: compute comment/docstring-invariant, offset-free AST SHA-256 + live span_binding.
 - validate_logic_node: fail-closed schema and path-safety validation for Logic Nodes.
+- validate_node_richness: richness gate for prose, drill-down sub-flows, technical depth, and links.
 - detect_cycles: bounded DFS cycle detection with visited_stack and DAG reuse support.
 - compute_dirty_set: compare live AST hashes & spans against registry nodes and relink span shifts.
 - sync_registry_index: synchronize registry/index.json and enforce planned-node isolation.
@@ -63,6 +64,9 @@ _VALID_EVIDENCE = frozenset({"planned", "working-tree", "committed"})
 _VALID_CACHE_STATUS = frozenset({"clean", "span_shifted_only", "dirty", "planned_draft"})
 _VALID_HASH_MODES = frozenset({"tree_sitter_ast", "python_ast", "file_fallback"})
 _VALID_LANES = frozenset({"main", "branch", "error"})
+_VALID_VIEW_GROUPS = frozenset({"before", "after", "both"})
+_ALGORITHM_ALLOWED_KEYS = frozenset({"summary", "steps", "complexity"})
+_STEP_OPT_STR_KEYS = ("summary", "tech_badge", "target_node_id", "cycle_back_to")
 _VALID_NODE_KINDS = frozenset({
     "flow_root",
     "ui_action",
@@ -88,6 +92,11 @@ _NODE_ALLOWED_KEYS = frozenset({
     "sub_flow",
     "sources",
     "reused_by",
+    "tech_stack",
+    "algorithm",
+    "view_group",
+    "subtitle",
+    "requires_subflow",
 })
 _FP_ALLOWED_KEYS = frozenset({
     "symbol_ref",
@@ -663,6 +672,26 @@ def _validate_prose_and_io(node: dict[str, Any], node_id: str) -> None:
         _validate_str_list(io_c[key], f"{node_id}.io_contract.{key}")
 
 
+def _validate_sub_flow_step(step: Any, step_ids: set[str], node_id: str) -> None:
+    """Validate one sub_flow step entry and register its step_id."""
+    step_dict = _require_dict(step, f"Node '{node_id}' sub_flow step")
+    if not step_dict.get("step_id") or not step_dict.get("label"):
+        raise ValueError(f"Node '{node_id}' sub_flow step missing step_id or label")
+    sid = str(step_dict["step_id"])
+    if sid in step_ids:
+        raise ValueError(f"Node '{node_id}' duplicate sub_flow step_id: {sid!r}")
+    step_ids.add(sid)
+    col = step_dict.get("col")
+    if not _is_int(col) or col < 0 or col > 5:
+        raise ValueError(f"Node '{node_id}' step '{sid}' col must be 0..5")
+    if "lane" in step_dict and step_dict["lane"] not in _VALID_LANES:
+        raise ValueError(f"Node '{node_id}' step '{sid}' invalid lane: {step_dict['lane']!r}")
+    for opt_key in _STEP_OPT_STR_KEYS:
+        val = step_dict.get(opt_key)
+        if val is not None and not isinstance(val, str):
+            raise ValueError(f"Node '{node_id}' step '{sid}' {opt_key} must be a string or null")
+
+
 def _validate_sub_flow_steps(steps: Any, node_id: str) -> set[str]:
     """Validate sub_flow step list and return collected step_ids."""
     step_list = _require_list(steps, f"Node '{node_id}' sub_flow.steps")
@@ -670,18 +699,7 @@ def _validate_sub_flow_steps(steps: Any, node_id: str) -> set[str]:
         raise ValueError(f"Node '{node_id}' sub_flow.steps must contain 1..6 steps")
     step_ids: set[str] = set()
     for step in step_list:
-        step_dict = _require_dict(step, f"Node '{node_id}' sub_flow step")
-        if not step_dict.get("step_id") or not step_dict.get("label"):
-            raise ValueError(f"Node '{node_id}' sub_flow step missing step_id or label")
-        sid = str(step_dict["step_id"])
-        if sid in step_ids:
-            raise ValueError(f"Node '{node_id}' duplicate sub_flow step_id: {sid!r}")
-        step_ids.add(sid)
-        col = step_dict.get("col")
-        if not _is_int(col) or col < 0 or col > 5:
-            raise ValueError(f"Node '{node_id}' step '{sid}' col must be 0..5")
-        if "lane" in step_dict and step_dict["lane"] not in _VALID_LANES:
-            raise ValueError(f"Node '{node_id}' step '{sid}' invalid lane: {step_dict['lane']!r}")
+        _validate_sub_flow_step(step, step_ids, node_id)
     return step_ids
 
 
@@ -720,6 +738,49 @@ def _validate_sources_and_reuse(node: dict[str, Any], node_id: str) -> None:
         raise ValueError(f"Node '{node_id}' reused_by must be a non-empty list of strings")
 
 
+def _validate_tech_stack(tech_stack: Any, node_id: str) -> None:
+    """Validate optional tech_stack field as a list of non-empty strings."""
+    if type(tech_stack) is not list:
+        raise ValueError(f"Node '{node_id}' tech_stack must be a list of non-empty strings")
+    for item in tech_stack:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError(f"Node '{node_id}' tech_stack items must be non-empty strings")
+
+
+def _validate_algorithm(alg: Any, node_id: str) -> None:
+    """Validate optional algorithm field (non-empty string or bounded dict)."""
+    if isinstance(alg, str):
+        if not alg.strip():
+            raise ValueError(f"Node '{node_id}' algorithm string must be non-empty")
+        return
+    if type(alg) is not dict:
+        raise ValueError(f"Node '{node_id}' algorithm must be a non-empty string or dictionary")
+    unknown = set(alg) - _ALGORITHM_ALLOWED_KEYS
+    if unknown:
+        raise ValueError(f"Node '{node_id}' algorithm has unexpected keys: {sorted(unknown)}")
+    for key in ("summary", "complexity"):
+        if key in alg and not isinstance(alg[key], str):
+            raise ValueError(f"Node '{node_id}' algorithm.{key} must be a string")
+    if "steps" in alg:
+        _validate_str_list(alg["steps"], f"{node_id}.algorithm.steps")
+
+
+def _validate_optional_metadata(node: dict[str, Any], node_id: str) -> None:
+    """Validate optional tech_stack, algorithm, view_group, subtitle, requires_subflow."""
+    if "tech_stack" in node:
+        _validate_tech_stack(node["tech_stack"], node_id)
+    if "algorithm" in node:
+        _validate_algorithm(node["algorithm"], node_id)
+    if "view_group" in node:
+        vg = node["view_group"]
+        if not isinstance(vg, str) or vg not in _VALID_VIEW_GROUPS:
+            raise ValueError(f"Node '{node_id}' invalid view_group: {vg!r}")
+    if "subtitle" in node and not isinstance(node["subtitle"], str):
+        raise ValueError(f"Node '{node_id}' subtitle must be a string")
+    if "requires_subflow" in node and not isinstance(node["requires_subflow"], bool):
+        raise ValueError(f"Node '{node_id}' requires_subflow must be a boolean")
+
+
 def validate_logic_node(node: dict[str, Any]) -> dict[str, Any]:
     """Validate one Logic Node against the canonical registry schema."""
     node_dict = _require_dict(node, "Logic Node")
@@ -728,9 +789,245 @@ def validate_logic_node(node: dict[str, Any]) -> dict[str, Any]:
     _validate_fingerprint(node_dict.get("fingerprint"), node_id)
     _validate_prose_and_io(node_dict, node_id)
     _validate_sources_and_reuse(node_dict, node_id)
+    _validate_optional_metadata(node_dict, node_id)
     if "sub_flow" in node_dict:
         _validate_sub_flow(node_dict["sub_flow"], node_id)
     return node_dict
+
+
+def _is_graph_wrapper(payload: dict[str, Any]) -> bool:
+    """Return True when payload wraps a 'nodes' collection rather than direct node map."""
+    if "nodes" not in payload:
+        return False
+    raw_nodes = payload["nodes"]
+    return not (isinstance(raw_nodes, dict) and isinstance(raw_nodes.get("node_id"), str))
+
+
+def _extract_root_flow_ids(payload: dict[str, Any]) -> set[str]:
+    """Extract optional root_flows identifiers from a graph wrapper dictionary."""
+    raw_roots = payload.get("root_flows")
+    if not raw_roots and isinstance(payload.get("registry_index"), dict):
+        raw_roots = payload["registry_index"].get("root_flows")
+    if not isinstance(raw_roots, list):
+        return set()
+    return {item for item in raw_roots if isinstance(item, str)}
+
+
+def _extract_nodes_from_list(raw_nodes: list[Any]) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """Index list-form graph nodes by node_id without mutating inputs."""
+    nodes_map: dict[str, dict[str, Any]] = {}
+    errors: list[str] = []
+    for idx, item in enumerate(raw_nodes):
+        if not isinstance(item, dict):
+            errors.append(f"nodes[{idx}] must be a dictionary")
+            continue
+        nid = item.get("node_id")
+        if not isinstance(nid, str) or not nid.strip():
+            errors.append(f"nodes[{idx}] missing valid node_id")
+            continue
+        if nid in nodes_map:
+            errors.append(f"Duplicate node_id '{nid}' in graph")
+            continue
+        nodes_map[nid] = item
+    return nodes_map, errors
+
+
+def _extract_nodes_from_dict(raw_nodes: dict[Any, Any]) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """Index dict-form graph nodes safely without mutating inputs."""
+    nodes_map: dict[str, dict[str, Any]] = {}
+    errors: list[str] = []
+    for key, val in raw_nodes.items():
+        if isinstance(val, dict):
+            nodes_map[str(key)] = val
+        else:
+            errors.append(f"Node '{key}' must be a dictionary")
+    return nodes_map, errors
+
+
+def _extract_richness_graph(payload: Any) -> tuple[dict[str, dict[str, Any]], set[str], list[str]]:
+    """Normalize candidate/portal graph dict or direct node map without mutating payload."""
+    if not isinstance(payload, dict):
+        return {}, set(), ["Payload must be a dictionary"]
+    if not _is_graph_wrapper(payload):
+        nodes_map, errors = _extract_nodes_from_dict(payload)
+        return nodes_map, set(), errors
+    root_flow_ids = _extract_root_flow_ids(payload)
+    raw_nodes = payload["nodes"]
+    if isinstance(raw_nodes, dict):
+        nodes_map, errors = _extract_nodes_from_dict(raw_nodes)
+        return nodes_map, root_flow_ids, errors
+    if isinstance(raw_nodes, list):
+        nodes_map, errors = _extract_nodes_from_list(raw_nodes)
+        return nodes_map, root_flow_ids, errors
+    return {}, root_flow_ids, ["Graph 'nodes' must be a dict or list"]
+
+
+def _check_step_links(
+    nid: str,
+    node: dict[str, Any],
+    nodes_map: dict[str, dict[str, Any]],
+) -> list[str]:
+    """Validate that step target_node_id and cycle_back_to references exist in nodes_map."""
+    sub_flow = node.get("sub_flow")
+    if not isinstance(sub_flow, dict):
+        return []
+    steps = sub_flow.get("steps")
+    if not isinstance(steps, list):
+        return []
+    errors: list[str] = []
+    for idx, step in enumerate(steps):
+        if not isinstance(step, dict):
+            continue
+        sid = step.get("step_id") or f"#{idx}"
+        for field in ("target_node_id", "cycle_back_to"):
+            ref = step.get(field)
+            if ref is None:
+                continue
+            if not isinstance(ref, str):
+                errors.append(f"Node '{nid}' step '{sid}' {field} must be a string")
+            elif ref.strip() and ref not in nodes_map:
+                errors.append(f"Node '{nid}' step '{sid}' {field} '{ref}' does not exist in nodes")
+    return errors
+
+
+def _check_node_prose_richness(nid: str, node: dict[str, Any]) -> list[str]:
+    """Check natural_explanation summary, what_goes_where, and why_it_exists richness."""
+    errors: list[str] = []
+    ne = node.get("natural_explanation")
+    ne_dict = ne if isinstance(ne, dict) else {}
+    title = node.get("title")
+    title_norm = title.strip().lower() if isinstance(title, str) else ""
+
+    summary = ne_dict.get("summary")
+    if not isinstance(summary, str) or not summary.strip():
+        errors.append(f"Node '{nid}' natural_explanation.summary must be a non-empty string")
+    else:
+        clean_summary = summary.strip()
+        if len(clean_summary) < 15:
+            errors.append(
+                f"Node '{nid}' natural_explanation.summary must be at least 15 characters "
+                f"(got {len(clean_summary)})"
+            )
+        if title_norm and clean_summary.lower() == title_norm:
+            errors.append(f"Node '{nid}' natural_explanation.summary must not duplicate title")
+
+    wgw = ne_dict.get("what_goes_where")
+    why = ne_dict.get("why_it_exists")
+    wgw_ok = isinstance(wgw, str) and len(wgw.strip()) >= 10
+    why_ok = isinstance(why, str) and len(why.strip()) >= 10
+    if not (wgw_ok or why_ok):
+        errors.append(
+            f"Node '{nid}' must provide natural_explanation.what_goes_where or why_it_exists "
+            "(at least 10 characters)"
+        )
+    return errors
+
+
+def _has_subflow_steps(node: dict[str, Any]) -> bool:
+    """Return True when node defines a non-empty sub_flow.steps list."""
+    sub_flow = node.get("sub_flow")
+    if not isinstance(sub_flow, dict):
+        return False
+    steps = sub_flow.get("steps")
+    return isinstance(steps, list) and len(steps) > 0
+
+
+def _has_nonempty_str_list(value: Any) -> bool:
+    """Return True when value is a list containing at least one non-empty string."""
+    return isinstance(value, list) and any(isinstance(item, str) and bool(item.strip()) for item in value)
+
+
+def _has_algorithm_depth(alg: Any) -> bool:
+    """Return True when algorithm is a non-empty string or dict with non-empty fields."""
+    if isinstance(alg, str):
+        return bool(alg.strip())
+    if not isinstance(alg, dict):
+        return False
+    for key in ("summary", "complexity"):
+        val = alg.get(key)
+        if isinstance(val, str) and val.strip():
+            return True
+    return _has_nonempty_str_list(alg.get("steps"))
+
+
+def _has_technical_metadata(node: dict[str, Any]) -> bool:
+    """Return True when node provides tech_stack, algorithm, or io_contract inputs/outputs."""
+    if _has_nonempty_str_list(node.get("tech_stack")):
+        return True
+    if _has_algorithm_depth(node.get("algorithm")):
+        return True
+    io_c = node.get("io_contract")
+    if isinstance(io_c, dict):
+        return _has_nonempty_str_list(io_c.get("inputs")) or _has_nonempty_str_list(io_c.get("outputs"))
+    return False
+
+
+def _check_node_structure_richness(
+    nid: str,
+    node: dict[str, Any],
+    *,
+    is_multi_node: bool,
+    root_flow_ids: set[str],
+) -> list[str]:
+    """Check multi-node sub_flow completeness and technical depth on composite nodes."""
+    errors: list[str] = []
+    has_steps = _has_subflow_steps(node)
+    is_root = nid in root_flow_ids or node.get("node_kind") == "flow_root"
+    needs_subflow = is_multi_node and (is_root or node.get("requires_subflow") is True)
+    if needs_subflow and not has_steps:
+        errors.append(f"Node '{nid}' must define a non-empty sub_flow.steps list for drill-down")
+
+    depth = node.get("depth")
+    is_high_level = is_multi_node and (nid in root_flow_ids or (_is_int(depth) and depth <= 2))
+    if (has_steps or is_high_level) and not _has_technical_metadata(node):
+        errors.append(
+            f"Node '{nid}' must provide technical metadata "
+            "(tech_stack, algorithm, or io_contract inputs/outputs)"
+        )
+    return errors
+
+
+def _check_leaf_steps_richness(nid: str, node: dict[str, Any]) -> list[str]:
+    """Ensure every leaf step (no target_node_id/cycle_back_to) carries a real summary."""
+    sf = node.get("sub_flow")
+    if not isinstance(sf, dict) or not isinstance(sf.get("steps"), list):
+        return []
+    errors: list[str] = []
+    for st in sf["steps"]:
+        if not isinstance(st, dict):
+            continue
+        if st.get("target_node_id") or st.get("cycle_back_to"):
+            continue
+        sid = str(st.get("step_id") or "?")
+        summary = st.get("summary")
+        if not isinstance(summary, str) or len(summary.strip()) < 10:
+            errors.append(
+                f"Node '{nid}' leaf step '{sid}' must provide natural summary (>= 10 chars)"
+            )
+    return errors
+
+
+def validate_node_richness(payload: dict[str, Any], strict: bool = True) -> list[str]:
+    """Validate Logic Node prose richness, drill-down completeness, and link integrity."""
+    nodes_map, root_flow_ids, errors = _extract_richness_graph(payload)
+    is_multi_node = len(nodes_map) > 1
+    for nid in sorted(nodes_map):
+        node = nodes_map[nid]
+        errors.extend(_check_step_links(nid, node, nodes_map))
+        if not strict:
+            continue
+        errors.extend(_check_node_prose_richness(nid, node))
+        errors.extend(_check_leaf_steps_richness(nid, node))
+        errors.extend(
+            _check_node_structure_richness(
+                nid,
+                node,
+                is_multi_node=is_multi_node,
+                root_flow_ids=root_flow_ids,
+            )
+        )
+    _log(f"validate_node_richness strict={strict} nodes={len(nodes_map)} errors={len(errors)}")
+    return errors
 
 
 def _record_cycle(

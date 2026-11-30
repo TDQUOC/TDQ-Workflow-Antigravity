@@ -1,6 +1,6 @@
 # TDQ-Workflow-Antigravity
 
-Hệ sinh thái đóng gói và phân phối **TDQ-Workflow (`v2.0.1` — nhánh phát hành `release/antigravity`)** chạy **Native** trên **Google Antigravity** (`Windows`, `macOS`, `Linux`) với `5` hooks Rust O(1) trên `3` sự kiện, `4` Subagents, `5` Progressive Skills và Two-Tier Rules.
+Hệ sinh thái đóng gói và phân phối **TDQ-Workflow (`v2.1.0` — nhánh phát hành `release/antigravity`)** chạy **Native** trên **Google Antigravity** (`Windows`, `macOS`, `Linux`) với `5` hooks Rust O(1) trên `3` sự kiện, `4` Subagents, `5` Progressive Skills và Two-Tier Rules.
 
 ## Cài đặt nhanh trên mọi máy (Windows / macOS / Linux)
 
@@ -15,7 +15,7 @@ agy plugin enable tdq-workflow-agy
 py -3 -B -X utf8 install.py
 ```
 
-- **Hooks & MCP đa nền tảng:** `hooks.json` gọi trực tiếp binary Rust `tdq-dispatch 2.0.1` (`SessionStart --silent-on-idle`, 3 `PreToolUse` guards, `Stop --deep-only`). `mcp_config.json` chạy qua `node ${PLUGIN_ROOT}/scripts/tdq_mcp_launcher.mjs` bọc Caveman thuần Node ESM `1` tiến trình và `${PLUGIN_DATA}/chrome-devtools-profile`, không còn đường dẫn cứng máy cá nhân.
+- **Hooks & MCP đa nền tảng:** `hooks.json` gọi trực tiếp binary Rust `tdq-dispatch 2.1.0` (`SessionStart --silent-on-idle`, 3 `PreToolUse` guards, `Stop --deep-only`). `mcp_config.json` chạy qua `node ${PLUGIN_ROOT}/scripts/tdq_mcp_launcher.mjs` bọc Caveman thuần Node ESM `1` tiến trình và `${PLUGIN_DATA}/chrome-devtools-profile`, không còn đường dẫn cứng máy cá nhân.
 - **Thiết lập & Kiểm định:** Chạy `py -3 -B scripts/tdq_setup.py --setupfully` → restart Antigravity → `py -3 -B scripts/tdq_simulate_verify.py` (`core_gate=PASS`), `py -3 -B scripts/tdq_lsp.py check` cho LSP/Graphify và `py -3 -B scripts/mcp_policy.py approve --server <name>` để tin cậy MCP server cấp người dùng.
 - **Cập nhật phiên bản mới:** Chạy lại `py -3 -B -X utf8 install.py --update` (hoặc `agy plugin install` từ `release/antigravity`) để đồng bộ gói mới nhất về `~/.gemini/config/plugins/tdq-workflow-agy`.
 

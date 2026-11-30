@@ -2,6 +2,14 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 2.1.0 — 2026-11-30
+
+Chuẩn hóa toàn diện trải nghiệm đọc tự nhiên 2 vùng và bổ sung cổng kiểm chất lượng nội dung `R18`. Đợt phát hành cũng chuyển mặc định sang Archify Drill-Down 4 tầng có 2 tab Người dùng/Dev, đồng thời bổ sung máy chủ chỉ đọc gắn URL Tailscale/LAN kế bên tệp HTML và Markdown (`2026-11-30-1607-trinh-bay-tu-nhien-archify`).
+
+- **Trình bày Chat tự nhiên 2 vùng & Cổng `R18` (`doc_lint.py`, `rules/`, `skills/`, `gate_guidance.json`):** Gỡ giới hạn cứng `8–16` dòng ở chat và tách rạch ròi Vùng 1 (tiếng Việt đời thường + sơ đồ Mermaid) khỏi Vùng 2 kỹ thuật. Bổ sung luật `R18` (từ mốc `2026-11-30-1607`) chặn tường chữ `> 60` từ và khóa mật độ backtick Vùng 1 `<= 3/100` từ. Luật này cũng chặn đường dẫn, hàm, cờ thô cùng câu sáo rỗng và giữ `0` hồi quy cho hơn `100` hồ sơ lịch sử. Giữ gọn `AGENTS.md = 2,437 B` (`<= 2,500 B`).
+- **Archify Drill-Down 4 tầng mặc định & `Richness Gate` (`archify_portal.py`, `archify_registry.py`, `tdq_archify.py`, Master Portal):** Chuyển mặc định Spec Preview, Report HTML và Master Portal sang sơ đồ đi sâu 4 tầng. Mỗi thẻ rộng `220x84` tự xuống dòng tiếng Việt, kèm đầu mũi tên `<marker id="tdq-arrow">`, nhãn cạnh và đường cong tránh đè hộp giữa. Ngăn kéo chi tiết tách 2 tab `Người dùng / Dev`, có bộ lọc `Trước / Sau`, bấm được bước lá và ưu tiên vẽ sơ đồ tương tác. Siết `Richness Gate` (`strict=True`) chặn nút rỗng và bước lá thiếu mô tả; làm giàu đủ `20` nút và `12` bước lá Master Portal (`194.9 KB < 300 KB`, `0` lỗi console Chrome MCP).
+- **Máy chủ Xem Tài liệu Chỉ đọc & URL Tailscale/LAN (`tdq_doc_server.py`, `tdq_finish.py`) + Rust `2.1.0`:** Tự động chọn IP theo 3 tầng (`Tailscale IPv4 -> LAN IPv4 -> 127.0.0.1`) và chỉ bind đúng 1 IP riêng. Máy chủ khóa chỉ đọc `docs/`, chặn traversal, symlink, `.env` và `.git`, đồng thời phục vụ HTML gốc cùng trang đọc Markdown UTF-8 (`?raw=1`). Cổng `/__tdq_health` xác minh PID an toàn trước khi tái dùng tiến trình nền. Biên dịch đồng bộ `tdq-dispatch 2.1.0` (nhúng `gate_guidance.json` mới) trên `Windows x64`, `Linux musl` và `macOS arm64`.
+
 ## 2.0.1 — 2026-11-30
 
 Xử lý trọn vẹn `3` đợt kiểm toán chất lượng và tối ưu (`29` vấn đề và `11` cải tiến hiệu năng) trên kho `TDQ-Workflow-Antigravity`. Đợt phát hành cũng chuẩn hóa cổng duyệt chat không popup, bật tự động nhận diện skill `4` gốc Antigravity và phát hành đồng bộ `v2.0.1` trên `3` hệ điều hành (`2026-11-29-2353-xu-ly-3-dot-va-auto-skill-v2`, `2026-11-30-1237-bump-release-v201`).

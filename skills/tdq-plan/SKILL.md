@@ -17,9 +17,10 @@ description: Convert an approved TDQ spec into a verified checkbox plan with wav
 3. Size parallel execution mode after `check-wave`:
    - `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_state.py" set plan_file=<plan>`
    - Inspect `tdq_team.py assign`, `wave`, and `tdq_bench.py simulate` (`subagent` when `>= 2` disjoint parallel tasks span independent modules; else `main`).
-4. Finish the turn:
+4. Compute web URLs and finish the turn:
+   - `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_doc_server.py" url <plan> <spec>`
    - `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_finish.py" --files <plan> --log "Completed plan" --phase plan`
-5. Present a structured summary + Wave/Model table + `subagent` vs `main` recommendation + clickable `file:///` plan link in a plain chat turn and STOP (never call `ask_question` at this gate).
+5. Present a User-First natural summary, Mermaid wave diagram, Wave/Model table, and `subagent` vs `main` recommendation in a plain chat turn. Place clickable `file:///` and live Tailscale/LAN HTTP URLs side by side for every `.md`/`.html` file, then STOP (never call `ask_question` at this gate).
 6. Upon user's reply in chat, run `tdq-deep` Build Execution immediately in the same turn.
 
 Done when: `docs/tdq/plan/<slug>.md` passes `--verify-plan`, `--check-wave`, `doc_lint.py`, and `--pair`.

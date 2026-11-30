@@ -3,7 +3,7 @@
   The minute estimate `(eNm)`=66
 -->
 
-Copy into `docs/tdq/plan/<slug>.md`. Keep tasks `<= 30` lines (cap `35`) with `(eNm)` estimates for `tdq_bench.py simulate`.
+Copy into `docs/tdq/plan/<slug>.md`. Keep **Zone 1** (`Tóm tắt dễ hiểu` and `Thiết kế Trước vs Sau`) in natural user-friendly prose (`R18`: `<= 60` words/item, `<= 3` backticks/100w, `0` raw file paths/flags/functions) and keep **Zone 2** tasks `<= 30` lines (cap `35`) with `(eNm)` estimates for `tdq_bench.py simulate`.
 
 <!-- i18n-allow: plan template written in the default document language -->
 ```markdown
