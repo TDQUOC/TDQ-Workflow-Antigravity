@@ -117,7 +117,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
 **Xong P2 khi**: Cả 3 test parity `T2.1`–`T2.3` đều PASS, đạt tốc độ `<= 15 ms` cho `state`/`mcp`/`budget`.
 
 ## P3 — Wave 2: Tiện ích nóng hằng ngày (Lũy kế ~85% lời gọi)
-- [>] **T3.1** (e25m) M3: Chuyển `tdq archify verify|status` và `tdq plan --verify-plan|--check-wave` sang Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_archify_plan.py tests/test_tdq_plan_scaffold.py -q`
+- [x] **T3.1** (e25m) M3: Chuyển `tdq archify verify|status` và `tdq plan --verify-plan|--check-wave` sang Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_archify_plan.py tests/test_tdq_plan_scaffold.py -q`
   - Req: `§2 #3, §6 Q2 & Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` `archify render/sync-master/bridge` ở Group C Python/Node
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/archify_status.rs`, `hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs`, `tests/test_rust_parity_archify_plan.py`
   - Cần: `T1.1, T2.1`
@@ -127,7 +127,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Tiêu chí chấp nhận (EARS): KHI chạy `tdq archify verify|status` hoặc `tdq plan --verify-plan|--check-wave`, HỆ THỐNG PHẢI xác minh SHA-256, đồ thị DAG wave và trả mã `0`/`1` khớp Python
   - Logic cốt lõi: Đối chiếu SHA-256 chuẩn cho `document_digest`/`manifest_digest`, phân tích checkbox task + arity hàm trong `plan_cmd.rs`; `render/sync-master` gọi `run_passthrough_group_c`
   - Ca góc hiểm & Assert: Sửa 1 byte trong Spec `.md` phải báo `status=stale` ngay lập tức · `assert status_json["status"] == "stale" and rc == 1`
-- [>] **T3.2** (e30m) M3: Chuyển `tdq skill` (`--match`, `--loc`) và `tdq doc url|status|stop|ensure` sang Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_skill_doc.py tests/test_skill_inventory.py tests/test_tdq_doc_server.py -q`
+- [x] **T3.2** (e30m) M3: Chuyển `tdq skill` (`--match`, `--loc`) và `tdq doc url|status|stop|ensure` sang Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_skill_doc.py tests/test_skill_inventory.py tests/test_tdq_doc_server.py -q`
   - Req: `§2 #3, §6 Q2 & Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` tiến trình nền HTTP `serve` có sẵn nếu đang chạy và hỗ trợ mở qua Group C khi cần bật server mới
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/skill_cmd.rs`, `hooks/rust/tdq-dispatch/src/cli/doc_cmd.rs`, `tests/test_rust_parity_skill_doc.py`
   - Cần: `T1.1`
@@ -137,7 +137,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Tiêu chí chấp nhận (EARS): KHI gọi `tdq skill --match` hay `tdq doc url|status|stop`, HỆ THỐNG PHẢI quét đủ 4 gốc Antigravity, ưu tiên `Tailscale IPv4 -> LAN -> 127.0.0.1` và kiểm `/__tdq_health` bằng `std::net` trong `<= 25 ms`
   - Logic cốt lõi: Dùng `ignore::WalkBuilder` + cache `agy plugin list` theo `mtime_ns` ở `.tdq-runtime/`, kết nối TCP socket kiểm PID + URL cho `doc_cmd.rs`, fallback `ensure` khi server chưa bật
   - Ca góc hiểm & Assert: Server chết đột ngột hoặc PID sai chủ sở hữu phải được dọn state an toàn trước khi bật lại · `assert url_line.startswith("[") and "http://" in url_line`
-- [>] **T3.3** (e30m) M3: Chuyển `tdq timing` (`show/status/close/roles`) và nhóm nhỏ `config`/`lease`/`readiness`/`lsp check` sang Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_timing_config.py tests/test_tdq_timing.py -q`
+- [x] **T3.3** (e30m) M3: Chuyển `tdq timing` (`show/status/close/roles`) và nhóm nhỏ `config`/`lease`/`readiness`/`lsp check` sang Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_timing_config.py tests/test_tdq_timing.py -q`
   - Req: `§2 #3, §6 Q2 & Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` định dạng bảng Markdown của `tdq_timing.py show` và cache tăng dần
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/timing_cmd.rs`, `hooks/rust/tdq-dispatch/src/cli/config_cmd.rs`, `tests/test_rust_parity_timing_config.py`
   - Cần: `T1.1, T2.1`
@@ -151,7 +151,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
 **Xong P3 khi**: Toàn bộ test parity Wave 2 (`T3.1`–`T3.3`) PASS và nhóm tiện ích nóng đạt `<= 25 ms`.
 
 ## P4 — Chốt lượt nội bộ `tdq finish` & Wave 3: Điều phối đa Agent (>95% lời gọi)
-- [ ] **T4.1** (e25m) M2: Hợp nhất `tdq finish` gọi nội bộ hàm Rust (xóa bỏ 4–6 Python subprocess con cuối lượt) — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_finish.py tests/test_tdq_finish.py -q`
+- [>] **T4.1** (e25m) M2: Hợp nhất `tdq finish` gọi nội bộ hàm Rust (xóa bỏ 4–6 Python subprocess con cuối lượt) — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_finish.py tests/test_tdq_finish.py -q`
   - Req: `§2 #2, §3c, §6 Q3 & Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` bước tùy chọn `graphify extract` khi có tệp code thay đổi và tìm thấy binary `graphify`
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/finish_cmd.rs`, `tests/test_rust_parity_finish.py`
   - Cần: `T2.1, T2.2, T2.3, T3.1, T3.2, T3.3`
@@ -161,7 +161,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Tiêu chí chấp nhận (EARS): KHI chạy `tdq finish --files ... --log ... --phase ...`, HỆ THỐNG PHẢI hoàn thành đủ các bước worklog, lint, token, timing, phase, archify, URL trong `1` tiến trình và `stdout <= 200` ký tự
   - Logic cốt lõi: Dùng `git status --porcelain -z -c core.quotepath=false` lấy tệp đổi nếu thiếu `--files`, gọi tuần tự 6 hàm nội bộ Rust không dừng khi một bước lỗi
   - Ca góc hiểm & Assert: Bước `lint` fail không được chặn ghi `worklog` hay đổi `phase`; `--dry-run` không ghi đĩa · `assert len(out.strip()) <= 200 and child_py_count == 0`
-- [ ] **T4.2** (e35m) M4: Chuyển trọn `tdq team` & sổ worktree (`worktree_registry`) sang Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_team.py tests/test_tdq_team.py -q`
+- [>] **T4.2** (e35m) M4: Chuyển trọn `tdq team` & sổ worktree (`worktree_registry`) sang Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_team.py tests/test_tdq_team.py -q`
   - Req: `§2 #4, §6 Q4 & Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` lệnh cấm tiền tố nhánh AI và cờ `-c core.longpaths=true` trên Windows
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/team_cmd.rs`, `hooks/rust/tdq-dispatch/src/cli/worktree_registry.rs`, `tests/test_rust_parity_team.py`
   - Cần: `T1.1, T2.1`
