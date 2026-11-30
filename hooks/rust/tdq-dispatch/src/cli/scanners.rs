@@ -446,6 +446,16 @@ pub fn run_token_budget(args: &[String], default_root: &Path) -> i32 {
     if errors.is_empty() { 0 } else { 1 }
 }
 
+/// Dispatch `tdq mcp <subcmd> ...`.
+pub fn run_mcp_cmd(args: &[String], default_root: &Path) -> i32 {
+    run_mcp_policy(args, default_root)
+}
+
+/// Dispatch `tdq budget ...`.
+pub fn run_budget_cmd(args: &[String], default_root: &Path) -> i32 {
+    run_token_budget(args, default_root)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

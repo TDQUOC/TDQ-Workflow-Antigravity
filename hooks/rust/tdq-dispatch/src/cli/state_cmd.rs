@@ -158,6 +158,19 @@ pub fn run_state_next(args: &[String], default_root: &Path) -> i32 {
     0
 }
 
+/// Dispatch `tdq state <subcmd> ...`, mapping `get`/`next` to native handlers and returning 20 otherwise.
+pub fn run_state_cmd(args: &[String], default_root: &Path) -> i32 {
+    let Some(first) = args.first().map(String::as_str) else {
+        return DELEGATE_EXIT;
+    };
+    let rest = &args[1..];
+    match first {
+        "get" => run_state_get(rest, default_root),
+        "next" => run_state_next(rest, default_root),
+        _ => DELEGATE_EXIT,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,152 @@
+{
+  "slug": "2026-12-01-0029-chuyen-lenh-sang-rust",
+  "plan_file": "docs\\tdq\\plan\\2026-12-01-0029-chuyen-lenh-sang-rust.md",
+  "plan_sha": "4a43ce02d80099fe9248de4b13a8634e67331815e3f37e4edcd5da572b7d2007",
+  "projection_version": "v1",
+  "projection_mode": "explicit",
+  "plan_assignment_sha": "5d8e768fd624bbba90813893d146e393d6ae77be34092b37b4ba81cc660887ce",
+  "tasks": {
+    "T1.1": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/main.rs",
+        "hooks/rust/tdq-dispatch/src/cli/mod.rs",
+        "hooks/rust/tdq-dispatch/src/cli/passthrough.rs",
+        "tests/test_tdq_frontdoor.py"
+      ],
+      "dot": 1
+    },
+    "T2.1": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs",
+        "hooks/rust/tdq-dispatch/src/lock.rs",
+        "tests/test_rust_parity_state.py"
+      ],
+      "dot": 2
+    },
+    "T2.2": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs",
+        "tests/test_rust_parity_doc_lint.py"
+      ],
+      "dot": 2
+    },
+    "T2.3": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/scanners.rs",
+        "tests/test_rust_parity_mcp_budget.py"
+      ],
+      "dot": 2
+    },
+    "T3.1": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/archify_status.rs",
+        "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
+        "tests/test_rust_parity_archify_plan.py"
+      ],
+      "dot": 3
+    },
+    "T3.2": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/skill_cmd.rs",
+        "hooks/rust/tdq-dispatch/src/cli/doc_cmd.rs",
+        "tests/test_rust_parity_skill_doc.py"
+      ],
+      "dot": 2
+    },
+    "T3.3": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/timing_cmd.rs",
+        "hooks/rust/tdq-dispatch/src/cli/config_cmd.rs",
+        "tests/test_rust_parity_timing_config.py"
+      ],
+      "dot": 3
+    },
+    "T4.1": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/finish_cmd.rs",
+        "tests/test_rust_parity_finish.py"
+      ],
+      "dot": 4
+    },
+    "T4.2": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
+        "hooks/rust/tdq-dispatch/src/cli/worktree_registry.rs",
+        "tests/test_rust_parity_team.py"
+      ],
+      "dot": 3
+    },
+    "T5.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/scripts/tdq_rust_cli.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_state.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_finish.py",
+        "plugins/tdq-workflow-agy/scripts/doc_lint.py",
+        "plugins/tdq-workflow-agy/scripts/mcp_policy.py",
+        "plugins/tdq-workflow-agy/scripts/skill_inventory.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_doc_server.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_timing.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_plan_scaffold.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_team.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_archify.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_domains.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_config.py"
+      ],
+      "dot": 5
+    },
+    "T5.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/rules/AGENTS.md",
+        "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md",
+        "plugins/tdq-workflow-agy/rules/domain-mcp-first.md",
+        "docs/tdq/token-budget.json"
+      ],
+      "dot": 6
+    },
+    "T5.3": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "vung-khoa",
+      "vung_file": [],
+      "dot": 7
+    },
+    "T6.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "tests/test_tdq_log_rust_cli.py"
+      ],
+      "dot": 8
+    },
+    "T6.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-01-0029-chuyen-lenh-sang-rust/bench-rust-cli.json"
+      ],
+      "dot": 8,
+      "worktree_required": false
+    }
+  }
+}

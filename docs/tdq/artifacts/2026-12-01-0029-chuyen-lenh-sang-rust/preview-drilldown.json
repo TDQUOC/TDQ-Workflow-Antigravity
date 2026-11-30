@@ -1,0 +1,1086 @@
+{
+  "title": "Xem trước Thiết kế: Kiểm toán CLI & Hợp nhất đa số lệnh sang Rust (tdq)",
+  "evidence_kind": "planned",
+  "max_depth": 4,
+  "root_flows": [
+    "flow-before-python-sprawl",
+    "flow-after-unified-rust"
+  ],
+  "nodes": {
+    "flow-before-python-sprawl": {
+      "node_id": "flow-before-python-sprawl",
+      "title": "Hiện trạng (Trước): 52 Script Rời & Double-Spawn",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "evidence_kind": "working-tree",
+      "view_group": "before",
+      "subtitle": "Gọi qua Python (~95–375 ms) hoặc vòng kép 3 tiến trình",
+      "tech_stack": [
+        "Python 3",
+        "Subprocess",
+        "Rust tdq-dispatch 2.1.0"
+      ],
+      "algorithm": {
+        "summary": "Agent gọi từng script Python rời (~95–125 ms khởi động); lệnh đã có mảnh Rust lại spawn tiếp tdq-dispatch rồi fallback Python khi thiếu nhánh.",
+        "steps": [
+          "Agent gọi python3 scripts/tdq_*.py",
+          "Khởi động CPython (~95–125 ms)",
+          "Gọi vòng sang tdq-dispatch cli (~7 ms) hoặc chạy Python thuần (100–375 ms)",
+          "Lệnh kết turn tiếp tục mở 4–6 Python con (~600–1,200 ms)"
+        ],
+        "complexity": "O(K * T_boot_python)"
+      },
+      "natural_explanation": {
+        "summary": "Mô hình hiện tại phân tán qua 52 tệp Python riêng lẻ khiến thao tác hằng ngày bị chậm và phải khởi động lặp lại trình thông dịch nhiều lần.",
+        "what_goes_where": "Khi agent chạy một lệnh đọc trạng thái hoặc kết thúc lượt, Python phải khởi động trước, sau đó mới gọi sang Rust hoặc mở tiếp 4 đến 6 tiến trình Python con nối đuôi nhau.",
+        "why_it_exists": "Kiến trúc cũ vốn xây bằng Python trước, rồi mới vá dần 8 lệnh đọc nhẹ vào Rust mà chưa đảo chiều cửa vào chính.",
+        "edge_cases": [
+          "Lệnh xem bước kế tiếp ngắn khi trạng thái rảnh vẫn bị trả mã quay về Python do thiếu xử lý trường hợp idle có active_request.",
+          "Các script như quét skill tốn tới 375 ms mỗi lần bật đầu tác vụ."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "5,431 lời gọi thật từ 25 phiên Antigravity"
+        ],
+        "outputs": [
+          "Chỉ ~8–15% chạy qua mảnh Rust nhỏ; >85% vẫn tiêu tốn thời gian khởi động Python"
+        ],
+        "side_effects": [
+          "Chậm 10x–20x trên lệnh đọc đơn giản và ~1 giây khi đóng lượt"
+        ]
+      },
+      "sources": [],
+      "reused_by": [],
+      "sub_flow": {
+        "slice_id": "slice-before-sprawl",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "b_double",
+            "label": "1. Double-Spawn Python → Rust (124.8 ms)",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "node-before-double-spawn",
+            "tech_badge": "Python + Rust"
+          },
+          {
+            "step_id": "b_missing",
+            "label": "2. Thiếu nhánh ghi & tiện ích nóng (0% Rust)",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "node-before-missing-rust",
+            "tech_badge": "Python 3"
+          },
+          {
+            "step_id": "b_finish",
+            "label": "3. Dây chuyền kết turn 4–6 subprocess",
+            "col": 2,
+            "lane": "branch",
+            "target_node_id": "node-before-finish-chain",
+            "tech_badge": "Multi-Process"
+          }
+        ],
+        "edges": [
+          {
+            "from": "b_double",
+            "to": "b_missing",
+            "label": "rơi rc=20"
+          },
+          {
+            "from": "b_missing",
+            "to": "b_finish",
+            "label": "chốt lượt"
+          }
+        ]
+      }
+    },
+    "node-before-double-spawn": {
+      "node_id": "node-before-double-spawn",
+      "title": "Nút cổ chai 1: Khởi động kép Python → Rust",
+      "depth": 2,
+      "node_kind": "hook_guard",
+      "evidence_kind": "working-tree",
+      "view_group": "before",
+      "subtitle": "tdq_state.py get: 124.8 ms vs Rust thẳng 6.3 ms",
+      "tech_stack": [
+        "tdq_rust_cli.py",
+        "tdq-dispatch.exe"
+      ],
+      "algorithm": {
+        "summary": "Vỏ Python luôn được gọi trước qua scripts/tdq_*.py rồi mới chạy subprocess tới tdq-dispatch.exe cli.",
+        "steps": [
+          "Bật CPython (~95–115 ms)",
+          "Đọc manifest kiểm --version",
+          "Mở tiến trình con tdq-dispatch cli (~6.3 ms)"
+        ],
+        "complexity": "O(T_python + T_rust)"
+      },
+      "natural_explanation": {
+        "summary": "Các lệnh vốn đã chuyển sang Rust vẫn chạy chậm gần hai mươi lần vì phải mở trình thông dịch Python làm trạm trung chuyển ở phía trước.",
+        "what_goes_where": "Hệ thống hướng dẫn vẫn gọi tên tệp Python nên máy tính mất hơn một trăm mili-giây mở Python rồi mới chuyển xuống Rust xử lý trong sáu mili-giây.",
+        "why_it_exists": "Được giữ lại từ giai đoạn quá độ để tránh sửa tên lệnh trong các tài liệu hướng dẫn.",
+        "edge_cases": [
+          "Lệnh xem trạng thái ngắn trả mã quay ngược Python khi gặp pha rảnh còn dấu vết cũ."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "tdq_state.py get / next --brief / token_budget.py --kiem"
+        ],
+        "outputs": [
+          "Độ trễ thực đo 96.9–126.1 ms thay vì 6.1–11.4 ms"
+        ],
+        "side_effects": [
+          "Lãng phí >90% thời gian chờ ở CPython boot"
+        ]
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-before-python-sprawl"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-b-double",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "bd1",
+            "label": "Khởi động CPython (95 ms)",
+            "col": 0,
+            "lane": "main",
+            "summary": "Mở trình thông dịch Python và nạp các module chuẩn trước khi kiểm tra cấu hình.",
+            "tech_badge": "Python"
+          },
+          {
+            "step_id": "bd2",
+            "label": "Kiểm version & spawn Rust (20 ms)",
+            "col": 1,
+            "lane": "main",
+            "summary": "Tìm nhị phân tdq-dispatch theo hệ điều hành rồi mở tiến trình con để thực thi.",
+            "tech_badge": "Rust"
+          },
+          {
+            "step_id": "bd3",
+            "label": "Xử lý thật trong Rust (6.3 ms)",
+            "col": 2,
+            "lane": "main",
+            "summary": "Đọc state.json hoặc token-budget.json và in kết quả trả ngược về cho vỏ Python.",
+            "tech_badge": "Rust"
+          }
+        ],
+        "edges": [
+          {
+            "from": "bd1",
+            "to": "bd2",
+            "label": "nhờ chạy"
+          },
+          {
+            "from": "bd2",
+            "to": "bd3",
+            "label": "cli"
+          }
+        ]
+      }
+    },
+    "node-before-missing-rust": {
+      "node_id": "node-before-missing-rust",
+      "title": "Nút cổ chai 2: Lệnh hay dùng còn 0% trong Rust",
+      "depth": 2,
+      "node_kind": "cli_op",
+      "evidence_kind": "working-tree",
+      "view_group": "before",
+      "subtitle": "set/approve, doc_lint, tdq_team, skill_inventory, tdq_doc_server",
+      "tech_stack": [
+        "Python 3 stdlib"
+      ],
+      "algorithm": {
+        "summary": "Gần như toàn bộ nhóm ghi trạng thái, lint tài liệu, quét kỹ năng, ghép nhóm và URL xem tài liệu chưa có hàm xử lý trong Rust.",
+        "steps": [
+          "tdq_team.py (1,258x, ~170 ms+)",
+          "doc_lint.py (881x, 102 ms -> 2s)",
+          "skill_inventory.py (375.5 ms)"
+        ],
+        "complexity": "O(N * M)"
+      },
+      "natural_explanation": {
+        "summary": "Phần lớn các thao tác lặp lại nhiều nhất như ghi trạng thái, kiểm tra lỗi văn bản, quét kỹ năng hay chia việc cho nhiều agent vẫn chạy hoàn toàn trên Python.",
+        "what_goes_where": "Mỗi thao tác quét kỹ năng tốn 375 ms, kiểm tra sơ đồ tốn 313 ms và tạo liên kết Tailscale tốn 162 ms vì phải khởi động Python và nạp nhiều tệp.",
+        "why_it_exists": "Đợt v2.0 và v2.1 ưu tiên phần hook trước nên phần lệnh hỗ trợ CLI chưa được chuyển hết vào nhị phân Rust.",
+        "edge_cases": [
+          "Định tuyến miền tiếng Việt có dấu vẫn rơi về Python do bộ tách từ Rust mới hỗ trợ ASCII."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "52 script trong thư mục plugin + 23 script công cụ kho"
+        ],
+        "outputs": [
+          "Agent phải nhớ cú pháp rời rạc của hàng chục tệp khác nhau"
+        ],
+        "side_effects": [
+          "Tăng rủi ro gọi nhầm cờ lệnh hoặc chậm toàn bộ chu kỳ làm việc"
+        ]
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-before-python-sprawl"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-b-missing",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "bm1",
+            "label": "Ghi state & phê duyệt (756x)",
+            "col": 0,
+            "lane": "main",
+            "summary": "Các nhánh set, init, approve, lech và modes đều chạy bằng Python 3,853 dòng.",
+            "tech_badge": "Python"
+          },
+          {
+            "step_id": "bm2",
+            "label": "Kiểm văn bản & kỹ năng (963x)",
+            "col": 1,
+            "lane": "main",
+            "summary": "doc_lint và skill_inventory quét hàng loạt tệp Markdown trên đĩa qua Python thuần.",
+            "tech_badge": "Python"
+          },
+          {
+            "step_id": "bm3",
+            "label": "Điều phối team & worktree (1,258x)",
+            "col": 2,
+            "lane": "branch",
+            "summary": "tdq_team kiểm soát worktree, bằng chứng và chia làn subagent trong 3,298 dòng Python.",
+            "tech_badge": "Python"
+          }
+        ],
+        "edges": [
+          {
+            "from": "bm1",
+            "to": "bm2",
+            "label": "tiếp nối"
+          },
+          {
+            "from": "bm2",
+            "to": "bm3",
+            "label": "đa agent"
+          }
+        ]
+      }
+    },
+    "node-before-finish-chain": {
+      "node_id": "node-before-finish-chain",
+      "title": "Nút cổ chai 3: Dây chuyền 4–6 Python con cuối turn",
+      "depth": 2,
+      "node_kind": "cli_op",
+      "evidence_kind": "working-tree",
+      "view_group": "before",
+      "subtitle": "tdq_finish.py (~600–1,200 ms mỗi cuối lượt)",
+      "tech_stack": [
+        "Python subprocess chain"
+      ],
+      "algorithm": {
+        "summary": "Cuối mỗi lượt, tdq_finish.py gọi tuần tự từng subprocess Python riêng cho lint, state, timing, token budget, archify status và doc URL.",
+        "steps": [
+          "Spawn doc_lint.py",
+          "Spawn tdq_state.py set phase",
+          "Spawn tdq_timing.py close & token_budget"
+        ],
+        "complexity": "O(6 * T_boot_python)"
+      },
+      "natural_explanation": {
+        "summary": "Lệnh chốt sổ cuối mỗi lượt hiện giống như gọi một người quản lý rồi người đó lại đi mở cửa gọi tiếp năm tiến trình Python khác làm từng khâu.",
+        "what_goes_where": "Mỗi khâu nhỏ như ghi nhật ký, đổi pha, đóng đồng hồ hay kiểm tra sơ đồ đều tốn một lần khởi động tiến trình riêng, cộng dồn tới một giây.",
+        "why_it_exists": "Được viết theo kiểu gom kịch bản vỏ bọc để tái dùng các script rời có sẵn.",
+        "edge_cases": [
+          "Một bước con bị chậm kéo theo cả phản hồi cuối lượt của agent bị khựng lại."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Danh sách tệp sửa, ghi chú worklog và pha mới"
+        ],
+        "outputs": [
+          "1 dòng tóm tắt sau ~600–1,200 ms"
+        ],
+        "side_effects": [
+          "Gọi tới 6 tiến trình Python trong 1 lần chốt lượt"
+        ]
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-before-python-sprawl"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-b-finish",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "bf1",
+            "label": "Lint tài liệu con",
+            "col": 0,
+            "lane": "main",
+            "summary": "Mở tiến trình doc_lint.py kiểm tra các tệp Markdown vừa sửa trong lượt.",
+            "tech_badge": "Subprocess 1"
+          },
+          {
+            "step_id": "bf2",
+            "label": "Đổi pha & đóng đồng hồ",
+            "col": 1,
+            "lane": "main",
+            "summary": "Lần lượt mở tiến trình con cho tdq_state.py và tdq_timing.py để cập nhật pha.",
+            "tech_badge": "Subprocess 2–3"
+          },
+          {
+            "step_id": "bf3",
+            "label": "Khóa token & gắn URL web",
+            "col": 2,
+            "lane": "main",
+            "summary": "Kiểm tra lại token-budget, manifest Archify và gọi tdq_doc_server sinh URL.",
+            "tech_badge": "Subprocess 4–6"
+          }
+        ],
+        "edges": [
+          {
+            "from": "bf1",
+            "to": "bf2",
+            "label": "xong bước 1"
+          },
+          {
+            "from": "bf2",
+            "to": "bf3",
+            "label": "xong bước 2"
+          }
+        ]
+      }
+    },
+    "flow-after-unified-rust": {
+      "node_id": "flow-after-unified-rust",
+      "title": "Thiết kế mới (Sau): Cửa trước hợp nhất tdq (Rust-First)",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "subtitle": "1 tệp Rust gánh 85–95% lệnh nóng (< 15–50 ms)",
+      "tech_stack": [
+        "Rust (tdq / tdq-dispatch)",
+        "Python Fallback (Group C)",
+        "Node ESM (MCP Proxy)"
+      ],
+      "algorithm": {
+        "summary": "Hợp nhất thành một nhị phân đa năng nhận diện tên gọi tdq, chạy tại chỗ các nhóm lệnh Wave 1–3 trong RAM và chỉ chuyển tiếp ngầm Group C về Python/Node.",
+        "steps": [
+          "Nhận diện argv[0] == tdq (hoặc cli)",
+          "Định tuyến tức thì tới Wave 1 (54%), Wave 2 (+31%), Wave 3 (+10%)",
+          "Gọi nội bộ trong 1 tiến trình không spawn con cho tdq finish",
+          "Chuyển tiếp ngầm Group C khi rơi vào HTML render / pytest / setup"
+        ],
+        "complexity": "O(1) dispatch + 0 child Python spawns"
+      },
+      "natural_explanation": {
+        "summary": "Mọi thao tác hằng ngày đi qua duy nhất một cửa trước Rust siêu nhẹ đặt tên là tdq, giúp giảm độ trễ từ hàng trăm mili-giây xuống dưới 15 đến 50 mili-giây.",
+        "what_goes_where": "Bản thân nhị phân Rust xử lý trực tiếp hơn 85 đến 95 phần trăm công việc trong bộ nhớ, chỉ tự động chuyển tiếp ngầm sang Python hoặc Node cho số ít tác vụ đặc thù nặng.",
+        "why_it_exists": "Triệt tiêu hoàn toàn tình trạng khởi động kép và thay thế 52 lệnh rải rác bằng một giao diện gọn nhẹ, đồng nhất trên cả 3 hệ điều hành.",
+        "edge_cases": [
+          "Các script Python cũ vẫn chạy bình thường và chuyển sang dùng lại chính cửa trước Rust bằng cơ chế một lần khởi động.",
+          "Khi cần kiểm thử đối chứng hoặc gặp sự cố, biến môi trường ngắt chuyển tiếp lập tức trả quyền chạy về bản Python gốc."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Lệnh duy nhất: tdq <nhóm> <lệnh> [tùy chọn]"
+        ],
+        "outputs": [
+          "Độ trễ 6–25 ms, giữ nguyên 100% chuẩn JSON/Text và mã thoát cũ"
+        ],
+        "side_effects": [
+          "Gói gọn thành 1 tệp binary ~3.8–4.2 MB (dưới trần 4.5 MB)"
+        ]
+      },
+      "sources": [],
+      "reused_by": [],
+      "sub_flow": {
+        "slice_id": "slice-after-unified",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "a_router",
+            "label": "1. Bộ định tuyến đa năng tdq",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "node-after-frontdoor",
+            "tech_badge": "Rust O(1)"
+          },
+          {
+            "step_id": "a_w1",
+            "label": "2. Wave 1: Vòng lặp lõi (~54%)",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "node-after-wave1",
+            "tech_badge": "Rust <= 50ms"
+          },
+          {
+            "step_id": "a_w2",
+            "label": "3. Wave 2: Tiện ích nóng (~85%)",
+            "col": 2,
+            "lane": "main",
+            "target_node_id": "node-after-wave2",
+            "tech_badge": "Rust <= 25ms"
+          },
+          {
+            "step_id": "a_w3",
+            "label": "4. Wave 3: Đa agent (>95%)",
+            "col": 3,
+            "lane": "main",
+            "target_node_id": "node-after-wave3",
+            "tech_badge": "Rust + Git"
+          },
+          {
+            "step_id": "a_groupc",
+            "label": "5. Chuyển tiếp ngầm Group C",
+            "col": 4,
+            "lane": "branch",
+            "target_node_id": "node-after-groupc",
+            "tech_badge": "Python / Node"
+          }
+        ],
+        "edges": [
+          {
+            "from": "a_router",
+            "to": "a_w1",
+            "label": "lõi turn"
+          },
+          {
+            "from": "a_w1",
+            "to": "a_w2",
+            "label": "mở rộng"
+          },
+          {
+            "from": "a_w2",
+            "to": "a_w3",
+            "label": "đầy đủ"
+          },
+          {
+            "from": "a_router",
+            "to": "a_groupc",
+            "label": "lệnh nặng"
+          }
+        ]
+      }
+    },
+    "node-after-frontdoor": {
+      "node_id": "node-after-frontdoor",
+      "title": "Tầng 2: Cửa trước đa năng & Lớp tương thích",
+      "depth": 2,
+      "node_kind": "cli_op",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "subtitle": "tdq alias + single_spawn shim + khóa thoát an toàn",
+      "tech_stack": [
+        "Rust argv[0]",
+        "install.py",
+        "tdq_rust_cli.py"
+      ],
+      "algorithm": {
+        "summary": "Kiểm tra tên tệp gọi ở argv[0] (tdq vs tdq-dispatch) để định tuyến ngay trong 1 lần mở, cài vào PATH qua ~/.local/bin.",
+        "steps": [
+          "Đọc stem argv[0]: tdq -> CLI router; tdq-dispatch -> Hook event hoặc cli",
+          "Bỏ Double-Spawn từ hướng dẫn agent",
+          "Giữ scripts/*.py dùng single_spawn=True làm vỏ tương thích cũ"
+        ],
+        "complexity": "O(1)"
+      },
+      "natural_explanation": {
+        "summary": "Thay vì phải tách làm hai tệp nặng dung lượng, chính nhị phân Rust có sẵn sẽ đổi vai làm cửa trước tdq khi được gọi bằng tên mới.",
+        "what_goes_where": "Bộ cài đặt sẽ gắn thêm tên gọi tdq vào thư mục chạy hệ thống trên Windows, Linux và macOS để bạn và AI gọi ngắn gọn từ bất kỳ đâu.",
+        "why_it_exists": "Giữ tổng dung lượng plugin gọn dưới 4.5 MB mà vẫn đạt tốc độ khởi động 6 mili-giây.",
+        "edge_cases": [
+          "Tệp nhị phân bị Antigravity khóa trên Windows được bộ cài xoay tên an toàn rồi đồng bộ lại cả bản chính và bản bí danh."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "argv[0] = tdq[.exe] | tdq-dispatch[.exe]"
+        ],
+        "outputs": [
+          "Chuyển vào nhóm lệnh Rust hoặc đường nóng Hook trong < 7 ms"
+        ],
+        "side_effects": [
+          "Đăng ký ~/.local/bin/tdq[.exe] qua install.py"
+        ]
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-after-unified-rust"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-a-frontdoor",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "af1",
+            "label": "Nhận diện tên gọi (BusyBox)",
+            "col": 0,
+            "lane": "main",
+            "summary": "Kiểm tra tên tiến trình là tdq hay tdq-dispatch để chọn luồng xử lý tức thì.",
+            "tech_badge": "Rust"
+          },
+          {
+            "step_id": "af2",
+            "label": "Kiểm tra khóa TDQ_RUST_CLI=0",
+            "col": 1,
+            "lane": "branch",
+            "summary": "Nếu cờ ngắt được bật, tự động chuyển lệnh sang bản Python gốc để dự phòng an toàn.",
+            "tech_badge": "Break-glass"
+          },
+          {
+            "step_id": "af3",
+            "label": "Vỏ Python mỏng tương thích cũ",
+            "col": 2,
+            "lane": "main",
+            "summary": "Các test và script cũ gọi qua Python vẫn chạy đúng nhờ single_spawn=True.",
+            "tech_badge": "Shim"
+          }
+        ],
+        "edges": [
+          {
+            "from": "af1",
+            "to": "af2",
+            "label": "kiểm cờ"
+          },
+          {
+            "from": "af2",
+            "to": "af3",
+            "label": "dự phòng"
+          }
+        ]
+      }
+    },
+    "node-after-wave1": {
+      "node_id": "node-after-wave1",
+      "title": "Wave 1: Vòng lặp lõi (State, Finish, Lint, MCP, Budget)",
+      "depth": 2,
+      "node_kind": "cli_op",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "subtitle": "Phủ ~54% tổng lời gọi · 0 subprocess con ở tdq finish",
+      "tech_stack": [
+        "Rust",
+        "Atomic File Lock",
+        "Regex + Markdown AST"
+      ],
+      "algorithm": {
+        "summary": "Chuyển trọn bộ ghi/duyệt state.json, bộ kiểm R1–R18 doc_lint, 7 lệnh mcp-policy và gộp tdq finish thành 1 lần gọi hàm trong RAM.",
+        "steps": [
+          "tdq state (đủ set/init/approve/lech + vá lỗi idle)",
+          "tdq finish (gọi trực tiếp lint + worklog + phase + timing + doc url trong Rust)",
+          "tdq lint (R1–R18, --pair, skills) + tdq mcp + tdq budget"
+        ],
+        "complexity": "O(Bytes) 1 pass in-memory"
+      },
+      "natural_explanation": {
+        "summary": "Đợt đầu tiên tập trung vào năm nhóm lệnh chạy liên tục trong mọi lượt làm việc để tạo mức tăng tốc tức thì hơn mười lần.",
+        "what_goes_where": "Trạng thái dự án, kiểm tra lỗi chính tả tài liệu, cấp quyền máy chủ ngoài và khâu đóng sổ cuối lượt đều nằm gọn trong cùng một tiến trình Rust.",
+        "why_it_exists": "Loại bỏ hoàn toàn dây chuyền 4 đến 6 tiến trình con nặng nề của lệnh kết turn và chấm dứt rơi về Python ở nhánh ghi state.",
+        "edge_cases": [
+          "Đảm bảo ghi file state.json và worklog theo cơ chế khóa nguyên tử UTF-8 chuẩn LF."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "tdq state|finish|lint|mcp|budget ..."
+        ],
+        "outputs": [
+          "<= 15 ms (state/mcp/budget), <= 50 ms (finish), khớp 100% parity với Python"
+        ],
+        "side_effects": [
+          "Cập nhật state.json, docs/workinglog/, STATE.md bằng 1 lần chạy"
+        ]
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-after-unified-rust"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-a-wave1",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "w1_state",
+            "label": "tdq state (Đầy đủ đọc & ghi)",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "node-leaf-w1-state",
+            "tech_badge": "Rust"
+          },
+          {
+            "step_id": "w1_finish",
+            "label": "tdq finish (1 tiến trình)",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "node-leaf-w1-finish",
+            "tech_badge": "Rust"
+          },
+          {
+            "step_id": "w1_lint",
+            "label": "tdq lint + mcp + budget",
+            "col": 2,
+            "lane": "main",
+            "summary": "Gộp toàn bộ bộ kiểm R1–R18, cấp quyền MCP và kiểm tra ngân sách token vào Rust.",
+            "tech_badge": "Rust"
+          }
+        ],
+        "edges": [
+          {
+            "from": "w1_state",
+            "to": "w1_finish",
+            "label": "dùng chung lock"
+          },
+          {
+            "from": "w1_lint",
+            "to": "w1_finish",
+            "label": "gọi nội bộ"
+          }
+        ]
+      }
+    },
+    "node-leaf-w1-state": {
+      "node_id": "node-leaf-w1-state",
+      "title": "Chi tiết Wave 1: tdq state & Vá lỗi idle",
+      "depth": 3,
+      "node_kind": "state_store",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "subtitle": "Atomic Lock + render STATE.md + sửa lỗi state-next",
+      "tech_stack": [
+        "Rust lock.rs",
+        "serde_json",
+        "SHA-256"
+      ],
+      "algorithm": {
+        "summary": "Mở rộng state_cmd.rs hỗ trợ đủ các lệnh ghi trạng thái và render lại STATE.md đồng thời sửa nhánh phase=idle.",
+        "steps": [
+          "Lấy khóa file độc quyền",
+          "Xác thực lược đồ v6 và ràng buộc chuyển pha",
+          "Ghi tạm rồi đổi tên nguyên tử sang state.json + STATE.md"
+        ],
+        "complexity": "O(1)"
+      },
+      "natural_explanation": {
+        "summary": "Đảm bảo mọi thao tác mở yêu cầu, đổi pha, phê duyệt hay ghi nhận sai lệch đều chạy tức thì và an toàn tuyệt đối khi nhiều tác vụ cùng ghi.",
+        "what_goes_where": "Dữ liệu trạng thái và bảng tóm tắt trạng thái luôn được khóa và cập nhật đồng thời từ cùng một hàm Rust.",
+        "why_it_exists": "Trước đây lệnh ghi chạy bằng Python tốn hơn 110 mili-giây mỗi lần bấm đổi pha.",
+        "edge_cases": [
+          "Tự động bỏ qua fallback khi phase=idle mà vẫn còn tên request cũ."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "tdq state init|set|approve|lech|pause|resume|next|get"
+        ],
+        "outputs": [
+          "<= 15 ms, đúng từng dòng so với bản Python"
+        ],
+        "side_effects": [
+          "Cập nhật docs/tdq/state.json và docs/tdq/STATE.md"
+        ]
+      },
+      "sources": [],
+      "reused_by": [
+        "node-after-wave1"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-leaf-w1-state",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "ws1",
+            "label": "Sửa lỗi state-next --brief lúc idle",
+            "col": 0,
+            "lane": "main",
+            "summary": "Chấp nhận phase=idle kể cả khi còn tên request hoàn tất trước đó thay vì trả mã lỗi 20.",
+            "tech_badge": "Rust"
+          },
+          {
+            "step_id": "ws2",
+            "label": "Ghi nguyên tử state.json + STATE.md",
+            "col": 1,
+            "lane": "main",
+            "summary": "Thực hiện set, approve, init, lech, modes trong vòng khóa ngắn dưới 15 ms.",
+            "tech_badge": "Atomic IO"
+          },
+          {
+            "step_id": "ws3",
+            "label": "Kiểm parity 1:1 với tdq_state.py",
+            "col": 2,
+            "lane": "main",
+            "summary": "Khẳng định đầu ra từng chữ khớp tuyệt đối với bộ test trạng thái hiện có.",
+            "tech_badge": "Parity"
+          }
+        ],
+        "edges": [
+          {
+            "from": "ws1",
+            "to": "ws2",
+            "label": "đọc/ghi"
+          },
+          {
+            "from": "ws2",
+            "to": "ws3",
+            "label": "kiểm định"
+          }
+        ]
+      }
+    },
+    "node-leaf-w1-finish": {
+      "node_id": "node-leaf-w1-finish",
+      "title": "Chi tiết Wave 1: tdq finish Hợp nhất nội bộ",
+      "depth": 3,
+      "node_kind": "cli_op",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "subtitle": "Chạy 6 bước trong RAM (< 50 ms) thay cho 6 subprocess",
+      "tech_stack": [
+        "Rust in-process pipeline"
+      ],
+      "algorithm": {
+        "summary": "Gọi trực tiếp các hàm Rust nội bộ (lint, worklog, token budget, archify status, timing close, phase set, doc url) trên 1 lần khởi động.",
+        "steps": [
+          "1. Kiểm lint danh sách .md trong RAM",
+          "2. Ghi worklog ngày + kiểm khóa token",
+          "3. Đóng timing nếu về idle + đặt pha mới + sinh URL web"
+        ],
+        "complexity": "O(N) 0 child Python processes"
+      },
+      "natural_explanation": {
+        "summary": "Biến lệnh kết thúc lượt từ dây chuyền 6 tiến trình rời rạc thành một ống xử lý khép kín chạy trọn trong bộ nhớ của Rust.",
+        "what_goes_where": "Mọi bước kiểm tra tài liệu, ghi nhật ký, đóng đồng hồ và gắn liên kết đều gọi trực tiếp hàm bên trong mà không mở thêm tiến trình nào.",
+        "why_it_exists": "Giảm thời gian đóng lượt từ khoảng 1 giây xuống dưới 50 mili-giây.",
+        "edge_cases": [
+          "Nếu có bước cài Graphify ngoài, chỉ gọi khi phát hiện tệp mã nguồn thay đổi và tùy chọn không chặn."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "--files, --log, --phase, --urls"
+        ],
+        "outputs": [
+          "Dòng tóm tắt <= 200 ký tự + mã thoát tổng hợp"
+        ],
+        "side_effects": [
+          "Cập nhật workinglog, state.json, timing.jsonl"
+        ]
+      },
+      "sources": [],
+      "reused_by": [
+        "node-after-wave1"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-leaf-w1-finish",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "wf1",
+            "label": "Quét R1–R18 không mở tiến trình",
+            "col": 0,
+            "lane": "main",
+            "summary": "Gọi trực tiếp module doc_lint trong Rust trên các tệp Markdown vừa chỉnh sửa.",
+            "tech_badge": "Rust"
+          },
+          {
+            "step_id": "wf2",
+            "label": "Ghi worklog, token & phase cùng lúc",
+            "col": 1,
+            "lane": "main",
+            "summary": "Ghi nối nhật ký làm việc trong ngày, kiểm tra ngân sách token và đặt pha mới.",
+            "tech_badge": "Rust"
+          },
+          {
+            "step_id": "wf3",
+            "label": "Xác minh Archify & gắn URL Tailscale",
+            "col": 2,
+            "lane": "main",
+            "summary": "Đối chiếu chữ ký SHA-256 của sơ đồ và in sẵn liên kết web Tailscale/LAN.",
+            "tech_badge": "Rust"
+          }
+        ],
+        "edges": [
+          {
+            "from": "wf1",
+            "to": "wf2",
+            "label": "nội bộ"
+          },
+          {
+            "from": "wf2",
+            "to": "wf3",
+            "label": "hoàn tất"
+          }
+        ]
+      }
+    },
+    "node-after-wave2": {
+      "node_id": "node-after-wave2",
+      "title": "Wave 2: Tiện ích nóng hằng ngày (Lũy kế ~85%)",
+      "depth": 2,
+      "node_kind": "cli_op",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "subtitle": "skill (--match), archify verify|status, doc url, timing, plan, domains",
+      "tech_stack": [
+        "ignore::WalkBuilder",
+        "std::net",
+        "Unicode Folding"
+      ],
+      "algorithm": {
+        "summary": "Đưa 6 nhóm tiện ích chạy bằng thuần CPU và mạng cục bộ sang Rust để hạ độ trễ từ 124–375 ms xuống dưới 25 ms.",
+        "steps": [
+          "tdq skill --match (quét 4 gốc AGY qua WalkBuilder)",
+          "tdq archify verify|status + tdq doc url|status|stop|ensure",
+          "tdq timing + tdq plan + tdq domains (tiếng Việt có dấu)"
+        ],
+        "complexity": "O(S + M)"
+      },
+      "natural_explanation": {
+        "summary": "Đợt hai đưa toàn bộ các công cụ bạn dùng ở đầu tác vụ, lúc đọc biểu đồ, lúc lấy địa chỉ xem web và lúc kiểm tra kế hoạch sang Rust.",
+        "what_goes_where": "Từ quét tìm kỹ năng phù hợp, xác minh sơ đồ, đo đồng hồ thời gian cho tới định tuyến ngôn ngữ tiếng Việt có dấu đều chạy siêu nhanh.",
+        "why_it_exists": "Xóa bỏ điểm chậm nhất hiện tại (375 ms của skill_inventory) và nâng độ phủ lên 85 phần trăm.",
+        "edge_cases": [
+          "Giữ phần dựng trang HTML phức tạp (archify render) ở Group C chuyển tiếp ngầm để tránh phình nhị phân."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "tdq skill|archify verify|doc url|timing|plan|domains ..."
+        ],
+        "outputs": [
+          "Độ trễ <= 25 ms, hỗ trợ đầy đủ tiếng Việt UTF-8"
+        ],
+        "side_effects": [
+          "Quản lý máy chủ tài liệu Tailscale và cache bản ghi phiên"
+        ]
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-after-unified-rust"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-a-wave2",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "w2_skill",
+            "label": "tdq skill & tdq doc url (~10 ms)",
+            "col": 0,
+            "lane": "main",
+            "summary": "Quét 4 gốc Antigravity bằng WalkBuilder và dò IP Tailscale qua std::net thay cho Python 375 ms.",
+            "tech_badge": "Rust"
+          },
+          {
+            "step_id": "w2_arch_plan",
+            "label": "tdq archify verify + tdq plan",
+            "col": 1,
+            "lane": "main",
+            "summary": "Xác minh SHA-256 manifest, status portal và kiểm tra đồ thị sóng DAG trong plan.",
+            "tech_badge": "Rust"
+          },
+          {
+            "step_id": "w2_tim_dom",
+            "label": "tdq timing + tdq domains Unicode",
+            "col": 2,
+            "lane": "main",
+            "summary": "Tổng hợp bảng thời gian từ JSONL và gấp dấu tiếng Việt trực tiếp trong bộ định tuyến miền.",
+            "tech_badge": "Rust"
+          }
+        ],
+        "edges": [
+          {
+            "from": "w2_skill",
+            "to": "w2_arch_plan",
+            "label": "đầu -> giữa task"
+          },
+          {
+            "from": "w2_arch_plan",
+            "to": "w2_tim_dom",
+            "label": "đo & định tuyến"
+          }
+        ]
+      }
+    },
+    "node-after-wave3": {
+      "node_id": "node-after-wave3",
+      "title": "Wave 3: Điều phối đa Agent tdq team (Lũy kế >95%)",
+      "depth": 2,
+      "node_kind": "cli_op",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "subtitle": "worktree ledger, sweep, merge, wave, evidence, validate-handoff",
+      "tech_stack": [
+        "Rust",
+        "Git CLI",
+        "JSONL Shards"
+      ],
+      "algorithm": {
+        "summary": "Di trú 3,298 dòng tdq_team.py sang Rust để loại bỏ 170+ ms khởi động ở 1,258 lời gọi mở/gộp worktree và ghép bằng chứng.",
+        "steps": [
+          "Quản lý sổ worktrees.json & mở/dọn nhánh git an toàn",
+          "Chia wave chạy song song & kiểm tra bàn giao 7 dòng",
+          "Thu thập và gộp shard bằng chứng JSONL"
+        ],
+        "complexity": "O(W + G)"
+      },
+      "natural_explanation": {
+        "summary": "Đợt ba chuyển toàn bộ hệ thống điều phối nhiều agent con (mở nhánh làm việc song song, kiểm tra xung đột và gộp kết quả) vào Rust.",
+        "what_goes_where": "Mọi thao tác chia nhóm, kiểm soát nhánh cô lập và xác thực tin nhắn bàn giao đều chạy tốc độ gốc ngay trong cửa trước tdq.",
+        "why_it_exists": "tdq_team.py đứng hạng nhì về tần suất gọi (1,258 lần), đưa vào Rust sẽ đẩy độ phủ thực thi gốc vượt ngưỡng 95 phần trăm.",
+        "edge_cases": [
+          "Vẫn giữ nguyên kiểm tra cấm tiền tố nhánh AI và cờ core.longpaths=true trên Windows."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "tdq team assign|wave|open|merge|sweep|evidence|validate-handoff"
+        ],
+        "outputs": [
+          "Mất hoàn toàn độ trễ khởi động 170 ms trên mỗi bước subagent"
+        ],
+        "side_effects": [
+          "Cập nhật docs/tdq/worktrees.json và blackboard"
+        ]
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-after-unified-rust"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-a-wave3",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "w3_wave",
+            "label": "Chia wave & packet bàn giao",
+            "col": 0,
+            "lane": "main",
+            "summary": "Phân tích ranh giới vùng chạm và kiểm định gói bàn giao trước khi gọi subagent.",
+            "tech_badge": "Rust"
+          },
+          {
+            "step_id": "w3_wt",
+            "label": "Mở, kiểm tra & gộp worktree",
+            "col": 1,
+            "lane": "main",
+            "summary": "Thao tác sổ worktree nguyên tử và gọi git worktree an toàn trên Windows/POSIX.",
+            "tech_badge": "Rust + Git"
+          },
+          {
+            "step_id": "w3_ev",
+            "label": "Blackboard & gộp shard bằng chứng",
+            "col": 2,
+            "lane": "main",
+            "summary": "Ghi bảng tin chia sẻ và hợp nhất các tệp bằng chứng JSONL thành báo cáo chuẩn.",
+            "tech_badge": "Rust"
+          }
+        ],
+        "edges": [
+          {
+            "from": "w3_wave",
+            "to": "w3_wt",
+            "label": "cô lập nhánh"
+          },
+          {
+            "from": "w3_wt",
+            "to": "w3_ev",
+            "label": "tổng hợp"
+          }
+        ]
+      }
+    },
+    "node-after-groupc": {
+      "node_id": "node-after-groupc",
+      "title": "Group C: Chuyển tiếp ngầm mượt sang Python / Node",
+      "depth": 2,
+      "node_kind": "cli_op",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "subtitle": "archify render HTML, pytest, vision-diff, setup, MCP proxy",
+      "tech_stack": [
+        "Rust Command passthrough",
+        "Python 3 / Pillow / pytest",
+        "Node ESM"
+      ],
+      "algorithm": {
+        "summary": "Khi lệnh rơi vào danh sách Group C hoặc có TDQ_RUST_CLI=0, cửa trước Rust tìm đúng script trong plugin và kế thừa nguyên stdin/stdout/stderr.",
+        "steps": [
+          "Tra bảng passthrough Group C",
+          "Tìm <PLUGIN_ROOT>/scripts/<target>.py cạnh binary hoặc workspace",
+          "Thực thi kế thừa I/O trực tiếp và trả nguyên exit code"
+        ],
+        "complexity": "O(1) routing"
+      },
+      "natural_explanation": {
+        "summary": "Những tác vụ đặc thù nặng như xuất trang web sơ đồ tương tác, chạy bộ test pytest hay xử lý hình ảnh vẫn giữ ở Python và Node để không làm phình hệ thống.",
+        "what_goes_where": "Người dùng và AI vẫn gọi qua đúng một tên tdq duy nhất; cửa trước Rust tự biết đường chuyền phiếu âm thầm xuống đúng công cụ phía sau.",
+        "why_it_exists": "Tránh viết lại hàng nghìn dòng render HTML hay phụ thuộc thư viện ảnh/test không đem lại lợi ích tốc độ thực tế.",
+        "edge_cases": [
+          "Nếu không tìm thấy script nguồn ở thư mục làm việc, tự tìm ngược về thư mục gói plugin đã cài cạnh tệp chạy."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "tdq archify render|sync-master, tdq test, tdq setup, tdq vision-diff"
+        ],
+        "outputs": [
+          "Giữ 100% tính năng gốc của Python/Node không đứt mạch"
+        ],
+        "side_effects": [
+          "Khởi chạy Python -B -X utf8 hoặc Node theo nhu cầu lệnh"
+        ]
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-after-unified-rust"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-a-groupc",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "gc1",
+            "label": "Dựng HTML & Node Archify",
+            "col": 0,
+            "lane": "branch",
+            "summary": "tdq archify render và sync-master gọi lại archify_portal.py để tạo HTML Drill-Down 4 tầng.",
+            "tech_badge": "Python + HTML"
+          },
+          {
+            "step_id": "gc2",
+            "label": "Chạy kiểm thử & so khớp ảnh",
+            "col": 1,
+            "lane": "branch",
+            "summary": "tdq test và tdq vision-diff chạy lại pytest, AST test radius và Pillow so sánh pixel.",
+            "tech_badge": "pytest + PIL"
+          },
+          {
+            "step_id": "gc3",
+            "label": "Cài đặt máy & Node MCP Proxy",
+            "col": 2,
+            "lane": "branch",
+            "summary": "tdq setup, tdq simulate và Caveman proxy chạy đúng trên Python/Node khi cấu hình môi trường.",
+            "tech_badge": "Setup + Node"
+          }
+        ],
+        "edges": [
+          {
+            "from": "gc1",
+            "to": "gc2",
+            "label": "cùng nhóm C"
+          },
+          {
+            "from": "gc2",
+            "to": "gc3",
+            "label": "cài & proxy"
+          }
+        ]
+      }
+    }
+  }
+}
