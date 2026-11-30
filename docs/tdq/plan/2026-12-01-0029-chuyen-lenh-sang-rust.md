@@ -230,7 +230,7 @@ Mọi điểm chạm dùng chung (`hooks/rust/tdq-dispatch/src/main.rs` và `hoo
 
 ## P6 — Log & test bắt buộc
 
-- [ ] **T6.1** (e10m) Log service Rust CLI bật mặc định (`TDQ_LOG=0` tắt hoàn toàn stderr) — Test: `py -3 -B -X utf8 -m pytest tests/test_tdq_log_rust_cli.py -q`
+- [x] **T6.1** (e10m) Log service Rust CLI bật mặc định (`TDQ_LOG=0` tắt hoàn toàn stderr) — Test: `py -3 -B -X utf8 -m pytest tests/test_tdq_log_rust_cli.py -q`
   - Req: `§4, §6 Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` format log ISO-8601 chuẩn `[YYYY-MM-DDTHH:MM:SSZ]`
   - Chạm: `tests/test_tdq_log_rust_cli.py`
   - Cần: `T5.3`
@@ -240,7 +240,7 @@ Mọi điểm chạm dùng chung (`hooks/rust/tdq-dispatch/src/main.rs` và `hoo
   - Tiêu chí chấp nhận (EARS): KHI chạy mọi lệnh `tdq` với `TDQ_LOG=0`, HỆ THỐNG PHẢI không ghi bất kỳ dòng nào ra `stderr`; khi `TDQ_LOG=1`, phải có log ISO-8601
   - Logic cốt lõi: Thực thi từng nhóm lệnh `tdq` trong tiến trình con với 3 cấu hình `TDQ_LOG` (unset, `1`, `0`) và kiểm `stderr`
   - Ca góc hiểm & Assert: Cả trường hợp passthrough Group C cũng tôn trọng `TDQ_LOG=0` · `assert proc_muted.stderr == ""`
-- [ ] **T6.2** (e15m) Benchmark thực đo tốc độ `Q1–Q3`, Group C passthrough `Q7` và trọn bộ `pytest` + `cargo` — Test: `py -3 -B -X utf8 -m pytest -n auto --dist=loadgroup --tb=short -q`
+- [x] **T6.2** (e15m) Benchmark thực đo tốc độ `Q1–Q3`, Group C passthrough `Q7` và trọn bộ `pytest` + `cargo` — Test: `py -3 -B -X utf8 -m pytest -n auto --dist=loadgroup --tb=short -q`
   - Req: `§6 Q1–Q7` · Ngoài phạm vi: `GIỮ NGUYÊN` toàn bộ `2,874+` test cũ không bỏ qua
   - Chạm: `docs/tdq/artifacts/2026-12-01-0029-chuyen-lenh-sang-rust/bench-rust-cli.json`
   - Cần: `T5.3`

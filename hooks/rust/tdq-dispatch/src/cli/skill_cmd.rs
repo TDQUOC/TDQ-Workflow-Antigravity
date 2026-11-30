@@ -1,8 +1,9 @@
 //! Rust CLI implementation for `tdq skill` (`skill_inventory.py`).
 
 use crate::cli::scanners::fold_vietnamese_ascii;
-use crate::cli::{cli_log, resolve_cli_cwd};
+use crate::cli::resolve_cli_cwd;
 use crate::lock::atomic_write_file;
+use crate::storage::now_iso_utc;
 use regex::Regex;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -28,6 +29,14 @@ const WORKSPACE_DIRS: &[&str] = &[".agents", ".agent", "_agents", "_agent"];
 const FRAMEWORK_SKILLS: &[&str] = &["tdq-deep", "tdq-spec", "tdq-plan", "tdq-qc-report", "tdq-setup"];
 const KEEP_SOURCES: &[&str] = &["workspace", "project"];
 const KEEP_SOURCE_PREFIX: &str = "plugin:tdq-workflow";
+
+fn skill_log(msg: &str) {
+    if env::var("TDQ_LOG").as_deref() != Ok("0") {
+        let ts = now_iso_utc();
+        let ts = ts.strip_suffix('Z').unwrap_or(&ts);
+        eprintln!("[{}] skill_inventory: {}", ts, msg);
+    }
+}
 const FULL_CMD: &str = "python3 scripts/skill_inventory.py --tat-ca";
 const USAGE: &str = "Usage: skill_inventory.py [--project <dir>] [--loc <keyword>] [--tat-ca] \
 [--json] [--match <query>] [--files <f1,f2>] [--top <N>] \
@@ -189,7 +198,7 @@ fn read_frontmatter_lines(path: &Path) -> Option<Vec<String>> {
     let raw_bytes = match fs::read(path) {
         Ok(b) => b,
         Err(_) => {
-            cli_log("skill", &format!("cannot read {}", path.display()));
+            skill_log(&format!("cannot read {}", path.display()));
             return None;
         }
     };
@@ -586,7 +595,7 @@ fn query_agy_plugins(home: &Path, cfg_dir: &Path, plugins_root: &Path, project: 
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
     let Ok(out) = cmd.output() else {
-        cli_log("skill", "agy plugin list failed");
+        skill_log("agy plugin list failed");
         return HashMap::new();
     };
     if !out.status.success() {
@@ -980,7 +989,7 @@ fn render_inventory(records: &[SkillRecord], opts: &SkillOpts) {
     let use_filter = !opts.keyword.is_empty() && !opts.show_all;
     let (kept, hidden): (Vec<&SkillRecord>, usize) = if use_filter {
         let (rows, hid) = filter_records(records, &opts.keyword);
-        cli_log("skill", &format!("filtered on {:?} — kept {}, hid {}", opts.keyword, rows.len(), hid));
+        skill_log(&format!("filtered on {:?} — kept {}, hid {}", opts.keyword, rows.len(), hid));
         (rows, hid)
     } else {
         (records.iter().collect(), 0)
@@ -1068,10 +1077,10 @@ pub fn run_skill_cmd(args: &[String], default_root: &Path) -> i32 {
         }
     };
     let records = inventory_records(&opts);
-    cli_log("skill", &format!("discovered {} active skill(s)", records.len()));
+    skill_log(&format!("discovered {} active skill(s)", records.len()));
     if let Some(ref query) = opts.match_query {
         let result = match_skills(&records, query, &opts.files, opts.top, opts.include_framework);
-        cli_log("skill", &format!("matched {}/{} skill(s)", result.matches.len(), records.len()));
+        skill_log(&format!("matched {}/{} skill(s)", result.matches.len(), records.len()));
         render_match(&result, opts.as_json);
         return 0;
     }

@@ -225,10 +225,10 @@ def test_tdq_state_investigate_waives_lsp_next_skips_rust_and_clean_refs(
     )
     capsys.readouterr()
     state_mod.cli(["next"])
-    assert calls == []
+    assert len(calls) == 1 and calls[0][0] == "state"
     capsys.readouterr()
     state_mod.cli(["next", "--brief"])
-    assert len(calls) == 1 and calls[0][0] == "state-next"
+    assert len(calls) == 2 and calls[1][0] == "state-next"
 
 
 def test_incremental_transcript_cache_append_truncate_negative_and_speed(

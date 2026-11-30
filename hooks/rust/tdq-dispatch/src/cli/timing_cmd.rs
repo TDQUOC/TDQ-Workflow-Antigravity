@@ -1,8 +1,9 @@
 //! Rust CLI implementation for `tdq timing` (`tdq_timing.py` + `tdq_transcript.py`).
 
 use crate::cli::{cli_log, DELEGATE_EXIT};
-use crate::lock::acquire_sidecar_lock;
+use crate::lock::{acquire_sidecar_lock, atomic_write_file};
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::env;
 use std::fs::{self, OpenOptions};
@@ -1720,7 +1721,15 @@ fn compact_sources_fields(raw_sources: Vec<Value>) -> (Vec<Value>, Map<String, V
 
 type KindIntervals = HashMap<&'static str, Vec<(i128, i128)>>;
 
-fn prepare_intervals(spans: Vec<Span>, start_us: Option<i128>, ket_thuc_us: i128) -> KindIntervals {
+struct TimingSnap {
+    raw_intervals: KindIntervals,
+    qualities: HashMap<&'static str, (String, String)>,
+    compacted_sources: Vec<Value>,
+    rejected_counts: Map<String, Value>,
+    accepted_total: Option<usize>,
+}
+
+fn merge_raw_intervals(spans: Vec<Span>) -> KindIntervals {
     let mut raw: KindIntervals = HashMap::from([("api", vec![]), ("tool", vec![]), ("job", vec![])]);
     for sp in spans {
         raw.get_mut(sp.kind.as_str()).unwrap().push((sp.start_us, sp.end_us));
@@ -1728,12 +1737,125 @@ fn prepare_intervals(spans: Vec<Span>, start_us: Option<i128>, ket_thuc_us: i128
     let mut intervals: KindIntervals = raw.into_iter().map(|(k, v)| (k, merge_intervals(v))).collect();
     let all_ivs: Vec<(i128, i128)> = intervals.values().flat_map(|v| v.iter().copied()).collect();
     intervals.insert("observed", merge_intervals(all_ivs));
+    intervals
+}
+
+fn clip_kind_intervals(mut intervals: KindIntervals, start_us: Option<i128>, ket_thuc_us: i128) -> KindIntervals {
     if let Some(s) = start_us.filter(|&s| ket_thuc_us >= s) {
         for v in intervals.values_mut() {
             *v = clip_intervals(v, s, ket_thuc_us);
         }
     }
     intervals
+}
+
+fn timing_snap_context(
+    proj_norm: &str,
+    norm_host: &str,
+    selected: &HashSet<String>,
+    parsed: &TimingArgs,
+    state: &Value,
+    rt_sids: &HashSet<String>,
+    paths: &[PathBuf],
+) -> Option<(Value, PathBuf)> {
+    if !matches!(parsed.transcript_cache.as_str(), "auto" | "incremental") || paths.is_empty() {
+        return None;
+    }
+    let mut sids: Vec<&str> = selected.iter().map(String::as_str).collect();
+    sids.sort_unstable();
+    let mut rt: Vec<&str> = rt_sids.iter().map(String::as_str).collect();
+    rt.sort_unstable();
+    let files: Vec<Value> = paths
+        .iter()
+        .filter_map(|p| {
+            let meta = fs::metadata(p).ok()?;
+            let mt = meta.modified().ok()?.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+            Some(json!([p.to_string_lossy(), meta.len(), mt.to_string()]))
+        })
+        .collect();
+    if files.len() != paths.len() {
+        return None;
+    }
+    let key = json!({
+        "project": proj_norm, "host": norm_host, "sessions": sids,
+        "transcript_dir": parsed.transcript_dir, "started_at": state.get("started_at"),
+        "runtime_sessions": rt, "files": files, "schema": 2,
+    });
+    let digest = format!("{:x}", Sha256::digest(serde_json::to_string(&key).unwrap_or_default().as_bytes()));
+    let path = env::temp_dir().join("tdq-rust-cache").join(format!("timing-{}.json", &digest[..24]));
+    Some((key, path))
+}
+
+fn parse_cached_intervals(raw_ivs: &Value) -> Option<KindIntervals> {
+    let mut out = HashMap::new();
+    for kind in ["api", "tool", "job", "observed"] {
+        let arr = raw_ivs.get(kind)?.as_array()?;
+        let mut pairs = Vec::with_capacity(arr.len());
+        for item in arr {
+            let pair = item.as_array()?;
+            if pair.len() != 2 { return None; }
+            pairs.push((i128::from(pair[0].as_i64()?), i128::from(pair[1].as_i64()?)));
+        }
+        out.insert(kind, pairs);
+    }
+    Some(out)
+}
+
+fn try_load_timing_snap(path: &Path, key: &Value) -> Option<TimingSnap> {
+    let meta = fs::metadata(path).ok()?;
+    let age = SystemTime::now().duration_since(meta.modified().ok()?).unwrap_or_default();
+    if age > Duration::from_secs(7 * 86_400) || meta.len() > 64 * 1024 * 1024 {
+        return None;
+    }
+    let doc: Value = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
+    if doc.get("key") != Some(key) {
+        return None;
+    }
+    let raw_intervals = parse_cached_intervals(doc.get("intervals")?)?;
+    let mut qualities = HashMap::new();
+    for kind in ["api", "tool", "job"] {
+        let q = doc.get("qualities")?.get(kind)?.as_array()?;
+        if q.len() != 2 { return None; }
+        qualities.insert(kind, (q[0].as_str()?.to_string(), q[1].as_str()?.to_string()));
+    }
+    Some(TimingSnap {
+        raw_intervals,
+        qualities,
+        compacted_sources: doc.get("compacted_sources")?.as_array()?.clone(),
+        rejected_counts: doc.get("rejected_counts")?.as_object()?.clone(),
+        accepted_total: doc.get("accepted_total").and_then(|v| v.as_u64()).map(|n| n as usize),
+    })
+}
+
+fn try_write_timing_snap(path: &Path, key: &Value, snap: &TimingSnap, start_us: Option<i128>) {
+    let Some(parent) = path.parent() else { return };
+    if fs::create_dir_all(parent).is_err() {
+        return;
+    }
+    let mut iv_map = Map::new();
+    for (&k, vec) in &snap.raw_intervals {
+        let pairs: Vec<Value> = vec
+            .iter()
+            .filter(|&&(_, b)| start_us.is_none_or(|s| b >= s))
+            .map(|&(a, b)| json!([a as i64, b as i64]))
+            .collect();
+        iv_map.insert(k.to_string(), Value::Array(pairs));
+    }
+    let mut q_map = Map::new();
+    for (&k, (a, b)) in &snap.qualities {
+        q_map.insert(k.to_string(), json!([a, b]));
+    }
+    let doc = json!({
+        "key": key,
+        "intervals": iv_map,
+        "qualities": q_map,
+        "compacted_sources": snap.compacted_sources,
+        "rejected_counts": snap.rejected_counts,
+        "accepted_total": snap.accepted_total,
+    });
+    if let Ok(raw) = serde_json::to_string(&doc) {
+        let _ = atomic_write_file(path, raw.as_bytes());
+    }
 }
 
 fn public_sources_json(sources: &[SourceState]) -> Vec<Value> {
@@ -1763,27 +1885,44 @@ fn tong_hop(
     let rt_sids = if matches!(norm_host, "auto" | "antigravity") { runtime_agy_sessions(project_dir) } else { HashSet::new() };
     let selected: HashSet<String> = parsed.session_ids.iter().cloned().collect();
     let proj_norm = normalize_project(&project_dir.to_string_lossy());
-    let mut sources: Vec<SourceState> = paths.iter().map(|p| read_source_file(p, &proj_norm, norm_host, &selected, parsed.transcript_dir.is_some(), &rt_sids)).collect();
-    let spans = pair_spans(&mut sources);
-    let qualities: HashMap<&'static str, (String, String)> = [Kind::Api, Kind::Tool, Kind::Job].into_iter().map(|k| (k.as_str(), quality_for(&sources, k))).collect();
-    if paths.is_empty() { timing_log("no transcript source found; timing unavailable"); }
-    let (compacted_sources, rejected_counts, accepted_total) = compact_sources_fields(public_sources_json(&sources));
-    let intervals = prepare_intervals(spans, start_us, ket_thuc_us);
+    let snap_ctx = timing_snap_context(&proj_norm, norm_host, &selected, parsed, state, &rt_sids, &paths);
+    let snap = if let Some((ref key, ref spath)) = snap_ctx {
+        if let Some(hit) = try_load_timing_snap(spath, key) {
+            timing_log("snapshot cache hit");
+            hit
+        } else {
+            let mut sources: Vec<SourceState> = paths.iter().map(|p| read_source_file(p, &proj_norm, norm_host, &selected, parsed.transcript_dir.is_some(), &rt_sids)).collect();
+            let spans = pair_spans(&mut sources);
+            let qualities: HashMap<&'static str, (String, String)> = [Kind::Api, Kind::Tool, Kind::Job].into_iter().map(|k| (k.as_str(), quality_for(&sources, k))).collect();
+            let (compacted_sources, rejected_counts, accepted_total) = compact_sources_fields(public_sources_json(&sources));
+            let built = TimingSnap { raw_intervals: merge_raw_intervals(spans), qualities, compacted_sources, rejected_counts, accepted_total };
+            try_write_timing_snap(spath, key, &built, start_us);
+            built
+        }
+    } else {
+        if paths.is_empty() { timing_log("no transcript source found; timing unavailable"); }
+        let mut sources: Vec<SourceState> = paths.iter().map(|p| read_source_file(p, &proj_norm, norm_host, &selected, parsed.transcript_dir.is_some(), &rt_sids)).collect();
+        let spans = pair_spans(&mut sources);
+        let qualities: HashMap<&'static str, (String, String)> = [Kind::Api, Kind::Tool, Kind::Job].into_iter().map(|k| (k.as_str(), quality_for(&sources, k))).collect();
+        let (compacted_sources, rejected_counts, accepted_total) = compact_sources_fields(public_sources_json(&sources));
+        TimingSnap { raw_intervals: merge_raw_intervals(spans), qualities, compacted_sources, rejected_counts, accepted_total }
+    };
+    let intervals = clip_kind_intervals(snap.raw_intervals, start_us, ket_thuc_us);
     let wall = start_us.and_then(|s| if ket_thuc_us >= s { Some(((ket_thuc_us - s) as f64) / 1_000_000.0) } else { None });
-    let phases = build_phase_totals(&windows, &intervals, &qualities, &diagnostics);
-    let top_metrics = compute_metrics_obj(&intervals, wall, &qualities, &[]);
+    let phases = build_phase_totals(&windows, &intervals, &snap.qualities, &diagnostics);
+    let top_metrics = compute_metrics_obj(&intervals, wall, &snap.qualities, &[]);
     let diag_list: Vec<String> = diagnostics.into_iter().collect::<BTreeSet<_>>().into_iter().collect();
     for d in &diag_list { timing_log(&format!("timing diagnostics: {}", d)); }
     let mut payload = json!({
         "schema_version": 2, "slug": slug, "lane": state.get("lane").cloned().unwrap_or(Value::Null),
         "started_at": state.get("started_at").cloned().unwrap_or(Value::Null), "closed_at": ket_thuc_iso,
         "treo_tuong_giay": wall, "model_giay": Value::Null, "phases": phases, "metrics": top_metrics,
-        "sources": compacted_sources, "rejected_counts": rejected_counts,
+        "sources": snap.compacted_sources, "rejected_counts": snap.rejected_counts,
         "attribution": if selected.is_empty() { "project_window" } else { "session" },
         "current_phase": windows.last().map(|w| Value::String(w.0.clone())).unwrap_or(Value::Null),
         "diagnostics": diag_list, "role_telemetry": role_summary(project_dir, Some(slug)),
     });
-    if let Some(tot) = accepted_total { payload["accepted_total"] = json!(tot); }
+    if let Some(tot) = snap.accepted_total { payload["accepted_total"] = json!(tot); }
     payload
 }
 
@@ -2102,6 +2241,51 @@ mod tests {
             .map(String::from)
             .collect();
         assert_eq!(lines.len(), 1);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_timing_snapshot_cache_hit_and_invalidation() {
+        let tmp = env::temp_dir().join(format!("tdq_timing_snap_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let tdir = tmp.join("transcripts");
+        fs::create_dir_all(&tdir).unwrap();
+        let tr = tdir.join("s1.jsonl");
+        let line1 = format!(
+            "{{\"type\":\"assistant\",\"timestamp\":\"2026-11-30T10:01:00Z\",\"cwd\":\"{}\",\"sessionId\":\"s1\",\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Read\"}}]}}}}\n\
+             {{\"type\":\"user\",\"timestamp\":\"2026-11-30T10:01:05Z\",\"cwd\":\"{}\",\"sessionId\":\"s1\",\"message\":{{\"content\":[{{\"type\":\"tool_result\",\"tool_use_id\":\"t1\"}}]}}}}\n",
+            tmp.to_string_lossy().replace('\\', "\\\\"),
+            tmp.to_string_lossy().replace('\\', "\\\\")
+        );
+        fs::write(&tr, &line1).unwrap();
+        let st = json!({
+            "active_request": "2026-11-30-1000-snap",
+            "lane": "full",
+            "started_at": "2026-11-30T10:00:00+00:00",
+            "phase_history": [{"phase": "spec", "at": "2026-11-30T10:00:00+00:00"}],
+        });
+        let parsed = TimingArgs {
+            cmd: "show".to_string(),
+            want_json: true,
+            transcript_dir: Some(tdir.to_string_lossy().into_owned()),
+            transcript_cache: "incremental".to_string(),
+            host: "claude".to_string(),
+            ..Default::default()
+        };
+        let first = tong_hop(&st, "2026-11-30T10:05:00Z", parse_iso_timestamp_us("2026-11-30T10:05:00Z").unwrap(), &parsed, &tmp);
+        let second = tong_hop(&st, "2026-11-30T10:05:00Z", parse_iso_timestamp_us("2026-11-30T10:05:00Z").unwrap(), &parsed, &tmp);
+        assert_eq!(first["metrics"], second["metrics"]);
+        assert_eq!(second["metrics"]["tool_call_seconds"]["seconds"], 5.0);
+
+        let extra = format!(
+            "{{\"type\":\"assistant\",\"timestamp\":\"2026-11-30T10:02:00Z\",\"cwd\":\"{}\",\"sessionId\":\"s1\",\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"id\":\"t2\",\"name\":\"Read\"}}]}}}}\n\
+             {{\"type\":\"user\",\"timestamp\":\"2026-11-30T10:02:10Z\",\"cwd\":\"{}\",\"sessionId\":\"s1\",\"message\":{{\"content\":[{{\"type\":\"tool_result\",\"tool_use_id\":\"t2\"}}]}}}}\n",
+            tmp.to_string_lossy().replace('\\', "\\\\"),
+            tmp.to_string_lossy().replace('\\', "\\\\")
+        );
+        fs::write(&tr, format!("{}{}", line1, extra)).unwrap();
+        let third = tong_hop(&st, "2026-11-30T10:05:00Z", parse_iso_timestamp_us("2026-11-30T10:05:00Z").unwrap(), &parsed, &tmp);
+        assert_eq!(third["metrics"]["tool_call_seconds"]["seconds"], 15.0);
         let _ = fs::remove_dir_all(&tmp);
     }
 }

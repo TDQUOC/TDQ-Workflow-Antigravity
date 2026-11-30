@@ -363,6 +363,14 @@ fn info_log(msg: &str) {
     }
 }
 
+fn state_iso_log(msg: &str) {
+    if log_enabled() {
+        let ts = now_iso_offset();
+        let ts = ts.strip_suffix('Z').unwrap_or(&ts);
+        eprintln!("[{}] tdq_state: {}", ts, msg);
+    }
+}
+
 fn fail_syntax(msg: &str) -> i32 {
     eprintln!("{}", msg);
     eprintln!("{}", USAGE);
@@ -658,7 +666,10 @@ fn effective_phase(state: &Value, warn: bool) -> &'static str {
         Some("report") => "report",
         other => {
             if warn {
-                warn_log(&format!("invalid phase in state: {:?} — treated as idle.", other));
+                warn_log(&format!(
+                    "invalid phase in state: {:?} — treated as idle. Restore with: python3 scripts/tdq_state.py set phase=<idle|analyze|spec|plan|implement|qc|report>",
+                    other
+                ));
             }
             "idle"
         }
@@ -1240,6 +1251,9 @@ fn cmd_next(args: &[String], root: &Path, default_root: &Path) -> i32 {
         Ok(None) => default_state_value(),
         Err(rc) => return rc,
     };
+    let _ = effective_phase(&state, true);
+    let _ = effective_lane(&state, true);
+    let _ = effective_mode(&state, true);
     println!("{}", render_next_output(root, default_root, &state, brief));
     0
 }
@@ -2091,12 +2105,19 @@ fn check_approve_preconditions(
             file_reg = false;
         }
     }
+    let lane_disp = lane.unwrap_or("None");
     if parsed.strict {
         if !has_active { return Err(fail_syntax("No TDQ request is open — run init first (--strict).")); }
-        if !lane_ok { return Err(fail_syntax(&format!("Approving {} while the request sits in lane {:?} (--strict).", target, lane))); }
+        if !lane_ok { return Err(fail_syntax(&format!("Approving {} while the request sits in lane {} (--strict).", target, lane_disp))); }
         if !order_ok { return Err(fail_syntax("Approving the plan while no spec approval is recorded — check the order (--strict).")); }
         if !file_reg { return Err(fail_syntax(&format!("{}_file is not registered in state — cannot compute the sha256 (--strict).", target))); }
         if !file_read { return Err(fail_syntax(&format!("Cannot read {} — skipping the sha256 (--strict).", rel_opt.as_deref().unwrap_or("")))); }
+    } else {
+        if !has_active { warn_log("No TDQ request is open — recording anyway, but you should run init first."); }
+        if !lane_ok { warn_log(&format!("Approving {} while the request sits in lane {}.", target, lane_disp)); }
+        if !order_ok { warn_log("Approving the plan while no spec approval is recorded — check the order."); }
+        if !file_reg { warn_log(&format!("{}_file is not registered in state — cannot compute the sha256.", target)); }
+        else if !file_read { warn_log(&format!("Cannot read {} — skipping the sha256.", rel_opt.as_deref().unwrap_or(""))); }
     }
     if let Some(ref exp) = parsed.expected_sha {
         if actual_sha.as_deref() != Some(exp.as_str()) {
@@ -2313,6 +2334,7 @@ fn cmd_lech_add(
     if let Err(rc) = save_state(root, default_root, state) {
         return rc;
     }
+    state_iso_log(&format!("deviation #{} added (q={})", new_id, q));
     if want_json {
         println!("{}", serde_json::to_string_pretty(&item).unwrap_or_default());
     } else {
@@ -2357,6 +2379,7 @@ fn cmd_lech_decide(
     if let Err(rc) = save_state(root, default_root, state) {
         return rc;
     }
+    state_iso_log(&format!("deviation #{} marked {}", raw_id, sub));
     if want_json {
         println!("{}", serde_json::to_string_pretty(&out_item).unwrap_or_default());
     } else {
@@ -2432,6 +2455,8 @@ fn cmd_escalate_to_build(args: &[String], root: &Path, default_root: &Path) -> i
     if let Err(rc) = save_state(root, default_root, &mut state) {
         return rc;
     }
+    let slug_str = state.get("active_request").and_then(|v| v.as_str()).unwrap_or("");
+    state_iso_log(&format!("escalate-to-build: slug={} inline_fix={}", slug_str, inline_fix));
     echo_state("escalate-to-build", &state, want_json)
 }
 

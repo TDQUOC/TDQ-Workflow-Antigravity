@@ -1,0 +1,154 @@
+{
+  "measured_at": "2026-12-01T02:26+07:00",
+  "platform": "win32_x64",
+  "binary_bytes": 3521536,
+  "Q1_core": {
+    "state_get": {
+      "median_ms": 6.18,
+      "samples_ms": [
+        5.74,
+        6.74,
+        6.43,
+        5.68,
+        6.18
+      ],
+      "exit_code": 0
+    },
+    "state_next_brief": {
+      "median_ms": 13.66,
+      "samples_ms": [
+        13.66,
+        13.73,
+        13.5,
+        13.34,
+        13.9
+      ],
+      "exit_code": 0
+    },
+    "mcp_check": {
+      "median_ms": 6.53,
+      "samples_ms": [
+        6.48,
+        6.9,
+        5.97,
+        6.53,
+        6.93
+      ],
+      "exit_code": 0
+    },
+    "budget_kiem": {
+      "median_ms": 8.26,
+      "samples_ms": [
+        9.04,
+        8.34,
+        8.11,
+        7.95,
+        8.26
+      ],
+      "exit_code": 0
+    }
+  },
+  "Q2_hot_utils": {
+    "skill_match": {
+      "median_ms": 22.87,
+      "samples_ms": [
+        23.08,
+        22.23,
+        22.99,
+        22.87,
+        22.87
+      ],
+      "exit_code": 0
+    },
+    "archify_status": {
+      "median_ms": 33.66,
+      "samples_ms": [
+        33.64,
+        33.34,
+        33.72,
+        33.66,
+        33.85
+      ],
+      "exit_code": 0
+    },
+    "doc_url": {
+      "median_ms": 9.12,
+      "samples_ms": [
+        9.12,
+        9.56,
+        9.44,
+        8.75,
+        8.21
+      ],
+      "exit_code": 0
+    },
+    "lint_changelog": {
+      "median_ms": 11.57,
+      "samples_ms": [
+        11.57,
+        11.91,
+        11.53,
+        11.57,
+        11.27
+      ],
+      "exit_code": 0
+    },
+    "timing_status": {
+      "median_ms": 24.52,
+      "samples_ms": [
+        24.52,
+        24.71,
+        24.16,
+        24.8,
+        24.08
+      ],
+      "exit_code": 0
+    }
+  },
+  "Q3_finish_inprocess": {
+    "median_ms": 14.06,
+    "samples_ms": [
+      14.86,
+      14.31,
+      13.82,
+      13.81,
+      14.06
+    ],
+    "exit_code": 0
+  },
+  "Q7_passthrough_and_breakglass": {
+    "archify_check": {
+      "median_ms": 242.13,
+      "samples_ms": [
+        242.13,
+        243.43,
+        240.89,
+        241.77,
+        246.62
+      ],
+      "exit_code": 0
+    },
+    "setup_check_rtk": {
+      "median_ms": 272.67,
+      "samples_ms": [
+        273.33,
+        275.85,
+        272.67,
+        272.14,
+        271.54
+      ],
+      "exit_code": 0
+    },
+    "breakglass_state_get": {
+      "median_ms": 104.76,
+      "samples_ms": [
+        109.22,
+        104.76,
+        105.36,
+        103.21,
+        102.98
+      ],
+      "exit_code": 0
+    }
+  }
+}

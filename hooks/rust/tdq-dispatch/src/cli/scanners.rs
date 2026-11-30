@@ -19,6 +19,14 @@ use std::time::Duration;
 const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 const TRAN_TOKEN: u64 = 3500;
 
+fn mcp_log(msg: &str) {
+    if std::env::var("TDQ_LOG").as_deref() != Ok("0") {
+        let ts = now_iso_utc();
+        let ts = ts.strip_suffix('Z').unwrap_or(&ts);
+        eprintln!("[{}] mcp_policy: {}", ts, msg);
+    }
+}
+
 const DESTRUCTIVE_VERBS: &[&str] = &[
     "delete", "remove", "drop", "destroy", "purge", "truncate", "wipe", "exec", "execute", "run",
     "push", "deploy", "reset",
@@ -428,7 +436,7 @@ fn handle_mcp_check(args: &[String], default_root: &Path, user_override: Option<
     let (payload, rc, dec, reason) = evaluate_check_payload(&root, &server, &tool, schema_val.as_ref(), cli_profile, user_override);
     let tier = payload.get("tier").and_then(|v| v.as_str()).unwrap_or("write");
     emit_mcp_json_or_text(&payload, f.as_json, &format!("{} tier={} reason={}", dec, tier, reason));
-    cli_log("mcp-policy", &format!("{} {} -> {}", server, tool, dec));
+    mcp_log(&format!("{} {} -> {}", server, tool, dec));
     rc
 }
 
@@ -460,7 +468,7 @@ fn approve_user_server(clean_server: &str, as_json: bool, user_override: Option<
         "trusted_servers": after, "policy_path": path_str
     });
     emit_mcp_json_or_text(&payload, as_json, &format!("approved server {} policy={}", clean_server, path_str));
-    cli_log("mcp-policy", &format!("approved user_server={} added={}", clean_server, added));
+    mcp_log(&format!("approved user_server={} added={}", clean_server, added));
     0
 }
 
@@ -495,7 +503,7 @@ fn approve_user_tool(root: &Path, server: &str, tool: &str, digest: &str, as_jso
     };
     let mut doc = match read_user_doc_strict(&user_path) {
         Ok(d) => d,
-        Err(e) => { eprintln!("error: {}", e); return 2; }
+        Err(_) => return DELEGATE_EXIT,
     };
     let (policy, _) = merge_project_policy_for_check(root);
     let user_servers = json_str_vec(&Value::Object(doc.clone()), "trusted_servers");
@@ -516,7 +524,7 @@ fn approve_user_tool(root: &Path, server: &str, tool: &str, digest: &str, as_jso
         "ok": true, "tool_key": key, "sha256": digest, "tier": tier, "entry": entry, "policy_path": path_str
     });
     emit_mcp_json_or_text(&payload, as_json, &format!("approved {} tier={} sha256={}", key, tier, digest));
-    cli_log("mcp-policy", &format!("approved tool_key={} tier={}", key, tier));
+    mcp_log(&format!("approved tool_key={} tier={}", key, tier));
     0
 }
 
@@ -602,7 +610,7 @@ fn handle_mcp_reset(args: &[String], _default_root: &Path, user_override: Option
     let path_str = user_path.to_string_lossy().into_owned();
     let payload = serde_json::json!({ "ok": true, "cleared": cleared, "count": cleared.len(), "policy_path": path_str });
     emit_mcp_json_or_text(&payload, f.as_json, &format!("reset cleared={}", cleared.len()));
-    cli_log("mcp-policy", &format!("reset cleared={}", cleared.len()));
+    mcp_log(&format!("reset cleared={}", cleared.len()));
     0
 }
 
@@ -620,7 +628,7 @@ fn handle_mcp_preset_list(as_json: bool) -> i32 {
     let lines: Vec<String> = MCP_PRESETS.iter().map(|(n, s, d)| format!("{}: {} - {}", n, s.join(", "), d)).collect();
     let payload = serde_json::json!({ "ok": true, "count": presets.len(), "presets": presets });
     emit_mcp_json_or_text(&payload, as_json, &lines.join("\n"));
-    cli_log("mcp-policy", &format!("preset list count={}", MCP_PRESETS.len()));
+    mcp_log(&format!("preset list count={}", MCP_PRESETS.len()));
     0
 }
 
@@ -663,7 +671,7 @@ fn handle_mcp_apply_preset(args: &[String], user_override: Option<&Path>) -> i32
     });
     let summary = format!("preset {} applied servers={} added={}", key, servers.join(","), added.len());
     emit_mcp_json_or_text(&payload, f.as_json, &summary);
-    cli_log("mcp-policy", &format!("preset applied={}", key));
+    mcp_log(&format!("preset applied={}", key));
     0
 }
 

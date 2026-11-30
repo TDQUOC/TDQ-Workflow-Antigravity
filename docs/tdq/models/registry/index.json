@@ -264,12 +264,12 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "scripts/tdq_archify.py:main",
-      "ast_symbol_sha256": "563875a76e6836c87885b09aea07a46f509f2ae8956db83cc0cff9676875a975",
+      "ast_symbol_sha256": "c6dcfed4ae9b9fde79df951122f22981f943591869ba3a0d1c712b4792a4c427",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_archify.py",
         "line": 2129,
-        "end_line": 2148
+        "end_line": 2152
       },
       "summary_sha256": "4f515987aced826816c44c70d4ea4c1ba1acae7b73e3c596b757b77fbe876cd6",
       "sub_flow_slice_id": "slice-flow-search-archify",

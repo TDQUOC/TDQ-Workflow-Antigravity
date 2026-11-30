@@ -616,7 +616,7 @@ class TestLoggingAndCompliance(unittest.TestCase):
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imported.append(node.module.split(".")[0])
         self.assertNotIn("hooks", imported)
-        allowed_local = {"utf8_io", "tdq_team", "tdq_ten_lenh"}
+        allowed_local = {"utf8_io", "tdq_team", "tdq_ten_lenh", "tdq_rust_cli"}
         stdlib = getattr(sys, "stdlib_module_names", set())
         for mod in imported:
             if mod in allowed_local:

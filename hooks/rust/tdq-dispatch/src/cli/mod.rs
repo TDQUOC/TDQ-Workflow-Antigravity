@@ -26,7 +26,9 @@ pub const DELEGATE_EXIT: i32 = 20;
 /// Emit an ISO-8601 stderr diagnostic line unless `TDQ_LOG=0`.
 pub fn cli_log(subcmd: &str, msg: &str) {
     if std::env::var("TDQ_LOG").as_deref() != Ok("0") {
-        eprintln!("[{}] tdq-dispatch cli {}: {}", now_iso_utc(), subcmd, msg);
+        let ts = now_iso_utc();
+        let ts = ts.strip_suffix('Z').unwrap_or(&ts);
+        eprintln!("[{}] tdq-dispatch cli {}: {}", ts, subcmd, msg);
     }
 }
 

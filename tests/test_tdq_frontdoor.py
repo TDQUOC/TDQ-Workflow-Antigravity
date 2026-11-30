@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.xdist_group("serial_cargo")
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import install as tdq_install  # noqa: E402
@@ -26,6 +28,8 @@ def _ensure_release_binary() -> Path:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert exe.is_file()
     return exe
@@ -45,19 +49,19 @@ def test_tdq_frontdoor_version_help_and_group_c_passthrough(tmp_path: Path) -> N
     tdq_bin = _tdq_alias_in(tmp_path)
     env = dict(os.environ, TDQ_LOG="0", TDQ_PLUGIN_ROOT=str(ROOT / "plugins" / "tdq-workflow-agy"))
 
-    ver = subprocess.run([str(tdq_bin), "--version"], env=env, capture_output=True, text=True, cwd=str(ROOT))
+    ver = subprocess.run([str(tdq_bin), "--version"], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(ROOT))
     assert ver.returncode == 0
     assert "tdq-dispatch" in ver.stdout
 
-    hlp = subprocess.run([str(tdq_bin), "--help"], env=env, capture_output=True, text=True, cwd=str(ROOT))
+    hlp = subprocess.run([str(tdq_bin), "--help"], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(ROOT))
     assert hlp.returncode == 0
     assert "Usage: tdq <group>" in hlp.stdout
 
-    st = subprocess.run([str(tdq_bin), "state", "get", "phase"], env=env, capture_output=True, text=True, cwd=str(ROOT))
+    st = subprocess.run([str(tdq_bin), "state", "get", "phase"], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(ROOT))
     assert st.returncode == 0
     assert st.stdout.strip() == "implement"
 
-    grp_c = subprocess.run([str(tdq_bin), "test", "--help"], env=env, capture_output=True, text=True, cwd=str(ROOT))
+    grp_c = subprocess.run([str(tdq_bin), "test", "--help"], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(ROOT))
     assert grp_c.returncode == 0
     assert "vung-cham" in grp_c.stdout or "usage:" in grp_c.stdout.lower()
 
@@ -79,6 +83,8 @@ def test_tdq_frontdoor_respects_tdq_rust_cli_zero_without_recursion(tmp_path: Pa
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         cwd=str(proj),
     )
     assert proc.returncode == 0

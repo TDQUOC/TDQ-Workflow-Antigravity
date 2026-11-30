@@ -235,7 +235,8 @@ def _run_candidate_binary(
         return None
 
     if proc.returncode == DELEGATE_EXIT_CODE:
-        _log(f"rust cli delegated subcmd={subcmd} (rc={DELEGATE_EXIT_CODE})")
+        if not single_spawn or os.environ.get("TDQ_RUST_CLI_DEBUG") == "1":
+            _log(f"rust cli delegated subcmd={subcmd} (rc={DELEGATE_EXIT_CODE})")
         return None
     return proc.returncode, proc.stdout, proc.stderr
 

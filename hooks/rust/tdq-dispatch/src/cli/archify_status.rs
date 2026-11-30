@@ -1,16 +1,18 @@
 //! Rust CLI implementation for `tdq archify verify|status` (`tdq_archify.py` + `archify_artifacts.py`).
 
 use crate::cli::{cli_log, DELEGATE_EXIT};
+use crate::lock::atomic_write_file;
 use ignore::WalkBuilder;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::env;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const BINDING_START: &str = "<!-- tdq-archify-binding:start -->";
 const BINDING_END: &str = "<!-- tdq-archify-binding:end -->";
@@ -116,10 +118,13 @@ fn norm_cmp_path(path: &Path) -> String {
     }
 }
 
+fn is_within_precomputed(path_canon: &Path, root_cmp: &str) -> bool {
+    let child = norm_cmp_path(path_canon);
+    child == root_cmp || child.starts_with(&format!("{}/", root_cmp))
+}
+
 fn is_within(path: &Path, parent: &Path) -> bool {
-    let child = norm_cmp_path(&resolve_clean(path));
-    let root = norm_cmp_path(&resolve_clean(parent));
-    child == root || child.starts_with(&format!("{}/", root))
+    is_within_precomputed(&resolve_clean(path), &norm_cmp_path(&resolve_clean(parent)))
 }
 
 fn rel_posix(path: &Path, base: &Path) -> Option<String> {
@@ -220,7 +225,99 @@ fn is_excluded_rel(rel_posix_str: &str) -> bool {
         || EX_SUFFIXES.iter().any(|suf| low.ends_with(suf))
 }
 
-fn should_walk_dir_entry(entry: &ignore::DirEntry, canon_root: &Path) -> bool {
+const RACY_CLEAN_NS: u128 = 2_000_000_000;
+
+struct HashCache {
+    path: PathBuf,
+    entries: HashMap<String, (u64, u128, String)>,
+    dirty: bool,
+    now_ns: u128,
+}
+
+fn archify_cache_path(canon_root: &Path) -> PathBuf {
+    let key = sha256_hex(norm_cmp_path(canon_root).as_bytes());
+    env::temp_dir()
+        .join("tdq-rust-cache")
+        .join(format!("archify-{}.json", &key[..16]))
+}
+
+fn load_hash_cache(canon_root: &Path) -> HashCache {
+    let path = archify_cache_path(canon_root);
+    let now_ns = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let mut entries = HashMap::new();
+    if let Ok(raw) = fs::read_to_string(&path) {
+        if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&raw) {
+            for (k, v) in map {
+                let Some(arr) = v.as_array() else { continue };
+                if arr.len() != 3 { continue; }
+                let (Some(sz), Some(mt_s), Some(dig)) = (arr[0].as_u64(), arr[1].as_str(), arr[2].as_str()) else { continue };
+                if let Ok(mt) = mt_s.parse::<u128>() {
+                    entries.insert(k, (sz, mt, dig.to_string()));
+                }
+            }
+        }
+    }
+    HashCache { path, entries, dirty: false, now_ns }
+}
+
+fn save_hash_cache(cache: &HashCache) {
+    if !cache.dirty {
+        return;
+    }
+    let Some(parent) = cache.path.parent() else { return };
+    if fs::create_dir_all(parent).is_err() {
+        return;
+    }
+    let mut map = Map::with_capacity(cache.entries.len());
+    for (k, (sz, mt, dig)) in &cache.entries {
+        map.insert(k.clone(), json!([sz, mt.to_string(), dig]));
+    }
+    if let Ok(raw) = serde_json::to_string(&Value::Object(map)) {
+        let _ = atomic_write_file(&cache.path, raw.as_bytes());
+    }
+}
+
+fn hash_file_cached(path: &Path, rel: &str, meta_opt: Option<&fs::Metadata>, cache: &mut HashCache) -> Result<String, String> {
+    let stat = match meta_opt {
+        Some(m) => Some((m.len(), m.modified().ok())),
+        None => fs::metadata(path).ok().map(|m| (m.len(), m.modified().ok())),
+    };
+    if let Some((sz, Some(mod_t))) = stat {
+        let mt = mod_t.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+        if let Some((csz, cmt, cdig)) = cache.entries.get(rel) {
+            if *csz == sz && *cmt == mt && cache.now_ns.saturating_sub(mt) >= RACY_CLEAN_NS {
+                return Ok(cdig.clone());
+            }
+        }
+        let digest = hash_file(path)?;
+        if cache.now_ns.saturating_sub(mt) >= RACY_CLEAN_NS {
+            cache.entries.insert(rel.to_string(), (sz, mt, digest.clone()));
+            cache.dirty = true;
+        }
+        return Ok(digest);
+    }
+    hash_file(path)
+}
+
+fn fast_rel_posix(path: &Path, canon_root: &Path, root_cmp: &str) -> Option<String> {
+    if let Ok(rel) = path.strip_prefix(canon_root) {
+        return Some(rel.to_string_lossy().replace('\\', "/"));
+    }
+    if cfg!(windows) {
+        let s = strip_unc(path).to_string_lossy().replace('\\', "/");
+        let sl = s.to_ascii_lowercase();
+        if let Some(rest) = sl.strip_prefix(&format!("{}/", root_cmp)) {
+            let offset = s.len().saturating_sub(rest.len());
+            return Some(s[offset..].to_string());
+        }
+    }
+    rel_posix(path, canon_root)
+}
+
+fn should_walk_dir_entry(entry: &ignore::DirEntry, canon_root: &Path, root_cmp: &str) -> bool {
     if entry.depth() == 0 {
         return true;
     }
@@ -233,7 +330,7 @@ fn should_walk_dir_entry(entry: &ignore::DirEntry, canon_root: &Path) -> bool {
         }
     }
     if entry.file_type().is_some_and(|ft| ft.is_dir()) {
-        if let Some(rel) = rel_posix(entry.path(), canon_root) {
+        if let Some(rel) = fast_rel_posix(entry.path(), canon_root, root_cmp) {
             if matches!(rel.as_str(), "docs/architecture" | "docs/tdq" | "docs/workinglog") {
                 return false;
             }
@@ -244,32 +341,38 @@ fn should_walk_dir_entry(entry: &ignore::DirEntry, canon_root: &Path) -> bool {
 
 fn walk_dir_fingerprints(
     scan_root: &Path,
-    project_root: &Path,
+    canon_root: &Path,
+    root_cmp: &str,
+    cache: &mut HashCache,
     out: &mut BTreeMap<String, String>,
 ) -> Result<(), String> {
-    let root_clone = project_root.to_path_buf();
-    let mut wb = WalkBuilder::new(scan_root);
+    let canon_scan = resolve_clean(scan_root);
+    if !is_within(&canon_scan, canon_root) {
+        return Ok(());
+    }
+    let root_clone = canon_root.to_path_buf();
+    let cmp_clone = root_cmp.to_string();
+    let mut wb = WalkBuilder::new(&canon_scan);
     wb.hidden(false)
         .git_ignore(false)
         .git_global(false)
         .git_exclude(false)
         .follow_links(false)
-        .filter_entry(move |e| should_walk_dir_entry(e, &root_clone));
+        .filter_entry(move |e| should_walk_dir_entry(e, &root_clone, &cmp_clone));
     for dent in wb.build().flatten() {
         if dent.path_is_symlink() || !dent.file_type().is_some_and(|ft| ft.is_file()) {
             continue;
         }
         let p = dent.path();
-        if !is_within(p, project_root) {
-            continue;
-        }
-        let Some(rel) = rel_posix(p, project_root) else {
+        let Some(rel) = fast_rel_posix(p, canon_root, root_cmp) else {
             continue;
         };
         if is_excluded_rel(&rel) {
             continue;
         }
-        let digest = hash_file(p).map_err(|e| format!("Unreadable source file {}: {}", p.display(), e))?;
+        let meta = dent.metadata().ok();
+        let digest = hash_file_cached(p, &rel, meta.as_ref(), cache)
+            .map_err(|e| format!("Unreadable source file {}: {}", p.display(), e))?;
         out.insert(rel, digest);
     }
     Ok(())
@@ -277,53 +380,74 @@ fn walk_dir_fingerprints(
 
 fn add_explicit_source(
     raw: &str,
-    project_root: &Path,
+    canon_root: &Path,
+    root_cmp: &str,
+    cache: &mut HashCache,
     out: &mut BTreeMap<String, String>,
 ) -> Result<(), String> {
+    if !raw.starts_with('/') && !raw.contains('\\') && !raw.contains("..") && out.contains_key(raw) {
+        return Ok(());
+    }
     let pb = Path::new(raw);
     let candidate = if pb.is_absolute() {
         resolve_clean(pb)
     } else {
-        lexical_abs(&project_root.join(pb))
+        lexical_abs(&canon_root.join(pb))
     };
-    if !is_within(&candidate, project_root) {
+    if !is_within(&candidate, canon_root) {
         return Err(format!("Invalid source_paths in manifest: Path escapes project root: {}", raw));
     }
     let is_sym = candidate
         .symlink_metadata()
         .is_ok_and(|m| m.file_type().is_symlink());
     let resolved = resolve_clean(&candidate);
-    if is_sym && !is_within(&resolved, project_root) {
+    if is_sym && !is_within(&resolved, canon_root) {
         return Ok(());
     }
     if !resolved.exists() {
         return Ok(());
     }
     if resolved.is_file() {
-        let Some(rel) = rel_posix(&resolved, project_root) else {
+        let Some(rel) = fast_rel_posix(&resolved, canon_root, root_cmp) else {
             return Err(format!("Invalid source_paths in manifest: {}", raw));
         };
-        let digest = hash_file(&resolved).map_err(|e| format!("Unreadable source file {}: {}", resolved.display(), e))?;
+        let digest = hash_file_cached(&resolved, &rel, None, cache)
+            .map_err(|e| format!("Unreadable source file {}: {}", resolved.display(), e))?;
         out.insert(rel, digest);
     } else if resolved.is_dir() {
-        walk_dir_fingerprints(&resolved, project_root, out)?;
+        walk_dir_fingerprints(&resolved, canon_root, root_cmp, cache, out)?;
     }
     Ok(())
 }
 
+fn source_fingerprint_with_cache(
+    canon_root: &Path,
+    root_cmp: &str,
+    explicit_paths: Option<&[String]>,
+    cache: &mut HashCache,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut map = BTreeMap::new();
+    match explicit_paths {
+        None => walk_dir_fingerprints(canon_root, canon_root, root_cmp, cache, &mut map)?,
+        Some(paths) => {
+            for p in paths {
+                add_explicit_source(p, canon_root, root_cmp, cache, &mut map)?;
+            }
+        }
+    }
+    Ok(map)
+}
+
+#[cfg(test)]
 fn source_fingerprint(
     project_root: &Path,
     explicit_paths: Option<&[String]>,
 ) -> Result<BTreeMap<String, String>, String> {
-    let mut map = BTreeMap::new();
-    match explicit_paths {
-        None => walk_dir_fingerprints(project_root, project_root, &mut map)?,
-        Some(paths) => {
-            for p in paths {
-                add_explicit_source(p, project_root, &mut map)?;
-            }
-        }
-    }
+    let canon_root = resolve_clean(project_root);
+    let root_cmp = norm_cmp_path(&canon_root);
+    let mut cache = load_hash_cache(&canon_root);
+    let map = source_fingerprint_with_cache(&canon_root, &root_cmp, explicit_paths, &mut cache)?;
+    save_hash_cache(&cache);
     Ok(map)
 }
 
@@ -435,10 +559,13 @@ fn validate_child_rel_path(rel_child: &str) -> Option<String> {
 }
 
 fn check_single_child_file(
-    artifact_parent: &Path,
+    art_parent: &Path,
+    art_parent_cmp: &str,
     rel_child: &str,
     exp_val: &Value,
-    project_root: &Path,
+    canon_root: &Path,
+    root_cmp: &str,
+    cache: &mut HashCache,
 ) -> (Option<String>, Option<String>) {
     let Some(exp_hash) = exp_val.as_str() else {
         return (Some("Child file path and hash must be strings".to_string()), None);
@@ -449,14 +576,18 @@ fn check_single_child_file(
     if !hex64_re().is_match(exp_hash) {
         return (Some(format!("Child file {} digest must be 64-hex SHA-256", rel_child)), None);
     }
-    let child_abs = resolve_under(artifact_parent, rel_child);
-    if !is_within(&child_abs, artifact_parent) || !is_within(&child_abs, project_root) {
+    let child_abs = resolve_under(art_parent, rel_child);
+    if !is_within_precomputed(&child_abs, art_parent_cmp) || !is_within_precomputed(&child_abs, root_cmp) {
         return (Some(format!("Child file {} escapes artifact directory", rel_child)), None);
     }
     if !child_abs.is_file() {
         return (None, Some(format!("Child file missing: {}", rel_child)));
     }
-    match hash_file(&child_abs) {
+    let res = match fast_rel_posix(&child_abs, canon_root, root_cmp) {
+        Some(rel) => hash_file_cached(&child_abs, &rel, None, cache),
+        None => hash_file(&child_abs),
+    };
+    match res {
         Ok(curr) if curr.eq_ignore_ascii_case(exp_hash) => (None, None),
         Ok(curr) => (None, Some(format!("Child file digest mismatch for {}: manifest {} != current {}", rel_child, exp_hash, curr))),
         Err(e) => (None, Some(format!("Error reading child file {}: {}", rel_child, e))),
@@ -464,9 +595,11 @@ fn check_single_child_file(
 }
 
 fn check_child_files(
-    project_root: &Path,
+    canon_root: &Path,
+    root_cmp: &str,
     art_path_val: Option<&Value>,
     data: &Map<String, Value>,
+    cache: &mut HashCache,
 ) -> (Vec<String>, Vec<String>) {
     let Some(cf_val) = data.get("child_files") else {
         return (vec![], vec![]);
@@ -480,11 +613,12 @@ fn check_child_files(
     let Some(art_str) = art_path_val.and_then(Value::as_str).filter(|s| !s.trim().is_empty()) else {
         return (vec![], vec![]);
     };
-    let art_abs = resolve_under(project_root, art_str);
-    let art_parent = art_abs.parent().unwrap_or(project_root);
+    let art_abs = resolve_under(canon_root, art_str);
+    let art_parent = resolve_clean(art_abs.parent().unwrap_or(canon_root));
+    let art_parent_cmp = norm_cmp_path(&art_parent);
     let (mut inv, mut stale) = (Vec::new(), Vec::new());
     for (rel_child, exp_val) in cf_map {
-        let (i_err, s_err) = check_single_child_file(art_parent, rel_child, exp_val, project_root);
+        let (i_err, s_err) = check_single_child_file(&art_parent, &art_parent_cmp, rel_child, exp_val, canon_root, root_cmp, cache);
         if let Some(e) = i_err {
             inv.push(e);
         }
@@ -495,7 +629,12 @@ fn check_child_files(
     (inv, stale)
 }
 
-fn check_source_files(project_root: &Path, data: &Map<String, Value>) -> (Vec<String>, Vec<String>) {
+fn check_source_files(
+    canon_root: &Path,
+    root_cmp: &str,
+    data: &Map<String, Value>,
+    cache: &mut HashCache,
+) -> (Vec<String>, Vec<String>) {
     let Some(sf_map) = data.get("source_files").and_then(Value::as_object) else {
         return (vec!["Missing or invalid source_files map in manifest".to_string()], vec![]);
     };
@@ -513,7 +652,7 @@ fn check_source_files(project_root: &Path, data: &Map<String, Value>) -> (Vec<St
         }
         Some(_) => return (vec!["source_paths must be a list/tuple if present in manifest".to_string()], vec![]),
     };
-    let current = match source_fingerprint(project_root, explicit_paths.as_deref()) {
+    let current = match source_fingerprint_with_cache(canon_root, root_cmp, explicit_paths.as_deref(), cache) {
         Ok(m) => m,
         Err(e) => return (vec![e], vec![]),
     };
@@ -562,13 +701,17 @@ fn collect_manifest_issues(
         inv.extend(ip);
         stale.extend(sp);
     }
+    let canon_root = resolve_clean(project_root);
+    let root_cmp = norm_cmp_path(&canon_root);
+    let mut cache = load_hash_cache(&canon_root);
     let (art_p, _) = extract_part_path_digest(data, "artifact");
-    let (ic, sc) = check_child_files(project_root, art_p, data);
+    let (ic, sc) = check_child_files(&canon_root, &root_cmp, art_p, data, &mut cache);
     inv.extend(ic);
     stale.extend(sc);
-    let (isrc, ssrc) = check_source_files(project_root, data);
+    let (isrc, ssrc) = check_source_files(&canon_root, &root_cmp, data, &mut cache);
     inv.extend(isrc);
     stale.extend(ssrc);
+    save_hash_cache(&cache);
     (inv, stale)
 }
 
@@ -992,6 +1135,20 @@ mod tests {
             ),
             1
         );
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_racy_clean_hash_cache_never_serves_stale_recent_edit() {
+        let tmp = env::temp_dir().join(format!("tdq_archify_racy_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let f = tmp.join("a.py");
+        write_file(&f, "x = 1\n");
+        let h1 = source_fingerprint(&tmp, None).unwrap()["a.py"].clone();
+        write_file(&f, "x = 2\n");
+        let h2 = source_fingerprint(&tmp, None).unwrap()["a.py"].clone();
+        assert_ne!(h1, h2);
         let _ = fs::remove_dir_all(&tmp);
     }
 }
