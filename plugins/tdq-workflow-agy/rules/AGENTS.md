@@ -1,4 +1,4 @@
-# TDQ Workflow — AGY-Native v2.0.1
+# TDQ Workflow — AGY-Native v2.1.0
 
 > Soul: **chất lượng > runtime > context cost** <!-- i18n-allow: canonical Soul line --> · Source of Truth: `skills/tdq-deep/references/soul.md`
 

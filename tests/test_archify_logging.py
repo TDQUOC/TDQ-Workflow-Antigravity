@@ -122,7 +122,16 @@ def _make_portal_bundle() -> tuple[dict[str, Any], dict[str, str], dict[str, dic
     node = _make_logic_node(
         "flow-root",
         slice_id="slice-root",
-        steps=[{"step_id": "s1", "label": "Run", "col": 0, "lane": "main", "target_node_id": None}],
+        steps=[
+            {
+                "step_id": "s1",
+                "label": "Run",
+                "summary": "Validates input payload and executes the primary flow.",
+                "col": 0,
+                "lane": "main",
+                "target_node_id": None,
+            }
+        ],
     )
     nodes = {"flow-root": node}
     slices = {
