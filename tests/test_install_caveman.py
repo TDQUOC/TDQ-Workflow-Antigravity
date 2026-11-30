@@ -111,12 +111,13 @@ def test_smoke_test_rust_binary_checks_version_and_session_start(
     fake_bin.write_bytes(b"stub")
     monkeypatch.setenv("TDQ_KHONG_CHAM_MAY", "1")
 
+    expected_ver = install._read_expected_version()
     calls: list[list[str]] = []
 
     def _fake_run_ok(cmd, **_kwargs):
         calls.append(list(cmd))
         if "--version" in cmd:
-            return subprocess.CompletedProcess(cmd, 0, stdout="tdq-dispatch 2.0.0 (abc123)\n", stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout=f"tdq-dispatch {expected_ver} (abc123)\n", stderr="")
         return subprocess.CompletedProcess(cmd, 0, stdout="{}\n", stderr="")
 
     with mock.patch.object(install.subprocess, "run", side_effect=_fake_run_ok):

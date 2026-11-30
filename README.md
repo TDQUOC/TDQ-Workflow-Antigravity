@@ -1,6 +1,6 @@
-# TDQ-Workflow — Hệ Điều Hành Spec-Driven & Kiến Trúc Cho Google Antigravity (`AGY-Native v2.0.0`)
+# TDQ-Workflow — Hệ Điều Hành Spec-Driven & Kiến Trúc Cho Google Antigravity (`AGY-Native v2.0.1`)
 
-![Version](https://img.shields.io/badge/version-2.0.0-2563eb?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-2.0.1-2563eb?style=for-the-badge)
 ![Tests](https://img.shields.io/badge/tests-pytest%20%2B%20cargo-16a34a?style=for-the-badge)
 ![Search](https://img.shields.io/badge/search-3--tier%20LSP%20%C2%B7%20Grep%20%C2%B7%20Graphify-0d9488?style=for-the-badge)
 ![Visual BA](https://img.shields.io/badge/archify-2--tier%20Personal%20BA%20%26%20Master%20Map-7c3aed?style=for-the-badge)
@@ -77,7 +77,7 @@ Intake ──► Quick Analyze ──► Mini-Plan ≤10 dòng (+ Flow HTML khi 
 Gõ kèm từ khóa "_tdq_direct" trong prompt ──► Tự động khảo sát & lập Mini-Plan ngay, chỉ dừng ở 1 cổng duyệt duy nhất.
 ```
 
-**Duyệt trực quan qua Native Question UI (kèm fallback chat):** Hệ thống ưu tiên mở khung câu hỏi và cổng duyệt native trên Antigravity/Claude Code (cổng tài liệu dài in tóm tắt kèm liên kết trước khi mở hộp chọn); trên công cụ dòng lệnh không có UI, bạn chỉ cần nhắn `"duyệt spec"`, `"duyệt plan"`, `"1a"` hoặc `"duyệt nhanh"`. Hệ thống lưu nguyên văn câu duyệt kèm chữ ký `sha256` của tài liệu vào `docs/tdq/state.json`.
+**Duyệt trực quan ngay trong Chat Turn (không popup che nội dung):** Các cổng duyệt tài liệu dài (`quick`, `spec`, `plan`, `commit`) luôn in tóm tắt dễ hiểu kèm liên kết ngay trong chat. Bạn đọc trọn vẹn rồi phản hồi `"duyệt spec"`, `"duyệt plan"`, `"1a"` hoặc `"duyệt"`. Hệ thống lưu nguyên văn câu duyệt kèm chữ ký `sha256` của tài liệu vào `docs/tdq/state.json`. Còn `ask_question` chỉ dành cho hỏi làm rõ ngắn hoặc bước setup.
 
 ---
 
@@ -142,24 +142,11 @@ python3 scripts/tdq_checkportable.py check
 
 ---
 
-## 5. Cài Đặt Plugin Trên 4 Nền Tảng (Hosts)
+## 5. Cài Đặt Plugin Cho Google Antigravity (`AGY-Native v2.0.1`)
 
-Mọi nền tảng đều đọc **cùng một thư mục `skills/` duy nhất** thông qua lớp adapter mỏng:
+`TDQ-Workflow` hiện tập trung thuần túy vào **Google Antigravity 2.0** với gói plugin gốc `plugins/tdq-workflow-agy/` (`tdq-workflow-agy` v`2.0.1`, `0` findings khi chạy `agy plugin validate --strict`). Khi cài xong, plugin kích hoạt tại `~/.gemini/config/plugins/tdq-workflow-agy` cho mọi workspace trên máy mà vẫn bảo toàn `GEMINI.md` và cấu hình Caveman MCP hiện có.
 
-| Host | Adapter trong Repo | Lệnh cài đặt nhanh |
-|---|---|---|
-| **Claude Code** | `.claude-plugin/` | `/plugin marketplace add TDQUOC/TDQ-Workflow` rồi `/plugin install tdq-workflow@tdq-local` |
-| **Codex** | `.agents/plugins/marketplace.json` + `.codex-plugin/plugin.json` | `codex plugin marketplace add TDQUOC/TDQ-Workflow` rồi `codex plugin add tdq-workflow@tdq-local` |
-| **OpenCode** | `.opencode/plugins/tdq-workflow.js` | Khai báo trong `opencode.json` (xem chi tiết tại [`.opencode/INSTALL.md`](.opencode/INSTALL.md)) |
-| **Antigravity** | `plugins/tdq-workflow-agy/` (Native `tdq-workflow-agy` v0.111.0, 0 findings `agy plugin validate`) | `python install.py` (User-Level) hoặc `python3 scripts/build_portable.py --sinh-agy` (xem hướng dẫn chi tiết bên dưới) |
-
-### Cài Đặt Bản Phát Hành User-Level Cho Google Antigravity Trên Máy Khác
-
-Bản phát hành này được đóng gói sẵn để **cài đặt trực tiếp vào cấp tài khoản người dùng (User-Level)** tại `~/.gemini/config/plugins/tdq-workflow-agy`. Khi đã cài, plugin sẽ tự động nhận diện và kích hoạt trên **mọi workspace và dự án** Antigravity của bạn.
-
-Bạn có thể cài đặt trên máy mới theo các cách đơn giản sau:
-
-#### Cách 1: Cài đặt User-Level 1 Lệnh bằng One-Click Installer (Khuyên dùng)
+### Cách 1: Cài đặt User-Level 1 Lệnh bằng One-Click Installer (Khuyên dùng)
 ```bash
 git clone https://github.com/TDQUOC/TDQ-Workflow-Antigravity.git
 cd TDQ-Workflow-Antigravity
@@ -172,23 +159,19 @@ cd TDQ-Workflow-Antigravity
 ./install.sh
 # hoặc: python3 install.py
 
-# Cập nhật nhanh khi repo có bản phát hành mới (git pull --ff-only + reinstall + enable):
+# Cập nhật nhanh khi repo có bản phát hành mới (giữ nguyên RTK / Caveman khi cần):
 .\install.ps1 -Update
 # hoặc: py -3 install.py --update
-# hoặc trên macOS / Linux: ./install.sh --update
 ```
-*Script tự động cài đặt toàn bộ plugin vào `~/.gemini/config/plugins/tdq-workflow-agy`, cấu hình các cổng hook tương thích OS, chạy `agy plugin validate` xác nhận 0 lỗi và tự động kích hoạt plugin.*
 
-#### Cách 2: Cài đặt User-Level qua CLI Antigravity (`agy`)
+### Cách 2: Cài đặt từ nhánh phát hành hoặc thư mục cục bộ qua `agy` CLI
 ```bash
-git clone https://github.com/TDQUOC/TDQ-Workflow-Antigravity.git
-agy plugin install ./TDQ-Workflow-Antigravity/plugins/tdq-workflow-agy
+agy plugin install https://github.com/TDQUOC/TDQ-Workflow-Antigravity/tree/release/antigravity
 agy plugin enable tdq-workflow-agy
 ```
-> *Lưu ý cập nhật trên Antigravity:* `agy plugin install` cài bản sao từ thư mục cục bộ và chưa hỗ trợ tự động cập nhật từ URL Git từ xa. Hãy chạy `py -3 install.py --update` (`.\install.ps1 -Update` / `./install.sh --update`) khi muốn kéo bản mới nhất về `~/.gemini/config/plugins/tdq-workflow-agy`.
 
-#### Cách 3: Khai báo Discovery (`plugins.json`) ở cấp Global hoặc Workspace
-Để trỏ trực tiếp tới thư mục `plugins/` (hỗ trợ đồng bộ ngay khi `git pull`), khai báo trong `~/.gemini/config/plugins.json` (cấp người dùng toàn cục) hoặc `.agents/plugins.json` (cấp workspace):
+### Cách 3: Khai báo Discovery (`plugins.json`) ở cấp Global hoặc Workspace
+Để trỏ trực tiếp tới thư mục `plugins/` khi phát triển tại chỗ, khai báo trong `~/.gemini/config/plugins.json` hoặc `.agents/plugins.json`:
 ```json
 {
   "entries": [
@@ -197,40 +180,21 @@ agy plugin enable tdq-workflow-agy
 }
 ```
 
-### Cấu hình tự động cập nhật cho Claude Code
-
-Thêm khối sau vào `.claude/settings.json` của dự án để tự động nhận bản cập nhật mới:
-
-```json
-{
-  "extraKnownMarketplaces": {
-    "tdq-local": {
-      "source": { "source": "github", "repo": "TDQUOC/TDQ-Workflow" },
-      "autoUpdate": true
-    }
-  },
-  "enabledPlugins": { "tdq-workflow@tdq-local": true }
-}
-```
-
-Chạy thẳng từ thư mục cục bộ khi phát triển: `claude --plugin-dir /đường/dẫn/tới/TDQ-Workflow`.
-
 ---
 
 ## 6. Cơ Chế Hook Giám Sát & Verify-by-Effect
 
-Hệ thống gồm 13 hooks lắng nghe trên 6 sự kiện vòng đời, kết hợp giữa lời nhắc điều hướng và cổng chặn bảo vệ:
+Hệ thống sử dụng `5` điểm móc O(1) gọi thẳng binary Rust `tdq-dispatch 2.0.1` trên `3` sự kiện (`SessionStart`, `PreToolUse`, `Stop`), kết hợp lời nhắc điều hướng nhẹ và cổng chặn an toàn:
 
 | Mã kiểm soát | Khi nào xuất hiện | Cơ chế xử lý của Agent |
 |---|---|---|
-| `TDQ:NEXT` | Đầu mỗi phiên hoặc đầu mỗi lượt làm việc | Đọc pha hiện tại và thực hiện đúng bước tiếp theo trong bảng pha |
-| `TDQ:SEARCH` | Gọi `grep` tìm mã nguồn khi chưa tra cứu tầng khái niệm | **Chặn cứng (Deny):** Buộc gọi `mcp__lsp__*` hoặc `graphify` trước để mở cửa sổ 10 lượt `grep` |
-| `TDQ:LSP` | Gọi `start_lsp` thiếu `language_id` hoặc sai thư mục gốc | **Chặn cứng (Deny):** Buộc truyền đủ cặp `(root_dir, language_id)` |
-| `TDQ:APPROVE` | Người dùng vừa nhắn duyệt hoặc agent chạm code khi chưa duyệt | Ghi nhận phê duyệt qua `tdq_state.py approve` trước khi làm việc tiếp |
-| `TDQ:TICK` | Sửa liên tiếp 3 lần mà chưa cập nhật tiến độ trong file Plan | Mở file Plan, đánh dấu `[~]` hoặc `[x]` ngay khi bài kiểm của task đạt xanh |
-| `TDQ:WORKTREE` | Còn nhánh con trong `.tdq-worktrees/` chưa dọn sau khi chạy Team Mode | Chạy `python3 scripts/tdq_team.py sweep` để đối soát và thu hồi worktree |
-| `TDQ:STATE` | Cố tình ghi đè `docs/tdq/state.json` bằng lệnh shell | Chỉ được phép cập nhật trạng thái thông qua CLI `scripts/tdq_state.py` |
-| `TDQ:LOG` | Kết thúc lượt có thay đổi tệp nhưng chưa ghi nhật ký `docs/workinglog/` | **Chặn cổng Stop:** Buộc gọi `python3 scripts/tdq_finish.py --files ... --log "..."` |
+| `TDQ:NEXT` | Đầu phiên hoặc khi còn request đang mở | Đọc pha hiện tại và thực hiện đúng bước kế tiếp trong bảng pha |
+| `TDQ:SEARCH` | Nhắc thứ tự tìm kiếm chuẩn | Ưu tiên `LSP` → `Grep` → `Graphify` và đối soát `skill_inventory.py --match` |
+| `TDQ:MCP-POLICY` | Gọi công cụ MCP nguy hiểm chưa tin cậy | Bảo vệ theo cấp tin cậy `~/.tdq/mcp-policy.json` (`mcp_policy.py approve --server <name>`) |
+| `TDQ:APPROVE` | Chạm code khi chưa duyệt Spec/Plan/Quick | Trình bày tóm tắt + liên kết ngay trong Chat Turn và chờ bạn nhắn duyệt |
+| `TDQ:TICK` | Sửa file khi Plan chưa có `[~]` / `[>]` | Mở file Plan, đánh dấu `[~]` trước khi sửa và `[x]` ngay khi test đạt xanh |
+| `TDQ:STATE` | Cố tình ghi đè `state.json` / `mcp-policy.json` qua shell | Chỉ cập nhật trạng thái thông qua CLI `scripts/tdq_state.py` / `mcp_policy.py` |
+| `TDQ:LOG` | Kết thúc lượt ở Deep/Express chưa chốt sổ | Chạy `tdq_finish.py` kiểm định lint, ghi nhật ký `docs/workinglog/` và Archify |
 
 ---
 
@@ -238,13 +202,14 @@ Hệ thống gồm 13 hooks lắng nghe trên 6 sự kiện vòng đời, kết 
 
 | Thư mục | Vai trò & Thành phần |
 |---|---|
-| `skills/` (11) | `tdq-intake`, `tdq-spec`, `tdq-plan`, `tdq-build`, `tdq-lean`, `tdq-status`, `tdq-check-status`, `tdq-conventions`, `tdq-setup`, `tdq-browser-research`, `tdq-browser-test` |
-| `agents/` (8) | `tdq-reviewer`, `tdq-implementer`, `tdq-qc-tester`, `tdq-refactor-cleaner`, `tdq-security-reviewer`, `tdq-build-resolver`, `tdq-explorer`, `tdq-debugger` |
-| `hooks/` (16 trên 8 sự kiện) | `session_start`, `subagent_start`, `subagent_stop`, `prompt_context`, `search_observe` (3 sự kiện), `edit_gate`, `bash_gate`, `read_gate`, `search_gate`, `lsp_gate`, `ask_gate`, `stop_gate` (10 nhánh nóng qua `tdq_claude_hook_launcher.mjs` → Rust + fallback Python) |
-| `scripts/` (73) | Tầng CLI lõi: `tdq_state.py`, `tdq_finish.py`, `tdq_test.py`, `tdq_team.py`, `tdq_archify.py`, `archify_delivery.py`, `archify_model.py`, `archify_artifacts.py`, `tdq_lsp.py`, `tdq_setup.py`, `doc_lint.py`, `token_budget.py`, `build_portable.py`... |
+| `plugins/tdq-workflow-agy/` | Gói plugin AGY-Native chuẩn phát hành (`plugin.json`, `hooks.json`, `mcp_config.json`, `rules/`, `skills/`, `agents/`, `scripts/`, `bin/`) |
+| `skills/` (5) | `tdq-deep`, `tdq-spec`, `tdq-plan`, `tdq-qc-report`, `tdq-setup` (progressive loading + auto-skill 4 gốc) |
+| `agents/` (4) | `tdq-explorer` (`model: flash`), `tdq-implementer`, `tdq-qc-tester`, `tdq-reviewer` (host-enforced read-only) |
+| `hooks/rust/tdq-dispatch/` | Lõi Rust `tdq-dispatch 2.0.1` thay thế toàn bộ hook Python cũ |
+| `scripts/` (SSOT) | Đồng bộ `0` sai lệch từ `plugins/tdq-workflow-agy/scripts/` qua `sync_plugin_scripts.py` (`tdq_state.py`, `tdq_finish.py`, `tdq_test.py`, `tdq_archify.py`, `skill_inventory.py`, `doc_lint.py`...) |
 | `docs/architecture/` | Cổng thông tin **Master Map** (`index.html`, 4 bản đồ tương tác `.html` và `manifest.json`) |
 | `docs/tdq/` | Hồ sơ theo từng request (`brief/`, `spec/`, `plan/`, `qc/`, `reports/`, `state.json`, `token-budget.json`) |
-| `tests/` | Hơn 5.000 bài kiểm tự động (`5.212 passed`) khóa toàn bộ hợp đồng CLI, Hooks, Archify, Đa nền tảng và Luật ngôn ngữ |
+| `tests/` | Bộ kiểm thử `pytest` (`--dist=loadgroup`) + `76` Rust unit test khóa hợp đồng CLI, Hooks, Bảo mật, Auto-Skill và Luật ngôn ngữ |
 
 ---
 
@@ -266,8 +231,8 @@ python3 scripts/tdq_test.py tron-bo
 python3 scripts/tdq_finish.py --files <danh-sách-file> --log "<tóm tắt công việc>"
 ```
 
-### Quy trình Bump Version & Phát hành
+### Quy trình Bump Version & Phát hành (`AGY-Native`)
 
-1. Cập nhật cùng một số `version` trong `.claude-plugin/plugin.json` và `.codex-plugin/plugin.json`.
-2. Ghi mục thay đổi mới lên đầu tệp `CHANGELOG.md` (giữ tổng số dòng dưới 500 theo luật R6).
-3. Chạy `python3 scripts/build_portable.py --sinh-main` để xuất bản nhánh `main` tinh gọn từ nhánh phát triển `dev`.
+1. Nâng đồng bộ chuỗi phiên bản trong `Cargo.toml`, `plugins/tdq-workflow-agy/`, `tools/patches/`, `install.py`, `tdq_rust_cli.py`, `docs/tdq/.tdq-phat-hanh.json`, và chạy `scripts/sync_plugin_scripts.py`.
+2. Biên dịch và chạy `cargo clippy` + `cargo test --locked` cho `tdq-dispatch` trên `Windows x64`, `Linux musl`, `macOS arm64`; chạy trọn bộ `pytest -n auto --dist=loadgroup` và `agy plugin validate --strict`.
+3. Ghi mục thay đổi mới lên đầu `CHANGELOG.md` (`<= 500` dòng theo luật R6), đồng bộ `tdq_archify.py sync-master`, xuất nhánh `main` (thuần AGY-Native) và `release/antigravity` từ `plugins/tdq-workflow-agy/`, gắn tag `vX.Y.Z` và phát hành GitHub Release.

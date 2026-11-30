@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "cdfd8e76-d798-44b8-adcf-b5c96411ece4",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\artifacts\\2026-11-30-1237-bump-release-v201\\plan-flow.archify.md",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\plan\\.tmp.2026-11-30-1237-bump-release-v201-flow.b98dbb95a477488b8c96d26bc7663d83.html",
+  "specification": {
+    "sha256": "6afcefc612e32145482bdd6fcd2f8494f7566b98991da4fa4fb9996080123a8c",
+    "bytes": 976
+  },
+  "artifact": {
+    "sha256": "9d52646b524f1e935ae3d39b83c71ef9b53442e1cbddd8e35c9503e27bbcae89",
+    "bytes": 495355
+  },
+  "explainer": {
+    "preparedSha256": "70aa139415a127f7c28804139df20e7fdb3ce612a5a6b4826d372a3fc763f031",
+    "dependencies": [
+      {
+        "kind": "diagram-spec",
+        "id": "release-v201-flow",
+        "inline": true,
+        "sha256": "1b7185c8278b083abb6045c5000e8ef6fa678ad270ee353dd3837bf840ee7b7e",
+        "bytes": 1409
+      }
+    ]
+  }
+}
