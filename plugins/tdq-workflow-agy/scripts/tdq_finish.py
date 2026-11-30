@@ -19,21 +19,29 @@ Env: TDQ_PROJECT_DIR anchors the project; TDQ_LOG=0 silences the log.
 import argparse
 import json
 import os
-from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 from datetime import datetime
-import utf8_io  # noqa: E402,F401 — imported for its side effect: stdout/stderr become UTF-8
+from pathlib import Path
+
+import utf8_io  # noqa: F401 — imported for its side effect: stdout/stderr become UTF-8
 
 CODE_EXT = {".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".rb",
             ".php", ".c", ".h", ".cpp", ".swift", ".kt", ".lua", ".sh"}
+DOC_URL_EXT = frozenset({".html", ".htm", ".md"})
+ROOT_DOC_FILES = frozenset({"README.md", "CHANGELOG.md"})
+_ARCHIFY_BINDING_RE = re.compile(
+    r"<!--\s*tdq-archify-binding:start\s*-->.*?<!--\s*manifest:\s*([^\s>]+)\s*-->.*?<!--\s*tdq-archify-binding:end\s*-->",
+    re.DOTALL,
+)
 STEP_TIMEOUT = 120
 GRAPHIFY_TIMEOUT = 300
 MAX_SHORT_OUT = 200
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS_DIR)
-import tdq_ten_lenh  # noqa: E402
+import tdq_ten_lenh
 
 
 def _now():
@@ -84,7 +92,7 @@ def _changed_files(project):
     if os.name == "nt":
         kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     try:
-        p = subprocess.run(["git", "-c", "core.quotepath=false", "status", "--porcelain", "-z"], **kw)
+        p = subprocess.run(["git", "-c", "core.quotepath=false", "status", "--porcelain", "-z"], check=False, **kw)
     except (OSError, subprocess.TimeoutExpired):
         return []
     if p.returncode != 0:
@@ -286,6 +294,91 @@ def step_archify(project, phase=None):
     return Step("archify", "fail", f"unknown status: {status_val}")
 
 
+def _is_allowed_doc_path(root, candidate):
+    """Return resolved Path when candidate is an allowed preview doc inside root."""
+    if candidate.is_symlink() or not candidate.is_file():
+        return None
+    if candidate.suffix.lower() not in DOC_URL_EXT:
+        return None
+    try:
+        resolved = candidate.resolve()
+        rel = resolved.relative_to(root)
+    except (OSError, ValueError):
+        return None
+    parts = rel.parts
+    in_docs = len(parts) > 1 and parts[0] == "docs"
+    in_root = len(parts) == 1 and parts[0] in ROOT_DOC_FILES
+    return resolved if (in_docs or in_root) else None
+
+
+def _bound_archify_html(root, md_path):
+    """Extract bound Archify HTML path from a Markdown file's binding comment, if present."""
+    try:
+        text = md_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    match = _ARCHIFY_BINDING_RE.search(text)
+    if not match:
+        return None
+    man_path = (md_path.parent / match.group(1)).resolve()
+    try:
+        man_path.relative_to(root)
+        data = json.loads(man_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    art_rel = data.get("artifact_path") if isinstance(data, dict) else None
+    if not isinstance(art_rel, str) or not art_rel.strip():
+        return None
+    art_path = Path(art_rel)
+    if not art_path.is_absolute():
+        art_path = root / art_path
+    resolved = _is_allowed_doc_path(root, art_path)
+    return resolved if resolved and resolved.suffix.lower() in (".html", ".htm") else None
+
+
+def _collect_doc_urls(project, files):
+    """Resolve paired file:/// and Tailscale/LAN URLs for changed .html/.md docs without spawning."""
+    root = Path(project).resolve()
+    doc_files, seen = [], set()
+    for raw in files:
+        resolved = _is_allowed_doc_path(root, Path(raw))
+        if resolved and resolved not in seen:
+            seen.add(resolved)
+            doc_files.append(resolved)
+    for md_doc in [p for p in doc_files if p.suffix.lower() == ".md"]:
+        bound = _bound_archify_html(root, md_doc)
+        if bound and bound not in seen:
+            seen.add(bound)
+            doc_files.append(bound)
+    if not doc_files:
+        return []
+    try:
+        import tdq_doc_server
+    except ImportError as exc:
+        _log(f"doc-urls skipped: tdq_doc_server unavailable ({exc})")
+        return []
+    try:
+        return tdq_doc_server.build_doc_urls(root, doc_files, ensure=False)
+    except (OSError, ValueError, RuntimeError) as exc:
+        _log(f"doc-urls error: {exc}")
+        return []
+
+
+def _emit_doc_urls(project, files, *, print_stdout):
+    """Emit paired doc URLs to stderr log and optionally print URLs block to stdout."""
+    if not print_stdout and not _log_enabled():
+        return
+    urls = _collect_doc_urls(project, files)
+    if not urls:
+        return
+    for item in urls:
+        _log(f"url → {item['markdown_pair']} ({item['source']})")
+    if print_stdout:
+        print("URLs:")
+        for item in urls:
+            print(f"  - {item['markdown_pair']}")
+
+
 def summarize(steps):
     """One line of at most 200 characters for the everything-passed case."""
     mark = "✗" if any(s.status == "fail" for s in steps) else "✓"
@@ -303,6 +396,8 @@ def parse_args(argv):
                     help="the files just edited; left out, they come from `git status --porcelain`")
     ap.add_argument("--dry-run", action="store_true", help="print the 1-line intention, write nothing")
     ap.add_argument("--verbose", action="store_true", help="print the detail of every step")
+    ap.add_argument("--urls", "--print-urls", dest="print_urls", action="store_true",
+                    help="print paired file:/// and Tailscale/LAN URLs for changed .html/.md docs")
     return ap.parse_args(argv)
 
 
@@ -341,6 +436,7 @@ def main(argv):
     if args.verbose or failed or stale:
         for s in (steps if args.verbose else (failed + stale)):
             print(f"  - {s.line()}")
+    _emit_doc_urls(project, files, print_stdout=args.print_urls)
     _log(f"done · {len(failed)} step(s) failed")
     return 1 if failed else 0
 

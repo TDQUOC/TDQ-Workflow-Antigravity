@@ -56,10 +56,10 @@ SKILL_LINE_LIMITS = {
     # into the lane question are runtime-tier rules — they run on EVERY request, so they sit
     # in the body. The long form (commands, the five types, the naming rule) already lives in
     # references/nhanh-request.md; what stays here is the short form that must be read anyway.
-    # 2026-09-23: 135 → 140. Bước 5c (hỏi mức QC) chạy trên MỌI request và phải nằm ở thân
-    # skill, vì nó là thứ quyết định phase `qc` chạy bao nhiêu. Phần dài (ba lựa chọn, luật
-    # không bày `off`, lệnh ghi state) nằm ở references/analyze-full.md; ở đây chỉ còn dòng
-    # ngắn nhất. Trần là ràng buộc tầng 3 của soul.md — chạm trần thì nâng trần, không nén luật.
+    # 2026-09-23: 135 → 140. Step 5c (ask QC level) runs on EVERY request and must stay in
+    # the skill body, as it determines how much of phase `qc` runs. The long form (three
+    # choices, never offering `off`, state command) lives in references/analyze-full.md; only
+    # the shortest line stays here. A cap is a tier-3 constraint in soul.md — raise it, never compress rules.
     "tdq-intake": 148,
     "tdq-spec": 100,
     # 2026-08-18: 100 → 110. The mode proposal moved from eyeballing the task count to
@@ -961,13 +961,13 @@ def _check_model_effort_section(doc, out):
         if heading_idx is not None:
             section_lines.append(line.lower())
     if heading_idx is None:
-        _report(out, doc, 0, "R15", "plan missing required '## Phân bổ Model & Effort' section")
+        _report(out, doc, 0, "R15", "plan missing required '## Phân bổ Model & Effort' section")  # i18n-allow
         return
     body = "\n".join(section_lines)
     missing = [phase for phase in ("implement", "qc", "report") if phase not in body]
     if missing:
         _report(out, doc, heading_idx, "R15",
-                f"'## Phân bổ Model & Effort' missing phase allocation(s): {', '.join(missing)}")
+                f"'## Phân bổ Model & Effort' missing phase allocation(s): {', '.join(missing)}")  # i18n-allow
 
 
 def r15_loi(doc: Doc, check_dir: bool = True) -> list[str]:
@@ -1478,7 +1478,7 @@ R14_COT_PASS = ("điều kiện pass", "pass condition", "pass criteria")  # i18
 R14_COT_DO = ("đo trước", "measured before", "prior measurement", "measurement")  # i18n-allow
 R14_COT_DU_PHONG = ("dự phòng nếu trượt", "fallback")  # i18n-allow
 # A number not glued to a word, a decimal or a section sign: `Q12`, `R14`, `v0.3.3` and
-# `§2 dòng 1` (a pointer to section 2, not "2 lines") never read as a threshold.
+# `§2 dòng 1` (a pointer to section 2, not "2 lines") never read as a threshold.  # i18n-allow
 R14_SO = r"(?<![\w.,§])(\d+(?:[.,]\d+)*)(?![\w.,]*\d)"
 R14_DON_VI = r"(?:MB|GB|KB|%|ms|giây|phút|token|ký tự|dòng|s)(?!\w)"  # i18n-allow
 # A comparator followed by a number. `->` / `=>` are arrows, not "greater than".
@@ -1774,6 +1774,387 @@ def rule_r16(doc, out):
         _report(out, doc, so_dong - 1, "R16", msg)
 
 
+# --------------------- R18: Zone-1 content quality gate on spec, plan, and reports
+
+R18_MOC = "2026-11-30-1607"
+R18_MAX_ITEM_WORDS = 60
+R18_MAX_BACKTICKS_PER_100 = 3
+R18_MIN_WORDS_FOR_DENSITY = 20
+R18_VAGUE_PHRASES = (
+    "còn vài lỗi",  # i18n-allow
+    "được cải thiện tốt hơn",  # i18n-allow
+    "nhiều vấn đề liên quan",  # i18n-allow
+    "đã xử lý xong các lỗi",  # i18n-allow
+    "cải thiện hiệu năng chung",  # i18n-allow
+    "fixed some issues",
+    "improved various things",
+    "several related issues",
+)
+_R18_SCOPE_RE = re.compile(r"(?:^|/)docs/tdq/(spec|plan|reports)/[^/]+$")
+_R18_ALLOW_RE = re.compile(r"<!--\s*(?:doc-lint:\s*)?allow\s+(R\d+)(?![0-9])[^>]*-->")
+_R18_CALLOUT_RE = re.compile(
+    r"^\s*>\s*\*\*(?:Tóm tắt dễ hiểu|Plain summary):\*\*\s*(.*)$",  # i18n-allow
+    re.IGNORECASE,
+)
+_R18_REPORT_L2_RE = re.compile(
+    r"^(?:#{2,3}\s+(?:[34]\.(?:\s|$)|đã\s+test\s+gì\b|what\s+was\s+tested\b|"  # i18n-allow
+    r"chi\s+tiết\s+kỹ\s+thuật\b|technical\s+details\b|thời\s+gian\b|timing\b)"  # i18n-allow
+    r"|\*\*(?:đã\s+test\s+gì|what\s+was\s+tested)\b)",  # i18n-allow
+    re.IGNORECASE,
+)
+_R18_SPEC_ZONE1_H2_RE = re.compile(
+    r"^##\s+(?:1(?:\.|\s|$)|2c(?:\.|\s|$)|3d(?:\.|\s|$))",
+    re.IGNORECASE,
+)
+_R18_PLAN_ZONE1_H2_RE = re.compile(
+    r"^##\s+(?:thiết\s+kế\s+trước\s+vs\s+sau|trước\s+vs\s+sau|before\s+(?:vs\.?|&)\s+after)\b",  # i18n-allow
+    re.IGNORECASE,
+)
+_R18_META_LINE_RE = re.compile(
+    r"^(?:[-*]\s+)?(?:\*\*)?"
+    r"(?:ngày|date|soul|lane|work\s+kind|mode\s+thực\s+thi|execution\s+mode|"  # i18n-allow
+    r"trạng\s+thái(?:\s+plan|\s+spec)?|status|req|request|mã\s+yêu\s+cầu|"  # i18n-allow
+    r"nhánh|branch|gói\s+cài\s+đặt(?:\s+cục\s+bộ)?|tệp\s+liên\s+quan|related\s+files)"  # i18n-allow
+    r"(?:\*\*)?\s*:",
+    re.IGNORECASE,
+)
+_R18_MD_LINK_RE = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
+_R18_LIST_PREFIX_RE = re.compile(r"^(?:[-*]|\d+\.)\s+")
+_R18_RAW_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9_:/.-])(?:"
+    r"(?:[A-Za-z0-9_.-]+[/\\])+[A-Za-z0-9_.-]*[A-Za-z0-9_-]\.[A-Za-z][A-Za-z0-9]{0,7}"
+    r"|[a-z_][a-z0-9_-]*(?:/[a-z0-9_.-]+)+/"
+    r")(?![A-Za-z0-9_/-]|\.[A-Za-z0-9])"
+)
+_R18_FUNC_CALL_RE = re.compile(r"(?<![A-Za-z0-9_])_?[a-z][a-z0-9]*(?:_[a-z0-9]+)+\([^)\n]*\)")
+_R18_CLI_FLAG_RE = re.compile(r"(?<![A-Za-z0-9_-])--[a-z][a-z0-9-]+(?![A-Za-z0-9_-])")
+_R18_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?…])\s+")
+_R18_CONCRETE_NUM_RE = re.compile(r"(?<![A-Za-z_.])\d+")
+_R18_VAGUE_RES = tuple(
+    (phrase, re.compile(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", re.IGNORECASE))
+    for phrase in R18_VAGUE_PHRASES
+)
+
+
+def _r18_infer_bare_kind(lines):
+    """Infer spec/plan/reports when `r18_loi` receives a bare slug filename."""
+    for line in lines[:10]:
+        s = line.lstrip()
+        if s.startswith("# "):
+            head = s[2:].strip().upper()
+            if head.startswith("SPEC"):
+                return "spec"
+            if head.startswith(("PLAN", "QUICK")):
+                return "plan"
+            break
+    return "reports"
+
+
+def _r18_doc_kind(ten_file, lines):
+    """Return 'spec'|'plan'|'reports' when `ten_file` is in R18 scope (>= R18_MOC), else None."""
+    norm = ten_file.replace("\\", "/")
+    ten = posixpath.basename(norm)
+    if not ten.endswith(".md") or not R14_SLUG.match(ten) or ten[:15] < R18_MOC:
+        return None
+    parent_dir = posixpath.dirname(norm)
+    if not parent_dir:
+        return _r18_infer_bare_kind(lines)
+    if "docs/tdq/" in norm:
+        match = _R18_SCOPE_RE.search(norm)
+        return match.group(1) if match else None
+    folder = posixpath.basename(parent_dir)
+    return folder if folder in R16_TARGET_DIRS else None
+
+
+def _r18_has_allow(line):
+    """Return True when `line` contains an R18 allow comment."""
+    found = ALLOW.search(line)
+    if found and found.group(1) == "R18":
+        return True
+    return any(m.group(1) == "R18" for m in _R18_ALLOW_RE.finditer(line))
+
+
+def _r18_line_allowed(lines, idx):
+    """Return True when `allow R18` sits on line 0 or immediately above `idx`."""
+    if not lines:
+        return False
+    if _r18_has_allow(lines[0]):
+        return True
+    return idx > 0 and _r18_has_allow(lines[idx - 1])
+
+
+def _r18_fenced_and_clean(lines):
+    """Return (fenced_flags, comment_masked_lines) preserving exact 0-based line indices."""
+    fenced_flags = []
+    clean_lines = []
+    fenced = False
+    in_comment = False
+    for line in lines:
+        if FENCE.match(line):
+            fenced = not fenced
+            fenced_flags.append(True)
+            clean_lines.append("")
+            continue
+        fenced_flags.append(fenced)
+        if fenced:
+            clean_lines.append("")
+            continue
+        text = line
+        if in_comment:
+            end = text.find("-->")
+            if end == -1:
+                clean_lines.append("")
+                continue
+            text, in_comment = text[end + 3:], False
+        text = HTML_COMMENT.sub(" ", text)
+        start = text.find("<!--")
+        if start != -1:
+            text, in_comment = text[:start], True
+        clean_lines.append(text)
+    return fenced_flags, clean_lines
+
+
+def _r18_report_indices(clean_lines, fenced):
+    """Return (callout_stop_idx, zone1_indices) after H1 and before Layer-2 markers."""
+    start = 0
+    for idx, line in enumerate(clean_lines):
+        if not fenced[idx] and line.startswith("# "):
+            start = idx + 1
+            break
+    indices = []
+    stop = len(clean_lines)
+    for idx in range(start, len(clean_lines)):
+        if fenced[idx]:
+            continue
+        if _R18_REPORT_L2_RE.match(clean_lines[idx].strip()):
+            stop = idx
+            break
+        indices.append(idx)
+    return stop, indices
+
+
+def _r18_section_indices(clean_lines, fenced, h2_re):
+    """Return (first_h2_idx, zone1_indices) inside H2 sections matching `h2_re`."""
+    callout_stop = len(clean_lines)
+    in_zone = False
+    indices = []
+    for idx, line in enumerate(clean_lines):
+        if fenced[idx]:
+            continue
+        m = HEADING.match(line)
+        if m and len(m.group(1)) == 2:
+            if callout_stop == len(clean_lines):
+                callout_stop = idx
+            in_zone = bool(h2_re.match(line))
+            continue
+        if in_zone and not m:
+            indices.append(idx)
+    return callout_stop, indices
+
+
+def _r18_zone1_indices(clean_lines, fenced, kind):
+    """Return (callout_stop_idx, zone1_candidate_indices) for report, spec, or plan."""
+    if kind == "reports":
+        return _r18_report_indices(clean_lines, fenced)
+    h2_re = _R18_SPEC_ZONE1_H2_RE if kind == "spec" else _R18_PLAN_ZONE1_H2_RE
+    return _r18_section_indices(clean_lines, fenced, h2_re)
+
+
+def _r18_extract_callout(clean_lines, fenced, stop_idx):
+    """Return (start_idx, body_text, line_indices) for the summary callout, else None."""
+    for idx in range(stop_idx):
+        if fenced[idx]:
+            continue
+        match = _R18_CALLOUT_RE.match(clean_lines[idx])
+        if not match:
+            continue
+        parts = [match.group(1).strip()]
+        used = {idx}
+        for nxt in range(idx + 1, stop_idx):
+            if fenced[nxt] or not clean_lines[nxt].lstrip().startswith(">"):
+                break
+            inner = clean_lines[nxt].lstrip()[1:].strip()
+            if _R16_BOLD_LABEL_RE.match(inner):
+                break
+            used.add(nxt)
+            if inner:
+                parts.append(inner)
+        return idx, " ".join(p for p in parts if p), used
+    return None
+
+
+def _r18_sanitize_line(line):
+    """Return prose text with Markdown link targets stripped, or None for skipped lines."""
+    stripped = line.strip()
+    if not stripped or stripped.startswith(("|", ">")) or HEADING.match(stripped):
+        return None
+    if re.fullmatch(r"[-*_]{3,}", stripped):
+        return None
+    if _R15_TASK_RE.match(stripped) or _R18_META_LINE_RE.match(stripped):
+        return None
+    sanitized = _R18_MD_LINK_RE.sub(r"\1", stripped)
+    prose = _R18_LIST_PREFIX_RE.sub("", sanitized).strip()
+    return prose or None
+
+
+def _r18_check_callout_vague(lines, callout, loi):
+    """Check (d): flag hollow boilerplate phrases in summary callout unless concrete or waived."""
+    if callout is None:
+        return
+    start_idx, raw_body, _ = callout
+    if _r18_line_allowed(lines, start_idx):
+        return
+    sanitized = _R18_MD_LINK_RE.sub(r"\1", raw_body)
+    plain = sanitized.replace("`", "")
+    seen = set()
+    for sentence in _R18_SENTENCE_SPLIT_RE.split(plain):
+        if _R18_CONCRETE_NUM_RE.search(sentence):
+            continue
+        for phrase, rx in _R18_VAGUE_RES:
+            if phrase not in seen and rx.search(sentence):
+                seen.add(phrase)
+                loi.append((
+                    start_idx + 1,
+                    (
+                        f"summary callout uses vague boilerplate phrase \"{phrase}\" "
+                        "— state concrete changes or measured numbers"
+                    ),
+                ))
+
+
+def _r18_check_raw_tech(text, line_no, loi):
+    """Check (c): flag raw multi-segment paths, snake_case() calls, and --cli-flags."""
+    m_path = _R18_RAW_PATH_RE.search(text)
+    if m_path:
+        loi.append((
+            line_no,
+            f"Zone-1 prose contains raw file path `{m_path.group(0)}` — move paths to Zone 2",
+        ))
+    m_func = _R18_FUNC_CALL_RE.search(text)
+    if m_func:
+        loi.append((
+            line_no,
+            f"Zone-1 prose contains raw function call `{m_func.group(0)}` — describe behavior in plain prose",
+        ))
+    m_flag = _R18_CLI_FLAG_RE.search(text)
+    if m_flag:
+        loi.append((
+            line_no,
+            f"Zone-1 prose contains raw CLI flag `{m_flag.group(0)}` — move CLI flags to Zone 2",
+        ))
+
+
+def _r18_check_density(lines, first_idx, total_words, total_bt, loi):
+    """Check (b): flag Zone-1 backtick density exceeding R18_MAX_BACKTICKS_PER_100."""
+    if first_idx is None or total_words < R18_MIN_WORDS_FOR_DENSITY:
+        return
+    if total_bt * 100 <= R18_MAX_BACKTICKS_PER_100 * total_words:
+        return
+    if _r18_line_allowed(lines, first_idx):
+        return
+    rate = total_bt * 100.0 / total_words
+    loi.append((
+        first_idx + 1,
+        (
+            f"Zone-1 backtick density {total_bt}/{total_words}w "
+            f"({rate:.1f}/100w > {R18_MAX_BACKTICKS_PER_100}/100w) — reduce inline code in Zone 1"
+        ),
+    ))
+
+
+_R18_BULLET_START_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+
+
+def _r18_group_zone1_items(lines, clean_lines, callout_used, indices):
+    """Group consecutive wrapped Zone-1 lines into logical bullet or paragraph items."""
+    groups = []
+    cur_start = None
+    cur_parts = []
+    prev_idx = None
+    for idx in indices:
+        if idx in callout_used or _r18_line_allowed(lines, idx):
+            if cur_parts:
+                groups.append((cur_start, " ".join(cur_parts)))
+                cur_start, cur_parts = None, []
+            prev_idx = None
+            continue
+        prose = _r18_sanitize_line(clean_lines[idx])
+        if prose is None:
+            if cur_parts:
+                groups.append((cur_start, " ".join(cur_parts)))
+                cur_start, cur_parts = None, []
+            prev_idx = None
+            continue
+        is_new_bullet = bool(_R18_BULLET_START_RE.match(clean_lines[idx]))
+        if cur_parts and prev_idx is not None and idx == prev_idx + 1 and not is_new_bullet:
+            cur_parts.append(prose)
+        else:
+            if cur_parts:
+                groups.append((cur_start, " ".join(cur_parts)))
+            cur_start = idx
+            cur_parts = [prose]
+        prev_idx = idx
+    if cur_parts:
+        groups.append((cur_start, " ".join(cur_parts)))
+    return groups
+
+
+def _r18_check_zone1_items(lines, clean_lines, callout, indices, loi):
+    """Run Checks (a) wall-of-text, (b) backtick density, and (c) raw identifiers on Zone 1."""
+    total_words = 0
+    total_bt = 0
+    first_idx = None
+    callout_used = callout[2] if callout else set()
+
+    if callout is not None and not _r18_line_allowed(lines, callout[0]):
+        first_idx = callout[0]
+        c_sanitized = _R18_MD_LINK_RE.sub(r"\1", callout[1]).strip()
+        total_words += len(c_sanitized.replace("`", "").split())
+        total_bt += len(INLINE_CODE.findall(c_sanitized))
+        _r18_check_raw_tech(c_sanitized, callout[0] + 1, loi)
+
+    for start_idx, block in _r18_group_zone1_items(lines, clean_lines, callout_used, indices):
+        if first_idx is None:
+            first_idx = start_idx
+        words = len(block.replace("`", "").split())
+        total_words += words
+        total_bt += len(INLINE_CODE.findall(block))
+        if words > R18_MAX_ITEM_WORDS:
+            loi.append((
+                start_idx + 1,
+                f"Zone-1 item has {words} words (> {R18_MAX_ITEM_WORDS}) — split wall-of-text into shorter points",
+            ))
+        _r18_check_raw_tech(block, start_idx + 1, loi)
+
+    _r18_check_density(lines, first_idx, total_words, total_bt, loi)
+
+
+def r18_loi(text, ten_file):
+    """-> [(line_number, message)] for R18 Zone-1 content quality on spec, plan, and reports."""
+    lines = text.splitlines()
+    kind = _r18_doc_kind(ten_file, lines)
+    if kind is None:
+        return []
+    fenced, clean_lines = _r18_fenced_and_clean(lines)
+    callout_stop, indices = _r18_zone1_indices(clean_lines, fenced, kind)
+    callout = _r18_extract_callout(clean_lines, fenced, callout_stop)
+    loi = []
+    _r18_check_callout_vague(lines, callout, loi)
+    _r18_check_zone1_items(lines, clean_lines, callout, indices, loi)
+    return loi
+
+
+def rule_r18(doc, out):
+    """Enforce Zone-1 content quality on spec/, plan/, and reports/ from R18_MOC onward."""
+    abs_norm = os.path.abspath(doc.path).replace("\\", "/")
+    if not _R16_SCOPE_RE.search(abs_norm):
+        return
+    loi = r18_loi("\n".join(doc.lines), doc.path)
+    _log(f"R18 {os.path.basename(doc.path)} → {len(loi)} finding(s)")
+    for so_dong, msg in loi:
+        _report(out, doc, so_dong - 1, "R18", msg)
+
+
 def lint_file(path):
     doc = Doc(path)
     out = []
@@ -1784,7 +2165,7 @@ def lint_file(path):
     abs_path = os.path.abspath(path)
     is_output = any(f"{os.sep}{d}{os.sep}" in abs_path for d in OUTPUT_DIRS)
     if is_output:
-        for rule in (rule_r8, rule_r10, rule_r11, rule_r12, rule_r14, rule_r15, rule_r16, rule_cli_docs):
+        for rule in (rule_r8, rule_r10, rule_r11, rule_r12, rule_r14, rule_r15, rule_r16, rule_r18, rule_cli_docs):
             rule(doc, out)
     else:
         for rule in RULES:

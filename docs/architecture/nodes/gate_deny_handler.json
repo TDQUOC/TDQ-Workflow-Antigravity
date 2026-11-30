@@ -47,5 +47,20 @@
   "reused_by": [
     "flow_hooks_gates",
     "flow_search_archify"
-  ]
+  ],
+  "subtitle": "Chuẩn hóa từ chối & chống lặp denial",
+  "tech_stack": [
+    "Rust",
+    "tdq-dispatch",
+    "gate_guidance.json"
+  ],
+  "algorithm": {
+    "summary": "Đóng gói phản hồi từ chối kèm thẻ hướng dẫn 4 phần nhất quán và lọc bớt cảnh báo lặp lại liên tiếp.",
+    "steps": [
+      "Tra cứu mã cổng từ bảng hướng dẫn nhúng sẵn",
+      "Kiểm tra bộ nhớ chống lặp theo khóa hành động",
+      "Xuất thông điệp hành động ngắn gọn cho agent"
+    ],
+    "complexity": "O(1)"
+  }
 }

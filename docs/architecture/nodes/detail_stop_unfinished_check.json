@@ -46,5 +46,20 @@
   ],
   "reused_by": [
     "flow_hooks_gates"
-  ]
+  ],
+  "subtitle": "Kiểm tra checkbox Plan còn mở",
+  "tech_stack": [
+    "Rust",
+    "Serde JSON",
+    "Regex"
+  ],
+  "algorithm": {
+    "summary": "Quét tệp kế hoạch đang hoạt động để phát hiện các hạng mục chưa hoàn tất trước khi cho phép kết thúc lượt.",
+    "steps": [
+      "Đọc trạng thái phiên và đường dẫn tệp plan hiện tại",
+      "Đếm các dòng checkbox mở hoặc đang dở dang",
+      "Phát tín hiệu chặn nếu còn việc bắt buộc chưa khép"
+    ],
+    "complexity": "O(L) theo số dòng plan"
+  }
 }

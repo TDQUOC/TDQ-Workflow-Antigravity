@@ -46,5 +46,20 @@
   ],
   "reused_by": [
     "flow_hooks_gates"
-  ]
+  ],
+  "subtitle": "Chống nhầm nhị phân RTK trùng tên",
+  "tech_stack": [
+    "Python 3",
+    "Subprocess",
+    "CLI Probe"
+  ],
+  "algorithm": {
+    "summary": "Xác minh nhị phân rtk thực sự là công cụ nén đầu ra bằng lệnh gain chuẩn, tránh gọi nhầm gói cùng tên.",
+    "steps": [
+      "Thực thi lệnh kiểm tra nhận diện không gây tác dụng phụ",
+      "So khớp mẫu phản hồi hợp lệ của RTK",
+      "Tự hạ cấp an toàn về lệnh gốc nếu không khớp"
+    ],
+    "complexity": "O(1)"
+  }
 }

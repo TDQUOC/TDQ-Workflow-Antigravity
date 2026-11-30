@@ -86,5 +86,20 @@
         "label": "sửa và thử lại"
       }
     ]
+  },
+  "subtitle": "Cổng Stop Verify-by-Effect",
+  "tech_stack": [
+    "Rust",
+    "tdq-dispatch",
+    "Git Fingerprint"
+  ],
+  "algorithm": {
+    "summary": "Xác minh cuối lượt bằng hiệu ứng thật trên đĩa: đã cập nhật kế hoạch, nhật ký làm việc và vượt bộ kiểm thử.",
+    "steps": [
+      "So sánh dấu vân tay kho mã nguồn đầu lượt và cuối lượt",
+      "Kiểm tra hộp kiểm plan và trạng thái ghi nhật ký",
+      "Cho dừng sạch hoặc yêu cầu hoàn tất bước còn thiếu"
+    ],
+    "complexity": "O(F) theo số tệp thay đổi"
   }
 }

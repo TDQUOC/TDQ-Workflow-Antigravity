@@ -10,8 +10,8 @@
     "ast_symbol_sha256": "362654e81972621781a22db79ca261999a49fd233923acc536ef50c995658419",
     "span_binding": {
       "path": "scripts/tdq_archify.py",
-      "line": 1501,
-      "end_line": 1545
+      "line": 1520,
+      "end_line": 1564
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "scripts/tdq_archify.py",
-      "line": 1501,
-      "end_line": 1545
+      "line": 1520,
+      "end_line": 1564
     }
   ],
   "reused_by": [
@@ -72,5 +72,21 @@
         "to": "st_stage"
       }
     ]
+  },
+  "subtitle": "Đồng bộ Master Map theo AST bẩn",
+  "tech_stack": [
+    "Python 3",
+    "Tree-sitter",
+    "SHA-256",
+    "Atomic Rename"
+  ],
+  "algorithm": {
+    "summary": "Tính tập node có mã nguồn thay đổi (dirty set) qua AST hash rồi chỉ render lại các lát cắt SVG bị ảnh hưởng.",
+    "steps": [
+      "Xác thực model và git revision hiện tại",
+      "So khớp SHA-256 AST từng symbol để tách tập bẩn/sạch",
+      "Dựng slice bẩn vào thư mục staging và hoán đổi nguyên tử"
+    ],
+    "complexity": "O(V + E) theo số node và cạnh"
   }
 }

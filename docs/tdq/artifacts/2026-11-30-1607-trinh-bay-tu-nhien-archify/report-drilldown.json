@@ -1,0 +1,326 @@
+{
+  "title": "Báo cáo Kiến trúc: Trình bày Tự nhiên, R18, Archify Drill-Down 4 Tầng & URL Tailscale/LAN",
+  "evidence_kind": "working-tree",
+  "max_depth": 4,
+  "root_flows": [
+    "report_after_v21",
+    "report_before_v20"
+  ],
+  "nodes": {
+    "report_after_v21": {
+      "node_id": "report_after_v21",
+      "title": "Kiến trúc Mới Sau Nâng Cấp (5 Trụ cột · Đạt 7/7 DoD)",
+      "subtitle": "2,872 pytest · 76 Rust · 0 lỗi Chrome MCP",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "view_group": "after",
+      "evidence_kind": "working-tree",
+      "tech_stack": ["Python 3", "HTML5/SVG", "Mermaid", "Rust tdq-dispatch", "Tailscale/LAN HTTP"],
+      "algorithm": {
+        "summary": "Chuỗi soạn thảo tách 2 vùng, kiểm chất lượng R18, kiểm độ giàu Richness Gate, xuất Archify Drill-Down 4 tầng và gắn URL web Tailscale/LAN kế bên mọi tệp HTML/MD.",
+        "steps": [
+          "Soạn Vùng 1 tự nhiên kèm Mermaid và Vùng 2 kỹ thuật theo Rules/Templates mới",
+          "Quét chất lượng nội dung R18 (<= 60 từ/ý, <= 3 backtick/100 từ, 0 mã thô)",
+          "Xác thực Richness Gate (strict=True) và dựng HTML Drill-Down 2 tab Người dùng/Dev",
+          "Khởi chạy máy chủ chỉ đọc docs/ và gắn cặp file:/// + URL Tailscale/LAN"
+        ],
+        "complexity": "O(L + V + E)"
+      },
+      "natural_explanation": {
+        "summary": "Toàn bộ hệ thống trình bày, kiểm chất lượng nội dung, sơ đồ tương tác bốn tầng và đường dẫn web Tailscale/LAN đã hoàn thiện và vượt qua toàn bộ kiểm định mức ultra.",
+        "what_goes_where": "Mọi tài liệu mới đi qua chuẩn hai vùng và cổng R18, sơ đồ đi qua Richness Gate để xuất bản HTML hai chế độ, còn mọi liên kết HTML/MD đều có sẵn URL web mở trực tiếp trên nhiều thiết bị.",
+        "why_it_exists": "Giúp người dùng đọc hiểu trong 30 giây bằng tiếng Việt tự nhiên, đồng thời giúp lập trình viên kiểm soát chặt thuật toán, công nghệ và mã nguồn ngay trên một giao diện thống nhất.",
+        "edge_cases": [
+          "Toàn bộ hồ sơ lịch sử trước mốc 2026-11-30-1607 được bảo toàn 0 lỗi hồi quy.",
+          "Bản đồ Kiến trúc Tổng thể giữ dung lượng 229,313 byte (dưới trần 300 KB) và trạng thái current."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Yêu cầu TDQ, dữ liệu khảo sát mã nguồn và danh sách tệp tài liệu"],
+        "outputs": [
+          "Tin nhắn chat tự nhiên kèm Mermaid + cặp liên kết file:/// và URL Tailscale/LAN",
+          "Tài liệu 2 vùng đạt R18, HTML Drill-Down 4 tầng và Master Portal đã làm giàu 20 nút"
+        ],
+        "side_effects": [
+          "Đồng bộ 0-drift giữa plugins/tdq-workflow-agy/scripts/ và scripts/",
+          "Cập nhật chữ ký token-budget.json (mọi file reference <= 2,669/3,500 token)"
+        ]
+      },
+      "sources": [
+        {"path": "plugins/tdq-workflow-agy/rules/AGENTS.md", "line": 1, "end_line": 22},
+        {"path": "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md", "line": 20, "end_line": 24}
+      ],
+      "reused_by": [],
+      "sub_flow": {
+        "slice_id": "slice-report-after-overview",
+        "max_cols": 5,
+        "steps": [
+          {"step_id": "ra_rules", "label": "1. Rules & Mẫu 2 Vùng", "col": 0, "lane": "main", "target_node_id": "mod_rules_templates", "tech_badge": "AGENTS 2.4KB"},
+          {"step_id": "ra_r18", "label": "2. Bộ kiểm nội dung R18", "col": 1, "lane": "main", "target_node_id": "mod_doc_lint_r18", "tech_badge": "Python 3"},
+          {"step_id": "ra_rich", "label": "3. Cổng Richness Gate", "col": 2, "lane": "main", "target_node_id": "mod_richness_gate", "tech_badge": "JSON Schema"},
+          {"step_id": "ra_portal", "label": "4. Archify 4 Tầng 2 Tab", "col": 3, "lane": "main", "target_node_id": "mod_archify_portal", "tech_badge": "SVG + JS"},
+          {"step_id": "ra_url", "label": "5. URL Tailscale / LAN", "col": 4, "lane": "main", "target_node_id": "mod_doc_server", "tech_badge": "HTTP ReadOnly"}
+        ],
+        "edges": [
+          {"from": "ra_rules", "to": "ra_r18", "label": "kiểm R18"},
+          {"from": "ra_r18", "to": "ra_rich", "label": "đạt Vùng 1"},
+          {"from": "ra_rich", "to": "ra_portal", "label": "dựng HTML"},
+          {"from": "ra_portal", "to": "ra_url", "label": "gắn URL web"}
+        ]
+      }
+    },
+    "mod_rules_templates": {
+      "node_id": "mod_rules_templates",
+      "title": "M4: Rules, Skills, Templates 2 Vùng & Guidance PLAIN",
+      "subtitle": "AGENTS.md 2,437 B · 6 ref <= 2,669 token",
+      "depth": 2,
+      "node_kind": "ui_action",
+      "view_group": "after",
+      "evidence_kind": "working-tree",
+      "tech_stack": ["Markdown", "Antigravity Rules", "JSON Guidance", "Rust include_str!"],
+      "algorithm": "Neo 1 câu siêu gọn tại AGENTS.md, đặt chi tiết hai vùng tại domain-deep-workflow.md và 4 skill/template đồng bộ cùng mã nhắc PLAIN.",
+      "natural_explanation": {
+        "summary": "Gỡ trần ngắn 8–16 dòng ở chat, tách rạch ròi Vùng 1 tự nhiên với Vùng 2 kỹ thuật, chuyển mặc định sang sơ đồ 4 tầng và bắt buộc đặt URL Tailscale/LAN kế bên mọi tệp HTML/MD.",
+        "what_goes_where": "Cập nhật đồng nhất quy tắc luôn nạp, quy tắc pha sâu, 4 kỹ năng chính, khuôn mẫu Spec/Plan/Report và bảng hướng dẫn PLAIN nhúng trong Rust.",
+        "why_it_exists": "Đảm bảo mọi phiên làm việc sau này tự động trình bày dễ hiểu ngay từ đầu mà không cần người dùng phải nhắc lại.",
+        "edge_cases": [
+          "Cập nhật đồng bộ cả bản khóa token-budget mặc định trong plugin để tránh báo lỗi R13 khi chạy độc lập."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Bộ quy tắc và khuôn mẫu v2.0.1"],
+        "outputs": ["Rules/Skills/Templates đồng bộ 2 vùng, 76/76 Rust tests PASS"],
+        "side_effects": ["Cập nhật SHA-256 trong docs/tdq/token-budget.json và defaults/token-budget.json"]
+      },
+      "sources": [
+        {"path": "plugins/tdq-workflow-agy/rules/AGENTS.md", "line": 16, "end_line": 22},
+        {"path": "tools/patches/gate_guidance.json", "line": 230, "end_line": 236}
+      ],
+      "reused_by": ["report_after_v21"],
+      "sub_flow": {
+        "slice_id": "slice-mod-rules",
+        "max_cols": 3,
+        "steps": [
+          {"step_id": "mr_agents", "label": "AGENTS.md 2,437 B + Domain Rule", "col": 0, "lane": "main", "summary": "Giữ ngân sách always-on dưới 5,000 B và mô tả đầy đủ 2 vùng ở rule nạp theo ngữ cảnh.", "tech_badge": "AGY Rules"},
+          {"step_id": "mr_skills", "label": "4 Skills mặc định --type drilldown", "col": 1, "lane": "main", "summary": "Chuyển tdq-spec, tdq-plan, tdq-qc-report, tdq-deep sang chuẩn 2 vùng, sơ đồ 4 tầng và URL kế bên.", "tech_badge": "4 Skills"},
+          {"step_id": "mr_plain", "label": "Mã PLAIN & khóa Token Budget", "col": 2, "lane": "branch", "summary": "Đồng bộ gate_guidance.json/py và token-budget.json, vượt 76/76 bài kiểm Rust.", "tech_badge": "Rust + JSON"}
+        ],
+        "edges": [
+          {"from": "mr_agents", "to": "mr_skills", "label": "dẫn hướng"},
+          {"from": "mr_skills", "to": "mr_plain", "label": "khóa ngân sách"}
+        ]
+      }
+    },
+    "mod_doc_lint_r18": {
+      "node_id": "mod_doc_lint_r18",
+      "title": "M1: Bộ kiểm Chất lượng Nội dung R18 (doc_lint.py)",
+      "subtitle": "4 tiêu chí Vùng 1 · 46/46 test PASS",
+      "depth": 2,
+      "node_kind": "gate_check",
+      "view_group": "after",
+      "evidence_kind": "working-tree",
+      "tech_stack": ["Python 3", "Regex", "doc_lint R18"],
+      "algorithm": {
+        "summary": "Gom dòng bọc thành từng đoạn/bullet, tách bỏ đích link Markdown và khối code fence, rồi chạy 4 kiểm tra tuyến tính O(L) cho hồ sơ từ mốc 2026-11-30-1607.",
+        "steps": [
+          "Lọc slug >= R18_MOC và tách đúng Vùng 1 theo loại tài liệu",
+          "Gom dòng bọc liên tiếp trong _r18_group_zone1_items()",
+          "Kiểm trần 60 từ, mật độ backtick <= 3/100 từ, mã thô và câu sáo rỗng"
+        ],
+        "complexity": "O(L)"
+      },
+      "natural_explanation": {
+        "summary": "Tự động phát hiện và chặn các đoạn tường chữ dài, mật độ ký hiệu kỹ thuật dày đặc, đường dẫn/hàm/cờ lệnh lọt vào Vùng 1 và câu tóm tắt sáo rỗng.",
+        "what_goes_where": "Áp dụng cho mọi Spec, Plan và Report tạo từ mốc hôm nay trở đi, bỏ qua đích đường dẫn web trong liên kết Markdown và miễn hoàn toàn cho tài liệu cũ.",
+        "why_it_exists": "Khắc phục triệt để tình trạng viết đúng hình thức nhưng nội dung bị nén khó đọc vẫn lọt qua kiểm định cũ.",
+        "edge_cases": [
+          "Vẫn bắt được đoạn văn dài > 60 từ dù tác giả ngắt xuống nhiều dòng vật lý.",
+          "Tên công nghệ phổ thông (Python, Rust, Mermaid, Tailscale) và URL trong liên kết không bị báo nhầm."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Tệp Markdown trong docs/tdq/{spec,plan,reports}/"],
+        "outputs": ["Danh sách dòng vi phạm R18 kèm gợi ý sửa cụ thể"],
+        "side_effects": ["Xuất log ISO-8601 ra stderr, im lặng 0 byte khi TDQ_LOG=0"]
+      },
+      "sources": [
+        {"path": "plugins/tdq-workflow-agy/scripts/doc_lint.py", "line": 2068, "end_line": 2124}
+      ],
+      "reused_by": ["report_after_v21"],
+      "sub_flow": {
+        "slice_id": "slice-mod-r18",
+        "max_cols": 3,
+        "steps": [
+          {"step_id": "r18_grp", "label": "Gom đoạn bọc & bỏ đích URL", "col": 0, "lane": "main", "summary": "Tách đúng Vùng 1 và giữ sạch các liên kết web hợp lệ trước khi đo.", "tech_badge": "O(L) Scanner"},
+          {"step_id": "r18_chk", "label": "Chặn > 60 từ & mã thô Vùng 1", "col": 1, "lane": "main", "summary": "Bắt tường chữ nối dấu chấm phẩy, đường dẫn tệp, tên hàm và cờ lệnh.", "tech_badge": "R18 Rules"},
+          {"step_id": "r18_moc", "label": "Miễn hồ sơ cũ trước R18_MOC", "col": 2, "lane": "branch", "summary": "Bảo toàn 0 lỗi hồi quy trên toàn bộ hơn 100 tài liệu lịch sử.", "tech_badge": "0 Regression"}
+        ],
+        "edges": [
+          {"from": "r18_grp", "to": "r18_chk", "label": "4 kiểm tra"},
+          {"from": "r18_chk", "to": "r18_moc", "label": "khóa theo mốc"}
+        ]
+      }
+    },
+    "mod_richness_gate": {
+      "node_id": "mod_richness_gate",
+      "title": "M2: Schema Mở rộng & Richness Gate (archify_registry.py)",
+      "subtitle": "Chặn node rỗng · 20/20 Master nodes PASS",
+      "depth": 2,
+      "node_kind": "security_crypto",
+      "view_group": "after",
+      "evidence_kind": "working-tree",
+      "tech_stack": ["Python 3", "JSON Schema", "AST Registry"],
+      "algorithm": "Kiểm tra không đột biến trên từng node: độ dài summary >= 15 và khác title, có what_goes_where hoặc why_it_exists, target_node_id sống, và sub_flow + metadata kỹ thuật ở node cấp cao.",
+      "natural_explanation": {
+        "summary": "Bổ sung các trường công nghệ, thuật toán, phụ đề và nhóm Trước/Sau cho mọi nút sơ đồ, đồng thời từ chối xuất bản nếu phát hiện nút sơ sài thiếu mô tả.",
+        "what_goes_where": "Chạy kiểm chặt mặc định khi xuất HTML drill-down qua CLI, trong khi vẫn giữ cờ tương thích ngược cho các bài test cũ.",
+        "why_it_exists": "Chấm dứt hiện tượng nút trên sơ đồ bấm vào không có nội dung hoặc chỉ lặp lại đúng tiêu đề hộp.",
+        "edge_cases": [
+          "Đồ thị 1 nút lá hợp lệ vẫn vượt kiểm chặt mà không bị ép tạo luồng con giả."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Đồ thị JSON các Logic Node và luồng con"],
+        "outputs": ["Danh sách lỗi độ giàu cụ thể theo từng node_id (rỗng nếu đạt)"],
+        "side_effects": ["Ngăn xuất tệp HTML kém chất lượng khi strict=True"]
+      },
+      "sources": [
+        {"path": "plugins/tdq-workflow-agy/scripts/archify_registry.py", "line": 990, "end_line": 1009}
+      ],
+      "reused_by": ["report_after_v21"]
+    },
+    "mod_archify_portal": {
+      "node_id": "mod_archify_portal",
+      "title": "M3 & M5: Giao diện Archify 4 Tầng 2 Tab & Master Portal",
+      "subtitle": "Hộp 220x84 · Master 229 KB · 0 lỗi Chrome",
+      "depth": 2,
+      "node_kind": "portal_render",
+      "view_group": "after",
+      "evidence_kind": "working-tree",
+      "tech_stack": ["Python 3", "HTML5", "SVG", "Vanilla JS", "Chrome DevTools MCP"],
+      "algorithm": "Dựng SVG thẻ 220x84 tự ngắt dòng tiếng Việt với 1 marker tdq-arrow dùng chung, ngăn kéo 2 tab Người dùng/Dev, lọc Trước/Sau khi đủ cả 2 vế và khóa embedded không fetch 404.",
+      "natural_explanation": {
+        "summary": "Nâng cấp trọn bộ giao diện xem sơ đồ tương tác cho cả bản xem trước, báo cáo và 20 nút Bản đồ Kiến trúc Tổng thể với trải nghiệm mượt mà, 0 lỗi trình duyệt.",
+        "what_goes_where": "Bấm bất kỳ khối nào (kể cả bước lá) đều mở ngăn kéo giải thích tiếng Việt; chuyển tab Dev để xem công nghệ, thuật toán, vào/ra và dòng mã; bấm đi sâu tối đa 4 tầng và quay về bằng breadcrumb.",
+        "why_it_exists": "Biến sơ đồ Archify thành công cụ khám phá kiến trúc sống động cho cả người dùng lẫn lập trình viên.",
+        "edge_cases": [
+          "Không phát sinh lỗi 404 khi mở bản HTML tự chứa qua HTTP và khi bấm phần tử trang trí.",
+          "Tổng dung lượng vỏ Master Portal là 229,313 byte, giữ biên an toàn dưới ngưỡng 300 KB."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Đồ thị đã qua Richness Gate và 20 Logic Nodes giàu thông tin"],
+        "outputs": ["HTML Drill-Down tự chứa và Master Portal docs/architecture/index.html (current)"],
+        "side_effects": ["Gắn chữ ký manifest hai chiều chống lệch tài liệu"]
+      },
+      "sources": [
+        {"path": "plugins/tdq-workflow-agy/scripts/archify_portal.py", "line": 358, "end_line": 655},
+        {"path": "plugins/tdq-workflow-agy/scripts/tdq_archify.py", "line": 1755, "end_line": 1785}
+      ],
+      "reused_by": ["report_after_v21"],
+      "sub_flow": {
+        "slice_id": "slice-mod-portal",
+        "max_cols": 3,
+        "steps": [
+          {"step_id": "mp_svg", "label": "Thẻ 220x84 + Mũi tên + Nhãn cạnh", "col": 0, "lane": "main", "summary": "Ngắt dòng tiêu đề tiếng Việt đẹp mắt, hiển thị badge công nghệ và số bước con.", "tech_badge": "SVG"},
+          {"step_id": "mp_tabs", "label": "Ngăn kéo 2 Tab & Bước lá bấm được", "col": 1, "lane": "main", "summary": "Tab Người dùng cho giải thích tự nhiên, tab Dev cho công nghệ/thuật toán/I/O/nguồn.", "tech_badge": "Vanilla JS"},
+          {"step_id": "mp_master", "label": "20 Master Nodes & 0 lỗi Chrome MCP", "col": 2, "lane": "branch", "summary": "Kiểm chứng bấm thật đi sâu 4 tầng trên Chrome MCP đạt 0 lỗi console.", "tech_badge": "E2E Verified"}
+        ],
+        "edges": [
+          {"from": "mp_svg", "to": "mp_tabs", "label": "bấm chọn"},
+          {"from": "mp_tabs", "to": "mp_master", "label": "đi sâu 4 tầng"}
+        ]
+      }
+    },
+    "mod_doc_server": {
+      "node_id": "mod_doc_server",
+      "title": "M6: Máy chủ Xem Tài liệu Chỉ đọc & URL Tailscale/LAN",
+      "subtitle": "Tailscale 100.70.184.78:18470 · 44/44 test PASS",
+      "depth": 2,
+      "node_kind": "delivery_http",
+      "view_group": "after",
+      "evidence_kind": "working-tree",
+      "tech_stack": ["Python 3", "ThreadingHTTPServer", "Tailscale", "UTF-8 HTML Reader"],
+      "algorithm": {
+        "summary": "Chọn IP theo 3 tầng (Tailscale CGNAT -> LAN RFC 1918 -> 127.0.0.1), bind duy nhất 1 IP riêng, chỉ đọc docs/ + README/CHANGELOG, hiển thị đẹp Markdown UTF-8 và xác minh PID qua /__tdq_health.",
+        "steps": [
+          "Ưu tiên phát hiện IPv4 Tailscale đang chạy, dự phòng LAN IP rồi 127.0.0.1",
+          "Khóa chặt GET/HEAD trong docs/, chặn traversal, symlink, .env, .git và mã nguồn",
+          "Phục vụ HTML nguyên bản, chuyển Markdown sang trang đọc UTF-8 (có ?raw=1) và trả 204 cho /favicon.ico"
+        ],
+        "complexity": "O(1) mỗi yêu cầu"
+      },
+      "natural_explanation": {
+        "summary": "Tự động sinh đường dẫn web sống đặt ngay kế bên mọi liên kết tệp HTML và Markdown để bạn mở xem trực tiếp từ máy tính, điện thoại hay máy tính bảng trong mạng Tailscale hoặc mạng nội bộ.",
+        "what_goes_where": "Chạy một máy chủ chỉ đọc siêu gọn trên đúng IP Tailscale hoặc IP LAN của máy, không mở công khai ra Internet và không làm suy yếu cơ chế bảo mật loopback của Archify cũ.",
+        "why_it_exists": "Liên kết tệp cục bộ chỉ bấm được trên máy chạy phiên làm việc, còn URL Tailscale/LAN cho phép mở mọi tài liệu và sơ đồ tương tác ở bất cứ thiết bị nào của bạn.",
+        "edge_cases": [
+          "Kiểm tra sở hữu PID qua /__tdq_health trước khi dừng tiến trình để không bao giờ tắt nhầm tiến trình khác sau khi khởi động lại máy.",
+          "Yêu cầu truy cập /../.env trả 403 và POST trả 405; /favicon.ico trả 204 giữ 0 lỗi console."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Danh sách tệp .html/.md thuộc thư mục tài liệu"],
+        "outputs": ["Cặp liên kết file:/// và URL http://<tailscale_or_lan_ip>:18470/..."],
+        "side_effects": ["Ghi trạng thái tiến trình nền tại .tdq-runtime/doc-server.json"]
+      },
+      "sources": [
+        {"path": "plugins/tdq-workflow-agy/scripts/tdq_doc_server.py", "line": 356, "end_line": 485},
+        {"path": "plugins/tdq-workflow-agy/scripts/tdq_doc_server.py", "line": 1074, "end_line": 1140}
+      ],
+      "reused_by": ["report_after_v21"],
+      "sub_flow": {
+        "slice_id": "slice-mod-doc-server",
+        "max_cols": 3,
+        "steps": [
+          {"step_id": "mds_ip", "label": "3 tầng IP: Tailscale → LAN → Loopback", "col": 0, "lane": "main", "summary": "Tự động phát hiện 100.70.184.78 (Tailscale) và dự phòng 192.168.10.188 (LAN).", "tech_badge": "Tailscale"},
+          {"step_id": "mds_sec", "label": "Khóa docs/ · Chặn 0.0.0.0 & Traversal", "col": 1, "lane": "main", "summary": "Chỉ GET/HEAD trong phạm vi tài liệu, từ chối .env, .git và mã nguồn.", "tech_badge": "ReadOnly Guard"},
+          {"step_id": "mds_md", "label": "Trang đọc MD UTF-8 (+ ?raw=1) & HTML", "col": 2, "lane": "branch", "summary": "Chống XSS bằng html.escape, khóa link javascript:/data:, 0 lỗi favicon.", "tech_badge": "UTF-8 Reader"}
+        ],
+        "edges": [
+          {"from": "mds_ip", "to": "mds_sec", "label": "bind 1 IP riêng"},
+          {"from": "mds_sec", "to": "mds_md", "label": "HTTP 200 an toàn"}
+        ]
+      }
+    },
+    "report_before_v20": {
+      "node_id": "report_before_v20",
+      "title": "Hiện trạng Cũ Trước Nâng Cấp (v2.0.1)",
+      "subtitle": "Nén chữ · Sơ đồ phẳng · Chỉ có file://",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "view_group": "before",
+      "evidence_kind": "committed",
+      "tech_stack": ["Markdown", "doc_lint R16", "Archify Explainer", "file:// URI"],
+      "algorithm": "Áp trần chat 8–16 dòng, kiểm R16 chỉ ở đoạn mở đầu tách theo dấu chấm phẩy, mặc định xuất explainer phẳng và chỉ in liên kết cục bộ.",
+      "natural_explanation": {
+        "summary": "Trước đợt nâng cấp này, chat và tài liệu thường bị nén nhiều thuật ngữ kỹ thuật, sơ đồ mặc định phẳng một tầng khó khám phá và chỉ mở được trên máy cục bộ.",
+        "what_goes_where": "Báo cáo dài 116 từ nối bằng dấu chấm phẩy vẫn qua kiểm định cũ; sơ đồ mặc định không có ngăn kéo giải thích hai chế độ và không có URL mạng để xem từ điện thoại.",
+        "why_it_exists": "Làm mốc so sánh trực quan ngay cạnh tab Sau để thấy rõ từng điểm cải thiện cụ thể.",
+        "edge_cases": [
+          "Người dùng phải nhắn thêm yêu cầu diễn đạt lại bằng ngôn ngữ tự nhiên sau mỗi báo cáo."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Quy chuẩn trình bày và mẫu v2.0.1"],
+        "outputs": ["Tóm tắt chat ngắn bị nén và sơ đồ phẳng 1 tầng"],
+        "side_effects": ["Khó theo dõi luồng xử lý bên trong các nút kiến trúc cấp cao"]
+      },
+      "sources": [],
+      "reused_by": [],
+      "sub_flow": {
+        "slice_id": "slice-report-before",
+        "max_cols": 3,
+        "steps": [
+          {"step_id": "rb_text", "label": "Trần chat 8–16 dòng & lọt tường chữ", "col": 0, "lane": "error", "summary": "R16 bỏ lọt dòng 116 từ và mật độ 23 backtick/100 từ ở phần thân báo cáo.", "tech_badge": "R16 cũ"},
+          {"step_id": "rb_flat", "label": "Sơ đồ phẳng 1 tầng & hộp 136x48", "col": 1, "lane": "error", "summary": "Cắt chữ sau 18 ký tự, bỏ nhãn mũi tên, thiếu tab Người dùng/Dev và tự chép summary=title.", "tech_badge": "Explainer"},
+          {"step_id": "rb_local", "label": "Chỉ có liên kết cục bộ file://", "col": 2, "lane": "branch", "summary": "Không có URL Tailscale hoặc IP LAN kèm theo nên không mở được trên thiết bị khác.", "tech_badge": "file://"}
+        ],
+        "edges": [
+          {"from": "rb_text", "to": "rb_flat", "label": "thiếu trực quan"},
+          {"from": "rb_flat", "to": "rb_local", "label": "khó truy cập xa"}
+        ]
+      }
+    }
+  }
+}

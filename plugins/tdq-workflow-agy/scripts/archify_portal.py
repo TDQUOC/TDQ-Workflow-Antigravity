@@ -60,6 +60,22 @@ _UI_STRINGS: dict[str, dict[str, str]] = {
         "ev_committed": "Đã chốt (committed)",  # i18n-allow
         "no_results": "Không tìm thấy nút phù hợp",  # i18n-allow
         "no_subflow": "Nút lá — không có tầng con sâu hơn.",  # i18n-allow
+        "tab_user": "Người dùng",  # i18n-allow
+        "tab_dev": "Dev",
+        "vg_all": "Tất cả",  # i18n-allow
+        "vg_before": "Trước",  # i18n-allow
+        "vg_after": "Sau",  # i18n-allow
+        "steps_unit": "bước",  # i18n-allow
+        "step_details": "Mô tả",  # i18n-allow
+        "drill_cta": "Đi sâu vào luồng bên trong →",  # i18n-allow
+        "tech_stack": "Công nghệ",  # i18n-allow
+        "algorithm": "Thuật toán",  # i18n-allow
+        "alg_steps": "Các bước",  # i18n-allow
+        "complexity": "Độ phức tạp",  # i18n-allow
+        "leaf_step_badge": "Bước lá",  # i18n-allow
+        "parent_context": "Thuộc luồng",  # i18n-allow
+        "no_dev_meta": "Chưa có siêu dữ liệu kỹ thuật bổ sung.",  # i18n-allow
+        "leaf_fallback": "Bước xử lý chi tiết trong luồng hiện tại.",  # i18n-allow
     },
     "en": {
         "brand": "Archify Drill-Down Portal",
@@ -90,6 +106,22 @@ _UI_STRINGS: dict[str, dict[str, str]] = {
         "ev_committed": "Committed",
         "no_results": "No matching nodes",
         "no_subflow": "Leaf node — no deeper sub-flow.",
+        "tab_user": "User",
+        "tab_dev": "Dev",
+        "vg_all": "All",
+        "vg_before": "Before",
+        "vg_after": "After",
+        "steps_unit": "steps",
+        "step_details": "Details",
+        "drill_cta": "Drill into sub-flow →",
+        "tech_stack": "Tech Stack",
+        "algorithm": "Algorithm",
+        "alg_steps": "Steps",
+        "complexity": "Complexity",
+        "leaf_step_badge": "Leaf step",
+        "parent_context": "Parent flow",
+        "no_dev_meta": "No additional technical metadata.",
+        "leaf_fallback": "Atomic processing step inside the current flow.",
     },
 }
 
@@ -147,13 +179,20 @@ button,input{font:inherit;color:inherit}
 .portal-svg-stage{width:100%;transform-origin:top left;transition:transform .14s ease}
 .portal-svg-stage>svg{width:100%;height:auto;max-width:100%;display:block;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .drawer-body{padding:16px;display:flex;flex-direction:column;gap:14px}
+.drawer-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
 .drawer-title{margin:0;font-size:1.15rem;font-weight:700}
+.drawer-tabs{display:inline-flex;gap:4px;background:var(--panel-alt);padding:3px;border-radius:10px;border:1px solid var(--panel-border)}
+.drawer-tab{padding:4px 10px;border-radius:7px;border:1px solid transparent;background:transparent;font-size:12px}
+.drawer-panel{display:flex;flex-direction:column;gap:12px}
+.drawer-cta-wrap{margin-top:2px}
+.drawer-cta{width:100%;padding:8px 12px;font-weight:600;text-align:center}
 .badge-row{display:flex;flex-wrap:wrap;gap:6px}
 .badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid var(--panel-border);background:var(--panel-alt)}
 .badge-planned{border-color:var(--cloud-stroke);color:var(--cloud-stroke);background:var(--cloud-fill)}
 .badge-working{border-color:var(--frontend-stroke);color:var(--frontend-stroke);background:var(--frontend-fill)}
 .badge-committed{border-color:var(--backend-stroke);color:var(--backend-stroke);background:var(--backend-fill)}
 .badge-reuse{border-color:var(--database-stroke);color:var(--database-stroke);background:var(--database-fill)}
+.tech-chip{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid var(--frontend-stroke);background:var(--frontend-fill);color:var(--frontend-stroke)}
 .cycle-card{padding:12px;border-radius:10px;border:1px solid var(--cloud-stroke);background:var(--cloud-fill);display:flex;flex-direction:column;gap:8px}
 .cycle-card strong{color:var(--cloud-stroke)}
 .drawer-sec{border-top:1px solid var(--panel-border);padding-top:10px}
@@ -164,6 +203,7 @@ button,input{font:inherit;color:inherit}
 .mini-flow-box{border:1px solid var(--panel-border);border-radius:8px;padding:8px;background:var(--panel-alt);overflow-x:auto}
 .mini-flow-box svg{width:100%;height:auto;display:block}
 .source-chip{display:inline-block;padding:2px 8px;border-radius:6px;background:var(--panel-alt);border:1px solid var(--panel-border);font:12px/1.5 ui-monospace,monospace;margin:2px 4px 2px 0}
+.portal-defs{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
 .c-grid{stroke:var(--grid);fill:none}.c-mask{fill:var(--mask);stroke:none}.c-lane{fill:var(--lane-fill);stroke:var(--lane-stroke)}
 .c-lane-rule{stroke:var(--lane-stroke);fill:none}.c-lane-wash{fill:var(--lane-fill);stroke:none}
 .c-security-group{fill:none;stroke:var(--security-stroke);stroke-dasharray:4 3}
@@ -177,15 +217,23 @@ button,input{font:inherit;color:inherit}
 .t-cloud{fill:var(--cloud-stroke)}.t-security{fill:var(--security-stroke)}.t-messagebus{fill:var(--messagebus-stroke)}.t-external{fill:var(--external-stroke)}
 .t-edge-default{fill:var(--arrow)}.t-edge-emphasis{fill:var(--arrow-emphasis)}.t-edge-security{fill:var(--security-stroke)}.t-edge-dashed{fill:var(--database-stroke)}
 .a-default{stroke:var(--arrow);fill:none}.a-emphasis{stroke:var(--arrow-emphasis);fill:none}
-.a-security{stroke:var(--security-stroke);fill:none;stroke-dasharray:5,5}.a-dashed{stroke:var(--database-stroke);fill:none;stroke-dasharray:4,4}
+.a-security{stroke:var(--security-stroke);fill:none;stroke-dasharray:5,3}.a-dashed{stroke:var(--database-stroke);fill:none;stroke-dasharray:5,3}
+.a-arrow-head{fill:var(--arrow-emphasis)}
+.c-edge-pill{fill:var(--panel);stroke:var(--panel-border);stroke-width:1}
+.t-edge-pill{fill:var(--text-muted);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-weight:500}
+.c-tech-pill{fill:var(--panel);stroke:var(--panel-border);stroke-width:1;opacity:.92}
+.c-drill-pill{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1}
+.t-drill-pill{fill:var(--accent);font-weight:600}
+.c-info-pill{fill:var(--panel-alt);stroke:var(--panel-border);stroke-width:1}
 .m-default{fill:var(--arrow)}.m-emphasis{fill:var(--arrow-emphasis)}.m-security{fill:var(--security-stroke)}.m-dashed{fill:var(--database-stroke)}
+svg .portal-step-card text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 svg .semantic-sigil{fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 svg .semantic-sigil .sigil-fill{fill:currentColor;stroke:none}
 svg .s-frontend{color:var(--frontend-stroke)}svg .s-backend{color:var(--backend-stroke)}svg .s-database{color:var(--database-stroke)}
 svg .s-cloud{color:var(--cloud-stroke)}svg .s-security{color:var(--security-stroke)}svg .s-messagebus{color:var(--messagebus-stroke)}svg .s-external{color:var(--external-stroke)}
-svg [data-node-id],svg [data-cycle-back]{cursor:pointer}
-svg [data-node-id]:hover{filter:drop-shadow(0 0 6px var(--accent))}
-svg [data-node-id].portal-selected>rect:not(.c-mask){stroke-width:2.5px;filter:drop-shadow(0 0 8px var(--accent))}
+svg [data-node-id],svg [data-cycle-back],svg [data-leaf-step-id]{cursor:pointer}
+svg [data-node-id]:hover,svg [data-leaf-step-id]:hover{filter:drop-shadow(0 0 6px var(--accent))}
+svg [data-node-id].portal-selected>rect:not(.c-mask),svg [data-leaf-step-id].portal-selected>rect:not(.c-mask){stroke-width:2.5px;filter:drop-shadow(0 0 8px var(--accent))}
 """
 
 _PORTAL_JS = r"""
@@ -201,6 +249,43 @@ _PORTAL_JS = r"""
     Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, String(attrs[k])); });
     return n;
   }
+  function clipChars(text, limit) {
+    var chars = Array.from(String(text || ""));
+    return chars.length > limit ? chars.slice(0, limit - 1).join("") + "…" : chars.join("");
+  }
+  function wrapLabel(text, maxChars, maxLines) {
+    maxChars = maxChars || 24;
+    maxLines = maxLines || 2;
+    var clean = String(text || "").trim().replace(/\s+/g, " ");
+    if (!clean) return [""];
+    var words = clean.split(" ");
+    var lines = [];
+    var curr = "";
+    function cut(s) {
+      var chars = Array.from(String(s || ""));
+      return chars.length > maxChars ? chars.slice(0, maxChars - 1).join("") + "…" : chars.join("");
+    }
+    for (var i = 0; i < words.length; i += 1) {
+      var w = words[i];
+      var cand = curr ? curr + " " + w : w;
+      if (Array.from(cand).length <= maxChars) { curr = cand; continue; }
+      if (curr) {
+        lines.push(curr);
+        if (lines.length === maxLines - 1) {
+          lines.push(cut(words.slice(i).join(" ")));
+          return lines;
+        }
+        curr = w;
+      } else {
+        lines.push(cut(w));
+        if (lines.length === maxLines) return lines;
+        curr = "";
+      }
+    }
+    if (curr && lines.length < maxLines) lines.push(curr);
+    return lines.length ? lines : [clean];
+  }
+
   var bootNode = document.getElementById("tdq-portal-bootstrap");
   var boot = bootNode ? JSON.parse(bootNode.textContent || "{}") : {};
   var uiNode = document.getElementById("tdq-portal-ui");
@@ -214,10 +299,16 @@ _PORTAL_JS = r"""
     sliceCache: Object.assign({}, boot.slices || {}),
     breadcrumb: [],
     activeId: null,
+    activeLeafStep: null,
+    activeNode: null,
+    mountedOwnerId: null,
+    drawerTab: "user",
+    viewGroup: "all",
     zoom: 1,
   };
   (index.nodes || []).forEach(function (entry) { state.indexMap[entry.node_id] = entry; });
   var isFileProto = typeof window !== "undefined" && window.location && window.location.protocol === "file:";
+  var isEmbedded = boot.mode === "embedded";
   var stage = document.getElementById("portal-svg-stage");
   var miniBox = document.getElementById("drawer-mini-flow");
 
@@ -238,6 +329,22 @@ _PORTAL_JS = r"""
     setTheme(curr === "light" ? "dark" : "light");
   });
 
+  function setDrawerTab(tab) {
+    state.drawerTab = tab === "dev" ? "dev" : "user";
+    var isUser = state.drawerTab === "user";
+    document.querySelectorAll("#drawer-tabs [data-drawer-tab]").forEach(function (btn) {
+      var active = btn.getAttribute("data-drawer-tab") === state.drawerTab;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    document.getElementById("drawer-panel-user").hidden = !isUser;
+    document.getElementById("drawer-panel-dev").hidden = isUser;
+  }
+  document.getElementById("drawer-tabs").addEventListener("click", function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest("[data-drawer-tab]") : null;
+    if (btn) setDrawerTab(btn.getAttribute("data-drawer-tab"));
+  });
+
   function applyZoom() {
     stage.style.transform = "scale(" + state.zoom.toFixed(2) + ")";
     document.getElementById("portal-zoom-pct").textContent = Math.round(state.zoom * 100) + "%";
@@ -251,11 +358,12 @@ _PORTAL_JS = r"""
   async function loadNode(nodeId) {
     if (state.nodeCache[nodeId]) return state.nodeCache[nodeId];
     var b = bundleRef();
-    if (isFileProto && b && b.nodes && b.nodes[nodeId]) {
+    if ((isFileProto || isEmbedded) && b && b.nodes && b.nodes[nodeId]) {
       state.nodeCache[nodeId] = b.nodes[nodeId];
       return state.nodeCache[nodeId];
     }
-    if (!isFileProto && typeof fetch === "function") {
+    var knownInIndex = !Object.keys(state.indexMap).length || Boolean(state.indexMap[nodeId]);
+    if (!isFileProto && !isEmbedded && knownInIndex && typeof fetch === "function") {
       try {
         var r = await fetch("nodes/" + encodeURIComponent(nodeId) + ".json");
         if (r.ok) {
@@ -276,11 +384,11 @@ _PORTAL_JS = r"""
     if (!sliceId) return null;
     if (state.sliceCache[sliceId]) return state.sliceCache[sliceId];
     var b = bundleRef();
-    if (isFileProto && b && b.slices && b.slices[sliceId]) {
+    if ((isFileProto || isEmbedded) && b && b.slices && b.slices[sliceId]) {
       state.sliceCache[sliceId] = b.slices[sliceId];
       return state.sliceCache[sliceId];
     }
-    if (!isFileProto && typeof fetch === "function") {
+    if (!isFileProto && !isEmbedded && typeof fetch === "function") {
       try {
         var r = await fetch("slices/" + encodeURIComponent(sliceId) + ".svg");
         if (r.ok) {
@@ -314,53 +422,180 @@ _PORTAL_JS = r"""
     return svg;
   }
 
+  function computeEdgeGeom(p1, p2, cardW, cardH, colPitch) {
+    var x1 = p1.x + cardW;
+    var y1 = p1.y + cardH / 2;
+    var x2 = p2.x;
+    var y2 = p2.y + cardH / 2;
+    if (p2.x === p1.x && p2.y !== p1.y) {
+      var sx = p1.x + cardW / 2;
+      var sy = p2.y > p1.y ? p1.y + cardH : p1.y;
+      var ey = p2.y > p1.y ? p2.y : p2.y + cardH;
+      return { d: "M " + sx + " " + sy + " L " + sx + " " + ey, mx: sx, my: (sy + ey) / 2, bottom: Math.max(sy, ey) };
+    }
+    if (p2.x < p1.x) {
+      var bx1 = p1.x + cardW / 2;
+      var by1 = p1.y + cardH;
+      var bx2 = p2.x + cardW / 2;
+      var by2 = p2.y + cardH;
+      var bowY = Math.max(p1.y, p2.y) + cardH + 26;
+      return {
+        d: "M " + bx1 + " " + by1 + " C " + bx1 + " " + bowY + ", " + bx2 + " " + bowY + ", " + bx2 + " " + by2,
+        mx: (bx1 + bx2) / 2, my: bowY - 4, bottom: bowY + 14,
+      };
+    }
+    if (p2.y === p1.y && p2.x - p1.x > colPitch + 4) {
+      var jx1 = p1.x + cardW - 24;
+      var jy1 = p1.y;
+      var jx2 = p2.x + 24;
+      var arcY = Math.max(8, p1.y - 22);
+      return {
+        d: "M " + jx1 + " " + jy1 + " Q " + ((jx1 + jx2) / 2) + " " + arcY + " " + jx2 + " " + p2.y,
+        mx: (jx1 + jx2) / 2, my: arcY + 4, bottom: p1.y + cardH,
+      };
+    }
+    if (p2.y !== p1.y && p2.x - p1.x > colPitch + 4) {
+      var tx = p2.x + cardW / 2;
+      var ty = p2.y > p1.y ? p2.y : p2.y + cardH;
+      var cy2 = y1 + (ty - y1) * 0.25;
+      return {
+        d: "M " + x1 + " " + y1 + " C " + tx + " " + y1 + ", " + tx + " " + cy2 + ", " + tx + " " + ty,
+        mx: x1 + (tx - x1) * 0.62, my: y1 - 12, bottom: Math.max(p1.y, p2.y) + cardH,
+      };
+    }
+    if (p2.y !== p1.y) {
+      var midX = (x1 + x2) / 2;
+      return {
+        d: "M " + x1 + " " + y1 + " C " + midX + " " + y1 + ", " + midX + " " + y2 + ", " + x2 + " " + y2,
+        mx: midX, my: (y1 + y2) / 2, bottom: Math.max(p1.y, p2.y) + cardH,
+      };
+    }
+    return { d: "M " + x1 + " " + y1 + " L " + x2 + " " + y2, mx: (x1 + x2) / 2, my: y1 - 13, bottom: p1.y + cardH };
+  }
+
   function buildSubflowSvg(node, highlightId) {
     var sf = node && node.sub_flow;
     if (!sf || !Array.isArray(sf.steps) || !sf.steps.length) return null;
+    var CARD_W = 220;
+    var CARD_H = 84;
+    var COL_PITCH = 268;
+    var ROW_PITCH = 116;
+    var PAD = 24;
     var laneIdx = { main: 0, branch: 1, error: 2 };
-    var w = Math.max(420, (sf.max_cols || sf.steps.length) * 165 + 40);
-    var h = 220;
-    var svg = svgEl("svg", { viewBox: "0 0 " + w + " " + h, role: "img" });
     var pos = {};
+    var stepMap = {};
+    var occupied = {};
+    var maxCol = 0;
+    var maxRow = 0;
     sf.steps.forEach(function (st, idx) {
       var col = typeof st.col === "number" ? st.col : idx;
-      var row = laneIdx[st.lane || "main"] || 0;
-      pos[st.step_id] = { x: 20 + col * 160, y: 20 + row * 66 };
+      var row = Object.prototype.hasOwnProperty.call(laneIdx, st.lane) ? laneIdx[st.lane] : 0;
+      while (occupied[col + ":" + row]) row += 1;
+      occupied[col + ":" + row] = true;
+      pos[st.step_id] = { x: PAD + col * COL_PITCH, y: PAD + row * ROW_PITCH };
+      stepMap[st.step_id] = st;
+      if (col > maxCol) maxCol = col;
+      if (row > maxRow) maxRow = row;
     });
+    var w = Math.max(460, PAD * 2 + maxCol * COL_PITCH + CARD_W);
+    var h = Math.max(150, PAD * 2 + maxRow * ROW_PITCH + CARD_H + 12);
+    var svg = svgEl("svg", { viewBox: "0 0 " + w + " " + h, role: "img" });
+    var edgePills = [];
     (sf.edges || []).forEach(function (ed) {
       var p1 = pos[ed.from];
       var p2 = pos[ed.to];
       if (!p1 || !p2) return;
-      svg.appendChild(svgEl("line", {
-        x1: p1.x + 136, y1: p1.y + 24, x2: p2.x, y2: p2.y + 24,
-        class: "a-emphasis", "stroke-width": 1.6,
-      }));
+      var geom = computeEdgeGeom(p1, p2, CARD_W, CARD_H, COL_PITCH);
+      if (geom.bottom + 14 > h) {
+        h = Math.ceil(geom.bottom + 14);
+        svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+      }
+      var fromSt = stepMap[ed.from];
+      var toSt = stepMap[ed.to];
+      var isAlt = (toSt && (toSt.lane === "branch" || toSt.lane === "error")) || (fromSt && (fromSt.lane === "branch" || fromSt.lane === "error"));
+      var eCls = (toSt && toSt.lane === "error") ? "a-security" : (isAlt ? "a-dashed" : "a-emphasis");
+      var pathAttrs = { d: geom.d, class: eCls, "stroke-width": 1.8, fill: "none", "marker-end": "url(#tdq-arrow)" };
+      if (isAlt) pathAttrs["stroke-dasharray"] = "5 3";
+      svg.appendChild(svgEl("path", pathAttrs));
+      if (ed.label && String(ed.label).trim()) {
+        edgePills.push({ mx: geom.mx, my: geom.my, label: clipChars(String(ed.label).trim(), 24) });
+      }
     });
+
     sf.steps.forEach(function (st) {
       var p = pos[st.step_id];
-      var attrs = { tabindex: 0, role: "button" };
+      var attrs = { tabindex: 0, role: "button", class: "portal-step-card" };
       if (st.cycle_back_to) {
         attrs["data-cycle-back"] = st.cycle_back_to;
       } else if (st.target_node_id) {
         attrs["data-node-id"] = st.target_node_id;
+      } else {
+        attrs["data-leaf-step-id"] = st.step_id;
+        attrs["data-owner-node-id"] = node.node_id;
       }
       var cls = st.lane === "error" ? "c-security" : (st.lane === "branch" ? "c-cloud" : "c-backend");
       var g = svgEl("g", attrs);
       if (highlightId && st.target_node_id === highlightId) g.classList.add("portal-selected");
-      g.appendChild(svgEl("rect", { x: p.x, y: p.y, width: 136, height: 48, rx: 8, class: cls, "stroke-width": 1.5 }));
-      var lbl = (st.cycle_back_to ? "↺ " : "") + (st.label || st.step_id);
-      var t = svgEl("text", { x: p.x + 68, y: p.y + 28, class: "t-primary", "font-size": 11, "text-anchor": "middle" });
-      t.textContent = lbl.length > 18 ? lbl.slice(0, 17) + "…" : lbl;
-      g.appendChild(t);
+      if (state.activeLeafStep && !st.target_node_id && st.step_id === state.activeLeafStep) g.classList.add("portal-selected");
+      g.appendChild(svgEl("rect", { x: p.x, y: p.y, width: CARD_W, height: CARD_H, rx: 10, class: cls, "stroke-width": 1.6 }));
+
+      var titleLines = wrapLabel((st.cycle_back_to ? "↺ " : "") + (st.label || st.step_id), 24, 2);
+      var baseY = titleLines.length === 1 ? p.y + 31 : p.y + 24;
+      titleLines.forEach(function (ln, li) {
+        var t = svgEl("text", { x: p.x + 12, y: baseY + li * 16, class: "t-primary", "font-size": 12, "font-weight": 600 });
+        t.textContent = ln;
+        g.appendChild(t);
+      });
+
+      var targetNode = st.target_node_id ? (state.nodeCache[st.target_node_id] || state.indexMap[st.target_node_id] || null) : null;
+      var techTxt = st.tech_badge || "";
+      if (!techTxt && targetNode) {
+        if (Array.isArray(targetNode.tech_stack) && targetNode.tech_stack.length) techTxt = String(targetNode.tech_stack[0]);
+        else if (targetNode.subtitle) techTxt = String(targetNode.subtitle);
+      }
+      if (techTxt) {
+        var shortTech = clipChars(techTxt, 15);
+        var tw = Math.min(108, Math.max(40, Array.from(shortTech).length * 6.2 + 12));
+        g.appendChild(svgEl("rect", { x: p.x + 10, y: p.y + 57, width: tw.toFixed(1), height: 18, rx: 5, class: "c-tech-pill" }));
+        var tt = svgEl("text", { x: p.x + 16, y: p.y + 69.5, class: "t-muted", "font-size": 10 });
+        tt.textContent = shortTech;
+        g.appendChild(tt);
+      }
+
+      var childSteps = 0;
+      if (targetNode) {
+        if (targetNode.sub_flow && Array.isArray(targetNode.sub_flow.steps)) childSteps = targetNode.sub_flow.steps.length;
+        else if (typeof targetNode.subflow_step_count === "number") childSteps = targetNode.subflow_step_count;
+      }
+      var isDrill = childSteps > 0;
+      var pillTxt = isDrill ? ("▶ " + childSteps + " " + (UI.steps_unit || "steps")) : ("i " + (UI.step_details || "Details"));
+      var pw = Math.min(92, Math.max(54, Array.from(pillTxt).length * 6.1 + 14));
+      var px = p.x + CARD_W - pw - 10;
+      g.appendChild(svgEl("rect", { x: px.toFixed(1), y: p.y + 57, width: pw.toFixed(1), height: 18, rx: 9, class: isDrill ? "c-drill-pill" : "c-info-pill" }));
+      var pt = svgEl("text", { x: (px + pw / 2).toFixed(1), y: p.y + 69.5, class: isDrill ? "t-drill-pill" : "t-muted", "font-size": 10, "text-anchor": "middle" });
+      pt.textContent = pillTxt;
+      g.appendChild(pt);
       svg.appendChild(g);
+    });
+
+    edgePills.forEach(function (ep) {
+      var pw = Math.max(44, Array.from(ep.label).length * 6.2 + 14);
+      var eg = svgEl("g", { class: "edge-label-pill" });
+      eg.appendChild(svgEl("rect", { x: (ep.mx - pw / 2).toFixed(1), y: (ep.my - 9).toFixed(1), width: pw.toFixed(1), height: 18, rx: 9, class: "c-edge-pill" }));
+      var et = svgEl("text", { x: ep.mx.toFixed(1), y: (ep.my + 3.5).toFixed(1), class: "t-edge-pill", "font-size": 10, "text-anchor": "middle" });
+      et.textContent = ep.label;
+      eg.appendChild(et);
+      svg.appendChild(eg);
     });
     return svg;
   }
 
-  function highlightStageNode(nodeId) {
+  function highlightStageNode(nodeId, leafStepId) {
     stage.querySelectorAll("[data-node-id]").forEach(function (elNode) {
-      var match = elNode.getAttribute("data-node-id") === nodeId;
-      elNode.classList.toggle("portal-selected", match);
+      elNode.classList.toggle("portal-selected", Boolean(nodeId) && elNode.getAttribute("data-node-id") === nodeId);
+    });
+    stage.querySelectorAll("[data-leaf-step-id]").forEach(function (elLeaf) {
+      elLeaf.classList.toggle("portal-selected", Boolean(leafStepId) && elLeaf.getAttribute("data-leaf-step-id") === leafStepId);
     });
   }
 
@@ -375,11 +610,8 @@ _PORTAL_JS = r"""
     btn.type = "button";
     btn.addEventListener("click", function () {
       box.hidden = true;
-      if (targetIdx >= 0) {
-        jumpToBreadcrumb(targetIdx);
-      } else {
-        selectNode(targetId, { replaceAll: true });
-      }
+      if (targetIdx >= 0) jumpToBreadcrumb(targetIdx);
+      else selectNode(targetId, { replaceAll: true });
     });
     box.appendChild(titleEl);
     box.appendChild(descEl);
@@ -392,11 +624,52 @@ _PORTAL_JS = r"""
     box.replaceChildren();
   }
 
+  function getAllRootIds() {
+    return (state.index.root_flows || []).length
+      ? state.index.root_flows
+      : (state.index.nodes[0] ? [state.index.nodes[0].node_id] : []);
+  }
+
+  function getVisibleRootIds() {
+    var allRoots = getAllRootIds();
+    if (state.viewGroup === "all") return allRoots;
+    var filtered = allRoots.filter(function (rid) {
+      var entry = state.indexMap[rid] || state.nodeCache[rid] || {};
+      var vg = entry.view_group || "both";
+      return vg === "both" || vg === state.viewGroup;
+    });
+    return filtered.length ? filtered : allRoots;
+  }
+
+  function renderViewGroups() {
+    var box = document.getElementById("portal-view-groups");
+    if (!box) return;
+    var nodesList = state.index.nodes || [];
+    var hasBefore = nodesList.some(function (n) { return n.view_group === "before"; });
+    var hasAfter = nodesList.some(function (n) { return n.view_group === "after"; });
+    if (!(hasBefore && hasAfter)) { box.hidden = true; box.replaceChildren(); return; }
+    box.hidden = false;
+    box.replaceChildren();
+    [["all", UI.vg_all || "All"], ["before", UI.vg_before || "Before"], ["after", UI.vg_after || "After"]].forEach(function (pair) {
+      var b = el("button", "portal-btn", pair[1]);
+      b.type = "button";
+      b.setAttribute("data-view-group", pair[0]);
+      if (state.viewGroup === pair[0]) b.classList.add("active");
+      b.addEventListener("click", function () {
+        state.viewGroup = pair[0];
+        renderViewGroups();
+        var visible = getVisibleRootIds();
+        if (visible.length) selectNode(visible[0], { replaceAll: true });
+      });
+      box.appendChild(b);
+    });
+  }
+
   function renderFlowsAndCrumbs() {
+    renderViewGroups();
     var flowsBox = document.getElementById("portal-flows");
     flowsBox.replaceChildren();
-    var rootIds = (state.index.root_flows || []).length ? state.index.root_flows : (state.index.nodes[0] ? [state.index.nodes[0].node_id] : []);
-    rootIds.forEach(function (rid) {
+    getVisibleRootIds().forEach(function (rid) {
       var entry = state.indexMap[rid];
       var b = el("button", "portal-btn", entry ? entry.title : rid);
       b.type = "button";
@@ -432,22 +705,127 @@ _PORTAL_JS = r"""
     parent.appendChild(ul);
   }
 
+  function renderDevTab(node, extraTech) {
+    var techEl = document.getElementById("drawer-tech");
+    var algEl = document.getElementById("drawer-algorithm");
+    var ioEl = document.getElementById("drawer-io");
+    var srcEl = document.getElementById("drawer-sources");
+    techEl.replaceChildren();
+    algEl.replaceChildren();
+    ioEl.replaceChildren();
+    srcEl.replaceChildren();
+    var anyDev = false;
+
+    var stack = Array.isArray(node && node.tech_stack) && node.tech_stack.length ? node.tech_stack : (extraTech || []);
+    if (stack.length) {
+      anyDev = true;
+      techEl.hidden = false;
+      techEl.appendChild(el("h3", "", UI.tech_stack || "Tech Stack"));
+      var row = el("div", "badge-row");
+      stack.forEach(function (item) { row.appendChild(el("span", "tech-chip", item)); });
+      techEl.appendChild(row);
+    } else {
+      techEl.hidden = true;
+    }
+
+    var alg = node && node.algorithm;
+    if (typeof alg === "string" && alg.trim()) {
+      anyDev = true;
+      algEl.hidden = false;
+      algEl.appendChild(el("h3", "", UI.algorithm || "Algorithm"));
+      algEl.appendChild(el("p", "drawer-kv", alg));
+    } else if (alg && typeof alg === "object" && (alg.summary || alg.complexity || (Array.isArray(alg.steps) && alg.steps.length))) {
+      anyDev = true;
+      algEl.hidden = false;
+      algEl.appendChild(el("h3", "", UI.algorithm || "Algorithm"));
+      if (alg.summary) algEl.appendChild(el("p", "drawer-kv", alg.summary));
+      if (alg.complexity) {
+        var cp = el("p", "drawer-kv");
+        cp.appendChild(el("b", "", (UI.complexity || "Complexity") + ": "));
+        cp.appendChild(el("span", "source-chip", alg.complexity));
+        algEl.appendChild(cp);
+      }
+      appendList(algEl, UI.alg_steps || "Steps", alg.steps);
+    } else {
+      algEl.hidden = true;
+    }
+
+    var io = (node && node.io_contract) || {};
+    var hasIo = Boolean((io.inputs && io.inputs.length) || (io.outputs && io.outputs.length) || (io.side_effects && io.side_effects.length));
+    ioEl.appendChild(el("h3", "", UI.io_title));
+    if (hasIo) {
+      anyDev = true;
+      appendList(ioEl, UI.inputs, io.inputs);
+      appendList(ioEl, UI.outputs, io.outputs);
+      appendList(ioEl, UI.side_effects, io.side_effects);
+    }
+
+    ((node && node.sources) || []).forEach(function (src) {
+      anyDev = true;
+      var rng = src.end_line && src.end_line !== src.line ? src.line + "-" + src.end_line : String(src.line);
+      srcEl.appendChild(el("span", "source-chip", src.path + ":" + rng));
+    });
+    if (node && node.fingerprint && node.fingerprint.symbol_ref) {
+      anyDev = true;
+      srcEl.appendChild(el("span", "source-chip", node.fingerprint.symbol_ref));
+    } else if (node && node.symbol_ref) {
+      anyDev = true;
+      srcEl.appendChild(el("span", "source-chip", node.symbol_ref));
+    }
+    if (!anyDev) {
+      techEl.hidden = false;
+      techEl.appendChild(el("p", "drawer-kv", UI.no_dev_meta || "No additional technical metadata."));
+    }
+  }
+
+  function updateDrillCta(node) {
+    var wrap = document.getElementById("drawer-drill-wrap");
+    var steps = node && node.sub_flow && Array.isArray(node.sub_flow.steps) ? node.sub_flow.steps : [];
+    var hasDrillTarget = steps.some(function (st) { return Boolean(st.target_node_id && !st.cycle_back_to); });
+    var canDrill = Boolean(steps.length && (state.mountedOwnerId !== node.node_id || hasDrillTarget));
+    wrap.hidden = !canDrill;
+  }
+
+  document.getElementById("drawer-drill-btn").addEventListener("click", function () {
+    var node = state.activeNode;
+    if (!node || !node.sub_flow || !Array.isArray(node.sub_flow.steps) || !node.sub_flow.steps.length) return;
+    if (state.mountedOwnerId !== node.node_id) {
+      selectNode(node.node_id, { fromSubFlowStep: false });
+      return;
+    }
+    var nextStep = node.sub_flow.steps.find(function (st) { return Boolean(st.target_node_id && !st.cycle_back_to); });
+    if (nextStep && nextStep.target_node_id) {
+      selectNode(nextStep.target_node_id, { fromSubFlowStep: true });
+    } else {
+      selectLeafStep(node.node_id, node.sub_flow.steps[0].step_id);
+    }
+  });
+
   function renderDrawer(node, domFallback) {
+    state.activeNode = node || null;
     document.getElementById("portal-empty").hidden = true;
     var titleEl = document.getElementById("drawer-title");
     var badgesEl = document.getElementById("drawer-badges");
     var expEl = document.getElementById("drawer-explanation");
-    var ioEl = document.getElementById("drawer-io");
-    var srcEl = document.getElementById("drawer-sources");
     badgesEl.replaceChildren();
     expEl.replaceChildren();
-    ioEl.replaceChildren();
-    srcEl.replaceChildren();
     miniBox.replaceChildren();
 
     if (!node) {
       titleEl.textContent = (domFallback && domFallback.label) || state.activeId || "";
+      badgesEl.appendChild(el("span", "badge badge-working", UI.leaf_step_badge || "Step"));
       if (domFallback && domFallback.sublabel) expEl.appendChild(el("p", "drawer-kv", domFallback.sublabel));
+      var parentNode = state.mountedOwnerId ? state.nodeCache[state.mountedOwnerId] : null;
+      if (parentNode && parentNode.natural_explanation && parentNode.natural_explanation.summary) {
+        var pParent = el("p", "drawer-kv");
+        pParent.appendChild(el("b", "", (UI.parent_context || "Parent flow") + ": "));
+        pParent.appendChild(document.createTextNode(parentNode.title + " — " + parentNode.natural_explanation.summary));
+        expEl.appendChild(pParent);
+      }
+      miniBox.appendChild(el("span", "", UI.no_subflow));
+      document.getElementById("drawer-drill-wrap").hidden = true;
+      renderDevTab(parentNode || null, []);
+      setDrawerTab(state.drawerTab);
       return;
     }
     titleEl.textContent = node.title || node.node_id;
@@ -469,25 +847,49 @@ _PORTAL_JS = r"""
       expEl.appendChild(line);
     });
     appendList(expEl, UI.edge_cases, ne.edge_cases);
-    var io = node.io_contract || {};
-    appendList(ioEl, UI.inputs, io.inputs);
-    appendList(ioEl, UI.outputs, io.outputs);
-    appendList(ioEl, UI.side_effects, io.side_effects);
     var sfSvg = buildSubflowSvg(node, null);
-    if (sfSvg) {
-      miniBox.appendChild(sfSvg);
-    } else {
-      miniBox.appendChild(el("span", "", UI.no_subflow));
-    }
-    (node.sources || []).forEach(function (src) {
-      var rng = src.end_line && src.end_line !== src.line ? src.line + "-" + src.end_line : String(src.line);
-      srcEl.appendChild(el("span", "source-chip", src.path + ":" + rng));
-    });
-    if (node.fingerprint && node.fingerprint.symbol_ref) {
-      srcEl.appendChild(el("span", "source-chip", node.fingerprint.symbol_ref));
-    } else if (node.symbol_ref) {
-      srcEl.appendChild(el("span", "source-chip", node.symbol_ref));
-    }
+    if (sfSvg) miniBox.appendChild(sfSvg);
+    else miniBox.appendChild(el("span", "", UI.no_subflow));
+    updateDrillCta(node);
+    renderDevTab(node, []);
+    setDrawerTab(state.drawerTab);
+  }
+
+  async function selectLeafStep(ownerId, stepId) {
+    hideCycleAnchor();
+    var owner = ownerId ? await loadNode(ownerId) : null;
+    var steps = owner && owner.sub_flow && Array.isArray(owner.sub_flow.steps) ? owner.sub_flow.steps : [];
+    var st = steps.find(function (item) { return item.step_id === stepId; });
+    if (!st) return;
+    state.activeLeafStep = stepId;
+    state.activeNode = null;
+    highlightStageNode(null, stepId);
+    document.getElementById("portal-empty").hidden = true;
+    document.getElementById("drawer-title").textContent = st.label || st.step_id;
+    var badgesEl = document.getElementById("drawer-badges");
+    badgesEl.replaceChildren();
+    badgesEl.appendChild(el("span", "badge badge-working", UI.leaf_step_badge || "Leaf step"));
+    if (st.tech_badge) badgesEl.appendChild(el("span", "tech-chip", st.tech_badge));
+    if (st.lane) badgesEl.appendChild(el("span", "badge", st.lane));
+
+    var expEl = document.getElementById("drawer-explanation");
+    expEl.replaceChildren();
+    var sumTxt = st.summary || (owner && owner.natural_explanation && owner.natural_explanation.summary) || UI.leaf_fallback;
+    var pSum = el("p", "drawer-kv");
+    pSum.appendChild(el("b", "", UI.summary + ": "));
+    pSum.appendChild(document.createTextNode(String(sumTxt)));
+    expEl.appendChild(pSum);
+    var crumbPath = state.breadcrumb.map(function (b) { return b.title; }).join(" › ");
+    var pCtx = el("p", "drawer-kv");
+    pCtx.appendChild(el("b", "", (UI.parent_context || "Parent flow") + ": "));
+    pCtx.appendChild(document.createTextNode((owner && owner.title) || crumbPath || ownerId || ""));
+    expEl.appendChild(pCtx);
+
+    document.getElementById("drawer-drill-wrap").hidden = true;
+    miniBox.replaceChildren();
+    miniBox.appendChild(el("span", "", UI.no_subflow));
+    renderDevTab(owner, st.tech_badge ? [st.tech_badge] : []);
+    setDrawerTab(state.drawerTab);
   }
 
   async function mountActiveStage(highlightId) {
@@ -497,25 +899,31 @@ _PORTAL_JS = r"""
     }
     if (!ownerCrumb) ownerCrumb = state.breadcrumb[0];
     if (!ownerCrumb) return;
+    state.mountedOwnerId = ownerCrumb.nodeId;
     var ownerNode = await loadNode(ownerCrumb.nodeId);
-    var sliceId = ownerCrumb.sliceId || (ownerNode && ownerNode.sub_flow && ownerNode.sub_flow.slice_id) || (ownerNode && ownerNode.sub_flow_slice_id);
-    var svgText = sliceId ? await loadSlice(sliceId) : null;
-    var svgElNode = svgText ? sanitizeSvg(svgText) : buildSubflowSvg(ownerNode, highlightId);
+    var hasStructuredSteps = Boolean(ownerNode && ownerNode.sub_flow && Array.isArray(ownerNode.sub_flow.steps) && ownerNode.sub_flow.steps.length);
+    var svgElNode = hasStructuredSteps ? buildSubflowSvg(ownerNode, highlightId) : null;
+    if (!svgElNode) {
+      var sliceId = ownerCrumb.sliceId || (ownerNode && ownerNode.sub_flow && ownerNode.sub_flow.slice_id) || (ownerNode && ownerNode.sub_flow_slice_id);
+      var svgText = sliceId ? await loadSlice(sliceId) : null;
+      svgElNode = svgText ? sanitizeSvg(svgText) : null;
+    }
     stage.replaceChildren();
     if (svgElNode) stage.appendChild(svgElNode);
-    highlightStageNode(highlightId);
+    highlightStageNode(highlightId, state.activeLeafStep);
   }
 
   async function jumpToBreadcrumb(idx) {
     if (idx < 0 || idx >= state.breadcrumb.length) return;
     hideCycleAnchor();
+    state.activeLeafStep = null;
     state.breadcrumb = state.breadcrumb.slice(0, idx + 1);
     var target = state.breadcrumb[idx];
     state.activeId = target.nodeId;
     var node = await loadNode(target.nodeId);
     renderFlowsAndCrumbs();
-    renderDrawer(node, null);
     await mountActiveStage(target.nodeId);
+    renderDrawer(node, null);
   }
 
   async function selectNode(nodeId, opts) {
@@ -534,10 +942,17 @@ _PORTAL_JS = r"""
       }
     }
     hideCycleAnchor();
+    state.activeLeafStep = null;
     var node = await loadNode(nodeId);
     if (!node) {
+      var curOwner = state.mountedOwnerId ? await loadNode(state.mountedOwnerId) : null;
+      var curSteps = curOwner && curOwner.sub_flow && Array.isArray(curOwner.sub_flow.steps) ? curOwner.sub_flow.steps : [];
+      if (curSteps.some(function (st) { return st && st.step_id === nodeId; })) {
+        await selectLeafStep(state.mountedOwnerId, nodeId);
+        return;
+      }
       state.activeId = nodeId;
-      highlightStageNode(nodeId);
+      highlightStageNode(nodeId, null);
       renderDrawer(null, opts.domFallback || { label: nodeId });
       return;
     }
@@ -557,8 +972,8 @@ _PORTAL_JS = r"""
     }
     state.activeId = nodeId;
     renderFlowsAndCrumbs();
-    renderDrawer(node, null);
     await mountActiveStage(nodeId);
+    renderDrawer(node, null);
   }
 
   function handleContainerEvent(container, isSubFlow) {
@@ -569,21 +984,29 @@ _PORTAL_JS = r"""
         return;
       }
       var targetEl = ev.target && ev.target.closest ? ev.target.closest("[data-node-id]") : null;
-      if (!targetEl || !container.contains(targetEl)) return;
-      var nid = targetEl.getAttribute("data-node-id");
-      if (nid) {
-        selectNode(nid, {
-          fromSubFlowStep: isSubFlow,
-          domFallback: { label: targetEl.getAttribute("data-node-label"), sublabel: targetEl.getAttribute("data-node-sublabel") },
-        });
+      if (targetEl && container.contains(targetEl)) {
+        var nid = targetEl.getAttribute("data-node-id");
+        if (nid) {
+          selectNode(nid, {
+            fromSubFlowStep: isSubFlow,
+            domFallback: { label: targetEl.getAttribute("data-node-label"), sublabel: targetEl.getAttribute("data-node-sublabel") },
+          });
+        }
+        return;
+      }
+      var leafEl = ev.target && ev.target.closest ? ev.target.closest("[data-leaf-step-id]") : null;
+      if (leafEl && container.contains(leafEl)) {
+        var lsid = leafEl.getAttribute("data-leaf-step-id");
+        var ownerId = leafEl.getAttribute("data-owner-node-id");
+        if (lsid) selectLeafStep(ownerId, lsid);
       }
     });
     container.addEventListener("keydown", function (ev) {
       if (ev.key !== "Enter" && ev.key !== " ") return;
-      var targetEl = ev.target && ev.target.closest ? ev.target.closest("[data-node-id]") : null;
+      var targetEl = ev.target && ev.target.closest ? ev.target.closest("[data-cycle-back],[data-node-id],[data-leaf-step-id]") : null;
       if (!targetEl || !container.contains(targetEl)) return;
       ev.preventDefault();
-      targetEl.click();
+      targetEl.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
   }
   handleContainerEvent(stage, false);
@@ -622,7 +1045,7 @@ _PORTAL_JS = r"""
     });
   })();
 
-  var initialRoot = (state.index.root_flows || [])[0] || (state.index.nodes[0] && state.index.nodes[0].node_id);
+  var initialRoot = getVisibleRootIds()[0];
   if (initialRoot) selectNode(initialRoot, { replaceAll: true });
 })();
 """
@@ -665,7 +1088,11 @@ def _compact_index_entry(entry: dict[str, Any] | None, node: dict[str, Any] | No
     nd = node if isinstance(node, dict) else {}
     fp = nd.get("fingerprint") if isinstance(nd.get("fingerprint"), dict) else {}
     sf = nd.get("sub_flow") if isinstance(nd.get("sub_flow"), dict) else {}
-    return {
+    sf_steps = sf.get("steps") if isinstance(sf.get("steps"), list) else []
+    raw_count = src.get("subflow_step_count")
+    step_count = len(sf_steps) if sf_steps else (raw_count if isinstance(raw_count, int) else 0)
+    has_subflow = bool(step_count > 0 or src.get("has_subflow") or src.get("sub_flow_slice_id") or sf.get("slice_id"))
+    out: dict[str, Any] = {
         "node_id": src.get("node_id") or nd.get("node_id", ""),
         "title": src.get("title") or nd.get("title") or src.get("node_id") or nd.get("node_id", ""),
         "depth": src.get("depth") or nd.get("depth", 1),
@@ -677,7 +1104,14 @@ def _compact_index_entry(entry: dict[str, Any] | None, node: dict[str, Any] | No
         "reused_by": list(src.get("reused_by") or nd.get("reused_by") or []),
         "cache_status": src.get("cache_status") or fp.get("cache_status", "clean"),
         "span_binding": src.get("span_binding") or fp.get("span_binding"),
+        "has_subflow": has_subflow,
+        "subflow_step_count": step_count,
     }
+    for opt_key in ("view_group", "subtitle", "tech_stack", "requires_subflow"):
+        val = src.get(opt_key) if opt_key in src else nd.get(opt_key)
+        if val is not None:
+            out[opt_key] = list(val) if isinstance(val, list) else val
+    return out
 
 
 def _normalize_registry_index(
@@ -753,12 +1187,53 @@ def _select_eager_slices(
     return selected
 
 
+def _render_drawer_html(ui: dict[str, str]) -> str:
+    """Render two-tab User/Dev detail drawer markup with escaped UI labels."""
+    return (
+        f'<aside id="portal-drawer" class="portal-card drawer-body">'
+        f'<div class="drawer-head">'
+        f'<h2 id="drawer-title" class="drawer-title"></h2>'
+        f'<div id="drawer-tabs" class="drawer-tabs" role="tablist">'
+        f'<button type="button" class="portal-btn drawer-tab active" data-drawer-tab="user" '
+        f'role="tab" aria-selected="true">{html.escape(ui["tab_user"])}</button>'
+        f'<button type="button" class="portal-btn drawer-tab" data-drawer-tab="dev" '
+        f'role="tab" aria-selected="false">{html.escape(ui["tab_dev"])}</button>'
+        f"</div></div>"
+        f'<div id="drawer-badges" class="badge-row"></div>'
+        f'<div id="portal-cycle-banner" class="cycle-card" hidden></div>'
+        f'<p id="portal-empty" class="drawer-kv">{html.escape(ui["empty_hint"])}</p>'
+        f'<div id="drawer-panel-user" class="drawer-panel" role="tabpanel">'
+        f'<div id="drawer-explanation" class="drawer-sec"></div>'
+        f'<div id="drawer-drill-wrap" class="drawer-cta-wrap" hidden>'
+        f'<button id="drawer-drill-btn" type="button" class="portal-btn active drawer-cta">'
+        f'{html.escape(ui["drill_cta"])}</button></div>'
+        f'<div class="drawer-sec"><h3>{html.escape(ui["mini_flow"])}</h3>'
+        f'<div id="drawer-mini-flow" class="mini-flow-box"></div></div>'
+        f"</div>"
+        f'<div id="drawer-panel-dev" class="drawer-panel" role="tabpanel" hidden>'
+        f'<div id="drawer-tech" class="drawer-sec" hidden></div>'
+        f'<div id="drawer-algorithm" class="drawer-sec" hidden></div>'
+        f'<div id="drawer-io" class="drawer-sec"><h3>{html.escape(ui["io_title"])}</h3></div>'
+        f'<div class="drawer-sec"><h3>{html.escape(ui["sources"])}</h3>'
+        f'<div id="drawer-sources"></div></div>'
+        f"</div></aside>"
+    )
+
+
 def _render_body_html(safe_title: str, ui: dict[str, str]) -> str:
     """Render static portal shell body markup using escaped strings and zero inline handlers."""
+    shared_defs = (
+        '<svg class="portal-defs" width="0" height="0" aria-hidden="true">'
+        '<defs><marker id="tdq-arrow" viewBox="0 0 10 10" refX="9" refY="5" '
+        'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
+        '<path d="M 0 1 L 10 5 L 0 9 z" class="a-arrow-head"/></marker></defs></svg>'
+    )
     return (
+        f"{shared_defs}"
         f'<header class="portal-header">'
         f'<div class="portal-title-wrap"><span class="portal-dot" aria-hidden="true"></span>'
         f'<h1 class="portal-title">{safe_title}</h1></div>'
+        f'<div id="portal-view-groups" class="portal-flows" hidden></div>'
         f'<div class="portal-controls">'
         f'<input id="portal-search" class="portal-search" type="search" '
         f'placeholder="{html.escape(ui["search_placeholder"], quote=True)}" '
@@ -783,18 +1258,7 @@ def _render_body_html(safe_title: str, ui: dict[str, str]) -> str:
         f"</div></div>"
         f'<div class="stage-viewport"><div id="portal-svg-stage" class="portal-svg-stage"></div></div>'
         f"</section>"
-        f'<aside id="portal-drawer" class="portal-card drawer-body">'
-        f'<h2 id="drawer-title" class="drawer-title"></h2>'
-        f'<div id="drawer-badges" class="badge-row"></div>'
-        f'<div id="portal-cycle-banner" class="cycle-card" hidden></div>'
-        f'<p id="portal-empty" class="drawer-kv">{html.escape(ui["empty_hint"])}</p>'
-        f'<div id="drawer-explanation" class="drawer-sec"></div>'
-        f'<div id="drawer-io" class="drawer-sec"><h3>{html.escape(ui["io_title"])}</h3></div>'
-        f'<div class="drawer-sec"><h3>{html.escape(ui["mini_flow"])}</h3>'
-        f'<div id="drawer-mini-flow" class="mini-flow-box"></div></div>'
-        f'<div class="drawer-sec"><h3>{html.escape(ui["sources"])}</h3>'
-        f'<div id="drawer-sources"></div></div>'
-        f"</aside></main>"
+        f"{_render_drawer_html(ui)}</main>"
     )
 
 
@@ -873,7 +1337,7 @@ def build_portal_shell(
 
     norm_index = _normalize_registry_index(registry_index, nodes)
     if mode == "embedded":
-        full_payload = {"index": norm_index, "slices": dict(slices), "nodes": dict(nodes)}
+        full_payload = {"mode": "embedded", "index": norm_index, "slices": dict(slices), "nodes": dict(nodes)}
         out = _render_portal_document(
             full_payload,
             mode="embedded",
@@ -885,12 +1349,12 @@ def build_portal_shell(
         return out
 
     shell_overhead = len(
-        _render_portal_document({"index": {}, "slices": {}, "nodes": {}}, mode="lazy", title=title, doc_lang=doc_lang)
+        _render_portal_document({"mode": "lazy", "index": {}, "slices": {}, "nodes": {}}, mode="lazy", title=title, doc_lang=doc_lang)
         .encode("utf-8")
     )
     budget = max(0, PORTAL_MAX_LAZY_BYTES - shell_overhead - 2048)
     eager_slices = _select_eager_slices(norm_index, slices, budget)
-    boot_payload = {"index": norm_index, "slices": eager_slices, "nodes": {}}
+    boot_payload = {"mode": "lazy", "index": norm_index, "slices": eager_slices, "nodes": {}}
     out = _render_portal_document(boot_payload, mode="lazy", title=title, doc_lang=doc_lang)
     if len(out.encode("utf-8")) >= 300_000:
         boot_payload["slices"] = {}
@@ -934,6 +1398,9 @@ def _build_light_candidate_node(
     ne = dict(node.get("natural_explanation") or {})
     io_c = dict(node.get("io_contract") or {})
     out = dict(node)
+    out["node_id"] = nid
+    out["title"] = title
+    out["depth"] = depth
     out.setdefault("node_kind", "flow_root" if depth == 1 else "decision_branch")
     out.setdefault("hydration_tier", "eager_l1_l2" if depth <= 2 else "lazy_l3_plus")
     out["evidence_kind"] = ev
@@ -950,6 +1417,10 @@ def _build_light_candidate_node(
     }
     out["sources"] = list(sources)
     out["reused_by"] = list(node.get("reused_by") or [])
+    if "tech_stack" in node and isinstance(node["tech_stack"], list):
+        out["tech_stack"] = list(node["tech_stack"])
+    if "algorithm" in node and isinstance(node["algorithm"], dict):
+        out["algorithm"] = dict(node["algorithm"])
     return out
 
 
@@ -973,6 +1444,7 @@ def _normalize_candidate_node(node: dict[str, Any], default_evidence: str) -> di
     ev = str(node.get("evidence_kind") or default_evidence)
     if ev not in archify_registry._VALID_EVIDENCE:
         raise ValueError(f"Node '{nid}' invalid evidence_kind: {ev!r}")
+    archify_registry._validate_optional_metadata(node, nid)
     if "sub_flow" in node and node["sub_flow"] is not None:
         archify_registry._validate_sub_flow(node["sub_flow"], nid)
     sources = archify_registry._require_list(node.get("sources") or [], f"Node '{nid}' sources")
@@ -1029,26 +1501,34 @@ def _merge_candidate_slices(candidate: dict[str, Any], slices: dict[str, str] | 
     return merged
 
 
-def render_drilldown_standalone(
-    candidate: dict[str, Any],
-    slices: dict[str, str] | None = None,
-    *,
-    doc_lang: str = "vi",
-) -> str:
-    """Render a completely self-contained <= 4 level Drill-Down HTML artifact."""
+def _validate_standalone_header(candidate: dict[str, Any], *, strict: bool) -> str:
+    """Validate candidate envelope, max_depth, evidence_kind, and optional strict Richness Gate."""
     if not isinstance(candidate, dict):
         raise TypeError("candidate must be a dictionary")
-
     raw_max = candidate.get("max_depth")
     if raw_max is not None and (
         not archify_registry._is_int(raw_max) or raw_max < 1 or raw_max > STANDALONE_MAX_DEPTH
     ):
         raise ValueError(f"Standalone drilldown max_depth must be 1..{STANDALONE_MAX_DEPTH}, got {raw_max!r}")
-
     default_evidence = str(candidate.get("evidence_kind") or "planned")
     if default_evidence not in archify_registry._VALID_EVIDENCE:
         raise ValueError(f"Invalid candidate evidence_kind: {default_evidence!r}")
+    if strict:
+        rich_errors = archify_registry.validate_node_richness(candidate, strict=True)
+        if rich_errors:
+            raise ValueError("Richness Gate failed: " + "; ".join(rich_errors))
+    return default_evidence
 
+
+def render_drilldown_standalone(
+    candidate: dict[str, Any],
+    slices: dict[str, str] | None = None,
+    *,
+    doc_lang: str = "vi",
+    strict: bool = False,
+) -> str:
+    """Render a completely self-contained <= 4 level Drill-Down HTML artifact."""
+    default_evidence = _validate_standalone_header(candidate, strict=strict)
     raw_nodes = _extract_candidate_nodes(candidate)
     if not raw_nodes:
         raise ValueError("Standalone drilldown candidate must contain at least one node")
@@ -1074,6 +1554,6 @@ def render_drilldown_standalone(
     )
     _log(
         f"rendered standalone drilldown: nodes={len(norm_nodes)} slices={len(merged_slices)} "
-        f"bytes={len(html_out.encode('utf-8'))}"
+        f"strict={strict} bytes={len(html_out.encode('utf-8'))}"
     )
     return html_out

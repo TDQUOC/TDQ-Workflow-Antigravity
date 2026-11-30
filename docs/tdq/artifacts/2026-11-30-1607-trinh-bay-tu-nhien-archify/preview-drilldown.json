@@ -1,0 +1,562 @@
+{
+  "title": "Xem trước Thiết kế: Trình bày Tự nhiên & Archify Drill-Down 4 Tầng",
+  "evidence_kind": "planned",
+  "max_depth": 4,
+  "root_flows": [
+    "flow_refactor_v21",
+    "flow_before_v20"
+  ],
+  "nodes": {
+    "flow_refactor_v21": {
+      "node_id": "flow_refactor_v21",
+      "title": "Hệ thống Trình bày Tự nhiên & Sơ đồ Tương tác",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "evidence_kind": "planned",
+      "natural_explanation": {
+        "summary": "Toàn bộ chuỗi tạo nội dung thân thiện cho người dùng, kiểm tra chất lượng câu chữ tự động và xuất sơ đồ tương tác đi sâu nhiều tầng.",
+        "what_goes_where": "Yêu cầu đi qua lớp soạn thảo tách 2 vùng, qua cổng kiểm tra độ dễ hiểu, rồi xuất ra bản tóm tắt chat kèm sơ đồ HTML bấm đi sâu được.",
+        "why_it_exists": "Giúp người không đọc code hiểu ngay mục tiêu và kết quả trong 30 giây, đồng thời giúp lập trình viên kiểm soát chính xác thuật toán và công nghệ.",
+        "edge_cases": [
+          "Tài liệu lịch sử tạo trước đợt này được miễn kiểm tra luật mới để không gây báo động giả.",
+          "Nếu một khối sơ đồ thiếu mô tả tự nhiên hoặc thiếu luồng con, hệ thống từ chối xuất bản ngay."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Yêu cầu người dùng và dữ liệu khảo sát mã nguồn"
+        ],
+        "outputs": [
+          "Bản trình bày chat siêu thân thiện kèm sơ đồ Mermaid",
+          "Tài liệu 2 vùng (Spec/Plan/Report) và trang HTML Archify Drill-Down 4 tầng"
+        ],
+        "side_effects": [
+          "Cập nhật bản đồ kiến trúc tổng thể Master Architecture Portal"
+        ]
+      },
+      "sources": [],
+      "reused_by": [],
+      "sub_flow": {
+        "slice_id": "slice-refactor-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st_chat",
+            "label": "1. Trình bày Chat & Tài liệu 2 Vùng",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "pillar_chat_docs"
+          },
+          {
+            "step_id": "st_r18",
+            "label": "2. Cổng kiểm chất lượng R18",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "pillar_r18_gate"
+          },
+          {
+            "step_id": "st_rich",
+            "label": "3. Kiểm độ giàu Node Archify",
+            "col": 2,
+            "lane": "main",
+            "target_node_id": "pillar_richness_gate"
+          },
+          {
+            "step_id": "st_portal",
+            "label": "4. Xuất HTML Drill-Down 2 Chế độ",
+            "col": 3,
+            "lane": "main",
+            "target_node_id": "pillar_portal_ui"
+          },
+          {
+            "step_id": "st_doc_url",
+            "label": "5. URL Web Tailscale / LAN kế bên",
+            "col": 4,
+            "lane": "main",
+            "target_node_id": "pillar_doc_server"
+          }
+        ],
+        "edges": [
+          {
+            "from": "st_chat",
+            "to": "st_r18",
+            "label": "kiểm dễ hiểu"
+          },
+          {
+            "from": "st_r18",
+            "to": "st_rich",
+            "label": "đạt chuẩn"
+          },
+          {
+            "from": "st_rich",
+            "to": "st_portal",
+            "label": "xuất HTML"
+          },
+          {
+            "from": "st_portal",
+            "to": "st_doc_url",
+            "label": "gắn URL web"
+          }
+        ]
+      },
+      "view_group": "after",
+      "subtitle": "Thiết kế mới 5 trụ cột (Sau)",
+      "tech_stack": [
+        "Python 3",
+        "HTML5/SVG",
+        "Mermaid",
+        "Tailscale/LAN HTTP"
+      ],
+      "algorithm": {
+        "summary": "Tách tài liệu thành 2 vùng, kiểm chất lượng R18 và độ giàu sơ đồ Richness Gate trước khi xuất HTML 4 tầng kèm URL web.",
+        "steps": [
+          "Soạn Vùng 1 tự nhiên & Vùng 2 kỹ thuật",
+          "Quét R18 trên Vùng 1",
+          "Kiểm Richness Gate & xuất Drill-Down 4 tầng",
+          "Gắn URL Tailscale/LAN kế bên mọi file HTML/MD"
+        ],
+        "complexity": "O(L + V + E)"
+      }
+    },
+    "pillar_chat_docs": {
+      "node_id": "pillar_chat_docs",
+      "title": "Trình bày Chat Siêu Thân Thiện & Tài liệu 2 Vùng",
+      "depth": 2,
+      "node_kind": "ui_action",
+      "evidence_kind": "planned",
+      "natural_explanation": {
+        "summary": "Tách bạch hoàn toàn phần đọc bằng ngôn ngữ đời thường cho người dùng khỏi phần kỹ thuật chuyên sâu dành cho lập trình viên.",
+        "what_goes_where": "Mọi tin nhắn duyệt và nửa đầu tài liệu trình bày vấn đề, giải pháp và lợi ích bằng tiếng Việt tự nhiên kèm sơ đồ Mermaid; đường dẫn, tên hàm và lệnh kiểm thử chuyển hết xuống Vùng 2.",
+        "why_it_exists": "Chấm dứt tình trạng người dùng phải yêu cầu viết lại dễ hiểu hơn mỗi khi xem Spec, Plan hay Report.",
+        "edge_cases": [
+          "Bỏ trần cứng 8 đến 16 dòng ở chat để tránh ép nén nhiều ý vào một dòng dày chữ."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Bộ quy tắc, skill và khuôn mẫu Spec/Plan/Report"
+        ],
+        "outputs": [
+          "Tin nhắn chat tự nhiên kèm Mermaid và tệp tài liệu phân 2 vùng rõ ràng"
+        ],
+        "side_effects": [
+          "Giữ ngân sách prompt luôn nạp dưới 5,000 byte"
+        ]
+      },
+      "sources": [],
+      "reused_by": [
+        "flow_refactor_v21"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-chat-docs",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "cd_zone1",
+            "label": "Vùng 1: Ngôn ngữ đời thường",
+            "col": 0,
+            "lane": "main",
+            "summary": "Bước xử lý chi tiết: Vùng 1: Ngôn ngữ đời thường.",
+            "tech_badge": "Markdown"
+          },
+          {
+            "step_id": "cd_mermaid",
+            "label": "Chèn sơ đồ Mermaid trong chat",
+            "col": 1,
+            "lane": "main",
+            "summary": "Bước xử lý chi tiết: Chèn sơ đồ Mermaid trong chat.",
+            "tech_badge": "Markdown"
+          },
+          {
+            "step_id": "cd_zone2",
+            "label": "Vùng 2: Chi tiết Dev & Test",
+            "col": 2,
+            "lane": "branch",
+            "summary": "Bước xử lý chi tiết: Vùng 2: Chi tiết Dev & Test.",
+            "tech_badge": "Markdown"
+          }
+        ],
+        "edges": [
+          {
+            "from": "cd_zone1",
+            "to": "cd_mermaid",
+            "label": "minh họa luồng"
+          },
+          {
+            "from": "cd_mermaid",
+            "to": "cd_zone2",
+            "label": "tách chi tiết"
+          }
+        ]
+      },
+      "view_group": "after",
+      "subtitle": "Vùng 1 tự nhiên · Vùng 2 kỹ thuật",
+      "tech_stack": [
+        "Markdown",
+        "Mermaid",
+        "AGY Rules"
+      ],
+      "algorithm": "Tách câu chữ đời thường lên Vùng 1 kèm sơ đồ Mermaid và dồn đường dẫn/lệnh xuống Vùng 2."
+    },
+    "pillar_r18_gate": {
+      "node_id": "pillar_r18_gate",
+      "title": "Cổng kiểm tra Chất lượng Nội dung (R18)",
+      "depth": 2,
+      "node_kind": "gate_check",
+      "evidence_kind": "planned",
+      "natural_explanation": {
+        "summary": "Tự động kiểm tra phần đọc của người dùng để chặn tường chữ dài, chặn dày đặc ký hiệu mã nguồn và chặn các câu tóm tắt sáo rỗng.",
+        "what_goes_where": "Đọc Vùng 1 của tài liệu tạo từ mốc đợt này trở đi, đo độ dài từng ý, đếm mật độ ký hiệu code và phát hiện tên tệp hoặc cờ lệnh bị lọt vào phần văn xuôi.",
+        "why_it_exists": "Khắc phục lỗ hổng cũ khi tài liệu viết đúng khuôn nhưng nội dung bên trong bị nén khó đọc vẫn lọt qua bộ kiểm tra.",
+        "edge_cases": [
+          "Tự bỏ qua nội dung bên trong khung sơ đồ Mermaid và Vùng 2 kỹ thuật.",
+          "Miễn kiểm tra toàn bộ hồ sơ lịch sử tạo trước ngày 2026-11-30."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Tệp Spec, Plan hoặc Report cần kiểm định"
+        ],
+        "outputs": [
+          "Danh sách vị trí vi phạm cần tách câu hoặc diễn đạt lại tự nhiên hơn"
+        ],
+        "side_effects": [
+          "Ghi nhật ký kiểm định theo chuẩn tắt được qua biến môi trường"
+        ]
+      },
+      "sources": [],
+      "reused_by": [
+        "flow_refactor_v21"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-r18-gate",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "r18_wall",
+            "label": "Chặn tường chữ dài > 60 từ",
+            "col": 0,
+            "lane": "main",
+            "summary": "Bước xử lý chi tiết: Chặn tường chữ dài > 60 từ.",
+            "tech_badge": "Python 3"
+          },
+          {
+            "step_id": "r18_jargon",
+            "label": "Khóa mật độ code & đường dẫn Vùng 1",
+            "col": 1,
+            "lane": "main",
+            "summary": "Bước xử lý chi tiết: Khóa mật độ code & đường dẫn Vùng 1.",
+            "tech_badge": "Python 3"
+          },
+          {
+            "step_id": "r18_vague",
+            "label": "Chặn câu tóm tắt sáo rỗng",
+            "col": 2,
+            "lane": "error",
+            "summary": "Bước xử lý chi tiết: Chặn câu tóm tắt sáo rỗng.",
+            "tech_badge": "Python 3"
+          }
+        ],
+        "edges": [
+          {
+            "from": "r18_wall",
+            "to": "r18_jargon",
+            "label": "đạt độ dài"
+          },
+          {
+            "from": "r18_jargon",
+            "to": "r18_vague",
+            "label": "sạch thuật ngữ"
+          }
+        ]
+      },
+      "view_group": "after",
+      "subtitle": "Chặn tường chữ & mã thô Vùng 1",
+      "tech_stack": [
+        "Python 3",
+        "Regex",
+        "doc_lint R18"
+      ],
+      "algorithm": "Quét tuyến tính O(L) trên Vùng 1 sau khi tách đích link Markdown để chặn đoạn > 60 từ và mật độ backtick > 3/100 từ."
+    },
+    "pillar_richness_gate": {
+      "node_id": "pillar_richness_gate",
+      "title": "Cổng kiểm Độ giàu Nội dung Sơ đồ (Richness Gate)",
+      "depth": 2,
+      "node_kind": "security_crypto",
+      "evidence_kind": "planned",
+      "natural_explanation": {
+        "summary": "Ngăn chặn việc tạo sơ đồ sơ sài bằng cách bắt buộc mọi khối phải có mô tả đầy đủ và mọi khối quy trình lớn phải có luồng bước con bên trong.",
+        "what_goes_where": "Kiểm tra danh sách khối trước khi xuất HTML: loại bỏ cơ chế tự lấy tiêu đề làm mô tả, xác minh liên kết tới các bước con và thông tin công nghệ cho lập trình viên.",
+        "why_it_exists": "Đảm bảo mỗi khi người dùng bấm vào bất kỳ khối nào trên sơ đồ đều nhận được giải thích có giá trị thay vì hộp rỗng.",
+        "edge_cases": [
+          "Chế độ tương thích cũ vẫn được giữ cho bộ kiểm thử lịch sử khi tắt cờ kiểm chặt."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Dữ liệu đồ thị JSON gồm các khối, công nghệ, thuật toán và luồng con"
+        ],
+        "outputs": [
+          "Đồ thị đã xác thực hoặc danh sách lỗi cụ thể từng khối thiếu nội dung"
+        ],
+        "side_effects": [
+          "Không sinh tệp HTML nếu đồ thị chưa đạt chuẩn giàu thông tin"
+        ]
+      },
+      "sources": [],
+      "reused_by": [
+        "flow_refactor_v21"
+      ],
+      "view_group": "after",
+      "subtitle": "Chặn node rỗng trước khi xuất HTML",
+      "tech_stack": [
+        "Python 3",
+        "JSON Schema",
+        "Richness Gate"
+      ],
+      "algorithm": "Kiểm tra summary >= 15 ký tự khác tiêu đề, liên kết target_node_id hợp lệ và metadata kỹ thuật cho node cấp cao."
+    },
+    "pillar_portal_ui": {
+      "node_id": "pillar_portal_ui",
+      "title": "Giao diện Archify Drill-Down 2 Chế độ & Trước/Sau",
+      "depth": 2,
+      "node_kind": "portal_render",
+      "evidence_kind": "planned",
+      "natural_explanation": {
+        "summary": "Trang HTML tương tác chạy hoàn toàn ngoại tuyến với hộp hiển thị đủ chữ, mũi tên có nhãn, ngăn kéo chuyển đổi Người dùng/Dev và bấm đi sâu tối đa bốn tầng.",
+        "what_goes_where": "Mở mặc định ở góc nhìn Người dùng gọn sạch; bấm nút chuyển sang tab Dev để xem công nghệ, thuật toán, đầu vào/đầu ra và dòng mã; bấm nút Trước/Sau để so sánh thay đổi.",
+        "why_it_exists": "Biến sơ đồ Archify từ hình vẽ tĩnh ít tác dụng thành công cụ khám phá hệ thống thực sự hữu ích cho cả người dùng và lập trình viên.",
+        "edge_cases": [
+          "Giữ dung lượng vỏ trang bản đồ tổng thể dưới 300 KB để tải tức thì.",
+          "Khi phát hiện vòng lặp quay lại khối đã mở, hiển thị nút nhảy về tầng cũ thay vì lặp vô hạn."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Đồ thị đã qua Richness Gate và tùy chọn ngôn ngữ giao diện"
+        ],
+        "outputs": [
+          "Tệp HTML tự chứa mở trực tiếp trên trình duyệt cùng biên nhận kiểm tra độ tươi"
+        ],
+        "side_effects": [
+          "Gắn mã băm hai chiều vào tài liệu Spec hoặc Report tương ứng"
+        ]
+      },
+      "sources": [],
+      "reused_by": [
+        "flow_refactor_v21"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-portal-ui",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "ui_svg",
+            "label": "Hộp rộng + Nhãn mũi tên + Badge công nghệ",
+            "col": 0,
+            "lane": "main",
+            "summary": "Bước xử lý chi tiết: Hộp rộng + Nhãn mũi tên + Badge công nghệ.",
+            "tech_badge": "HTML5"
+          },
+          {
+            "step_id": "ui_drawer",
+            "label": "Ngăn kéo 2 Tab: Người dùng | Dev",
+            "col": 1,
+            "lane": "main",
+            "summary": "Bước xử lý chi tiết: Ngăn kéo 2 Tab: Người dùng | Dev.",
+            "tech_badge": "HTML5"
+          },
+          {
+            "step_id": "ui_ba",
+            "label": "Chuyển tab Trước / Sau & Breadcrumb",
+            "col": 2,
+            "lane": "branch",
+            "summary": "Bước xử lý chi tiết: Chuyển tab Trước / Sau & Breadcrumb.",
+            "tech_badge": "HTML5"
+          }
+        ],
+        "edges": [
+          {
+            "from": "ui_svg",
+            "to": "ui_drawer",
+            "label": "bấm chọn khối"
+          },
+          {
+            "from": "ui_drawer",
+            "to": "ui_ba",
+            "label": "đi sâu / so sánh"
+          }
+        ]
+      },
+      "view_group": "after",
+      "subtitle": "SVG 220x84 · Tab Người dùng/Dev",
+      "tech_stack": [
+        "HTML5",
+        "SVG",
+        "Vanilla JS"
+      ],
+      "algorithm": "Dựng thẻ rộng 220x84 tự xuống dòng tiếng Việt, mũi tên có nhãn, ngăn kéo 2 tab Người dùng/Dev và lọc Trước/Sau."
+    },
+    "pillar_doc_server": {
+      "node_id": "pillar_doc_server",
+      "title": "URL Web Tailscale / LAN cho mọi tệp HTML & Markdown",
+      "depth": 2,
+      "node_kind": "delivery_http",
+      "evidence_kind": "planned",
+      "natural_explanation": {
+        "summary": "Tự động gắn đường dẫn web ngay kế bên mọi liên kết tệp HTML và Markdown để mở trực tiếp từ máy tính, điện thoại hay máy tính bảng trong mạng Tailscale hoặc mạng nội bộ.",
+        "what_goes_where": "Hệ thống kiểm tra Tailscale đang hoạt động trước để lấy IP Tailscale; nếu không có thì tự chuyển sang IP mạng nội bộ LAN, rồi khởi chạy máy chủ chỉ đọc khóa chặt trong thư mục tài liệu.",
+        "why_it_exists": "Liên kết file cục bộ chỉ mở được ngay trên máy đang chạy, còn đường dẫn web Tailscale/LAN giúp bạn bấm xem sơ đồ và tài liệu thuận tiện trên mọi thiết bị.",
+        "edge_cases": [
+          "Tự khóa phạm vi chỉ đọc trong thư mục tài liệu, chặn truy cập tệp nhạy cảm và mã nguồn qua mạng LAN.",
+          "Khi máy bật hoặc tắt Tailscale giữa chừng, hệ thống tự cập nhật lại địa chỉ mới."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Đường dẫn tệp HTML hoặc Markdown cần trình bày trong chat"
+        ],
+        "outputs": [
+          "Cặp liên kết file cục bộ và URL HTTP (ưu tiên Tailscale, dự phòng LAN IP)"
+        ],
+        "side_effects": [
+          "Duy trì một máy chủ đọc tài liệu nhẹ ở chế độ nền cho workspace hiện tại"
+        ]
+      },
+      "sources": [],
+      "reused_by": [
+        "flow_refactor_v21"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-doc-server",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "ds_ip",
+            "label": "Chọn IP: Tailscale → LAN → 127.0.0.1",
+            "col": 0,
+            "lane": "main",
+            "summary": "Bước xử lý chi tiết: Chọn IP: Tailscale → LAN → 127.0.0.1.",
+            "tech_badge": "Python 3"
+          },
+          {
+            "step_id": "ds_guard",
+            "label": "Khóa chỉ đọc docs/ & Chặn traversal",
+            "col": 1,
+            "lane": "main",
+            "summary": "Bước xử lý chi tiết: Khóa chỉ đọc docs/ & Chặn traversal.",
+            "tech_badge": "Python 3"
+          },
+          {
+            "step_id": "ds_render",
+            "label": "Mở HTML trực tiếp & MD đọc đẹp UTF-8",
+            "col": 2,
+            "lane": "branch",
+            "summary": "Bước xử lý chi tiết: Mở HTML trực tiếp & MD đọc đẹp UTF-8.",
+            "tech_badge": "Python 3"
+          }
+        ],
+        "edges": [
+          {
+            "from": "ds_ip",
+            "to": "ds_guard",
+            "label": "gắn đúng 1 IP"
+          },
+          {
+            "from": "ds_guard",
+            "to": "ds_render",
+            "label": "phục vụ an toàn"
+          }
+        ]
+      },
+      "view_group": "after",
+      "subtitle": "Ưu tiên Tailscale → LAN → 127.0.0.1",
+      "tech_stack": [
+        "Python 3",
+        "ThreadingHTTPServer",
+        "Tailscale"
+      ],
+      "algorithm": "Phát hiện IP 3 tầng, chỉ lắng nghe 1 IP riêng, khóa chỉ đọc thư mục docs/ và hiển thị đẹp Markdown UTF-8."
+    },
+    "flow_before_v20": {
+      "node_id": "flow_before_v20",
+      "title": "Quy trình Cũ Trước Nâng Cấp (v2.0.1)",
+      "subtitle": "Hiện trạng trước nâng cấp (Trước)",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "view_group": "before",
+      "evidence_kind": "committed",
+      "tech_stack": [
+        "Markdown",
+        "Archify Explainer",
+        "file:// URI"
+      ],
+      "algorithm": "Dùng một vùng trộn lẫn, giới hạn chat 8–16 dòng, kiểm R16 chỉ ở đoạn mở đầu và xuất sơ đồ phẳng 1 tầng.",
+      "natural_explanation": {
+        "summary": "Trước đợt nâng cấp, chat bị ép ngắn 8–16 dòng, tài liệu trộn nhiều mã kỹ thuật, sơ đồ mặc định phẳng 1 tầng và chỉ có liên kết cục bộ.",
+        "what_goes_where": "Báo cáo và Spec trộn văn xuôi với tên tệp và cờ lệnh; sơ đồ xuất dạng explainer phẳng nên bấm không xem được luồng con bên trong.",
+        "why_it_exists": "Giúp đối chiếu trực tiếp những điểm vướng cũ so với kiến trúc mới 5 trụ cột ở tab Sau.",
+        "edge_cases": [
+          "Dòng 116 từ nối bằng dấu chấm phẩy vẫn lọt qua bộ kiểm cũ.",
+          "Liên kết cục bộ không mở được trên điện thoại qua mạng Tailscale."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Yêu cầu và mẫu tài liệu v2.0.1"
+        ],
+        "outputs": [
+          "Tóm tắt chat ngắn bị nén và sơ đồ HTML phẳng 1 tầng"
+        ],
+        "side_effects": [
+          "Người dùng phải nhắc lại yêu cầu diễn đạt tự nhiên hơn"
+        ]
+      },
+      "sources": [],
+      "reused_by": [],
+      "sub_flow": {
+        "slice_id": "slice-before-v20",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "b_chat",
+            "label": "Chat nén 8–16 dòng & nhiều mã thô",
+            "col": 0,
+            "lane": "error",
+            "summary": "Giới hạn số dòng quá chật làm hệ thống dồn nhiều tên file và cờ lệnh vào cùng một câu.",
+            "tech_badge": "R16 cũ"
+          },
+          {
+            "step_id": "b_flat",
+            "label": "Sơ đồ phẳng 1 tầng (không đi sâu)",
+            "col": 1,
+            "lane": "error",
+            "summary": "Mặc định xuất explainer phẳng, hộp nhỏ cắt chữ và không có ngăn kéo 2 chế độ.",
+            "tech_badge": "Explainer"
+          },
+          {
+            "step_id": "b_file",
+            "label": "Chỉ có đường dẫn cục bộ file://",
+            "col": 2,
+            "lane": "branch",
+            "summary": "Không có URL Tailscale hoặc LAN kèm theo nên khó mở xem trên thiết bị khác.",
+            "tech_badge": "file://"
+          }
+        ],
+        "edges": [
+          {
+            "from": "b_chat",
+            "to": "b_flat",
+            "label": "khó đọc"
+          },
+          {
+            "from": "b_flat",
+            "to": "b_file",
+            "label": "chỉ mở máy chủ"
+          }
+        ]
+      }
+    }
+  }
+}

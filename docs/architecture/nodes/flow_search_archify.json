@@ -10,8 +10,8 @@
     "ast_symbol_sha256": "563875a76e6836c87885b09aea07a46f509f2ae8956db83cc0cff9676875a975",
     "span_binding": {
       "path": "scripts/tdq_archify.py",
-      "line": 2077,
-      "end_line": 2096
+      "line": 2129,
+      "end_line": 2148
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,15 +40,15 @@
   "sources": [
     {
       "path": "scripts/tdq_archify.py",
-      "line": 2077,
-      "end_line": 2096
+      "line": 2129,
+      "end_line": 2148
     }
   ],
   "reused_by": [
     "flow_search_archify"
   ],
   "sub_flow": {
-    "slice_id": "search-and-archify",
+    "slice_id": "slice-flow-search-archify",
     "max_cols": 5,
     "steps": [
       {
@@ -105,5 +105,21 @@
         "to": "st_portal"
       }
     ]
+  },
+  "subtitle": "Luồng Tìm kiếm 3 tầng & Đồng bộ Archify",
+  "tech_stack": [
+    "Python 3",
+    "LSP",
+    "Tree-sitter",
+    "HTML/SVG"
+  ],
+  "algorithm": {
+    "summary": "Kết hợp tìm kiếm 3 tầng (LSP → Grep → Graphify) với đồng bộ bản đồ kiến trúc tương tác nhiều tầng.",
+    "steps": [
+      "Kiểm tra sẵn sàng LSP và xác thực mô hình kiến trúc",
+      "Đồng bộ gia tăng các nút đổi AST và dựng vỏ Portal",
+      "Xác minh chữ ký manifest đạt trạng thái current"
+    ],
+    "complexity": "O(V + E)"
   }
 }

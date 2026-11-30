@@ -10,8 +10,8 @@
     "ast_symbol_sha256": "aea13ebd6c112d1f24b22a9b1196482ccae51cbcefc08d4f8f43c17a6044a510",
     "span_binding": {
       "path": "scripts/archify_registry.py",
-      "line": 523,
-      "end_line": 562
+      "line": 532,
+      "end_line": 571
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,11 +40,27 @@
   "sources": [
     {
       "path": "scripts/archify_registry.py",
-      "line": 523,
-      "end_line": 562
+      "line": 532,
+      "end_line": 571
     }
   ],
   "reused_by": [
     "flow_search_archify"
-  ]
+  ],
+  "subtitle": "Băm AST Tree-Sitter miễn nhiễm comment",
+  "tech_stack": [
+    "Python 3",
+    "Tree-sitter",
+    "Python AST",
+    "SHA-256"
+  ],
+  "algorithm": {
+    "summary": "Phân tích cú pháp symbol thành cây AST, loại bỏ chú thích/docstring rồi băm SHA-256 chuỗi token ngữ nghĩa.",
+    "steps": [
+      "Nạp parser Tree-sitter theo ngôn ngữ (dự phòng Python AST)",
+      "Định vị đúng khai báo symbol và bỏ qua node comment",
+      "Tính mã băm SHA-256 cùng cặp dòng bắt đầu–kết thúc"
+    ],
+    "complexity": "O(T) theo số token hàm"
+  }
 }

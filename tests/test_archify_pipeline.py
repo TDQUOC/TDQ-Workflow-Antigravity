@@ -1505,14 +1505,43 @@ class TestDrilldownRenderCli(unittest.TestCase):
             "root_flows": ["n1"],
             "nodes": {
                 "n1": {
-                    "node_id": "n1", "title": "Root", "depth": 1,
+                    "node_id": "n1",
+                    "title": "Root Auth Flow",
+                    "depth": 1,
+                    "tech_stack": ["Python 3", "SVG"],
+                    "natural_explanation": {
+                        "summary": "Entry authentication flow coordinating token validation and downstream access.",
+                        "what_goes_where": "Requests pass through root validation before branching to token verification.",
+                        "why_it_exists": "Centralizes authentication entry points across all clients.",
+                        "edge_cases": [],
+                    },
                     "sub_flow": {"slice_id": "s1", "max_cols": 2, "steps": [{"step_id": "st1", "label": "Next", "col": 0, "lane": "main", "target_node_id": "n2"}], "edges": []},
                 },
                 "n2": {
-                    "node_id": "n2", "title": "Branch", "depth": 2,
+                    "node_id": "n2",
+                    "title": "Token Branch",
+                    "depth": 2,
+                    "tech_stack": ["JWT", "HMAC"],
+                    "natural_explanation": {
+                        "summary": "Validates bearer token signatures and expiration before reaching leaf handler.",
+                        "what_goes_where": "Decodes signature claims and forwards verified principal to leaf.",
+                        "why_it_exists": "Isolates cryptographic verification from endpoint business logic.",
+                        "edge_cases": [],
+                    },
                     "sub_flow": {"slice_id": "s2", "max_cols": 2, "steps": [{"step_id": "st2", "label": "Leaf", "col": 0, "lane": "main", "target_node_id": "n3"}], "edges": []},
                 },
-                "n3": {"node_id": "n3", "title": "Leaf", "depth": 3},
+                "n3": {
+                    "node_id": "n3",
+                    "title": "Session Leaf",
+                    "depth": 3,
+                    "tech_stack": ["SQLite"],
+                    "natural_explanation": {
+                        "summary": "Persists validated session metadata and issues final response cookie.",
+                        "what_goes_where": "Writes session record to store and returns authenticated context.",
+                        "why_it_exists": "Provides auditable session lookup without re-running token checks.",
+                        "edge_cases": [],
+                    },
+                },
             },
         }
         cand_path.write_text(json.dumps(cand), encoding="utf-8")

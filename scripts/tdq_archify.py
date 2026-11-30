@@ -1284,6 +1284,22 @@ def _extract_svg_from_html(html_text: str, owner_nodes: list[dict[str, Any]], sl
     return _build_placeholder_svg(owner_nodes, slice_id)
 
 
+def _svg_covers_owner_steps(svg_text: str, owner_nodes: list[dict[str, Any]]) -> bool:
+    """Return True when extracted SVG contains at least one registered target/step ID."""
+    expected: set[str] = set()
+    for node in owner_nodes:
+        for st in (node.get("sub_flow") or {}).get("steps") or []:
+            if isinstance(st, dict):
+                if st.get("target_node_id"):
+                    expected.add(str(st["target_node_id"]))
+                if st.get("step_id"):
+                    expected.add(str(st["step_id"]))
+    if not expected:
+        return True
+    found = set(re.findall(r'data-node-id="([^"]+)"', svg_text))
+    return bool(found & expected)
+
+
 def _render_single_slice(
     slice_id: str,
     owner_nodes: list[dict[str, Any]],
@@ -1295,8 +1311,11 @@ def _render_single_slice(
     """Render one dirty or missing sub-flow slice to clean SVG text."""
     view_html = staging_dir / f"{slice_id}.html"
     if view_html.is_file():
-        _log(f"extracting slice svg from view html slice_id={slice_id}")
-        return _extract_svg_from_html(view_html.read_text(encoding="utf-8"), owner_nodes, slice_id)
+        extracted = _extract_svg_from_html(view_html.read_text(encoding="utf-8"), owner_nodes, slice_id)
+        if _svg_covers_owner_steps(extracted, owner_nodes):
+            _log(f"extracting slice svg from view html slice_id={slice_id}")
+            return extracted
+        _log(f"ignoring mismatched static view html for slice_id={slice_id}; rendering from registry steps")
 
     cand_payload = _build_slice_workflow_candidate(owner_nodes, slice_id, quality, doc_lang)
     with tempfile.TemporaryDirectory(prefix="tdq-slice-") as tmp_dir:
@@ -1752,14 +1771,31 @@ def _rollback_render_transaction(
             _log(f"failed removing temp output {temp_out}: {exc}")
 
 
-def _render_drilldown_to_temp(cand_path: Path, temp_out: Path, project_root: Path) -> FinalizeResult:
+def _is_drilldown_strict(allow_shallow: bool = False) -> bool:
+    """Return True unless strict Richness Gate is explicitly disabled via flag or env."""
+    if allow_shallow:
+        return False
+    return os.environ.get("TDQ_ARCHIFY_STRICT", "1") != "0"
+
+
+def _render_drilldown_to_temp(
+    cand_path: Path,
+    temp_out: Path,
+    project_root: Path,
+    *,
+    strict: bool | None = None,
+) -> FinalizeResult:
     """Render standalone <= 4 level drill-down HTML via archify_portal without calling node."""
+    enforce_strict = _is_drilldown_strict() if strict is None else bool(strict)
     try:
         candidate = json.loads(cand_path.read_text(encoding="utf-8"))
         doc_lang = _read_doc_lang(project_root)
-        html_text = archify_portal.render_drilldown_standalone(candidate, doc_lang=doc_lang)
+        html_text = archify_portal.render_drilldown_standalone(candidate, doc_lang=doc_lang, strict=enforce_strict)
         temp_out.write_text(html_text, encoding="utf-8")
-        _log(f"rendered standalone drilldown candidate={cand_path.name} bytes={len(html_text.encode('utf-8'))}")
+        _log(
+            f"rendered standalone drilldown candidate={cand_path.name} "
+            f"strict={enforce_strict} bytes={len(html_text.encode('utf-8'))}"
+        )
         return FinalizeResult(
             status=True,
             receipt={"ok": True, "status": "pass", "engine": "archify-portal", "diagram_type": "drilldown"},
@@ -1780,10 +1816,17 @@ def _run_localized_finalize(
     temp_out: Path,
     quality: str,
     project_root: Path,
+    *,
+    allow_shallow: bool = False,
 ) -> FinalizeResult:
     """Dispatch drilldown to archify_portal or run finalize with explainer locale handling."""
     if diagram_type == "drilldown":
-        return _render_drilldown_to_temp(cand_path, temp_out, project_root)
+        return _render_drilldown_to_temp(
+            cand_path,
+            temp_out,
+            project_root,
+            strict=_is_drilldown_strict(allow_shallow),
+        )
     effective_cand, temp_cand = (cand_path, None)
     if diagram_type == "explainer":
         effective_cand, temp_cand = _ensure_explainer_locale_candidate(cand_path, cand_path.parent)
@@ -1872,7 +1915,10 @@ def handle_render(args: argparse.Namespace) -> int:
     hads = (out_path.is_file(), manifest_path.is_file(), receipt_path.is_file())
 
     try:
-        result = _run_localized_finalize(args.type, cand_path, temp_out, args.quality, project_root)
+        allow_shallow = bool(getattr(args, "allow_shallow", False))
+        result = _run_localized_finalize(
+            args.type, cand_path, temp_out, args.quality, project_root, allow_shallow=allow_shallow
+        )
         if not result.status or not temp_out.is_file():
             temp_out.unlink(missing_ok=True)
             print(json.dumps(result.receipt if isinstance(result.receipt, dict) else {"ok": False}, indent=2))
@@ -2021,6 +2067,12 @@ def _add_render_and_bridge_parsers(subparsers: Any) -> None:
     rp.add_argument("--request", default=None, help="Request slug")
     rp.add_argument("--lane", default=None, help="Lane identifier (full, quick)")
     rp.add_argument("--evidence-kind", default="planned", help="Evidence kind (planned, working-tree, committed, partial)")
+    rp.add_argument(
+        "--allow-shallow",
+        action="store_true",
+        default=False,
+        help="Bypass strict Richness Gate for legacy shallow drilldown candidates",
+    )
 
     op = subparsers.add_parser("open", help="Open artifact safely in default browser")
     op.add_argument("file_path", help="Path to file to open")

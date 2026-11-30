@@ -62,7 +62,9 @@
         "step_id": "st_stamp",
         "label": "Lưu cache rtk-probe.json",
         "col": 1,
-        "lane": "branch"
+        "lane": "branch",
+        "summary": "Lưu kết quả thăm dò nhị phân RTK cùng mtime và đường dẫn vào bộ nhớ đệm rtk-probe.json để lệnh kế tiếp tra cứu O(1).",
+        "tech_badge": "Stamp Cache"
       }
     ],
     "edges": [
@@ -71,5 +73,20 @@
         "to": "st_stamp"
       }
     ]
+  },
+  "subtitle": "Thăm dò RTK & bộ nhớ đệm Stamp",
+  "tech_stack": [
+    "Python 3",
+    "JSON Cache",
+    "Subprocess"
+  ],
+  "algorithm": {
+    "summary": "Lưu kết quả kiểm chứng nhị phân RTK theo dấu thời gian và mtime để tránh gọi tiến trình thăm dò lặp lại mỗi lệnh.",
+    "steps": [
+      "Đọc stamp cache và đối chiếu đường dẫn cùng mtime nhị phân",
+      "Nếu hết hạn mới chạy kiểm tra collision guard",
+      "Lưu lại kết quả để lệnh tiếp theo tra cứu O(1)"
+    ],
+    "complexity": "O(1) khi trúng cache"
   }
 }

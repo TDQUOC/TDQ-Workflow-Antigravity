@@ -55,7 +55,9 @@
         "step_id": "st_check",
         "label": "Kiểm tra views & registry",
         "col": 0,
-        "lane": "main"
+        "lane": "main",
+        "summary": "Kiểm tra đủ khóa bắt buộc của master.model.json, đường dẫn registry nằm an toàn trong repo và danh sách view hợp lệ.",
+        "tech_badge": "JSON Schema"
       },
       {
         "step_id": "st_reject",
@@ -72,5 +74,20 @@
         "label": "vi phạm"
       }
     ]
+  },
+  "subtitle": "Xác thực hợp đồng Model & Registry",
+  "tech_stack": [
+    "Python 3",
+    "JSON Schema",
+    "Pathlib"
+  ],
+  "algorithm": {
+    "summary": "Kiểm tra toàn vẹn lược đồ master model, đường dẫn registry an toàn và tính nhất quán danh sách view.",
+    "steps": [
+      "Đọc và kiểm khóa bắt buộc của tệp model JSON",
+      "Xác minh đường dẫn registry nằm gọn trong thư mục dự án",
+      "Đối chiếu ánh xạ view và chế độ xuất bản"
+    ],
+    "complexity": "O(N) theo số mục cấu hình"
   }
 }
