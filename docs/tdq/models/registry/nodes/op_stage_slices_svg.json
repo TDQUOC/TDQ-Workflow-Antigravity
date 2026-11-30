@@ -10,8 +10,8 @@
     "ast_symbol_sha256": "0d9425ad17bfe14b7a58ddf113b5db36e4a1b997f02f32acc4e9e5c83c0cfb51",
     "span_binding": {
       "path": "scripts/tdq_archify.py",
-      "line": 1341,
-      "end_line": 1373
+      "line": 1360,
+      "end_line": 1392
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "scripts/tdq_archify.py",
-      "line": 1341,
-      "end_line": 1373
+      "line": 1360,
+      "end_line": 1392
     }
   ],
   "reused_by": [
@@ -55,7 +55,9 @@
         "step_id": "st_reuse",
         "label": "Tái dùng SVG sạch",
         "col": 0,
-        "lane": "main"
+        "lane": "main",
+        "summary": "Tái sử dụng trực tiếp tệp SVG sạch từ bản phát hành trước khi mã băm AST và nội dung bước không đổi để rút ngắn thời gian dựng.",
+        "tech_badge": "AST Cache"
       },
       {
         "step_id": "st_pub",
@@ -71,5 +73,20 @@
         "to": "st_pub"
       }
     ]
+  },
+  "subtitle": "Dựng slice SVG bẩn & tái dùng cache",
+  "tech_stack": [
+    "Python 3",
+    "SVG",
+    "Content Cache"
+  ],
+  "algorithm": {
+    "summary": "Chỉ sinh lại tệp SVG cho những lát cắt thuộc tập bẩn và chép tái sử dụng các lát cắt sạch từ bản xuất trước.",
+    "steps": [
+      "Phân nhóm các slice theo trạng thái bẩn hay sạch",
+      "Tái dùng SVG sạch có sẵn trong bản phát hành hiện tại",
+      "Dựng mới SVG cho slice bẩn vào thư mục staging"
+    ],
+    "complexity": "O(S_dirty)"
   }
 }

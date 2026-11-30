@@ -55,13 +55,17 @@
         "step_id": "st_obs",
         "label": "Ghi sổ edit & workinglog",
         "col": 0,
-        "lane": "main"
+        "lane": "main",
+        "summary": "Ghi nhận mọi tệp vừa sửa và cập nhật nhật ký thao tác để cổng Stop đối chiếu dấu vân tay cuối lượt.",
+        "tech_badge": "Edit Ledger"
       },
       {
         "step_id": "st_rules",
         "label": "Kiểm tra pha & vùng file",
         "col": 1,
-        "lane": "branch"
+        "lane": "branch",
+        "summary": "Đối chiếu tệp sắp ghi với pha hiện tại (chặn sửa mã nguồn trước pha implement), vùng file subagent và tệp state cấm sửa tay.",
+        "tech_badge": "Phase Policy"
       },
       {
         "step_id": "st_deny",
@@ -82,5 +86,20 @@
         "label": "chặn"
       }
     ]
+  },
+  "subtitle": "Bảo vệ ghi tệp theo pha & vùng file",
+  "tech_stack": [
+    "Rust",
+    "tdq-dispatch",
+    "Path Matching"
+  ],
+  "algorithm": {
+    "summary": "Chặn ghi mã nguồn trước pha implement, khóa tệp trạng thái nhạy cảm và bảo vệ ranh giới vùng file subagent.",
+    "steps": [
+      "Chuẩn hóa đường dẫn đích và kiểm tra tệp state cấm sửa tay",
+      "Đối chiếu pha hiện tại và danh sách vùng file được cấp",
+      "Cho phép ghi hoặc trả mã cổng chỉ dẫn sửa đúng luồng"
+    ],
+    "complexity": "O(R) theo số quy tắc vùng"
   }
 }

@@ -1,0 +1,115 @@
+{
+  "slug": "2026-11-30-1607-trinh-bay-tu-nhien-archify",
+  "plan_file": "docs\\tdq\\plan\\2026-11-30-1607-trinh-bay-tu-nhien-archify.md",
+  "plan_sha": "c95dbb96bca876a0b06680958a0f3e3b2bee94d97418cce2b5f827a5ff7576fc",
+  "projection_version": "v1",
+  "projection_mode": "explicit",
+  "plan_assignment_sha": "5c138408fdb6bfaac41bef935ce9f7d83511f8800baaae429bfc151acaa85ce5",
+  "tasks": {
+    "T1.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/scripts/doc_lint.py",
+        "tests/test_doc_lint_r18.py"
+      ],
+      "dot": 1
+    },
+    "T1.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/scripts/archify_registry.py",
+        "tests/test_archify_richness.py"
+      ],
+      "dot": 1
+    },
+    "T1.3": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/scripts/tdq_doc_server.py",
+        "tests/test_tdq_doc_server.py"
+      ],
+      "dot": 1
+    },
+    "T2.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/scripts/archify_portal.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_archify.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_finish.py",
+        "tests/test_archify_drilldown_ui.py"
+      ],
+      "dot": 2
+    },
+    "T2.2": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "file-luat",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/rules/AGENTS.md",
+        "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md",
+        "plugins/tdq-workflow-agy/skills/tdq-spec/SKILL.md",
+        "plugins/tdq-workflow-agy/skills/tdq-spec/references/spec-template.md",
+        "plugins/tdq-workflow-agy/skills/tdq-spec/references/archify-ba.md",
+        "plugins/tdq-workflow-agy/skills/tdq-plan/SKILL.md",
+        "plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md",
+        "plugins/tdq-workflow-agy/skills/tdq-qc-report/SKILL.md",
+        "plugins/tdq-workflow-agy/skills/tdq-qc-report/references/report-template.md",
+        "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
+        "skills/tdq-spec/SKILL.md",
+        "skills/tdq-spec/references/spec-template.md",
+        "skills/tdq-spec/references/archify-ba.md",
+        "skills/tdq-plan/SKILL.md",
+        "skills/tdq-plan/references/plan-template.md",
+        "skills/tdq-qc-report/SKILL.md",
+        "skills/tdq-qc-report/references/report-template.md",
+        "skills/tdq-deep/SKILL.md",
+        "tools/patches/gate_guidance.json",
+        "docs/tdq/token-budget.json"
+      ],
+      "dot": 2
+    },
+    "T3.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/architecture/index.html",
+        "docs/architecture/manifest.json",
+        "scripts/doc_lint.py",
+        "scripts/archify_registry.py",
+        "scripts/archify_portal.py",
+        "scripts/tdq_archify.py",
+        "scripts/tdq_doc_server.py",
+        "scripts/tdq_finish.py"
+      ],
+      "dot": 3
+    },
+    "T3.2": {
+      "quyet_dinh": "tu_lam",
+      "ly_do": "mcp",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-11-30-1607-trinh-bay-tu-nhien-archify/chrome-e2e-evidence.json"
+      ],
+      "dot": 4,
+      "worktree_required": false
+    },
+    "T4.1": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "tests/test_tdq_log_v21_trinh_bay.py"
+      ],
+      "dot": 4
+    },
+    "T4.2": {
+      "quyet_dinh": "giao",
+      "ly_do": "",
+      "vung_file": [
+        "docs/tdq/qc/2026-11-30-1607-trinh-bay-tu-nhien-archify.md"
+      ],
+      "dot": 5
+    }
+  }
+}

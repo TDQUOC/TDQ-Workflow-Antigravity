@@ -48,7 +48,7 @@
     "flow_hooks_gates"
   ],
   "sub_flow": {
-    "slice_id": "hooks-and-gates",
+    "slice_id": "slice-flow-hooks-gates",
     "max_cols": 4,
     "steps": [
       {
@@ -94,5 +94,20 @@
         "to": "st_stop"
       }
     ]
+  },
+  "subtitle": "Luồng cổng bảo vệ Hooks & Verify-by-Effect",
+  "tech_stack": [
+    "Rust",
+    "tdq-dispatch",
+    "JSON Hooks"
+  ],
+  "algorithm": {
+    "summary": "Điều phối 3 sự kiện vòng đời (SessionStart, PreToolUse, Stop) qua bộ phát lệnh Rust dưới mili-giây.",
+    "steps": [
+      "Phân loại công cụ sắp gọi (tìm kiếm, sửa tệp, lệnh shell)",
+      "Kiểm tra luật pha, vùng phân công và độ tin cậy MCP",
+      "Đối chiếu trạng thái đĩa cuối lượt ở cổng Stop"
+    ],
+    "complexity": "O(1) độ trễ cổng trung bình"
   }
 }

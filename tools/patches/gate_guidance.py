@@ -300,13 +300,13 @@ GUIDANCE_TABLE: dict[str, dict[str, str]] = {
         ),
     },
     "PLAIN": {
-        "chuyen_gi": "Chuẩn bị viết `spec`, `plan`, `report` hoặc tóm tắt gửi người dùng.",  # i18n-allow
-        "vi_sao": "Tách Lớp 1 dễ đọc khỏi chi tiết kỹ thuật giúp người xem nắm ngay trong 10–15 giây.",  # i18n-allow
-        "lam_gi": "Mở đầu bằng `> **Tóm tắt dễ hiểu:**` (<=120 từ, <=6 backtick/100 từ), không bọc code quanh số.",  # i18n-allow
-        "bo_qua": "Phần chứng cứ chi tiết bên dưới (Lớp 2) vẫn giữ đủ mã bằng chứng và dòng tệp.",  # i18n-allow
+        "chuyen_gi": "Chuẩn bị viết `spec`, `plan`, `report` hoặc tóm tắt gửi người dùng trong chat.",  # i18n-allow
+        "vi_sao": "Tách Vùng 1 siêu tự nhiên khỏi Vùng 2 kỹ thuật kèm sơ đồ và URL web giúp người xem hiểu nhanh trên mọi thiết bị.",  # i18n-allow
+        "lam_gi": "Vùng 1 và chat dùng ngôn ngữ đời thường (<=60 từ/ý, <=3 backtick/100 từ, 0 mã thô), chèn Mermaid cho luồng và đặt URL Tailscale/LAN kế bên mọi tệp .html/.md.",  # i18n-allow
+        "bo_qua": "Vùng 2 bên dưới (bảng kỹ thuật, EARS, kiểm thử) vẫn giữ đủ mã nguồn, đường dẫn và lệnh chạy.",  # i18n-allow
         "model_hint": (
-            "Layer-1 front (chat & top callout): 10-15s plain prose (<=120w, "
-            "<=6 backticks/100w, <=2 middle-dots/line); push path:line below."
+            "Zone-1/chat: plain prose (<=60w/item, <=3 backticks/100w, "
+            "0 raw paths/flags), Mermaid flows, Tailscale/LAN URL beside .html/.md; code in Zone-2."
         ),
     },
 }

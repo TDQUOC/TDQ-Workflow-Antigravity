@@ -56,7 +56,9 @@
         "step_id": "st_classify",
         "label": "Phân loại lệnh tìm code",
         "col": 0,
-        "lane": "main"
+        "lane": "main",
+        "summary": "Phân loại lệnh tìm mã theo mục tiêu (tìm biểu tượng, tìm tham chiếu hay quét chuỗi) để quyết định tầng tìm kiếm phù hợp.",
+        "tech_badge": "Query Classifier"
       },
       {
         "step_id": "st_lsp",
@@ -84,5 +86,20 @@
         "label": "vi phạm"
       }
     ]
+  },
+  "subtitle": "Kiểm soát thứ tự tìm kiếm 3 tầng",
+  "tech_stack": [
+    "Rust",
+    "tdq-dispatch",
+    "LSP Policy"
+  ],
+  "algorithm": {
+    "summary": "Nhắc ưu tiên dùng LSP trước khi rơi xuống Grep hoặc quét tệp diện rộng trên các module đã khai báo LSP.",
+    "steps": [
+      "Nhận diện thao tác tìm kiếm và tệp mục tiêu",
+      "Kiểm tra trạng thái chứng thực LSP của module",
+      "Phát hướng dẫn ưu tiên LSP nếu chưa dùng đúng thứ tự"
+    ],
+    "complexity": "O(1)"
   }
 }

@@ -19,7 +19,7 @@ description: Orchestrate TDQ Express/Deep Path tasks (analyze, build, investigat
 - Run `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/skill_inventory.py" --match "<task>" --files <paths> --json` at task start to discover and read relevant built-in or plugin `SKILL.md` guides.
 - Triangulate code via `LSP` (`start_lsp` / `find_symbol` / `find_references`) -> `Grep` -> `Graphify`.
 - Resolve real scope/design ambiguities via `ask_question` (recommended option first). Never switch into harness `/plan` mode.
-- **Express (`quick`):** Write brief + mini-plan -> present summary + clickable links in a plain chat turn and STOP (never call `ask_question` for approval) -> on user reply, run `tdq_state.py approve quick --by "<choice>"` -> implement -> QC -> report.
+- **Express (`quick`):** Write brief + mini-plan, then run `tdq_doc_server.py url` for live links. Present a User-First natural summary + Mermaid flow + side-by-side `file:///` and Tailscale/LAN URLs in a plain chat turn and STOP (never call `ask_question`). On reply, run `tdq_state.py approve quick --by "<choice>"` -> implement -> QC -> report.
 - **Full (`build`):** Transition `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_state.py" set phase=spec` and invoke `tdq-spec`.
 - **Investigate (`--kind investigate`):** Fan out parallel `tdq-explorer` subagents (`evidence` shards under `docs/tdq/artifacts/<slug>/`); waives spec `§2b` and Archify BA preview.
 

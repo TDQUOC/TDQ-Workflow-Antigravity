@@ -1,0 +1,50 @@
+{
+  "timestamp": "2026-11-30T18:15:56+07:00",
+  "doc_server_url": "http://100.70.184.78:18470",
+  "host_source": "tailscale",
+  "console_errors": 0,
+  "drawer_user_ok": true,
+  "drawer_dev_ok": true,
+  "drilldown_ok": true,
+  "leaf_step_click_ok": true,
+  "breadcrumb_back_ok": true,
+  "ba_toggle_ok": true,
+  "md_http_ok": true,
+  "md_raw_status": 200,
+  "pages_verified": {
+    "preview_html": {
+      "url": "http://100.70.184.78:18470/docs/tdq/spec/2026-11-30-1607-trinh-bay-tu-nhien-archify-preview.html",
+      "console_errors": 0,
+      "has_tdq_arrow_marker": true,
+      "wide_card_count": 5,
+      "crumbs_after_drill": [
+        "Tổng quan",
+        "Tầng 1: Hệ thống Trình bày Tự nhiên & Sơ đồ Tương tác",
+        "Tầng 2: URL Web Tailscale / LAN cho mọi tệp HTML & Markdown"
+      ],
+      "leaf_step_title": "Chọn IP: Tailscale → LAN → 127.0.0.1",
+      "before_title": "Quy trình Cũ Trước Nâng Cấp (v2.0.1)",
+      "after_title": "Hệ thống Trình bày Tự nhiên & Sơ đồ Tương tác"
+    },
+    "master_portal_html": {
+      "url": "http://100.70.184.78:18470/docs/architecture/index.html",
+      "console_errors": 0,
+      "bytes": 228668,
+      "max_drill_depth_verified": 4,
+      "drill_path": [
+        "flow_hooks_gates",
+        "gate_command_rtk",
+        "rtk_probe_rewrite",
+        "detail_rtk_collision_guard"
+      ],
+      "l4_dev_tab_has_tech_and_algorithm": true
+    },
+    "spec_markdown_reader": {
+      "url": "http://100.70.184.78:18470/docs/tdq/spec/2026-11-30-1607-trinh-bay-tu-nhien-archify.md",
+      "console_errors": 0,
+      "h1": "SPEC — Chuẩn hóa Trình bày Tự nhiên, Chất lượng Nội dung & Archify Drill-Down",
+      "tables_rendered": 7,
+      "raw_query_status": 200
+    }
+  }
+}

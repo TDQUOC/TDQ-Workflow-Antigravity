@@ -56,13 +56,17 @@
         "step_id": "st_which",
         "label": "Tìm binary trên PATH",
         "col": 0,
-        "lane": "main"
+        "lane": "main",
+        "summary": "Dò tìm tệp nhị phân agent-lsp từ biến môi trường và thư mục PATH hệ thống để xác nhận công cụ đã cài đặt.",
+        "tech_badge": "PATH Lookup"
       },
       {
         "step_id": "st_probe",
         "label": "Thăm dò phiên bản tĩnh",
         "col": 1,
-        "lane": "branch"
+        "lane": "branch",
+        "summary": "Chạy thăm dò tĩnh phiên bản và khả năng thực thi của agent-lsp với giới hạn thời gian để đảm bảo nhị phân hoạt động thật.",
+        "tech_badge": "CLI Probe"
       }
     ],
     "edges": [
@@ -71,5 +75,20 @@
         "to": "st_probe"
       }
     ]
+  },
+  "subtitle": "Kiểm tra nhị phân agent-lsp bậc 1",
+  "tech_stack": [
+    "Python 3",
+    "LSP",
+    "Subprocess"
+  ],
+  "algorithm": {
+    "summary": "Kiểm chứng sự tồn tại và khả năng thực thi của nhị phân agent-lsp theo thang 3 bậc trước khi tìm kiếm mã.",
+    "steps": [
+      "Dò đường dẫn nhị phân từ biến môi trường và PATH",
+      "Chạy thăm dò phiên bản/trạng thái với giới hạn thời gian",
+      "Ghi kết quả bậc kiểm vào trạng thái LSP dự án"
+    ],
+    "complexity": "O(1)"
   }
 }

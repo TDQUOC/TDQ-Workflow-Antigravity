@@ -55,7 +55,9 @@
         "step_id": "st_gates",
         "label": "Chạy search & bash gate",
         "col": 0,
-        "lane": "main"
+        "lane": "main",
+        "summary": "Kiểm tra lệnh shell sắp chạy trước danh sách cấm Git (force-push, nhánh AI, trailer AI) và các luật bảo vệ phiên.",
+        "tech_badge": "Rust Guard"
       },
       {
         "step_id": "st_rtk",
@@ -84,5 +86,20 @@
         "label": "từ chối"
       }
     ]
+  },
+  "subtitle": "Cổng kiểm shell & tối ưu RTK",
+  "tech_stack": [
+    "Rust",
+    "tdq-dispatch",
+    "RTK"
+  ],
+  "algorithm": {
+    "summary": "Kiểm soát lệnh terminal nguy hiểm (force-push, nhánh AI, trailer AI) và viết lại lệnh đọc dài qua RTK khi an toàn.",
+    "steps": [
+      "Kiểm tra danh sách cấm Git và cờ phá hủy trước khi chạy",
+      "Xác nhận chấp thuận theo lượt với thao tác nhạy cảm",
+      "Áp dụng nén đầu ra RTK nếu đã xác thực nhị phân"
+    ],
+    "complexity": "O(1)"
   }
 }

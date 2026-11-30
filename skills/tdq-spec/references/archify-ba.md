@@ -8,40 +8,24 @@ Record the actor, trigger, inputs, business rules, happy path, exceptions/fallba
 
 Read the installed Archify SKILL.md and the selected schema/example. Keep candidates and receipts outside the spec Markdown namespace, for example under `docs/tdq/artifacts/<slug>/`. Always customize `meta.legend.entries` and `meta.translations` (`viewer.kind.*`, `legend.architecture.*`, `legend.workflow.*`) to match the domain roles of the system (e.g., `Host Adapters`, `Skills & Agents`, `Lifecycle Hooks`, `CLI Runtime`) instead of leaving Web-App defaults (`Frontend`, `Backend`, `Database`). Use committed citations only against their actual revision; sources use `path`, `line`, `end_line`. Never invent a repository URL or source for planned code.
 
-## Before and after on one page
+## Default: Interactive 4-Level Drill-Down (`--type drilldown`)
 
-A request that changes something that already exists (extended feature, bugfix, refactor, update) renders ONE explainer page, `docs/tdq/artifacts/<slug>/truoc-sau.archify.md`, where the diagrams carry the explanation and the text is supporting only:
-
-- One panel per view, before then after: the current architecture/flow (from code you read; its supporting text names the files) next to the same view after the update. Keep node names stable across the pair so the reader sees what moved. The page is a design proposal, so `--evidence-kind planned` applies to the whole page.
-- Up to four native diagrams per page (`@workflow`, `@architecture`, `@sequence`…, syntax in Archify `references/explainer-authoring.md`). Diagram ids must differ from panel ids.
-- Text under a diagram only says what the diagram cannot: why it changed, an exception.
-- A brand-new feature with nothing before: one line `Hiện trạng: chưa có`, after diagrams only.
-- Put `@meta locale=en` right under the title so the engine avoids `zh-CN` fallback. When `doc_lang=vi`, `tdq_archify.py` automatically localizes explainer HTML chrome and `#explainer-reader-words` to Vietnamese before manifest hashing. Skip `lane` rows: measured 2026-11-02, a lane workflow inside an explainer rendered 0×0.
-
-Validate before rendering via `tdq_archify.py check` (or local Archify CLI when installed).
-
-## Render and bind before approval
-
-Run from the target project's root, using `${PLUGIN_ROOT}` (installed `~/.gemini/config/plugins/tdq-workflow-agy` or repo `plugins/tdq-workflow-agy`). Check Node and Archify first.
+For all Spec Previews, Report HTML deliverables, and the Master Architecture Portal, default to **`--type drilldown`** using a candidate JSON file under `docs/tdq/artifacts/<slug>/preview-drilldown.json` (or `report-drilldown.json`). This renders a self-contained offline portal HTML (`archify_portal.render_drilldown_standalone`) with:
+- Spacious `220x84` cards, wrapped labels, directional arrowheads with edge labels, tech badges, and `▶ N steps` / `i Details` cues.
+- 2-tab inspection drawer (**User** tab for plain-language explanations and drill-down button; **Dev** tab for `tech_stack`, `algorithm`, `io_contract`, and `sources`), plus a **Before / After** view switcher (`view_group`: `before` / `after` / `both`).
+- Mandatory **Richness Gate** (`strict=True`): every node MUST have a real `natural_explanation.summary` (`>= 15` chars, never equal to `title`), non-empty `what_goes_where` or `why_it_exists`, valid `target_node_id` links, `sub_flow.steps` on multi-node root/complex nodes, technical metadata (`tech_stack`, `algorithm`, or `io_contract`), and a real `summary` (`>= 10` chars) on every leaf step (`sub_flow.steps` without `target_node_id`).
 
 ```sh
-py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_archify.py" check
-py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_archify.py" render --type explainer --candidate "docs/tdq/artifacts/<slug>/truoc-sau.archify.md" --out "docs/tdq/spec/<slug>-preview.html" --document "docs/tdq/spec/<slug>.md" --request "<slug>" --lane full --evidence-kind planned
-```
-
-A request with nothing before and a single view may still render `--type workflow` from `candidate.json`.
-
-Finish the spec's content before rendering/binding. The CLI writes a manifest beside the HTML and binds its hash to the document. Any later content edit requires rerender/rebinding before presentation. After approval, do not rewrite the binding silently: a design change needs spec approval again.
-
-Only show a preview link when the command succeeded and the output exists. Disclose any failed gate, missing engine, or unavailable browser and keep Mermaid as fallback.
-
-```sh
+py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_archify.py" render --type drilldown --candidate "docs/tdq/artifacts/<slug>/preview-drilldown.json" --out "docs/tdq/spec/<slug>-preview.html" --document "docs/tdq/spec/<slug>.md" --request "<slug>" --lane full --evidence-kind planned
 py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_archify.py" verify --document "docs/tdq/spec/<slug>.md" --manifest "docs/tdq/spec/<slug>-preview.manifest.json"
-py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_archify.py" open "docs/tdq/spec/<slug>-preview.html"
-py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_archify.py" serve "docs/tdq/spec" --port 8765
+py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_doc_server.py" url "docs/tdq/spec/<slug>.md" "docs/tdq/spec/<slug>-preview.html"
 ```
 
-For multi-level interactive flows (up to 4 levels), `--type drilldown` renders a self-contained portal HTML (`render_drilldown_standalone`) via `archify_portal` without modifying native SVG nodes. Plan references the approved preview and manifest rather than creating another design. No HTML asset replaces the spec's measurable requirements. A standalone HTML is a snapshot, not a live project scanner.
+Always show the clickable `file:///` link and the live Tailscale/LAN HTTP URL side by side when presenting any `.html` or `.md` file in chat.
+
+## Legacy Optional Fallback (`--type explainer`)
+
+When a legacy Archify native explainer (`truoc-sau.archify.md`) is explicitly requested, check Node/Archify (`tdq_archify.py check`), put `@meta locale=en` right under the title, skip `lane` rows, and render with `--type explainer`. Finish the spec's content before rendering/binding; any later content edit requires rerendering and rebinding before presentation. Plan references the approved preview and manifest rather than creating another design.
 
 ## Approval Gate
 

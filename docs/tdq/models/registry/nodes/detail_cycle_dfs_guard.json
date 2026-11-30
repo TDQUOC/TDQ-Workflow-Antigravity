@@ -10,8 +10,8 @@
     "ast_symbol_sha256": "0ee55518d6a282ed82e4bc2816ba0efd9ef5dc46b8bfbb1b847c04084fa09132",
     "span_binding": {
       "path": "scripts/archify_registry.py",
-      "line": 774,
-      "end_line": 818
+      "line": 1071,
+      "end_line": 1115
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "scripts/archify_registry.py",
-      "line": 774,
-      "end_line": 818
+      "line": 1071,
+      "end_line": 1115
     }
   ],
   "reused_by": [
@@ -55,7 +55,9 @@
         "step_id": "st_dfs",
         "label": "Duyệt DFS kiểm tra stack",
         "col": 0,
-        "lane": "main"
+        "lane": "main",
+        "summary": "Duyệt đồ thị phụ thuộc theo chiều sâu bằng ngăn xếp hiện hành để phát hiện sớm cạnh quay ngược gây lặp vô hạn.",
+        "tech_badge": "DFS Stack"
       },
       {
         "step_id": "st_anchor",
@@ -73,5 +75,19 @@
         "label": "gặp cạnh ngược"
       }
     ]
+  },
+  "subtitle": "Phát hiện chu trình DFS chống lặp",
+  "tech_stack": [
+    "Python 3",
+    "DFS Graph Traversal"
+  ],
+  "algorithm": {
+    "summary": "Duyệt đồ thị phụ thuộc theo chiều sâu (DFS) để phát hiện cạnh quay ngược và gắn cờ giới hạn độ sâu.",
+    "steps": [
+      "Duyệt từng đường đi từ node gốc bằng ngăn xếp hiện hành",
+      "Phát hiện đích đã có trên ngăn xếp để ghi nhận chu trình",
+      "Đánh dấu điểm neo quay về thay vì mở lặp vô hạn"
+    ],
+    "complexity": "O(V + E)"
   }
 }

@@ -7,11 +7,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "scripts/archify_portal.py:build_portal_shell",
-    "ast_symbol_sha256": "7ca7dfe1012f8f43041e80f4124780942b98496abbd18a1d5cceb9db54d18de3",
+    "ast_symbol_sha256": "49c347188f0ba37cf14a83ff1f30f3d4820bf3bbc32945a4179f9f3d508d0500",
     "span_binding": {
       "path": "scripts/archify_portal.py",
-      "line": 859,
-      "end_line": 904
+      "line": 1323,
+      "end_line": 1368
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "scripts/archify_portal.py",
-      "line": 859,
-      "end_line": 904
+      "line": 1323,
+      "end_line": 1368
     }
   ],
   "reused_by": [
@@ -55,13 +55,17 @@
         "step_id": "st_shell",
         "label": "Chọn slice L1/L2",
         "col": 0,
-        "lane": "main"
+        "lane": "main",
+        "summary": "Lọc chọn các lát cắt tầng 1–2 nhúng sẵn vào trang chính theo ngân sách chặt dưới 300 KB để tải trang tức thì.",
+        "tech_badge": "Lazy Budget"
       },
       {
         "step_id": "st_js",
         "label": "Gắn delegate & fallback",
         "col": 1,
-        "lane": "branch"
+        "lane": "branch",
+        "summary": "Gắn bộ điều phối sự kiện click/phím, hai tab Người dùng/Dev, lọc Trước/Sau và dự phòng bundle ngoại tuyến khi mở bằng file://.",
+        "tech_badge": "Vanilla JS"
       }
     ],
     "edges": [
@@ -70,5 +74,21 @@
         "to": "st_js"
       }
     ]
+  },
+  "subtitle": "Dựng vỏ Portal HTML lười < 300 KB",
+  "tech_stack": [
+    "Python 3",
+    "HTML5",
+    "SVG",
+    "Vanilla JS"
+  ],
+  "algorithm": {
+    "summary": "Lắp ráp vỏ trang HTML tự chứa chỉ nhúng sẵn các lát cắt tầng 1–2 và nạp lười tầng sâu khi bấm.",
+    "steps": [
+      "Chọn lát cắt eager cho node gốc và tầng 2",
+      "Tuần tự hóa an toàn JSON và thoát XSS",
+      "Khóa dung lượng đầu ra nghiêm ngặt dưới ngưỡng 300 KB"
+    ],
+    "complexity": "O(V + S) theo node và slice"
   }
 }

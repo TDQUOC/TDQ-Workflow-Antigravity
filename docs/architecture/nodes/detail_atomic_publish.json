@@ -46,5 +46,21 @@
   ],
   "reused_by": [
     "flow_search_archify"
-  ]
+  ],
+  "subtitle": "Xuất bản nguyên tử có khóa & rollback",
+  "tech_stack": [
+    "Python 3",
+    "File Lock",
+    "os.replace",
+    "SHA-256"
+  ],
+  "algorithm": {
+    "summary": "Ghi toàn bộ bó bản đồ vào staging rồi hoán đổi nguyên tử dưới khóa độc quyền, tự khôi phục bản cũ khi có lỗi.",
+    "steps": [
+      "Xin khóa độc quyền và kiểm tra nguồn không bị sửa giữa chừng",
+      "Hoán đổi staging sang thư mục đích và đọc lại kiểm chứng",
+      "Hoàn tác từ bản sao lưu nếu phát hiện sai lệch"
+    ],
+    "complexity": "O(F) theo số tệp xuất bản"
+  }
 }

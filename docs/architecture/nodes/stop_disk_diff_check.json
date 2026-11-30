@@ -72,5 +72,20 @@
         "to": "st_block"
       }
     ]
+  },
+  "subtitle": "Đối chiếu dấu vân tay repo đầu/cuối lượt",
+  "tech_stack": [
+    "Rust",
+    "Git Status",
+    "SHA-256"
+  ],
+  "algorithm": {
+    "summary": "Phát hiện thay đổi tệp chưa được ghi nhận trong phiên làm việc bằng cách so sánh trạng thái cây tệp đầu và cuối lượt.",
+    "steps": [
+      "Đọc ảnh chụp trạng thái cây tệp đầu phiên",
+      "Quét danh sách tệp thay đổi cuối phiên",
+      "Báo cảnh báo nếu có thay đổi chưa qua bước xác nhận"
+    ],
+    "complexity": "O(F) theo số tệp thay đổi"
   }
 }
