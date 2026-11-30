@@ -97,5 +97,5 @@ Transcript attribution: project_window. Complete covers selected supported obser
 **Tóm tắt:** Chuẩn hóa trình bày tự nhiên hai vùng (`R18`), chuyển mặc định sang Archify Drill-Down 4 tầng có ngăn kéo Người dùng/Dev + Trước/Sau + Richness Gate, làm giàu 20 nút Master Portal và bổ sung máy chủ chỉ đọc sinh URL Tailscale/LAN kế bên mọi tệp `.html`/`.md`. · **Trước/Sau:** [Báo cáo Archify Drill-Down](2026-11-30-1607-trinh-bay-tu-nhien-archify.html) · **Đã kiểm:** `pytest -n auto --dist=loadgroup` (`2,872 passed, 6 skipped, 657 subtests`), `cargo test --locked` (`76 passed`), Chrome DevTools MCP E2E (`0` console errors trên 3 trang), `agy plugin validate --strict` PASS, QC độc lập `tdq-qc-tester` & `tdq-reviewer` PASS `7/7` DoD · **Rủi ro hồi quy:** Bảo vệ bởi 5 bộ kiểm thử mới (`78` hàm test), `test_doc_lint_r16.py` (`0` lỗi hồ sơ cũ), `test_archify_delivery.py` (giữ nguyên loopback), `test_agy_v2_budget.py`, `test_utf8_io.py` và `test_ma_hoa_subprocess.py`.
 <!-- tdq-archify-binding:start -->
 <!-- manifest: 2026-11-30-1607-trinh-bay-tu-nhien-archify.manifest.json -->
-<!-- manifest_digest: 4b8d855669c579faf9b47b3a5f04eea2f1ff2b0f3e901c32e9fad5d8277f488f -->
+<!-- manifest_digest: fc397f7097dc3393ecf85ce8110781e9c760c9201432d9dfa96b374535c7831a -->
 <!-- tdq-archify-binding:end -->
