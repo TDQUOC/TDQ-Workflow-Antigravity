@@ -151,7 +151,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
 **Xong P3 khi**: Toàn bộ test parity Wave 2 (`T3.1`–`T3.3`) PASS và nhóm tiện ích nóng đạt `<= 25 ms`.
 
 ## P4 — Chốt lượt nội bộ `tdq finish` & Wave 3: Điều phối đa Agent (>95% lời gọi)
-- [>] **T4.1** (e25m) M2: Hợp nhất `tdq finish` gọi nội bộ hàm Rust (xóa bỏ 4–6 Python subprocess con cuối lượt) — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_finish.py tests/test_tdq_finish.py -q`
+- [x] **T4.1** (e25m) M2: Hợp nhất `tdq finish` gọi nội bộ hàm Rust (xóa bỏ 4–6 Python subprocess con cuối lượt) — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_finish.py tests/test_tdq_finish.py -q`
   - Req: `§2 #2, §3c, §6 Q3 & Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` bước tùy chọn `graphify extract` khi có tệp code thay đổi và tìm thấy binary `graphify`
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/finish_cmd.rs`, `tests/test_rust_parity_finish.py`
   - Cần: `T2.1, T2.2, T2.3, T3.1, T3.2, T3.3`
@@ -161,7 +161,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Tiêu chí chấp nhận (EARS): KHI chạy `tdq finish --files ... --log ... --phase ...`, HỆ THỐNG PHẢI hoàn thành đủ các bước worklog, lint, token, timing, phase, archify, URL trong `1` tiến trình và `stdout <= 200` ký tự
   - Logic cốt lõi: Dùng `git status --porcelain -z -c core.quotepath=false` lấy tệp đổi nếu thiếu `--files`, gọi tuần tự 6 hàm nội bộ Rust không dừng khi một bước lỗi
   - Ca góc hiểm & Assert: Bước `lint` fail không được chặn ghi `worklog` hay đổi `phase`; `--dry-run` không ghi đĩa · `assert len(out.strip()) <= 200 and child_py_count == 0`
-- [>] **T4.2** (e35m) M4: Chuyển trọn `tdq team` & sổ worktree (`worktree_registry`) sang Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_team.py tests/test_tdq_team.py -q`
+- [x] **T4.2** (e35m) M4: Chuyển trọn `tdq team` & sổ worktree (`worktree_registry`) sang Rust — Test: `py -3 -B -X utf8 -m pytest tests/test_rust_parity_team.py tests/test_tdq_team.py -q`
   - Req: `§2 #4, §6 Q4 & Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` lệnh cấm tiền tố nhánh AI và cờ `-c core.longpaths=true` trên Windows
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/team_cmd.rs`, `hooks/rust/tdq-dispatch/src/cli/worktree_registry.rs`, `tests/test_rust_parity_team.py`
   - Cần: `T1.1, T2.1`
@@ -175,7 +175,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
 **Xong P4 khi**: `tdq finish` và toàn bộ bộ điều phối `tdq team` đạt `100%` parity với Python.
 
 ## P5 — Lớp tương thích ngược Python, Chuyển chỉ dẫn `tdq` & Build 3 OS
-- [ ] **T5.1** (e20m) M5: Gắn shim `single_spawn=True` cho `scripts/*.py`, nâng R10 kiểm cờ `tdq` & đồng bộ `0` drift — Test: `py -3 -B -X utf8 scripts/sync_plugin_scripts.py --check; py -3 -B -X utf8 -m pytest tests/test_plugin_scripts_parity.py -q`
+- [~] **T5.1** (e20m) M5: Gắn shim `single_spawn=True` cho `scripts/*.py`, nâng R10 kiểm cờ `tdq` & đồng bộ `0` drift — Test: `py -3 -B -X utf8 scripts/sync_plugin_scripts.py --check; py -3 -B -X utf8 -m pytest tests/test_plugin_scripts_parity.py -q`
   - Req: `§2 #5, §4, §6 Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` toàn bộ chữ ký CLI và hành vi fallback khi đặt `TDQ_RUST_CLI=0`
   - Chạm: `plugins/tdq-workflow-agy/scripts/tdq_rust_cli.py`, `plugins/tdq-workflow-agy/scripts/tdq_state.py`, `plugins/tdq-workflow-agy/scripts/tdq_finish.py`, `plugins/tdq-workflow-agy/scripts/doc_lint.py`, `plugins/tdq-workflow-agy/scripts/mcp_policy.py`, `plugins/tdq-workflow-agy/scripts/skill_inventory.py`, `plugins/tdq-workflow-agy/scripts/tdq_doc_server.py`, `plugins/tdq-workflow-agy/scripts/tdq_timing.py`, `plugins/tdq-workflow-agy/scripts/tdq_plan_scaffold.py`, `plugins/tdq-workflow-agy/scripts/tdq_team.py`, `plugins/tdq-workflow-agy/scripts/tdq_archify.py`, `plugins/tdq-workflow-agy/scripts/tdq_domains.py`, `plugins/tdq-workflow-agy/scripts/tdq_config.py`, `scripts/`
   - Cần: `T4.1, T4.2`
