@@ -10,6 +10,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::env;
+#[cfg(windows)]
 use std::ffi::c_void;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
