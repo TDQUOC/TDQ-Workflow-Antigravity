@@ -1,6 +1,6 @@
 # The spec shape
 
-Copy the block into `docs/tdq/spec/<slug>.md` and fill in every section (for `Work kind: investigate`, waive `§2b`, Archify BA preview, and R14 numeric baselines and state why).
+Copy the block into `docs/tdq/spec/<slug>.md` and fill in every section (for `Work kind: investigate`, waive `§2b`, Archify BA preview, and R14 numeric baselines and state why). Keep **Zone 1** (`Tóm tắt dễ hiểu`, `§1`, `§2c`, `§3d`) in natural user-friendly prose (`R18`: `<= 60` words/bullet, `<= 3` backticks/100w, `0` raw file paths/flags/functions) and place all technical details in **Zone 2** (`§2`, `§2b`, `§3`, `§3b`, `§3c`, `§4`, `§5`, `§6`).
 
 <!-- i18n-allow: spec template written in the default document language -->
 ```markdown
@@ -118,5 +118,5 @@ DoD: <điều kiện đủ để tuyên bố xong; thêm `tdq_vision_diff.py` n�
 ```
 
 ## Mode Notes
-- `build`: pair `§2c` with Archify BA preview ([archify-ba.md](archify-ba.md)); `investigate`: keep `§3b` and `§6`, waive `§2b`, Archify preview, and R14 numeric baselines.
-- Present the complete summary and clickable `file:///` links in a plain chat turn for approval (zero `ask_question` popup).
+- `build`: pair `§2c` with interactive 4-level Archify Drill-Down preview ([archify-ba.md](archify-ba.md)); `investigate`: keep `§3b` and `§6`, waive `§2b`, Archify preview, and R14 numeric baselines.
+- Present a natural Zone-1 summary + Mermaid diagram + clickable `file:///` AND live Tailscale/LAN HTTP URL (`tdq_doc_server.py url`) side by side for every `.md`/`.html` file in a plain chat turn (zero `ask_question` popup).

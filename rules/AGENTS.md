@@ -1,4 +1,4 @@
-# TDQ Workflow — AGY-Native v2.0.1
+# TDQ Workflow — AGY-Native v2.1.0
 
 > Soul: **chất lượng > runtime > context cost** <!-- i18n-allow: canonical Soul line --> · Source of Truth: `skills/tdq-deep/references/soul.md`
 
@@ -19,4 +19,4 @@
 3. Never force-push (`--force`), use AI branch prefixes (`claude`/`gemini`/`antigravity`/`codex`), or add `Co-Authored-By:` trailers.
 4. Keep code clean (`<= 50` LOC/function, no swallowed errors, `TDQ_LOG=0` disables stderr logging, real `red->green` tests); preserve Clean Architecture layers.
 5. Search order: LSP (`start_lsp`/`find_symbol`/`find_references`) -> Grep -> Graphify. Auto-check relevant skills via `skill_inventory.py --match` before execution; use MCP tools first (`mcp_policy.py approve --server <name>`).
-6. Concurrent writers MUST use `Workspace: branch` (never `share`). Present user summaries plainly (Before -> After -> Result; symbols `➤ · — → – …` only, no emojis).
+6. Concurrent writers MUST use `Workspace: branch` (never `share`). Keep chat & Zone-1 natural (Before -> After -> Result, Mermaid for flows, Tailscale/LAN URL beside `.html`/`.md`; symbols `➤ · — → – …` only, no emojis).
