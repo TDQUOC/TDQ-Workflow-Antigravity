@@ -1,9 +1,593 @@
-//! Strictly read-only `state-get` and `state-next` CLI subcommands (`schema_version == 6`).
+//! Full Rust CLI implementation for `tdq state ...`, `state-get`, and `state-next` (`schema_version == 6`).
 
-use crate::cli::{cli_log, resolve_cli_cwd, DELEGATE_EXIT};
-use serde_json::Value;
+use crate::cli::{resolve_cli_cwd, DELEGATE_EXIT};
+use crate::lock::{acquire_sidecar_lock, atomic_write_file};
+use crate::storage::now_iso_utc;
+use regex::Regex;
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::Duration;
+
+const EXIT_SYNTAX: i32 = 2;
+const BY_MAX: usize = 200;
+const ARCHIFY_MOC: &str = "2026-11-09-0143";
+const R14_MOC: &str = "2026-10-03-0732";
+const R15_MOC: &str = "2026-11-20";
+const SLUG_FORMULA: &str = "YYYY-MM-DD-HHMM-<kebab, <=5 words, no accents>";
+const BINDING_START: &str = "<!-- tdq-archify-binding:start -->";
+const BINDING_END: &str = "<!-- tdq-archify-binding:end -->";
+
+const LOI_SO_DO_DA_GO: &str = "The diagram phase was removed from the workflow on 2026-09-01 — there is no diagram to register or approve any more; go straight from spec to plan.";
+
+const USAGE: &str = concat!(
+    "Usage: tdq_state.py next [--brief] | get [key] | ",
+    "init <slug> [nhanh|express|quick — express mode | chuyen-sau|deep|full — ",
+    "deep mode] [--kind build|investigate] [--lang <code>] [--bo-qua-lsp \"<user's reason>\"] | ",
+    "set k=v ... | approve <spec|plan|quick (aliases: nhanh|express)> ",
+    "[--mode main|subagent|codex] ",
+    "[--by \"<user sentence>\"] [--expected-sha <sha256>] [--strict] [--bo-qua-do \"<user's reason>\"] | ",
+    "escalate-to-build --by \"<user words>\" [--inline-fix] [--json] | ",
+    "pause --loai mat-truy-cap|pha-huy|dau-vao-user|tran-qc --ly-do \"<why>\" | resume | ",
+    "eval-enable --by \"<user words>\" | ",
+    "lech add --q Qn --nguong \"<..>\" --do \"<..>\" --chon \"<..>\" --ly-do \"<..>\" | ",
+    "lech list [--json] | lech duyet|bac <id> --by \"<user sentence>\" | ",
+    "reset-breaker [--json] | ",
+    "reset | phases-doc | modes [--json]"
+);
+
+struct PhaseRow {
+    entry: &'static str,
+    action: &'static str,
+    cmd: &'static str,
+    checklist: &'static [&'static str],
+    done_when: &'static str,
+    forbidden: &'static str,
+}
+
+const PHASE_ORDER: &[&str] = &[
+    "no_state", "analyze", "spec", "plan", "mode", "implement", "qc", "report", "idle",
+    "quick_analyze", "quick",
+];
+
+const ROW_NO_STATE: PhaseRow = PhaseRow {
+    entry: "No TDQ request is open",
+    action: "Ask the user to pick a lane, then open a new request",
+    cmd: "python3 scripts/tdq_state.py init <YYYY-MM-DD-HHMM-slug> <nhanh|chuyen-sau> [--lang <code>]",
+    checklist: &[
+        "Summarise the user's request in 3-5 lines",
+        "Ask the user to pick a mode: express (a small, clear job) or deep (Analysis→Spec→Plan→Implement→QC→Report)",
+        "Run the init command above with a slug shaped YYYY-MM-DD-HHMM-<kebab, <=5 words, no accents>",
+        "Write the request verbatim into docs/tdq/brief/<slug>.md under the first section",
+    ],
+    done_when: "state.json has active_request and lane",
+    forbidden: "Editing code before a request is open",
+};
+
+const ROW_ANALYZE: PhaseRow = PhaseRow {
+    entry: "A request is open, deep mode",
+    action: "Read the code, research, interview the user until nothing is vague",
+    cmd: "python3 scripts/tdq_state.py set phase=spec",
+    checklist: &[
+        "Capability inventory (B0): run `python3 scripts/skill_inventory.py`, fill the verdict table into the understanding section of docs/tdq/brief/<slug>.md",
+        "Read the related code/docs, write them into docs/tdq/research/<slug>.md",
+        "Scope round first (which areas + context in numbers) per skills/tdq-deep/SKILL.md, or write one line skipping it with a reason",
+        "Ask the detail questions only inside the areas the user picked, write them into the Q&A section of docs/tdq/brief/<slug>.md",
+        "Settle the decisions into the understanding section of docs/tdq/brief/<slug>.md",
+        "No question left that changes the outcome → run the command above",
+    ],
+    done_when: "No question is left that would change the outcome",
+    forbidden: "Writing the spec while anything is still vague",
+};
+
+const ROW_SPEC: PhaseRow = PhaseRow {
+    entry: "Analysis is finished",
+    action: "Write the spec (with its roadmap section), register spec_file, present the summary and STOP for the user's approval",
+    cmd: "python3 scripts/tdq_state.py approve spec --by \"<the user's sentence verbatim>\"",
+    checklist: &[
+        "Write docs/tdq/spec/<slug>.md (scope in/out, outputs, roadmap, QC + DoD)",
+        "Run: python3 scripts/tdq_state.py set spec_file=docs/tdq/spec/<slug>.md",
+        "Present a spec summary of at most 50 lines in chat",
+        "Print the approval invite line, then STOP",
+        "The user approves → run the approve command above RIGHT AWAY, then write the plan in the SAME turn (never make the user send another message)",
+    ],
+    done_when: "spec_approved = true",
+    forbidden: "Inferring that the user approved; making the user send one more turn before the plan is written",
+};
+
+const ROW_PLAN: PhaseRow = PhaseRow {
+    entry: "spec_approved = true",
+    action: "Write the plan with a PROPOSED mode, register plan_file, present it and STOP for approval",
+    cmd: "python3 scripts/tdq_state.py approve plan --by \"<verbatim>\"",
+    checklist: &[
+        "PROPOSE the run mode inside the plan itself (main|subagent) + the reason — do not ask about the mode here; the mode gate is its own phase right after",
+        "Write docs/tdq/plan/<slug>.md: one task = one job + one test, with a [ ] checkbox",
+        "Run: python3 scripts/tdq_state.py set plan_file=docs/tdq/plan/<slug>.md",
+        "Present the plan summary, invite the user to approve, then STOP",
+        "The user approves → run the approve command above RIGHT AWAY, then ask about the mode in the SAME turn (if the user already named a mode, add --mode and build)",
+    ],
+    done_when: "plan_approved = true",
+    forbidden: "Editing code before the plan is approved; withholding the approval record until the user names a mode",
+};
+
+const ROW_MODE: PhaseRow = PhaseRow {
+    entry: "plan_approved = true but implement_mode is not settled",
+    action: "List the modes `modes --json` reports as offerable, ask the user to choose, STOP for the answer",
+    cmd: "python3 scripts/tdq_state.py approve plan --mode <main|subagent|codex> --by \"<verbatim>\"",
+    checklist: &[
+        "Ask the machine which modes exist: python3 scripts/tdq_state.py modes --json — offer exactly the rows with chon_duoc true, and print the ly_do of a row that is not",
+        "Present the mode block per the user-facing block rules, one line of meaning per mode: inline implement = I do it sequentially right here; sub-agent implement = several agents run in parallel; codex implement = I write the red test, Codex makes it green inside the declared zone",
+        "Present 1-3 lines of reasoning for the proposal, grounded IN THE PLAN itself: task count, tasks chained by dependency, how many files several tasks touch at once, whether an (mcp) label is present; plus one sentence on why not the other option. NEVER settle it for the user",
+        "STOP and wait for the user to choose",
+        "The user chooses → run the approve command above RIGHT AWAY, then build in the SAME turn",
+    ],
+    done_when: "implement_mode is not null",
+    forbidden: "Editing code before the mode is settled; choosing the mode for the user",
+};
+
+const ROW_IMPLEMENT: PhaseRow = PhaseRow {
+    entry: "plan_approved = true and implement_mode is settled",
+    action: "Do the whole plan in one turn, mark [~] when a task starts, red→green, flip to [x] as soon as it passes",
+    cmd: "python3 scripts/tdq_state.py set phase=qc",
+    checklist: &[
+        "Do the tasks in the order the plan gives",
+        "Each task: mark [~] → write the test (red) → code → test green → flip to [x] in the plan RIGHT AWAY",
+        "Never stop midway to ask 'shall I continue?'",
+        "All tasks done → run the command above",
+    ],
+    done_when: "Every task in the plan is ticked [x]",
+    forbidden: "Stopping midway; batching the ticks at the end of the turn; leaving several tasks marked [~]. Enforced, not merely advised: the Stop hook blocks the end of the turn with [TDQ:UNFINISHED] while a task is still open, and the only legal way out is `tdq_state.py pause --loai <kind> --ly-do \"<why>\"` (kinds: mat-truy-cap · pha-huy · dau-vao-user · tran-qc), whose reason is shown to the user; an unreachable spec threshold → `lech add`, not a pause",
+};
+
+const ROW_QC: PhaseRow = PhaseRow {
+    entry: "Implementation is finished",
+    action: "Run the spec's Definition of Done, record the results, fix what fails",
+    cmd: "python3 scripts/tdq_state.py set phase=report",
+    checklist: &[
+        "Run every QC item of the spec, write the evidence into docs/tdq/qc/<slug>.md",
+        "FAIL → add a fix task to the plan (no re-approval needed) and carry on",
+        "Repeat until every item PASSes",
+        "Missed a threshold but recorded `lech add` → write it 'PASS (lệch, chờ duyệt)', not FAIL",
+    ],
+    done_when: "Every QC item of the spec PASSes, with evidence",
+    forbidden: "Ignoring a failing test; reporting PASS without running it",
+};
+
+const ROW_REPORT: PhaseRow = PhaseRow {
+    entry: "QC has PASSed",
+    action: "Write docs/tdq/reports/<slug>.html + Markdown: before/after state & flow, what was tested & actual test results; ask about commit",
+    cmd: "python3 scripts/tdq_state.py set phase=idle",
+    checklist: &[
+        "Write docs/tdq/reports/<slug>.md and docs/tdq/reports/<slug>.html briefly (10-20 lines recommended, plain, visual & complete): before/after state & flow, what was done, what was tested & actual test results, the QC result, and what is still limited",
+        "Render Archify report HTML after all Markdown edits and verify manifest status is current (gate idle blocks on missing/stale manifest)",
+        "Append to the working log docs/workinglog/<today>.md",
+        "Spec deviations still waiting (`tdq_state.py lech list`): ask the user to approve or reject each one; rejected → add a fix task to the plan and `set phase=implement`",
+        "Ask the user: commit or not?",
+    ],
+    done_when: "The report is written and the user has been asked about committing",
+    forbidden: "Committing or pushing before the user asks for it",
+};
+
+const ROW_IDLE: PhaseRow = PhaseRow {
+    entry: "Finished, or no request opened yet",
+    action: "Wait for a new request from the user",
+    cmd: "python3 scripts/tdq_state.py init <YYYY-MM-DD-HHMM-slug> <nhanh|chuyen-sau> [--lang <code>]",
+    checklist: &["A new request arrives → summarise it, ask for the lane, run the init command above"],
+    done_when: "A new request is open",
+    forbidden: "Overwriting an unfinished request without asking the user",
+};
+
+const ROW_QUICK_ANALYZE: PhaseRow = PhaseRow {
+    entry: "lane = quick and phase = analyze, before the express approval",
+    action: "Analyse and write what you learned into docs/tdq/brief/<slug>.md, then go straight on to the mini spec/plan — this phase has NO approval gate of its own; the phase stays analyze until the express approval",
+    cmd: "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"",
+    checklist: &[
+        "B1 read the code — ALWAYS, never skipped. The target is a code symbol → call mcp__lsp__* first (start_lsp if it answers 'not initialized'); a vague concept → graphify query plus grep over synonyms, merged; grep is the last layer",
+        "B0 capability inventory — ONLY when the request touches ground with no precedent (no earlier report under docs/tdq/report/ touched the same directory). Touching scripts/tdq_state.py or hooks/ again → skip it, the answer is already known",
+        "B2 research through tavily-primary — ONLY when an unknown outside the repo exists (a library, an API, a version, third-party behaviour). Hand it to a sub-agent, which returns a digest of at most 1,500 characters",
+        "SKIPPING B0 or B2 costs one line: write the reason under the mini-plan's Scope section. A step dropped in silence is a QC defect",
+        "Write what you settled into the brief's 'Hiểu & kiến thức' section, then move on to the mini spec/plan — do NOT stop to wait for the user here",
+    ],
+    done_when: "The brief holds what the analysis settled, and every skipped step has its one-line reason ready for the mini-plan",
+    forbidden: "Skipping B1; grepping for a symbol with no LSP or graphify attempt first; dropping B0 or B2 without writing the reason; waiting for an approval that this phase does not have",
+};
+
+const ROW_QUICK: PhaseRow = PhaseRow {
+    entry: "lane = quick",
+    action: "Analyse → a mini spec/plan merged into one file → ask the QC level → wait for approval → write the working log FIRST → implement → QC at that level → a fix round if it FAILs",
+    cmd: "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"",
+    checklist: &[
+        "Analyse: read the related code; an unknown outside the repo (a library, an API, a version) → web search through tavily-primary before writing anything",
+        "Interview while a question can still CHANGE the outcome — per interview.md; close the round with the 'anything to add?' question only when that round holds at least one question, otherwise go straight on",
+        "Write the mini spec/plan MERGED into docs/tdq/plan/<slug>.md (<=40 lines: scope in/out, tasks with tests, DoD) then present a summary of at most 10 lines in chat, with one line naming the capabilities that will be used",
+        "Ask the QC level in the SAME block as the approval invite (lite|full|ultra, default full), record it with `set muc_qc=<level>`, then STOP",
+        "The user approves → run the approve command above",
+        "Append the plan summary to docs/workinglog/<today>.md BEFORE editing any code",
+        "Implement task by task: mark [~] on the task BEFORE editing code (the edit_gate hook BLOCKS when the plan has no [~]), red→green, flip to [x] AS SOON AS that task's test is green — never batch the ticks",
+        "QC at the level in `muc_qc`: one command per DoD line, plus an item running each task's test. The evidence goes into the QC section of the plan. At muc_qc=off that section holds a single line 'SKIPPED at the user's request: \"<verbatim>\"'",
+        "QC FAIL or a bug spotted → fix it. Add tasks to the plan's 'QC round N — fixes' section, fix red→green. Re-run the FAILed items plus any item the fix could have broken. Three rounds maximum; over the cap STOP, tell the user, propose switching to deep mode",
+        "QC passes → run `python3 scripts/tdq_state.py set phase=report`; write the shared visual report before closing to idle",
+    ],
+    done_when: "quick_approved = true, the log is written, the plan's QC section exists (evidence or the skipped-at-user's-request line), no red test is left, phase is report",
+    forbidden: "Implementing before the working log is written; batching the ticks at the end of the turn or leaving several tasks marked [~]; entering report with a red test or a known bug; entering report after the 3-round fix cap without telling the user",
+};
+
+const ROW_IMPL_SUBAGENT: PhaseRow = PhaseRow {
+    entry: "plan_approved = true and implement_mode = subagent",
+    action: "Assign the WHOLE plan first (step 0), then release wave by wave to sub-agents, merging one wave before releasing the next — the leader only does what cannot be split",
+    cmd: "python3 scripts/tdq_state.py set phase=qc",
+    checklist: &[
+        "Step 0: python3 scripts/tdq_team.py assign — read the whole plan, write the map docs/tdq/team/<slug>.json (per task: dispatched / kept + reason + file zone + wave)",
+        "python3 scripts/tdq_team.py audit — a map breaking the rules exits non-zero, fix it and re-run",
+        "python3 scripts/tdq_team.py wave — take the next wave, open a branch with `open <task-id>`, mark [>] on EVERY task just dispatched (many [>] is valid, [~] still only one)",
+        "A sub-agent reports done → `check <branch>` to scan for conflicts → `merge <branch>` → flip [>] to [x] RIGHT AWAY",
+        "Wave finished → `clean` to clean the worktrees, then `wave` for the next wave; repeat until no task is left",
+    ],
+    done_when: "Every task in the plan is ticked [x] and no leftover worktree remains",
+    forbidden: "Doing a task the map marked as dispatched yourself on main; merging before `check` passes; leaving several tasks marked [~]",
+};
+
+const ROW_IMPL_CODEX: PhaseRow = PhaseRow {
+    entry: "plan_approved = true and implement_mode = codex",
+    action: "The leader splits every task in two: the leader writes the failing test, Codex makes it pass inside the declared file zone, the leader reruns it and audits the zone — the leader never hands over the test file",
+    cmd: "python3 scripts/tdq_state.py set phase=qc",
+    checklist: &[
+        "Verify external Codex CLI availability — unavailable means STOP and tell the user, never silently fall back to another mode",
+        "Per task: write the failing test first and run it to SEE it red",
+        "Run the task inside the declared file zone and locked test zone",
+        "Rerun the test and audit `git diff --name-only` against the declared file zone; a file outside the zone moved means roll back and redo the task",
+        "Flip to [x] in the plan RIGHT AWAY once the test is green and the audit passes",
+    ],
+    done_when: "every task in the plan is [x], every zone audit passed, and cleanup has run",
+    forbidden: "Handing the test file to Codex; letting Codex run outside the file zone; falling back to another mode when Codex is unreachable; auditing the zone against HEAD instead of that task's own mark",
+};
+
+const ROW_INV_ANALYZE: PhaseRow = PhaseRow {
+    entry: "An investigation request is open, deep mode",
+    action: "Scope target areas, form hypotheses, ask only if ambiguous",
+    cmd: "python3 scripts/tdq_state.py set phase=spec",
+    checklist: &[
+        "Skim target entrypoints and list 2-4 hypotheses in docs/tdq/brief/<slug>.md (defer deep dives to implement)",
+        "Run scope round only if target boundaries or decision criteria are ambiguous",
+        "Ask detail questions only when an answer changes the investigation outcome",
+        "No ambiguity left -> run set phase=spec (skip Archify preview)",
+    ],
+    done_when: "Scoping hypotheses settled, no ambiguous question left",
+    forbidden: "Running deep evidence gathering in analyze or rendering Archify preview for investigate",
+};
+
+const ROW_INV_SPEC: PhaseRow = PhaseRow {
+    entry: "Scoping finished (investigate, deep mode)",
+    action: "Write investigation spec (Work kind: investigate, skip 2b & Archify preview), STOP for approval",
+    cmd: "python3 scripts/tdq_state.py approve spec --by \"<the user's sentence verbatim>\"",
+    checklist: &[
+        "Write docs/tdq/spec/<slug>.md with header Work kind: investigate (section 2b optional, skip Archify preview)",
+        "Define investigation questions, source tiers, and QC-I1..I4 DoD",
+        "Run: python3 scripts/tdq_state.py set spec_file=docs/tdq/spec/<slug>.md",
+        "Present a concise summary (<=35 lines) and STOP for user approval",
+    ],
+    done_when: "spec_approved = true",
+    forbidden: "Inventing fake module boundaries in section 2b or rendering Archify preview before approval",
+};
+
+const ROW_INV_PLAN: PhaseRow = PhaseRow {
+    entry: "spec_approved = true (investigate)",
+    action: "Write investigation plan (Tier 0 SAS or no_worktree shards, ask main|subagent), STOP",
+    cmd: "python3 scripts/tdq_state.py approve plan --mode <main|subagent> --by \"<verbatim>\"",
+    checklist: &[
+        "Apply Tier 0 Zero-Fanout SAS (<=1 branch or <4 files -> main); else fan out <=4 no_worktree shards",
+        "Assign shard paths docs/tdq/artifacts/<slug>/<task>.md and diagnostic scripts in docs/tdq/bench/<slug>/",
+        "Run: python3 scripts/tdq_state.py set plan_file=docs/tdq/plan/<slug>.md",
+        "Present plan summary asking 1a Subagent | 1b Main (no codex), then STOP",
+    ],
+    done_when: "plan_approved = true",
+    forbidden: "Creating git worktrees for artifact-only shards or proposing codex mode",
+};
+
+const ROW_INV_IMPLEMENT: PhaseRow = PhaseRow {
+    entry: "plan_approved = true (investigate)",
+    action: "Investigate via Shard+Merge, checkpoint on Weighted Burden, draft report",
+    cmd: "python3 scripts/tdq_state.py set phase=qc",
+    checklist: &[
+        "Workers write shard logs docs/tdq/artifacts/<slug>/<task>.md and .ev.jsonl (no worktree needed)",
+        "Record evidence via --claim-file/--excerpt-file and merge at barrier: python3 scripts/tdq_team.py evidence merge",
+        "Flush findings whenever Weighted Burden [TDQ:DOC] triggers so /compact never drops context",
+        "Draft converged findings straight into docs/tdq/reports/<slug>.md; run escalate-to-build --by if product code edits are required",
+        "All tasks [x] -> run set phase=qc",
+    ],
+    done_when: "All tasks [x], evidence merged, report draft ready",
+    forbidden: "Editing product files without escalate-to-build --by, or writing evidence.jsonl directly from workers",
+};
+
+const ROW_INV_QC: PhaseRow = PhaseRow {
+    entry: "Investigation findings and draft report are ready",
+    action: "Run QC-I1..I4 evidence audit and verify zero edits outside docs/tdq/",
+    cmd: "python3 scripts/tdq_state.py set phase=report",
+    checklist: &[
+        "QC-I1: verify 100% [EV-*] tags exist in evidence.jsonl, real path:line citations, zero placeholders",
+        "QC-I2/I3: verify claim vs raw/<ev_id>.txt snapshot (never trust cached summaries) plus counterfactual pass",
+        "QC-I4: label claims Verified | Single-source | Inferred | Unverified; record audit in docs/tdq/qc/<slug>.md",
+        "Failsafe: check git diff --name-only — any modified file outside docs/tdq/ triggers QC-F1 + QC-F4",
+    ],
+    done_when: "QC-I1..I4 PASS with disk evidence and clean scope",
+    forbidden: "Running full product test suite when git diff stays inside docs/tdq/, or trusting cached summaries over raw snapshots",
+};
+
+const ROW_INV_QUICK_ANALYZE: PhaseRow = PhaseRow {
+    entry: "lane = quick, work_kind = investigate, phase = analyze",
+    action: "Record 2-3 hypotheses in brief and write mini-plan (<=65L)",
+    cmd: "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"",
+    checklist: &[
+        "Skim surface entrypoints via LSP/grep and record 2-3 hypotheses in docs/tdq/brief/<slug>.md",
+        "Write mini-plan in docs/tdq/plan/<slug>.md (<=65 lines: hypotheses, sources, QC-I1..I4 DoD)",
+        "Proceed directly to approval invite (skip Archify flow preview for investigate)",
+    ],
+    done_when: "Hypotheses and mini-plan <=65L ready",
+    forbidden: "Running full deep investigation inside analyze or rendering Archify flow preview",
+};
+
+const ROW_INV_QUICK: PhaseRow = PhaseRow {
+    entry: "lane = quick, work_kind = investigate",
+    action: "Mini-plan (<=65L) -> approve quick -> investigate & draft -> QC-I1..I4",
+    cmd: "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"",
+    checklist: &[
+        "Write mini-plan in docs/tdq/plan/<slug>.md (<=65 lines), ask QC level, STOP for approval (no Archify flow preview)",
+        "After approve quick: append working log, mark [~] -> investigate -> log evidence/raw snapshots -> flip [x]",
+        "Draft directly into docs/tdq/reports/<slug>.md, run QC-I1..I4 (failsafe QC-F1..F4 only if git diff touches outside docs/tdq/)",
+        "QC passes -> set phase=report, render single final Archify HTML, then set phase=idle",
+    ],
+    done_when: "quick_approved, log, QC-I1..I4 PASS, phase=report",
+    forbidden: "Rendering Archify flow preview before approval, or touching product files without escalate-to-build --by",
+};
+
+fn now_iso_offset() -> String {
+    now_iso_utc().replacen('Z', "+00:00", 1)
+}
+
+fn log_enabled() -> bool {
+    std::env::var("TDQ_LOG").as_deref() != Ok("0")
+}
+
+fn warn_log(msg: &str) {
+    if log_enabled() {
+        eprintln!("[{}] ⚠️ {}", now_iso_offset(), msg);
+    }
+}
+
+fn info_log(msg: &str) {
+    if log_enabled() {
+        eprintln!("[{}] ℹ️ {}", now_iso_offset(), msg);
+    }
+}
+
+fn fail_syntax(msg: &str) -> i32 {
+    eprintln!("{}", msg);
+    eprintln!("{}", USAGE);
+    EXIT_SYNTAX
+}
+
+fn abs_clean_path(p: &Path) -> String {
+    let joined = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir().map(|c| c.join(p)).unwrap_or_else(|_| p.to_path_buf())
+    };
+    let mut out = PathBuf::new();
+    for comp in joined.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c.as_os_str()),
+        }
+    }
+    let s = out.to_string_lossy();
+    s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+}
+
+fn display_project_path(workspace_root: &Path) -> String {
+    let clean = abs_clean_path(workspace_root);
+    if clean.chars().count() <= 32 {
+        return clean;
+    }
+    let clean_norm = clean.replace('\\', "/");
+    let parts: Vec<&str> = clean_norm
+        .trim_end_matches('/')
+        .split('/')
+        .filter(|p| !p.is_empty())
+        .collect();
+    let mut last_gon = clean_norm.clone();
+    for take in [2usize, 1usize] {
+        if parts.len() >= take {
+            let short = format!("…/{}", parts[parts.len() - take..].join("/"));
+            if short.chars().count() <= 32 {
+                return short;
+            }
+            last_gon = short;
+        }
+    }
+    let tail: String = last_gon.chars().rev().take(31).collect::<String>().chars().rev().collect();
+    format!("…{}", tail)
+}
+
+fn resolve_plugin_scripts_dir(cwd: &Path, default_root: &Path) -> Option<PathBuf> {
+    if let Ok(pr) = std::env::var("TDQ_PLUGIN_ROOT") {
+        let cand = PathBuf::from(pr.trim()).join("scripts");
+        if cand.is_dir() {
+            return Some(cand);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(pkg) = exe.parent().and_then(|p| p.parent()) {
+            let cand = pkg.join("scripts");
+            if cand.is_dir() {
+                return Some(cand);
+            }
+        }
+    }
+    for base in [cwd, default_root] {
+        let cand = base.join("plugins").join("tdq-workflow-agy").join("scripts");
+        if cand.is_dir() {
+            return Some(cand);
+        }
+    }
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(|h| PathBuf::from(h).join(".gemini/config/plugins/tdq-workflow-agy/scripts"))
+        .filter(|p| p.is_dir())
+}
+
+fn lenh_cho_project(text: &str, cwd: &Path, default_root: &Path) -> String {
+    if !text.contains("python3 scripts/") {
+        return text.to_string();
+    }
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"python3 scripts/([\w.-]+\.py)").unwrap());
+    let scripts_dir = resolve_plugin_scripts_dir(cwd, default_root);
+    re.replace_all(text, |caps: &regex::Captures<'_>| {
+        let name = &caps[1];
+        if cwd.join("scripts").join(name).is_file() {
+            return caps[0].to_string();
+        }
+        if let Some(ref dir) = scripts_dir {
+            let full = abs_clean_path(&dir.join(name)).replace('\\', "/");
+            return format!("python3 \"{}\"", full);
+        }
+        caps[0].to_string()
+    })
+    .into_owned()
+}
+
+fn default_p0_runtime() -> Value {
+    json!({
+        "breaker": {
+            "open": false,
+            "consecutive_failures": 0,
+            "last_error": null,
+            "opened_at": null
+        },
+        "budget": {
+            "soft_warned": false,
+            "hard_stopped": false,
+            "ratio": 0.0
+        }
+    })
+}
+
+fn default_state_value() -> Value {
+    let mut m = Map::new();
+    let null_keys = [
+        "active_request", "previous_request", "domain_id", "escalated_from_investigate",
+        "lane", "brief_file", "spec_file", "spec_sha256", "spec_approved_at",
+        "spec_descriptor", "spec_approved_by", "spec_bo_qua_do", "archify_bo_qua",
+        "lsp_bo_qua", "plan_file", "plan_sha256", "plan_approved_at", "plan_approved_by",
+        "plan_descriptor", "quick_approved_at", "quick_approved_by", "quick_descriptor",
+        "implement_mode", "implement_pause", "started_at", "loai_request", "nhanh_goc",
+        "nhanh_request", "eval_plan_file", "eval_enabled", "updated_at",
+    ];
+    for k in null_keys {
+        m.insert(k.to_string(), Value::Null);
+    }
+    for k in ["downgrade_locked", "spec_approved", "plan_approved", "quick_approved"] {
+        m.insert(k.to_string(), Value::Bool(false));
+    }
+    m.insert("schema_version".to_string(), json!(6));
+    m.insert("work_kind".to_string(), json!("build"));
+    m.insert("phase".to_string(), json!("idle"));
+    m.insert("doc_lang".to_string(), json!("vi"));
+    m.insert("muc_gat".to_string(), json!("full"));
+    m.insert("muc_qc".to_string(), json!("full"));
+    m.insert("lech_spec".to_string(), Value::Array(Vec::new()));
+    m.insert("phase_history".to_string(), Value::Array(Vec::new()));
+    m.insert("p0_runtime".to_string(), default_p0_runtime());
+    Value::Object(m)
+}
+
+fn merge_section_defaults(raw: Option<&Value>, defaults: &Value) -> Value {
+    let mut out = defaults.as_object().cloned().unwrap_or_default();
+    if let Some(obj) = raw.and_then(|v| v.as_object()) {
+        for (k, v) in obj {
+            out.insert(k.clone(), v.clone());
+        }
+    }
+    if let Some(def_obj) = defaults.as_object() {
+        for (k, v) in def_obj {
+            if out.get(k).is_none_or(|x| x.is_null()) && !v.is_null() {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    Value::Object(out)
+}
+
+fn normalize_loaded_state(obj: Map<String, Value>) -> Value {
+    let mut state = default_state_value().as_object().cloned().unwrap_or_default();
+    for (k, v) in obj {
+        state.insert(k, v);
+    }
+    state.insert("schema_version".to_string(), json!(6));
+    let hist = state
+        .get("phase_history")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter(|m| {
+                    m.as_object().is_some_and(|o| {
+                        o.get("phase").and_then(|p| p.as_str()).is_some_and(|s| !s.is_empty())
+                            && o.get("at").and_then(|a| a.as_str()).is_some_and(|s| !s.is_empty())
+                    })
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    state.insert("phase_history".to_string(), Value::Array(hist));
+    let def_p0 = default_p0_runtime();
+    let cur_p0 = state.get("p0_runtime").and_then(|v| v.as_object()).cloned();
+    let mut p0_map = cur_p0.unwrap_or_default();
+    p0_map.insert("breaker".to_string(), merge_section_defaults(p0_map.get("breaker"), &def_p0["breaker"]));
+    p0_map.insert("budget".to_string(), merge_section_defaults(p0_map.get("budget"), &def_p0["budget"]));
+    state.insert("p0_runtime".to_string(), Value::Object(p0_map));
+    let dl = match state.get("downgrade_locked") {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_i64().unwrap_or(0) != 0,
+        _ => false,
+    };
+    state.insert("downgrade_locked".to_string(), json!(dl));
+    let dom = state
+        .get("domain_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| json!(s))
+        .unwrap_or(Value::Null);
+    state.insert("domain_id".to_string(), dom);
+    Value::Object(state)
+}
+
+fn load_state_v6_checked(cwd: &Path) -> Result<Option<Value>, i32> {
+    let path = cwd.join("docs").join("tdq").join("state.json");
+    if !path.exists() {
+        return Ok(None);
+    }
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return Err(DELEGATE_EXIT);
+    };
+    let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(&raw) else {
+        return Err(DELEGATE_EXIT);
+    };
+    if obj.get("schema_version").and_then(|v| v.as_i64()) != Some(6) {
+        return Err(DELEGATE_EXIT);
+    }
+    if obj.contains_key("diagrams") || obj.get("phase").and_then(|v| v.as_str()) == Some("diagram") {
+        return Err(DELEGATE_EXIT);
+    }
+    Ok(Some(normalize_loaded_state(obj)))
+}
 
 fn read_state_v6(workspace_root: &Path) -> Option<Value> {
     let path = workspace_root.join("docs").join("tdq").join("state.json");
@@ -13,42 +597,536 @@ fn read_state_v6(workspace_root: &Path) -> Option<Value> {
         return None;
     }
     if let Some(ph) = val.get("phase").and_then(|v| v.as_str()) {
-        if !matches!(
-            ph,
-            "idle" | "analyze" | "spec" | "plan" | "mode" | "implement" | "qc" | "report"
-        ) {
+        if !matches!(ph, "idle" | "analyze" | "spec" | "plan" | "mode" | "implement" | "qc" | "report") {
             return None;
         }
     }
     val.is_object().then_some(val)
 }
 
-fn display_project_path(workspace_root: &Path) -> String {
-    let abs = fs::canonicalize(workspace_root).unwrap_or_else(|_| workspace_root.to_path_buf());
-    let s = abs.to_string_lossy();
-    let clean = s.strip_prefix(r"\\?\").unwrap_or(&s);
-    if clean.chars().count() <= 32 {
-        return clean.to_string();
+fn normalize_work_kind_val(raw: Option<&Value>, warn: bool) -> &'static str {
+    let Some(Value::String(s)) = raw else {
+        if warn {
+            warn_log("invalid work_kind — falling back to 'build'.");
+        }
+        return "build";
+    };
+    let cleaned: String = s.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
+    match cleaned.as_str() {
+        "build" | "code" | "dev" | "feature" => "build",
+        "investigate" | "research" | "analysis" | "audit" | "debug-rca" | "rca" | "report"
+        | "phan-tich" | "dieu-tra" | "nghien-cuu" => "investigate",
+        _ => {
+            if warn {
+                warn_log(&format!("unknown work_kind {:?} — falling back to 'build'.", s));
+            }
+            "build"
+        }
     }
-    let clean_norm = clean.replace('\\', "/");
-    let parts: Vec<&str> = clean_norm.trim_end_matches('/').split('/').filter(|p| !p.is_empty()).collect();
-    for take in [2usize, 1usize] {
-        if parts.len() >= take {
-            let short = format!("…/{}", parts[parts.len() - take..].join("/"));
-            if short.chars().count() <= 32 {
-                return short;
+}
+
+fn effective_work_kind(state: &Value, warn: bool) -> &'static str {
+    match state.get("work_kind") {
+        None | Some(Value::Null) => "build",
+        Some(v) => normalize_work_kind_val(Some(v), warn),
+    }
+}
+
+fn effective_lane(state: &Value, warn: bool) -> Option<&'static str> {
+    match state.get("lane") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) if s == "quick" => Some("quick"),
+        Some(Value::String(s)) if s == "full" => Some("full"),
+        Some(other) => {
+            if warn {
+                warn_log(&format!("invalid lane in state: {} — treated as no lane chosen.", other));
+            }
+            None
+        }
+    }
+}
+
+fn effective_phase(state: &Value, warn: bool) -> &'static str {
+    match state.get("phase").and_then(|v| v.as_str()) {
+        Some("idle") => "idle",
+        Some("analyze") => "analyze",
+        Some("spec") => "spec",
+        Some("plan") => "plan",
+        Some("mode") => "mode",
+        Some("implement") => "implement",
+        Some("qc") => "qc",
+        Some("report") => "report",
+        other => {
+            if warn {
+                warn_log(&format!("invalid phase in state: {:?} — treated as idle.", other));
+            }
+            "idle"
+        }
+    }
+}
+
+fn effective_mode(state: &Value, warn: bool) -> Option<&'static str> {
+    match state.get("implement_mode") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) if s == "main" => Some("main"),
+        Some(Value::String(s)) if s == "subagent" => Some("subagent"),
+        Some(Value::String(s)) if s == "codex" => Some("codex"),
+        Some(other) => {
+            if warn {
+                warn_log(&format!("invalid implement_mode: {} — treated as no mode settled.", other));
+            }
+            None
+        }
+    }
+}
+
+fn normalize_muc_gat(raw: Option<&Value>) -> &'static str {
+    let Some(Value::String(s)) = raw else {
+        return "full";
+    };
+    match s.trim().to_ascii_lowercase().as_str() {
+        "lite" => "lite",
+        "full" => "full",
+        "ultra" => "ultra",
+        "off" => "off",
+        _ => "full",
+    }
+}
+
+fn normalize_doc_lang(raw: &str) -> Option<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"^[a-z]{2,3}(-[a-z]{2,8})*$").unwrap());
+    let ma = raw.trim().to_ascii_lowercase();
+    re.is_match(&ma).then_some(ma)
+}
+
+fn normalize_lane_input(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_lowercase().as_str() {
+        "quick" | "nhanh" | "express" => Some("quick"),
+        "full" | "deep" | "chuyen-sau" | "chuyensau" | "chuyên sâu" | "chuyen sau" | "chuyên-sâu" => {
+            Some("full")
+        }
+        _ => None,
+    }
+}
+
+fn normalize_mode_input(raw: &str) -> Option<&'static str> {
+    let clean: String = raw.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
+    match clean.as_str() {
+        "main" | "inline" | "inline implement" | "inline-implement" => Some("main"),
+        "subagent" | "sub-agent" | "sub agent" | "sub-agent implement" | "sub agent implement"
+        | "subagent implement" | "sub-agent-implement" => Some("subagent"),
+        "codex" | "codex implement" | "codex-implement" => Some("codex"),
+        _ => None,
+    }
+}
+
+fn active_req_str(state: &Value) -> Option<&str> {
+    state.get("active_request").and_then(|v| v.as_str()).filter(|s| !s.is_empty())
+}
+
+fn phase_key(state: &Value) -> &'static str {
+    if active_req_str(state).is_none() {
+        return "no_state";
+    }
+    let lane = effective_lane(state, false);
+    let ph = effective_phase(state, false);
+    if lane == Some("quick") {
+        let q_app = state.get("quick_approved").and_then(|v| v.as_bool()) == Some(true);
+        if q_app && matches!(ph, "report" | "idle") {
+            return ph;
+        }
+        if !q_app && ph == "analyze" {
+            return "quick_analyze";
+        }
+        return "quick";
+    }
+    ph
+}
+
+fn phase_row_by_key(key: &str) -> &'static PhaseRow {
+    match key {
+        "no_state" => &ROW_NO_STATE,
+        "analyze" => &ROW_ANALYZE,
+        "spec" => &ROW_SPEC,
+        "plan" => &ROW_PLAN,
+        "mode" => &ROW_MODE,
+        "implement" => &ROW_IMPLEMENT,
+        "qc" => &ROW_QC,
+        "report" => &ROW_REPORT,
+        "idle" => &ROW_IDLE,
+        "quick_analyze" => &ROW_QUICK_ANALYZE,
+        _ => &ROW_QUICK,
+    }
+}
+
+fn phase_row(state: &Value) -> &'static PhaseRow {
+    let key = phase_key(state);
+    if effective_work_kind(state, false) == "investigate" {
+        match key {
+            "analyze" => return &ROW_INV_ANALYZE,
+            "spec" => return &ROW_INV_SPEC,
+            "plan" => return &ROW_INV_PLAN,
+            "implement" => return &ROW_INV_IMPLEMENT,
+            "qc" => return &ROW_INV_QC,
+            "quick_analyze" => return &ROW_INV_QUICK_ANALYZE,
+            "quick" => return &ROW_INV_QUICK,
+            _ => {}
+        }
+    }
+    if key == "implement" {
+        match effective_mode(state, false) {
+            Some("subagent") => return &ROW_IMPL_SUBAGENT,
+            Some("codex") => return &ROW_IMPL_CODEX,
+            _ => {}
+        }
+    }
+    phase_row_by_key(key)
+}
+
+fn ghi_moc_phase(state: &mut Value, phase: &str, at: Option<&str>) -> bool {
+    let Some(obj) = state.as_object_mut() else {
+        return false;
+    };
+    let hist = obj.entry("phase_history").or_insert_with(|| Value::Array(Vec::new()));
+    if !hist.is_array() {
+        *hist = Value::Array(Vec::new());
+    }
+    let arr = hist.as_array_mut().unwrap();
+    if arr.last().and_then(|m| m.get("phase")).and_then(|v| v.as_str()) == Some(phase) {
+        return false;
+    }
+    let stamp = at.map(str::to_string).unwrap_or_else(now_iso_offset);
+    arr.push(json!({ "phase": phase, "at": stamp }));
+    true
+}
+
+fn format_doc_status(state: &Value, file_key: &str, app_key: &str) -> String {
+    match state.get(file_key).and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+        Some(f) => {
+            let ok = state.get(app_key).and_then(|v| v.as_bool()) == Some(true);
+            format!("{} — {}", f, if ok { "✔ approved" } else { "⏳ awaiting approval" })
+        }
+        None => "(none)".to_string(),
+    }
+}
+
+fn render_state_md(cwd: &Path, default_root: &Path, state: &Value) -> String {
+    let lane = effective_lane(state, false).unwrap_or("(not chosen)");
+    let row = phase_row(state);
+    let q_app = state.get("quick_approved").and_then(|v| v.as_bool()) == Some(true);
+    let quick = if lane != "quick" { "(not applicable)" } else if q_app { "✔ approved" } else { "⏳ awaiting approval" };
+    let updated = state.get("updated_at").and_then(|v| v.as_str()).map(str::to_string).unwrap_or_else(now_iso_offset);
+    let doc_lang = state.get("doc_lang").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).unwrap_or("vi");
+    let lines = [
+        "# TDQ STATE (generated — do not hand-edit)".to_string(),
+        format!("Updated: {} · Project: {} · schema 3", updated, abs_clean_path(cwd)),
+        String::new(),
+        "| Field | Value |".to_string(),
+        "|---|---|".to_string(),
+        format!("| Request | {} |", active_req_str(state).unwrap_or("(none)")),
+        format!("| Work kind | {} |", effective_work_kind(state, false)),
+        format!("| Lane | {} |", lane),
+        format!("| Phase | {} |", effective_phase(state, false)),
+        format!("| Spec | {} |", format_doc_status(state, "spec_file", "spec_approved")),
+        format!("| Plan | {} |", format_doc_status(state, "plan_file", "plan_approved")),
+        format!("| Quick approval | {} |", quick),
+        format!("| Doc language | {} |", doc_lang),
+        format!("| Lean level | {} |", normalize_muc_gat(state.get("muc_gat"))),
+        format!("| QC level | {} |", normalize_muc_gat(state.get("muc_qc"))),
+        format!("| Run mode | {} |", effective_mode(state, false).unwrap_or("(not settled)")),
+        String::new(),
+        "## Where we are".to_string(),
+        format!("{}. Forbidden: {}.", row.entry, row.forbidden),
+        String::new(),
+        "## What comes next".to_string(),
+        format!("{}.", row.action),
+        "```".to_string(),
+        row.cmd.to_string(),
+        "```".to_string(),
+        format!("Done when: {}", row.done_when),
+        String::new(),
+        "> Write state only through `python3 scripts/tdq_state.py …`. Unsure where you stand → run `tdq_state.py next`.".to_string(),
+        String::new(),
+    ];
+    lenh_cho_project(&lines.join("\n"), cwd, default_root)
+}
+
+fn save_state(cwd: &Path, default_root: &Path, state: &mut Value) -> Result<(), i32> {
+    let state_path = cwd.join("docs").join("tdq").join("state.json");
+    let md_path = cwd.join("docs").join("tdq").join("STATE.md");
+    let Ok(_guard) = acquire_sidecar_lock(&state_path, Duration::from_secs(5)) else {
+        return Err(DELEGATE_EXIT);
+    };
+    if let Some(obj) = state.as_object_mut() {
+        obj.insert("updated_at".to_string(), json!(now_iso_offset()));
+    }
+    let mut payload = serde_json::to_string_pretty(state).map_err(|_| DELEGATE_EXIT)?;
+    payload.push('\n');
+    atomic_write_file(&state_path, payload.as_bytes()).map_err(|_| DELEGATE_EXIT)?;
+    let md = render_state_md(cwd, default_root, state);
+    if let Err(err) = atomic_write_file(&md_path, md.as_bytes()) {
+        warn_log(&format!("could not write docs/tdq/STATE.md: {}", err));
+    }
+    Ok(())
+}
+
+fn py_val_or_none(state: &Value, key: &str) -> String {
+    match state.get(key) {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Null) | None => "None".to_string(),
+        Some(v) => v.to_string(),
+    }
+}
+
+fn py_repr(s: &str) -> String {
+    let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push(quote);
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c == quote => {
+                out.push('\\');
+                out.push(c);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push(quote);
+    out
+}
+
+fn echo_state(cmd: &str, state: &Value, want_json: bool) -> i32 {
+    if want_json {
+        println!("{}", serde_json::to_string_pretty(state).unwrap_or_else(|_| "{}".to_string()));
+    } else {
+        println!(
+            "✅ {}: request={} lane={} phase={}",
+            cmd,
+            py_val_or_none(state, "active_request"),
+            py_val_or_none(state, "lane"),
+            py_val_or_none(state, "phase")
+        );
+    }
+    0
+}
+
+fn pop_bool_flag(args: &[String], flag: &str) -> (Vec<String>, bool) {
+    let mut out = Vec::with_capacity(args.len());
+    let mut seen = false;
+    for a in args {
+        if a == flag {
+            seen = true;
+        } else {
+            out.push(a.clone());
+        }
+    }
+    (out, seen)
+}
+
+fn is_valid_date(y: i32, m: u32, d: u32) -> bool {
+    if !(1..=12).contains(&m) || d == 0 {
+        return false;
+    }
+    let leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+    let max_d = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => if leap { 29 } else { 28 },
+        _ => return false,
+    };
+    d <= max_d
+}
+
+fn parse_slug(slug: &str) -> Option<(String, Option<String>, String)> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"^(\d{4})-(\d{2})-(\d{2})-(.+)$").unwrap());
+    let caps = re.captures(slug.trim())?;
+    let y: i32 = caps[1].parse().ok()?;
+    let m: u32 = caps[2].parse().ok()?;
+    let d: u32 = caps[3].parse().ok()?;
+    if !is_valid_date(y, m, d) {
+        return None;
+    }
+    let ngay = format!("{:04}-{:02}-{:02}", y, m, d);
+    let rest = &caps[4];
+    if let Some((head, tail)) = rest.split_once('-') {
+        if head.len() == 4 && head.bytes().all(|b| b.is_ascii_digit()) && !tail.is_empty() {
+            let hh: u32 = head[..2].parse().ok()?;
+            let mm: u32 = head[2..].parse().ok()?;
+            if hh <= 23 && mm <= 59 {
+                return Some((ngay, Some(head.to_string()), tail.to_string()));
             }
         }
     }
-    let tail: String = clean.chars().rev().take(31).collect::<String>().chars().rev().collect();
-    format!("…{}", tail)
+    Some((ngay, None, rest.to_string()))
+}
+
+fn sha256_file_raw(path: &Path) -> std::io::Result<String> {
+    let bytes = fs::read(path)?;
+    Ok(format!("{:x}", Sha256::digest(&bytes)))
+}
+
+fn sha256_noi_dung(path: &Path) -> std::io::Result<String> {
+    let raw = fs::read_to_string(path)?.replace("\r\n", "\n");
+    let mut offset = 0usize;
+    let mut found = false;
+    for line in raw.split_inclusive('\n') {
+        if line.starts_with("## ") {
+            found = true;
+            break;
+        }
+        offset += line.len();
+    }
+    let slice = if found { &raw.as_bytes()[offset..] } else { raw.as_bytes() };
+    Ok(format!("{:x}", Sha256::digest(slice)))
+}
+
+/// Return true when `docs/tdq/.tdq-test.jsonl` has > 2 `tron-bo` runs for `active_req`.
+fn has_full_suite_overrun_candidate(workspace_root: &Path, active_req: &str) -> bool {
+    tron_bo_vuot_counts(workspace_root, active_req).is_some()
+}
+
+fn tron_bo_vuot_counts(workspace_root: &Path, active_req: &str) -> Option<(usize, usize)> {
+    let test_log = workspace_root.join("docs").join("tdq").join(".tdq-test.jsonl");
+    let raw = fs::read_to_string(&test_log).ok()?;
+    let mut runs = 0usize;
+    let mut red = false;
+    for line in raw.lines() {
+        let Ok(row) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let action = row.get("action").and_then(|v| v.as_str()).unwrap_or("");
+        if row.get("kind").and_then(|v| v.as_str()) == Some("tron-bo")
+            && row.get("request").and_then(|v| v.as_str()) == Some(active_req)
+            && !matches!(action, "reused" | "joined")
+        {
+            runs += 1;
+            if row.get("ok").and_then(|v| v.as_bool()) == Some(false) {
+                red = true;
+            }
+        }
+    }
+    let budget = if red { 3 } else { 2 };
+    (runs > budget).then_some((runs, budget))
+}
+
+fn pending_deviations(state: &Value) -> Vec<&Value> {
+    if !matches!(phase_key(state), "qc" | "report") {
+        return Vec::new();
+    }
+    state
+        .get("lech_spec")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter(|m| m.get("trang_thai").and_then(|t| t.as_str()) == Some("cho"))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn cut_str(val: Option<&Value>, limit: usize) -> String {
+    let raw = match val {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Null) | None => String::new(),
+        Some(v) => v.to_string(),
+    };
+    let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    let count = text.chars().count();
+    if count <= limit {
+        text
+    } else {
+        let head: String = text.chars().take(limit.saturating_sub(1)).collect();
+        format!("{}…", head)
+    }
+}
+
+fn build_next_headline(cwd: &Path, state: &Value, over: Option<(usize, usize)>) -> String {
+    let mut head = match active_req_str(state) {
+        None => format!("[TDQ:NEXT] no request · phase idle · Project: {}", display_project_path(cwd)),
+        Some(r) => {
+            let kind_sfx = if effective_work_kind(state, false) == "investigate" { " · kind:inv" } else { "" };
+            format!(
+                "[TDQ:NEXT] {} · lane {} · phase {} · Project: {}{}",
+                r,
+                effective_lane(state, false).unwrap_or("?"),
+                phase_key(state),
+                display_project_path(cwd),
+                kind_sfx
+            )
+        }
+    };
+    if let Some((runs, budget)) = over {
+        head = format!("{} · full suite {}/{}", head, runs, budget);
+    }
+    head
+}
+
+fn append_pending_deviations(lines: &mut Vec<String>, pending: &[&Value]) {
+    lines.push(format!("Pending spec deviations ({}) — ask the user to approve or reject each:", pending.len()));
+    for m in pending.iter().take(3) {
+        let id_s = m.get("id").map(|v| v.to_string()).unwrap_or_default();
+        lines.push(format!(
+            "  #{} {}: {} → measured {} · applied: {}",
+            id_s, cut_str(m.get("q"), 8), cut_str(m.get("nguong"), 60),
+            cut_str(m.get("do"), 60), cut_str(m.get("chon"), 60)
+        ));
+    }
+    if pending.len() > 3 {
+        lines.push(format!("  … +{} more: python3 scripts/tdq_state.py lech list", pending.len() - 3));
+    }
+    lines.push("  Decide: python3 scripts/tdq_state.py lech duyet|lech bac <id> --by \"<user words>\" · rejected → fix task + set phase=implement".to_string());
+}
+
+fn render_next_output(cwd: &Path, default_root: &Path, state: &Value, brief: bool) -> String {
+    let over = active_req_str(state).and_then(|r| {
+        matches!(phase_key(state), "implement" | "qc").then(|| tron_bo_vuot_counts(cwd, r)).flatten()
+    });
+    let head = build_next_headline(cwd, state, over);
+    let pending = pending_deviations(state);
+    if brief {
+        let out = if pending.is_empty() {
+            head
+        } else {
+            format!("{} · {} pending spec deviation(s) → python3 scripts/tdq_state.py lech list", head, pending.len())
+        };
+        return lenh_cho_project(&out, cwd, default_root);
+    }
+    let row = phase_row(state);
+    let mut lines = vec![
+        head,
+        format!("Lean level: {}", normalize_muc_gat(state.get("muc_gat"))),
+        format!("QC level: {}", normalize_muc_gat(state.get("muc_qc"))),
+        format!("Next: {}", row.action),
+        "Command:".to_string(),
+        format!("  {}", row.cmd),
+        "Checklist (copy into your answer, tick as you go):".to_string(),
+    ];
+    for item in row.checklist {
+        lines.push(format!("- [ ] {}", item));
+    }
+    lines.push(format!("Done when: {}", row.done_when));
+    if let Some((runs, budget)) = over {
+        lines.push(format!(
+            "Full test suite ran {} times this request (budget {}): between steps run python3 scripts/tdq_test.py vung-cham; the full suite belongs to the QC gates.",
+            runs, budget
+        ));
+    }
+    if !pending.is_empty() {
+        append_pending_deviations(&mut lines, &pending);
+    }
+    lenh_cho_project(&lines.join("\n"), cwd, default_root)
 }
 
 /// Execute read-only `state-get [<key>] [--cwd <dir>]`, returning 20 when fallback is required.
 pub fn run_state_get(args: &[String], default_root: &Path) -> i32 {
     let mut parser = lexopt::Parser::from_args(args);
-    let mut cwd_arg: Option<String> = None;
-    let mut key_arg: Option<String> = None;
+    let (mut cwd_arg, mut key_arg) = (None, None);
     while let Ok(Some(arg)) = parser.next() {
         match arg {
             lexopt::Arg::Long("cwd") => {
@@ -63,7 +1141,6 @@ pub fn run_state_get(args: &[String], default_root: &Path) -> i32 {
     }
     let root = resolve_cli_cwd(cwd_arg.as_deref(), default_root);
     let Some(val) = read_state_v6(&root) else {
-        cli_log("state-get", "missing or schema_version != 6 -> delegate 20");
         return DELEGATE_EXIT;
     };
     let Some(obj) = val.as_object() else {
@@ -71,52 +1148,27 @@ pub fn run_state_get(args: &[String], default_root: &Path) -> i32 {
     };
     if let Some(key) = key_arg {
         let Some(field) = obj.get(&key) else {
-            cli_log("state-get", "missing key -> delegate 20");
             return DELEGATE_EXIT;
         };
-        match field {
-            Value::Null => println!(),
-            Value::String(s) => println!("{}", s),
-            other => {
-                let out = serde_json::to_string(other).unwrap_or_default();
-                println!("{}", out);
-            }
-        }
+        print_state_field(field);
         return 0;
     }
-    let pretty = serde_json::to_string_pretty(&val).unwrap_or_else(|_| "{}".to_string());
-    println!("{}", pretty);
+    println!("{}", serde_json::to_string_pretty(&val).unwrap_or_else(|_| "{}".to_string()));
     0
 }
 
-/// Return true when `docs/tdq/.tdq-test.jsonl` has > 2 `tron-bo` runs for `active_req`.
-fn has_full_suite_overrun_candidate(workspace_root: &Path, active_req: &str) -> bool {
-    let test_log = workspace_root.join("docs").join("tdq").join(".tdq-test.jsonl");
-    let Ok(raw) = fs::read_to_string(&test_log) else {
-        return false;
-    };
-    let mut full_runs = 0usize;
-    for line in raw.lines() {
-        let Ok(row) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
-        if row.get("kind").and_then(|v| v.as_str()) == Some("tron-bo")
-            && row.get("request").and_then(|v| v.as_str()) == Some(active_req)
-        {
-            full_runs += 1;
-            if full_runs > 2 {
-                return true;
-            }
-        }
+fn print_state_field(field: &Value) {
+    match field {
+        Value::Null => println!(),
+        Value::String(s) => println!("{}", s),
+        other => println!("{}", serde_json::to_string(other).unwrap_or_default()),
     }
-    false
 }
 
 /// Execute read-only `state-next --brief [--cwd <dir>]`, returning 20 on full/complex states.
 pub fn run_state_next(args: &[String], default_root: &Path) -> i32 {
     let mut parser = lexopt::Parser::from_args(args);
-    let mut brief = false;
-    let mut cwd_arg: Option<String> = None;
+    let (mut brief, mut cwd_arg) = (false, None);
     while let Ok(Some(arg)) = parser.next() {
         match arg {
             lexopt::Arg::Long("brief") => brief = true,
@@ -143,7 +1195,7 @@ pub fn run_state_next(args: &[String], default_root: &Path) -> i32 {
     let phase = val.get("phase").and_then(|v| v.as_str()).unwrap_or("");
     let work_kind = val.get("work_kind").and_then(|v| v.as_str()).unwrap_or("build");
     if !matches!(lane, "full" | "quick")
-        || !matches!(phase, "analyze" | "spec" | "plan" | "mode" | "implement" | "qc" | "report")
+        || !matches!(phase, "idle" | "analyze" | "spec" | "plan" | "mode" | "implement" | "qc" | "report")
         || !matches!(work_kind, "build" | "investigate")
     {
         return DELEGATE_EXIT;
@@ -151,30 +1203,1411 @@ pub fn run_state_next(args: &[String], default_root: &Path) -> i32 {
     if matches!(phase, "implement" | "qc") && has_full_suite_overrun_candidate(&root, req) {
         return DELEGATE_EXIT;
     }
-    println!(
-        "[TDQ:NEXT] {} · lane {} · phase {} · Project: {}",
-        req, lane, phase, display_project_path(&root)
-    );
+    println!("{}", render_next_output(&root, default_root, &val, true));
     0
 }
 
-/// Dispatch `tdq state <subcmd> ...`, mapping `get`/`next` to native handlers and returning 20 otherwise.
+fn cmd_get(args: &[String], root: &Path) -> i32 {
+    let state = match load_state_v6_checked(root) {
+        Ok(Some(s)) => s,
+        Ok(None) => default_state_value(),
+        Err(rc) => return rc,
+    };
+    if let Some(key) = args.first() {
+        let Some(field) = state.get(key) else {
+            warn_log(&format!("Key not in state: {}", key));
+            println!();
+            return 0;
+        };
+        print_state_field(field);
+    } else {
+        println!("{}", serde_json::to_string_pretty(&state).unwrap_or_else(|_| "{}".to_string()));
+    }
+    0
+}
+
+fn cmd_next(args: &[String], root: &Path, default_root: &Path) -> i32 {
+    let mut brief = false;
+    for arg in args {
+        if arg == "--brief" {
+            brief = true;
+        } else {
+            return fail_syntax(&format!("Invalid argument: {}", arg));
+        }
+    }
+    let state = match load_state_v6_checked(root) {
+        Ok(Some(s)) => s,
+        Ok(None) => default_state_value(),
+        Err(rc) => return rc,
+    };
+    println!("{}", render_next_output(root, default_root, &state, brief));
+    0
+}
+
+fn cmd_modes(args: &[String], root: &Path) -> i32 {
+    let want_json = match args {
+        [] => false,
+        [a] if a == "--json" => true,
+        _ => return fail_syntax(&format!("Invalid argument: {}", args.join(" "))),
+    };
+    if root.join("scripts").join("tdq_codex.py").exists() {
+        return DELEGATE_EXIT;
+    }
+    let rows = json!([
+        {"ma": "main", "nhan": "inline implement", "chon_duoc": true, "ly_do": ""},
+        {"ma": "subagent", "nhan": "sub-agent implement", "chon_duoc": true, "ly_do": ""},
+        {"ma": "codex", "nhan": "codex implement", "chon_duoc": false, "ly_do": "chưa có tầng CLI Codex (scripts/tdq_codex.py)"}
+    ]);
+    if want_json {
+        println!("{}", serde_json::to_string(&rows).unwrap_or_else(|_| "[]".to_string()));
+    } else {
+        for r in rows.as_array().unwrap() {
+            let ok = r["chon_duoc"].as_bool().unwrap_or(false);
+            let dau = if ok { "o" } else { "x" };
+            let duoi = if ok {
+                String::new()
+            } else {
+                format!(" — {}", r["ly_do"].as_str().unwrap_or(""))
+            };
+            println!("[{}] {} · {}{}", dau, r["ma"].as_str().unwrap(), r["nhan"].as_str().unwrap(), duoi);
+        }
+    }
+    0
+}
+
+fn conv_plugin_cmd(cmd: &str, plugin_root: bool) -> String {
+    if !plugin_root {
+        return cmd.to_string();
+    }
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"python3 scripts/(\S+\.py)").unwrap());
+    re.replace_all(cmd, r#"python3 "$${PLUGIN_ROOT}/scripts/$1""#).into_owned()
+}
+
+fn build_phases_doc_lines(plugin_root: bool) -> Vec<String> {
+    let esc = |s: &str| s.replace('|', "\\|");
+    let regen = format!(
+        "{} phases-doc{} > <file>",
+        conv_plugin_cmd("python3 scripts/tdq_state.py", plugin_root),
+        if plugin_root { " --plugin-root" } else { "" }
+    );
+    let mut lines = vec![
+        "# TDQ phase table (generated — do NOT hand-edit)".to_string(),
+        String::new(),
+        format!("Regenerate: `{}`.", regen),
+        "Source: the `PHASE_TABLE` constant in `scripts/tdq_state.py`.".to_string(),
+        "Whatever phase you stand in, do only that phase's job, then run exactly its command.".to_string(),
+        String::new(),
+        "| phase | entered when | the single job | command onward | done when | forbidden |".to_string(),
+        "|---|---|---|---|---|---|".to_string(),
+    ];
+    for &name in PHASE_ORDER {
+        let row = phase_row_by_key(name);
+        let cmd = conv_plugin_cmd(row.cmd, plugin_root);
+        lines.push(format!(
+            "| `{}` | {} | {} | `{}` | {} | {} |",
+            name, esc(row.entry), esc(row.action), esc(&cmd), esc(row.done_when), esc(row.forbidden)
+        ));
+    }
+    lines.extend([
+        String::new(),
+        "The commands verbatim (copy-paste, no escaping):".to_string(),
+        String::new(),
+        "```".to_string(),
+    ]);
+    for &name in PHASE_ORDER {
+        lines.push(format!("{}: {}", name, conv_plugin_cmd(phase_row_by_key(name).cmd, plugin_root)));
+    }
+    lines.extend([
+        "```".to_string(),
+        String::new(),
+        format!("Detailed checklist of the running phase: `{} next`.", conv_plugin_cmd("python3 scripts/tdq_state.py", plugin_root)),
+        String::new(),
+    ]);
+    lines
+}
+
+fn cmd_phases_doc(args: &[String]) -> i32 {
+    let plugin_root = match args {
+        [] => false,
+        [a] if a == "--plugin-root" => true,
+        _ => return fail_syntax(&format!("Invalid argument: {}", args.join(" "))),
+    };
+    print!("{}", build_phases_doc_lines(plugin_root).join("\n"));
+    0
+}
+
+fn dir_has_lsp_source_files(root: &Path) -> bool {
+    let walk = ignore::WalkBuilder::new(root)
+        .hidden(true)
+        .git_ignore(true)
+        .filter_entry(|e| {
+            let name = e.file_name().to_string_lossy();
+            !matches!(
+                name.as_ref(),
+                "node_modules" | "__pycache__" | "dist" | "build" | "target" | ".venv" | "venv"
+            )
+        })
+        .build();
+    for ent in walk.flatten() {
+        let p = ent.path();
+        if !p.is_file() {
+            continue;
+        }
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        if matches!(
+            ext.as_str(),
+            "py" | "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "go" | "rs" | "java" | "c" | "cpp"
+                | "cc" | "cxx" | "h" | "hpp" | "cs" | "rb" | "php" | "swift" | "kt" | "scala"
+        ) {
+            return true;
+        }
+    }
+    false
+}
+
+struct InitFlags {
+    want_json: bool,
+    doc_lang: String,
+    work_kind: &'static str,
+    bo_qua_lsp: Option<String>,
+    positional: Vec<String>,
+}
+
+fn parse_init_flags(args: &[String]) -> Result<InitFlags, i32> {
+    let mut flags = InitFlags {
+        want_json: false,
+        doc_lang: "vi".to_string(),
+        work_kind: "build",
+        bo_qua_lsp: None,
+        positional: Vec::new(),
+    };
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => flags.want_json = true,
+            "--lang" => {
+                let val = args.get(i + 1).ok_or_else(|| fail_syntax("Missing the language code after --lang (example: --lang en)."))?;
+                flags.doc_lang = normalize_doc_lang(val).ok_or_else(|| fail_syntax(&format!("Invalid language code: {} (expected the shape vi|en|ja|pt-br).", val)))?;
+                i += 1;
+            }
+            "--kind" => {
+                let val = args.get(i + 1).ok_or_else(|| fail_syntax("Missing work kind after --kind (expected build|investigate)."))?;
+                let norm = val.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
+                if !matches!(norm.as_str(), "build" | "code" | "dev" | "feature" | "investigate" | "research" | "analysis" | "audit" | "debug-rca" | "rca" | "report" | "phan-tich" | "dieu-tra" | "nghien-cuu") {
+                    return Err(fail_syntax(&format!("Invalid --kind: {:?} (expected build|investigate).", val)));
+                }
+                flags.work_kind = normalize_work_kind_val(Some(&json!(norm)), false);
+                i += 1;
+            }
+            "--bo-qua-lsp" => {
+                let val = args.get(i + 1).map(|s| s.trim()).unwrap_or("");
+                if val.is_empty() || val.starts_with("--") {
+                    return Err(fail_syntax("--bo-qua-lsp needs a reason: --bo-qua-lsp \"<why this request runs without proven LSP>\""));
+                }
+                flags.bo_qua_lsp = Some(val.chars().take(BY_MAX).collect());
+                i += 1;
+            }
+            other => flags.positional.push(other.to_string()),
+        }
+        i += 1;
+    }
+    Ok(flags)
+}
+
+fn cmd_init(args: &[String], root: &Path, default_root: &Path) -> i32 {
+    let flags = match parse_init_flags(args) {
+        Ok(f) => f,
+        Err(rc) => return rc,
+    };
+    let Some(slug) = flags.positional.first() else {
+        return fail_syntax(&format!("Missing slug. Formula: {}", SLUG_FORMULA));
+    };
+    let Some((ngay, hhmm, tail)) = parse_slug(slug) else {
+        return fail_syntax(&format!("Malformed slug: {}. Formula: {}", slug, SLUG_FORMULA));
+    };
+    if hhmm.is_none() {
+        return fail_syntax(&format!("Slug missing the hour and minute: {}. Formula: {} (example {}-0000-{})", slug, SLUG_FORMULA, ngay, tail));
+    }
+    let lane = match flags.positional.get(1) {
+        Some(raw) => match normalize_lane_input(raw) {
+            Some(l) => Some(l),
+            None => return fail_syntax("Invalid lane. Accepts: nhanh|express|quick (express mode) · chuyen-sau|deep|full (deep mode)."),
+        },
+        None => None,
+    };
+    let old = match load_state_v6_checked(root) {
+        Ok(o) => o,
+        Err(rc) => return rc,
+    };
+    if old.as_ref().and_then(active_req_str).is_some() || dir_has_lsp_source_files(root) {
+        return DELEGATE_EXIT;
+    }
+    let _ = flags.bo_qua_lsp;
+    let mut state = default_state_value();
+    let started = now_iso_offset();
+    if let Some(obj) = state.as_object_mut() {
+        obj.insert("active_request".to_string(), json!(slug));
+        obj.insert("started_at".to_string(), json!(started));
+        obj.insert("lane".to_string(), lane.map(|l| json!(l)).unwrap_or(Value::Null));
+        obj.insert("work_kind".to_string(), json!(flags.work_kind));
+        obj.insert("doc_lang".to_string(), json!(flags.doc_lang));
+    }
+    ghi_moc_phase(&mut state, "idle", Some(&started));
+    if let Err(rc) = save_state(root, default_root, &mut state) {
+        return rc;
+    }
+    echo_state("init", &state, flags.want_json)
+}
+
+fn parse_set_value(raw: &str) -> Value {
+    match raw.to_ascii_lowercase().as_str() {
+        "null" => Value::Null,
+        "true" => Value::Bool(true),
+        "false" => Value::Bool(false),
+        _ => Value::String(raw.to_string()),
+    }
+}
+
+fn is_downgrade_locked(state: &Value) -> bool {
+    state.get("downgrade_locked").and_then(|v| v.as_bool()) == Some(true)
+        || !state.get("escalated_from_investigate").is_none_or(|v| v.is_null())
+}
+
+fn any_approved(state: &Value) -> bool {
+    ["spec_approved", "plan_approved", "quick_approved"]
+        .iter()
+        .any(|k| state.get(k).and_then(|v| v.as_bool()) == Some(true))
+}
+
+fn validate_work_kind_set(state: &Value, value: &Value) -> Result<&'static str, i32> {
+    let new_kind = normalize_work_kind_val(Some(value), true);
+    let old_kind = effective_work_kind(state, false);
+    if new_kind == old_kind {
+        return Ok(new_kind);
+    }
+    if new_kind == "investigate" && is_downgrade_locked(state) {
+        return Err(fail_syntax("Cannot downgrade work_kind to 'investigate' when zero-downgrade lock is active."));
+    }
+    let phase = effective_phase(state, false);
+    let locked_phase = matches!(phase, "spec" | "plan" | "mode" | "implement" | "qc" | "report");
+    if active_req_str(state).is_some() && (locked_phase || any_approved(state)) {
+        if old_kind == "investigate" && new_kind == "build" {
+            return Err(fail_syntax(
+                "Cannot switch work_kind from 'investigate' to 'build' via `set` mid-flight. Use: python3 scripts/tdq_state.py escalate-to-build --by \"<user words>\" [--inline-fix]",
+            ));
+        }
+        return Err(fail_syntax("Cannot switch work_kind from 'build' to 'investigate' after spec/plan approval or past analyze."));
+    }
+    info_log(&format!("work_kind: {} -> {}", old_kind, new_kind));
+    Ok(new_kind)
+}
+
+fn check_worktree_open(cwd: &Path, state: &Value) -> i32 {
+    let path = cwd.join("docs").join("tdq").join("worktrees.json");
+    let Ok(raw) = fs::read_to_string(&path) else { return 0; };
+    let Ok(val) = serde_json::from_str::<Value>(&raw) else { return 0; };
+    let Some(rows) = val.get("dong").and_then(|v| v.as_array()) else { return 0; };
+    let slug = active_req_str(state);
+    let open: Vec<String> = rows
+        .iter()
+        .filter(|r| {
+            r.get("trang_thai").and_then(|v| v.as_str()) == Some("mo")
+                && slug.is_none_or(|s| r.get("slug").and_then(|v| v.as_str()) == Some(s))
+        })
+        .map(|r| {
+            format!(
+                "{} ({})",
+                r.get("ma_task").and_then(|v| v.as_str()).unwrap_or(""),
+                r.get("duong_dan").and_then(|v| v.as_str()).unwrap_or("")
+            )
+        })
+        .collect();
+    if open.is_empty() {
+        return 0;
+    }
+    fail_syntax(&format!(
+        "{} worktree(s) still open: {}. Clean them up first: python3 scripts/tdq_team.py sweep --clean",
+        open.len(),
+        open.join(", ")
+    ))
+}
+
+fn archify_required(state: &Value) -> bool {
+    let Some(slug) = active_req_str(state) else {
+        return false;
+    };
+    let bytes = slug.as_bytes();
+    bytes.len() >= 15
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes[10] == b'-'
+        && slug[..15] >= *ARCHIFY_MOC
+}
+
+fn verify_report_sections(rep_path: &Path, rep_rel: &str) -> i32 {
+    if !rep_path.is_file() {
+        return fail_syntax(&format!("Report file not found: {}. Write report before closing to idle.", rep_rel));
+    }
+    let Ok(raw) = fs::read_to_string(rep_path) else {
+        return fail_syntax(&format!("Cannot read report file {}", rep_rel));
+    };
+    let lower = raw.trim_start_matches('\u{feff}').to_lowercase();
+    let reqs = [
+        ("trước request", "before request", "Trước request / Before request"),
+        ("sau request", "after request", "Sau request / After request"),
+        ("đã test", "what was tested", "Đã test / What was tested"),
+        ("kết quả test", "test result", "Kết quả test / Test result"),
+    ];
+    let missing: Vec<&str> = reqs
+        .iter()
+        .filter(|(vi, en, _)| !lower.contains(vi) && !lower.contains(en))
+        .map(|(_, _, lbl)| *lbl)
+        .collect();
+    if missing.is_empty() {
+        0
+    } else {
+        fail_syntax(&format!("Report {} is missing required section(s):\n  - {}", rep_rel, missing.join("\n  - ")))
+    }
+}
+
+fn check_report_before_idle(cwd: &Path, state: &Value) -> i32 {
+    let approved = state.get("spec_approved").and_then(|v| v.as_bool()) == Some(true)
+        || state.get("quick_approved").and_then(|v| v.as_bool()) == Some(true);
+    if !archify_required(state) || !approved {
+        return 0;
+    }
+    let slug = active_req_str(state).unwrap_or("");
+    let rep_rel = format!("docs/tdq/reports/{}.md", slug);
+    let rep_path = cwd.join(&rep_rel);
+    let rc = verify_report_sections(&rep_path, &rep_rel);
+    if rc != 0 || !state.get("archify_bo_qua").is_none_or(|v| v.is_null()) {
+        return rc;
+    }
+    let man_rel = format!("docs/tdq/reports/{}.manifest.json", slug);
+    match verify_archify_doc_and_manifest(cwd, &rep_path, &cwd.join(&man_rel)) {
+        Ok((status, _)) if status == "current" => 0,
+        Ok((status, reasons)) => {
+            eprintln!("Refusal: Report {} Archify diagram is missing or not current (status: {}).", rep_rel, status);
+            for r in reasons {
+                eprintln!("  - {}", r);
+            }
+            eprintln!("Render report command: python3 scripts/tdq_archify.py render --candidate <cand> --out docs/tdq/reports/{}.html --document {} --type architecture", slug, rep_rel);
+            warn_log(&format!("set phase=idle refused by Archify report gate ({}): {}", status, man_rel));
+            1
+        }
+        Err(err_rc) => err_rc,
+    }
+}
+
+fn check_phase_transition(cwd: &Path, state: &Value, new_phase: &str) -> i32 {
+    if !matches!(new_phase, "idle" | "analyze" | "spec" | "plan" | "mode" | "implement" | "qc" | "report") {
+        if new_phase == "diagram" {
+            return fail_syntax("Phase diagram was removed from the workflow on 2026-09-01 — use phase=spec instead.");
+        }
+        return fail_syntax("Invalid phase (idle|analyze|spec|plan|mode|implement|qc|report).");
+    }
+    if new_phase == "idle"
+        && active_req_str(state).is_some()
+        && effective_lane(state, false) == Some("quick")
+        && state.get("quick_approved").and_then(|v| v.as_bool()) == Some(true)
+        && effective_phase(state, false) == "implement"
+    {
+        return fail_syntax("Express must enter phase=report before closing to idle.");
+    }
+    if new_phase == "idle" {
+        let rc = check_report_before_idle(cwd, state);
+        if rc != 0 {
+            return rc;
+        }
+    } else if new_phase == "qc" {
+        let rc = check_worktree_open(cwd, state);
+        if rc != 0 {
+            return rc;
+        }
+    } else if new_phase == "plan" && state.get("spec_approved").and_then(|v| v.as_bool()) != Some(true) {
+        return fail_syntax("The spec has not been approved yet. The user approves it in chat, then record it with `approve spec --by \"...\"` before moving to phase=plan.");
+    } else if matches!(new_phase, "implement" | "report") && is_truthy_json(state.get("eval_enabled")) {
+        return DELEGATE_EXIT;
+    }
+    0
+}
+
+fn is_truthy_json(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(Value::Array(a)) => !a.is_empty(),
+        Some(Value::Object(o)) => !o.is_empty(),
+        Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0) != 0.0,
+    }
+}
+
+fn plan_needs_r15_delegate(cwd: &Path, plan_rel: &str) -> bool {
+    let path = if Path::new(plan_rel).is_absolute() {
+        PathBuf::from(plan_rel)
+    } else {
+        cwd.join(plan_rel)
+    };
+    if !path.is_file() {
+        return false;
+    }
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    name.len() >= 10
+        && name.as_bytes()[4] == b'-'
+        && name.as_bytes()[7] == b'-'
+        && &name[..10] >= R15_MOC
+}
+
+fn validate_set_field(cwd: &Path, state: &Value, key: &str, mut val: Value) -> Result<Value, i32> {
+    match key {
+        "lane" if !val.is_null() && !matches!(val.as_str(), Some("quick" | "full")) => {
+            return Err(fail_syntax("Invalid lane (quick|full|null)."));
+        }
+        "doc_lang" => {
+            let ma = val.as_str().and_then(normalize_doc_lang).ok_or_else(|| {
+                fail_syntax("Invalid doc_lang: expected a language code such as vi|en|ja|pt-br.")
+            })?;
+            val = json!(ma);
+        }
+        "muc_gat" => val = json!(normalize_muc_gat(Some(&val))),
+        "muc_qc" => {
+            let new_m = normalize_muc_gat(Some(&val));
+            let old_m = normalize_muc_gat(state.get("muc_qc"));
+            if new_m != old_m {
+                info_log(&format!("muc_qc: {} → {} (QC depth for this request; the level table lives in skills/tdq-qc-report/references/qc.md)", old_m, new_m));
+            }
+            val = json!(new_m);
+        }
+        "work_kind" => val = json!(validate_work_kind_set(state, &val)?),
+        "domain_id" => return Err(DELEGATE_EXIT),
+        "downgrade_locked" => {
+            let Some(b) = val.as_bool() else {
+                return Err(fail_syntax("Invalid downgrade_locked (expected true|false)."));
+            };
+            if !b && is_downgrade_locked(state) {
+                return Err(fail_syntax("Cannot clear downgrade_locked once zero-downgrade lock is active."));
+            }
+        }
+        "phase" => {
+            let rc = check_phase_transition(cwd, state, val.as_str().unwrap_or(""));
+            if rc != 0 {
+                return Err(rc);
+            }
+        }
+        "plan_file" if val.as_str().is_some_and(|s| !s.is_empty() && plan_needs_r15_delegate(cwd, s)) => {
+            return Err(DELEGATE_EXIT);
+        }
+        _ => {}
+    }
+    Ok(val)
+}
+
+fn apply_set_pair(cwd: &Path, state: &mut Value, pair: &str) -> Result<(), i32> {
+    let Some((key, raw)) = pair.split_once('=') else {
+        return Err(fail_syntax(&format!("Invalid argument: {} (expected the shape key=value)", pair)));
+    };
+    if key == "diagrams" {
+        return Err(fail_syntax(LOI_SO_DO_DA_GO));
+    }
+    if default_state_value().get(key).is_none() {
+        return Err(fail_syntax(&format!("Key does not exist in the schema: {}", key)));
+    }
+    let val = validate_set_field(cwd, state, key, parse_set_value(raw))?;
+    if let Some(obj) = state.as_object_mut() {
+        obj.insert(key.to_string(), val);
+    }
+    if key == "phase" {
+        if let Some(ph) = state.get("phase").and_then(|v| v.as_str()).map(str::to_string) {
+            ghi_moc_phase(state, &ph, None);
+        }
+    }
+    Ok(())
+}
+
+fn cmd_set(args: &[String], root: &Path, default_root: &Path) -> i32 {
+    let (rest, want_json) = pop_bool_flag(args, "--json");
+    if rest.is_empty() {
+        return fail_syntax("Missing the key=value pair.");
+    }
+    let mut state = match load_state_v6_checked(root) {
+        Ok(Some(s)) => s,
+        Ok(None) => {
+            warn_log("No state yet — building the default state then applying the change. Run init first.");
+            default_state_value()
+        }
+        Err(rc) => return rc,
+    };
+    for pair in &rest {
+        if let Err(rc) = apply_set_pair(root, &mut state, pair) {
+            return rc;
+        }
+    }
+    if let Err(rc) = save_state(root, default_root, &mut state) {
+        return rc;
+    }
+    echo_state("set", &state, want_json)
+}
+
+fn archify_doc_digest(doc_path: &Path) -> Result<String, String> {
+    let content = fs::read_to_string(doc_path).map_err(|e| format!("Error reading doc: {}", e))?.replace("\r\n", "\n");
+    let start_cnt = content.matches(BINDING_START).count();
+    let end_cnt = content.matches(BINDING_END).count();
+    if start_cnt > 1 || end_cnt > 1 || start_cnt != end_cnt {
+        return Err("Multiple or unmatched binding markers".to_string());
+    }
+    let stripped = if start_cnt == 1 {
+        let s_idx = content.find(BINDING_START).unwrap();
+        let e_idx = content.find(BINDING_END).unwrap();
+        if e_idx < s_idx {
+            return Err("End marker appears before start marker".to_string());
+        }
+        format!("{}{}", &content[..s_idx], &content[e_idx + BINDING_END.len()..])
+    } else {
+        content
+    };
+    Ok(format!("{:x}", Sha256::digest(stripped.as_bytes())))
+}
+
+fn is_archify_excluded(rel: &Path) -> bool {
+    let comps: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    for p in &comps {
+        if matches!(
+            p.as_str(),
+            ".git" | "node_modules" | ".venv" | "__pycache__" | "graphify-out" | "logs" | ".tdq-worktrees" | ".claude" | "target" | ".pytest_cache" | ".ruff_cache"
+        ) {
+            return true;
+        }
+    }
+    if comps.len() >= 2 && comps[0] == "docs" && matches!(comps[1].as_str(), "architecture" | "tdq" | "workinglog") {
+        return true;
+    }
+    let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    matches!(name, "candidate.json" | "receipt.json")
+        || name.starts_with(".env")
+        || name.to_ascii_lowercase().contains("credential")
+        || [".pem", ".key", ".candidate.json", ".receipt.json", "-candidate.json", "-receipt.json"]
+            .iter()
+            .any(|sfx| name.ends_with(sfx))
+        || ["id_rsa", "id_ed25519"].iter().any(|pat| name.contains(pat))
+}
+
+fn archify_source_fingerprint(project: &Path, source_paths: Option<&Vec<Value>>) -> Result<BTreeMap<String, String>, i32> {
+    let mut map = BTreeMap::new();
+    if let Some(arr) = source_paths {
+        if arr.is_empty() {
+            return Ok(map);
+        }
+        return Err(DELEGATE_EXIT);
+    }
+    for ent in ignore::WalkBuilder::new(project).hidden(false).git_ignore(false).build().flatten() {
+        let p = ent.path();
+        if !p.is_file() {
+            continue;
+        }
+        let Ok(rel) = p.strip_prefix(project) else { continue; };
+        if is_archify_excluded(rel) {
+            continue;
+        }
+        let Ok(digest) = sha256_file_raw(p) else { return Err(DELEGATE_EXIT); };
+        map.insert(rel.to_string_lossy().replace('\\', "/"), digest);
+    }
+    Ok(map)
+}
+
+fn check_archify_binding(doc_path: &Path, man_path: &Path, man: &Value) -> Result<Vec<String>, String> {
+    let actual_doc = archify_doc_digest(doc_path)?;
+    let actual_man = sha256_file_raw(man_path).map_err(|e| e.to_string())?;
+    let content = fs::read_to_string(doc_path).map_err(|e| e.to_string())?;
+    let Some(s_idx) = content.find(BINDING_START) else {
+        return Ok(vec!["Document has no binding block".to_string()]);
+    };
+    let Some(e_idx) = content.find(BINDING_END).filter(|&i| i >= s_idx) else {
+        return Ok(vec!["Unmatched binding marker in document".to_string()]);
+    };
+    let body = &content[s_idx + BINDING_START.len()..e_idx];
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"(?:manifest_digest|digest):\s*([a-fA-F0-9]{64})").unwrap());
+    let Some(cap) = re.captures(body) else {
+        return Ok(vec!["Binding block missing valid 64-hex manifest digest".to_string()]);
+    };
+    let mut reasons = Vec::new();
+    if cap[1].to_ascii_lowercase() != actual_man {
+        reasons.push("Manifest digest mismatch in binding".to_string());
+    }
+    let exp_doc = man.get("document_digest").and_then(|v| v.as_str()).unwrap_or("");
+    if exp_doc.to_ascii_lowercase() != actual_doc {
+        reasons.push("Document digest mismatch against manifest".to_string());
+    }
+    Ok(reasons)
+}
+
+fn check_archify_parts(project: &Path, man: &Value, reasons: &mut Vec<String>) {
+    for (part, is_doc) in [("document", true), ("candidate", false), ("artifact", false)] {
+        let p_str = man.get(format!("{}_path", part)).and_then(|v| v.as_str()).unwrap_or("");
+        let d_str = man.get(format!("{}_digest", part)).and_then(|v| v.as_str()).unwrap_or("");
+        let abs = project.join(p_str);
+        if p_str.is_empty() || d_str.len() != 64 || !abs.is_file() {
+            reasons.push(format!("{} missing or invalid", part));
+            continue;
+        }
+        let actual = if is_doc {
+            archify_doc_digest(&abs).unwrap_or_default()
+        } else {
+            sha256_file_raw(&abs).unwrap_or_default()
+        };
+        if !actual.eq_ignore_ascii_case(d_str) {
+            reasons.push(format!("{} digest mismatch", part));
+        }
+    }
+}
+
+fn verify_archify_doc_and_manifest(project: &Path, doc_path: &Path, man_path: &Path) -> Result<(String, Vec<String>), i32> {
+    if !doc_path.is_file() {
+        return Ok(("invalid".to_string(), vec![format!("Document not found: {}", doc_path.display())]));
+    }
+    if !man_path.is_file() {
+        return Ok(("invalid".to_string(), vec![format!("Manifest not found: {}", man_path.display())]));
+    }
+    let Ok(man_raw) = fs::read_to_string(man_path) else {
+        return Ok(("invalid".to_string(), vec!["Manifest read failed".to_string()]));
+    };
+    let Ok(man) = serde_json::from_str::<Value>(&man_raw) else {
+        return Ok(("invalid".to_string(), vec!["Manifest JSON parsing failed".to_string()]));
+    };
+    if man.get("schema_version").and_then(|v| v.as_i64()) != Some(1) {
+        return Ok(("invalid".to_string(), vec!["Unsupported schema_version".to_string()]));
+    }
+    let kind = man.get("evidence_kind").and_then(|v| v.as_str()).unwrap_or("planned");
+    if kind == "committed" || !man.get("child_files").is_none_or(|v| v.is_null()) {
+        return Err(DELEGATE_EXIT);
+    }
+    let mut reasons = match check_archify_binding(doc_path, man_path, &man) {
+        Ok(r) => r,
+        Err(e) => return Ok(("invalid".to_string(), vec![e])),
+    };
+    check_archify_parts(project, &man, &mut reasons);
+    let Some(exp_src) = man.get("source_files").and_then(|v| v.as_object()) else {
+        return Ok(("invalid".to_string(), vec!["Missing source_files map".to_string()]));
+    };
+    let cur_src = archify_source_fingerprint(project, man.get("source_paths").and_then(|v| v.as_array()))?;
+    if exp_src.len() != cur_src.len()
+        || exp_src.iter().any(|(k, v)| cur_src.get(k).is_none_or(|c| !c.eq_ignore_ascii_case(v.as_str().unwrap_or(""))))
+    {
+        reasons.push("Source files changed".to_string());
+    }
+    let status = if reasons.is_empty() { "current" } else { "stale" };
+    Ok((status.to_string(), reasons))
+}
+
+struct ApproveArgs {
+    target: String,
+    mode: Option<&'static str>,
+    by: Option<String>,
+    bo_qua_do: Option<String>,
+    bo_qua_archify: Option<String>,
+    expected_sha: Option<String>,
+    strict: bool,
+}
+
+fn apply_approve_value_flag(parsed: &mut ApproveArgs, flag: &str, val: &str) -> Result<(), i32> {
+    match flag {
+        "--bo-qua-do" => {
+            if val.trim().is_empty() {
+                return Err(fail_syntax("--bo-qua-do needs the user's reason — an empty reason is refused."));
+            }
+            parsed.bo_qua_do = Some(val.trim().chars().take(BY_MAX).collect());
+        }
+        "--bo-qua-archify" => {
+            if val.trim().is_empty() {
+                return Err(fail_syntax("--bo-qua-archify needs the user's reason — an empty reason is refused."));
+            }
+            parsed.bo_qua_archify = Some(val.trim().chars().take(BY_MAX).collect());
+        }
+        "--expected-sha" => parsed.expected_sha = Some(val.trim().to_ascii_lowercase()),
+        "--mode" => {
+            parsed.mode = Some(normalize_mode_input(val).ok_or_else(|| fail_syntax("Invalid mode (main | subagent | codex)."))?);
+        }
+        _ => parsed.by = Some(val.chars().take(BY_MAX).collect()),
+    }
+    Ok(())
+}
+
+fn parse_approve_args(args: &[String]) -> Result<ApproveArgs, i32> {
+    let Some(raw_target) = args.first().map(String::as_str) else {
+        return Err(fail_syntax("Missing approval target (spec|plan|quick)."));
+    };
+    if raw_target == "diagram" {
+        return Err(fail_syntax(LOI_SO_DO_DA_GO));
+    }
+    let target = if matches!(raw_target, "spec" | "plan" | "quick") {
+        raw_target.to_string()
+    } else if normalize_lane_input(raw_target) == Some("quick") {
+        "quick".to_string()
+    } else {
+        return Err(fail_syntax(&format!("Invalid approval target: {} (spec|plan|quick, aliases of quick: nhanh|express)", raw_target)));
+    };
+    let mut parsed = ApproveArgs { target, mode: None, by: None, bo_qua_do: None, bo_qua_archify: None, expected_sha: None, strict: false };
+    let mut i = 1;
+    while i < args.len() {
+        let f = args[i].as_str();
+        if f == "--no-qc" {
+            return Err(fail_syntax("Flag --no-qc was removed on 2026-09-23 — the QC level is a state key now: run `python3 scripts/tdq_state.py set muc_qc=off` instead (levels: lite|full|ultra|off)."));
+        } else if f == "--strict" {
+            parsed.strict = true;
+        } else if matches!(f, "--mode" | "--by" | "--bo-qua-do" | "--bo-qua-archify" | "--expected-sha") {
+            let val = args.get(i + 1).ok_or_else(|| fail_syntax(&format!("Missing value for {}", f)))?;
+            apply_approve_value_flag(&mut parsed, f, val)?;
+            i += 1;
+        } else if parsed.mode.is_none() && normalize_mode_input(f).is_some() {
+            parsed.mode = normalize_mode_input(f);
+        } else {
+            return Err(fail_syntax(&format!("Invalid argument: {}", f)));
+        }
+        i += 1;
+    }
+    Ok(parsed)
+}
+
+fn spec_needs_r14_delegate(cwd: &Path, rel: &str) -> bool {
+    let path = if Path::new(rel).is_absolute() { PathBuf::from(rel) } else { cwd.join(rel) };
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if name.len() < 15 || !name.as_bytes()[4..5].eq(b"-") || &name[..15] < R14_MOC {
+        return false;
+    }
+    let Ok(txt) = fs::read_to_string(&path) else { return false; };
+    txt.to_lowercase().contains("## 6.")
+}
+
+fn run_approve_archify_gate(cwd: &Path, state: &mut Value, target: &str, bo_qua: Option<&str>) -> Result<(), i32> {
+    if target == "plan" || !archify_required(state) {
+        return Ok(());
+    }
+    if target == "spec" && effective_lane(state, false) != Some("full") {
+        return Ok(());
+    }
+    if effective_work_kind(state, false) == "investigate" {
+        return Ok(());
+    }
+    let slug = active_req_str(state).unwrap_or("");
+    let (doc_rel, man_rel, render_cmd) = if target == "spec" {
+        let Some(sf) = state.get("spec_file").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) else {
+            return Ok(());
+        };
+        (
+            sf.to_string(),
+            format!("docs/tdq/spec/{}-preview.manifest.json", slug),
+            format!("Render preview command: python3 scripts/tdq_archify.py render --candidate <cand> --out docs/tdq/spec/{}-preview.html --document {} --type architecture", slug, sf),
+        )
+    } else {
+        let pf = format!("docs/tdq/plan/{}.md", slug);
+        (
+            pf.clone(),
+            format!("docs/tdq/plan/{}-flow.manifest.json", slug),
+            format!("Render flow command: python3 scripts/tdq_archify.py render --candidate <cand> --out docs/tdq/plan/{}-flow.html --document {} --type flow", slug, pf),
+        )
+    };
+    let doc_path = if Path::new(&doc_rel).is_absolute() { PathBuf::from(&doc_rel) } else { cwd.join(&doc_rel) };
+    let man_path = cwd.join(&man_rel);
+    let (status, reasons) = verify_archify_doc_and_manifest(cwd, &doc_path, &man_path)?;
+    if status == "current" {
+        return Ok(());
+    }
+    if let Some(reason) = bo_qua {
+        if let Some(obj) = state.as_object_mut() {
+            obj.insert("archify_bo_qua".to_string(), json!({ "ly_do": reason, "at": now_iso_offset(), "cong": target }));
+        }
+        warn_log(&format!("Archify gate: {} manifest status is {} — approved anyway via --bo-qua-archify.", doc_rel, status));
+        return Ok(());
+    }
+    eprintln!("Refusal: {} Archify preview/flow is missing or not current (status: {}).", doc_rel, status);
+    for r in reasons {
+        eprintln!("  - {}", r);
+    }
+    eprintln!("{}", render_cmd);
+    eprintln!("Or bypass with user confirmation: --bo-qua-archify \"<reason>\"");
+    warn_log(&format!("approve {} refused by Archify gate ({}): {} — approval unchanged.", target, status, man_rel));
+    Err(1)
+}
+
+fn handle_already_approved(
+    root: &Path,
+    default_root: &Path,
+    state: &mut Value,
+    parsed: &ApproveArgs,
+) -> Option<i32> {
+    let target = parsed.target.as_str();
+    let already = state.get(format!("{}_approved", target)).and_then(|v| v.as_bool()) == Some(true);
+    let file_changed = matches!(target, "spec" | "plan") && {
+        let old = state.get(format!("{}_sha256", target)).and_then(|v| v.as_str()).unwrap_or("");
+        let rel = state.get(format!("{}_file", target)).and_then(|v| v.as_str()).unwrap_or("");
+        !old.is_empty() && !rel.is_empty() && sha256_noi_dung(&root.join(rel)).is_ok_and(|s| s != old)
+    };
+    if !already || file_changed {
+        return None;
+    }
+    let at = state.get(format!("{}_approved_at", target)).and_then(|v| v.as_str()).unwrap_or("");
+    println!("ℹ️ {} was already approved at {} — not recorded again, move on.", target, at);
+    if let Some(m) = parsed.mode {
+        if effective_mode(state, false) != Some(m) || (target == "plan" && effective_phase(state, false) == "mode") {
+            state.as_object_mut().unwrap().insert("implement_mode".to_string(), json!(m));
+            if target == "plan" && effective_phase(state, false) == "mode" {
+                state.as_object_mut().unwrap().insert("phase".to_string(), json!("implement"));
+                ghi_moc_phase(state, "implement", None);
+            }
+            if let Err(rc) = save_state(root, default_root, state) {
+                return Some(rc);
+            }
+            println!("ℹ️ implement_mode updated to {}.", m);
+        }
+    }
+    Some(0)
+}
+
+fn check_approve_preconditions(
+    root: &Path,
+    state: &mut Value,
+    parsed: &ApproveArgs,
+) -> Result<(Option<String>, Option<String>, &'static str), i32> {
+    let target = parsed.target.as_str();
+    let lane = effective_lane(state, true);
+    let has_active = active_req_str(state).is_some();
+    let lane_ok = if target == "quick" { lane == Some("quick") } else { lane == Some("full") };
+    let order_ok = target != "plan" || state.get("spec_approved").and_then(|v| v.as_bool()) == Some(true);
+    let (mut rel_opt, mut actual_sha, mut file_reg, mut file_read) = (None, None, true, true);
+    if matches!(target, "spec" | "plan") {
+        if let Some(rel) = state.get(format!("{}_file", target)).and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+            rel_opt = Some(rel.to_string());
+            let p = if Path::new(rel).is_absolute() { PathBuf::from(rel) } else { root.join(rel) };
+            match sha256_noi_dung(&p) {
+                Ok(sha) => {
+                    state.as_object_mut().unwrap().insert(format!("{}_sha256", target), json!(sha));
+                    actual_sha = Some(sha);
+                }
+                Err(_) => file_read = false,
+            }
+        } else {
+            file_reg = false;
+        }
+    }
+    if parsed.strict {
+        if !has_active { return Err(fail_syntax("No TDQ request is open — run init first (--strict).")); }
+        if !lane_ok { return Err(fail_syntax(&format!("Approving {} while the request sits in lane {:?} (--strict).", target, lane))); }
+        if !order_ok { return Err(fail_syntax("Approving the plan while no spec approval is recorded — check the order (--strict).")); }
+        if !file_reg { return Err(fail_syntax(&format!("{}_file is not registered in state — cannot compute the sha256 (--strict).", target))); }
+        if !file_read { return Err(fail_syntax(&format!("Cannot read {} — skipping the sha256 (--strict).", rel_opt.as_deref().unwrap_or("")))); }
+    }
+    if let Some(ref exp) = parsed.expected_sha {
+        if actual_sha.as_deref() != Some(exp.as_str()) {
+            return Err(fail_syntax(&format!("Approval hash mismatch: expected {}, computed {:?}.", exp, actual_sha)));
+        }
+    }
+    let assurance = if has_active && lane_ok && order_ok && file_reg && file_read { "cli-verified" } else { "legacy-unverified" };
+    Ok((rel_opt, actual_sha, assurance))
+}
+
+fn record_approval_fields(
+    state: &mut Value,
+    parsed: &ApproveArgs,
+    rel_opt: Option<&str>,
+    actual_sha: Option<&str>,
+    assurance: &str,
+    now: &str,
+) {
+    let target = parsed.target.as_str();
+    let lane = effective_lane(state, false);
+    let old_ver = state.get(format!("{}_descriptor", target)).and_then(|v| v.get("version")).and_then(|v| v.as_i64()).unwrap_or(0);
+    let desc = json!({
+        "target": target, "request": state.get("active_request").cloned().unwrap_or(Value::Null),
+        "lane": lane.map(|l| json!(l)).unwrap_or(Value::Null), "file": rel_opt.map(|s| json!(s)).unwrap_or(Value::Null),
+        "sha256": actual_sha.map(|s| json!(s)).unwrap_or(Value::Null), "by": parsed.by.as_deref().map(|s| json!(s)).unwrap_or(Value::Null),
+        "at": now, "assurance": assurance, "version": old_ver + 1,
+    });
+    let has_mode = effective_mode(state, false).is_some() || parsed.mode.is_some();
+    let obj = state.as_object_mut().unwrap();
+    obj.insert(format!("{}_approved", target), json!(true));
+    obj.insert(format!("{}_approved_at", target), json!(now));
+    obj.insert(format!("{}_approved_by", target), parsed.by.as_deref().map(|s| json!(s)).unwrap_or(Value::Null));
+    obj.insert(format!("{}_descriptor", target), desc);
+    if let Some(m) = parsed.mode {
+        obj.insert("implement_mode".to_string(), json!(m));
+    }
+    if target == "quick" {
+        obj.insert("phase".to_string(), json!("implement"));
+        ghi_moc_phase(state, "implement", None);
+    } else if target == "plan" {
+        let next_ph = if has_mode { "implement" } else { "mode" };
+        obj.insert("phase".to_string(), json!(next_ph));
+        ghi_moc_phase(state, next_ph, None);
+    }
+}
+
+fn cmd_approve(args: &[String], root: &Path, default_root: &Path) -> i32 {
+    let parsed = match parse_approve_args(args) {
+        Ok(p) => p,
+        Err(rc) => return rc,
+    };
+    let mut state = match load_state_v6_checked(root) {
+        Ok(Some(s)) => s,
+        Ok(None) => {
+            warn_log("No state yet — building the default state then recording the approval. Run init first.");
+            default_state_value()
+        }
+        Err(rc) => return rc,
+    };
+    let reapproved = state.get(format!("{}_approved", parsed.target)).and_then(|v| v.as_bool()) == Some(true);
+    if let Some(rc) = handle_already_approved(root, default_root, &mut state, &parsed) {
+        return rc;
+    }
+    let (rel_opt, actual_sha, assurance) = match check_approve_preconditions(root, &mut state, &parsed) {
+        Ok(res) => res,
+        Err(rc) => return rc,
+    };
+    if matches!(parsed.target.as_str(), "plan" | "quick") {
+        let cand_plan = rel_opt.clone().or_else(|| active_req_str(&state).map(|r| format!("docs/tdq/plan/{}.md", r)));
+        if cand_plan.as_deref().is_some_and(|p| plan_needs_r15_delegate(root, p)) {
+            return DELEGATE_EXIT;
+        }
+    }
+    if parsed.target == "spec" && effective_lane(&state, false) == Some("full") {
+        if rel_opt.as_deref().is_some_and(|sf| spec_needs_r14_delegate(root, sf)) {
+            return DELEGATE_EXIT;
+        }
+        state.as_object_mut().unwrap().insert("spec_bo_qua_do".to_string(), Value::Null);
+    }
+    let _ = parsed.bo_qua_do;
+    if let Err(rc) = run_approve_archify_gate(root, &mut state, &parsed.target, parsed.bo_qua_archify.as_deref()) {
+        return rc;
+    }
+    let now = now_iso_offset();
+    record_approval_fields(&mut state, &parsed, rel_opt.as_deref(), actual_sha.as_deref(), assurance, &now);
+    if let Err(rc) = save_state(root, default_root, &mut state) {
+        return rc;
+    }
+    let extra = parsed.mode.map(|m| format!(", mode {}", m)).unwrap_or_default();
+    if reapproved {
+        println!("✅ {} changed since the previous approval — recorded the user's re-approval at {}{}, sha256 updated.", parsed.target, now, extra);
+    } else {
+        println!("✅ Recorded the user's approval of {} at {}{}.", parsed.target, now, extra);
+    }
+    0
+}
+
+fn parse_flag_pairs(args: &[String], allowed: &[&str], cmd: &str) -> Result<BTreeMap<String, String>, i32> {
+    let mut out = BTreeMap::new();
+    let mut i = 0;
+    while i < args.len() {
+        let f = args[i].as_str();
+        if !allowed.contains(&f) {
+            return Err(fail_syntax(&format!("{}: unexpected argument {:?}.", cmd, f)));
+        }
+        let Some(val) = args.get(i + 1) else {
+            return Err(fail_syntax(&format!("{}: missing a value after {}.", cmd, f)));
+        };
+        out.insert(f.to_string(), val.trim().to_string());
+        i += 2;
+    }
+    Ok(out)
+}
+
+fn cmd_pause_resume(cmd: &str, args: &[String], root: &Path, default_root: &Path) -> i32 {
+    let (rest, want_json) = pop_bool_flag(args, "--json");
+    let mut state = match load_state_v6_checked(root) {
+        Ok(Some(s)) => s,
+        Ok(None) => return fail_syntax("No state yet — run init first."),
+        Err(rc) => return rc,
+    };
+    if cmd == "resume" {
+        if !rest.is_empty() {
+            return fail_syntax("resume takes no argument.");
+        }
+        state.as_object_mut().unwrap().insert("implement_pause".to_string(), Value::Null);
+        if let Err(rc) = save_state(root, default_root, &mut state) {
+            return rc;
+        }
+        info_log("implement pause cleared — the Stop gate is armed again");
+        return echo_state("resume", &state, want_json);
+    }
+    let flags = match parse_flag_pairs(&rest, &["--loai", "--ly-do"], "pause") {
+        Ok(f) => f,
+        Err(rc) => return rc,
+    };
+    let kind = flags.get("--loai").map(String::as_str).unwrap_or("");
+    let reason = flags.get("--ly-do").map(String::as_str).unwrap_or("");
+    if !matches!(kind, "mat-truy-cap" | "pha-huy" | "dau-vao-user" | "tran-qc") {
+        return fail_syntax(&format!("pause: invalid or missing --loai {:?}.", kind));
+    }
+    if reason.is_empty() {
+        return fail_syntax("pause needs a reason: pause --loai <kind> --ly-do \"<why the run stopped>\".");
+    }
+    let reason_cut: String = reason.chars().take(400).collect();
+    state.as_object_mut().unwrap().insert(
+        "implement_pause".to_string(),
+        json!({ "loai": kind, "ly_do": reason_cut, "at": now_iso_offset(), "by": "claude" }),
+    );
+    if let Err(rc) = save_state(root, default_root, &mut state) {
+        return rc;
+    }
+    echo_state("pause", &state, want_json)
+}
+
+fn cmd_lech_list(tail: &[String], items: &[Value], want_json: bool) -> i32 {
+    if !tail.is_empty() {
+        return fail_syntax("lech list takes no argument besides --json.");
+    }
+    if want_json {
+        println!("{}", serde_json::to_string_pretty(items).unwrap_or_else(|_| "[]".to_string()));
+    } else if items.is_empty() {
+        println!("no spec deviation recorded");
+    } else {
+        for m in items {
+            println!(
+                "#{} [{}] {}: threshold {}, measured {} -> chose {} ({})",
+                m.get("id").map(|v| v.to_string()).unwrap_or_default(),
+                m.get("trang_thai").and_then(|v| v.as_str()).unwrap_or(""),
+                m.get("q").and_then(|v| v.as_str()).unwrap_or(""),
+                py_repr(m.get("nguong").and_then(|v| v.as_str()).unwrap_or("")),
+                py_repr(m.get("do").and_then(|v| v.as_str()).unwrap_or("")),
+                py_repr(m.get("chon").and_then(|v| v.as_str()).unwrap_or("")),
+                m.get("ly_do").and_then(|v| v.as_str()).unwrap_or("")
+            );
+        }
+    }
+    0
+}
+
+fn cmd_lech_add(
+    tail: &[String],
+    root: &Path,
+    default_root: &Path,
+    state: &mut Value,
+    mut items: Vec<Value>,
+    want_json: bool,
+) -> i32 {
+    let flags = match parse_flag_pairs(tail, &["--q", "--nguong", "--do", "--chon", "--ly-do"], "lech") {
+        Ok(f) => f,
+        Err(rc) => return rc,
+    };
+    for f in ["--q", "--nguong", "--do", "--chon", "--ly-do"] {
+        if flags.get(f).is_none_or(|v| v.is_empty()) {
+            return fail_syntax(&format!("lech add is missing: {}.", f));
+        }
+    }
+    let q = flags["--q"].as_str();
+    if !q.starts_with('Q') || q.len() < 2 || !q[1..].bytes().all(|b| b.is_ascii_digit()) {
+        return fail_syntax(&format!("lech add: --q must look like Q3, got {:?}.", q));
+    }
+    let new_id = items.iter().filter_map(|m| m.get("id").and_then(|v| v.as_i64())).max().unwrap_or(0) + 1;
+    let item = json!({
+        "id": new_id,
+        "q": flags["--q"].chars().take(400).collect::<String>(),
+        "nguong": flags["--nguong"].chars().take(400).collect::<String>(),
+        "do": flags["--do"].chars().take(400).collect::<String>(),
+        "chon": flags["--chon"].chars().take(400).collect::<String>(),
+        "ly_do": flags["--ly-do"].chars().take(400).collect::<String>(),
+        "trang_thai": "cho", "at": now_iso_offset(), "by": "claude"
+    });
+    items.push(item.clone());
+    state.as_object_mut().unwrap().insert("lech_spec".to_string(), Value::Array(items));
+    if let Err(rc) = save_state(root, default_root, state) {
+        return rc;
+    }
+    if want_json {
+        println!("{}", serde_json::to_string_pretty(&item).unwrap_or_default());
+    } else {
+        println!("✅ lech add: id={} q={} trang_thai=cho", new_id, q);
+    }
+    0
+}
+
+fn cmd_lech_decide(
+    sub: &str,
+    tail: &[String],
+    root: &Path,
+    default_root: &Path,
+    state: &mut Value,
+    mut items: Vec<Value>,
+    want_json: bool,
+) -> i32 {
+    let Some((raw_id, rest_flags)) = tail.split_first() else {
+        return fail_syntax(&format!("lech {} needs an id: lech {} <id> --by \"<user sentence>\".", sub, sub));
+    };
+    let flags = match parse_flag_pairs(rest_flags, &["--by"], "lech") {
+        Ok(f) => f,
+        Err(rc) => return rc,
+    };
+    let by = flags.get("--by").map(String::as_str).unwrap_or("");
+    if by.is_empty() {
+        return fail_syntax(&format!("lech {} needs --by \"<the user's own words>\".", sub));
+    }
+    let Some(item) = items.iter_mut().find(|m| m.get("id").map(|v| v.to_string()).as_deref() == Some(raw_id.as_str())) else {
+        return fail_syntax(&format!("lech {}: no spec deviation with id {:?}.", sub, raw_id));
+    };
+    let before = item.get("trang_thai").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if before != "cho" {
+        eprintln!("note: deviation #{} was already decided ({}); overriding.", raw_id, before);
+    }
+    let obj = item.as_object_mut().unwrap();
+    obj.insert("trang_thai".to_string(), json!(sub));
+    obj.insert("quyet_at".to_string(), json!(now_iso_offset()));
+    obj.insert("quyet_by".to_string(), json!(by.chars().take(400).collect::<String>()));
+    let out_item = item.clone();
+    state.as_object_mut().unwrap().insert("lech_spec".to_string(), Value::Array(items));
+    if let Err(rc) = save_state(root, default_root, state) {
+        return rc;
+    }
+    if want_json {
+        println!("{}", serde_json::to_string_pretty(&out_item).unwrap_or_default());
+    } else {
+        println!("✅ lech {}: id={} trang_thai={}", sub, raw_id, sub);
+    }
+    0
+}
+
+fn cmd_lech(args: &[String], root: &Path, default_root: &Path) -> i32 {
+    let (rest, want_json) = pop_bool_flag(args, "--json");
+    let Some((sub, tail)) = rest.split_first() else {
+        return fail_syntax("lech needs a sub-command: add | list | duyet | bac.");
+    };
+    if !matches!(sub.as_str(), "add" | "list" | "duyet" | "bac") {
+        return fail_syntax(&format!("lech: unknown sub-command {:?} (add | list | duyet | bac).", sub));
+    }
+    let mut state = match load_state_v6_checked(root) {
+        Ok(Some(s)) => s,
+        Ok(None) => return fail_syntax("No state yet — run init first."),
+        Err(rc) => return rc,
+    };
+    let items: Vec<Value> = state
+        .get("lech_spec")
+        .and_then(|v| v.as_array())
+        .map(|arr| arr.iter().filter(|m| m.is_object()).cloned().collect())
+        .unwrap_or_default();
+    match sub.as_str() {
+        "list" => cmd_lech_list(tail, &items, want_json),
+        "add" => cmd_lech_add(tail, root, default_root, &mut state, items, want_json),
+        _ => cmd_lech_decide(sub, tail, root, default_root, &mut state, items, want_json),
+    }
+}
+
+fn cmd_escalate_to_build(args: &[String], root: &Path, default_root: &Path) -> i32 {
+    let (rest, want_json) = pop_bool_flag(args, "--json");
+    let (rest, inline_fix) = pop_bool_flag(&rest, "--inline-fix");
+    let flags = match parse_flag_pairs(&rest, &["--by"], "escalate-to-build") {
+        Ok(f) => f,
+        Err(rc) => return rc,
+    };
+    let by = flags.get("--by").map(String::as_str).unwrap_or("");
+    if by.is_empty() {
+        return fail_syntax("escalate-to-build requires --by \"<the user's own words>\".");
+    }
+    let mut state = match load_state_v6_checked(root) {
+        Ok(Some(s)) if active_req_str(&s).is_some() => s,
+        Ok(_) => return fail_syntax("No active TDQ request — run init first before escalate-to-build."),
+        Err(rc) => return rc,
+    };
+    if state.get("domain_id").and_then(|v| v.as_str()).is_some_and(|d| !d.is_empty() && d != "code-build") {
+        return DELEGATE_EXIT;
+    }
+    if effective_work_kind(&state, false) == "build" {
+        warn_log("Request is already work_kind='build' — no escalation applied.");
+        return echo_state("escalate-to-build", &state, want_json);
+    }
+    let by_cut: String = by.chars().take(BY_MAX).collect();
+    let lane = effective_lane(&state, false);
+    let obj = state.as_object_mut().unwrap();
+    obj.insert("work_kind".to_string(), json!("build"));
+    obj.insert("domain_id".to_string(), json!("code-build"));
+    obj.insert("downgrade_locked".to_string(), json!(true));
+    obj.insert("escalated_from_investigate".to_string(), json!({ "by": by_cut, "at": now_iso_offset(), "inline_fix": inline_fix }));
+    if !inline_fix && lane == Some("full") {
+        if obj.get("plan_approved").and_then(|v| v.as_bool()) == Some(true) {
+            obj.insert("plan_approved".to_string(), json!(false));
+        }
+        if matches!(effective_phase(&state, false), "mode" | "implement" | "qc") {
+            state.as_object_mut().unwrap().insert("phase".to_string(), json!("plan"));
+            ghi_moc_phase(&mut state, "plan", None);
+        }
+    }
+    if let Err(rc) = save_state(root, default_root, &mut state) {
+        return rc;
+    }
+    echo_state("escalate-to-build", &state, want_json)
+}
+
+fn cmd_eval_enable(args: &[String], root: &Path, default_root: &Path) -> i32 {
+    let flags = match parse_flag_pairs(args, &["--by"], "eval-enable") {
+        Ok(f) => f,
+        Err(rc) => return rc,
+    };
+    let by = flags.get("--by").map(String::as_str).unwrap_or("");
+    if by.is_empty() {
+        return fail_syntax("eval-enable needs --by \"<the user's own words>\"");
+    }
+    let mut state = match load_state_v6_checked(root) {
+        Ok(Some(s)) => s,
+        Ok(None) => return fail_syntax("No state yet — run init first."),
+        Err(rc) => return rc,
+    };
+    let by_cut: String = by.chars().take(BY_MAX).collect();
+    state.as_object_mut().unwrap().insert("eval_enabled".to_string(), json!({ "by": by_cut, "at": now_iso_offset() }));
+    if let Err(rc) = save_state(root, default_root, &mut state) {
+        return rc;
+    }
+    println!("✅ eval-enable: by={}", py_repr(&by_cut));
+    0
+}
+
+fn cmd_hotfix(args: &[String], root: &Path, default_root: &Path) -> i32 {
+    let (rest, want_json) = pop_bool_flag(args, "--json");
+    let (mut tier, mut by, mut pos) = ("nho".to_string(), String::new(), Vec::new());
+    let mut i = 0;
+    while i < rest.len() {
+        if rest[i] == "--tier" && i + 1 < rest.len() {
+            tier = rest[i + 1].trim().to_string();
+            i += 2;
+        } else if rest[i] == "--by" && i + 1 < rest.len() {
+            by = rest[i + 1].trim().to_string();
+            i += 2;
+        } else {
+            pos.push(rest[i].clone());
+            i += 1;
+        }
+    }
+    let mut state = match load_state_v6_checked(root) {
+        Ok(Some(s)) => s,
+        Ok(None) => default_state_value(),
+        Err(rc) => return rc,
+    };
+    let slug = pos.first().cloned().or_else(|| active_req_str(&state).map(str::to_string)).unwrap_or_default();
+    if slug.is_empty() {
+        return fail_syntax("hotfix requires a slug or an active_request.");
+    }
+    if parse_slug(&slug).is_none() {
+        return fail_syntax(&format!("Malformed slug: {}. Formula: {}", slug, SLUG_FORMULA));
+    }
+    let now = now_iso_offset();
+    let by_val: String = if by.is_empty() { format!("hotfix tier={}", tier) } else { by }.chars().take(BY_MAX).collect();
+    let mode = effective_mode(&state, false).unwrap_or("main");
+    let started = state.get("started_at").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(|| now.clone());
+    let obj = state.as_object_mut().unwrap();
+    obj.insert("active_request".to_string(), json!(slug));
+    obj.insert("lane".to_string(), json!("quick"));
+    obj.insert("loai_request".to_string(), json!("hotfix"));
+    obj.insert("quick_approved".to_string(), json!(true));
+    obj.insert("quick_approved_at".to_string(), json!(now));
+    obj.insert("quick_approved_by".to_string(), json!(by_val));
+    obj.insert("implement_mode".to_string(), json!(mode));
+    obj.insert("phase".to_string(), json!("implement"));
+    obj.insert("started_at".to_string(), json!(started));
+    ghi_moc_phase(&mut state, "implement", None);
+    if let Err(rc) = save_state(root, default_root, &mut state) {
+        return rc;
+    }
+    echo_state("hotfix", &state, want_json)
+}
+
+fn cmd_reset(args: &[String], root: &Path, default_root: &Path) -> i32 {
+    let (_rest, want_json) = pop_bool_flag(args, "--json");
+    let mut state = default_state_value();
+    if let Err(rc) = save_state(root, default_root, &mut state) {
+        return rc;
+    }
+    echo_state("reset", &state, want_json)
+}
+
+fn cmd_reset_breaker(args: &[String], root: &Path, default_root: &Path) -> i32 {
+    let (rest, want_json) = pop_bool_flag(args, "--json");
+    if let Some(bad) = rest.first() {
+        return fail_syntax(&format!("reset-breaker: unexpected argument {:?}.", bad));
+    }
+    let p0_rt = match load_state_v6_checked(root) {
+        Ok(None) => default_p0_runtime(),
+        Ok(Some(mut state)) => {
+            let mut p0 = state.get("p0_runtime").cloned().unwrap_or_else(default_p0_runtime);
+            p0.as_object_mut().unwrap().insert("breaker".to_string(), default_p0_runtime()["breaker"].clone());
+            if let Some(b) = p0.get_mut("budget").and_then(|v| v.as_object_mut()) {
+                b.insert("hard_stopped".to_string(), json!(false));
+            }
+            state.as_object_mut().unwrap().insert("p0_runtime".to_string(), p0.clone());
+            if let Err(rc) = save_state(root, default_root, &mut state) {
+                return rc;
+            }
+            p0
+        }
+        Err(rc) => return rc,
+    };
+    if want_json {
+        println!("{}", serde_json::to_string_pretty(&p0_rt).unwrap_or_default());
+    } else {
+        println!("✅ reset-breaker: open=False hard_stopped=False");
+    }
+    0
+}
+
+fn extract_cwd_from_args(args: &[String]) -> Result<(Vec<String>, Option<String>), i32> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut cwd_opt = None;
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--cwd" {
+            let val = args.get(i + 1).ok_or(DELEGATE_EXIT)?;
+            cwd_opt = Some(val.clone());
+            i += 2;
+        } else if let Some(val) = args[i].strip_prefix("--cwd=") {
+            cwd_opt = Some(val.to_string());
+            i += 1;
+        } else {
+            out.push(args[i].clone());
+            i += 1;
+        }
+    }
+    Ok((out, cwd_opt))
+}
+
+/// Dispatch `tdq state <subcmd> ...`, implementing all `tdq_state.py` commands natively with `20` fallback on legacy/complex gates.
 pub fn run_state_cmd(args: &[String], default_root: &Path) -> i32 {
-    let Some(first) = args.first().map(String::as_str) else {
+    let Ok((clean_args, cwd_opt)) = extract_cwd_from_args(args) else {
         return DELEGATE_EXIT;
     };
-    let rest = &args[1..];
-    match first {
-        "get" => run_state_get(rest, default_root),
-        "next" => run_state_next(rest, default_root),
-        _ => DELEGATE_EXIT,
+    let root = resolve_cli_cwd(cwd_opt.as_deref(), default_root);
+    let Some(first) = clean_args.first().map(String::as_str) else {
+        return fail_syntax("Missing command.");
+    };
+    let cmd = match first {
+        "tam-hoan" => "pause",
+        "tiep-tuc" => "resume",
+        "lech-spec" => "lech",
+        other => other,
+    };
+    let rest = &clean_args[1..];
+    match cmd {
+        "--help" | "-h" => {
+            println!("{}", USAGE);
+            0
+        }
+        "get" => cmd_get(rest, &root),
+        "next" => cmd_next(rest, &root, default_root),
+        "modes" => cmd_modes(rest, &root),
+        "phases-doc" => cmd_phases_doc(rest),
+        "init" => cmd_init(rest, &root, default_root),
+        "set" => cmd_set(rest, &root, default_root),
+        "approve" => cmd_approve(rest, &root, default_root),
+        "pause" | "resume" => cmd_pause_resume(cmd, rest, &root, default_root),
+        "lech" => cmd_lech(rest, &root, default_root),
+        "escalate-to-build" => cmd_escalate_to_build(rest, &root, default_root),
+        "eval-enable" => cmd_eval_enable(rest, &root, default_root),
+        "hotfix" => cmd_hotfix(rest, &root, default_root),
+        "reset" => cmd_reset(rest, &root, default_root),
+        "reset-breaker" => cmd_reset_breaker(rest, &root, default_root),
+        "diagram" => fail_syntax(LOI_SO_DO_DA_GO),
+        _ => fail_syntax(&format!("Invalid command: {}", cmd)),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn test_state_get_and_schema_guard() {
@@ -198,6 +2631,14 @@ mod tests {
         assert_eq!(run_state_get(&["missing_key".to_string()], &tmp), DELEGATE_EXIT);
         assert_eq!(run_state_next(&["--brief".to_string()], &tmp), 0);
         assert_eq!(run_state_next(&[], &tmp), DELEGATE_EXIT);
+
+        // Idle phase with active_request must succeed on --brief (bug fix)
+        fs::write(
+            tmp.join("docs").join("tdq").join("state.json"),
+            json!({ "schema_version": 6, "active_request": "req1", "lane": "full", "phase": "idle" }).to_string(),
+        )
+        .unwrap();
+        assert_eq!(run_state_next(&["--brief".to_string()], &tmp), 0);
 
         // Legacy removed phase (`diagram`) must delegate to Python for auto-upgrade to `spec`
         fs::write(
