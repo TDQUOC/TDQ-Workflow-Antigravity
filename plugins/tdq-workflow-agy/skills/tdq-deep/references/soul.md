@@ -62,7 +62,7 @@ opens with the line:
 
 <!-- i18n-allow: khuôn dòng Soul chép nguyên văn vào tài liệu -->
 ```
-Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-conventions/references/soul.md
+Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/references/soul.md
 ```
 
 ## When it applies
