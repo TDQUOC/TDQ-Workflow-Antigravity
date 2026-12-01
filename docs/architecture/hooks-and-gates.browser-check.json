@@ -6,9 +6,9 @@
   "status": "pass",
   "visualReview": "not-requested",
   "provenance": "current",
-  "deliveryReceiptId": "03b51071-951f-462f-8efd-5af629d81c3e",
+  "deliveryReceiptId": "3e5e472e-210b-45b7-843e-f5a500a70be7",
   "artifact": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.78f34f4a2a084ff38b876b457c5df0bc\\hooks-and-gates.html",
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f7fda084f19e4cbb9937710644eb4151\\hooks-and-gates.html",
     "sha256": "a802cd6ae2f5f2a3d444eec7cdfb4db63fa367f20595fb4575d4288964a2da9d",
     "bytes": 823086
   },

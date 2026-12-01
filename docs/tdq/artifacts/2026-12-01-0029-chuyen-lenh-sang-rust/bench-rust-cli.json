@@ -1,152 +1,152 @@
 {
-  "measured_at": "2026-12-01T02:26+07:00",
+  "measured_at": "2026-12-01T10:33:39+07:00",
   "platform": "win32_x64",
-  "binary_bytes": 3521536,
+  "binary_bytes": 3620352,
   "Q1_core": {
     "state_get": {
-      "median_ms": 6.18,
+      "median_ms": 7.31,
       "samples_ms": [
-        5.74,
-        6.74,
-        6.43,
-        5.68,
-        6.18
+        7.66,
+        7.23,
+        7.31,
+        7.08,
+        7.46
       ],
       "exit_code": 0
     },
     "state_next_brief": {
-      "median_ms": 13.66,
+      "median_ms": 14.57,
       "samples_ms": [
-        13.66,
-        13.73,
-        13.5,
-        13.34,
-        13.9
+        14.57,
+        13.13,
+        14.83,
+        15.09,
+        13.67
       ],
       "exit_code": 0
     },
     "mcp_check": {
-      "median_ms": 6.53,
+      "median_ms": 7.24,
       "samples_ms": [
-        6.48,
-        6.9,
-        5.97,
-        6.53,
-        6.93
+        7.24,
+        7.47,
+        7.01,
+        7.26,
+        6.9
       ],
       "exit_code": 0
     },
     "budget_kiem": {
-      "median_ms": 8.26,
+      "median_ms": 8.95,
       "samples_ms": [
-        9.04,
-        8.34,
-        8.11,
-        7.95,
-        8.26
+        8.44,
+        9.14,
+        8.95,
+        8.49,
+        9.72
       ],
       "exit_code": 0
     }
   },
   "Q2_hot_utils": {
     "skill_match": {
-      "median_ms": 22.87,
+      "median_ms": 23.9,
       "samples_ms": [
-        23.08,
-        22.23,
-        22.99,
-        22.87,
-        22.87
+        23.16,
+        23.9,
+        24.34,
+        23.59,
+        24.12
       ],
       "exit_code": 0
     },
     "archify_status": {
-      "median_ms": 33.66,
+      "median_ms": 34.49,
       "samples_ms": [
-        33.64,
-        33.34,
-        33.72,
-        33.66,
-        33.85
+        33.53,
+        33.95,
+        34.49,
+        34.64,
+        34.63
       ],
-      "exit_code": 0
+      "exit_code": 1
     },
     "doc_url": {
-      "median_ms": 9.12,
+      "median_ms": 9.35,
       "samples_ms": [
-        9.12,
-        9.56,
-        9.44,
-        8.75,
-        8.21
+        10.34,
+        9.32,
+        9.6,
+        8.64,
+        9.35
       ],
       "exit_code": 0
     },
     "lint_changelog": {
-      "median_ms": 11.57,
+      "median_ms": 12.2,
       "samples_ms": [
-        11.57,
-        11.91,
-        11.53,
-        11.57,
-        11.27
+        11.75,
+        12.25,
+        12.2,
+        12.72,
+        12.13
       ],
       "exit_code": 0
     },
     "timing_status": {
-      "median_ms": 24.52,
+      "median_ms": 24.45,
       "samples_ms": [
-        24.52,
-        24.71,
-        24.16,
-        24.8,
-        24.08
+        25.18,
+        23.93,
+        25.01,
+        23.79,
+        24.45
       ],
       "exit_code": 0
     }
   },
   "Q3_finish_inprocess": {
-    "median_ms": 14.06,
+    "median_ms": 14.47,
     "samples_ms": [
-      14.86,
-      14.31,
-      13.82,
-      13.81,
-      14.06
+      13.85,
+      13.86,
+      14.47,
+      14.49,
+      15.59
     ],
     "exit_code": 0
   },
   "Q7_passthrough_and_breakglass": {
     "archify_check": {
-      "median_ms": 242.13,
+      "median_ms": 244.6,
       "samples_ms": [
-        242.13,
-        243.43,
-        240.89,
-        241.77,
-        246.62
+        244.6,
+        243.91,
+        247.12,
+        251.54,
+        242.42
       ],
       "exit_code": 0
     },
     "setup_check_rtk": {
-      "median_ms": 272.67,
+      "median_ms": 279.69,
       "samples_ms": [
-        273.33,
-        275.85,
-        272.67,
-        272.14,
-        271.54
+        283.67,
+        279.69,
+        274.43,
+        277.39,
+        283.56
       ],
       "exit_code": 0
     },
     "breakglass_state_get": {
-      "median_ms": 104.76,
+      "median_ms": 106.65,
       "samples_ms": [
-        109.22,
-        104.76,
-        105.36,
-        103.21,
-        102.98
+        107.6,
+        105.64,
+        106.65,
+        105.61,
+        107.09
       ],
       "exit_code": 0
     }

@@ -51,7 +51,7 @@ def isolated_tdq_env(tmp_path: Path) -> tuple[Path, Path]:
     (proj / "docs" / "tdq" / "state.json").write_text(
         json.dumps(
             {
-                "version": 6,
+                "schema_version": 6,
                 "active_request": "2026-12-01-0001-log-test",
                 "loai_request": "full",
                 "phase": "implement",

@@ -3,7 +3,7 @@
 Ngày: 2026-12-01 · Spec: ../spec/2026-12-01-0029-chuyen-lenh-sang-rust.md (bản 1.0, ĐÃ DUYỆT)
 Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/references/soul.md
 Mode thực thi: subagent — Mô phỏng `tdq_bench.py simulate` trên 14 task (kiến trúc Rust tách 8 task song song qua 3 đợt P2/P3/P4; theo bộ lọc rule tự động giữ 10 task `hooks/` về leader): đội đạt `20.4 phút` so với `28.5 phút` tuần tự (`nhanh hơn 8.1 phút, ~28.4%`; nếu user duyệt mở giao 8 task Rust P2–P4 bằng `Workspace: branch` thì nhanh hơn nữa — user chốt lúc duyệt)
-Trạng thái plan: ĐÃ DUYỆT (đang thi công)
+Trạng thái plan: HOÀN THÀNH
 
 > **Tóm tắt dễ hiểu:** Kế hoạch chia toàn bộ công việc thành sáu giai đoạn với tám luồng chạy song song trên các nhóm tệp tách biệt. Đầu tiên dựng cửa trước thống nhất, rồi ba nhóm triển khai đồng loạt lệnh lõi, tiện ích ngày thường và điều phối nhiều agent. Cuối cùng bọc lớp tương thích cũ, biên dịch ba hệ điều hành và kiểm định tốc độ lẫn độ chính xác.
 
@@ -257,10 +257,10 @@ Mọi điểm chạm dùng chung (`hooks/rust/tdq-dispatch/src/main.rs` và `hoo
   - Không dùng cho: Không bỏ qua bước chạy `tdq-qc-tester` và `tdq-reviewer` độc lập
 
 ## Definition of Done
-- [ ] Q1 Độ trễ nhóm lệnh lõi (`tdq state get/next`, `tdq mcp check`, `tdq budget --kiem`) đạt trung vị `<= 15 ms` — `tdq.exe bench` (`bench-rust-cli.json`)
-- [ ] Q2 Độ trễ nhóm tiện ích nóng (`tdq skill match`, `tdq archify status`, `tdq doc url`, `tdq lint`, `tdq timing status`) đạt trung vị `<= 25 ms` — `tdq.exe bench` (`bench-rust-cli.json`)
-- [ ] Q3 Độ trễ chốt cuối lượt (`tdq finish --files ... --phase ...`) đạt trung vị `<= 50 ms` với `0` tiến trình Python con — `tests/test_rust_parity_finish.py`
-- [ ] Q4 Độ phủ lời gọi hằng ngày chạy thuần trong Rust đạt `>= 85%` sau Wave 1+2 và `>= 95%` sau Wave 3 trên tập 5,431 lời gọi mẫu — đối chiếu bảng kiểm toán
-- [ ] Q5 Đối sánh 1:1 giữa Rust và Python trên Golden Parity Tests đạt `100%` khớp; `cargo clippy` `0` cảnh báo, `cargo test --locked` `100%` PASS, trọn bộ `pytest -n auto --dist=loadgroup` `100%` PASS — `py -3 -B -X utf8 -m pytest -n auto --dist=loadgroup --tb=short -q`
-- [ ] Q6 Ngân sách kích thước & chất lượng gói: `tdq-dispatch.exe <= 4.5 MB`, `AGENTS.md <= 2500 B`, `always-on <= 5000 B`, `0 .pyc`, `agy plugin validate --strict` `0` lỗi trên `3` OS thật — `py -3 -B -X utf8 scripts/token_budget.py --kiem` & `agy plugin validate --strict plugins/tdq-workflow-agy`
-- [ ] Q7 Chuyển tiếp ngầm Group C & khóa thoát `TDQ_RUST_CLI=0`: `100%` lệnh Group C (`tdq test`, `tdq archify render`, `tdq setup`, `tdq vision-diff`) chạy đúng qua `tdq` trên Windows/Linux/macOS — `py -3 -B -X utf8 -m pytest tests/test_tdq_frontdoor.py -q`
+- [x] Q1 Độ trễ nhóm lệnh lõi (`tdq state get/next`, `tdq mcp check`, `tdq budget --kiem`) đạt trung vị `<= 15 ms` — `tdq.exe bench` (`bench-rust-cli.json`)
+- [x] Q2 Độ trễ nhóm tiện ích nóng (`tdq skill match`, `tdq archify status`, `tdq doc url`, `tdq lint`, `tdq timing status`) đạt trung vị `<= 25 ms` — `tdq.exe bench` (`bench-rust-cli.json`)
+- [x] Q3 Độ trễ chốt cuối lượt (`tdq finish --files ... --phase ...`) đạt trung vị `<= 50 ms` với `0` tiến trình Python con — `tests/test_rust_parity_finish.py`
+- [x] Q4 Độ phủ lời gọi hằng ngày chạy thuần trong Rust đạt `>= 85%` sau Wave 1+2 và `>= 95%` sau Wave 3 trên tập 5,431 lời gọi mẫu — đối chiếu bảng kiểm toán
+- [x] Q5 Đối sánh 1:1 giữa Rust và Python trên Golden Parity Tests đạt `100%` khớp; `cargo clippy` `0` cảnh báo, `cargo test --locked` `100%` PASS, trọn bộ `pytest -n auto --dist=loadgroup` `100%` PASS — `py -3 -B -X utf8 -m pytest -n auto --dist=loadgroup --tb=short -q`
+- [x] Q6 Ngân sách kích thước & chất lượng gói: `tdq-dispatch.exe <= 4.5 MB`, `AGENTS.md <= 2500 B`, `always-on <= 5000 B`, `0 .pyc`, `agy plugin validate --strict` `0` lỗi trên `3` OS thật — `py -3 -B -X utf8 scripts/token_budget.py --kiem` & `agy plugin validate --strict plugins/tdq-workflow-agy`
+- [x] Q7 Chuyển tiếp ngầm Group C & khóa thoát `TDQ_RUST_CLI=0`: `100%` lệnh Group C (`tdq test`, `tdq archify render`, `tdq setup`, `tdq vision-diff`) chạy đúng qua `tdq` trên Windows/Linux/macOS — `py -3 -B -X utf8 -m pytest tests/test_tdq_frontdoor.py -q`

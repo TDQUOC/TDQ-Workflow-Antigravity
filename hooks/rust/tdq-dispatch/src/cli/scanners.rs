@@ -503,7 +503,7 @@ fn approve_user_tool(root: &Path, server: &str, tool: &str, digest: &str, as_jso
     };
     let mut doc = match read_user_doc_strict(&user_path) {
         Ok(d) => d,
-        Err(_) => return DELEGATE_EXIT,
+        Err(e) => { eprintln!("error: {}", e); return 2; }
     };
     let (policy, _) = merge_project_policy_for_check(root);
     let user_servers = json_str_vec(&Value::Object(doc.clone()), "trusted_servers");
@@ -634,6 +634,10 @@ fn handle_mcp_preset_list(as_json: bool) -> i32 {
 
 fn handle_mcp_apply_preset(args: &[String], user_override: Option<&Path>) -> i32 {
     let Ok(f) = parse_mcp_flags(args) else { return 2; };
+    if f.project_flag {
+        eprintln!("error: untrusted project policy writes are rejected; approvals are stored only in user-level policy");
+        return 2;
+    }
     let Some(raw_name) = f.pos.first().map(String::as_str) else {
         eprintln!("error: preset apply requires <name>");
         return 2;

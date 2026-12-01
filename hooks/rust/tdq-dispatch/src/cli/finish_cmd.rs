@@ -7,7 +7,7 @@ use crate::cli::{
 use crate::lock::atomic_write_file;
 use crate::storage::now_iso_utc;
 use regex::Regex;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use std::env;
 #[cfg(windows)]
@@ -378,37 +378,45 @@ impl Drop for TempCaptureFile {
 }
 
 #[cfg(windows)]
-fn capture_stdio<F: FnOnce() -> i32>(f: F) -> (i32, String, String) {
-    const STD_OUTPUT_HANDLE: u32 = (-11i32) as u32;
-    const STD_ERROR_HANDLE: u32 = (-12i32) as u32;
-    extern "system" {
-        fn GetStdHandle(n_std_handle: u32) -> *mut c_void;
-        fn SetStdHandle(n_std_handle: u32, h_handle: *mut c_void) -> i32;
-    }
-    struct WinRestore {
-        orig_out: *mut c_void,
-        orig_err: *mut c_void,
-    }
-    impl Drop for WinRestore {
-        fn drop(&mut self) {
-            let _ = io::stdout().flush();
-            let _ = io::stderr().flush();
-            unsafe {
-                if !self.orig_out.is_null() {
-                    SetStdHandle(STD_OUTPUT_HANDLE, self.orig_out);
-                }
-                if !self.orig_err.is_null() {
-                    SetStdHandle(STD_ERROR_HANDLE, self.orig_err);
-                }
+const STD_OUTPUT_HANDLE: u32 = (-11i32) as u32;
+#[cfg(windows)]
+const STD_ERROR_HANDLE: u32 = (-12i32) as u32;
+
+#[cfg(windows)]
+extern "system" {
+    fn GetStdHandle(n_std_handle: u32) -> *mut c_void;
+    fn SetStdHandle(n_std_handle: u32, h_handle: *mut c_void) -> i32;
+}
+
+#[cfg(windows)]
+struct WinRestore {
+    orig_out: *mut c_void,
+    orig_err: *mut c_void,
+}
+
+#[cfg(windows)]
+impl Drop for WinRestore {
+    fn drop(&mut self) {
+        let _ = io::stdout().flush();
+        let _ = io::stderr().flush();
+        unsafe {
+            if !self.orig_out.is_null() {
+                SetStdHandle(STD_OUTPUT_HANDLE, self.orig_out);
+            }
+            if !self.orig_err.is_null() {
+                SetStdHandle(STD_ERROR_HANDLE, self.orig_err);
             }
         }
     }
+}
 
+#[cfg(windows)]
+fn capture_stdio<F: FnOnce() -> i32>(f: F) -> (i32, String, String) {
     let _lock = STDIO_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(out_cap) = TempCaptureFile::create("out") else {
-        return (f(), String::new(), String::new());
-    };
-    let Ok(err_cap) = TempCaptureFile::create("err") else {
+    let (Ok(out_cap), Ok(err_cap)) = (
+        TempCaptureFile::create("out"),
+        TempCaptureFile::create("err"),
+    ) else {
         return (f(), String::new(), String::new());
     };
     let _ = io::stdout().flush();
@@ -432,50 +440,56 @@ fn capture_stdio<F: FnOnce() -> i32>(f: F) -> (i32, String, String) {
 }
 
 #[cfg(unix)]
-fn capture_stdio<F: FnOnce() -> i32>(f: F) -> (i32, String, String) {
-    extern "C" {
-        fn dup(oldfd: i32) -> i32;
-        fn dup2(oldfd: i32, newfd: i32) -> i32;
-        fn close(fd: i32) -> i32;
-    }
-    struct UnixRestore {
-        saved_out: i32,
-        saved_err: i32,
-    }
-    impl Drop for UnixRestore {
-        fn drop(&mut self) {
-            let _ = io::stdout().flush();
-            let _ = io::stderr().flush();
-            unsafe {
-                if self.saved_out >= 0 {
-                    dup2(self.saved_out, 1);
-                    close(self.saved_out);
-                }
-                if self.saved_err >= 0 {
-                    dup2(self.saved_err, 2);
-                    close(self.saved_err);
-                }
+extern "C" {
+    fn dup(oldfd: i32) -> i32;
+    fn dup2(oldfd: i32, newfd: i32) -> i32;
+    fn close(fd: i32) -> i32;
+}
+
+#[cfg(unix)]
+struct UnixRestore {
+    saved_out: i32,
+    saved_err: i32,
+}
+
+#[cfg(unix)]
+impl Drop for UnixRestore {
+    fn drop(&mut self) {
+        let _ = io::stdout().flush();
+        let _ = io::stderr().flush();
+        unsafe {
+            if self.saved_out >= 0 {
+                dup2(self.saved_out, 1);
+                close(self.saved_out);
+            }
+            if self.saved_err >= 0 {
+                dup2(self.saved_err, 2);
+                close(self.saved_err);
             }
         }
     }
+}
 
+#[cfg(unix)]
+fn capture_stdio<F: FnOnce() -> i32>(f: F) -> (i32, String, String) {
     let _lock = STDIO_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(out_cap) = TempCaptureFile::create("out") else {
-        return (f(), String::new(), String::new());
-    };
-    let Ok(err_cap) = TempCaptureFile::create("err") else {
+    let (Ok(out_cap), Ok(err_cap)) = (
+        TempCaptureFile::create("out"),
+        TempCaptureFile::create("err"),
+    ) else {
         return (f(), String::new(), String::new());
     };
     let _ = io::stdout().flush();
     let _ = io::stderr().flush();
-    let saved_out = unsafe { dup(1) };
-    let saved_err = unsafe { dup(2) };
+    let (saved_out, saved_err) = unsafe { (dup(1), dup(2)) };
     if saved_out < 0 || saved_err < 0 {
-        if saved_out >= 0 {
-            unsafe { close(saved_out) };
-        }
-        if saved_err >= 0 {
-            unsafe { close(saved_err) };
+        unsafe {
+            if saved_out >= 0 {
+                close(saved_out);
+            }
+            if saved_err >= 0 {
+                close(saved_err);
+            }
         }
         return (f(), String::new(), String::new());
     }
@@ -679,101 +693,51 @@ fn write_archify_status_file(project: &Path, status_val: &str, reasons: &[String
     }
 }
 
-fn step_archify(project: &Path, phase: Option<&str>) -> Step {
-    let manifest_path = project
-        .join("docs")
-        .join("architecture")
-        .join("manifest.json");
-    if !manifest_path.is_file() {
-        return Step::new("archify", "skip", "no manifest");
-    }
-    let root_s = project.to_string_lossy().into_owned();
-    let (rc, out, err) = capture_stdio(|| {
-        archify_status::verify_archify_docs(
-            project,
-            &[
-                "status".into(),
-                "--project".into(),
-                root_s.clone(),
-                "--json".into(),
-            ],
-        )
-    });
-    if rc == DELEGATE_EXIT {
-        return Step::new("archify", "fail", "archify status delegated (exit 20)");
-    }
-    let parsed = serde_json::from_str::<Value>(out.trim()).ok();
-    let Some(obj) = parsed.as_ref().and_then(Value::as_object) else {
-        // Fallback when stdout is intercepted by Rust unit test harness.
-        let status_val = if rc == 0 { "current" } else { "stale" };
-        let reasons = if rc == 0 {
-            Vec::new()
-        } else {
-            vec![first_nonempty_line(
-                &err,
-                &out,
-                "source or revision changed",
-            )]
-        };
-        write_archify_status_file(project, status_val, &reasons);
-        return if rc == 0 {
-            Step::new("archify", "ok", "current")
-        } else {
-            Step::new("archify", "stale", "refresh needed: source or revision changed")
-        };
-    };
-
-    let status_val = obj
-        .get("status")
-        .and_then(Value::as_str)
-        .unwrap_or("invalid");
+fn step_archify_from_obj(project: &Path, obj: &Map<String, Value>, phase: Option<&str>) -> Step {
+    let status_val = obj.get("status").and_then(Value::as_str).unwrap_or("invalid");
     let reasons: Vec<String> = obj
         .get("reasons")
         .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(Value::as_str)
-                .map(String::from)
-                .collect()
-        })
+        .map(|arr| arr.iter().filter_map(Value::as_str).map(String::from).collect())
         .unwrap_or_default();
     if status_val == "absent" || status_val == "skip" {
         return Step::new("archify", "skip", "no manifest");
     }
     write_archify_status_file(project, status_val, &reasons);
+    let reason_txt = reasons.first().map(String::as_str);
     match status_val {
         "current" => Step::new("archify", "ok", "current"),
-        "invalid" => {
-            let detail = reasons
-                .first()
-                .map(String::as_str)
-                .unwrap_or("manifest invalid");
-            Step::new("archify", "fail", truncate_chars(detail, 120))
-        }
+        "invalid" => Step::new("archify", "fail", truncate_chars(reason_txt.unwrap_or("manifest invalid"), 120)),
         "stale" => {
-            let reason_txt = reasons
-                .first()
-                .map(String::as_str)
-                .unwrap_or("source or revision changed");
             let prefix = match phase {
-                Some(p @ ("report" | "idle")) => format!(
-                    "refresh needed before {} (sync-master + verify or disclose fallback)",
-                    p
-                ),
+                Some(p @ ("report" | "idle")) => format!("refresh needed before {} (sync-master + verify or disclose fallback)", p),
                 _ => "refresh needed".to_string(),
             };
-            Step::new(
-                "archify",
-                "stale",
-                truncate_chars(&format!("{}: {}", prefix, reason_txt), 120),
-            )
+            Step::new("archify", "stale", truncate_chars(&format!("{}: {}", prefix, reason_txt.unwrap_or("source or revision changed")), 120))
         }
-        other => Step::new(
-            "archify",
-            "fail",
-            truncate_chars(&format!("unknown status: {}", other), 120),
-        ),
+        other => Step::new("archify", "fail", truncate_chars(&format!("unknown status: {}", other), 120)),
     }
+}
+
+fn step_archify(project: &Path, phase: Option<&str>) -> Step {
+    if !project.join("docs").join("architecture").join("manifest.json").is_file() {
+        return Step::new("archify", "skip", "no manifest");
+    }
+    let root_s = project.to_string_lossy().into_owned();
+    let (rc, out, err) = capture_stdio(|| {
+        archify_status::verify_archify_docs(project, &["status".into(), "--project".into(), root_s.clone(), "--json".into()])
+    });
+    if rc == DELEGATE_EXIT {
+        return Step::new("archify", "fail", "archify status delegated (exit 20)");
+    }
+    let parsed = serde_json::from_str::<Value>(out.trim()).ok();
+    if let Some(obj) = parsed.as_ref().and_then(Value::as_object) {
+        return step_archify_from_obj(project, obj, phase);
+    }
+    let status_val = if rc == 0 { "current" } else { "stale" };
+    let reasons = if rc == 0 { Vec::new() } else { vec![first_nonempty_line(&err, &out, "source or revision changed")] };
+    write_archify_status_file(project, status_val, &reasons);
+    if rc == 0 { Step::new("archify", "ok", "current") } else { Step::new("archify", "stale", "refresh needed: source or revision changed") }
 }
 
 fn which_graphify() -> Option<PathBuf> {
@@ -803,30 +767,7 @@ fn which_graphify() -> Option<PathBuf> {
     None
 }
 
-fn step_graphify(project: &Path, files: &[PathBuf]) -> Step {
-    let has_code = files.iter().any(|p| {
-        p.extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|ext| CODE_EXTS.contains(&ext))
-    });
-    if !has_code {
-        return Step::new("graphify", "skip", "no code file changed");
-    }
-    let Some(bin) = which_graphify() else {
-        return Step::new("graphify", "skip", "graphify not installed");
-    };
-    let mut cmd = Command::new(bin);
-    cmd.args(["extract", ".", "--code-only"])
-        .current_dir(project)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(exc) => return Step::new("graphify", "fail", truncate_chars(&exc.to_string(), 120)),
-    };
+fn collect_graphify_output(mut child: std::process::Child) -> Step {
     let start = Instant::now();
     loop {
         match child.try_wait() {
@@ -837,9 +778,7 @@ fn step_graphify(project: &Path, files: &[PathBuf]) -> Step {
                 return Step::new("graphify", "fail", "over 300s");
             }
             Ok(None) => thread::sleep(Duration::from_millis(25)),
-            Err(exc) => {
-                return Step::new("graphify", "fail", truncate_chars(&exc.to_string(), 120));
-            }
+            Err(exc) => return Step::new("graphify", "fail", truncate_chars(&exc.to_string(), 120)),
         }
     }
     let out = match child.wait_with_output() {
@@ -849,18 +788,27 @@ fn step_graphify(project: &Path, files: &[PathBuf]) -> Step {
     if out.status.success() {
         return Step::new("graphify", "ok", "");
     }
-    let combined = format!(
-        "{}\n{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let last = combined
-        .lines()
-        .rev()
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .unwrap_or("unknown error");
+    let combined = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let last = combined.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("unknown error");
     Step::new("graphify", "fail", truncate_chars(last, 120))
+}
+
+fn step_graphify(project: &Path, files: &[PathBuf]) -> Step {
+    let has_code = files.iter().any(|p| p.extension().and_then(|e| e.to_str()).is_some_and(|ext| CODE_EXTS.contains(&ext)));
+    if !has_code {
+        return Step::new("graphify", "skip", "no code file changed");
+    }
+    let Some(bin) = which_graphify() else {
+        return Step::new("graphify", "skip", "graphify not installed");
+    };
+    let mut cmd = Command::new(bin);
+    cmd.args(["extract", ".", "--code-only"]).current_dir(project).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    match cmd.spawn() {
+        Ok(child) => collect_graphify_output(child),
+        Err(exc) => Step::new("graphify", "fail", truncate_chars(&exc.to_string(), 120)),
+    }
 }
 
 fn is_allowed_doc_path(root: &Path, candidate: &Path) -> Option<PathBuf> {
@@ -933,12 +881,8 @@ fn bound_archify_html(root: &Path, md_path: &Path) -> Option<PathBuf> {
     matches!(ext.as_str(), "html" | "htm").then_some(resolved)
 }
 
-fn emit_doc_urls(project: &Path, files: &[PathBuf], print_stdout: bool) {
-    if !print_stdout && !log_enabled() {
-        return;
-    }
-    let mut doc_files = Vec::new();
-    let mut seen = HashSet::new();
+fn collect_doc_url_targets(project: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
+    let (mut doc_files, mut seen) = (Vec::new(), HashSet::new());
     for raw in files {
         if let Some(resolved) = is_allowed_doc_path(project, raw) {
             if seen.insert(resolved.clone()) {
@@ -948,11 +892,7 @@ fn emit_doc_urls(project: &Path, files: &[PathBuf], print_stdout: bool) {
     }
     let md_snapshot: Vec<PathBuf> = doc_files
         .iter()
-        .filter(|p| {
-            p.extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("md"))
-        })
+        .filter(|p| p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("md")))
         .cloned()
         .collect();
     for md_doc in md_snapshot {
@@ -962,53 +902,37 @@ fn emit_doc_urls(project: &Path, files: &[PathBuf], print_stdout: bool) {
             }
         }
     }
+    doc_files
+}
+
+fn emit_doc_urls(project: &Path, files: &[PathBuf], print_stdout: bool) {
+    if !print_stdout && !log_enabled() {
+        return;
+    }
+    let doc_files = collect_doc_url_targets(project, files);
     if doc_files.is_empty() {
         return;
     }
-    let root_s = project.to_string_lossy().into_owned();
-    let mut cmd_args = vec![
-        "url".to_string(),
-        "--no-start".to_string(),
-        "--json".to_string(),
-        "--root".to_string(),
-        root_s,
-    ];
-    for p in &doc_files {
-        cmd_args.push(p.to_string_lossy().into_owned());
-    }
+    let mut cmd_args = vec!["url".into(), "--no-start".into(), "--json".into(), "--root".into(), project.to_string_lossy().into_owned()];
+    cmd_args.extend(doc_files.iter().map(|p| p.to_string_lossy().into_owned()));
     let (rc, out, err) = capture_stdio(|| doc_cmd::run_doc_cmd(&cmd_args, project));
     if rc != 0 {
-        finish_log(&format!(
-            "doc-urls error: {}",
-            first_nonempty_line(&err, &out, &format!("exit {}", rc))
-        ));
+        finish_log(&format!("doc-urls error: {}", first_nonempty_line(&err, &out, &format!("exit {}", rc))));
         return;
     }
-    let Ok(val) = serde_json::from_str::<Value>(out.trim()) else {
+    let Some(urls) = serde_json::from_str::<Value>(out.trim()).ok().and_then(|v| v.get("urls").and_then(Value::as_array).cloned()).filter(|u| !u.is_empty()) else {
         return;
     };
-    let Some(urls) = val.get("urls").and_then(Value::as_array) else {
-        return;
-    };
-    if urls.is_empty() {
-        return;
-    }
-    for item in urls {
-        let pair = item
-            .get("markdown_pair")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let source = item.get("source").and_then(Value::as_str).unwrap_or("");
+    for item in &urls {
+        let pair = item.get("markdown_pair").and_then(Value::as_str).unwrap_or("");
         if !pair.is_empty() {
-            finish_log(&format!("url → {} ({})", pair, source));
+            finish_log(&format!("url → {} ({})", pair, item.get("source").and_then(Value::as_str).unwrap_or("")));
         }
     }
     if print_stdout {
         println!("URLs:");
-        for item in urls {
-            if let Some(pair) = item.get("markdown_pair").and_then(Value::as_str) {
-                println!("  - {}", pair);
-            }
+        for item in &urls {
+            if let Some(pair) = item.get("markdown_pair").and_then(Value::as_str) { println!("  - {}", pair); }
         }
     }
 }
@@ -1032,94 +956,64 @@ fn summarize(steps: &[Step]) -> String {
     }
 }
 
+fn execute_finish_pipeline(
+    project: &Path,
+    files: &[PathBuf],
+    summary_opt: Option<&str>,
+    phase_opt: Option<&str>,
+    verbose: bool,
+    print_urls: bool,
+) -> i32 {
+    finish_log(&format!("start · project={} · {} file(s) changed", project.display(), files.len()));
+    let stamp = local_timestamp();
+    let steps = vec![
+        step_khoa_token(project, files),
+        step_lint(project, files),
+        step_worklog(project, summary_opt, &stamp),
+        step_timing(project, phase_opt),
+        step_phase(project, phase_opt),
+        step_archify(project, phase_opt),
+        step_graphify(project, files),
+    ];
+    for s in &steps {
+        let detail = if s.detail.is_empty() { String::new() } else { format!(" ({})", s.detail) };
+        finish_log(&format!("{} → {}{}", s.name, s.status, detail));
+    }
+    let failed: Vec<&Step> = steps.iter().filter(|s| s.status == "fail").collect();
+    let stale: Vec<&Step> = steps.iter().filter(|s| s.status == "stale").collect();
+    println!("{}", summarize(&steps));
+    if verbose || !failed.is_empty() || !stale.is_empty() {
+        let to_print: Vec<&Step> = if verbose { steps.iter().collect() } else { failed.iter().chain(stale.iter()).copied().collect() };
+        for s in to_print { println!("  - {}", s.line()); }
+    }
+    emit_doc_urls(project, files, print_urls);
+    finish_log(&format!("done · {} step(s) failed", failed.len()));
+    if failed.is_empty() { 0 } else { 1 }
+}
+
 /// Execute `tdq finish ...` end-of-turn bookkeeping purely in-process in Rust.
 pub fn run_finish_cmd(args: &[String], default_root: &Path) -> i32 {
     let parsed = match parse_finish_args(args) {
         Ok(Some(p)) => p,
-        Ok(None) => {
-            println!("{}", help_text());
-            return 0;
-        }
+        Ok(None) => { println!("{}", help_text()); return 0; }
         Err(rc) => return rc,
     };
     let project = resolve_project_root(parsed.cwd.as_deref(), default_root);
     let files: Vec<PathBuf> = match parsed.files {
-        Some(raw_list) => raw_list
-            .iter()
-            .map(|f| lexical_abs(&project, f))
-            .collect(),
+        Some(raw_list) => raw_list.iter().map(|f| lexical_abs(&project, f)).collect(),
         None => changed_files_from_git(&project),
     };
-
-    let summary_opt = parsed
-        .summary
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let phase_opt = parsed
-        .phase
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-
+    let summary_opt = parsed.summary.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let phase_opt = parsed.phase.as_deref().map(str::trim).filter(|s| !s.is_empty());
     if parsed.dry_run {
-        let docs = files
-            .iter()
-            .filter(|f| f.to_string_lossy().ends_with(".md"))
-            .count();
+        let docs = files.iter().filter(|f| f.to_string_lossy().ends_with(".md")).count();
         println!(
             "dry-run: lint {} .md file(s) · worklog {} · phase {} · archify mark-stale if manifest · graphify if code changed",
-            docs,
-            if summary_opt.is_some() { "yes" } else { "no" },
-            phase_opt.unwrap_or("unchanged")
+            docs, if summary_opt.is_some() { "yes" } else { "no" }, phase_opt.unwrap_or("unchanged")
         );
         return 0;
     }
-
-    finish_log(&format!(
-        "start · project={} · {} file(s) changed",
-        project.display(),
-        files.len()
-    ));
-    let stamp = local_timestamp();
-    let steps = vec![
-        step_khoa_token(&project, &files),
-        step_lint(&project, &files),
-        step_worklog(&project, summary_opt, &stamp),
-        step_timing(&project, phase_opt),
-        step_phase(&project, phase_opt),
-        step_archify(&project, phase_opt),
-        step_graphify(&project, &files),
-    ];
-    for s in &steps {
-        let detail = if s.detail.is_empty() {
-            String::new()
-        } else {
-            format!(" ({})", s.detail)
-        };
-        finish_log(&format!("{} → {}{}", s.name, s.status, detail));
-    }
-
-    let failed: Vec<&Step> = steps.iter().filter(|s| s.status == "fail").collect();
-    let stale: Vec<&Step> = steps.iter().filter(|s| s.status == "stale").collect();
-    println!("{}", summarize(&steps));
-    if parsed.verbose || !failed.is_empty() || !stale.is_empty() {
-        let to_print: Vec<&Step> = if parsed.verbose {
-            steps.iter().collect()
-        } else {
-            failed.iter().copied().chain(stale.iter().copied()).collect()
-        };
-        for s in to_print {
-            println!("  - {}", s.line());
-        }
-    }
-    emit_doc_urls(&project, &files, parsed.print_urls);
-    finish_log(&format!("done · {} step(s) failed", failed.len()));
-    if failed.is_empty() {
-        0
-    } else {
-        1
-    }
+    execute_finish_pipeline(&project, &files, summary_opt, phase_opt, parsed.verbose, parsed.print_urls)
 }
 
 #[cfg(test)]

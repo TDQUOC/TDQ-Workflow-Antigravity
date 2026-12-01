@@ -57,7 +57,13 @@ def test_tdq_frontdoor_version_help_and_group_c_passthrough(tmp_path: Path) -> N
     assert hlp.returncode == 0
     assert "Usage: tdq <group>" in hlp.stdout
 
-    st = subprocess.run([str(tdq_bin), "state", "get", "phase"], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(ROOT))
+    state_proj = tmp_path / "state_proj"
+    (state_proj / "docs" / "tdq").mkdir(parents=True)
+    init_p = subprocess.run([str(tdq_bin), "state", "init", "2026-12-01-0001-fd", "full"], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(state_proj))
+    assert init_p.returncode == 0, init_p.stderr
+    set_p = subprocess.run([str(tdq_bin), "state", "set", "phase=implement"], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(state_proj))
+    assert set_p.returncode == 0, set_p.stderr
+    st = subprocess.run([str(tdq_bin), "state", "get", "phase"], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(state_proj))
     assert st.returncode == 0
     assert st.stdout.strip() == "implement"
 

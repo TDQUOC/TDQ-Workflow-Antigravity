@@ -208,13 +208,23 @@ def test_malformed_user_policy_fails_closed_and_per_tool_approve_still_works(
     assert res["decision"] == "ask"
     assert res["code"] == "MCP-POLICY"
 
-    # Legacy per-tool `approve <server> <tool>` still works.
+    # Corrupt user policy also fails closed on approve writes (exit 2).
+    bad_app = _run_mcp_cli(
+        ["approve", "db", "drop_table", "--cwd", str(cwd), "--json"],
+        isolated_user_policy,
+        {"TDQ_LOG": "0"},
+    )
+    assert bad_app.returncode == 2
+
+    # After clearing corrupt user policy, per-tool approve writes ONLY to user policy and allows.
+    isolated_user_policy.unlink()
     proc = _run_mcp_cli(
         ["approve", "db", "drop_table", "--cwd", str(cwd), "--json"],
         isolated_user_policy,
         {"TDQ_LOG": "0"},
     )
     assert proc.returncode == 0, proc.stderr
+    assert not (cwd / "docs" / "tdq" / "mcp-policy.json").exists()
     allowed = mcp_policy.evaluate_tool_call(cwd, "db", "drop_table")
     assert allowed["decision"] == "allow"
     assert allowed["reason"] == "approved_baseline_match"

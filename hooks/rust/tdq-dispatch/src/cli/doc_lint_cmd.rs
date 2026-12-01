@@ -2011,9 +2011,10 @@ fn tdq_group_extra_flags(group: &str) -> &'static [&'static str] {
     match group {
         "lint" | "doc-lint" => &["--pair", "--help", "--version"],
         "state" | "state-get" | "state-next" => &["--cwd", "--json", "--expect-version", "--help", "--version"],
-        "mcp" | "mcp-policy" | "domains" | "domains-route" | "i18n-check" | "budget" | "token-budget" => {
-            &["--cwd", "--json", "--kiem", "--goc", "--prompt", "--explicit", "--schema-json", "--help", "--version"]
-        }
+        "mcp" | "mcp-policy" => &["--cwd", "--json", "--schema-json", "--profile", "--help", "--version"],
+        "budget" | "token-budget" => &["--kiem", "--goc", "--help", "--version"],
+        "domains" | "domains-route" => &["--prompt", "--explicit", "--json", "--help", "--version"],
+        "i18n-check" => &["--kind", "--json", "--help", "--version"],
         _ => &["--cwd", "--json", "--expect-version", "--help", "--version"],
     }
 }
@@ -2040,19 +2041,21 @@ fn validate_tdq_cli_segment(
     };
     let (subcmd, flags) = tokenize_cli_tail(&cap[2]);
     let mut valid: HashSet<String> = tdq_group_extra_flags(group).iter().map(|s| (*s).to_string()).collect();
-    if let Some(script_path) = resolve_cli_script(script_name, repo_root) {
-        let (sflags, has_ap) = valid_script_flags(&script_path, subcmd.as_deref(), cache);
-        valid.extend(sflags);
-        let mut probed = false;
-        for flag in &flags {
-            if valid.contains(flag) { continue; }
-            if has_ap && !probed {
-                valid.extend(probe_help_flags(&script_path, subcmd.as_deref()));
-                probed = true;
-            }
-            if !valid.contains(flag) {
-                report(out, doc, idx, "R16", &format!("unknown CLI flag `{}` for `tdq {}`", flag, group));
-            }
+    let Some(script_path) = resolve_cli_script(script_name, repo_root) else {
+        report(out, doc, idx, "R16", &format!("referenced script `scripts/{}` does not exist", script_name));
+        return;
+    };
+    let (sflags, has_ap) = valid_script_flags(&script_path, subcmd.as_deref(), cache);
+    valid.extend(sflags);
+    let mut probed = false;
+    for flag in &flags {
+        if valid.contains(flag) { continue; }
+        if has_ap && !probed {
+            valid.extend(probe_help_flags(&script_path, subcmd.as_deref()));
+            probed = true;
+        }
+        if !valid.contains(flag) {
+            report(out, doc, idx, "R16", &format!("unknown CLI flag `{}` for `tdq {}`", flag, group));
         }
     }
 }
