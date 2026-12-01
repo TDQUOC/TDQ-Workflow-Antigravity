@@ -3,7 +3,7 @@
   The minute estimate `(eNm)`=66
 -->
 
-Copy into `docs/tdq/plan/<slug>.md`. Keep **Zone 1** (`Tóm tắt dễ hiểu` and `Thiết kế Trước vs Sau`) in natural user-friendly prose (`R18`: `<= 60` words/item, `<= 3` backticks/100w, `0` raw file paths/flags/functions) and keep **Zone 2** tasks `<= 30` lines (cap `35`) with `(eNm)` estimates for `tdq_bench.py simulate`.
+Copy into `docs/tdq/plan/<slug>.md`. Keep **Zone 1** (`Tóm tắt dễ hiểu` and `Thiết kế Trước vs Sau`) in natural user-friendly prose (`R18`: `<= 60` words/item, `<= 3` backticks/100w, `0` raw file paths/flags/functions) <!-- i18n-allow --> and keep **Zone 2** tasks `<= 30` lines (cap `35`) with `(eNm)` estimates for `tdq bench mo-phong`.
 
 <!-- i18n-allow: plan template written in the default document language -->
 ```markdown
@@ -11,7 +11,7 @@ Copy into `docs/tdq/plan/<slug>.md`. Keep **Zone 1** (`Tóm tắt dễ hiểu` a
 
 Ngày: YYYY-MM-DD · Spec: ../spec/<slug>.md (bản 1.0, ĐÃ DUYỆT)
 Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/references/soul.md
-Mode thực thi: <main|subagent> — <lý do & số đo `tdq_bench.py`> (ĐỀ XUẤT, user chốt lúc duyệt)
+Mode thực thi: <main|subagent> — <lý do & số đo `tdq bench mo-phong`> (ĐỀ XUẤT, user chốt lúc duyệt)
 Trạng thái plan: CHỜ DUYỆT
 
 > **Tóm tắt dễ hiểu:** <2–3 câu (<= 120 từ, <= 35 từ/câu, 0 bọc code quanh số hay đường dẫn): chia đợt ra sao → kết quả thế nào>.
@@ -41,6 +41,7 @@ Trạng thái plan: CHỜ DUYỆT
 2. Checkbox: `[ ]` chưa làm · `[~]` đang làm · `[>]` giao subagent (`Workspace: branch`) · `[x]` xong (test đỏ trước → code → test xanh → tick `[x]` ngay).
 3. Chạy `tdq_test.py vung-cham` mỗi bước (trọn bộ ở QC); không để sót `.pyc`; test chạm state dùng `TDQ_PROJECT_DIR=<tmp>`.
 4. QC FAIL → thêm `- [ ] **QCn.1**` (tối đa 3 vòng); tuân thủ `ANTI-1..ANTI-6`; không tự commit/push.
+5. Nếu thêm/sửa module kiến trúc lõi, CLI, hook, rule/skill hoặc luồng workflow: bắt buộc có task cập nhật Master Registry (`tdq archify sync-master`), bảo đảm `0 coverage_gaps` và `0 spine_errors` qua `tdq archify status` trước QC PASS.
 
 ## Thiết kế Trước vs Sau
 | Khía cạnh | Hiện trạng (Trước) | Thiết kế mới (Sau) |
@@ -95,3 +96,7 @@ Liệt kê từng hạng mục §6 Spec + lệnh kiểm:
 ```
 
 Mark `[x]` as each item PASSes with evidence in `docs/tdq/qc/<slug>.md`.
+
+## Planning & Mode Notes
+- **Pass-1 Scaffolder:** Run `tdq plan --files <targets> --from-spec <spec>` and `tdq plan --emit-cards --files <targets> --from-spec <spec>` before Pass-2 details; answer all 5 Semantic Self-Review questions (`Q1..Q5`) as PASS before presenting.
+- **Hidden `phase="mode"`:** If the user approves the plan without specifying `--mode`, run `tdq state modes --json`, present selectable modes (`chon_duoc: true`) in plain chat, STOP, then record `tdq state approve plan --mode <mode> --by "<choice>"`.

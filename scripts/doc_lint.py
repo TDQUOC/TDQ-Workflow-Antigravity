@@ -1002,6 +1002,32 @@ CLI_DOC_SCENARIO_MAX_LINES = 40
 _CLI_SCRIPT_RE = re.compile(
     r"(?:^|[\s`\"'(|])(?:\./)?scripts/([A-Za-z0-9_.-]+\.py)\b(.*)"
 )
+_CLI_TDQ_RE = re.compile(
+    r"(?:^|[\s`\"'(|\$])tdq\s+([A-Za-z][A-Za-z0-9_-]*)\b(.*)$"
+)
+_TDQ_GROUP_SCRIPTS = {
+    "state": "tdq_state.py", "state-get": "tdq_state.py", "state-next": "tdq_state.py",
+    "finish": "tdq_finish.py", "lint": "doc_lint.py", "doc-lint": "doc_lint.py",
+    "mcp": "mcp_policy.py", "mcp-policy": "mcp_policy.py",
+    "budget": "token_budget.py", "token-budget": "token_budget.py",
+    "domains": "tdq_domains.py", "domains-route": "tdq_domains.py",
+    "ccr": "tdq_ccr.py", "archify": "tdq_archify.py", "archify-hash": "tdq_archify.py",
+    "plan": "tdq_plan_scaffold.py", "skill": "skill_inventory.py",
+    "doc": "tdq_doc_server.py", "url": "tdq_doc_server.py", "timing": "tdq_timing.py",
+    "config": "tdq_config.py", "lease": "tdq_lease.py", "readiness": "tdq_readiness.py",
+    "lsp": "tdq_lsp.py", "team": "tdq_team.py", "test": "tdq_test.py",
+    "setup": "tdq_setup.py", "vision-diff": "tdq_vision_diff.py",
+    "simulate": "tdq_simulate_verify.py", "graphify": "tdq_graphify.py",
+    "i18n-check": "i18n_check.py", "devtool-mcp": "tdq_devtool_mcp.py",
+    "bench": "tdq_bench.py",
+}
+_TDQ_EXTRA_FLAGS = {
+    "lint": {"--pair", "--help", "--version"},
+    "doc-lint": {"--pair", "--help", "--version"},
+    "state": {"--cwd", "--json", "--expect-version", "--help", "--version"},
+    "mcp": {"--cwd", "--json", "--schema-json", "--profile", "--help", "--version"},
+    "budget": {"--kiem", "--goc", "--help", "--version"},
+}
 _CLI_FLAG_RE = re.compile(r"^(--[A-Za-z0-9][A-Za-z0-9-]*)(?:=.*)?$")
 _CLI_FLAG_SCAN_RE = re.compile(r"--[A-Za-z0-9][A-Za-z0-9-]*")
 _CLI_SHELL_SPLIT_RE = re.compile(r"\s*(?:&&|\|\||[;|#])\s*")
@@ -1087,7 +1113,7 @@ def _parse_script_flags(source: str) -> tuple[set[str], set[str], bool]:
 
 def _help_cli_flags(script_path: str, subcommand: str | None) -> set[str]:
     """Probe `<script> [subcommand] --help` safely to catch dynamic argparse options."""
-    cmd = [sys.executable, script_path]
+    cmd = [sys.executable, "-B", script_path]
     if subcommand:
         cmd.append(subcommand)
     cmd.append("--help")
@@ -1142,40 +1168,50 @@ def _tokenize_cli_tail(raw_tail: str) -> tuple[str | None, list[str]]:
     return subcommand, flags
 
 
-def _extract_cli_invocations(line: str, is_fenced: bool) -> list[tuple[str, str | None, list[str]]]:
-    """Extract (script_name, subcommand, [--flags]) invocations from one markdown line."""
+def _extract_cli_invocations(line: str, is_fenced: bool) -> list[tuple[str, str | None, list[str], str | None]]:
+    """Extract (script_name, subcommand, [--flags], tdq_group) invocations from one markdown line."""
     segments = [line] if is_fenced else [
         *[m.group(0)[1:-1] for m in INLINE_CODE.finditer(line)],
         INLINE_CODE.sub(" ", line),
     ]
-    found: list[tuple[str, str | None, list[str]]] = []
+    found: list[tuple[str, str | None, list[str], str | None]] = []
     for seg in segments:
         match = _CLI_SCRIPT_RE.search(seg)
-        if not match:
+        if match:
+            subcommand, flags = _tokenize_cli_tail(match.group(2))
+            found.append((match.group(1), subcommand, flags, None))
             continue
-        subcommand, flags = _tokenize_cli_tail(match.group(2))
-        found.append((match.group(1), subcommand, flags))
+        tdq_m = _CLI_TDQ_RE.search(seg)
+        if tdq_m:
+            group = tdq_m.group(1).lower()
+            script_name = _TDQ_GROUP_SCRIPTS.get(group)
+            if script_name:
+                subcommand, flags = _tokenize_cli_tail(tdq_m.group(2))
+                found.append((script_name, subcommand, flags, group))
     return found
 
 
-def _check_cli_invocation(doc: Doc, idx: int, invocation: tuple[str, str | None, list[str]],
+def _check_cli_invocation(doc: Doc, idx: int, invocation: tuple[str, str | None, list[str], str | None],
                           effective_root: str | None, out: list[str]) -> None:
-    """Validate one extracted `scripts/<name>.py` invocation against `effective_root`."""
-    script_name, subcommand, flags = invocation
+    """Validate one extracted `scripts/<name>.py` or `tdq <group>` invocation against `effective_root`."""
+    script_name, subcommand, flags, tdq_group = invocation
     script_path = _resolve_cli_script(script_name, effective_root)
     if not script_path:
         _report(out, doc, idx, "R16", f"referenced script `scripts/{script_name}` does not exist")
         return
     valid, has_argparse = _valid_script_flags(script_path, subcommand)
+    if tdq_group is not None:
+        valid = valid | _TDQ_EXTRA_FLAGS.get(tdq_group, {"--cwd", "--json", "--expect-version", "--help", "--version"})
     help_probed = False
+    label = f"tdq {tdq_group}" if tdq_group else f"scripts/{script_name}"
     for flag in flags:
         if flag in valid:
             continue
         if has_argparse and not help_probed:
-            valid.update(_help_cli_flags(script_path, subcommand))
+            valid = valid | _help_cli_flags(script_path, subcommand)
             help_probed = True
         if flag not in valid:
-            _report(out, doc, idx, "R16", f"unknown CLI flag `{flag}` for `scripts/{script_name}`")
+            _report(out, doc, idx, "R16", f"unknown CLI flag `{flag}` for `{label}`")
 
 
 def validate_cli_flags(doc: Doc, repo_root: str | None = None) -> list[str]:
@@ -2155,6 +2191,200 @@ def rule_r18(doc, out):
         _report(out, doc, so_dong - 1, "R18", msg)
 
 
+# --------------------- R19: Spec §1b roadmap & empty §7 open-questions gate
+
+R19_MOC = "2026-12-01-1546"
+_R19_SCOPE_RE = re.compile(r"(?:^|/)docs/tdq/spec/[^/]+$")
+_R19_ALLOW_RE = re.compile(
+    r"<!--\s*(?:(?:doc-lint:\s*)?allow\s+R19(?![0-9])|spec-skip-r19(?![A-Za-z0-9_-]))[^>]*-->"
+)
+_R19_SKIP_RE = re.compile(r"<!--\s*spec-skip-r19(?![A-Za-z0-9_-])[^>]*-->")
+_R19_H2_1B_RE = re.compile(r"^##\s+1b(?:\.|\s|$)", re.IGNORECASE)
+_R19_H2_7_RE = re.compile(r"^##\s+7(?:\.|\s|$)")
+_R19_RESEARCH_RE = re.compile(r"^research(?:\s+web)?$", re.IGNORECASE)
+_R19_INTERVIEW_RE = re.compile(r"^interview$", re.IGNORECASE)
+_R19_VALID_STATUSES = frozenset({"c\u00f3", "b\u1ecf"})
+_R19_PLACEHOLDER_REASONS = frozenset({
+    "", "-", "\u2014", "\u2013", "...", "\u2026", "tbd", "todo", "n/a", "none",
+})
+_R19_ANGLE_PLACEHOLDER_RE = re.compile(r"^<[^>]+>$")
+_R19_EMPTY_7_MARKERS = frozenset({
+    "", "-", "\u2014", "\u2013",
+    "kh\u00f4ng", "kh\u00f4ng c\u00f3",
+    "kh\u00f4ng c\u00f3 c\u00e2u h\u1ecfi c\u00f2n m\u1edf",
+    "kh\u00f4ng c\u00f2n c\u00e2u h\u1ecfi m\u1edf",
+    "r\u1ed7ng", "none", "n/a", "empty", "no open questions",
+})
+
+
+def _r19_bare_is_spec(lines):
+    """Return True when the first Markdown H1 in `lines[:10]` starts with `# SPEC`."""
+    for line in lines[:10]:
+        s = line.lstrip()
+        if s.startswith("# "):
+            return s[2:].strip().upper().startswith("SPEC")
+    return False
+
+
+def _r19_in_scope(ten_file, lines):
+    """Return True when `ten_file` is a spec >= R19_MOC (under docs/tdq/spec/, spec/, or bare `# SPEC`)."""
+    norm = ten_file.replace("\\", "/")
+    ten = posixpath.basename(norm)
+    if not ten.endswith(".md") or not R14_SLUG.match(ten) or ten[:15] < R19_MOC:
+        return False
+    parent_dir = posixpath.dirname(norm)
+    if not parent_dir:
+        return _r19_bare_is_spec(lines)
+    if "docs/tdq/" in norm:
+        return bool(_R19_SCOPE_RE.search(norm))
+    return posixpath.basename(parent_dir) == "spec"
+
+
+def _r19_has_file_waiver(lines, fenced):
+    """Return True when a non-fenced file-level R19 escape hatch is active."""
+    before_h2 = True
+    for idx, line in enumerate(lines):
+        if fenced[idx]:
+            continue
+        if _R19_SKIP_RE.search(line):
+            return True
+        m = HEADING.match(line)
+        if m and len(m.group(1)) == 2:
+            before_h2 = False
+        if before_h2 and _R19_ALLOW_RE.search(line):
+            nxt = lines[idx + 1].strip() if idx + 1 < len(lines) else ""
+            if idx == 0 or not (_R19_H2_1B_RE.match(nxt) or _R19_H2_7_RE.match(nxt)):
+                return True
+    return False
+
+
+def _r19_line_allowed(lines, fenced, idx):
+    """Return True when line `idx - 1` (non-fenced) carries an R19 allow comment."""
+    return idx > 0 and not fenced[idx - 1] and bool(_R19_ALLOW_RE.search(lines[idx - 1]))
+
+
+def _r19_find_h2_section(clean_lines, fenced, h2_re):
+    """Return (heading_idx, end_idx) for the first level-2 heading matching `h2_re`, else None."""
+    start = None
+    for idx, line in enumerate(clean_lines):
+        if fenced[idx]:
+            continue
+        m = HEADING.match(line)
+        if not m:
+            continue
+        level = len(m.group(1))
+        if start is None:
+            if level == 2 and h2_re.match(line.strip()):
+                start = idx
+        elif level <= 2:
+            return start, idx
+    return (start, len(clean_lines)) if start is not None else None
+
+
+def _r19_validate_1b_row(label, row_idx, cells, lines, fenced, loi):
+    """Validate status (`C\u00d3`/`B\u1ece`) and non-placeholder reason for one \u00a71b row."""
+    if _r19_line_allowed(lines, fenced, row_idx):
+        return
+    status = cells[1].replace("*", "").strip("` ").strip() if len(cells) >= 2 else ""
+    if status.lower() not in _R19_VALID_STATUSES:
+        loi.append((
+            row_idx + 1,
+            f"\u00a71b row `{label}` has status {status!r} \u2014 expected C\u00d3 or B\u1ece",
+        ))
+    reason = cells[2].strip() if len(cells) >= 3 else ""
+    clean = reason.strip("`* ").strip()
+    if clean.lower() in _R19_PLACEHOLDER_REASONS or _R19_ANGLE_PLACEHOLDER_RE.match(clean):
+        loi.append((
+            row_idx + 1,
+            f"\u00a71b row `{label}` is missing a concrete reason in column 3",
+        ))
+
+
+def _r19_check_1b(lines, clean_lines, fenced, loi):
+    """Check \u00a71b section exists and contains valid Research and Interview table rows."""
+    sec = _r19_find_h2_section(clean_lines, fenced, _R19_H2_1B_RE)
+    if sec is None:
+        loi.append((1, "spec missing required `\u00a71b` (`## 1b.`) roadmap section"))
+        return
+    sec_start, sec_end = sec
+    if _r19_line_allowed(lines, fenced, sec_start):
+        return
+    seen_research = seen_interview = False
+    for idx in range(sec_start + 1, sec_end):
+        stripped = clean_lines[idx].strip()
+        if fenced[idx] or not stripped.startswith("|"):
+            continue
+        cells = _r14_o(stripped)
+        if not cells or set(cells[0]) <= set("-: "):
+            continue
+        col0 = cells[0].replace("*", "").strip("` ").strip()
+        if _R19_RESEARCH_RE.match(col0):
+            seen_research = True
+            _r19_validate_1b_row("Research", idx, cells, lines, fenced, loi)
+        elif _R19_INTERVIEW_RE.match(col0):
+            seen_interview = True
+            _r19_validate_1b_row("Interview", idx, cells, lines, fenced, loi)
+    if not seen_research:
+        loi.append((sec_start + 1, "\u00a71b roadmap table missing `Research` row"))
+    if not seen_interview:
+        loi.append((sec_start + 1, "\u00a71b roadmap table missing `Interview` row"))
+
+
+def _r19_is_empty_7_line(clean_line):
+    """Return True when a \u00a77 line is blank, divider, single-line `(...)`, or empty marker."""
+    s = clean_line.strip()
+    if not s or re.fullmatch(r"[-*_]{3,}", s):
+        return True
+    if s.startswith("(") and s.endswith(")") and "?" not in s:
+        return True
+    marker = re.sub(r"^\s*[-*]\s+", "", s).strip("`*_ ").rstrip(".").strip().lower()
+    return marker in _R19_EMPTY_7_MARKERS
+
+
+def _r19_check_7(lines, clean_lines, fenced, loi):
+    """Check \u00a77 section exists and contains no unresolved open questions or prose."""
+    sec = _r19_find_h2_section(clean_lines, fenced, _R19_H2_7_RE)
+    if sec is None:
+        loi.append((1, "spec missing required `\u00a77` (`## 7.`) open-questions section"))
+        return
+    sec_start, sec_end = sec
+    if _r19_line_allowed(lines, fenced, sec_start):
+        return
+    for idx in range(sec_start + 1, sec_end):
+        if _r19_line_allowed(lines, fenced, idx):
+            continue
+        if not _r19_is_empty_7_line(clean_lines[idx]):
+            loi.append((
+                idx + 1,
+                "\u00a77 must have no unresolved open questions \u2014 resolve in interview before approving spec",
+            ))
+
+
+def r19_loi(lines_or_text, ten_file):
+    """-> [(line_number, message)] for R19 spec \u00a71b roadmap & empty \u00a77 open-questions gate."""
+    lines = lines_or_text.splitlines() if isinstance(lines_or_text, str) else list(lines_or_text)
+    if not _r19_in_scope(ten_file, lines):
+        return []
+    fenced, clean_lines = _r18_fenced_and_clean(lines)
+    if _r19_has_file_waiver(lines, fenced):
+        return []
+    loi = []
+    _r19_check_1b(lines, clean_lines, fenced, loi)
+    _r19_check_7(lines, clean_lines, fenced, loi)
+    return loi
+
+
+def rule_r19(doc, out):
+    """Enforce \u00a71b roadmap table and empty \u00a77 open questions on spec/ from R19_MOC onward."""
+    abs_norm = os.path.abspath(doc.path).replace("\\", "/")
+    if not _R19_SCOPE_RE.search(abs_norm):
+        return
+    loi = r19_loi(doc.lines, doc.path)
+    _log(f"R19 {os.path.basename(doc.path)} -> {len(loi)} finding(s)")
+    for so_dong, msg in loi:
+        _report(out, doc, so_dong - 1, "R19", msg)
+
+
 def lint_file(path):
     doc = Doc(path)
     out = []
@@ -2165,7 +2395,7 @@ def lint_file(path):
     abs_path = os.path.abspath(path)
     is_output = any(f"{os.sep}{d}{os.sep}" in abs_path for d in OUTPUT_DIRS)
     if is_output:
-        for rule in (rule_r8, rule_r10, rule_r11, rule_r12, rule_r14, rule_r15, rule_r16, rule_r18, rule_cli_docs):
+        for rule in (rule_r8, rule_r10, rule_r11, rule_r12, rule_r14, rule_r15, rule_r16, rule_r18, rule_r19, rule_cli_docs):
             rule(doc, out)
     else:
         for rule in RULES:
@@ -2186,6 +2416,10 @@ def collect(paths):
 
 
 def main(argv):
+    import tdq_rust_cli
+    rust_rc = tdq_rust_cli.try_forward_to_rust_cli("lint", argv)
+    if rust_rc is not None:
+        return rust_rc
     if argv and argv[0] == "--pair":
         if len(argv) != 3:
             print("Usage: doc_lint.py --pair <spec.md> <plan.md>", file=sys.stderr)

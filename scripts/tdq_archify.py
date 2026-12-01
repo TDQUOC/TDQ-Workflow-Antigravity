@@ -1108,12 +1108,24 @@ def _resolve_registry_config(
     if not isinstance(master, dict) or "registry" not in master:
         return None
     reg_cfg = master["registry"]
-    reg_rel = str(reg_cfg["path"]).replace("\\", "/")
-    raw_dir = project_root / reg_rel
-    if raw_dir.is_symlink():
-        raise ValueError(f"Registry path cannot be a symlink: {reg_rel}")
-    reg_dir = raw_dir.resolve()
-    if not _is_within(reg_dir, project_root) or reg_dir == project_root.resolve():
+    if not isinstance(reg_cfg, dict):
+        raise ValueError("master.registry must be a dictionary")
+    raw_path = reg_cfg.get("path")
+    if raw_path is None:
+        raw_path = "docs/tdq/models/registry"
+    if not isinstance(raw_path, str) or "\n" in raw_path or "\r" in raw_path or not archify_registry._is_safe_relative_path(raw_path):
+        raise ValueError(f"master.registry.path must be a safe relative path: {raw_path!r}")
+    reg_rel = raw_path.strip().replace("\\", "/")
+    root = project_root.resolve()
+    cur = root
+    for seg in reg_rel.split("/"):
+        if not seg or seg == ".":
+            continue
+        cur = cur / seg
+        if cur.is_symlink():
+            raise ValueError(f"Registry path cannot contain a symlink: {reg_rel}")
+    reg_dir = cur.resolve()
+    if not _is_within(reg_dir, root) or reg_dir == root:
         raise ValueError(f"Registry path escapes project root: {reg_rel}")
     if not reg_dir.is_dir():
         raise FileNotFoundError(f"Registry directory not found: {reg_dir}")
@@ -1134,19 +1146,33 @@ def _sync_registry_context(
     reg_dir: Path,
     reg_cfg: dict[str, Any],
     project_root: Path,
+    model_data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compute dirty slices and sync registry index BEFORE source fingerprinting."""
     dirty_info = archify_registry.compute_dirty_set(reg_dir, project_root)
     reg_index = archify_registry.sync_registry_index(reg_dir, project_root, include_planned=False)
     nodes, node_paths, _ = archify_registry._load_registry_nodes(reg_dir)
     _verify_node_sources_confined(nodes, project_root)
+    changed_index = False
     if reg_cfg.get("root_flows"):
         missing = [rf for rf in reg_cfg["root_flows"] if rf not in nodes]
         if missing:
             raise ValueError(f"master.registry.root_flows references unknown node(s): {missing}")
-        reg_index["root_flows"] = list(reg_cfg["root_flows"])
+        desired_roots = list(reg_cfg["root_flows"])
+        if reg_index.get("root_flows") != desired_roots:
+            reg_index["root_flows"] = desired_roots
+            changed_index = True
     if reg_cfg.get("max_depth") is not None:
-        reg_index["max_depth"] = int(reg_cfg["max_depth"])
+        desired_depth = int(reg_cfg["max_depth"])
+        if reg_index.get("max_depth") != desired_depth:
+            reg_index["max_depth"] = desired_depth
+            changed_index = True
+    if changed_index:
+        archify_registry._atomic_write_json(reg_dir / "index.json", reg_index)
+    if isinstance(model_data, dict):
+        cov = archify_registry.evaluate_master_coverage(model_data, reg_dir, project_root)
+        if cov["enabled"] and not cov["ok"]:
+            raise ValueError("Master coverage gate failed: " + "; ".join(cov["reasons"][:10]))
     _log(f"registry pre-sync: nodes={len(nodes)} dirty_slices={dirty_info['dirty_slices']}")
     return {
         "reg_dir": reg_dir,
@@ -1549,7 +1575,7 @@ def sync_master(
     staging_dir.mkdir(parents=True, exist_ok=True)
     try:
         reg_pair = _resolve_registry_config(validated_model, project_root)
-        reg_ctx = _sync_registry_context(reg_pair[0], reg_pair[1], project_root) if reg_pair else None
+        reg_ctx = _sync_registry_context(reg_pair[0], reg_pair[1], project_root, validated_model) if reg_pair else None
         published_index = _execute_sync_staging(
             project_root, dest_dir, staging_dir, model_file, validated_model, reg_ctx, quality, incremental, full
         )
@@ -1562,6 +1588,33 @@ def sync_master(
     finally:
         if staging_dir.exists():
             shutil.rmtree(staging_dir, ignore_errors=True)
+
+
+def _apply_master_coverage_check(
+    project_root: Path,
+    status_val: str,
+    reasons: list[str],
+) -> tuple[str, bool, list[str], list[str]]:
+    """Evaluate coverage_contract when present in docs/tdq/models/master.model.json."""
+    model_path = project_root / "docs" / "tdq" / "models" / "master.model.json"
+    if not model_path.is_file():
+        return status_val, False, [], []
+    try:
+        model_data = json.loads(model_path.read_text(encoding="utf-8"))
+        reg_pair = _resolve_registry_config(model_data, project_root)
+        if not reg_pair:
+            return status_val, False, [], []
+        cov = archify_registry.evaluate_master_coverage(model_data, reg_pair[0], project_root)
+        if not cov.get("enabled"):
+            return status_val, False, [], []
+        if not cov.get("ok"):
+            reasons.extend(cov.get("reasons", []))
+            if status_val == "current":
+                status_val = "stale"
+        return status_val, True, list(cov.get("coverage_gaps", [])), list(cov.get("spine_errors", []))
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        reasons.append(f"Error evaluating master coverage contract: {exc}")
+        return ("invalid" if status_val != "absent" else status_val), True, [], [str(exc)]
 
 
 def check_master_status(project: str | Path | None = None) -> dict:
@@ -1588,11 +1641,16 @@ def check_master_status(project: str | Path | None = None) -> dict:
     except (OSError, ValueError, TypeError) as exc:
         reasons.append(f"Error reading manifest child files: {exc}")
         status_val = "invalid"
-    return {
+    status_val, cov_enabled, gaps, spine_errors = _apply_master_coverage_check(project_root, status_val, reasons)
+    out: dict[str, Any] = {
         "status": status_val,
         "reasons": reasons,
         "manifest_path": manifest_path.relative_to(project_root).as_posix(),
     }
+    if cov_enabled:
+        out["coverage_gaps"] = gaps
+        out["spine_errors"] = spine_errors
+    return out
 
 
 def _check_bundle_child_tampering(man_path: Path) -> list[str]:
@@ -2128,6 +2186,10 @@ def _build_cli_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     """CLI entrypoint for tdq_archify."""
+    import tdq_rust_cli
+    rust_rc = tdq_rust_cli.try_forward_to_rust_cli("archify", sys.argv[1:])
+    if rust_rc is not None:
+        return rust_rc
     parser = _build_cli_parser()
     args = parser.parse_args()
     handlers = {

@@ -1,9 +1,9 @@
 {
   "name": "tdq-workflow-agy",
   "displayName": "TDQ Workflow (Antigravity)",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "repository": "https://github.com/TDQUOC/TDQ-Workflow-Antigravity",
-  "description": "AGY-Native v2.1.0 engineering workflow for Google Antigravity: zero-ceremony Fast Path, guided Deep Path (spec -> plan -> implement -> QC -> report), direct O(1) Rust hooks, LSP-first search, and Archify deliverables.",
+  "description": "AGY-Native v2.2.0 engineering workflow for Google Antigravity: zero-ceremony Fast Path, guided Deep Path (analyze -> spec -> plan -> implement -> QC -> report), direct O(1) Rust hooks, LSP-first search, and Archify deliverables.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "/tdq-deep Open or resume a TDQ Deep Path / Express engineering request",
