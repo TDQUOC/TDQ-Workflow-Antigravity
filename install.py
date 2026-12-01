@@ -125,8 +125,8 @@ def _is_temp_binary_path(candidate: Path) -> bool:
         return False
 
 
-def _read_expected_version(hint_dir: Path | None = None, default: str = "2.1.0") -> str:
-    """Read expected plugin version from plugin.json, defaulting to 2.1.0."""
+def _read_expected_version(hint_dir: Path | None = None, default: str = "2.2.0") -> str:
+    """Read expected plugin version from plugin.json, defaulting to 2.2.0."""
     candidates = []
     if hint_dir is not None:
         candidates.append(hint_dir / "plugin.json")
@@ -283,6 +283,39 @@ def _try_cargo_build_fallback(
     return None
 
 
+def _install_tdq_cli_alias(
+    native_bin: Path,
+    installed_dir: Path,
+    local_bin_dir: Path | None = None,
+) -> Path | None:
+    """Create `tdq` / `tdq.exe` multi-call alias next to native_bin and in ~/.local/bin."""
+    if not native_bin.is_file():
+        return None
+    alias_name = "tdq.exe" if platform.system() == "Windows" else "tdq"
+    sibling_alias = native_bin.parent / alias_name
+    _copy_file_safe(native_bin, sibling_alias)
+    if platform.system() != "Windows":
+        try:
+            sibling_alias.chmod(0o755)
+        except OSError:
+            pass
+    if os.environ.get("TDQ_KHONG_CHAM_MAY") == "1" and local_bin_dir is None:
+        return sibling_alias
+    user_bin = local_bin_dir if local_bin_dir is not None else (Path.home() / ".local" / "bin")
+    user_bin.mkdir(parents=True, exist_ok=True)
+    user_alias = user_bin / alias_name
+    if platform.system() != "Windows":
+        try:
+            if user_alias.exists() or user_alias.is_symlink():
+                user_alias.unlink()
+            os.symlink(native_bin, user_alias)
+            return user_alias
+        except OSError:
+            pass
+    _copy_file_safe(native_bin, user_alias)
+    return user_alias
+
+
 def _adjust_hooks_for_platform(installed_dir: Path, repo_root: Path | None = None) -> None:
     """Verify native tdq-dispatch binary (with optional cargo build fallback) and rewrite hooks.json."""
     hooks_file = installed_dir / "hooks.json"
@@ -292,10 +325,12 @@ def _adjust_hooks_for_platform(installed_dir: Path, repo_root: Path | None = Non
     expected_version = _read_expected_version(installed_dir)
     native_bin, direct_prefix = _prepare_native_binary(bin_dir, installed_dir)
     if native_bin and smoke_test_rust_binary(native_bin, expected_version=expected_version):
+        _install_tdq_cli_alias(native_bin, installed_dir)
         _rewrite_hooks_command_prefix(hooks_file, direct_prefix)
         return
     built_bin = _try_cargo_build_fallback(installed_dir, repo_root or ROOT_DIR, expected_version)
     if built_bin is not None:
+        _install_tdq_cli_alias(built_bin, installed_dir)
         _rewrite_hooks_command_prefix(hooks_file, direct_prefix)
         return
     msg = (

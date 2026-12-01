@@ -1,27 +1,30 @@
 ---
 name: tdq-plan
-description: Convert an approved TDQ spec into a verified checkbox plan with wave benchmark, then present it in plain chat for approval.
+description: Ground and convert an approved TDQ spec into a verified checkbox plan with wave benchmark, then present in plain chat for approval.
 ---
 
 # TDQ Plan & Wave Benchmark
 
 ## Steps
-1. Author `docs/tdq/plan/<slug>.md` following [plan-template.md](references/plan-template.md):
-   - Include `> **Tóm tắt dễ hiểu:**` callout, `## Phân bổ Model & Effort`, Before vs After table, Ownership Map, and `## Cụm song song`.
-   - Order phases (`P1..Pn`) with tasks (`- [ ] **T1.1** (eNm) ... — Test: <cmd>`), explicit `Req:`, `Chạm:`, `Cần:`, `EARS`, real assertions, and `Dùng:` skill contracts (`<= 30` lines/task). Use `[~]` in-progress, `[>]` dispatched to subagent, `[x]` done.
-   - Mirror all `§6` DoD items verbatim (`- [ ] Q1..Qn`).
-2. Verify plan structure, contracts, and wave graph:
-   - `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_plan_scaffold.py" --verify-plan <plan> --from-spec <spec>` (`errors=0`)
-   - `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_plan_scaffold.py" --check-wave <plan>` (`errors=0`)
-   - `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/doc_lint.py" <plan>` and `doc_lint.py --pair <spec> <plan>` (`exit 0`)
-3. Size parallel execution mode after `check-wave`:
-   - `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_state.py" set plan_file=<plan>`
-   - Inspect `tdq_team.py assign`, `wave`, and `tdq_bench.py simulate` (`subagent` when `>= 2` disjoint parallel tasks span independent modules; else `main`).
-4. Compute web URLs and finish the turn:
-   - `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_doc_server.py" url <plan> <spec>`
-   - `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_finish.py" --files <plan> --log "Completed plan" --phase plan`
-5. Present a User-First natural summary, Mermaid wave diagram, Wave/Model table, and `subagent` vs `main` recommendation in a plain chat turn. Place clickable `file:///` and live Tailscale/LAN HTTP URLs side by side for every `.md`/`.html` file, then STOP (never call `ask_question` at this gate).
-6. Upon user's reply in chat, run `tdq-deep` Build Execution immediately in the same turn.
+1. **Ground Before Drafting & Research Anytime:**
+   - Read approved Spec (`§2b`, `§3b`, `§3c`, `§5`, `§6`). Run `LSP` `find_references` (plus `Grep` / `Graphify`) on every target symbol before listing `Chạm:` <!-- i18n-allow --> paths (never guess symbols or call-sites).
+   - Use `tavily-primary` / `search_web` / official docs (or read-only `tdq-explorer`) for unfamiliar external APIs. If a new ambiguity surfaces, disambiguate via `ask_question` and update Brief/Spec before presenting.
+2. **Two-Pass Draft** `docs/tdq/plan/<slug>.md` via [plan-template.md](references/plan-template.md):
+   - **Pass 1:** Draft `> **Tóm tắt dễ hiểu:**` <!-- i18n-allow -->, `## Phân bổ Model & Effort` <!-- i18n-allow -->, Before vs After table, `Ownership Map`, and task DAG (`Chạm:`/`Cần:`/`Test:`, `(eNm)`, split `> 300` LOC). Run `tdq plan --files <targets> --from-spec <spec>` and `tdq plan --emit-cards --files <targets> --from-spec <spec>` to extract real AST/spec anchors.
+   - **Pass 2:** Populate tasks (`<= 30` lines/task, cap `35`, EARS, real assertions, `Dùng:` <!-- i18n-allow --> contracts, `## Cụm song song` <!-- i18n-allow -->, `## Luật file nóng` <!-- i18n-allow -->, verbatim `- [ ] Q1..Qn`). Use `[~]` in-progress, `[>]` dispatched, `[x]` done.
+3. **Verify & 5-Question Semantic Self-Review:**
+   - Run `tdq plan --verify-plan <plan> --from-spec <spec>`, `tdq plan --check-wave <plan>`, `tdq lint <plan>`, and `tdq lint --pair <spec> <plan>` (`exit 0`).
+   - Confirm 5 **Semantic Self-Review** checks PASS: (1) Isolation (self-contained cards), (2) Contracts (`Ownership Map` + `Consumes`/`Produces`), (3) DAG & Waves (acyclic `Cần:` <!-- i18n-allow -->, disjoint same-wave files), (4) Oracles (`Test:` rejects dummy stubs), (5) Shape & Budget (`<= 30` lines/task, 0 placeholders).
+4. **Size Mode & Register:**
+   - Run `tdq state set plan_file=<plan>`.
+   - Run `tdq team assign`, `tdq team wave`, and `tdq bench mo-phong --plan <plan> --thuc-do <json> --he-so-agent 1.5` (`subagent` when disjoint parallel waves win on measured `T_team` vs `T_main`; else `main`).
+5. **Compute URLs & Finish Phase:**
+   - Run `tdq doc url <plan> <spec>` and `tdq finish --files <plan> --log "Completed plan" --phase plan`.
+6. **Present in Plain Chat (Approval Gate):**
+   - Present a User-First natural summary, Mermaid wave diagram, Wave/Model table, and `subagent` vs `main` recommendation in a plain chat turn. Place clickable `file:///` and live Tailscale/LAN HTTP URLs side by side for every `.md`/`.html` file, then STOP (never call `ask_question` at this gate).
+7. **Mode Settlement & One-Turn Handoff to `tdq-deep`:**
+   - If the user's reply specifies a mode, run `tdq state approve plan --by "<choice>" --mode <main|subagent>` and invoke `tdq-deep` immediately in the same turn to run `implement -> qc -> report` E2E.
+   - If the user omits a mode, `approve plan --by "<choice>"` enters `phase="mode"`: run `tdq state modes --json`, present selectable modes (`chon_duoc: true`) in plain chat, STOP, then run `approve plan --mode <mode> --by "<choice>"` and invoke `tdq-deep` (never call `set phase=implement`).
 
-Done when: `docs/tdq/plan/<slug>.md` passes `--verify-plan`, `--check-wave`, `doc_lint.py`, and `--pair`.
-Next step: present summary + clickable link in a plain chat turn, wait for user's reply in chat, then run `tdq-deep`.
+Done when: `docs/tdq/plan/<slug>.md` passes `--verify-plan`, `--check-wave`, `tdq lint`, `--pair`, and 5-Question Self-Review.
+Next step: present summary + clickable links in a plain chat turn, wait for user's reply in chat, settle mode if needed, then run `tdq-deep`.

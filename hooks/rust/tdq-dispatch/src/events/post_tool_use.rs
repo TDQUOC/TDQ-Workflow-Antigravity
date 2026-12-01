@@ -135,10 +135,7 @@ fn extract_subagent_role_arg(norm: &NormalizedToolCall, payload: &HookPayload) -
         }
     }
     payload
-        .agent_type
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .effective_agent_type()
         .map(str::to_string)
 }
 

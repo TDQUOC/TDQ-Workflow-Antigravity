@@ -1,7 +1,7 @@
 # Soul — the root law of TDQ Workflow
 <!-- muc-luc-dong:
   Table of contents=12-20 · The four principles=21-22 · 1. What the harness is for=23-29 ·
-  2. Priority order: chất lượng > runtime > context cost=30-46 ·
+  2. Priority order: chất lượng > runtime > context cost=30-46 · i18n-allow
   3. Write for the weakest model=47-55 · 4. Scope=56-67 · When it applies=68-76 · What to do=77-97 ·
   Which tier a law belongs to=98-117 · Clean Code Invariants=118-139 · Self-check=140
 -->
@@ -25,7 +25,7 @@ is the law that gets fixed; soul does not. Changing soul requires the user's app
 The harness exists to help a dev use AI to produce better, more finished results. Quality over
 quantity: one product that runs correctly, reads well and survives is worth more than many
 half-done ones. Every explanation, chat reply and report must stay simple, easy to understand,
-concise, yet visual and complete in information (`đơn giản, dễ hiểu, ngắn gọn`, `trực quan, đầy đủ thông tin`).
+concise, yet visual and complete in information (`đơn giản, dễ hiểu, ngắn gọn`, `trực quan, đầy đủ thông tin`). <!-- i18n-allow -->
 
 ### 2. Priority order: chất lượng > runtime > context cost <!-- i18n-allow: canonical wording -->
 
@@ -62,7 +62,7 @@ opens with the line:
 
 <!-- i18n-allow: khuôn dòng Soul chép nguyên văn vào tài liệu -->
 ```
-Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-conventions/references/soul.md
+Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/references/soul.md
 ```
 
 ## When it applies
@@ -132,10 +132,10 @@ Mandatory structural baselines applicable across all implemented code in TDQ:
    - Never write speculative implementation ahead of a failing test assertion.
 
 4. **Reflective Thought & Hypothesis**:
-   - Trước khi khảo sát mã nguồn: Xác định giả thuyết rõ ràng (đang tìm gì, ở đâu, tại sao). Cấm gọi công cụ dò dẫm mù mờ liên hoàn không có định hướng.
-   - Sau khi đọc mã nguồn: Phải tổng hợp kết quả, kiểm chứng giả thuyết trước khi chuyển bước tiếp theo.
-   - Đọc dải rộng trọn vẹn: Khảo sát một dải đủ rộng (100–300 dòng) bao quát toàn bộ hàm hoặc luồng xử lý; cấm xé vụn thành các lượt đọc 30–50 dòng trượt trùm lặp liên tiếp gây bẫy tự hồi quy (autoregressive attractor).
-   - Chất lượng > Tốc độ: Không bao giờ vội vàng kết luận sửa triệu chứng ngoài da khi chưa hoàn thành truy vết nguyên nhân gốc rễ (Root Cause Analysis - 5 Whys).
+   - Trước khi khảo sát mã nguồn: Xác định giả thuyết rõ ràng (đang tìm gì, ở đâu, tại sao). Cấm gọi công cụ dò dẫm mù mờ liên hoàn không có định hướng. <!-- i18n-allow -->
+   - Sau khi đọc mã nguồn: Phải tổng hợp kết quả, kiểm chứng giả thuyết trước khi chuyển bước tiếp theo. <!-- i18n-allow -->
+   - Đọc dải rộng trọn vẹn: Khảo sát một dải đủ rộng (100–300 dòng) bao quát toàn bộ hàm hoặc luồng xử lý; cấm xé vụn thành các lượt đọc 30–50 dòng trượt trùm lặp liên tiếp gây bẫy tự hồi quy (autoregressive attractor). <!-- i18n-allow -->
+   - Chất lượng > Tốc độ: Không bao giờ vội vàng kết luận sửa triệu chứng ngoài da khi chưa hoàn thành truy vết nguyên nhân gốc rễ (Root Cause Analysis - 5 Whys). <!-- i18n-allow -->
 
 ## Self-check
 

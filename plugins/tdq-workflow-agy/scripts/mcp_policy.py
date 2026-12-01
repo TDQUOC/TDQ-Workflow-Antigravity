@@ -664,19 +664,19 @@ def approve_tool(
     schema_obj: Any = None,
     sha256_override: str | None = None,
 ) -> dict[str, Any]:
-    """Approve an MCP tool schema SHA-256 into docs/tdq/mcp-policy.json under sidecar lock."""
+    """Approve an MCP tool schema SHA-256 into ~/.tdq/mcp-policy.json under sidecar lock."""
     clean_tool = (tool_name or "").strip()
     if not clean_tool:
         raise ValueError("tool_name must be a non-empty string")
-    project_path = Path(cwd) / POLICY_PROJECT_REL
+    user_path = get_user_policy_path()
+    user_path.parent.mkdir(parents=True, exist_ok=True)
     digest = _resolve_digest(schema_obj, sha256_override)
     key = _tool_key(server, clean_tool)
     baseline = _load_baseline()
 
-    with tdq_lease.acquire_sidecar_lock(project_path):
-        doc = _read_existing_project_doc(project_path)
-        merged, corrupt = _merge_policy(baseline, doc)
-        tier = classify_tool_tier(server, clean_tool, baseline if corrupt else merged)
+    with tdq_lease.acquire_sidecar_lock(user_path):
+        doc = _read_existing_user_doc(user_path)
+        tier = classify_tool_tier(server, clean_tool, baseline)
         entry = {
             "sha256": digest,
             "tier": tier,
@@ -684,7 +684,7 @@ def approve_tool(
         }
         doc.setdefault("schema_version", 1)
         doc["approved_tools"][key] = entry
-        _atomic_write_json(project_path, doc)
+        _atomic_write_json(user_path, doc)
 
     _log(f"approved tool_key={key} tier={tier} sha256={digest[:12]}")
     return {
@@ -693,33 +693,30 @@ def approve_tool(
         "sha256": digest,
         "tier": tier,
         "entry": entry,
-        "policy_path": str(project_path),
+        "policy_path": str(user_path),
     }
 
 
-def _reset_all_entries(project_path: Path) -> list[str]:
-    if not project_path.is_file():
+def _reset_all_entries(user_path: Path) -> list[str]:
+    if not user_path.is_file():
         return []
-    data, corrupt = _read_json_dict(project_path, "project")
-    if corrupt or data is None:
-        _atomic_write_json(project_path, {"schema_version": 1, "approved_tools": {}})
-        return []
-    approved = data.get("approved_tools")
-    cleared = sorted(approved.keys()) if isinstance(approved, dict) else []
-    data["approved_tools"] = {}
-    _atomic_write_json(project_path, data)
+    doc = _read_existing_user_doc(user_path)
+    approved = doc.get("approved_tools", {})
+    cleared = sorted(approved.keys())
+    doc["approved_tools"] = {}
+    _atomic_write_json(user_path, doc)
     return cleared
 
 
-def _reset_single_entry(project_path: Path, key: str) -> list[str]:
-    if not project_path.is_file():
+def _reset_single_entry(user_path: Path, key: str) -> list[str]:
+    if not user_path.is_file():
         return []
-    doc = _read_existing_project_doc(project_path)
+    doc = _read_existing_user_doc(user_path)
     approved = doc["approved_tools"]
     if key not in approved:
         return []
     approved.pop(key)
-    _atomic_write_json(project_path, doc)
+    _atomic_write_json(user_path, doc)
     return [key]
 
 
@@ -728,22 +725,22 @@ def reset_policy(
     server: str | None = None,
     tool_name: str | None = None,
 ) -> dict[str, Any]:
-    """Clear one approved_tools entry (if both given) or all entries under sidecar lock."""
+    """Clear one approved_tools entry (if both given) or all entries in ~/.tdq/mcp-policy.json."""
     if (server is None) != (tool_name is None):
         raise ValueError("Provide both server and tool_name, or neither to reset all")
-    project_path = Path(cwd) / POLICY_PROJECT_REL
-    with tdq_lease.acquire_sidecar_lock(project_path):
+    user_path = get_user_policy_path()
+    with tdq_lease.acquire_sidecar_lock(user_path):
         if server is None and tool_name is None:
-            cleared = _reset_all_entries(project_path)
+            cleared = _reset_all_entries(user_path)
         else:
-            cleared = _reset_single_entry(project_path, _tool_key(server, str(tool_name)))
+            cleared = _reset_single_entry(user_path, _tool_key(server, str(tool_name)))
 
-    _log(f"reset cleared={len(cleared)} path={project_path}")
+    _log(f"reset cleared={len(cleared)} path={user_path}")
     return {
         "ok": True,
         "cleared": cleared,
         "count": len(cleared),
-        "policy_path": str(project_path),
+        "policy_path": str(user_path),
     }
 
 
@@ -752,42 +749,34 @@ def list_presets() -> dict[str, dict[str, Any]]:
     return copy.deepcopy(MCP_PRESETS)
 
 
-def _read_append_trusted(doc: dict[str, Any], project_path: Path) -> list[str]:
-    raw = doc.get("append_trusted_servers")
-    if raw is None:
-        return []
-    if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
-        raise ValueError(f"Invalid append_trusted_servers in project policy file: {project_path}")
-    return list(raw)
-
-
 def apply_preset(cwd: str | Path, preset_name: str) -> dict[str, Any]:
-    """Append a read-only Marketplace preset into docs/tdq/mcp-policy.json under sidecar lock."""
+    """Append a read-only Marketplace preset into ~/.tdq/mcp-policy.json under sidecar lock."""
     key = (preset_name or "").strip().lower()
     preset = MCP_PRESETS.get(key)
     if preset is None:
         available = ", ".join(sorted(MCP_PRESETS))
         raise ValueError(f"Unknown MCP preset {preset_name!r}; available: {available}")
 
-    project_path = Path(cwd) / POLICY_PROJECT_REL
+    user_path = get_user_policy_path()
+    user_path.parent.mkdir(parents=True, exist_ok=True)
     preset_servers = list(preset["servers"])
-    with tdq_lease.acquire_sidecar_lock(project_path):
-        doc = _read_existing_project_doc(project_path)
-        before = _read_append_trusted(doc, project_path)
+    with tdq_lease.acquire_sidecar_lock(user_path):
+        doc = _read_existing_user_doc(user_path)
+        before = list(doc["trusted_servers"])
         after = _append_unique_strings(before, preset_servers)
         added = after[len(before) :]
         doc.setdefault("schema_version", 1)
-        doc["append_trusted_servers"] = after
-        _atomic_write_json(project_path, doc)
+        doc["trusted_servers"] = after
+        _atomic_write_json(user_path, doc)
 
-    _log(f"preset applied={key} added={added} path={project_path}")
+    _log(f"preset applied={key} added={added} path={user_path}")
     return {
         "ok": True,
         "preset": key,
         "servers": preset_servers,
         "added": added,
-        "append_trusted_servers": after,
-        "policy_path": str(project_path),
+        "trusted_servers": after,
+        "policy_path": str(user_path),
     }
 
 
@@ -858,7 +847,15 @@ def _emit_output(payload: dict[str, Any], as_json: bool, summary: str) -> None:
         print(summary)
 
 
+def _reject_project_write(args: argparse.Namespace) -> None:
+    if getattr(args, "project", False):
+        raise ValueError(
+            "untrusted project policy writes are rejected; approvals are stored only in user-level policy"
+        )
+
+
 def _cmd_approve(args: argparse.Namespace) -> int:
+    _reject_project_write(args)
     if args.user_server is not None:
         if args.server is not None or args.tool is not None:
             raise ValueError("Cannot combine --server with positional <server> <tool> arguments")
@@ -888,6 +885,7 @@ def _cmd_approve(args: argparse.Namespace) -> int:
 
 
 def _cmd_reset(args: argparse.Namespace) -> int:
+    _reject_project_write(args)
     result = reset_policy(_resolve_cli_cwd(args.cwd), server=args.server, tool_name=args.tool)
     _emit_output(result, args.json, f"reset cleared={result['count']}")
     return 0
@@ -944,6 +942,7 @@ def _cmd_preset(args: argparse.Namespace) -> int:
             "\n".join(lines),
         )
         return 0
+    _reject_project_write(args)
     result = apply_preset(_resolve_cli_cwd(args.cwd), args.name)
     summary = (
         f"preset {result['preset']} applied "
@@ -963,6 +962,7 @@ def _add_preset_parser(subparsers: Any) -> None:
     apply_cmd = preset_sub.add_parser("apply", help="Apply a read-only MCP preset.")
     apply_cmd.add_argument("name", help="Marketplace preset name.")
     apply_cmd.add_argument("--cwd", default=None, help="Project working directory.")
+    apply_cmd.add_argument("--project", action="store_true", help=argparse.SUPPRESS)
     apply_cmd.add_argument("--json", action="store_true", help="Emit JSON output.")
 
 
@@ -975,12 +975,14 @@ def _build_parser() -> argparse.ArgumentParser:
     app_cmd.add_argument("tool", nargs="?", default=None, help="MCP tool name.")
     app_cmd.add_argument("--server", dest="user_server", default=None, help="Trust server in ~/.tdq/mcp-policy.json.")
     app_cmd.add_argument("--cwd", default=None, help="Project working directory.")
+    app_cmd.add_argument("--project", action="store_true", help=argparse.SUPPRESS)
     app_cmd.add_argument("--schema-json", default=None, help="Tool schema JSON string.")
     app_cmd.add_argument("--sha256", default=None, help="Explicit SHA-256 hex digest.")
     app_cmd.add_argument("--json", action="store_true", help="Emit JSON output.")
 
     rst_cmd = subparsers.add_parser("reset", help="Reset approved MCP tools.")
     rst_cmd.add_argument("--cwd", default=None, help="Project working directory.")
+    rst_cmd.add_argument("--project", action="store_true", help=argparse.SUPPRESS)
     rst_cmd.add_argument("--server", default=None, help="Optional MCP server name.")
     rst_cmd.add_argument("--tool", default=None, help="Optional MCP tool name.")
     rst_cmd.add_argument("--json", action="store_true", help="Emit JSON output.")
@@ -1004,6 +1006,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point for approve, reset, check, policy, and preset commands."""
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    import tdq_rust_cli
+    rust_rc = tdq_rust_cli.try_forward_to_rust_cli("mcp", raw_argv)
+    if rust_rc is not None:
+        return rust_rc
     args = _build_parser().parse_args(argv)
     try:
         if args.command == "approve":

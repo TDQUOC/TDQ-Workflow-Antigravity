@@ -31,7 +31,7 @@ if SCRIPTS_DIR not in sys.path:
 import utf8_io  # noqa: F401 — forces UTF-8 stdio on Windows
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_PLUGIN_VERSION = "2.1.0"
+DEFAULT_PLUGIN_VERSION = "2.2.0"
 DELEGATE_EXIT_CODE = 20
 _CLI_TIMEOUT_SEC = 15.0
 _VERSION_TIMEOUT_SEC = 5.0
@@ -235,7 +235,8 @@ def _run_candidate_binary(
         return None
 
     if proc.returncode == DELEGATE_EXIT_CODE:
-        _log(f"rust cli delegated subcmd={subcmd} (rc={DELEGATE_EXIT_CODE})")
+        if not single_spawn or os.environ.get("TDQ_RUST_CLI_DEBUG") == "1":
+            _log(f"rust cli delegated subcmd={subcmd} (rc={DELEGATE_EXIT_CODE})")
         return None
     return proc.returncode, proc.stdout, proc.stderr
 
@@ -263,3 +264,16 @@ def try_run_rust_cli(
         if res is not None:
             return res
     return None
+
+
+def try_forward_to_rust_cli(subcmd: str, argv: list[str], single_spawn: bool = True) -> int | None:
+    """Delegate a script CLI invocation to `tdq-dispatch cli <subcmd>` and replay stdio/rc."""
+    res = try_run_rust_cli(subcmd, list(argv), single_spawn=single_spawn)
+    if res is None:
+        return None
+    rc, out, err = res
+    if err:
+        sys.stderr.write(err)
+    if out:
+        sys.stdout.write(out)
+    return rc

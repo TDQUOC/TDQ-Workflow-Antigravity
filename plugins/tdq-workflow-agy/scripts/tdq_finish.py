@@ -402,6 +402,10 @@ def parse_args(argv):
 
 
 def main(argv):
+    import tdq_rust_cli
+    rust_rc = tdq_rust_cli.try_forward_to_rust_cli("finish", argv)
+    if rust_rc is not None:
+        return rust_rc
     args = parse_args(argv)
     project = _project_dir()
     files = args.files if args.files is not None else _changed_files(project)

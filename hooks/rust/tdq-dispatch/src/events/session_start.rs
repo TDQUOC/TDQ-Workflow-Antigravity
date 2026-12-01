@@ -397,6 +397,7 @@ fn handle_session_start_silent_on_idle(workspace_root: &Path) -> RouteOutcome {
     if req.is_empty() || phase == "idle" {
         return RouteOutcome::Decided(HookDecision::empty_json());
     }
+    crate::storage::reset_stop_streak(workspace_root);
     let lane = state
         .lane
         .as_deref()
@@ -567,6 +568,42 @@ mod tests {
             }
             RouteOutcome::DelegatePython => panic!("expected inject for open quick request"),
         }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_session_start_silent_on_idle_resets_stop_streak_when_active() {
+        let tmp = std::env::temp_dir().join(format!("tdq_ss_reset_streak_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq")).unwrap();
+        let streak_path = tmp.join("docs/tdq/stop_streak.json");
+        let p = HookPayload::default();
+
+        // Idle -> silent {} and does NOT touch stop_streak
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":null,"phase":"idle"}"#,
+        )
+        .unwrap();
+        fs::write(&streak_path, r#"{"sha":"abc","count":2}"#).unwrap();
+        assert_eq!(
+            handle_session_start_v2(&p, &tmp, HostKind::Agy, true),
+            RouteOutcome::Decided(HookDecision::empty_json())
+        );
+        assert!(fs::read_to_string(&streak_path).unwrap().contains("\"count\":2"));
+
+        // Active non-idle request -> resets stop_streak to 0 and injects [TDQ:NEXT]
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-ss-1","lane":"full","phase":"implement"}"#,
+        )
+        .unwrap();
+        match handle_session_start_v2(&p, &tmp, HostKind::Agy, true) {
+            RouteOutcome::Decided(dec) => assert!(dec.to_json_string().contains("[TDQ:NEXT] req-ss-1")),
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        }
+        assert!(fs::read_to_string(&streak_path).unwrap().contains("\"count\":0"));
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

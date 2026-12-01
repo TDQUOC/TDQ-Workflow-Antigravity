@@ -1393,6 +1393,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for tdq_doc_server."""
     _configure_utf8_streams()
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    import tdq_rust_cli
+    rust_rc = tdq_rust_cli.try_forward_to_rust_cli("doc", raw_argv)
+    if rust_rc is not None:
+        return rust_rc
     parser = _build_arg_parser()
     args = parser.parse_args(argv)
     try:

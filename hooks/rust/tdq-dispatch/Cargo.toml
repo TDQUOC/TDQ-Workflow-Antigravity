@@ -1,6 +1,6 @@
 [package]
 name = "tdq-dispatch"
-version = "2.1.0"
+version = "2.2.0"
 edition = "2021"
 authors = ["TDQ Workflow Team"]
 description = "High-performance standalone hook dispatcher for Antigravity"
@@ -15,8 +15,8 @@ ignore = "0.4"
 memchr = "2.8"
 
 [profile.release]
-opt-level = 3
-lto = "thin"
+opt-level = "s"
+lto = true
 codegen-units = 1
 panic = "abort"
 strip = "symbols"

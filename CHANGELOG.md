@@ -2,6 +2,14 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 2.2.0 — 2026-12-01
+
+Hợp nhất cửa trước Rust `tdq`, nâng cấp Master Architecture Portal 7 luồng kèm cổng khóa độ phủ 123 tệp lõi, và khôi phục trọn vẹn 5 trụ cột hành vi TDQ Workflow giữ hiệu năng O(1) (`2026-12-01-0029-chuyen-lenh-sang-rust`, `2026-12-01-1116-master-arch-portal-rule`, `2026-12-01-1546-restore-tdq-core-behavior`).
+
+- **CLI Rust thống nhất `tdq` (`hooks/rust/tdq-dispatch/`, `scripts/`, `install.py`):** Bổ sung `dispatch_frontdoor` gọi thẳng `tdq <nhóm> <lệnh>` trên 17 nhóm (kèm passthrough `tdq bench` về plugin). Toàn bộ shim `scripts/*.py` gắn `single_spawn=True` và cờ `-B` giữ `0 .pyc`.
+- **Master Portal 7 luồng & Cổng độ phủ 2 lớp (`docs/architecture/`, `docs/tdq/models/registry/`, `archify_status.rs`):** Đặt `flow_master_pipeline` tại `root_flows[0]` nối đủ 6 phân hệ (`75` nút, `39` slice, `index.html < 260 KB`). Cổng kiểm tra Lớp A (Spine/BFS) và Lớp B (`123/123` tệp lõi) chạy đồng nhất Python/Rust (`<= 45 ms`) kèm chặn symlink/tamper.
+- **Khôi phục 5 Trụ cột TDQ, `doc_lint` `R19` & Phanh Rust O(1) (`rules/`, `skills/`, `doc_lint.py`, `pre_tool_use.rs`, `stop_streak.rs`, `protocol.rs`):** Khóa `Ambiguity Gate`, `Research Anytime`, 4 tệp tham chiếu theo pha (`AGENTS.md = 2,463 B` LF) và phỏng vấn 2 tầng. Bổ sung luật `R19` Py↔Rust, vá `reset_stop_streak`/`Stop --deep-only`, phát `[TDQ:ASK]` trực tiếp qua `injectSteps` trên AGY, tách an toàn trường `agent_role`, và biên dịch 3 OS (`119/119` Cargo pass).
+
 ## 2.1.0 — 2026-11-30
 
 Chuẩn hóa toàn diện trải nghiệm đọc tự nhiên 2 vùng và bổ sung cổng kiểm chất lượng nội dung `R18`. Đợt phát hành cũng chuyển mặc định sang Archify Drill-Down 4 tầng có 2 tab Người dùng/Dev, đồng thời bổ sung máy chủ chỉ đọc gắn URL Tailscale/LAN kế bên tệp HTML và Markdown (`2026-11-30-1607-trinh-bay-tu-nhien-archify`).

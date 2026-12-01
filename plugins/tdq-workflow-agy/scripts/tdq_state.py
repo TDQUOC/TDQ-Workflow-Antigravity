@@ -3597,6 +3597,17 @@ def cli(argv):
             if res[0] != 0:
                 sys.exit(res[0])
             return
+    elif cmd in ("next", "set", "init", "approve", "pause", "resume", "lech", "modes", "reset", "phases-doc", "escalate-to-build", "eval-enable", "hotfix", "reset-breaker"):
+        rust_args = [cmd, *argv[1:]]
+        if "--cwd" not in rust_args:
+            rust_args.extend(["--cwd", cwd])
+        res = tdq_rust_cli.try_run_rust_cli("state", rust_args, single_spawn=True)
+        if res is not None:
+            sys.stderr.write(res[2])
+            sys.stdout.write(res[1])
+            if res[0] != 0:
+                sys.exit(res[0])
+            return
 
     if cmd == "next":
         brief = "--brief" in argv[1:]
