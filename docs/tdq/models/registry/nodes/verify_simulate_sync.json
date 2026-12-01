@@ -1,0 +1,98 @@
+{
+  "node_id": "verify_simulate_sync",
+  "title": "Kiểm Định Giả Lập 6 Tầng & Đồng Bộ Plugin Scripts",
+  "subtitle": "tdq_simulate_verify.py · sync_plugin_scripts.py",
+  "depth": 2,
+  "node_kind": "gate_check",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_simulate_verify.py:run_simulate_verify",
+    "ast_symbol_sha256": "6e12bf8e879537b0302d4433a65a89ffa8a21f9e0e97c77069905fb67fc60877",
+    "span_binding": {
+      "path": "scripts/tdq_simulate_verify.py",
+      "line": 1364,
+      "end_line": 1398
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Chạy bộ giả lập kiểm định 6 tầng sau khởi động lại IDE (`tdq_simulate_verify.py`) và kiểm tra/đồng bộ parity giữa `plugins/tdq-workflow-agy/scripts/` với `scripts/` (`sync_plugin_scripts.py`).",
+    "what_goes_where": "tdq_simulate_verify.py thử bắt tay JSON-RPC MCP, cấu hình plugin và mô phỏng hook trong sandbox cô lập; sync_plugin_scripts.py bảo đảm bản sao script dùng chung luôn khớp byte.",
+    "why_it_exists": "Phát hiện sớm lỗi cấu hình MCP, hỏng kết nối stdio JSON-RPC hoặc lệch mã nguồn giữa thư mục plugin và thư mục scripts gốc.",
+    "edge_cases": [
+      "Chế độ check_parity thoát mã khác 0 ngay khi phát hiện bản script plugin bị lệch với `scripts/`.",
+      "Bài kiểm tra JSON-RPC MCP đặt timeout chặt để tránh treo nếu server không phản hồi."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Cấu hình plugin hiện hành, danh sách server MCP và cặp thư mục scripts"
+    ],
+    "outputs": [
+      "Báo cáo đạt/trượt 6 tầng giả lập và trạng thái đồng bộ parity scripts"
+    ],
+    "side_effects": [
+      "Chạy thử tiến trình MCP trong sandbox hoặc sao chép đồng bộ script khi gọi sync_all"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_simulate_verify.py",
+      "line": 1364,
+      "end_line": 1398
+    },
+    {
+      "path": "scripts/sync_plugin_scripts.py",
+      "line": 1,
+      "end_line": 116
+    }
+  ],
+  "reused_by": [
+    "flow_setup_mcp_verify"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "JSON-RPC Handshake",
+    "Parity Sync"
+  ],
+  "algorithm": {
+    "summary": "Thực hiện handshake cô lập 6 tầng và đối chiếu hàm băm SHA-256 giữa hai cây thư mục script.",
+    "steps": [
+      "Thực thi bài kiểm tra bắt tay JSON-RPC MCP và giả lập hook 6 tầng",
+      "Kiểm tra hoặc đồng bộ parity mã nguồn giữa plugin và scripts gốc"
+    ],
+    "complexity": "O(F)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-verify-simulate-sync",
+    "max_cols": 2,
+    "steps": [
+      {
+        "step_id": "st_sim_6",
+        "label": "Giả Lập 6 Tầng MCP",
+        "col": 0,
+        "lane": "main",
+        "summary": "Chạy bộ kiểm định cô lập 6 tầng sau restart gồm bắt tay JSON-RPC MCP, kiểm tra manifest plugin và luồng hook.",
+        "tech_badge": "simulate_verify"
+      },
+      {
+        "step_id": "st_sync_scripts",
+        "label": "Parity Plugin Scripts",
+        "col": 1,
+        "lane": "branch",
+        "summary": "Kiểm tra khớp byte SHA-256 và đồng bộ các script Python giữa plugins/tdq-workflow-agy/scripts/ với scripts/.",
+        "tech_badge": "sync_plugin_scripts"
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_sim_6",
+        "to": "st_sync_scripts"
+      }
+    ]
+  },
+  "requires_subflow": true
+}

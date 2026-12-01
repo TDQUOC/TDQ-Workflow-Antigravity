@@ -41,6 +41,7 @@ Trạng thái plan: CHỜ DUYỆT
 2. Checkbox: `[ ]` chưa làm · `[~]` đang làm · `[>]` giao subagent (`Workspace: branch`) · `[x]` xong (test đỏ trước → code → test xanh → tick `[x]` ngay).
 3. Chạy `tdq_test.py vung-cham` mỗi bước (trọn bộ ở QC); không để sót `.pyc`; test chạm state dùng `TDQ_PROJECT_DIR=<tmp>`.
 4. QC FAIL → thêm `- [ ] **QCn.1**` (tối đa 3 vòng); tuân thủ `ANTI-1..ANTI-6`; không tự commit/push.
+5. Nếu thêm/sửa module kiến trúc lõi, CLI, hook, rule/skill hoặc luồng workflow: bắt buộc có task cập nhật Master Registry (`tdq archify sync-master`), bảo đảm `0 coverage_gaps` và `0 spine_errors` qua `tdq archify status` trước QC PASS.
 
 ## Thiết kế Trước vs Sau
 | Khía cạnh | Hiện trạng (Trước) | Thiết kế mới (Sau) |

@@ -1,0 +1,75 @@
+{
+  "node_id": "search_triangle_rules",
+  "title": "Luật Tam Giác Tìm Kiếm 3 Tầng, Replay & Graphify",
+  "subtitle": "search_rules.py · search_replay.py · tdq_graphify.py",
+  "depth": 3,
+  "node_kind": "decision_branch",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/search_rules.py:quyet_dinh",
+    "ast_symbol_sha256": "d309a180f7b3f2a5ddfba01b6ca50ae4f801f45d340dd5584a1ea045732a3343",
+    "span_binding": {
+      "path": "scripts/search_rules.py",
+      "line": 1019,
+      "end_line": 1057
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Phân loại lệnh tìm mã và quyết định cho phép/chặn (`search_rules.py`), phát lại lịch sử tìm kiếm để kiểm định (`search_replay.py`) và chạy giao dịch trích xuất đồ thị (`tdq_graphify.py`).",
+    "what_goes_where": "search_rules.py định nghĩa mô hình NganSach và quy tắc 3 tầng (LSP -> Grep -> Graphify); search_replay.py đối chiếu quyết định trên transcript thực; tdq_graphify.py cập nhật và kiểm chứng độ tươi đồ thị tri thức.",
+    "why_it_exists": "Bảo toàn chi phí ngữ cảnh khi tra cứu mã nguồn lớn và cung cấp công cụ kiểm chứng lại hiệu quả luật tìm kiếm.",
+    "edge_cases": [
+      "tdq_graphify.py kiểm tra độ tươi freshness trước khi chạy full_extract để tiết kiệm thời gian.",
+      "search_replay.py phân tích telemetry LSP từ transcript để đánh giá tỷ lệ dùng đúng tầng."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Câu lệnh/truy vấn tìm kiếm, tệp transcript phiên hoặc cây mã nguồn"
+    ],
+    "outputs": [
+      "Quyết định cho phép/chặn, bảng thống kê replay hoặc đồ thị Graphify tươi"
+    ],
+    "side_effects": [
+      "Cập nhật dữ liệu đồ thị trong graphify-out/ khi chạy full_extract"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/search_rules.py",
+      "line": 1019,
+      "end_line": 1057
+    },
+    {
+      "path": "scripts/search_replay.py",
+      "line": 1,
+      "end_line": 295
+    },
+    {
+      "path": "scripts/tdq_graphify.py",
+      "line": 1,
+      "end_line": 109
+    }
+  ],
+  "reused_by": [
+    "flow_search_archify"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "3-Tier Search",
+    "Graphify"
+  ],
+  "algorithm": {
+    "summary": "Phân loại truy vấn tìm kiếm theo ngân sách và xác minh tính tươi mới của đồ thị cấu trúc.",
+    "steps": [
+      "Phân loại truy vấn và áp quy tắc 3 tầng trong search_rules.py",
+      "Phát lại transcript kiểm thử chính sách qua search_replay.py",
+      "Trích xuất và xác minh nguồn gốc đồ thị bằng tdq_graphify.py"
+    ],
+    "complexity": "O(F)"
+  }
+}

@@ -4,12 +4,12 @@
     "token": 2310
   },
   "skills/tdq-plan/references/plan-template.md": {
-    "sha256": "1464137459d93fb03d8ee2af4df2565f296abf7f3dd43899022f3d21ef3d5891",
-    "token": 2288
+    "sha256": "26b26f7078eca24c0540f88eef3e8dcee98816661d27c5e10dc0c2e87bbd85cd",
+    "token": 2400
   },
   "skills/tdq-qc-report/references/qc.md": {
-    "sha256": "c6b1631d63db1c86481444aa09668e3fc4c360e61ffc5b57f9163018c26563a0",
-    "token": 1414
+    "sha256": "668ad373ffd0f5e658be69671d27e5ca4789c534ece26d97695f48e417b710bc",
+    "token": 1487
   },
   "skills/tdq-qc-report/references/report-template.md": {
     "sha256": "dae3ad2ea2cb2892da087e340de49aecc691d51b10992647ccf0626b40695c56",

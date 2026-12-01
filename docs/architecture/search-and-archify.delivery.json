@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "receiptId": "925b50d0-2d1d-4a5b-8748-48ede75e8b82",
+  "receiptId": "c5f07405-17e9-4cea-9abd-231409685d3e",
   "status": "current",
   "command": "deliver",
   "type": "architecture",
   "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\models\\search-and-archify.json",
-  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f7fda084f19e4cbb9937710644eb4151\\search-and-archify.html",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.93e7880fbbf34c05ae42cd9aa5d68d80\\search-and-archify.html",
   "specification": {
     "sha256": "da28a34fe219d0ad42fac31aa775d95a84fa17834b6bc6be714232df14d1906a",
     "bytes": 4663

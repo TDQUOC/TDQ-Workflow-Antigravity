@@ -1,0 +1,69 @@
+{
+  "node_id": "life_token_budget",
+  "title": "Khóa Ngân Sách Token Luật & Kiểm Tra i18n",
+  "subtitle": "Chặn phình dung lượng rule và kiểm soát rò rỉ ngôn ngữ",
+  "depth": 3,
+  "node_kind": "gate_check",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/token_budget.py:kiem_khoa",
+    "ast_symbol_sha256": "89d21ad4aaa361590cadf1e9de94b928affd7eadb46efffc8f00f3698388e5a9",
+    "span_binding": {
+      "path": "scripts/token_budget.py",
+      "line": 136,
+      "end_line": 160
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Khóa dấu vân tay và trần token cho từng tệp luật (token_budget.py), đồng thời phát hiện dòng mã nguồn còn lẫn văn bản tiếng Việt ngoài vùng cho phép (i18n_check.py).",
+    "what_goes_where": "token_budget.py so sánh SHA-256 và số token với tệp khóa chuẩn; i18n_check.py phân tích AST/comment để rà soát mã nguồn và khối i18n-allow.",
+    "why_it_exists": "Bảo vệ chi phí ngữ cảnh khởi đầu phiên và đảm bảo quy ước tiếng Anh cho code/CLI, tiếng Việt cho nội dung trình bày.",
+    "edge_cases": [
+      "Các dòng có chú thích # i18n-allow được miễn trừ hợp lệ trong i18n_check.py.",
+      "Sửa tệp luật làm vượt trần token sẽ khiến bước finish/CI báo trượt ngay lập tức."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Tệp luật trong rules/, tệp khóa token và danh sách mã nguồn cần quét"
+    ],
+    "outputs": [
+      "Trạng thái đạt/lệch ngân sách token và danh sách dòng vi phạm i18n"
+    ],
+    "side_effects": [
+      "Có thể tái tạo tệp khóa token khi chạy chế độ cập nhật"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/token_budget.py",
+      "line": 136,
+      "end_line": 160
+    },
+    {
+      "path": "scripts/i18n_check.py",
+      "line": 1,
+      "end_line": 202
+    }
+  ],
+  "reused_by": [
+    "flow_pipeline_lifecycle"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "SHA-256",
+    "AST i18n Audit"
+  ],
+  "algorithm": {
+    "summary": "Đối chiếu hash + số lượng token với mốc khóa và phân loại ngữ cảnh từng dòng mã.",
+    "steps": [
+      "Đo token từng tệp luật và so với ngưỡng khóa trong token_budget.py",
+      "Phân tách code/chuỗi/comment trong mã nguồn để kiểm tra i18n"
+    ],
+    "complexity": "O(F * L)"
+  }
+}

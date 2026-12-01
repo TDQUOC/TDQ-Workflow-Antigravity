@@ -1466,15 +1466,72 @@ def _glob_to_regex(pattern: str) -> re.Pattern[str]:
     return re.compile("".join(out))
 
 
-def _walk_project_rel_files(project_root: Path) -> list[str]:
-    """List sorted POSIX relative file paths excluding cache/VCS/build dirs."""
-    rel_files: list[str] = []
-    for dirpath, dirnames, filenames in os.walk(project_root):
-        dirnames[:] = sorted(d for d in dirnames if d not in _COVERAGE_SKIP_DIRS)
-        cur = Path(dirpath)
+def _extract_coverage_scan_roots(patterns: list[str]) -> list[str] | None:
+    """Return minimal sorted directory/file prefixes for coverage globs, or None for root wildcard."""
+    prefixes: list[str] = []
+    for raw in patterns:
+        norm = str(raw).strip().replace("\\", "/")
+        static_segs: list[str] = []
+        for seg in norm.split("/"):
+            if not seg or seg == ".":
+                continue
+            if "*" in seg or "?" in seg or "[" in seg:
+                break
+            static_segs.append(seg)
+        if not static_segs:
+            return None
+        prefixes.append("/".join(static_segs))
+    kept: list[str] = []
+    for cand in sorted(set(prefixes)):
+        if not any(cand == k or cand.startswith(f"{k}/") for k in kept):
+            kept.append(cand)
+    return kept
+
+
+def _collect_scoped_rel_files(proj_root: Path, rel_target: str, rel_set: set[str]) -> None:
+    """Collect non-symlink POSIX relative paths from a static file or directory prefix."""
+    if any(seg in _COVERAGE_SKIP_DIRS for seg in rel_target.split("/")):
+        return
+    cur = proj_root
+    for seg in rel_target.split("/"):
+        if not seg or seg == ".":
+            continue
+        cur = cur / seg
+        if not cur.exists() or cur.is_symlink():
+            return
+    resolved = cur.resolve()
+    if not _is_within(resolved, proj_root):
+        return
+    if resolved.is_file():
+        rel_set.add(resolved.relative_to(proj_root).as_posix())
+        return
+    for dirpath, dirnames, filenames in os.walk(resolved):
+        cur_dir = Path(dirpath)
+        dirnames[:] = sorted(d for d in dirnames if d not in _COVERAGE_SKIP_DIRS and not (cur_dir / d).is_symlink())
         for fname in sorted(filenames):
-            rel_files.append((cur / fname).relative_to(project_root).as_posix())
-    return rel_files
+            fpath = cur_dir / fname
+            if not fpath.is_symlink():
+                rel_set.add(fpath.relative_to(proj_root).as_posix())
+
+
+def _walk_project_rel_files(project_root: Path, patterns: list[str] | None = None) -> list[str]:
+    """List sorted POSIX relative file paths excluding cache/VCS/build dirs."""
+    proj_root = Path(project_root).resolve()
+    scan_roots = _extract_coverage_scan_roots(patterns) if patterns is not None else None
+    if scan_roots is None:
+        rel_files: list[str] = []
+        for dirpath, dirnames, filenames in os.walk(proj_root):
+            cur = Path(dirpath)
+            dirnames[:] = sorted(d for d in dirnames if d not in _COVERAGE_SKIP_DIRS and not (cur / d).is_symlink())
+            for fname in sorted(filenames):
+                fpath = cur / fname
+                if not fpath.is_symlink():
+                    rel_files.append(fpath.relative_to(proj_root).as_posix())
+        return rel_files
+    rel_set: set[str] = set()
+    for rel_target in scan_roots:
+        _collect_scoped_rel_files(proj_root, rel_target, rel_set)
+    return sorted(rel_set)
 
 
 def _collect_node_bound_paths(nodes: dict[str, dict[str, Any]]) -> set[str]:
@@ -1520,12 +1577,16 @@ def _collect_excluded_files(contract: dict[str, Any], all_files: list[str]) -> t
     """Resolve excluded file paths matching contract.excluded entries with valid reasons."""
     excluded_files: set[str] = set()
     errors: list[str] = []
-    for item in contract.get("excluded") or []:
+    raw_excl = contract.get("excluded")
+    if raw_excl is not None and not isinstance(raw_excl, list):
+        raise ValueError("coverage_contract.excluded must be an array")
+    for item in raw_excl or []:
         if not isinstance(item, dict):
+            errors.append("Excluded entry missing valid reason: ''")
             continue
         pat = str(item.get("path") or "").strip().replace("\\", "/")
         reason = str(item.get("reason") or "").strip()
-        if not pat or len(reason) < 8:
+        if not pat or not _is_safe_relative_path(pat) or len(reason) < 8:
             errors.append(f"Excluded entry missing valid reason: {pat!r}")
             continue
         rx = _glob_to_regex(pat)
@@ -1533,6 +1594,43 @@ def _collect_excluded_files(contract: dict[str, Any], all_files: list[str]) -> t
             if rx.match(rel):
                 excluded_files.add(rel)
     return excluded_files, errors
+
+
+def _validate_runtime_coverage_contract(contract: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """Validate runtime coverage_contract keys, safe relative globs, and non-empty lists."""
+    spine = str(contract.get("master_pipeline_flow") or "").strip()
+    if not spine:
+        raise ValueError("coverage_contract.master_pipeline_flow must be a non-empty string")
+    subs_raw = contract.get("subsystem_flows")
+    if not isinstance(subs_raw, list) or not subs_raw:
+        raise ValueError("coverage_contract.subsystem_flows must be a non-empty array")
+    seen_subs: set[str] = set()
+    for idx, item in enumerate(subs_raw):
+        fid = item.strip() if isinstance(item, str) else ""
+        if not fid or fid == spine or fid in seen_subs:
+            raise ValueError(f"coverage_contract.subsystem_flows[{idx}] invalid or duplicate entry: {item!r}")
+        seen_subs.add(fid)
+    globs_raw = contract.get("required_globs")
+    if not isinstance(globs_raw, list) or not globs_raw:
+        raise ValueError("coverage_contract.required_globs must be a non-empty array")
+    raw_globs: list[str] = []
+    for idx, pat in enumerate(globs_raw):
+        clean_p = pat.strip() if isinstance(pat, str) else ""
+        if not clean_p or not _is_safe_relative_path(clean_p):
+            raise ValueError(f"coverage_contract.required_globs[{idx}] must be safe relative: {pat!r}")
+        raw_globs.append(clean_p)
+    raw_excl = contract.get("excluded")
+    if raw_excl is not None and not isinstance(raw_excl, list):
+        raise ValueError("coverage_contract.excluded must be an array")
+    excl_pats = [
+        str(item.get("path") or "").strip()
+        for item in (raw_excl or [])
+        if isinstance(item, dict)
+        and str(item.get("path") or "").strip()
+        and _is_safe_relative_path(str(item.get("path") or "").strip())
+        and len(str(item.get("reason") or "").strip()) >= 8
+    ]
+    return raw_globs, excl_pats
 
 
 def evaluate_master_coverage(
@@ -1549,14 +1647,15 @@ def evaluate_master_coverage(
             "enabled": False, "ok": True, "spine_errors": [], "orphan_flows": [],
             "coverage_gaps": [], "reasons": [], "total_required": 0, "covered_count": 0, "excluded_count": 0,
         }
+    raw_globs, excl_pats = _validate_runtime_coverage_contract(contract)
     reg_root = Path(registry_dir).resolve()
     proj_root = Path(project_root).resolve()
     nodes, _, existing_index = _load_registry_nodes(reg_root)
     raw_roots = reg_cfg.get("root_flows") or (existing_index.get("root_flows") if existing_index else []) or []
     root_flows = [str(r).strip() for r in raw_roots if str(r).strip()]
     spine_errors, orphan_flows = _evaluate_spine_layer(contract, nodes, root_flows)
-    all_files = _walk_project_rel_files(proj_root)
-    req_regexes = [_glob_to_regex(str(p)) for p in contract.get("required_globs") or []]
+    all_files = _walk_project_rel_files(proj_root, raw_globs + excl_pats)
+    req_regexes = [_glob_to_regex(p) for p in raw_globs]
     required_files = {rel for rel in all_files if any(rx.match(rel) for rx in req_regexes)}
     covered_files = _collect_node_bound_paths(nodes)
     excluded_files, excl_errors = _collect_excluded_files(contract, all_files)

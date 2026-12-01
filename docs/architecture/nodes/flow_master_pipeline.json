@@ -1,0 +1,164 @@
+{
+  "node_id": "flow_master_pipeline",
+  "title": "Luồng Tổng thể Quy trình TDQ Workflow (End-to-End)",
+  "subtitle": "Xương sống End-to-End kết nối 6 phân hệ TDQ",
+  "depth": 1,
+  "node_kind": "flow_root",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
+    "ast_symbol_sha256": "e5d2dca5ef6b2c9bae1aa3aa749c8cd469998c008f64aa1083df578b87ee2e3a",
+    "span_binding": {
+      "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
+      "line": 1,
+      "end_line": 22
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "file_fallback"
+  },
+  "natural_explanation": {
+    "summary": "Điều phối toàn bộ hành trình từ tiếp nhận yêu cầu, phân làn Fast/Express/Deep, thi công qua Rust CLI & Hooks tới QC, Archify và đóng về idle.",
+    "what_goes_where": "Điểm vào từ AGENTS.md phân tách vào 6 luồng phân hệ: Toàn cảnh 5 Tầng, Vòng đời 3 Làn, Cửa trước Rust CLI, Cổng Hook PreToolUse/Stop, Tìm kiếm 3 Tầng & Archify, và Cài đặt/MCP/Kiểm định.",
+    "why_it_exists": "Tạo bản đồ kiến trúc tổng thể một mối, bảo đảm mọi tệp mã nguồn cốt lõi và mọi luồng con đều truy xuất được từ một sơ đồ gốc.",
+    "edge_cases": [
+      "Tạm dừng giữa pha implement bằng cờ implement_pause hoặc tái khám phá ca lệch qua tdq_checkstatus.",
+      "Nếu QC phát hiện lệch được tự chữa lành tối đa 3 vòng trước khi leo thang báo người dùng."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Yêu cầu người dùng, cấu trúc kho mã nguồn và state.json hiện hành"
+    ],
+    "outputs": [
+      "Vòng đời hoàn chỉnh từ analyze/spec/plan/implement/qc/report đến sync-master và idle"
+    ],
+    "side_effects": [
+      "Cập nhật docs/tdq/state.json, docs/architecture/ và worktree registry qua CLI chuẩn"
+    ]
+  },
+  "sources": [
+    {
+      "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
+      "line": 1,
+      "end_line": 22
+    },
+    {
+      "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
+      "line": 1,
+      "end_line": 37
+    },
+    {
+      "path": "scripts/tdq_state.py",
+      "line": 1,
+      "end_line": 3864
+    }
+  ],
+  "reused_by": [
+    "flow_master_pipeline"
+  ],
+  "tech_stack": [
+    "Antigravity 2.0",
+    "Rust tdq-dispatch",
+    "Python 3 Stdlib",
+    "Archify Portal"
+  ],
+  "algorithm": {
+    "summary": "Liên kết 6 chặng tuần tự và phân nhánh bảo vệ từ tiếp nhận đến nghiệm thu và quay vòng về idle.",
+    "steps": [
+      "Tiếp nhận yêu cầu và nạp toàn cảnh 5 tầng luật/kỹ năng/agent",
+      "Phân 3 làn, khóa duyệt Spec/Plan và điều phối đa agent",
+      "Thực thi lệnh qua cửa trước Rust CLI song hành cổng Hook PreToolUse & Stop",
+      "Tìm kiếm 3 tầng, kiểm chứng QC và đồng bộ Archify trước khi đóng về idle"
+    ],
+    "complexity": "O(V + E)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-flow-master-pipeline",
+    "max_cols": 5,
+    "steps": [
+      {
+        "step_id": "st_stage_1",
+        "label": "1. Toàn cảnh 5 Tầng",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "flow_system_overview",
+        "summary": "1. Tiếp nhận & Toàn cảnh 5 Tầng: nạp Rules, Skills, Agents, Domains và nền UTF-8."
+      },
+      {
+        "step_id": "st_stage_2",
+        "label": "2. 3 Làn · Spec · Team",
+        "col": 1,
+        "lane": "main",
+        "target_node_id": "flow_pipeline_lifecycle",
+        "summary": "2. Phân 3 Làn · Spec · Plan · Đa Agent: State Machine, Lint R1–R18, Auto-Skill, Worktree và Finish."
+      },
+      {
+        "step_id": "st_stage_3",
+        "label": "3. Cửa trước Rust CLI",
+        "col": 2,
+        "lane": "main",
+        "target_node_id": "flow_rust_cli",
+        "summary": "3. Thi công qua Cửa trước Rust CLI (Wave 1–3, Group C passthrough, TDQ_RUST_CLI=0)."
+      },
+      {
+        "step_id": "st_stage_4",
+        "label": "Cổng Hook & Verify Stop",
+        "col": 2,
+        "lane": "branch",
+        "target_node_id": "flow_hooks_gates",
+        "summary": "Cổng Hook PreToolUse & Verify Stop qua Rust tdq-dispatch (events/*.rs, command_parser, protocol, lock, storage)."
+      },
+      {
+        "step_id": "st_stage_5",
+        "label": "4. Tìm 3 Tầng · Archify",
+        "col": 3,
+        "lane": "main",
+        "target_node_id": "flow_search_archify",
+        "summary": "4. Tìm kiếm 3 Tầng · QC & Archify: LSP, Grep/RTK, Graphify, Richness/Coverage Gate và Portal lười."
+      },
+      {
+        "step_id": "st_stage_6",
+        "label": "5. Setup · MCP · Về Idle",
+        "col": 4,
+        "lane": "main",
+        "target_node_id": "flow_setup_mcp_verify",
+        "summary": "5. Cài đặt · MCP · Web & Đóng về Nghỉ: Setup, MCP Policy, Doc Server Tailscale/LAN, Test/Eval/Vision."
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_stage_1",
+        "to": "st_stage_2",
+        "label": "phân làn"
+      },
+      {
+        "from": "st_stage_2",
+        "to": "st_stage_3",
+        "label": "thi công"
+      },
+      {
+        "from": "st_stage_3",
+        "to": "st_stage_4",
+        "label": "kiểm cổng"
+      },
+      {
+        "from": "st_stage_3",
+        "to": "st_stage_5",
+        "label": "kiểm chứng"
+      },
+      {
+        "from": "st_stage_4",
+        "to": "st_stage_5",
+        "label": "đạt Stop"
+      },
+      {
+        "from": "st_stage_5",
+        "to": "st_stage_6",
+        "label": "nghiệm thu"
+      }
+    ]
+  },
+  "requires_subflow": true
+}

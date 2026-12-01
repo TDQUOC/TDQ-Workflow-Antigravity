@@ -1,0 +1,75 @@
+{
+  "node_id": "arch_delivery_engine",
+  "title": "Động Cơ Phân Phối CLI Archify & Khởi Chạy Trình Duyệt",
+  "subtitle": "archify_delivery.py · archify_artifacts.py · tdq_archify.py",
+  "depth": 2,
+  "node_kind": "portal_render",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/archify_delivery.py:atomic_delivery",
+    "ast_symbol_sha256": "8aab75d5b5877a0377bee75e31b8af1d4d935fbff67c7ee00fe776631406fb14",
+    "span_binding": {
+      "path": "scripts/archify_delivery.py",
+      "line": 296,
+      "end_line": 313
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Tìm nhị phân công cụ render Archify, thực thi finalize sơ đồ vào staging và giao hàng nguyên tử kèm tự động mở xem trình duyệt.",
+    "what_goes_where": "archify_delivery.py dò đường dẫn engine và đóng gói atomic_delivery; archify_artifacts.py tính manifest/binding SHA-256; tdq_archify.py hợp nhất vào CLI check/render/sync-master/serve.",
+    "why_it_exists": "Chuẩn hóa đường ống xuất bản tài liệu kiến trúc an toàn trên Windows/Linux/macOS kể cả khi chạy ở chế độ tự động.",
+    "edge_cases": [
+      "Kiểm tra môi trường và từ chối nếu tệp HTML đầu ra thiếu phần tử SVG hợp lệ.",
+      "Hỗ trợ lưu dấu vết kiểm chứng manifest để phát hiện tức thì khi tệp đích bị sửa tay."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "File candidate JSON, cấu hình quality/locale và đường dẫn xuất bản đích"
+    ],
+    "outputs": [
+      "Tệp HTML/SVG đã finalize, receipt xác thực và manifest gắn kết tài liệu"
+    ],
+    "side_effects": [
+      "Ghi sản phẩm vào docs/architecture/ hoặc đường dẫn chỉ định và mở URL nếu được yêu cầu"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/archify_delivery.py",
+      "line": 296,
+      "end_line": 313
+    },
+    {
+      "path": "scripts/archify_artifacts.py",
+      "line": 1,
+      "end_line": 1339
+    },
+    {
+      "path": "scripts/tdq_archify.py",
+      "line": 1,
+      "end_line": 2193
+    }
+  ],
+  "reused_by": [
+    "flow_search_archify"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Archify CLI",
+    "Atomic Delivery"
+  ],
+  "algorithm": {
+    "summary": "Dựng lệnh finalize chuẩn, kiểm tra môi trường đầu ra và bàn giao nguyên tử qua manifest.",
+    "steps": [
+      "Kiểm tra nhị phân và chuẩn bị tham số finalize trong archify_delivery.py",
+      "Khóa dấu vân tay nguồn và đóng gói manifest trong archify_artifacts.py",
+      "Điều phối lệnh tổng qua các subcommand của tdq_archify.py"
+    ],
+    "complexity": "O(F)"
+  }
+}

@@ -18,12 +18,12 @@
     "hash_mode": "tree_sitter_ast"
   },
   "natural_explanation": {
-    "summary": "Định dạng thông điệp từ chối có mã TDQ chuẩn, rút gọn khi lặp lại cùng lý do và ghi vào sổ lượt.",
-    "what_goes_where": "Đếm số lần chặn trùng mã/lý do trong lượt, áp dụng format_denial và đặt deny_reason cho Antigravity/Claude.",
-    "why_it_exists": "Giữ thông điệp chặn nhất quán giữa các cổng và tiết kiệm token khi agent lặp lại cùng lỗi.",
+    "summary": "Định dạng thông điệp từ chối có mã TDQ chuẩn, rút gọn khi lặp lại cùng lý do và ghi vào sổ lượt bằng hàm Rust `deny_with_block` cùng `protocol.rs`.",
+    "what_goes_where": "Đếm số lần chặn trùng mã/lý do trong lượt qua storage.rs, nạp hướng dẫn từ gate_guidance.json bằng protocol.rs::load_guidance và xuất HookDecision deny cho host.",
+    "why_it_exists": "Giữ thông điệp chặn nhất quán giữa mọi cổng Rust và tiết kiệm token khi agent lặp lại cùng lỗi.",
     "edge_cases": [
       "Lần đầu phát đủ hướng dẫn sửa; từ lần thứ 2 trở đi rút gọn thành dòng Gỡ nhanh.",
-      "Tham số day_du=True bảo toàn toàn văn câu truy vấn thay thế cho search_gate."
+      "Chế độ day_du bảo toàn toàn văn câu truy vấn thay thế cho cổng gate_search_order."
     ]
   },
   "io_contract": {
@@ -42,6 +42,11 @@
       "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
       "line": 83,
       "end_line": 100
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/protocol.rs",
+      "line": 1,
+      "end_line": 992
     }
   ],
   "reused_by": [
@@ -52,6 +57,7 @@
   "tech_stack": [
     "Rust",
     "tdq-dispatch",
+    "protocol.rs",
     "gate_guidance.json"
   ],
   "algorithm": {

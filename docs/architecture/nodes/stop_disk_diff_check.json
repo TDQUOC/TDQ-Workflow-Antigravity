@@ -19,7 +19,7 @@
   },
   "natural_explanation": {
     "summary": "So sánh digest git status hiện tại với snapshot lúc đầu lượt để phát hiện sửa tệp qua shell.",
-    "what_goes_where": "Đọc repo_sha từ turn_start snapshot và gọi repo_status_digest tại thời điểm Stop.",
+    "what_goes_where": "Đọc repo_sha từ turn_start snapshot trong storage.rs và đối chiếu git status digest ngay trong events/stop_streak.rs::detect_unlogged_edit_block.",
     "why_it_exists": "Bịt lỗ hổng khi agent dùng shell (như sed hoặc python) để sửa code mà không đi qua Edit/Write hook.",
     "edge_cases": [
       "Khi không đọc được digest ở cuối lượt thì ghi cảnh báo và rơi về sổ lượt thay vì chặn nhầm.",

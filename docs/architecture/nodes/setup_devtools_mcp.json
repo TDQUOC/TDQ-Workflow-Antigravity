@@ -1,0 +1,65 @@
+{
+  "node_id": "setup_devtools_mcp",
+  "title": "Quản Lý Chrome DevTools MCP & Hồ Sơ Trình Duyệt Riêng",
+  "subtitle": "tdq_devtool_mcp.py",
+  "depth": 3,
+  "node_kind": "network_rpc",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_devtool_mcp.py:ensure_chrome_running",
+    "ast_symbol_sha256": "6f982a78c6928a83d374462fbf22542b7f2f75ea7e6474c17c2f760f604a820e",
+    "span_binding": {
+      "path": "scripts/tdq_devtool_mcp.py",
+      "line": 362,
+      "end_line": 412
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Kiểm tra cổng CDP, định vị nhị phân Chrome/Edge và tự động khởi chạy hồ sơ trình duyệt cô lập phục vụ Chrome DevTools MCP.",
+    "what_goes_where": "tdq_devtool_mcp.py kiểm tra cấu hình cài đặt, dò cổng debug mở sẵn và khởi động trình duyệt với thư mục profile riêng để không đụng phiên duyệt cá nhân.",
+    "why_it_exists": "Bảo đảm các tác nhân QC hoặc kiểm tra UI web luôn có sẵn kết nối CDP ổn định để chụp màn hình và kiểm tra console/mạng.",
+    "edge_cases": [
+      "Nếu cổng CDP đã sẵn sàng và endpoint phản hồi hợp lệ thì tái sử dụng ngay không mở thêm Chrome.",
+      "Tự động tách biệt thư mục dev profile khỏi hồ sơ trình duyệt chính của người dùng."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Cấu hình bật DevTools MCP, cổng CDP mục tiêu và đường dẫn hồ sơ"
+    ],
+    "outputs": [
+      "Trạng thái sẵn sàng endpoint CDP và thông tin kết nối trình duyệt"
+    ],
+    "side_effects": [
+      "Khởi chạy tiến trình Chrome/Edge với cờ remote debugging khi chưa mở"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_devtool_mcp.py",
+      "line": 362,
+      "end_line": 412
+    }
+  ],
+  "reused_by": [
+    "flow_setup_mcp_verify"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "CDP / Chrome DevTools",
+    "Subprocess"
+  ],
+  "algorithm": {
+    "summary": "Thăm dò cổng TCP/HTTP CDP trước rồi mới khởi tạo trình duyệt cô lập khi cần.",
+    "steps": [
+      "Kiểm tra cổng CDP và xác minh endpoint bằng verify_cdp_endpoint",
+      "Tìm nhị phân trình duyệt và chuẩn bị thư mục dev profile",
+      "Khởi động tiến trình trình duyệt nếu chưa lắng nghe"
+    ],
+    "complexity": "O(1)"
+  }
+}

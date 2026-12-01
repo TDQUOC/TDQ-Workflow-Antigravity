@@ -1108,12 +1108,24 @@ def _resolve_registry_config(
     if not isinstance(master, dict) or "registry" not in master:
         return None
     reg_cfg = master["registry"]
-    reg_rel = str(reg_cfg["path"]).replace("\\", "/")
-    raw_dir = project_root / reg_rel
-    if raw_dir.is_symlink():
-        raise ValueError(f"Registry path cannot be a symlink: {reg_rel}")
-    reg_dir = raw_dir.resolve()
-    if not _is_within(reg_dir, project_root) or reg_dir == project_root.resolve():
+    if not isinstance(reg_cfg, dict):
+        raise ValueError("master.registry must be a dictionary")
+    raw_path = reg_cfg.get("path")
+    if raw_path is None:
+        raw_path = "docs/tdq/models/registry"
+    if not isinstance(raw_path, str) or "\n" in raw_path or "\r" in raw_path or not archify_registry._is_safe_relative_path(raw_path):
+        raise ValueError(f"master.registry.path must be a safe relative path: {raw_path!r}")
+    reg_rel = raw_path.strip().replace("\\", "/")
+    root = project_root.resolve()
+    cur = root
+    for seg in reg_rel.split("/"):
+        if not seg or seg == ".":
+            continue
+        cur = cur / seg
+        if cur.is_symlink():
+            raise ValueError(f"Registry path cannot contain a symlink: {reg_rel}")
+    reg_dir = cur.resolve()
+    if not _is_within(reg_dir, root) or reg_dir == root:
         raise ValueError(f"Registry path escapes project root: {reg_rel}")
     if not reg_dir.is_dir():
         raise FileNotFoundError(f"Registry directory not found: {reg_dir}")
@@ -1141,13 +1153,22 @@ def _sync_registry_context(
     reg_index = archify_registry.sync_registry_index(reg_dir, project_root, include_planned=False)
     nodes, node_paths, _ = archify_registry._load_registry_nodes(reg_dir)
     _verify_node_sources_confined(nodes, project_root)
+    changed_index = False
     if reg_cfg.get("root_flows"):
         missing = [rf for rf in reg_cfg["root_flows"] if rf not in nodes]
         if missing:
             raise ValueError(f"master.registry.root_flows references unknown node(s): {missing}")
-        reg_index["root_flows"] = list(reg_cfg["root_flows"])
+        desired_roots = list(reg_cfg["root_flows"])
+        if reg_index.get("root_flows") != desired_roots:
+            reg_index["root_flows"] = desired_roots
+            changed_index = True
     if reg_cfg.get("max_depth") is not None:
-        reg_index["max_depth"] = int(reg_cfg["max_depth"])
+        desired_depth = int(reg_cfg["max_depth"])
+        if reg_index.get("max_depth") != desired_depth:
+            reg_index["max_depth"] = desired_depth
+            changed_index = True
+    if changed_index:
+        archify_registry._atomic_write_json(reg_dir / "index.json", reg_index)
     if isinstance(model_data, dict):
         cov = archify_registry.evaluate_master_coverage(model_data, reg_dir, project_root)
         if cov["enabled"] and not cov["ok"]:
@@ -1591,7 +1612,7 @@ def _apply_master_coverage_check(
             if status_val == "current":
                 status_val = "stale"
         return status_val, True, list(cov.get("coverage_gaps", [])), list(cov.get("spine_errors", []))
-    except (OSError, ValueError, TypeError) as exc:
+    except (OSError, ValueError, TypeError, KeyError) as exc:
         reasons.append(f"Error evaluating master coverage contract: {exc}")
         return ("invalid" if status_val != "absent" else status_val), True, [], [str(exc)]
 

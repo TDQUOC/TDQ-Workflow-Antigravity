@@ -28,6 +28,7 @@ description: Orchestrate TDQ Express/Deep Path tasks (analyze, build, investigat
 - Execute phases in order: mark `[~]` (or `[>]` when dispatched to subagent), write failing real test (`red`), implement (`<= 50` LOC/fn, `TDQ_LOG=0` toggle), verify green, and tick `[x]` immediately.
 - **Subagent mode (`tdq team`):** Inspect `assign`, `audit`, `wave`; open isolated task branches (`Workspace: branch`, never `share`) via `open`, then `merge` and `clean`.
 - **Threshold deviation:** Record unavoidable DoD deviations with `tdq state lech add --q Qn --nguong "..." --do "..." --chon "..." --ly-do "..."`.
+- **Master Registry gate:** Requests adding or modifying core architecture, CLI, hooks, rules, skills, or workflow stages MUST update `docs/tdq/models/registry/`, run `tdq archify sync-master`, and verify `tdq archify status` reports `status=current` with `coverage_gaps=[]` and `spine_errors=[]` before `qc -> report -> idle`.
 - When all tasks pass, transition `set phase=qc` and invoke `tdq-qc-report`.
 
 ## 4. Status & Timing

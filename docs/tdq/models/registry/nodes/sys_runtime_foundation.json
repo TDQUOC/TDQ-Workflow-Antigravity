@@ -1,0 +1,75 @@
+{
+  "node_id": "sys_runtime_foundation",
+  "title": "Lớp Nền UTF-8, Alias Lệnh CLI & Đo Bề Mặt Ngữ Cảnh",
+  "subtitle": "Chuẩn hóa stdio Windows, phân giải lệnh và đo chi phí token plugin",
+  "depth": 2,
+  "node_kind": "registry_op",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/utf8_io.py:force_utf8",
+    "ast_symbol_sha256": "3c59ea6872920549a6b5eef5d99264d0375b9fd4106d453784ad4c979cc5656b",
+    "span_binding": {
+      "path": "scripts/utf8_io.py",
+      "line": 67,
+      "end_line": 92
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Ép luồng stdin/stdout/stderr về UTF-8 trên Windows, chuẩn hóa alias lệnh CLI cùng Python shim và đo bề mặt ngữ cảnh toàn plugin.",
+    "what_goes_where": "Mọi script Python nạp utf8_io khi khởi động; tdq_ten_lenh.py chuẩn hóa tên lệnh con và cờ ẩn cửa sổ Windows; context_surface.py đo dung lượng rules/MCP/hooks.",
+    "why_it_exists": "Loại bỏ lỗi UnicodeEncodeError khi xử lý tiếng Việt trên Windows và kiểm soát chặt tổng dung lượng token nạp vào LLM.",
+    "edge_cases": [
+      "Trên Windows dùng py -3 và gắn CREATE_NO_WINDOW khi chạy tiến trình con nền.",
+      "context_surface.py đo cả độ tương đồng parity giữa các dispatcher và thuế prefix MCP."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Luồng hệ thống Python, tham số lệnh và thư mục plugin cần đo"
+    ],
+    "outputs": [
+      "Cấu hình stdio UTF-8, tên lệnh chuẩn hóa và bảng thống kê bề mặt ngữ cảnh"
+    ],
+    "side_effects": [
+      "Cấu hình lại sys.stdout/sys.stderr tại runtime của tiến trình Python"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/utf8_io.py",
+      "line": 67,
+      "end_line": 92
+    },
+    {
+      "path": "scripts/tdq_ten_lenh.py",
+      "line": 1,
+      "end_line": 159
+    },
+    {
+      "path": "scripts/context_surface.py",
+      "line": 1,
+      "end_line": 518
+    }
+  ],
+  "reused_by": [
+    "flow_system_overview"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "UTF-8 I/O",
+    "Windows Subprocess"
+  ],
+  "algorithm": {
+    "summary": "Cấu hình bộ đệm UTF-8 an toàn và quét cấu trúc plugin để tính toán dấu chân ngữ cảnh.",
+    "steps": [
+      "Chuyển stdout/stderr sang UTF-8 bằng force_utf8()",
+      "Ánh xạ bí danh lệnh và tìm trình thông dịch Python phù hợp hệ điều hành",
+      "Đo tổng kích thước rules, MCP schema và parity hook bằng context_surface.py"
+    ],
+    "complexity": "O(F)"
+  }
+}

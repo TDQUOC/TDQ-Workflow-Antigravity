@@ -1,0 +1,98 @@
+{
+  "node_id": "life_doc_lint_plan",
+  "title": "Kiểm Định Tài Liệu R1–R18 & Dựng Plan Wave",
+  "subtitle": "Bảo chứng chất lượng Spec, Plan và giới hạn dòng",
+  "depth": 2,
+  "node_kind": "gate_check",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/doc_lint.py:main",
+    "ast_symbol_sha256": "521d6d825c87f55eb741fb4195f3f14766b52015cac7f3764f16b1b75d884b6a",
+    "span_binding": {
+      "path": "scripts/doc_lint.py",
+      "line": 2223,
+      "end_line": 2255
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Thực thi 18 quy tắc kiểm định R1–R18 lên Spec, Plan, Rules, Skills và đối chiếu biểu tượng thật trong codebase trước khi chốt kế hoạch.",
+    "what_goes_where": "doc_lint.py kiểm tra tính nhất quán liên tài liệu (--pair), định dạng task và giới hạn dòng; tdq_plan_scaffold.py trích symbol thật và phân wave không đụng VÙNG FILE.",
+    "why_it_exists": "Ngăn kế hoạch chứa đường dẫn ảo, tên hàm bịa hoặc task phụ thuộc vòng trước khi bước vào pha implement.",
+    "edge_cases": [
+      "Các lỗi mức error trong doc_lint làm cổng finish chặn chuyển pha ngay lập tức.",
+      "Chạy kiểm tra cặp spec-plan (--pair) phát hiện task bị thiếu hợp đồng từ spec."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Tệp Spec, Plan, cấu trúc SKILL.md và mã nguồn mục tiêu"
+    ],
+    "outputs": [
+      "Danh sách vi phạm R1–R18, đồ thị phụ thuộc wave và kết quả xác minh symbol"
+    ],
+    "side_effects": [
+      "Chỉ đọc tài liệu hoặc sinh card/scaffold plan khi gọi lệnh tương ứng"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/doc_lint.py",
+      "line": 2223,
+      "end_line": 2255
+    },
+    {
+      "path": "scripts/tdq_plan_scaffold.py",
+      "line": 1,
+      "end_line": 1180
+    }
+  ],
+  "reused_by": [
+    "flow_pipeline_lifecycle"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Lint R1-R18",
+    "AST Symbol Verify"
+  ],
+  "algorithm": {
+    "summary": "Phân tích cú pháp Markdown + kiểm tra chéo với cây AST của mã nguồn dự án.",
+    "steps": [
+      "Chạy các quy tắc R1–R18 trên Spec, Plan và Skills",
+      "Đối chiếu symbol và tệp trong plan với AST thực tế",
+      "Kiểm tra xung đột VÙNG FILE giữa các task trong cùng một wave"
+    ],
+    "complexity": "O(T * S)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-life-doc-lint-plan",
+    "max_cols": 2,
+    "steps": [
+      {
+        "step_id": "st_lint_r1_18",
+        "label": "Kiểm Định R1–R18",
+        "col": 0,
+        "lane": "main",
+        "summary": "Thực thi 18 quy tắc kiểm định tài liệu doc_lint (giới hạn dòng, cấu trúc spec-plan, liên kết hợp đồng và parity).",
+        "tech_badge": "doc_lint R1-R18"
+      },
+      {
+        "step_id": "st_plan_wave",
+        "label": "Phân Wave & Vùng File",
+        "col": 1,
+        "lane": "branch",
+        "target_node_id": "life_plan_scaffold_detail"
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_lint_r1_18",
+        "to": "st_plan_wave"
+      }
+    ]
+  },
+  "requires_subflow": true
+}

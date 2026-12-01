@@ -1,0 +1,66 @@
+{
+  "node_id": "setup_doc_server",
+  "title": "Máy Chủ Xem Tài Liệu Chỉ Đọc & Định Tuyến Tailscale/LAN",
+  "subtitle": "tdq_doc_server.py",
+  "depth": 2,
+  "node_kind": "network_rpc",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_doc_server.py:ensure_server",
+    "ast_symbol_sha256": "822012cb56b3c57ab67e91a6dcf5f3f03367f31a93b8cd0f6ea798945bed2525",
+    "span_binding": {
+      "path": "scripts/tdq_doc_server.py",
+      "line": 1089,
+      "end_line": 1108
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Khởi chạy máy chủ HTTP chỉ đọc phục vụ các tệp `.html`/`.md`/`.svg`, chuyển đổi Markdown sang HTML trực tiếp và tự nhận diện IP Tailscale/LAN để tạo URL xem từ xa.",
+    "what_goes_where": "tdq_doc_server.py kiểm soát chặt danh sách địa chỉ bind hợp lệ, khởi động tiến trình nền hoặc tái sử dụng server đang chạy và sinh URL khớp với doc_cmd.rs.",
+    "why_it_exists": "Cho phép người dùng mở tài liệu spec, plan, báo cáo và Archify Portal từ máy trạm hoặc điện thoại qua Tailscale/LAN một cách an toàn.",
+    "edge_cases": [
+      "Chặn tuyệt đối các đường dẫn vượt ra khỏi thư mục dự án (path traversal) và kiểm tra symlink.",
+      "Ưu tiên dải IP Tailscale CGNAT 100.64.0.0/10 trước LAN RFC1918 khi tạo URL chia sẻ."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Đường dẫn tệp tài liệu trong dự án và yêu cầu ensure/status/stop/url"
+    ],
+    "outputs": [
+      "URL Tailscale/LAN hợp lệ và trạng thái tiến trình HTTP preview"
+    ],
+    "side_effects": [
+      "Khởi chạy hoặc dừng HTTP daemon chỉ đọc và ghi PID/trạng thái runtime"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_doc_server.py",
+      "line": 1089,
+      "end_line": 1108
+    }
+  ],
+  "reused_by": [
+    "flow_setup_mcp_verify"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "HTTP Server",
+    "Tailscale / LAN",
+    "Markdown Render"
+  ],
+  "algorithm": {
+    "summary": "Xác thực địa chỉ bind, tái sử dụng server khỏe mạnh qua probe HTTP và chuẩn hóa URL theo giao diện mạng.",
+    "steps": [
+      "Kiểm tra server đang chạy hay cần khởi động mới qua ensure_server",
+      "Phát hiện địa chỉ Tailscale/LAN qua resolve_preview_host",
+      "Phục vụ tệp tĩnh an toàn hoặc render Markdown sang HTML chỉ đọc"
+    ],
+    "complexity": "O(1)"
+  }
+}

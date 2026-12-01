@@ -1,0 +1,69 @@
+{
+  "node_id": "setup_status_html",
+  "title": "Trình Kết Xuất Trang Kiểm Tra Setup HTML Tự Chứa",
+  "subtitle": "setup_status_render.py · setup_status.py",
+  "depth": 3,
+  "node_kind": "portal_render",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/setup_status_render.py:render",
+    "ast_symbol_sha256": "d6b41c81157779a04b5bd6aade6457646e19180fc3bc58c8e59fc0148e4177a9",
+    "span_binding": {
+      "path": "scripts/setup_status_render.py",
+      "line": 231,
+      "end_line": 251
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Biến dữ liệu kiểm tra hạ tầng từ `setup_status.py` thành một trang HTML5 độc lập, trực quan hóa tình trạng từng phụ thuộc và quyền thực nhận.",
+    "what_goes_where": "setup_status_render.py nhận khung dữ liệu JSON đã làm sạch của setup_status.py để dựng trang HTML không cần tài nguyên mạng ngoài.",
+    "why_it_exists": "Giúp người dùng xem tổng quan sức khỏe hệ thống TDQ ngay trên trình duyệt mà không lộ thông tin bí mật.",
+    "edge_cases": [
+      "Tất cả chuỗi chèn vào HTML đều qua escape chống XSS.",
+      "Trang HTML tự chứa hoàn toàn CSS và hoạt động tốt qua file:// hoặc HTTP."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Từ điển dữ liệu setup đã mask từ setup_status.py"
+    ],
+    "outputs": [
+      "Chuỗi văn bản HTML5 hoàn chỉnh của bảng trạng thái setup"
+    ],
+    "side_effects": [
+      "Không ghi đĩa trực tiếp; trả chuỗi HTML cho caller lưu hoặc mở xem"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/setup_status_render.py",
+      "line": 231,
+      "end_line": 251
+    },
+    {
+      "path": "scripts/setup_status.py",
+      "line": 1,
+      "end_line": 643
+    }
+  ],
+  "reused_by": [
+    "flow_setup_mcp_verify"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "HTML5",
+    "Self-contained UI"
+  ],
+  "algorithm": {
+    "summary": "Ánh xạ cấu trúc JSON tình trạng thành các thẻ nhóm trực quan với mã hóa HTML an toàn.",
+    "steps": [
+      "Thu thập khung dữ liệu trạng thái từ setup_status.py",
+      "Kết xuất khối giao diện HTML tự chứa qua setup_status_render.py"
+    ],
+    "complexity": "O(N)"
+  }
+}

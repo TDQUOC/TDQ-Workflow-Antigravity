@@ -18,8 +18,8 @@
     "hash_mode": "tree_sitter_ast"
   },
   "natural_explanation": {
-    "summary": "Buộc agent tra cứu tầng khái niệm (LSP hoặc Graphify) trước khi mở khóa lượt tìm kiếm Grep/shell.",
-    "what_goes_where": "Phân loại lệnh tìm code, đọc sổ quan sát search_observe và đối chiếu mốc sẵn sàng từ tdq_setup.",
+    "summary": "Buộc agent tra cứu tầng khái niệm (LSP hoặc Graphify) trước khi mở khóa lượt tìm kiếm Grep/shell thông qua `events/pre_tool_use.rs::handle_search_tool_fast`.",
+    "what_goes_where": "Phân loại lệnh tìm code trực tiếp trong Rust, đọc sổ quan sát search_observe từ storage.rs và đối chiếu mốc sẵn sàng từ tdq_setup/tdq_readiness.",
     "why_it_exists": "Ngăn việc quét grep mù tốn ngữ cảnh khi công cụ ngữ nghĩa LSP/Graphify đã có sẵn trên máy.",
     "edge_cases": [
       "Nếu mốc báo cả LSP lẫn Graphify chưa sẵn sàng hoặc vượt ngưỡng breaker 3 lần thì tự động nhường đường.",
@@ -91,6 +91,7 @@
   "tech_stack": [
     "Rust",
     "tdq-dispatch",
+    "pre_tool_use.rs",
     "LSP Policy"
   ],
   "algorithm": {

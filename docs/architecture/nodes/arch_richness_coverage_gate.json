@@ -1,0 +1,70 @@
+{
+  "node_id": "arch_richness_coverage_gate",
+  "title": "Cổng Kiểm Định Độ Giàu Logic Node & Độ Phủ Master 100%",
+  "subtitle": "validate_node_richness · evaluate_master_coverage",
+  "depth": 3,
+  "node_kind": "gate_check",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/archify_registry.py:evaluate_master_coverage",
+    "ast_symbol_sha256": "3035bf7ea8367b25c9bf6ab0973ed8ab7934839f5d645de1c52acd483809e2fa",
+    "span_binding": {
+      "path": "scripts/archify_registry.py",
+      "line": 1636,
+      "end_line": 1679
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Thực thi 2 cổng chặn chất lượng cho Master Registry: Richness Gate (`validate_node_richness`) và Master Coverage Gate 2 lớp (`evaluate_master_coverage`).",
+    "what_goes_where": "validate_node_richness kiểm tra giải thích tự nhiên đủ sâu, siêu dữ liệu kỹ thuật và liên kết bước con; evaluate_master_coverage kiểm tra Lớp A (xương sống nối đủ phân hệ) và Lớp B (phủ 100% required_globs).",
+    "why_it_exists": "Bảo đảm sơ đồ Master không bao giờ bị nông, thiếu giải thích tiếng Việt hoặc bỏ sót tệp mã nguồn cốt lõi của dự án.",
+    "edge_cases": [
+      "Từ chối fail-closed nếu `summary` ngắn hơn 15 ký tự hoặc trùng lặp với `title`.",
+      "Bất kỳ tệp mới nào khớp `required_globs` chưa ánh xạ vào registry lập tức đẩy `status` về `stale`."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Master model có coverage_contract, thư mục registry và project_root"
+    ],
+    "outputs": [
+      "Danh sách lỗi độ giàu (strict=True) và kết quả kiểm tra độ phủ 2 lớp"
+    ],
+    "side_effects": [
+      "Chặn lệnh `sync-master` xuất bản nếu còn node mồ côi hoặc khoảng trống độ phủ"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/archify_registry.py",
+      "line": 1636,
+      "end_line": 1679
+    },
+    {
+      "path": "scripts/archify_model.py",
+      "line": 1,
+      "end_line": 922
+    }
+  ],
+  "reused_by": [
+    "flow_search_archify"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Richness Gate",
+    "Coverage Contract"
+  ],
+  "algorithm": {
+    "summary": "Kiểm tra tĩnh từng node, duyệt reachability từ luồng xương sống và đối chiếu glob tệp thực trên đĩa.",
+    "steps": [
+      "Kiểm tra văn xuôi tiếng Việt, leaf step summary và metadata kỹ thuật",
+      "Duyệt đồ thị từ master_pipeline_flow để tìm subsystem_flows bị cô lập",
+      "Quét toàn bộ project theo required_globs và trừ tập excluded hợp lệ"
+    ],
+    "complexity": "O(V + F)"
+  }
+}

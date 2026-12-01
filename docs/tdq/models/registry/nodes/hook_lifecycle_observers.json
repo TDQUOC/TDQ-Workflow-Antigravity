@@ -1,0 +1,102 @@
+{
+  "node_id": "hook_lifecycle_observers",
+  "title": "Bộ Xử Lý Sự Kiện SessionStart, UserPrompt & PreInvocation (Rust)",
+  "subtitle": "Tiêm ngữ cảnh đầu phiên, cấp quyền turn và flush giữa lượt",
+  "depth": 2,
+  "node_kind": "registry_op",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "hooks/rust/tdq-dispatch/src/events/session_start.rs:handle_session_start_v2",
+    "ast_symbol_sha256": "488f5f7d59abbecdea4b5ccdc62932aa037f2efcc269bae08efb5597c1cf75e8",
+    "span_binding": {
+      "path": "hooks/rust/tdq-dispatch/src/events/session_start.rs",
+      "line": 420,
+      "end_line": 430
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Khởi tạo thông điệp pha đầu phiên (`session_start.rs`), ghi quyền Git theo câu lệnh người dùng (`user_prompt_submit.rs`) và kiểm tra/dọn phiên phụ (`pre_invocation.rs`) hoàn toàn bằng Rust.",
+    "what_goes_where": "Bộ xử lý sự kiện thuộc `hooks/rust/tdq-dispatch/src/events/` chạy tức thì khi bắt đầu phiên hoặc trước mỗi lượt gọi mô hình, đọc state.json qua storage.rs.",
+    "why_it_exists": "Cung cấp ngữ cảnh súc tích đúng pha/người dùng và cấp phép tường minh cho thao tác nhạy cảm từ tin nhắn gốc của người dùng.",
+    "edge_cases": [
+      "Cờ --silent-on-idle tắt nhắc nhở đầu phiên khi trạng thái đang ở pha idle.",
+      "Phát hiện prompt của subagent trong user_prompt_submit.rs để tránh cấp nhầm quyền Git của leader."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Payload JSON của các sự kiện SessionStart, UserPromptSubmit, PreInvocation"
+    ],
+    "outputs": [
+      "Quyết định JSON kèm system_message dẫn hướng hoặc đánh dấu quyền turn"
+    ],
+    "side_effects": [
+      "Lưu dấu lượt và các quyền Git tạm thời trong .tdq-runtime"
+    ]
+  },
+  "sources": [
+    {
+      "path": "hooks/rust/tdq-dispatch/src/events/session_start.rs",
+      "line": 420,
+      "end_line": 430
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/events/user_prompt_submit.rs",
+      "line": 1,
+      "end_line": 164
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/events/pre_invocation.rs",
+      "line": 1,
+      "end_line": 456
+    }
+  ],
+  "reused_by": [
+    "flow_hooks_gates"
+  ],
+  "tech_stack": [
+    "Rust",
+    "tdq-dispatch",
+    "Event Handlers"
+  ],
+  "algorithm": {
+    "summary": "Đọc trạng thái dự án, cắt gọn văn bản theo ngân sách và phát thông điệp theo pha.",
+    "steps": [
+      "SessionStart tổng hợp trạng thái pha, thông báo cập nhật và nhắc nhở sẵn sàng",
+      "UserPromptSubmit ghi nhận chữ ký đầu vào và cấp phép Git nếu người dùng yêu cầu",
+      "PreInvocation kiểm tra trạng thái mới nhất và dọn dấu vết lượt trước"
+    ],
+    "complexity": "O(1)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-hook-lifecycle-observers",
+    "max_cols": 2,
+    "steps": [
+      {
+        "step_id": "st_post",
+        "label": "PostTool & Notification",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "hook_post_events"
+      },
+      {
+        "step_id": "st_infra",
+        "label": "Protocol, Storage, Lock",
+        "col": 1,
+        "lane": "branch",
+        "target_node_id": "hook_rust_infra"
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_post",
+        "to": "st_infra"
+      }
+    ]
+  },
+  "requires_subflow": true
+}

@@ -1,0 +1,75 @@
+{
+  "node_id": "rust_cli_passthrough",
+  "title": "Chuyển Tiếp Group C Passthrough & Công Tắc TDQ_RUST_CLI=0",
+  "subtitle": "Cầu nối minh bạch tới Python/Node khi chưa port hoặc cần tắt Rust",
+  "depth": 2,
+  "node_kind": "decision_branch",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/passthrough.rs:run_passthrough_group_c",
+    "ast_symbol_sha256": "831c1b69c74d913078b9176f1805abae1982a3a1f7976eb25e28dcb03512cafa",
+    "span_binding": {
+      "path": "hooks/rust/tdq-dispatch/src/cli/passthrough.rs",
+      "line": 115,
+      "end_line": 128
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Chuyển tiếp minh bạch các nhóm lệnh Group C (`test`, `setup`, `vision-diff`, `simulate`, `graphify`) hoặc lệnh trả mã 20 sang script Python tương ứng, kèm công tắc `TDQ_RUST_CLI=0`.",
+    "what_goes_where": "passthrough.rs ánh xạ tên nhóm sang script Python, định vị thư mục scripts theo thứ tự ưu tiên và chạy Python với `TDQ_RUST_CLI=0` để chống lặp vòng đệ quy.",
+    "why_it_exists": "Đảm bảo trải nghiệm dòng lệnh thống nhất `tdq <group>` cho 100% lệnh, kể cả nhóm nặng Python như pytest/Archify/Playwright, và có đường thoát an toàn tức thì.",
+    "edge_cases": [
+      "Đặt sẵn TDQ_RUST_CLI=0 trước khi spawn Python để script con không gọi ngược lại `tdq-dispatch cli` gây vòng lặp vô hạn.",
+      "Trên Windows dùng `py -3 -B -X utf8` kèm CREATE_NO_WINDOW; trên POSIX dùng `python3 -B -X utf8`."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Tên nhóm lệnh (nhóm C hoặc lệnh trả DELEGATE_EXIT=20), args và workspace_root"
+    ],
+    "outputs": [
+      "Mã thoát, stdout và stderr kế thừa nguyên vẹn từ tiến trình Python"
+    ],
+    "side_effects": [
+      "Tìm kiếm đường dẫn script ở 5 vị trí và thực thi tiến trình con Python"
+    ]
+  },
+  "sources": [
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/passthrough.rs",
+      "line": 115,
+      "end_line": 128
+    },
+    {
+      "path": "scripts/tdq_rust_cli.py",
+      "line": 1,
+      "end_line": 279
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/mod.rs",
+      "line": 1,
+      "end_line": 228
+    }
+  ],
+  "reused_by": [
+    "flow_rust_cli"
+  ],
+  "tech_stack": [
+    "Rust",
+    "Python 3 Shim",
+    "Recursion Guard"
+  ],
+  "algorithm": {
+    "summary": "Tra bảng ánh xạ nhóm lệnh và thiết lập biến môi trường chống đệ quy khi ủy quyền.",
+    "steps": [
+      "Kiểm tra TDQ_RUST_CLI=0 hoặc mã trả DELEGATE_EXIT=20",
+      "Tra cứu script Python qua script_for_group và resolve_script_path",
+      "Thực thi tiến trình Python với cờ UTF-8 và TDQ_RUST_CLI=0"
+    ],
+    "complexity": "O(1)"
+  }
+}

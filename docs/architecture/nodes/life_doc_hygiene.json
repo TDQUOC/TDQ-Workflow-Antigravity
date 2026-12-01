@@ -1,0 +1,69 @@
+{
+  "node_id": "life_doc_hygiene",
+  "title": "Chống Trùng Lặp Đoạn Văn & Tạo Chỉ Mục Luật Dài",
+  "subtitle": "Loại bỏ lặp chỉ dẫn và hỗ trợ đọc từng phần tài liệu",
+  "depth": 3,
+  "node_kind": "registry_op",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/doc_dup.py:quet",
+    "ast_symbol_sha256": "42314709c3364aa044fab20aa2311ae475aef229feea6164b7d56c62c97ddfea",
+    "span_binding": {
+      "path": "scripts/doc_dup.py",
+      "line": 137,
+      "end_line": 168
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Tìm các đoạn hướng dẫn bị sao chép trùng lặp giữa nhiều tệp tài liệu và tạo bảng chỉ mục số dòng cho những tệp quy tắc dài.",
+    "what_goes_where": "doc_dup.py so khớp chuỗi token lặp lại giữa các tệp Markdown LLM thường đọc; doc_index.py chèn mục lục theo dòng để agent chỉ đọc đúng đoạn cần thiết.",
+    "why_it_exists": "Giảm trùng lặp chỉ dẫn gây tốn ngữ cảnh và tránh việc agent phải đọc toàn bộ tệp hướng dẫn dài hàng trăm dòng.",
+    "edge_cases": [
+      "doc_index.py tự kiểm tra chỉ mục hiện có còn khớp số dòng thực tế hay đã lệch.",
+      "doc_dup.py gom nhóm theo cụm token chuẩn hóa nên phát hiện cả đoạn chép lại gần giống."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Tập tệp tài liệu hướng dẫn trong plugin và docs/"
+    ],
+    "outputs": [
+      "Bảng các đoạn văn bản trùng lặp và tệp đã cập nhật chỉ mục dòng"
+    ],
+    "side_effects": [
+      "Ghi cập nhật khối chỉ mục vào đầu tệp dài khi chạy chế độ ghi"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/doc_dup.py",
+      "line": 137,
+      "end_line": 168
+    },
+    {
+      "path": "scripts/doc_index.py",
+      "line": 1,
+      "end_line": 314
+    }
+  ],
+  "reused_by": [
+    "flow_pipeline_lifecycle"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Markdown Indexing",
+    "Token Dedup"
+  ],
+  "algorithm": {
+    "summary": "Chia đoạn theo cửa sổ token và lập chỉ mục tiêu đề theo số dòng chính xác.",
+    "steps": [
+      "Quét các đoạn lặp vượt ngưỡng token giữa nhiều tài liệu",
+      "Quét đề mục Markdown và ghi bảng chỉ mục số dòng đầu tệp"
+    ],
+    "complexity": "O(F * L)"
+  }
+}

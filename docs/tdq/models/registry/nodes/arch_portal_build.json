@@ -7,11 +7,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "scripts/archify_portal.py:build_portal_shell",
-    "ast_symbol_sha256": "49c347188f0ba37cf14a83ff1f30f3d4820bf3bbc32945a4179f9f3d508d0500",
+    "ast_symbol_sha256": "28a293d6195ec5ac83c116197d8907cadbb2c609cdcce311f2357819bb2a171d",
     "span_binding": {
       "path": "scripts/archify_portal.py",
-      "line": 1323,
-      "end_line": 1368
+      "line": 1330,
+      "end_line": 1375
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "scripts/archify_portal.py",
-      "line": 1323,
-      "end_line": 1368
+      "line": 1330,
+      "end_line": 1375
     }
   ],
   "reused_by": [

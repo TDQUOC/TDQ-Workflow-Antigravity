@@ -1,0 +1,69 @@
+{
+  "node_id": "sys_agent_reviewer",
+  "title": "Agent Reviewer Đối Kháng & Đọc Cấu Hình Vai Trò",
+  "subtitle": "Rà soát bảo mật, đặc tả, kế hoạch và độ phức tạp mã",
+  "depth": 3,
+  "node_kind": "gate_check",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "plugins/tdq-workflow-agy/agents/tdq-reviewer.md:tdq-reviewer",
+    "ast_symbol_sha256": "5eb48d53e45d877b3c06b2506ed80dd5cd005b9cc9284d90e77fbe65130e06d4",
+    "span_binding": {
+      "path": "plugins/tdq-workflow-agy/agents/tdq-reviewer.md",
+      "line": 1,
+      "end_line": 20
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "file_fallback"
+  },
+  "natural_explanation": {
+    "summary": "Thực hiện đánh giá chỉ đọc đối kháng trên spec, plan và diff nhằm phát hiện lỗ hổng bảo mật, vi phạm Clean Architecture và lặp logic.",
+    "what_goes_where": "tdq-reviewer.md quy định tiêu chí kiểm duyệt chỉ đọc; tdq_config.py giải quyết cấu hình model ladder và profile kiểm soát theo độ ưu tiên env > project > plugin.",
+    "why_it_exists": "Cung cấp góc nhìn phản biện khách quan trước khi hợp nhất nhánh worktree hoặc chuyển pha.",
+    "edge_cases": [
+      "Reviewer không được phép sửa mã trực tiếp mà trả danh sách phát hiện kèm mức độ nghiêm trọng.",
+      "tdq_config.py tự động rơi về mặc định an toàn nếu tệp cấu hình dự án bị lỗi cú pháp."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Diff mã nguồn, spec/plan và các tệp tdq-config.json"
+    ],
+    "outputs": [
+      "Danh sách phát hiện lỗi kiến trúc/bảo mật và cấu hình model cho từng vai trò"
+    ],
+    "side_effects": [
+      "Không biến đổi cây mã nguồn; chỉ đọc và xuất đánh giá"
+    ]
+  },
+  "sources": [
+    {
+      "path": "plugins/tdq-workflow-agy/agents/tdq-reviewer.md",
+      "line": 1,
+      "end_line": 20
+    },
+    {
+      "path": "scripts/tdq_config.py",
+      "line": 1,
+      "end_line": 544
+    }
+  ],
+  "reused_by": [
+    "flow_system_overview"
+  ],
+  "tech_stack": [
+    "Adversarial Review",
+    "Python 3",
+    "Config Precedence"
+  ],
+  "algorithm": {
+    "summary": "Tổng hợp cấu hình vai trò theo thứ bậc ưu tiên và kiểm duyệt bất biến chất lượng.",
+    "steps": [
+      "Nạp cấu hình model/QC từ env, project rồi plugin mặc định",
+      "Kiểm tra spec, plan, diff theo danh mục bảo mật và Clean Architecture"
+    ],
+    "complexity": "O(N)"
+  }
+}

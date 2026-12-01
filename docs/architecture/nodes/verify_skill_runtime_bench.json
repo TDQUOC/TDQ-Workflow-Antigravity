@@ -1,0 +1,69 @@
+{
+  "node_id": "verify_skill_runtime_bench",
+  "title": "Đánh Giá Skill (O2) & Benchmark Hiệu Năng Thực Thi",
+  "subtitle": "tdq_skill_eval.py · tdq_runtime_bench.py",
+  "depth": 3,
+  "node_kind": "registry_op",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_skill_eval.py:run_eval",
+    "ast_symbol_sha256": "11e0d56505cf490f84910c22335951b9fc3a873989be198abddfb71c2b38ef6f",
+    "span_binding": {
+      "path": "scripts/tdq_skill_eval.py",
+      "line": 417,
+      "end_line": 456
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Điểm vào đánh giá kỹ năng theo chu trình plan/check/run/report (`tdq_skill_eval.py`) và chạy thực nghiệm đo hiệu năng runtime có bằng chứng (`tdq_runtime_bench.py`).",
+    "what_goes_where": "tdq_skill_eval.py quản lý đánh giá chất lượng thay đổi SKILL.md kèm định danh bộ chấm điểm; tdq_runtime_bench.py tạo fixture hữu hạn, chạy cặp đối chứng (full/cache/smoke) và xuất báo cáo số liệu.",
+    "why_it_exists": "Bảo chứng bằng số liệu đo thực tế cho cả chất lượng tuân thủ của skill lẫn tốc độ phản hồi của hệ thống hook/CLI.",
+    "edge_cases": [
+      "tdq_runtime_bench.py đảo thứ tự cặp đo (pair_order) để khử nhiễu cache lạnh/nóng.",
+      "Cổng check_eval từ chối chạy nếu thiếu tiêu chí chấm điểm hoặc sai khác phiên bản baseline."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Kế hoạch eval skill, danh tính scorer và kịch bản benchmark runtime"
+    ],
+    "outputs": [
+      "Bảng kết quả eval skill và thống kê tốc độ chạy (median/mean/min/max)"
+    ],
+    "side_effects": [
+      "Ghi bằng chứng thử nghiệm và báo cáo benchmark ra tệp kết quả"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_skill_eval.py",
+      "line": 417,
+      "end_line": 456
+    },
+    {
+      "path": "scripts/tdq_runtime_bench.py",
+      "line": 1,
+      "end_line": 987
+    }
+  ],
+  "reused_by": [
+    "flow_setup_mcp_verify"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Skill Eval",
+    "Runtime Benchmark"
+  ],
+  "algorithm": {
+    "summary": "Thực hiện thí nghiệm ghép cặp hữu hạn, tính thống kê bảo thủ và lưu nhận dạng nguồn.",
+    "steps": [
+      "Lập kế hoạch, kiểm chuẩn và chạy đánh giá skill qua tdq_skill_eval.py",
+      "Tạo fixture và đo cặp đối chứng hiệu năng qua tdq_runtime_bench.py"
+    ],
+    "complexity": "O(R)"
+  }
+}

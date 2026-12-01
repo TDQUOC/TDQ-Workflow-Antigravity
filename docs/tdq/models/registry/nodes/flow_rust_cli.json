@@ -1,0 +1,149 @@
+{
+  "node_id": "flow_rust_cli",
+  "title": "Cửa Trước Rust CLI Hợp Nhất (tdq / tdq-dispatch)",
+  "subtitle": "Wave 1–3 Native Handlers · Group C Passthrough · TDQ_RUST_CLI=0 · 3-OS",
+  "depth": 1,
+  "node_kind": "flow_root",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "hooks/rust/tdq-dispatch/src/main.rs:main",
+    "ast_symbol_sha256": "b08f0d5603b79791470a7a147f2c7207d1e8fc6120fe3aa31e3e4ef09fef617f",
+    "span_binding": {
+      "path": "hooks/rust/tdq-dispatch/src/main.rs",
+      "line": 230,
+      "end_line": 299
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Hợp nhất toàn bộ lệnh CLI và hook vào nhị phân Rust tdq-dispatch (gồm 15 module cli/*.rs qua Wave 1–3) với shim Python và Group C passthrough.",
+    "what_goes_where": "Điểm vào main.rs định tuyến lệnh `tdq <group>` qua dispatch_frontdoor hoặc `tdq-dispatch cli` qua dispatch_cli; lệnh chưa port hoặc TDQ_RUST_CLI=0 rơi về passthrough/Python trong suốt.",
+    "why_it_exists": "Triệt tiêu độ trễ khởi động Python lặp đi lặp lại trên mọi thao tác thường nhật mà vẫn bảo toàn khả năng dự phòng tuyệt đối.",
+    "edge_cases": [
+      "Đặt TDQ_RUST_CLI=0 hoặc TDQ_HOOK_ENGINE=python để ép chuyển ngay về Python thuần.",
+      "Mã thoát 20 (DELEGATE_EXIT) báo hiệu cho shim Python tiếp quản không lỗi."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Đối số dòng lệnh (`tdq ...`, `tdq-dispatch cli ...`) và biến môi trường"
+    ],
+    "outputs": [
+      "Mã thoát chuẩn, JSON/văn bản stdout và log ISO stderr"
+    ],
+    "side_effects": [
+      "Thực thi trực tiếp nghiệp vụ CLI Rust hoặc spawn Python dự phòng cho Group C"
+    ]
+  },
+  "sources": [
+    {
+      "path": "hooks/rust/tdq-dispatch/src/main.rs",
+      "line": 230,
+      "end_line": 299
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/mod.rs",
+      "line": 1,
+      "end_line": 228
+    },
+    {
+      "path": "scripts/tdq_rust_cli.py",
+      "line": 1,
+      "end_line": 279
+    }
+  ],
+  "reused_by": [
+    "flow_master_pipeline",
+    "flow_rust_cli"
+  ],
+  "tech_stack": [
+    "Rust",
+    "tdq-dispatch",
+    "Python Shim",
+    "Multi-call CLI"
+  ],
+  "algorithm": {
+    "summary": "Cửa trước multi-call kiểm tra cờ tắt, phiên bản và định tuyến qua 3 wave module Rust hoặc passthrough.",
+    "steps": [
+      "Nhận diện ngữ cảnh gọi (`tdq`, `cli`, hoặc sự kiện hook)",
+      "Chạy trực tiếp các nhóm lệnh Wave 1–3 viết bằng Rust thuần",
+      "Chuyển tiếp Group C hoặc mã thoát 20 sang Python an toàn"
+    ],
+    "complexity": "O(1)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-flow-rust-cli",
+    "max_cols": 5,
+    "steps": [
+      {
+        "step_id": "st_frontdoor",
+        "label": "Cửa Trước tdq & Shim",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "rust_cli_frontdoor"
+      },
+      {
+        "step_id": "st_wave1",
+        "label": "Wave 1: State & Lint",
+        "col": 1,
+        "lane": "main",
+        "target_node_id": "rust_cli_wave1_core"
+      },
+      {
+        "step_id": "st_wave2",
+        "label": "Wave 2: Scan & Archify",
+        "col": 2,
+        "lane": "main",
+        "target_node_id": "rust_cli_wave2_tools"
+      },
+      {
+        "step_id": "st_wave3",
+        "label": "Wave 3: Plan & Team",
+        "col": 3,
+        "lane": "main",
+        "target_node_id": "rust_cli_wave3_orch"
+      },
+      {
+        "step_id": "st_passthrough",
+        "label": "Group C & RUST_CLI=0",
+        "col": 3,
+        "lane": "branch",
+        "target_node_id": "rust_cli_passthrough"
+      },
+      {
+        "step_id": "st_3os",
+        "label": "Build 3-OS & Version",
+        "col": 4,
+        "lane": "branch",
+        "target_node_id": "rust_cli_3os_build"
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_frontdoor",
+        "to": "st_wave1"
+      },
+      {
+        "from": "st_wave1",
+        "to": "st_wave2"
+      },
+      {
+        "from": "st_wave2",
+        "to": "st_wave3"
+      },
+      {
+        "from": "st_frontdoor",
+        "to": "st_passthrough",
+        "label": "exit 20"
+      },
+      {
+        "from": "st_wave3",
+        "to": "st_3os"
+      }
+    ]
+  },
+  "requires_subflow": true
+}

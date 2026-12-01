@@ -1,0 +1,102 @@
+{
+  "node_id": "sys_agents_roles",
+  "title": "Hệ Vai Trò Subagent: Explorer, Implementer & QC-Tester",
+  "subtitle": "Phân tách trách nhiệm đọc, thi công cô lập và kiểm định độc lập",
+  "depth": 2,
+  "node_kind": "decision_branch",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "plugins/tdq-workflow-agy/agents/tdq-explorer.md:tdq-explorer",
+    "ast_symbol_sha256": "f5839cc3a04309e1480160c89926ae96c993ddbbd52815cb04a3317b92b340b3",
+    "span_binding": {
+      "path": "plugins/tdq-workflow-agy/agents/tdq-explorer.md",
+      "line": 1,
+      "end_line": 20
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "file_fallback"
+  },
+  "natural_explanation": {
+    "summary": "Định nghĩa hợp đồng hành vi cho 3 vai trò thực thi: explorer chỉ đọc tìm kiếm 3 tầng, implementer sửa đúng vùng worktree và qc-tester kiểm thử độc lập.",
+    "what_goes_where": "Leader gán nhiệm vụ theo bảng tdq team; Hook PreToolUse đọc role để khóa chỉ đọc cho explorer và khóa VÙNG FILE cho implementer.",
+    "why_it_exists": "Tách biệt hoàn toàn người viết code và người nghiệm thu giúp phát hiện lỗi biên và giữ mỗi agent trong phạm vi an toàn.",
+    "edge_cases": [
+      "Explorer bị chặn tuyệt đối thao tác Edit/Write lên mã nguồn dự án.",
+      "Implementer phải giữ nguyên chữ ký TDD red-green và báo cáo đủ 7 dòng."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Bản đồ phân công nhiệm vụ và tên vai trò subagent được khởi tạo"
+    ],
+    "outputs": [
+      "Ngữ cảnh hướng dẫn vai trò và ranh giới quyền truy cập công cụ"
+    ],
+    "side_effects": [
+      "Áp dụng luật khóa phạm vi ghi tệp trong sự kiện PreToolUse"
+    ]
+  },
+  "sources": [
+    {
+      "path": "plugins/tdq-workflow-agy/agents/tdq-explorer.md",
+      "line": 1,
+      "end_line": 20
+    },
+    {
+      "path": "plugins/tdq-workflow-agy/agents/tdq-implementer.md",
+      "line": 1,
+      "end_line": 21
+    },
+    {
+      "path": "plugins/tdq-workflow-agy/agents/tdq-qc-tester.md",
+      "line": 1,
+      "end_line": 18
+    }
+  ],
+  "reused_by": [
+    "flow_system_overview"
+  ],
+  "tech_stack": [
+    "Subagent Profiles",
+    "Worktree Isolation",
+    "TDD"
+  ],
+  "algorithm": {
+    "summary": "Phân công đa tác nhân theo mô hình chỉ đọc -> thi công cô lập -> kiểm chứng độc lập.",
+    "steps": [
+      "tdq-explorer khảo sát mã nguồn theo thứ tự LSP -> Grep -> Graphify",
+      "tdq-implementer thi công task trong nhánh worktree được cấp",
+      "tdq-qc-tester chạy lại DoD và kiểm thử edge case độc lập"
+    ],
+    "complexity": "O(1)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-sys-agents-roles",
+    "max_cols": 2,
+    "steps": [
+      {
+        "step_id": "st_reviewer",
+        "label": "Agent Reviewer",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "sys_agent_reviewer"
+      },
+      {
+        "step_id": "st_team_link",
+        "label": "Điều Phối Team",
+        "col": 1,
+        "lane": "branch",
+        "target_node_id": "life_multi_agent"
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_reviewer",
+        "to": "st_team_link"
+      }
+    ]
+  },
+  "requires_subflow": true
+}

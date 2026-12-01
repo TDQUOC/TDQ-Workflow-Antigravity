@@ -1,0 +1,102 @@
+{
+  "node_id": "verify_eval_vision",
+  "title": "Hệ Thống Đánh Giá Đa Host & Hợp Đồng Eval",
+  "subtitle": "tdq_eval.py · tdq_eval_contract.py · tdq_eval_hosts.py",
+  "depth": 2,
+  "node_kind": "gate_check",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_eval.py:main",
+    "ast_symbol_sha256": "60c721204dcdbeb2a3f93db906e0ea82316b4a8e6a1e3f27517399c30c163a75",
+    "span_binding": {
+      "path": "scripts/tdq_eval.py",
+      "line": 1898,
+      "end_line": 1918
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "So sánh mức độ tuân thủ luật TDQ giữa các nhánh kỹ năng (`tdq_eval.py`), thực thi hợp đồng eval thuần (`tdq_eval_contract.py`) và chạy thử nghiệm trên Claude/Codex (`tdq_eval_hosts.py`).",
+    "what_goes_where": "tdq_eval_contract.py kiểm tra tính hợp lệ của eval-plan và paired identity không chạm I/O; tdq_eval_hosts.py chuẩn bị sandbox và chạy preflight/trial trên từng host; tdq_eval.py phân tích log chấm điểm.",
+    "why_it_exists": "Đo lường khách quan chất lượng kỹ năng/nhánh mới so với đường cơ sở bằng phép thử ghép cặp và dữ liệu định lượng.",
+    "edge_cases": [
+      "Cổng check_eval_gate chặn chạy thử nghiệm nếu thiếu oracle hoặc baseline provenance.",
+      "Chạy trial trong môi trường chuẩn bị cô lập để nhánh đối chứng không ảnh hưởng lẫn nhau."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Kế hoạch eval-plan, cấu hình host (Claude/Codex) và bộ ca thử nghiệm"
+    ],
+    "outputs": [
+      "Kết quả chấm điểm tuân thủ, mã băm thử nghiệm và báo cáo đối chứng"
+    ],
+    "side_effects": [
+      "Tạo sandbox thử nghiệm và ghi trace/manifest đánh giá"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_eval.py",
+      "line": 1898,
+      "end_line": 1918
+    },
+    {
+      "path": "scripts/tdq_eval_contract.py",
+      "line": 1,
+      "end_line": 569
+    },
+    {
+      "path": "scripts/tdq_eval_hosts.py",
+      "line": 1,
+      "end_line": 584
+    }
+  ],
+  "reused_by": [
+    "flow_setup_mcp_verify"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Eval Harness",
+    "Paired Trials"
+  ],
+  "algorithm": {
+    "summary": "Kiểm chuẩn hợp đồng thuần trước khi chạy cặp thử nghiệm trên adapter host.",
+    "steps": [
+      "Xác thực hợp đồng và tính hash thí nghiệm trong tdq_eval_contract.py",
+      "Chuẩn bị môi trường và chạy trial đa host bằng tdq_eval_hosts.py",
+      "Phân tích trace và chấm điểm tuân thủ quy tắc trong tdq_eval.py"
+    ],
+    "complexity": "O(N * E)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-verify-eval-vision",
+    "max_cols": 2,
+    "steps": [
+      {
+        "step_id": "st_skill_eval",
+        "label": "Skill Eval & Bench",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "verify_skill_runtime_bench"
+      },
+      {
+        "step_id": "st_vision",
+        "label": "Kiểm Thử Vision Diff",
+        "col": 1,
+        "lane": "branch",
+        "target_node_id": "verify_vision_diff"
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_skill_eval",
+        "to": "st_vision"
+      }
+    ]
+  },
+  "requires_subflow": true
+}

@@ -1,0 +1,75 @@
+{
+  "node_id": "sys_debt_markers",
+  "title": "Kiểm Tra Marker Nợ & Phân Loại Nhãn Luật",
+  "subtitle": "Giữ hệ thống luật gọn sạch và minh bạch điểm nâng cấp",
+  "depth": 3,
+  "node_kind": "gate_check",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/kiem_no_marker.py:quet",
+    "ast_symbol_sha256": "796c1b131fff9b99c24a662fe4ed4c7d4150de0b3a248916cf056ea9adbb33f2",
+    "span_binding": {
+      "path": "scripts/kiem_no_marker.py",
+      "line": 100,
+      "end_line": 108
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Kiểm soát các marker nợ kỹ thuật trong tài liệu luật, gợi ý phân loại nhãn lý luận/user-facing và quét ký hiệu non-ASCII trong khối giao tiếp.",
+    "what_goes_where": "kiem_no_marker.py xác minh mọi marker đều có lộ trình nâng cấp; luat_phan_loai.py gán nhãn mục; scan_block_symbols.py bảo đảm chỉ dùng bộ ký hiệu cho phép.",
+    "why_it_exists": "Giữ phong cách tài liệu và thông điệp UI nhất quán, không xuất hiện emoji hay marker nợ vô chủ.",
+    "edge_cases": [
+      "Marker nợ thiếu đường dẫn nâng cấp bị đánh dấu lỗi trong kiểm tra CI.",
+      "scan_block_symbols.py tách riêng dải ký tự hợp lệ khỏi emoji cấm."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Danh sách tệp rules, scripts và tài liệu giao tiếp người dùng"
+    ],
+    "outputs": [
+      "Báo cáo marker hợp lệ/lỗi, gợi ý nhãn phân loại và danh sách ký hiệu"
+    ],
+    "side_effects": [
+      "Phục vụ kiểm tra chất lượng tài liệu định kỳ (chỉ đọc)"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/kiem_no_marker.py",
+      "line": 100,
+      "end_line": 108
+    },
+    {
+      "path": "scripts/luat_phan_loai.py",
+      "line": 1,
+      "end_line": 153
+    },
+    {
+      "path": "scripts/scan_block_symbols.py",
+      "line": 1,
+      "end_line": 119
+    }
+  ],
+  "reused_by": [
+    "flow_system_overview"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Regex Audit",
+    "Unicode Check"
+  ],
+  "algorithm": {
+    "summary": "Quét tĩnh các tệp luật và mã nguồn sinh thông điệp theo bộ quy tắc ký tự và marker.",
+    "steps": [
+      "Quét marker nợ và kiểm tra trường lộ trình nâng cấp",
+      "Gợi ý nhãn phân loại cho các neo quy tắc",
+      "Kiểm tra ký hiệu Unicode trong khối thông báo người dùng"
+    ],
+    "complexity": "O(F * L)"
+  }
+}

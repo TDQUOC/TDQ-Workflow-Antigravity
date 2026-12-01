@@ -1,0 +1,140 @@
+{
+  "node_id": "flow_system_overview",
+  "title": "Toàn Cảnh Kiến Trúc 5 Tầng TDQ-Workflow",
+  "subtitle": "Rules · Skills · Subagents · Domains · Nền tảng Runtime",
+  "depth": 1,
+  "node_kind": "flow_root",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
+    "ast_symbol_sha256": "e5d2dca5ef6b2c9bae1aa3aa749c8cd469998c008f64aa1083df578b87ee2e3a",
+    "span_binding": {
+      "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
+      "line": 1,
+      "end_line": 22
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "file_fallback"
+  },
+  "natural_explanation": {
+    "summary": "Mô tả kiến trúc 5 tầng phân lớp rõ ràng từ luật vận hành, kỹ năng quy trình, vai trò subagent đến cấu hình domain và lớp nền runtime.",
+    "what_goes_where": "Host IDE nạp Rules và Skills từ plugins/tdq-workflow-agy/, kích hoạt vai trò Agents và đọc cấu hình phân tầng qua tdq_config/tdq_domains.",
+    "why_it_exists": "Giữ ngữ cảnh prompt gọn nhẹ nhờ nạp luật đúng thời điểm (glob/model_decision) và tách biệt rạch ròi trách nhiệm giữa các tầng.",
+    "edge_cases": [
+      "Các tệp luật ngôn ngữ lang-*.md chỉ nạp động khi chỉnh sửa đúng phần mở rộng tệp mục tiêu.",
+      "Hạ bậc tên miền nhạy cảm (auth, billing, schema) bị khóa chặt bởi zero-downgrade lock."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Ngữ cảnh phiên làm việc từ Antigravity Host và cấu hình dự án"
+    ],
+    "outputs": [
+      "Tập luật, kỹ năng, vai trò subagent và tham số cấu hình hiệu lực"
+    ],
+    "side_effects": [
+      "Đo bề mặt ngữ cảnh và quản lý sổ tri thức/nợ kỹ thuật trong docs/tdq/"
+    ]
+  },
+  "sources": [
+    {
+      "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
+      "line": 1,
+      "end_line": 22
+    },
+    {
+      "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
+      "line": 1,
+      "end_line": 37
+    },
+    {
+      "path": "scripts/tdq_config.py",
+      "line": 1,
+      "end_line": 544
+    }
+  ],
+  "reused_by": [
+    "flow_master_pipeline",
+    "flow_system_overview"
+  ],
+  "tech_stack": [
+    "Markdown Frontmatter",
+    "Python 3",
+    "JSON Config"
+  ],
+  "algorithm": {
+    "summary": "Tổ chức hệ thống theo 5 tầng từ quy ước văn bản đến mã nền thực thi.",
+    "steps": [
+      "Nạp luật lõi AGENTS.md cùng luật domain và ngôn ngữ",
+      "Khớp kỹ năng quy trình SKILL.md và vai trò subagent chuyên biệt",
+      "Áp dụng cấu hình phân tầng, tri thức tích lũy và lớp nền UTF-8"
+    ],
+    "complexity": "O(R + S)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-flow-system-overview",
+    "max_cols": 5,
+    "steps": [
+      {
+        "step_id": "st_rules",
+        "label": "Tầng 1: 11 Luật Lõi",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "sys_rules_core"
+      },
+      {
+        "step_id": "st_skills",
+        "label": "Tầng 2: 5 Kỹ Năng",
+        "col": 1,
+        "lane": "main",
+        "target_node_id": "sys_skills_pack"
+      },
+      {
+        "step_id": "st_agents",
+        "label": "Tầng 3: 4 Vai Trò Agent",
+        "col": 2,
+        "lane": "main",
+        "target_node_id": "sys_agents_roles"
+      },
+      {
+        "step_id": "st_config",
+        "label": "Tầng 4: Domain & Tri Thức",
+        "col": 3,
+        "lane": "branch",
+        "target_node_id": "sys_config_domains"
+      },
+      {
+        "step_id": "st_foundation",
+        "label": "Tầng 5: UTF-8 & Ngữ Cảnh",
+        "col": 4,
+        "lane": "main",
+        "target_node_id": "sys_runtime_foundation"
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_rules",
+        "to": "st_skills"
+      },
+      {
+        "from": "st_skills",
+        "to": "st_agents"
+      },
+      {
+        "from": "st_agents",
+        "to": "st_config"
+      },
+      {
+        "from": "st_agents",
+        "to": "st_foundation"
+      },
+      {
+        "from": "st_config",
+        "to": "st_foundation"
+      }
+    ]
+  },
+  "requires_subflow": true
+}

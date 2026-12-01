@@ -1,0 +1,70 @@
+{
+  "node_id": "life_token_step_audit",
+  "title": "Kiểm Toán Token Tiêu Thụ & Số Bước Vòng Đời",
+  "subtitle": "Đo lường chi phí thực tế từng phiên chạy TDQ",
+  "depth": 3,
+  "node_kind": "registry_op",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/token_audit.py:main",
+    "ast_symbol_sha256": "31976584be10c205ea6d8ca28bba8315c757b58e65d4158fd5dfc3aab69042f6",
+    "span_binding": {
+      "path": "scripts/token_audit.py",
+      "line": 922,
+      "end_line": 949
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Phân tích lịch sử thực thi để thống kê chính xác lượng token (nhập/xuất/cache/ảnh) và phân vị số bước gọi công cụ trên mỗi phiên.",
+    "what_goes_where": "token_audit.py phân loại và tính carry cost của từng sự kiện; step_audit.py tính median, percentile số bước giữa các phiên.",
+    "why_it_exists": "Cung cấp thước đo định lượng để đánh giá các đợt tối ưu rút gọn luật, nén RTK hoặc hợp nhất cổng Hook.",
+    "edge_cases": [
+      "Hỗ trợ ước lượng riêng chi phí mang theo (carry_cost) của ngữ cảnh qua nhiều lượt.",
+      "Tính p50/p90 bước thực thi để phát hiện tác vụ bị lặp vòng bất thường."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Các tệp transcript JSONL của phiên chạy cần kiểm toán"
+    ],
+    "outputs": [
+      "Báo cáo thống kê token chi tiết và phân vị số bước thực thi"
+    ],
+    "side_effects": [
+      "Chỉ đọc transcript để xuất thống kê kiểm toán"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/token_audit.py",
+      "line": 922,
+      "end_line": 949
+    },
+    {
+      "path": "scripts/step_audit.py",
+      "line": 1,
+      "end_line": 213
+    }
+  ],
+  "reused_by": [
+    "flow_pipeline_lifecycle"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Telemetry Audit",
+    "Percentiles"
+  ],
+  "algorithm": {
+    "summary": "Duyệt tuần tự sự kiện transcript, phân loại công cụ và tính tổng/phân vị.",
+    "steps": [
+      "Duyệt sự kiện transcript và phân loại lượt gọi công cụ",
+      "Tính token nhập/xuất/carry cost trong token_audit.py",
+      "Tổng hợp median và percentile số bước trong step_audit.py"
+    ],
+    "complexity": "O(E)"
+  }
+}

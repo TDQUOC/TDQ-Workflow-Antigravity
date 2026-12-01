@@ -27,7 +27,7 @@ tdq state get muc_qc
 1. Run **one fresh CLI check per DoD line (`Q1..Qn`)** plus fixed items `QC-F1..F4`. Follow the **5-step Fresh Evidence Gate**: identify the exact flow claim, run a fresh check after final edits, inspect exit code and output, cite fresh counts, and record risk.
    - `QC-F1`: Run `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_test.py" tron-bo` (`lite`: `vung-cham`), `cargo test` when Rust changed, `agy plugin validate --strict`, and confirm `0 .pyc`.
    - `QC-F2`: Touched-area regression for every `Chạm:` module (`KHÔNG CÓ TEST: <node>` if uncovered — never count as PASS). <!-- i18n-allow -->
-   - `QC-F3`: Verify every architectural constraint line in Spec `§5` holds against final diff.
+   - `QC-F3`: Verify every architectural constraint line in Spec `§5` holds against final diff. **Archify Master Coverage Gate:** whenever core modules, CLI, hooks, rules, skills, or workflow stages changed, verify `tdq archify status` reports `status=current` with `0` `spine_errors` and `0` `coverage_gaps` (`master_pipeline_flow` as `root_flows[0]`).
    - `QC-F4`: Clean Code & Log audit (`<= 50` LOC/fn, shallow nesting, fail-closed checks, `TDQ_LOG=1/0` stderr vs pure JSON stdout, zero `ANTI-1/2/5/6`, Skill contract `Kiểm` & `Ra` checks, plus `tdq_vision_diff.py` if UI/HTML changed). Without source edits: `KHÔNG ÁP DỤNG — không sửa file code`. <!-- i18n-allow -->
 2. FAIL -> append `- [ ] **QCn.1** <work> — Test: <cmd>` under `## QC vòng N — fix` in the plan (no re-approval needed; cap **3 rounds**, over cap run `pause --loai tran-qc`). Missed numeric threshold -> record `tdq state lech add` and mark `PASS (lệch, chờ duyệt)`. <!-- i18n-allow -->
 

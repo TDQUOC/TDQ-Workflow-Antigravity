@@ -1,0 +1,91 @@
+{
+  "node_id": "verify_test_engine",
+  "title": "Động Cơ Kiểm Thử Vùng Chạm, Cô Lập Tiến Trình & Manifest",
+  "subtitle": "tdq_test.py · tdq_test_process.py · tdq_test_manifest.py",
+  "depth": 2,
+  "node_kind": "gate_check",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_test.py:main",
+    "ast_symbol_sha256": "e958e5b26850023eac46c9f2b04619394f7f4fd02e38b8397c65ea5274415e3b",
+    "span_binding": {
+      "path": "scripts/tdq_test.py",
+      "line": 1939,
+      "end_line": 1977
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Tính toán bán kính ảnh hưởng theo đồ thị import (`tdq_test.py`), chạy kiểm thử trong tiến trình/Job cô lập (`tdq_test_process.py`) và đối chiếu manifest từng case (`tdq_test_manifest.py`).",
+    "what_goes_where": "tdq_test.py dựng đồ thị phụ thuộc ngược để chọn đúng bộ test vùng chạm; tdq_test_process.py quản lý OwnedProcessJob/IsolatedJob không đổi HOME gốc; tdq_test_manifest.py ghi nhận bằng chứng từng test case.",
+    "why_it_exists": "Giúp chạy bộ kiểm thử nhanh, chống rò rỉ tiến trình con trên Windows và không ghi bẩn thư mục người dùng thật.",
+    "edge_cases": [
+      "OwnedProcessJob trên Windows gắn Job Object để dọn sạch toàn bộ cây tiến trình con khi timeout.",
+      "tdq_test_manifest.py tách bỏ nhóm xdist để kiểm chứng bằng chứng từng case rõ ràng."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Danh sách tệp thay đổi, chế độ full/impacted và tùy chọn cô lập"
+    ],
+    "outputs": [
+      "Danh sách module test mục tiêu, manifest từng case và mã thoát kiểm thử"
+    ],
+    "side_effects": [
+      "Tạo môi trường HOME tạm cho tiến trình test và ghi sidecar manifest"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_test.py",
+      "line": 1939,
+      "end_line": 1977
+    },
+    {
+      "path": "scripts/tdq_test_process.py",
+      "line": 1,
+      "end_line": 402
+    },
+    {
+      "path": "scripts/tdq_test_manifest.py",
+      "line": 1,
+      "end_line": 360
+    }
+  ],
+  "reused_by": [
+    "flow_setup_mcp_verify"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Import Graph",
+    "Process Isolation",
+    "Manifest"
+  ],
+  "algorithm": {
+    "summary": "Truy vết bao đóng ngược trên đồ thị import và thực thi test dưới vỏ cô lập Job/HOME.",
+    "steps": [
+      "Tính tập module test bị ảnh hưởng qua đồ thị import trong tdq_test.py",
+      "Khởi chạy IsolatedJob/OwnedProcessJob qua tdq_test_process.py",
+      "Đối chiếu bằng chứng từng test case bằng tdq_test_manifest.py"
+    ],
+    "complexity": "O(V + E)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-verify-test-engine",
+    "max_cols": 1,
+    "steps": [
+      {
+        "step_id": "st_test_report",
+        "label": "Receipt & Test Report",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "verify_test_reporting"
+      }
+    ],
+    "edges": []
+  },
+  "requires_subflow": true
+}

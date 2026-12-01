@@ -1,0 +1,75 @@
+{
+  "node_id": "sys_rules_domain_mcp",
+  "title": "Luật Ưu Tiên MCP, Python & Rust",
+  "subtitle": "Chuẩn MCP-first và an toàn ngôn ngữ lõi",
+  "depth": 3,
+  "node_kind": "gate_check",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "plugins/tdq-workflow-agy/rules/domain-mcp-first.md:domain-mcp-first",
+    "ast_symbol_sha256": "d4dc94351d008305a0fe20c30bcb6411d54a4b6d944d59c08848eb56078644d5",
+    "span_binding": {
+      "path": "plugins/tdq-workflow-agy/rules/domain-mcp-first.md",
+      "line": 1,
+      "end_line": 10
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "file_fallback"
+  },
+  "natural_explanation": {
+    "summary": "Quy định ưu tiên gọi MCP tools (LSP, Chrome DevTools, Tavily) và chuẩn coding an toàn cho Python lẫn Rust.",
+    "what_goes_where": "Nạp theo model_decision hoặc glob **/*.py, **/*.rs khi tác nhân đọc/sửa mã nguồn Python hoặc Rust.",
+    "why_it_exists": "Bảo đảm xử lý lỗi tường minh Result/exception, UTF-8 I/O trên Windows và tránh bỏ qua chính sách tin cậy MCP.",
+    "edge_cases": [
+      "Mã Python trên Windows phải tắt bytecode và bật UTF-8 stdio khi gọi subprocess.",
+      "Mã Rust cấm unwrap/expect ở nhánh xử lý dữ liệu từ ngoài vào."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Đuôi tệp nguồn (.py, .rs) và ý định gọi công cụ ngoài"
+    ],
+    "outputs": [
+      "Ràng buộc xử lý lỗi, UTF-8 và ưu tiên gọi MCP đã duyệt"
+    ],
+    "side_effects": [
+      "Dẫn hướng công cụ PreToolUse kiểm tra độ tuân thủ ngôn ngữ"
+    ]
+  },
+  "sources": [
+    {
+      "path": "plugins/tdq-workflow-agy/rules/domain-mcp-first.md",
+      "line": 1,
+      "end_line": 10
+    },
+    {
+      "path": "plugins/tdq-workflow-agy/rules/lang-python.md",
+      "line": 1,
+      "end_line": 11
+    },
+    {
+      "path": "plugins/tdq-workflow-agy/rules/lang-rust.md",
+      "line": 1,
+      "end_line": 10
+    }
+  ],
+  "reused_by": [
+    "flow_system_overview"
+  ],
+  "tech_stack": [
+    "Markdown Glob Rules",
+    "Python 3",
+    "Rust"
+  ],
+  "algorithm": {
+    "summary": "Ràng buộc thực thi theo glob tệp và quyết định dùng MCP trước.",
+    "steps": [
+      "Ưu tiên MCP server đã duyệt theo domain-mcp-first.md",
+      "Áp chuẩn UTF-8 và stdlib từ lang-python.md",
+      "Áp chuẩn Result và không panic từ lang-rust.md"
+    ],
+    "complexity": "O(1)"
+  }
+}

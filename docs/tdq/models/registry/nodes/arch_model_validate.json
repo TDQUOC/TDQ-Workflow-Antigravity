@@ -10,8 +10,8 @@
     "ast_symbol_sha256": "8c06f4e88839494e63a50c59035dd8f062f7524932571a4485369cebb31317ff",
     "span_binding": {
       "path": "scripts/archify_model.py",
-      "line": 856,
-      "end_line": 867
+      "line": 911,
+      "end_line": 922
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "scripts/archify_model.py",
-      "line": 856,
-      "end_line": 867
+      "line": 911,
+      "end_line": 922
     }
   ],
   "reused_by": [
@@ -49,20 +49,27 @@
   ],
   "sub_flow": {
     "slice_id": "slice-arch-model-validate",
-    "max_cols": 2,
+    "max_cols": 3,
     "steps": [
       {
         "step_id": "st_check",
-        "label": "Kiểm tra views & registry",
+        "label": "Kiểm tra master.model.json",
         "col": 0,
         "lane": "main",
-        "summary": "Kiểm tra đủ khóa bắt buộc của master.model.json, đường dẫn registry nằm an toàn trong repo và danh sách view hợp lệ.",
-        "tech_badge": "JSON Schema"
+        "summary": "Xác thực cấu trúc header, evidence_kind, view candidates, flows và cấu hình master.registry theo fail-closed.",
+        "tech_badge": "validate_model"
+      },
+      {
+        "step_id": "st_rich_cov",
+        "label": "Richness & Phủ Master",
+        "col": 1,
+        "lane": "branch",
+        "target_node_id": "arch_richness_coverage_gate"
       },
       {
         "step_id": "st_reject",
-        "label": "Từ chối model sai",
-        "col": 1,
+        "label": "Từ chối lỗi hợp đồng",
+        "col": 2,
         "lane": "error",
         "target_node_id": "gate_deny_handler"
       }
@@ -70,8 +77,13 @@
     "edges": [
       {
         "from": "st_check",
+        "to": "st_rich_cov",
+        "label": "hợp lệ"
+      },
+      {
+        "from": "st_check",
         "to": "st_reject",
-        "label": "vi phạm"
+        "label": "sai lược đồ"
       }
     ]
   },

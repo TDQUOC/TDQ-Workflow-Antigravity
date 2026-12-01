@@ -1,0 +1,75 @@
+{
+  "node_id": "hook_rust_infra",
+  "title": "Hạ Tầng Rust Hook: Protocol, Storage & Sidecar Lock",
+  "subtitle": "protocol.rs · storage.rs · lock.rs",
+  "depth": 3,
+  "node_kind": "storage_io",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "hooks/rust/tdq-dispatch/src/protocol.rs:HookDecision",
+    "ast_symbol_sha256": "48474f0535c2f8952dc5b57cde1046ddb2a93bae6aa18a49ea3af9c2f38354be",
+    "span_binding": {
+      "path": "hooks/rust/tdq-dispatch/src/protocol.rs",
+      "line": 119,
+      "end_line": 130
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Cung cấp cấu trúc dữ liệu giao thức hook (`protocol.rs`), quản lý đọc state/nhật ký lượt (`storage.rs`) và khóa sidecar nguyên tử đa nền tảng (`lock.rs`) thay thế hoàn toàn `_common` Python cũ.",
+    "what_goes_where": "protocol.rs chuẩn hóa payload Antigravity/Claude/MCP và dựng HookDecision JSON; storage.rs đọc TdqState và sổ lượt theo shard; lock.rs khóa và ghi nguyên tử tệp runtime.",
+    "why_it_exists": "Tạo lớp nền an toàn, đồng nhất và tái sử dụng cho toàn bộ 9 handler trong `events/*.rs`.",
+    "edge_cases": [
+      "unwrap_mcp_tool_call và decode_file_uri bóc tách chính xác tham số từ cả công cụ chuẩn lẫn MCP.",
+      "lock.rs tự động dọn lease hết hạn khi có tiến trình hook chết đột ngột."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "JSON stdin từ host, đường dẫn thư mục runtime và các cấu trúc trạng thái"
+    ],
+    "outputs": [
+      "HookPayload chuẩn hóa, TdqState và phản hồi HookDecision tuần tự hóa"
+    ],
+    "side_effects": [
+      "Đọc/ghi nguyên tử state, sổ lượt shard và tệp khóa .lock trong .tdq-runtime"
+    ]
+  },
+  "sources": [
+    {
+      "path": "hooks/rust/tdq-dispatch/src/protocol.rs",
+      "line": 119,
+      "end_line": 130
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/storage.rs",
+      "line": 1,
+      "end_line": 1531
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/lock.rs",
+      "line": 1,
+      "end_line": 282
+    }
+  ],
+  "reused_by": [
+    "flow_hooks_gates"
+  ],
+  "tech_stack": [
+    "Rust",
+    "Serde JSON",
+    "Atomic File Lock"
+  ],
+  "algorithm": {
+    "summary": "Chuẩn hóa giao thức đa host và bảo vệ truy cập tệp dùng chung bằng khóa sidecar.",
+    "steps": [
+      "Giải mã payload và chuẩn hóa tên công cụ/đường dẫn trong protocol.rs",
+      "Đọc state.json và dữ liệu shard lượt trong storage.rs",
+      "Giữ khóa sidecar và ghi nguyên tử trong lock.rs"
+    ],
+    "complexity": "O(1)"
+  }
+}

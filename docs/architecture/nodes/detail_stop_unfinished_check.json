@@ -19,7 +19,7 @@
   },
   "natural_explanation": {
     "summary": "Đánh giá thuần túy xem pha implement có đang bỏ dở checkbox kế hoạch mà chưa tạm dừng hợp lệ hay không.",
-    "what_goes_where": "Kiểm tra pha hiện hành, trạng thái tick plan, số task [>] đã giao sub-agent và cờ implement_pause.",
+    "what_goes_where": "Kiểm tra pha hiện hành từ storage.rs, trạng thái tick plan, số task [>] đã giao sub-agent và cờ implement_pause trong events/stop_streak.rs.",
     "why_it_exists": "Ngăn agent kết thúc lượt giữa chừng khi kế hoạch vẫn còn việc [ ] hoặc [~] chưa hoàn tất.",
     "edge_cases": [
       "Nếu có task đang giao [>] cho sub-agent hoặc đã khai báo implement_pause thì trả về None.",

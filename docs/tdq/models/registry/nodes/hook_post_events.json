@@ -1,0 +1,75 @@
+{
+  "node_id": "hook_post_events",
+  "title": "Bộ Xử Lý PostToolUse, PostInvocation & Notification (Rust)",
+  "subtitle": "Quan sát kết quả công cụ, dấu vết LSP và ghi nhận thông báo",
+  "depth": 3,
+  "node_kind": "registry_op",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "hooks/rust/tdq-dispatch/src/events/post_tool_use.rs:route_post_tool_use",
+    "ast_symbol_sha256": "ad44197ef55133719e7d05e4c703f4becd197acb91eaa5c032715bb0390f294c",
+    "span_binding": {
+      "path": "hooks/rust/tdq-dispatch/src/events/post_tool_use.rs",
+      "line": 1260,
+      "end_line": 1290
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Ghi nhận kết quả sau mỗi lệnh gọi công cụ (`post_tool_use.rs`), khép vòng gọi mô hình (`post_invocation.rs`) và xử lý thông báo host (`notification.rs`) thuần Rust.",
+    "what_goes_where": "route_post_tool_use theo dõi việc gọi công cụ khái niệm LSP/Graphify để mở khóa cho search_order, đồng thời trích xuất phản hồi duyệt UI hoặc nhật ký lượt.",
+    "why_it_exists": "Theo dõi chính xác hiệu ứng thực sau khi công cụ chạy xong mà không cần spawn bất kỳ tiến trình Python nào.",
+    "edge_cases": [
+      "post_invocation.rs chạy 0 tiến trình con Python để giữ độ trễ sau lượt ở mức vi giây.",
+      "Cập nhật trạng thái đã dùng công cụ khái niệm ngay sau khi công cụ LSP hoàn tất."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Payload JSON của PostToolUse, PostInvocation và Notification từ host"
+    ],
+    "outputs": [
+      "HookDecision cập nhật sổ quan sát hoặc nhắc nhở tiếp theo"
+    ],
+    "side_effects": [
+      "Ghi dấu quan sát tìm kiếm/công cụ và làm sạch tệp tạm lượt trong .tdq-runtime"
+    ]
+  },
+  "sources": [
+    {
+      "path": "hooks/rust/tdq-dispatch/src/events/post_tool_use.rs",
+      "line": 1260,
+      "end_line": 1290
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/events/post_invocation.rs",
+      "line": 1,
+      "end_line": 61
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/events/notification.rs",
+      "line": 1,
+      "end_line": 54
+    }
+  ],
+  "reused_by": [
+    "flow_hooks_gates"
+  ],
+  "tech_stack": [
+    "Rust",
+    "tdq-dispatch",
+    "Zero-Python Observer"
+  ],
+  "algorithm": {
+    "summary": "Phân loại kết quả công cụ vừa chạy và cập nhật bộ đếm/cờ quan sát của lượt hiện hành.",
+    "steps": [
+      "Nhận diện thao tác LSP/Graphify thành công trong post_tool_use.rs",
+      "Ghi nhận hoàn tất lượt gọi mô hình trong post_invocation.rs",
+      "Xử lý thông báo sự kiện host trong notification.rs"
+    ],
+    "complexity": "O(1)"
+  }
+}

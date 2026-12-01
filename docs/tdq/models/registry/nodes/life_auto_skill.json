@@ -1,0 +1,103 @@
+{
+  "node_id": "life_auto_skill",
+  "title": "Định Tuyến Auto-Skill 4 Gốc & Đo Token Kỹ Năng",
+  "subtitle": "Khớp kỹ năng theo trọng số trước khi hành động",
+  "depth": 2,
+  "node_kind": "registry_op",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/skill_inventory.py:match_skills",
+    "ast_symbol_sha256": "2f6a4486a916f1b2e456f0802326ea431f761d6ca9f8d0d9fa9b69cc50542c04",
+    "span_binding": {
+      "path": "scripts/skill_inventory.py",
+      "line": 671,
+      "end_line": 697
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Quét 4 thư mục gốc kỹ năng của Antigravity, chấm điểm khớp theo từ khóa chuẩn hóa dấu tiếng Việt và đo đúng chi phí token từng SKILL.md.",
+    "what_goes_where": "skill_inventory.py lập danh mục và khớp top kỹ năng qua tdq skill --match; skill_router.py thử nghiệm chỉ mục BM25; skill_tokens.py đếm token thực theo từng pha.",
+    "why_it_exists": "Tự động chọn đúng kỹ năng chuyên môn mà không cần nạp toàn bộ kho SKILL.md vào ngữ cảnh.",
+    "edge_cases": [
+      "Loại bỏ dấu tiếng Việt (bo_dau_chu) giúp truy vấn không dấu vẫn khớp chính xác kỹ năng.",
+      "skill_tokens.py tự động nhảy sang Python trong venv nếu thư viện đếm token không có ở Python hệ thống."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Câu truy vấn mô tả tác vụ và 4 đường dẫn gốc kỹ năng"
+    ],
+    "outputs": [
+      "Danh sách skill khớp theo điểm trọng số và thống kê token theo pha"
+    ],
+    "side_effects": [
+      "Có thể lưu/đọc chỉ mục BM25 cục bộ cho skill_router.py"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/skill_inventory.py",
+      "line": 671,
+      "end_line": 697
+    },
+    {
+      "path": "scripts/skill_router.py",
+      "line": 1,
+      "end_line": 343
+    },
+    {
+      "path": "scripts/skill_tokens.py",
+      "line": 1,
+      "end_line": 361
+    }
+  ],
+  "reused_by": [
+    "flow_pipeline_lifecycle",
+    "flow_system_overview"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "BM25",
+    "Token Counter"
+  ],
+  "algorithm": {
+    "summary": "Chuẩn hóa văn bản đa ngữ, tính điểm khớp có trọng số và đo token thực tế.",
+    "steps": [
+      "Quét và phân tích frontmatter YAML từ 4 thư mục gốc kỹ năng",
+      "Chuẩn hóa từ khóa và xếp hạng kỹ năng phù hợp nhất",
+      "Đo dung lượng token từng kỹ năng theo từng pha quy trình"
+    ],
+    "complexity": "O(S * T)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-life-auto-skill",
+    "max_cols": 2,
+    "steps": [
+      {
+        "step_id": "st_budget",
+        "label": "Ngân Sách Token & i18n",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "life_token_budget"
+      },
+      {
+        "step_id": "st_doc_hygiene",
+        "label": "Chống Lặp & Chỉ Mục",
+        "col": 1,
+        "lane": "branch",
+        "target_node_id": "life_doc_hygiene"
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_budget",
+        "to": "st_doc_hygiene"
+      }
+    ]
+  },
+  "requires_subflow": true
+}

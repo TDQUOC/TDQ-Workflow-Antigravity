@@ -18,12 +18,12 @@
     "hash_mode": "tree_sitter_ast"
   },
   "natural_explanation": {
-    "summary": "Gộp kiểm tra search_gate, bash_gate và viết lại lệnh qua RTK trong một tiến trình duy nhất.",
-    "what_goes_where": "Đọc CommandLine từ payload đã chuẩn hóa, chạy search_gate và bash_gate trước khi gọi rtk_integration.rewrite_command.",
-    "why_it_exists": "Giảm độ trễ khởi tạo Python lặp lại ở mỗi lệnh shell và tự động nén đầu ra dài qua overwrite.CommandLine.",
+    "summary": "Gộp kiểm tra luật tìm kiếm, cổng lệnh shell (`command_parser.rs`) và viết lại lệnh qua RTK ngay trong handler Rust `pre_tool_use.rs::handle_shell_guard_v2`.",
+    "what_goes_where": "Phân tích CommandLine bằng command_parser.rs, áp cổng tìm kiếm và danh sách cấm Git ngay trong events/pre_tool_use.rs rồi nén đầu ra dài qua overwrite.CommandLine kết hợp rtk_integration.py.",
+    "why_it_exists": "Giảm độ trễ khởi tạo Python lặp lại ở mỗi lệnh shell xuống dưới mili-giây và tự động nén đầu ra dài qua overwrite.CommandLine.",
     "edge_cases": [
-      "Khi TDQ_RTK=0 hoặc RTK_DISABLED=1 thì bỏ qua bước viết lại RTK.",
-      "Mọi ngoại lệ không mong muốn đều fail-open để không làm gãy lệnh hợp lệ."
+      "Khi TDQ_RTK=0 hoặc RTK_DISABLED=1 thì bỏ qua bước viết lại RTK nhưng vẫn giữ nguyên lớp bảo vệ Git của command_parser.rs.",
+      "Chuỗi here-string PowerShell và chú thích shell được command_parser.rs phân tích chuẩn để tránh chặn nhầm."
     ]
   },
   "io_contract": {
@@ -42,6 +42,16 @@
       "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
       "line": 3132,
       "end_line": 3172
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/command_parser.rs",
+      "line": 1,
+      "end_line": 1925
+    },
+    {
+      "path": "scripts/rtk_integration.py",
+      "line": 1,
+      "end_line": 1060
     }
   ],
   "reused_by": [
@@ -91,6 +101,7 @@
   "tech_stack": [
     "Rust",
     "tdq-dispatch",
+    "command_parser.rs",
     "RTK"
   ],
   "algorithm": {

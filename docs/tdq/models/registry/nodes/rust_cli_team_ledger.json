@@ -1,0 +1,69 @@
+{
+  "node_id": "rust_cli_team_ledger",
+  "title": "Rust CLI: Điều Phối Team Đa Agent & Sổ Worktree Nguyên Tử",
+  "subtitle": "team_cmd.rs · worktree_registry.rs",
+  "depth": 3,
+  "node_kind": "storage_io",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs:run_team_cmd",
+    "ast_symbol_sha256": "489423c8ded51fe1ff26c1fcedef5ce582c752e04483826dd275a4235f1d2697",
+    "span_binding": {
+      "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
+      "line": 3235,
+      "end_line": 3271
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Phân công wave đa agent, mở/kiểm tra/hợp nhất worktree (`team_cmd.rs`) và đọc/ghi nguyên tử sổ cái `docs/tdq/worktrees.json` (`worktree_registry.rs`).",
+    "what_goes_where": "team_cmd.rs trích xuất task từ plan, tính SHA-256 projection cho từng worktree và điều phối lệnh git worktree; worktree_registry.rs đồng bộ ledger JSON + Markdown dưới khóa sidecar.",
+    "why_it_exists": "Giúp điều phối hàng loạt subagent nhanh chóng và bảo đảm trạng thái worktree luôn nhất quán giữa JSON và Markdown.",
+    "edge_cases": [
+      "worktree_registry.rs phân biệt read_fail_open và read_checked để tránh ghi đè sổ hỏng.",
+      "Cơ chế khóa sidecar ngăn nhiều thao tác worktree ghi đè lẫn nhau."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Lệnh `tdq team ...`, tệp plan và trạng thái git worktree hiện tại"
+    ],
+    "outputs": [
+      "Sổ worktrees.json, bảng phân công kèm SHA-256 và trạng thái check/merge"
+    ],
+    "side_effects": [
+      "Thực thi git worktree và ghi nguyên tử docs/tdq/worktrees.json"
+    ]
+  },
+  "sources": [
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
+      "line": 3235,
+      "end_line": 3271
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/worktree_registry.rs",
+      "line": 1,
+      "end_line": 466
+    }
+  ],
+  "reused_by": [
+    "flow_rust_cli"
+  ],
+  "tech_stack": [
+    "Rust",
+    "Git Worktree",
+    "Atomic Ledger"
+  ],
+  "algorithm": {
+    "summary": "Quản lý vòng đời worktree và ghi sổ kép JSON/Markdown có khóa đồng thời.",
+    "steps": [
+      "Đọc plan và dựng projection phân công trong team_cmd.rs",
+      "Cập nhật mở/đóng worktree có khóa qua worktree_registry.rs"
+    ],
+    "complexity": "O(T + W)"
+  }
+}

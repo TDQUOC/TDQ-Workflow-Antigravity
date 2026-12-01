@@ -3,7 +3,7 @@
 Ngày: 2026-12-01 · Spec: ../spec/2026-12-01-1116-master-arch-portal-rule.md (bản 1.1, ĐÃ DUYỆT)
 Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/references/soul.md
 Mode thực thi: subagent — Mô phỏng 9 task qua 5 wave cho 10.2 phút (đội) so với 18.3 phút tuần tự, nhanh hơn 8.1 phút (~44.3%) (ĐỀ XUẤT, user chốt lúc duyệt)
-Trạng thái plan: ĐÃ DUYỆT (đang thi công)
+Trạng thái plan: HOÀN THÀNH
 
 > **Tóm tắt dễ hiểu:** Kế hoạch triển khai chín đầu việc qua bốn giai đoạn nối tiếp để xây dựng lại toàn bộ Bản đồ Kiến trúc Tổng thể. Hai bước đầu dựng cổng kiểm tra độ phủ hai lớp và tối ưu trang web gọn nhẹ dưới trần kích thước. Giữa chặng sẽ chạy song song ba nhánh gồm cài đặt đối chiếu bằng Rust, dựng bảy luồng kiến trúc đầy đủ và khóa luật vào quy trình TDQ. Cuối cùng hợp nhất biên dịch ba hệ điều hành và kiểm tra trực tiếp trên trình duyệt thật.
 
@@ -85,7 +85,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
 
 ## P2 — Cụm song song 3 luồng (Rust Parity · 7 Luồng Master · Khóa Luật TDQ)
 
-- [>] **T2.1** (e25m) M3: Cài đặt Rust parity cho `Master Coverage Gate` 2 lớp trong `archify_status.rs` khớp 1:1 Python & vá panic biên UTF-8 trong `plan_cmd.rs` — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked`
+- [x] **T2.1** (e25m) M3: Cài đặt Rust parity cho `Master Coverage Gate` 2 lớp trong `archify_status.rs` khớp 1:1 Python & vá panic biên UTF-8 trong `plan_cmd.rs` — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked`
   - Req: `§2#2, §3c#2, §5` · Ngoài phạm vi: `GIỮ NGUYÊN` `HashCache` racy-clean `2s` và chữ ký stdout JSON
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/archify_status.rs`, `hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs`
   - Cần: `T1.2`
@@ -96,7 +96,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Logic cốt lõi: Tái dùng `globset`/`ignore` trong `Cargo.toml`; sửa `bytes[i..].starts_with(...)` ở `plan_cmd.rs`; giữ `<= 50` dòng/hàm
   - Ca góc hiểm & Assert: `master.model.json` thiếu `coverage_contract` giữ pass (legacy safe) · `assert status_json["status"] == "stale"`
 
-- [>] **T2.2** (e35m) M1: Dựng `flow_master_pipeline` (`root_flows[0]`, 3 làn, nối đủ 6 phân hệ) + mở rộng 6 phân hệ phủ `100%` `123` tệp lõi & cập nhật `flow_hooks_gates` khớp Rust — Test: `py -3 -B -X utf8 scripts/tdq_archify.py status --json`
+- [x] **T2.2** (e35m) M1: Dựng `flow_master_pipeline` (`root_flows[0]`, 3 làn, nối đủ 6 phân hệ) + mở rộng 6 phân hệ phủ `100%` `123` tệp lõi & cập nhật `flow_hooks_gates` khớp Rust — Test: `py -3 -B -X utf8 scripts/tdq_archify.py status --json`
   - Req: `§2#1, §3c#1, §6 Q1-Q2` · Ngoài phạm vi: `GIỮ NGUYÊN` schema node `1..6` steps/slice của `archify_registry`
   - Chạm: `docs/tdq/models/master.model.json`, `docs/tdq/models/registry/index.json`, `docs/tdq/models/registry/nodes/*.json`
   - Cần: `T1.2`
@@ -107,7 +107,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Logic cốt lõi: Mỗi slice `sub_flow` tuân thủ `1..6` steps; dùng `cycle_back_to` cho vòng QC/Idle; `excluded` ghi đủ lý do cho helper phụ trợ nếu cần
   - Ca góc hiểm & Assert: Không tạo node rỗng lặp `summary==title`; `span_binding` khớp đúng dòng symbol thật · `assert len(idx["root_flows"]) == 7`
 
-- [>] **T2.3** (e15m) M4: Khóa luật Master Full Pipeline + `0 coverage_gaps` vào Rules, Skills & Templates TDQ, cập nhật `token-budget.json` & giữ `0` drift — Test: `py -3 -B -X utf8 scripts/token_budget.py --kiem`
+- [x] **T2.3** (e15m) M4: Khóa luật Master Full Pipeline + `0 coverage_gaps` vào Rules, Skills & Templates TDQ, cập nhật `token-budget.json` & giữ `0` drift — Test: `py -3 -B -X utf8 scripts/token_budget.py --kiem`
   - Req: `§2#4, §5, §6 Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` `AGENTS.md <= 2,500 B` và không đụng phiên bản `2.1.0`
   - Chạm: `plugins/tdq-workflow-agy/rules/domain-deep-workflow.md`, `plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md`, `plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md`, `plugins/tdq-workflow-agy/skills/tdq-qc-report/references/qc.md`, `skills/tdq-deep/SKILL.md`, `skills/tdq-plan/references/plan-template.md`, `skills/tdq-qc-report/references/qc.md`, `docs/tdq/token-budget.json`, `scripts/defaults/token-budget.json`, `plugins/tdq-workflow-agy/scripts/defaults/token-budget.json`
   - Cần: `T1.2`
@@ -127,7 +127,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
 
 ## P3 — Hợp nhất Xuất bản Portal & Biên dịch 3 OS
 
-- [ ] **T3.1** (e20m) M1+M2: Chạy `tdq_archify.py sync-master` xuất bản `docs/architecture/index.html` (`< 260 KB`) + `registry-bundle.js`, kiểm `sync_plugin_scripts`, `doc_lint`, `i18n_check` — Test: `py -3 -B -X utf8 scripts/tdq_archify.py sync-master`
+- [x] **T3.1** (e20m) M1+M2: Chạy `tdq_archify.py sync-master` xuất bản `docs/architecture/index.html` (`< 260 KB`) + `registry-bundle.js`, kiểm `sync_plugin_scripts`, `doc_lint`, `i18n_check` — Test: `py -3 -B -X utf8 scripts/tdq_archify.py sync-master`
   - Req: `§2#1-3, §5, §6 Q1-Q3` · Ngoài phạm vi: `GIỮ NGUYÊN` chế độ standalone BA của các report cũ
   - Chạm: `docs/architecture/index.html`, `docs/architecture/registry-bundle.js`, `docs/architecture/manifest.json`, `docs/architecture/nodes/*.json`, `docs/architecture/slices/*.json`
   - Cần: `T2.1`, `T2.2`, `T2.3`
@@ -143,7 +143,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Kiểm: `py -3 -B -X utf8 scripts/sync_plugin_scripts.py --check` (`0` drift) & `py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/skills` (`exit 0`)
   - Không dùng cho: Không tự động nâng số phiên bản hay mở nhánh mới ngoài quy trình
 
-- [ ] **T3.2** (e20m) M3+M5: Kiểm `cargo clippy`, `cargo test --locked`, biên dịch & đồng bộ nhị phân 3 OS thật (`Windows x64`, `Linux musl` trên `ubuntu-100-95`/`nuc`, `macOS arm64` trên `mbair`), chạy `agy plugin validate --strict` — Test: `agy plugin validate --strict plugins/tdq-workflow-agy`
+- [x] **T3.2** (e20m) M3+M5: Kiểm `cargo clippy`, `cargo test --locked`, biên dịch & đồng bộ nhị phân 3 OS thật (`Windows x64`, `Linux musl` trên `ubuntu-100-95`/`nuc`, `macOS arm64` trên `mbair`), chạy `agy plugin validate --strict` — Test: `agy plugin validate --strict plugins/tdq-workflow-agy`
   - Req: `§2#5, §5, §6 Q7` · Ngoài phạm vi: Không bump version (`2.1.0`), xóa sạch tarball & `/tmp/tdq-build*`
   - Chạm: `bin/tdq-dispatch*`, `plugins/tdq-workflow-agy/bin/tdq-dispatch*`
   - Cần: `T3.1`
@@ -158,7 +158,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
 
 ## P4 — Log, Kiểm thử Đỏ→Xanh & Xác minh UI 7 Tab
 
-- [ ] **T4.1** (e18m) M5: Viết `tests/test_archify_master_coverage.py` kiểm Đỏ→Xanh Lớp A (thiếu xương sống / phân hệ mồ côi → `stale`), Lớp B (file mới chưa map → `stale`), parity Python vs Rust `tdq archify status`, `TDQ_LOG=0/1` & trần `260 KB` — Test: `py -3 -B -X utf8 -m pytest tests/test_archify_master_coverage.py -q`
+- [x] **T4.1** (e18m) M5: Viết `tests/test_archify_master_coverage.py` kiểm Đỏ→Xanh Lớp A (thiếu xương sống / phân hệ mồ côi → `stale`), Lớp B (file mới chưa map → `stale`), parity Python vs Rust `tdq archify status`, `TDQ_LOG=0/1` & trần `260 KB` — Test: `py -3 -B -X utf8 -m pytest tests/test_archify_master_coverage.py -q`
   - Req: `§2#5, §4, §6 Q2-Q4` · Ngoài phạm vi: `GIỮ NGUYÊN` toàn bộ 2,944 test hiện có
   - Chạm: `tests/test_archify_master_coverage.py`
   - Cần: `T3.2`
@@ -169,7 +169,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Logic cốt lõi: Dùng `subprocess` gọi cả Python và `plugins/tdq-workflow-agy/bin/tdq-dispatch` thật để xác minh đối xứng JSON + exit code
   - Ca góc hiểm & Assert: Giữ nguyên hàm `<= 50` dòng, không sửa trạng thái thật repo trong test · `assert rust_res["status"] == py_res["status"] == "stale"`
 
-- [ ] **T4.2** (e15m) M5: Xác minh giao diện 7 tab trên Chrome DevTools MCP (`http://100.70.184.78:18470/docs/architecture/index.html`), đo tốc độ `tdq archify status`, chạy trọn bộ `pytest -n auto --dist=loadgroup --tb=short -q` & kiểm `0 .pyc` — Test: `py -3 -B -X utf8 -m pytest -n auto --dist=loadgroup --tb=short -q`
+- [x] **T4.2** (e15m) M5: Xác minh giao diện 7 tab trên Chrome DevTools MCP (`http://100.70.184.78:18470/docs/architecture/index.html`), đo tốc độ `tdq archify status`, chạy trọn bộ `pytest -n auto --dist=loadgroup --tb=short -q` & kiểm `0 .pyc` — Test: `py -3 -B -X utf8 -m pytest -n auto --dist=loadgroup --tb=short -q`
   - Req: `§2#5, §6 Q3, Q6-Q7` · Ngoài phạm vi: Không giữ tiến trình Chrome/tmp thừa
   - Chạm: Không (kiểm chứng runtime & trình duyệt)
   - Cần: `T4.1`
@@ -200,11 +200,16 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
 - `docs/tdq/models/master.model.json`: đọc/khai báo schema ở `T1.1`, ghi hoàn chỉnh `7 root_flows` + `coverage_contract` duy nhất ở `T2.2` để tránh xung đột ghi.
 - `scripts/defaults/token-budget.json` & `docs/tdq/token-budget.json`: chỉ ghi một nơi duy nhất tại `T2.3` ngay sau khi hoàn tất chỉnh `rules/`/`skills/`.
 
+## QC vòng 1 — fix
+
+- [x] **QC1.1** Vá kiểm tra symlink thư mục trung gian (`resolve_parent_cached`), `check_bundle_child_tampering_data` và khóa `subsystem_flows`/`required_globs` không rỗng trong `archify_status.rs` — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked`
+- [x] **QC1.2** Đồng bộ an toàn đường dẫn ở `tdq_archify.py`/`archify_registry.py`, bổ sung ca biên vào `tests/test_archify_master_coverage.py`, biên dịch 3 OS & xác minh độ trễ `<= 45 ms` — Test: `py -3 -B -X utf8 -m pytest tests/test_archify_master_coverage.py -v`
+
 ## Definition of Done
-- [ ] Q1 `docs/tdq/models/registry/index.json` đặt `flow_master_pipeline` làm `root_flows[0]` nối tới đủ `6` luồng phân hệ, `>= 42` nodes, `0` lỗi `validate_node_richness strict=True` — `py -3 -B -X utf8 scripts/tdq_archify.py sync-master`
-- [ ] Q2 `100%` trong `123` tệp lõi (`rust_cli`, `rust_events`, `rust_core`, `scripts_py`, `rules`, `skills`, `agents`) được map trong `registry/nodes/*.json` hoặc khai báo `excluded` có `reason`; `coverage_gaps = []` — `py -3 -B -X utf8 scripts/tdq_archify.py status --json`
-- [ ] Q3 `docs/architecture/index.html < 260,000 B` (trần cứng `300,000 B`); `tdq.exe archify status --json` giữ trung vị `<= 45 ms` trên Windows — kiểm kích thước file và benchmark `tdq.exe`
-- [ ] Q4 `sync-master`, `tdq_archify.py status` và `tdq archify status` đều bắt được thiếu xương sống/phân hệ mồ côi (Lớp A) & file mới chưa map (Lớp B) → trả `stale`, Python & Rust khớp 100%, `0` drift — `py -3 -B -X utf8 -m pytest tests/test_archify_master_coverage.py -q`
-- [ ] Q5 Khóa luật Master Full Pipeline + `0 coverage_gaps` vào `domain-deep-workflow.md`, `plan-template.md`, `qc.md`, `tdq-deep/SKILL.md`; `AGENTS.md <= 2,500 B`, `always-on <= 5,000 B`, `token_budget.py --kiem` `0` findings — `py -3 -B -X utf8 scripts/token_budget.py --kiem`
-- [ ] Q6 Chrome DevTools MCP duyệt thật đủ `7` tab (mặc định mở `flow_master_pipeline`) trên URL Tailscale với `0` console error / 404; hàm mới `<= 50` dòng — kiểm trực tiếp qua `chrome-devtools` MCP
-- [ ] Q7 `cargo clippy --all-targets -- -D warnings` `0` cảnh báo, `cargo test --locked` `100%` pass trên Win/Linux/macOS (`<= 4.5 MB`, SHA-256 parity), trọn bộ `pytest -n auto --dist=loadgroup` `100%` pass, `agy plugin validate --strict` `exit 0`, `0 .pyc` — `py -3 -B -X utf8 -m pytest -n auto --dist=loadgroup --tb=short -q`
+- [x] Q1 `docs/tdq/models/registry/index.json` đặt `flow_master_pipeline` làm `root_flows[0]` nối tới đủ `6` luồng phân hệ, `>= 42` nodes, `0` lỗi `validate_node_richness strict=True` — `py -3 -B -X utf8 scripts/tdq_archify.py sync-master`
+- [x] Q2 `100%` trong `123` tệp lõi (`rust_cli`, `rust_events`, `rust_core`, `scripts_py`, `rules`, `skills`, `agents`) được map trong `registry/nodes/*.json` hoặc khai báo `excluded` có `reason`; `coverage_gaps = []` — `py -3 -B -X utf8 scripts/tdq_archify.py status --json`
+- [x] Q3 `docs/architecture/index.html < 260,000 B` (trần cứng `300,000 B`); `tdq.exe archify status --json` giữ trung vị `<= 45 ms` trên Windows — kiểm kích thước file và benchmark `tdq.exe`
+- [x] Q4 `sync-master`, `tdq_archify.py status` và `tdq archify status` đều bắt được thiếu xương sống/phân hệ mồ côi (Lớp A) & file mới chưa map (Lớp B) → trả `stale`, Python & Rust khớp 100%, `0` drift — `py -3 -B -X utf8 -m pytest tests/test_archify_master_coverage.py -q`
+- [x] Q5 Khóa luật Master Full Pipeline + `0 coverage_gaps` vào `domain-deep-workflow.md`, `plan-template.md`, `qc.md`, `tdq-deep/SKILL.md`; `AGENTS.md <= 2,500 B`, `always-on <= 5,000 B`, `token_budget.py --kiem` `0` findings — `py -3 -B -X utf8 scripts/token_budget.py --kiem`
+- [x] Q6 Chrome DevTools MCP duyệt thật đủ `7` tab (mặc định mở `flow_master_pipeline`) trên URL Tailscale với `0` console error / 404; hàm mới `<= 50` dòng — kiểm trực tiếp qua `chrome-devtools` MCP
+- [x] Q7 `cargo clippy --all-targets -- -D warnings` `0` cảnh báo, `cargo test --locked` `100%` pass trên Win/Linux/macOS (`<= 4.5 MB`, SHA-256 parity), trọn bộ `pytest -n auto --dist=loadgroup` `100%` pass, `agy plugin validate --strict` `exit 0`, `0 .pyc` — `py -3 -B -X utf8 -m pytest -n auto --dist=loadgroup --tb=short -q`
