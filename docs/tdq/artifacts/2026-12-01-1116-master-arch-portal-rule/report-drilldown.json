@@ -1,0 +1,295 @@
+{
+  "title": "Báo cáo hoàn thiện Bản đồ Kiến trúc Tổng thể, Full Pipeline TDQ & Luật Khóa Độ phủ",
+  "evidence_kind": "working-tree",
+  "root_flows": [
+    "n_report_root"
+  ],
+  "nodes": {
+    "n_report_root": {
+      "node_id": "n_report_root",
+      "title": "Tổng quan kiến trúc Master Portal và cổng độ phủ hai lớp",
+      "depth": 1,
+      "tech_stack": [
+        "Python 3",
+        "Rust (tdq-dispatch)",
+        "HTML/JS Lazy Shell"
+      ],
+      "natural_explanation": {
+        "summary": "Luồng tổng quan kết nối bản đồ quy trình TDQ bảy luồng với cổng kiểm tra độ phủ hai lớp trên cả Python và Rust.",
+        "what_goes_where": "Từ cấu trúc registry bảy luồng đi qua bộ dựng portal gọn nhẹ, kiểm chứng đồng bộ 123 tệp lõi ở Python và Rust rồi khóa bằng bộ luật quy trình.",
+        "why_it_exists": "Đảm bảo tab mặc định luôn phản ánh trọn vẹn vòng đời TDQ Workflow và tự động phát hiện ngay bất kỳ tệp lõi nào mới sinh nhưng chưa đưa vào bản đồ.",
+        "edge_cases": [
+          "Tự động báo stale khi thiếu mắt xích phân hệ ở Lớp A hoặc sót tệp mới ở Lớp B.",
+          "Chặn symlink/junction trung gian và path thoát gốc trong quá trình xác minh manifest."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Mô hình registry tại docs/tdq/models/registry/index.json",
+          "Cấu hình coverage_contract trong docs/tdq/models/master.model.json"
+        ],
+        "outputs": [
+          "Cổng kiến trúc docs/architecture/index.html (< 260 KB) và registry-bundle.js",
+          "Trạng thái kiểm chuẩn current hoặc stale kèm danh sách coverage_gaps"
+        ],
+        "side_effects": [
+          "Cập nhật docs/architecture/manifest.json khi chạy sync-master",
+          "Đồng bộ binary 3 hệ điều hành trong bin/ và plugins/tdq-workflow-agy/bin/"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/models/master.model.json",
+          "line": 1,
+          "end_line": 60
+        },
+        {
+          "path": "docs/tdq/models/registry/index.json",
+          "line": 1,
+          "end_line": 20
+        }
+      ],
+      "reused_by": [
+        "n_report_root"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_report_overview",
+        "max_cols": 6,
+        "steps": [
+          {
+            "step_id": "step_portal",
+            "label": "Bản đồ 7 luồng",
+            "summary": "Đặt flow_master_pipeline tại vị trí đầu tiên nối đủ sáu phân hệ và 75 nút dữ liệu.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_report_portal"
+          },
+          {
+            "step_id": "step_cov_py",
+            "label": "Cổng độ phủ Python",
+            "summary": "Đánh giá Lớp A Spine/BFS và Lớp B 123 tệp lõi rồi xuất shell gọn nhẹ.",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "n_report_coverage_py"
+          },
+          {
+            "step_id": "step_cov_rust",
+            "label": "Đối chiếu Rust 3 OS",
+            "summary": "Thực thi kiểm tra trạng thái <= 45 ms và chặn symlink trung gian ở archify_status.rs.",
+            "col": 2,
+            "lane": "main",
+            "target_node_id": "n_report_coverage_rust"
+          },
+          {
+            "step_id": "step_rules_qc",
+            "label": "Khóa luật & Kiểm thử",
+            "summary": "Gắn cổng 0 coverage_gaps vào rule/skill/template và xác minh QC hai vòng.",
+            "col": 3,
+            "lane": "main",
+            "target_node_id": "n_report_rules_qc"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_portal",
+            "to": "step_cov_py"
+          },
+          {
+            "from": "step_cov_py",
+            "to": "step_cov_rust"
+          },
+          {
+            "from": "step_cov_rust",
+            "to": "step_rules_qc"
+          }
+        ]
+      }
+    },
+    "n_report_portal": {
+      "node_id": "n_report_portal",
+      "title": "Registry bảy luồng và Master Portal gọn nhẹ",
+      "depth": 2,
+      "tech_stack": [
+        "Archify Registry JSON",
+        "HTML Shell"
+      ],
+      "natural_explanation": {
+        "summary": "Cấu trúc bảy luồng gốc với flow_master_pipeline làm điểm vào đầu tiên liên kết tới cả sáu phân hệ con.",
+        "what_goes_where": "index.json khai báo bảy root_flows và 75 nút; bộ sinh tách phần dữ liệu nặng sang registry-bundle.js để shell index.html chỉ còn 246,969 B.",
+        "why_it_exists": "Giúp người dùng mở portal là nắm ngay toàn cảnh end-to-end mà trình duyệt vẫn tải nhanh dưới ngưỡng 260,000 B.",
+        "edge_cases": [
+          "Từ chối node thiếu richness hoặc trùng lặp giữa danh sách excluded và mapped.",
+          "Tự đồng bộ root_flows vào index.json khi chạy sync-master."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Thư mục docs/tdq/models/registry/nodes/*.json",
+          "Thư mục docs/tdq/models/registry/slices/*.json"
+        ],
+        "outputs": [
+          "docs/architecture/index.html (246,969 B)",
+          "docs/architecture/registry-bundle.js (734,362 B)"
+        ],
+        "side_effects": [
+          "Ghi nhận manifest băm SHA-256 cho toàn bộ tệp cấu thành portal"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/models/registry/index.json",
+          "line": 1,
+          "end_line": 20
+        },
+        {
+          "path": "docs/tdq/models/master.model.json",
+          "line": 1,
+          "end_line": 60
+        }
+      ],
+      "reused_by": [
+        "n_report_root"
+      ]
+    },
+    "n_report_coverage_py": {
+      "node_id": "n_report_coverage_py",
+      "title": "Cổng độ phủ hai lớp trên Python",
+      "depth": 2,
+      "tech_stack": [
+        "Python 3",
+        "archify_registry.py",
+        "tdq_archify.py"
+      ],
+      "natural_explanation": {
+        "summary": "Bộ kiểm định Lớp A Spine/BFS và Lớp B coverage_contract bảo đảm đủ 123 tệp lõi không thiếu hụt.",
+        "what_goes_where": "evaluate_master_coverage quét theo tiền tố thư mục mục tiêu, kiểm tra đường dẫn an toàn không đi qua symlink rồi trả danh sách thiếu nếu có.",
+        "why_it_exists": "Ngăn sync-master hoặc check status báo current khi kiến trúc thiếu luồng phân hệ hoặc sót tệp mới thêm.",
+        "edge_cases": [
+          "Từ chối coverage_contract có danh sách rỗng, trùng tên hoặc tự trỏ chính flow_master_pipeline.",
+          "Bắt lỗi KeyError ở _apply_master_coverage_check khi mô hình thiếu khóa hợp đồng."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "coverage_contract trong master.model.json",
+          "Danh sách 123 tệp lõi trong các nhóm thư mục dự án"
+        ],
+        "outputs": [
+          "Kết quả JSON gồm status, coverage_gaps và spine_errors"
+        ],
+        "side_effects": [
+          "Đồng bộ canonical từ plugins/tdq-workflow-agy/scripts sang scripts/ với 0 drift"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/scripts/archify_registry.py",
+          "line": 1490,
+          "end_line": 1620
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/scripts/tdq_archify.py",
+          "line": 1580,
+          "end_line": 1620
+        }
+      ],
+      "reused_by": [
+        "n_report_root"
+      ]
+    },
+    "n_report_coverage_rust": {
+      "node_id": "n_report_coverage_rust",
+      "title": "Cổng đối chiếu Rust và khóa bảo mật đường dẫn",
+      "depth": 2,
+      "tech_stack": [
+        "Rust 2021",
+        "archify_status.rs",
+        "plan_cmd.rs"
+      ],
+      "natural_explanation": {
+        "summary": "Hiện thực gốc bằng Rust đối chiếu 1:1 với Python, kiểm tra nhanh ở mức 39 ms và khóa chặt đường dẫn symlink/tamper.",
+        "what_goes_where": "archify_status.rs áp dụng resolve_clean_or_ancestor và confine_leaf_and_parent cho mọi truy cập registry và child_files; plan_cmd.rs xử lý cắt chuỗi UTF-8 an toàn.",
+        "why_it_exists": "Tăng tốc kiểm tra trạng thái thường trực trên 3 hệ điều hành mà không cần khởi động Python runtime nặng nề.",
+        "edge_cases": [
+          "Chuyển trạng thái sang invalid khi phát hiện child_files thoát gốc hoặc tamper qua symlink/junction.",
+          "Tôn trọng biến môi trường TDQ_LOG=0 để tắt hoàn toàn ghi log stderr."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Lệnh tdq-dispatch cli archify status --json hoặc verify",
+          "docs/architecture/manifest.json và cây registry"
+        ],
+        "outputs": [
+          "Chuỗi JSON current/stale/invalid đồng nhất với Python",
+          "3 binary phát hành Win/Linux/macOS dưới 4.5 MB"
+        ],
+        "side_effects": [
+          "Chạy cargo test --locked 113 ca pass trên cả ba hệ điều hành"
+        ]
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/archify_status.rs",
+          "line": 1105,
+          "end_line": 1187
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
+          "line": 2140,
+          "end_line": 2190
+        }
+      ],
+      "reused_by": [
+        "n_report_root"
+      ]
+    },
+    "n_report_rules_qc": {
+      "node_id": "n_report_rules_qc",
+      "title": "Khóa luật TDQ, ngân sách token và kiểm chứng QC",
+      "depth": 2,
+      "tech_stack": [
+        "Markdown Rules/Skills",
+        "pytest",
+        "Chrome DevTools MCP"
+      ],
+      "natural_explanation": {
+        "summary": "Ghi cố định yêu cầu Master Pipeline và 0 coverage_gaps vào luật làm việc, mẫu kế hoạch và cổng QC trước khi hoàn tất.",
+        "what_goes_where": "Cập nhật domain-deep-workflow.md, tdq-deep/SKILL.md, plan-template.md và qc.md; kiểm soát độ dài bằng token_budget.py.",
+        "why_it_exists": "Biến yêu cầu đồng bộ kiến trúc từ thao tác nhớ tay thành chốt chặn bắt buộc cho mọi yêu cầu về sau.",
+        "edge_cases": [
+          "Giữ AGENTS.md dưới 2,500 B và tệp always-on dưới 5,000 B với 0 findings.",
+          "Đảm bảo 0 tệp .pyc và 0 __pycache__ trong thư mục plugin."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Các tệp luật, skill, mẫu plan/qc trong plugins/tdq-workflow-agy/",
+          "Bộ test tests/test_archify_master_coverage.py"
+        ],
+        "outputs": [
+          "2956 pytest pass, 8 test coverage mới pass, agy plugin validate --strict pass",
+          "Báo cáo kiểm tra thực tế 7/7 tab trên Chrome DevTools MCP"
+        ],
+        "side_effects": [
+          "Cập nhật báo cáo QC vòng 2 và hồ sơ hoàn thành Plan Q1–Q7"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md",
+          "line": 1,
+          "end_line": 30
+        },
+        {
+          "path": "tests/test_archify_master_coverage.py",
+          "line": 1,
+          "end_line": 60
+        }
+      ],
+      "reused_by": [
+        "n_report_root"
+      ]
+    }
+  }
+}

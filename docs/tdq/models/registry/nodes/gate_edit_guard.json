@@ -18,12 +18,12 @@
     "hash_mode": "tree_sitter_ast"
   },
   "natural_explanation": {
-    "summary": "Quan sát mọi thao tác sửa tệp và chặn sửa mã nguồn khi chưa duyệt cổng hoặc sai vùng phân công.",
-    "what_goes_where": "Ghi sự kiện edit/log_written vào sổ lượt, kiểm tra TDQ:STATE, TDQ:APPROVE, TDQ:TEAM và TDQ:TICK.",
+    "summary": "Quan sát mọi thao tác sửa tệp và chặn sửa mã nguồn khi chưa duyệt cổng hoặc sai vùng phân công ngay trong Rust `events/pre_tool_use.rs::handle_edit_guard_v2`.",
+    "what_goes_where": "Đọc trạng thái từ storage.rs, ghi sự kiện edit/log_written vào sổ lượt trong .tdq-runtime và kiểm tra TDQ:STATE, TDQ:APPROVE, TDQ:TEAM và TDQ:TICK.",
     "why_it_exists": "Đảm bảo không ai sửa code trước khi duyệt spec/plan và sub-agent không ghi đè vùng file của nhau.",
     "edge_cases": [
       "Tệp nằm trong docs/ được phép ghi sớm để phục vụ spec, plan, research và workinglog.",
-      "Sub-agent trong .tdq-worktrees được miễn bộ đếm streak sửa 3 lần liên tiếp ở leader."
+      "Sub-agent trong .tdq-worktrees được kiểm tra theo SHA-256 projection và miễn bộ đếm streak sửa 3 lần liên tiếp ở leader."
     ]
   },
   "io_contract": {
@@ -31,7 +31,7 @@
       "Payload PreToolUse Edit/Write chứa file_path/TargetFile và thông tin agent"
     ],
     "outputs": [
-      "Cho phép ghi (kèm nhắc nhở JIT rule nếu cần) hoặc deny qua _common.block"
+      "Cho phép ghi (kèm nhắc nhở JIT rule qua protocol.rs) hoặc từ chối qua deny_with_block"
     ],
     "side_effects": [
       "Ghi sự kiện edit, code_edit, log_written vào sổ lượt .tdq-turn.jsonl"
@@ -42,6 +42,11 @@
       "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
       "line": 2932,
       "end_line": 2984
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/storage.rs",
+      "line": 1,
+      "end_line": 1531
     }
   ],
   "reused_by": [
@@ -91,6 +96,7 @@
   "tech_stack": [
     "Rust",
     "tdq-dispatch",
+    "storage.rs",
     "Path Matching"
   ],
   "algorithm": {

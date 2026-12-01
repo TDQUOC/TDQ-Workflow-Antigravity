@@ -1,0 +1,102 @@
+{
+  "node_id": "sys_config_domains",
+  "title": "Quản Lý Domain Pack, Cấu Hình & Phân Tầng Plugin",
+  "subtitle": "Định tuyến miền bảo mật cao và khóa không hạ làn",
+  "depth": 2,
+  "node_kind": "registry_op",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_domains.py:route_domain",
+    "ast_symbol_sha256": "4c909b91c3200748a538950ecfacdc9f82a48fedc060a4e040311cd285d9795c",
+    "span_binding": {
+      "path": "scripts/tdq_domains.py",
+      "line": 351,
+      "end_line": 363
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Nạp gói tên miền (auth, payment, schema, public-api...), áp khóa zero-downgrade và quản lý bật/tắt tầng plugin.",
+    "what_goes_where": "tdq_domains.py định tuyến văn bản tiếng Việt/Anh sang gói domain; tdq_config.py cung cấp enforcement profile; plugin_tiers.py quản lý tầng cài đặt plugin.",
+    "why_it_exists": "Bảo vệ các thay đổi rủi ro cao khỏi bị hạ nhầm về Fast Path và hỗ trợ mở rộng luật theo từng lĩnh vực nghiệp vụ.",
+    "edge_cases": [
+      "Khi domain đã khóa Deep Path thì can_transition_domain chặn mọi chuyển đổi hạ làn.",
+      "plugin_tiers.py tạo bản sao lưu trước khi thay đổi danh sách plugin kích hoạt ở mức người dùng."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Mô tả yêu cầu đầu vào, tệp cấu hình dự án và trạng thái plugin"
+    ],
+    "outputs": [
+      "Danh sách domain khớp, cờ khóa zero-downgrade và cấu hình hiệu lực"
+    ],
+    "side_effects": [
+      "Ghi nhận ràng buộc domain vào trạng thái phiên hoặc cấu hình người dùng"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_domains.py",
+      "line": 351,
+      "end_line": 363
+    },
+    {
+      "path": "scripts/tdq_config.py",
+      "line": 1,
+      "end_line": 544
+    },
+    {
+      "path": "scripts/plugin_tiers.py",
+      "line": 1,
+      "end_line": 225
+    }
+  ],
+  "reused_by": [
+    "flow_system_overview"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Unicode Routing",
+    "JSON Policy"
+  ],
+  "algorithm": {
+    "summary": "Khớp từ khóa miền chuẩn hóa Unicode và áp quy tắc chuyển trạng thái đơn điệu tăng.",
+    "steps": [
+      "Nạp các domain pack chuẩn và mở rộng trong dự án",
+      "Định tuyến yêu cầu để xác định mức độ nhạy cảm và bậc QC tối thiểu",
+      "Áp khóa zero-downgrade ngăn hạ làn khi đang thi công"
+    ],
+    "complexity": "O(D)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-sys-config-domains",
+    "max_cols": 2,
+    "steps": [
+      {
+        "step_id": "st_know",
+        "label": "Tri Thức & Sổ Nợ",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "sys_knowledge_debt"
+      },
+      {
+        "step_id": "st_markers",
+        "label": "Marker Nợ & Nhãn Luật",
+        "col": 1,
+        "lane": "branch",
+        "target_node_id": "sys_debt_markers"
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_know",
+        "to": "st_markers"
+      }
+    ]
+  },
+  "requires_subflow": true
+}

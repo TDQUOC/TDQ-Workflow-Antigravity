@@ -1,0 +1,103 @@
+{
+  "node_id": "life_multi_agent",
+  "title": "Điều Phối Đa Agent, Sổ Worktree & Benchmark Team",
+  "subtitle": "Phân công wave song song trên worktree cô lập",
+  "depth": 2,
+  "node_kind": "decision_branch",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_team.py:main",
+    "ast_symbol_sha256": "0c51954729ba09bad15035d9836a8f90a046f71be93f4e24a992ede935c9f7f6",
+    "span_binding": {
+      "path": "scripts/tdq_team.py",
+      "line": 3267,
+      "end_line": 3299
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Mở worktree nhánh cô lập cho từng task, ghi bảng phân công kèm chữ ký SHA-256 chống giả mạo và cân đo hiệu quả chạy đa agent.",
+    "what_goes_where": "tdq_team.py chiếu bản đồ phân công ra tệp định danh, quản lý mở/kiểm tra/hợp nhất worktree qua tdq_worktree_registry.py và mô phỏng chi phí qua tdq_bench.py.",
+    "why_it_exists": "Cho phép thi công song song an toàn tuyệt đối mà không làm bẩn nhánh làm việc chính của leader.",
+    "edge_cases": [
+      "Projection bảng phân công có SHA-256; sửa tay làm hỏng hash khiến Edit Guard chặn subagent.",
+      "Sổ worktree docs/tdq/worktrees.json là nguồn sự thật duy nhất về worktree đang mở."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Tệp plan đã duyệt, danh sách task wave và thao tác team (start/check/merge/cleanup)"
+    ],
+    "outputs": [
+      "Nhánh worktree cô lập, bản đồ phân công và kết quả kiểm tra/hợp nhất"
+    ],
+    "side_effects": [
+      "Tạo/xóa git worktree trong .tdq-worktrees và cập nhật worktrees.json"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_team.py",
+      "line": 3267,
+      "end_line": 3299
+    },
+    {
+      "path": "scripts/tdq_worktree_registry.py",
+      "line": 1,
+      "end_line": 331
+    },
+    {
+      "path": "scripts/tdq_bench.py",
+      "line": 1,
+      "end_line": 833
+    }
+  ],
+  "reused_by": [
+    "flow_pipeline_lifecycle",
+    "flow_system_overview"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Git Worktree",
+    "SHA-256 Projection"
+  ],
+  "algorithm": {
+    "summary": "Áp đặt cô lập không gian ghi theo worktree và theo dõi vòng đời mở-đóng bằng sổ ledger.",
+    "steps": [
+      "Đọc plan, tính độ chồng lấn và dựng worktree cho từng task theo wave",
+      "Ghi projection có SHA-256 để PreToolUse thực thi khóa VÙNG FILE",
+      "Kiểm tra, hợp nhất và ghi nhận đóng worktree trong worktrees.json"
+    ],
+    "complexity": "O(T + W)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-life-multi-agent",
+    "max_cols": 2,
+    "steps": [
+      {
+        "step_id": "st_lease",
+        "label": "Khóa Sidecar & Lease",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "life_lease_lock"
+      },
+      {
+        "step_id": "st_vung",
+        "label": "Vùng File & Wave",
+        "col": 1,
+        "lane": "branch",
+        "target_node_id": "life_plan_scaffold_detail"
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_lease",
+        "to": "st_vung"
+      }
+    ]
+  },
+  "requires_subflow": true
+}

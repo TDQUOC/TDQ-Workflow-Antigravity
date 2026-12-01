@@ -19,7 +19,7 @@
   },
   "natural_explanation": {
     "summary": "Đối chiếu bằng chứng thay đổi thực trên đĩa khi kết thúc lượt, chặn báo xong giả hoặc thiếu workinglog.",
-    "what_goes_where": "So sánh snapshot đầu lượt với đĩa thực, kiểm tra TDQ:LOG, TDQ:TICK và TDQ:UNFINISHED trước khi cho phép dừng.",
+    "what_goes_where": "Chạy thuần Rust trong events/stop_streak.rs::handle_stop_streak_v2: so sánh snapshot đầu lượt với đĩa thực qua storage.rs, kiểm tra TDQ:LOG, TDQ:TICK và TDQ:UNFINISHED trước khi cho phép dừng.",
     "why_it_exists": "Ngăn agent quên ghi nhật ký, tick plan hàng loạt cuối lượt hoặc bỏ dở task còn mở.",
     "edge_cases": [
       "Nếu kẹt quá MAX_STREAK=3 lần không tiến triển thì hạ xuống nhắc nhở TDQ:STUCK để tránh kẹt vô hạn.",

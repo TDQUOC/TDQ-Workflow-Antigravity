@@ -27,6 +27,7 @@ if _SCRIPTS_DIR not in sys.path:
 import archify_registry
 
 PORTAL_MAX_LAZY_BYTES = 295_000
+PORTAL_TARGET_LAZY_BYTES = 250_000
 STANDALONE_MAX_DEPTH = 4
 _VALID_MODES = frozenset({"lazy", "embedded"})
 
@@ -1163,11 +1164,17 @@ def _select_eager_slices(
     budget_bytes: int,
 ) -> dict[str, str]:
     """Select eager L1/L2 slices strictly within the lazy HTML byte budget."""
-    roots = set(index.get("root_flows") or [])
+    raw_roots = list(index.get("root_flows") or [])
+    roots = set(raw_roots)
+    root_order = {str(rf): i for i, rf in enumerate(raw_roots)}
     ordered_slice_ids: list[str] = []
     for entry in sorted(
         index.get("nodes", []),
-        key=lambda e: (0 if e.get("node_id") in roots else 1, int(e.get("depth") or 1)),
+        key=lambda e: (
+            0 if e.get("node_id") in root_order else 1,
+            root_order.get(str(e.get("node_id")), 999),
+            int(e.get("depth") or 1),
+        ),
     ):
         sid = entry.get("sub_flow_slice_id")
         if sid and sid in slices and _is_eager_node(entry, roots) and sid not in ordered_slice_ids:
@@ -1352,7 +1359,7 @@ def build_portal_shell(
         _render_portal_document({"mode": "lazy", "index": {}, "slices": {}, "nodes": {}}, mode="lazy", title=title, doc_lang=doc_lang)
         .encode("utf-8")
     )
-    budget = max(0, PORTAL_MAX_LAZY_BYTES - shell_overhead - 2048)
+    budget = max(0, min(PORTAL_TARGET_LAZY_BYTES, PORTAL_MAX_LAZY_BYTES) - shell_overhead - 2048)
     eager_slices = _select_eager_slices(norm_index, slices, budget)
     boot_payload = {"mode": "lazy", "index": norm_index, "slices": eager_slices, "nodes": {}}
     out = _render_portal_document(boot_payload, mode="lazy", title=title, doc_lang=doc_lang)

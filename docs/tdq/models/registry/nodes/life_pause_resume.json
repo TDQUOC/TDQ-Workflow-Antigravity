@@ -1,0 +1,70 @@
+{
+  "node_id": "life_pause_resume",
+  "title": "Tái Khám Phá Phiên Dở Dang, Chấm Lệch & Meta-Gate",
+  "subtitle": "Khôi phục ngữ cảnh mất dấu và tổng hợp cổng kiểm tra 1 dòng",
+  "depth": 3,
+  "node_kind": "decision_branch",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_checkstatus.py:ket_luan",
+    "ast_symbol_sha256": "ae2a01a023de21b1b669eddf1912e94c2bb6ae8fb50216402db354255c5bbe51",
+    "span_binding": {
+      "path": "scripts/tdq_checkstatus.py",
+      "line": 529,
+      "end_line": 538
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Quét git, state.json, spec/plan và worktree để tái dựng trạng thái chính xác khi tiếp nối phiên làm việc, đồng thời gộp nhiều cổng kiểm tra vào meta-gate.",
+    "what_goes_where": "tdq_checkstatus.py đối chiếu bằng chứng đĩa để chấm ca lệch (cham_ca_lech) và đề xuất bước tiếp theo; tdq_meta_gate.py gộp doc_lint, i18n, token_budget và git check.",
+    "why_it_exists": "Tránh mất dữ liệu hoặc lặp lại công việc khi phiên bị ngắt giữa chừng hoặc đổi agent tiếp quản.",
+    "edge_cases": [
+      "Khi state.json thiếu hoặc sai lệch với git working tree sẽ ưu tiên báo lệch kèm bằng chứng đĩa.",
+      "Meta-gate rút gọn toàn bộ trạng thái đạt/trượt về một dòng duy nhất để tiết kiệm ngữ cảnh."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Thư mục dự án, docs/tdq/requests/* và lịch sử git"
+    ],
+    "outputs": [
+      "Báo cáo trạng thái phục hồi, kết luận lệch và kết quả meta-gate"
+    ],
+    "side_effects": [
+      "Chỉ đọc dữ liệu trên đĩa để tổng hợp chẩn đoán"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_checkstatus.py",
+      "line": 529,
+      "end_line": 538
+    },
+    {
+      "path": "scripts/tdq_meta_gate.py",
+      "line": 1,
+      "end_line": 503
+    }
+  ],
+  "reused_by": [
+    "flow_pipeline_lifecycle"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Recovery",
+    "Meta-Gate"
+  ],
+  "algorithm": {
+    "summary": "Thu thập đa nguồn bằng chứng và áp quy tắc suy luận bảo thủ để xác định điểm tiếp nối.",
+    "steps": [
+      "Gom bằng chứng từ state, git, plan và worktree",
+      "Chấm ca lệch giữa khai báo state và hiện trạng đĩa",
+      "Chạy tổ hợp lint, i18n, token_budget qua tdq_meta_gate.py"
+    ],
+    "complexity": "O(F)"
+  }
+}

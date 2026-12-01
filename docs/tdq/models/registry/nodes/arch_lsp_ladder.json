@@ -42,6 +42,16 @@
       "path": "scripts/tdq_lsp.py",
       "line": 281,
       "end_line": 293
+    },
+    {
+      "path": "scripts/lsp_module.py",
+      "line": 1,
+      "end_line": 630
+    },
+    {
+      "path": "scripts/tdq_readiness.py",
+      "line": 1,
+      "end_line": 192
     }
   ],
   "reused_by": [
@@ -50,29 +60,40 @@
   ],
   "sub_flow": {
     "slice_id": "slice-arch-lsp-ladder",
-    "max_cols": 2,
+    "max_cols": 3,
     "steps": [
       {
         "step_id": "st_which",
-        "label": "Tìm binary trên PATH",
+        "label": "Kiểm tra PATH & lsp_module",
         "col": 0,
         "lane": "main",
-        "summary": "Dò tìm tệp nhị phân agent-lsp từ biến môi trường và thư mục PATH hệ thống để xác nhận công cụ đã cài đặt.",
-        "tech_badge": "PATH Lookup"
+        "summary": "Dò nhị phân agent-lsp qua shutil.which, đối chiếu bảng module ngôn ngữ trong lsp_module.py và trạng thái sẵn sàng.",
+        "tech_badge": "tdq_lsp + lsp_module"
       },
       {
         "step_id": "st_probe",
-        "label": "Thăm dò phiên bản tĩnh",
+        "label": "Probe phiên bản & readiness",
         "col": 1,
+        "lane": "main",
+        "summary": "Chạy thăm dò tĩnh cấu hình MCP qua tdq_readiness.py và ghi dấu vân tay cục bộ để không phải probe lại lặp.",
+        "tech_badge": "tdq_readiness"
+      },
+      {
+        "step_id": "st_search_tri",
+        "label": "Luật 3 Tầng & Graphify",
+        "col": 2,
         "lane": "branch",
-        "summary": "Chạy thăm dò tĩnh phiên bản và khả năng thực thi của agent-lsp với giới hạn thời gian để đảm bảo nhị phân hoạt động thật.",
-        "tech_badge": "CLI Probe"
+        "target_node_id": "search_triangle_rules"
       }
     ],
     "edges": [
       {
         "from": "st_which",
         "to": "st_probe"
+      },
+      {
+        "from": "st_probe",
+        "to": "st_search_tri"
       }
     ]
   },

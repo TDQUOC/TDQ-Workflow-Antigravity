@@ -1,0 +1,75 @@
+{
+  "node_id": "sys_knowledge_debt",
+  "title": "Chắt Lọc Tri Thức Liên Tục & Sổ Nợ Phụ Thuộc",
+  "subtitle": "Thu hoạch bài học phiên làm việc và ghi nhận nợ kỹ thuật",
+  "depth": 3,
+  "node_kind": "storage_io",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_knowledge.py:xac_thuc_bai_hoc",
+    "ast_symbol_sha256": "0050ebcdfd30abc2ae3d9bc154123678a4b1678640f136e7f24921103a81ab80",
+    "span_binding": {
+      "path": "scripts/tdq_knowledge.py",
+      "line": 104,
+      "end_line": 156
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Quét kinh nghiệm rút ra từ phiên làm việc (tdq_harvest), xác thực cấu trúc bài học (tdq_knowledge) và ghi sổ nợ không thể tự vá (tdq_no).",
+    "what_goes_where": "tdq_harvest trích xuất ứng viên bài học để duyệt; tdq_knowledge kiểm chuẩn tệp tri thức; tdq_no ghi các hạng mục còn nợ vào nhật ký riêng.",
+    "why_it_exists": "Lưu giữ bài học kiến trúc thực tế giữa các phiên mà không làm phình hệ thống luật lõi.",
+    "edge_cases": [
+      "Mỗi ứng viên từ harvest chỉ được đưa vào kho tri thức chính sau khi duyệt approve.",
+      "Ghi nhận nợ qua tdq_no.py giúp minh bạch hóa những điểm cần xử lý thủ công."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Nhật ký phiên, bản thảo bài học và mô tả phụ thuộc còn thiếu"
+    ],
+    "outputs": [
+      "Ứng viên bài học đã duyệt hoặc bản ghi nợ kỹ thuật có cấu trúc"
+    ],
+    "side_effects": [
+      "Đọc/ghi kho tri thức và tệp sổ nợ trong docs/tdq/"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_knowledge.py",
+      "line": 104,
+      "end_line": 156
+    },
+    {
+      "path": "scripts/tdq_harvest.py",
+      "line": 1,
+      "end_line": 264
+    },
+    {
+      "path": "scripts/tdq_no.py",
+      "line": 1,
+      "end_line": 54
+    }
+  ],
+  "reused_by": [
+    "flow_system_overview"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "JSON Ledger",
+    "Markdown"
+  ],
+  "algorithm": {
+    "summary": "Thu thập, chuẩn hóa ID và xác thực lược đồ cho tri thức tích lũy và sổ nợ.",
+    "steps": [
+      "Trích xuất bài học ứng viên từ nhật ký làm việc qua tdq_harvest.py",
+      "Xác thực định dạng và nguồn dẫn qua tdq_knowledge.py",
+      "Ghi nhận phần việc chưa thể tự khắc phục vào tdq_no.py"
+    ],
+    "complexity": "O(K)"
+  }
+}

@@ -20,7 +20,7 @@
   "natural_explanation": {
     "summary": "Xác minh phiên bản rtk >= 0.25.0, chống nhầm gói cùng tên và lưu cache theo stat tệp.",
     "what_goes_where": "Tìm nhị phân rtk an toàn ngoài CWD, đối chiếu stamp .tdq-runtime/rtk-probe.json và gọi kiểm tra version + gain.",
-    "why_it_exists": "Tránh chạy nhầm binary 'rtk' của Rust Type Kit và không tốn chi phí spawn lại ở mỗi lệnh bash.",
+    "why_it_exists": "Tránh chạy nhầm binary 'rtk' của Rust Type Kit và cung cấp trạng thái cache `.tdq-runtime/rtk-probe.json` để cổng lệnh Rust `gate_command_rtk` dùng tức thì.",
     "edge_cases": [
       "Nếu kích thước hoặc mtime_ns nhị phân thay đổi thì tự động vô hiệu hóa cache và probe lại.",
       "Không tìm thấy rtk trên PATH trả về lý do not_found thay vì ném ngoại lệ."

@@ -1,0 +1,104 @@
+{
+  "node_id": "rust_cli_wave1_core",
+  "title": "Wave 1 Rust CLI: State, Finish & Doc Lint R1–R18",
+  "subtitle": "Ba lệnh tần suất cao nhất port sang Rust thuần",
+  "depth": 2,
+  "node_kind": "registry_op",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs:run_state_cmd",
+    "ast_symbol_sha256": "a27ad5d8d35ac452bb8bcec9b49acea0b4128b83f858c670d6f5f9a2e63fe8ae",
+    "span_binding": {
+      "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs",
+      "line": 2594,
+      "end_line": 2631
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Thực thi máy trạng thái (`state`, `state-get`, `state-next`), quy trình đóng lượt (`finish`) và bộ kiểm định 18 quy tắc (`lint`) trực tiếp bằng Rust.",
+    "what_goes_where": "state_cmd.rs quản lý state.json và các cổng duyệt; finish_cmd.rs chạy chuỗi kết thúc lượt; doc_lint_cmd.rs kiểm tra toàn bộ quy tắc R1–R18 dưới vài mili-giây.",
+    "why_it_exists": "Đây là 3 lệnh chạy ở mọi lượt làm việc nên chuyển sang Rust mang lại mức giảm độ trễ lớn nhất.",
+    "edge_cases": [
+      "Giữ nguyên tương thích đối số và định dạng JSON/stdout với bản Python gốc.",
+      "Những cờ đặc biệt chưa hỗ trợ trả về DELEGATE_EXIT=20 để Python xử lý."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Đối số CLI của nhóm state, finish hoặc lint và đường dẫn workspace"
+    ],
+    "outputs": [
+      "Trạng thái JSON/text chuẩn xác và mã thoát 0 hoặc mã lỗi kiểm định"
+    ],
+    "side_effects": [
+      "Cập nhật state.json, workinglog.md và chạy lệnh phụ trợ cuối lượt"
+    ]
+  },
+  "sources": [
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs",
+      "line": 2594,
+      "end_line": 2631
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/finish_cmd.rs",
+      "line": 1,
+      "end_line": 1135
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs",
+      "line": 1,
+      "end_line": 2786
+    }
+  ],
+  "reused_by": [
+    "flow_rust_cli"
+  ],
+  "tech_stack": [
+    "Rust",
+    "Serde JSON",
+    "Regex"
+  ],
+  "algorithm": {
+    "summary": "Xử lý tuần tự kiểm tra pha, phân tích tài liệu R1–R18 và ghi nguyên tử.",
+    "steps": [
+      "Xử lý các thao tác đọc/chuyển pha/duyệt trong state_cmd.rs",
+      "Chạy kiểm định tài liệu R1–R18 trong doc_lint_cmd.rs",
+      "Tổng hợp các bước đóng lượt trong finish_cmd.rs"
+    ],
+    "complexity": "O(F * L)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-rust-cli-wave1-core",
+    "max_cols": 2,
+    "steps": [
+      {
+        "step_id": "st_state",
+        "label": "State Machine Rust",
+        "col": 0,
+        "lane": "main",
+        "summary": "Điều phối lệnh state, state-get, state-next, duyệt SHA-256 và cờ pause/lech trực tiếp trong nhị phân Rust.",
+        "tech_badge": "state_cmd.rs"
+      },
+      {
+        "step_id": "st_finish_lint",
+        "label": "Finish & Lint R1–R18",
+        "col": 1,
+        "lane": "main",
+        "summary": "Chạy kiểm tra tài liệu R1–R18 và hợp nhất thao tác kết thúc lượt trong doc_lint_cmd.rs cùng finish_cmd.rs.",
+        "tech_badge": "finish + lint"
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_state",
+        "to": "st_finish_lint"
+      }
+    ]
+  },
+  "requires_subflow": true
+}

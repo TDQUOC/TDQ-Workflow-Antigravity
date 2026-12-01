@@ -1,0 +1,76 @@
+{
+  "node_id": "verify_test_reporting",
+  "title": "Bộ Đọc Kết Quả, Receipt Tái Dùng & Xuất Báo Cáo Offline",
+  "subtitle": "tdq_test_receipt.py · tdq_test_result.py · tdq_test_report.py",
+  "depth": 3,
+  "node_kind": "portal_render",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_test_report.py:export_report",
+    "ast_symbol_sha256": "d6169eb5c736ad776f4c746fbc311f12d6f727e2e049e2aa27397d1f5f9b3a6f",
+    "span_binding": {
+      "path": "scripts/tdq_test_report.py",
+      "line": 350,
+      "end_line": 383
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Kiểm tra điều kiện tái dùng receipt test (`tdq_test_receipt.py`), chuyển đổi bảo thủ kết quả unittest/JUnit (`tdq_test_result.py`) và xuất báo cáo JSON/Markdown/HTML (`tdq_test_report.py`).",
+    "what_goes_where": "tdq_test_receipt.py đối chiếu dấu vân tay tệp phụ thuộc khai báo tường minh trước khi tái dùng kết quả cũ; tdq_test_result.py hợp nhất kết quả chuẩn; tdq_test_report.py xuất báo cáo tĩnh nguyên tử.",
+    "why_it_exists": "Bảo đảm không bao giờ báo đậu ảo từ cache sai lệch và cung cấp báo cáo kiểm thử đọc ngoại tuyến rõ ràng.",
+    "edge_cases": [
+      "Không bao giờ suy diễn độ an toàn ngầm: thiếu khai báo phụ thuộc hợp lệ là chạy lại thật.",
+      "Cả 3 mô-đun dùng chung mô hình summary thuần để đồng bộ số liệu giữa CLI, JSON và HTML."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Khai báo phụ thuộc test, báo cáo JUnit XML/unittest và đường dẫn xuất"
+    ],
+    "outputs": [
+      "Receipt kiểm chứng hợp lệ và báo cáo tổng hợp JSON/Markdown/HTML"
+    ],
+    "side_effects": [
+      "Ghi receipt vào thư mục tạm/runtime và hoán đổi báo cáo qua staging"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_test_receipt.py",
+      "line": 1,
+      "end_line": 657
+    },
+    {
+      "path": "scripts/tdq_test_result.py",
+      "line": 1,
+      "end_line": 520
+    },
+    {
+      "path": "scripts/tdq_test_report.py",
+      "line": 350,
+      "end_line": 383
+    }
+  ],
+  "reused_by": [
+    "flow_setup_mcp_verify"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "JUnit XML",
+    "Fingerprint Receipt",
+    "HTML/MD Export"
+  ],
+  "algorithm": {
+    "summary": "Tính dấu vân tay phụ thuộc tường minh, chuẩn hóa kết quả bảo thủ và dựng báo cáo thuần.",
+    "steps": [
+      "Kiểm tra hợp lệ và đối chiếu vân tay trong tdq_test_receipt.py",
+      "Chuyển đổi kết quả unittest/JUnit XML qua tdq_test_result.py",
+      "Kết xuất báo cáo offline trong tdq_test_report.py"
+    ],
+    "complexity": "O(C)"
+  }
+}

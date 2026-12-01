@@ -685,7 +685,7 @@ fn scan_py_triple_quote(line: &str, in_triple: &mut Option<&'static str>) -> boo
     let bytes = line.as_bytes();
     while i < bytes.len() {
         if let Some(tq) = *in_triple {
-            if line[i..].starts_with(tq) {
+            if bytes[i..].starts_with(tq.as_bytes()) {
                 *in_triple = None;
                 i += 3;
                 continue;
@@ -700,12 +700,12 @@ fn scan_py_triple_quote(line: &str, in_triple: &mut Option<&'static str>) -> boo
         if bytes[i] == b'#' {
             break;
         }
-        if line[i..].starts_with("\"\"\"") {
+        if bytes[i..].starts_with(b"\"\"\"") {
             *in_triple = Some("\"\"\"");
             i += 3;
             continue;
         }
-        if line[i..].starts_with("'''") {
+        if bytes[i..].starts_with(b"'''") {
             *in_triple = Some("'''");
             i += 3;
             continue;
@@ -2414,6 +2414,37 @@ mod tests {
         );
         assert_eq!(run_plan_cmd(&["--check-wave".into(), bad_wave.to_string_lossy().into()], &tmp), 1);
         assert_eq!(run_plan_cmd(&["--emit-cards".into(), good.to_string_lossy().into()], &tmp), DELEGATE_EXIT);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_scan_py_triple_quote_and_verify_plan_utf8_no_panic() {
+        let mut in_triple: Option<&'static str> = None;
+        assert!(scan_py_triple_quote("def demo(): \"\"\"Hướng dẫn", &mut in_triple)); // i18n-allow
+        assert_eq!(in_triple, Some("\"\"\""));
+        assert!(!scan_py_triple_quote("điều kiện hệ thống\\\" giữ nguyên\"\"\"", &mut in_triple)); // i18n-allow
+        assert_eq!(in_triple, None);
+
+        let mut in_single: Option<&'static str> = None;
+        assert!(scan_py_triple_quote("x = \"đã\" + '''tiện ích", &mut in_single)); // i18n-allow
+        assert!(!scan_py_triple_quote("của hệ thống'''", &mut in_single)); // i18n-allow
+        assert_eq!(in_single, None);
+
+        let tmp = env::temp_dir().join(format!("tdq_plan_utf8_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        write_f(
+            &tmp,
+            "src/utf8_mod.py",
+            "\"\"\"Mô-đun xử lý dữ liệu hệ thống.\"\"\"\n\ndef fn_utf8(x: int) -> int:\n    \"\"\"Hướng dẫn điều kiện thực hiện.\"\"\"\n    note = '''cấu hình đặc biệt'''\n    return x + 1\n", // i18n-allow
+        );
+        let plan = write_f(
+            &tmp,
+            "docs/tdq/plan/utf8.md",
+            "# PLAN\n## P1 — core\n- [ ] **T1.1** Work — Test: `pytest`\n  - Chạm: `src/utf8_mod.py`\n  - Neo & Công cụ: `Edit` on `src/utf8_mod.py` at `fn_utf8()` (`L3-6`)\n  - Ca góc hiểm & Assert:\n    - Tiêu chí: `assert fn_utf8(1) == 2`\n", // i18n-allow
+        );
+        let (rc, errs) = verify_plan(&plan.to_string_lossy(), None, None, &tmp);
+        assert_eq!(rc, 0, "errs={:?}", errs);
+        assert!(errs.is_empty());
         let _ = fs::remove_dir_all(&tmp);
     }
 }

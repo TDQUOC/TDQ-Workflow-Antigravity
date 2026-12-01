@@ -1,0 +1,112 @@
+{
+  "node_id": "sys_rules_core",
+  "title": "Tầng Luật Lõi AGENTS, Deep Workflow & An Toàn Git",
+  "subtitle": "Ba tệp luật nền định hướng mọi hành động agent",
+  "depth": 2,
+  "node_kind": "gate_check",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
+    "ast_symbol_sha256": "e5d2dca5ef6b2c9bae1aa3aa749c8cd469998c008f64aa1083df578b87ee2e3a",
+    "span_binding": {
+      "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
+      "line": 1,
+      "end_line": 22
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "file_fallback"
+  },
+  "natural_explanation": {
+    "summary": "Định nghĩa 3 làn xử lý, 6 bất biến cốt lõi và ranh giới an toàn Git/Worktree cho toàn bộ phiên làm việc.",
+    "what_goes_where": "AGENTS.md luôn nạp sẵn; domain-deep-workflow.md và domain-git-safety.md kích hoạt theo ngữ cảnh khi mở Deep Path hoặc thao tác nhánh/worktree.",
+    "why_it_exists": "Ngăn tuyệt đối thao tác phá hủy như force-push, prefix nhánh AI, tự ý sửa state.json hoặc bỏ qua cổng duyệt chat.",
+    "edge_cases": [
+      "Các domain nhạy cảm luôn ép nâng cấp lên Deep Path dù số dòng sửa nhỏ.",
+      "Cấm dùng /plan mode của harness để tránh xung đột với cổng duyệt chat chuẩn TDQ."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Loại tác vụ, số tệp chạm và thao tác Git chuẩn bị thực hiện"
+    ],
+    "outputs": [
+      "Quy tắc bắt buộc về làn chạy, thứ tự tìm kiếm và an toàn Git"
+    ],
+    "side_effects": [
+      "Gắn ngữ cảnh nhắc nhở đúng pha thông qua Hook SessionStart và PreToolUse"
+    ]
+  },
+  "sources": [
+    {
+      "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
+      "line": 1,
+      "end_line": 22
+    },
+    {
+      "path": "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md",
+      "line": 1,
+      "end_line": 24
+    },
+    {
+      "path": "plugins/tdq-workflow-agy/rules/domain-git-safety.md",
+      "line": 1,
+      "end_line": 10
+    }
+  ],
+  "reused_by": [
+    "flow_system_overview"
+  ],
+  "tech_stack": [
+    "Markdown Rules",
+    "Antigravity Host"
+  ],
+  "algorithm": {
+    "summary": "Phân tách luật luôn nạp và luật kích hoạt theo mô hình quyết định.",
+    "steps": [
+      "Áp 6 bất biến cốt lõi từ AGENTS.md",
+      "Kiểm tra quy trình Express/Deep trong domain-deep-workflow.md",
+      "Khóa nhánh AI, trailer và force-push theo domain-git-safety.md"
+    ],
+    "complexity": "O(1)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-sys-rules-core",
+    "max_cols": 3,
+    "steps": [
+      {
+        "step_id": "st_mcp_rule",
+        "label": "Luật MCP, Python, Rust",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "sys_rules_domain_mcp"
+      },
+      {
+        "step_id": "st_lang_app",
+        "label": "Luật TS, Go & C#",
+        "col": 1,
+        "lane": "branch",
+        "target_node_id": "sys_rules_lang_app"
+      },
+      {
+        "step_id": "st_lang_infra",
+        "label": "Luật SQL & Shell/PS",
+        "col": 2,
+        "lane": "branch",
+        "target_node_id": "sys_rules_lang_infra"
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_mcp_rule",
+        "to": "st_lang_app"
+      },
+      {
+        "from": "st_mcp_rule",
+        "to": "st_lang_infra"
+      }
+    ]
+  },
+  "requires_subflow": true
+}

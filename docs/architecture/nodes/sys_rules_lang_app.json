@@ -1,0 +1,75 @@
+{
+  "node_id": "sys_rules_lang_app",
+  "title": "Luật Ngôn Ngữ TypeScript, Go & C#",
+  "subtitle": "Ràng buộc an toàn kiểu cho ứng dụng đa nền tảng",
+  "depth": 3,
+  "node_kind": "gate_check",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "plugins/tdq-workflow-agy/rules/lang-typescript.md:lang-typescript",
+    "ast_symbol_sha256": "6e92bde2e27e5a9f2c1725caeed5fabeac1ad380e5f3bbe6904bed1860f329b2",
+    "span_binding": {
+      "path": "plugins/tdq-workflow-agy/rules/lang-typescript.md",
+      "line": 1,
+      "end_line": 10
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "file_fallback"
+  },
+  "natural_explanation": {
+    "summary": "Cung cấp chuẩn an toàn kiểu dữ liệu, hủy bất đồng bộ và kiểm tra lỗi tường minh cho TypeScript/JS, Go và C#/.NET.",
+    "what_goes_where": "Kích hoạt tự động qua trường glob trong frontmatter khi agent mở tệp .ts/.tsx/.js, .go hoặc .cs.",
+    "why_it_exists": "Giảm thiểu lỗi runtime phổ biến như nuốt error trong Go, dùng any trong TS hoặc thiếu CancellationToken ở C#.",
+    "edge_cases": [
+      "Các tệp JSX/TSX dùng chung luật strict typing và kiểm tra null/undefined.",
+      "Luật chỉ nạp đúng khi chạm vào tệp có đuôi khớp để tiết kiệm token."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Thao tác đọc hoặc sửa tệp mã nguồn TS/JS, Go hoặc C#"
+    ],
+    "outputs": [
+      "Checklist an toàn kiểu và xử lý bất đồng bộ đặc thù từng ngôn ngữ"
+    ],
+    "side_effects": [
+      "Không ghi đĩa; chỉ bổ sung chỉ dẫn ngữ cảnh JIT"
+    ]
+  },
+  "sources": [
+    {
+      "path": "plugins/tdq-workflow-agy/rules/lang-typescript.md",
+      "line": 1,
+      "end_line": 10
+    },
+    {
+      "path": "plugins/tdq-workflow-agy/rules/lang-go.md",
+      "line": 1,
+      "end_line": 10
+    },
+    {
+      "path": "plugins/tdq-workflow-agy/rules/lang-csharp.md",
+      "line": 1,
+      "end_line": 9
+    }
+  ],
+  "reused_by": [
+    "flow_system_overview"
+  ],
+  "tech_stack": [
+    "TypeScript",
+    "Go",
+    "C# / .NET"
+  ],
+  "algorithm": {
+    "summary": "Ánh xạ glob đuôi tệp sang bộ quy ước kiểm soát chất lượng mã.",
+    "steps": [
+      "Khớp mẫu **/*.ts, **/*.tsx, **/*.js, **/*.jsx với lang-typescript.md",
+      "Khớp mẫu **/*.go với lang-go.md",
+      "Khớp mẫu **/*.cs với lang-csharp.md"
+    ],
+    "complexity": "O(1)"
+  }
+}

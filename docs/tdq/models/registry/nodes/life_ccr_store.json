@@ -1,0 +1,65 @@
+{
+  "node_id": "life_ccr_store",
+  "title": "Kho Nén Ngữ Cảnh Không Mất Dữ Liệu (CCR)",
+  "subtitle": "Lưu trữ payload lớn và lọc prompt injection",
+  "depth": 3,
+  "node_kind": "storage_io",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_ccr.py:ingest_bytes",
+    "ast_symbol_sha256": "220346ab7e7dedd47a65692bc5f9104bc8f9bba3245d3c273527f31521ee44ed",
+    "span_binding": {
+      "path": "scripts/tdq_ccr.py",
+      "line": 259,
+      "end_line": 300
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Lưu tạm đầu ra DOM hoặc tệp quá lớn vào kho CCR ngoài ngữ cảnh chính, cung cấp bản tóm tắt an toàn kèm khả năng truy xuất nguyên văn.",
+    "what_goes_where": "tdq_ccr.py kiểm tra ngưỡng dung lượng, phát hiện và che chắn prompt injection trước khi cấp mã truy hồi lossless cho agent.",
+    "why_it_exists": "Ngăn các phản hồi tool hoặc DOM khổng lồ làm tràn cửa sổ ngữ cảnh trong khi vẫn giữ nguyên toàn bộ dữ liệu gốc khi cần kiểm tra.",
+    "edge_cases": [
+      "Tự động thu gom rác theo trần dung lượng (enforce_ccr_cap) để không phình đĩa.",
+      "Loại bỏ hoặc đánh dấu các mẫu nghi ngờ prompt injection trong văn bản tóm tắt."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Dữ liệu bytes đầu vào, loại nguồn và thông số giới hạn lưu trữ"
+    ],
+    "outputs": [
+      "ID bản ghi CCR và bản tóm tắt đã lọc an toàn"
+    ],
+    "side_effects": [
+      "Ghi/xóa tệp dữ liệu trong kho CCR dưới thư mục runtime"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_ccr.py",
+      "line": 259,
+      "end_line": 300
+    }
+  ],
+  "reused_by": [
+    "flow_pipeline_lifecycle"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Lossless Compression",
+    "Injection Guard"
+  ],
+  "algorithm": {
+    "summary": "Băm nội dung, quét mẫu độc hại và lưu trữ theo chỉ mục giới hạn dung lượng.",
+    "steps": [
+      "Kiểm tra kích thước có vượt ngưỡng cần nén CCR hay không",
+      "Quét mẫu prompt injection và tạo tóm tắt rút gọn",
+      "Ghi dữ liệu gốc vào kho và áp giới hạn dung lượng tổng"
+    ],
+    "complexity": "O(B)"
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "node_id": "verify_vision_diff",
+  "title": "Động Cơ So Khớp Khác Biệt Thị Giác (Vision Diff & Figma)",
+  "subtitle": "tdq_vision_diff.py",
+  "depth": 3,
+  "node_kind": "portal_render",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_vision_diff.py:compute_diff_mask",
+    "ast_symbol_sha256": "be84aec0e9a360407bef184a22c93e0a8bbd01b4abda77ce2d679103c6da0fe7",
+    "span_binding": {
+      "path": "scripts/tdq_vision_diff.py",
+      "line": 188,
+      "end_line": 208
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "So sánh trực tiếp ảnh chụp giao diện thực tế với ảnh gốc hoặc thiết kế Figma, loại trừ vùng bỏ qua (ignore boxes) và xuất báo cáo Markdown + HTML tương tác.",
+    "what_goes_where": "tdq_vision_diff.py tải nguồn thiết kế Figma hoặc ảnh cục bộ, chuẩn hóa kích thước canvas, áp mặt nạ vùng động rồi tính toán mặt nạ pixel khác biệt.",
+    "why_it_exists": "Tự động hóa kiểm định hồi quy giao diện UI và hỗ trợ đối chiếu thiết kế Figma trong pha QC.",
+    "edge_cases": [
+      "Xử lý lỗi truy cập Figma rõ ràng qua FigmaAccessError thay vì thất bại âm thầm.",
+      "Cho phép cấu hình danh sách vùng bỏ qua để tránh báo sai ở đồng hồ hoặc dữ liệu động."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Ảnh chụp thực tế, ảnh mẫu hoặc URL Figma và danh sách hộp bỏ qua"
+    ],
+    "outputs": [
+      "Tỷ lệ khác biệt pixel, ảnh đánh dấu vùng lệch và báo cáo MD + HTML"
+    ],
+    "side_effects": [
+      "Lưu ảnh diff và báo cáo HTML tương tác vào thư mục đầu ra"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_vision_diff.py",
+      "line": 188,
+      "end_line": 208
+    }
+  ],
+  "reused_by": [
+    "flow_setup_mcp_verify"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Image Diff",
+    "Figma API",
+    "Interactive HTML"
+  ],
+  "algorithm": {
+    "summary": "Chuẩn hóa kích thước ảnh, áp mặt nạ ignore box và quét sai khác từng điểm ảnh.",
+    "steps": [
+      "Tải ảnh đối chứng từ đĩa hoặc URL Figma",
+      "Chuẩn hóa canvas và che vùng bỏ qua (ignore boxes)",
+      "Tính mặt nạ sai khác và xuất báo cáo Markdown cùng HTML"
+    ],
+    "complexity": "O(W * H)"
+  }
+}

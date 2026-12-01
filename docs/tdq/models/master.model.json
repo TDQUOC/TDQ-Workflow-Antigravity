@@ -6,40 +6,39 @@
     "scripts",
     "hooks",
     "skills",
-    "agents"
+    "agents",
+    "plugins/tdq-workflow-agy/rules",
+    "plugins/tdq-workflow-agy/skills",
+    "plugins/tdq-workflow-agy/agents"
   ],
   "coverage": {
     "modules": [
       {
-        "id": "skills-layer-11",
+        "id": "flow_master_pipeline",
         "status": "selected"
       },
       {
-        "id": "agents-layer-6",
+        "id": "flow_system_overview",
         "status": "selected"
       },
       {
-        "id": "hooks-layer-13",
+        "id": "flow_pipeline_lifecycle",
         "status": "selected"
       },
       {
-        "id": "cli-runtime-modules",
+        "id": "flow_rust_cli",
         "status": "selected"
       },
       {
-        "id": "archify-2tier-engine",
+        "id": "flow_hooks_gates",
         "status": "selected"
       },
       {
-        "id": "search-3tier-engine",
+        "id": "flow_search_archify",
         "status": "selected"
       },
       {
-        "id": "runtime-verification-and-caches",
-        "status": "selected"
-      },
-      {
-        "id": "optimization-report-runtime",
+        "id": "flow_setup_mcp_verify",
         "status": "selected"
       }
     ],
@@ -89,10 +88,36 @@
     "registry": {
       "path": "docs/tdq/models/registry",
       "root_flows": [
+        "flow_master_pipeline",
+        "flow_system_overview",
+        "flow_pipeline_lifecycle",
+        "flow_rust_cli",
         "flow_hooks_gates",
-        "flow_search_archify"
+        "flow_search_archify",
+        "flow_setup_mcp_verify"
       ],
-      "max_depth": 6
+      "max_depth": 6,
+      "coverage_contract": {
+        "master_pipeline_flow": "flow_master_pipeline",
+        "subsystem_flows": [
+          "flow_system_overview",
+          "flow_pipeline_lifecycle",
+          "flow_rust_cli",
+          "flow_hooks_gates",
+          "flow_search_archify",
+          "flow_setup_mcp_verify"
+        ],
+        "required_globs": [
+          "hooks/rust/tdq-dispatch/src/*.rs",
+          "hooks/rust/tdq-dispatch/src/cli/*.rs",
+          "hooks/rust/tdq-dispatch/src/events/*.rs",
+          "scripts/*.py",
+          "plugins/tdq-workflow-agy/rules/*.md",
+          "plugins/tdq-workflow-agy/skills/*/SKILL.md",
+          "plugins/tdq-workflow-agy/agents/*.md"
+        ],
+        "excluded": []
+      }
     },
     "flows": [
       {

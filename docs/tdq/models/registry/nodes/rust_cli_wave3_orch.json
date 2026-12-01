@@ -1,0 +1,90 @@
+{
+  "node_id": "rust_cli_wave3_orch",
+  "title": "Wave 3 Rust CLI: Plan Verify, Timing & Config/LSP",
+  "subtitle": "Các module điều phối phức tạp chuyển sang Rust",
+  "depth": 2,
+  "node_kind": "registry_op",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs:run_plan_cmd",
+    "ast_symbol_sha256": "f1b5e40a9a451101e9735306c56c3a4fdcce0f54b832832368d99c694565d4f8",
+    "span_binding": {
+      "path": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
+      "line": 2351,
+      "end_line": 2378
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Thực thi xác minh kế hoạch và wave (`plan_cmd.rs`), đo timing/transcript (`timing_cmd.rs`) và đọc cấu hình/lease/readiness/LSP (`config_cmd.rs`) bằng Rust.",
+    "what_goes_where": "plan_cmd.rs tích hợp bộ phân tích token Python để đối chiếu symbol trong plan; timing_cmd.rs đọc lịch sử host và hợp nhất khoảng thời gian; config_cmd.rs phục vụ nhóm config/lease/readiness/lsp.",
+    "why_it_exists": "Hoàn tất Wave 3 chuyển hầu hết logic nghiệp vụ phức tạp sang Rust để đạt hiệu suất ổn định trên cả Windows, Linux và macOS.",
+    "edge_cases": [
+      "Lệnh sinh scaffold phức tạp chưa port từ plan_cmd vẫn trả mã 20 cho Python đảm nhận.",
+      "config_cmd.rs dùng chung thuật toán deep merge và precedence env > project > plugin."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Lệnh plan --verify-plan/--check-wave, timing hoặc config/lease/readiness/lsp"
+    ],
+    "outputs": [
+      "Báo cáo xác minh plan, bảng thời lượng hoặc thông số cấu hình/LSP"
+    ],
+    "side_effects": [
+      "Ghi/gia hạn tệp lease hoặc cập nhật cache readiness khi được yêu cầu"
+    ]
+  },
+  "sources": [
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
+      "line": 2351,
+      "end_line": 2378
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/timing_cmd.rs",
+      "line": 1,
+      "end_line": 2291
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/config_cmd.rs",
+      "line": 1,
+      "end_line": 1504
+    }
+  ],
+  "reused_by": [
+    "flow_rust_cli"
+  ],
+  "tech_stack": [
+    "Rust",
+    "Lexer/AST",
+    "Interval Union"
+  ],
+  "algorithm": {
+    "summary": "Triển khai bộ tách token, đọc JSONL và kiểm tra cấu hình ngay trong mã Rust.",
+    "steps": [
+      "Kiểm tra symbol và xung đột wave trong plan_cmd.rs",
+      "Phân tích transcript và tổng hợp timing trong timing_cmd.rs",
+      "Xử lý config, lease, readiness, lsp trong config_cmd.rs"
+    ],
+    "complexity": "O(T + E)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-rust-cli-wave3-orch",
+    "max_cols": 1,
+    "steps": [
+      {
+        "step_id": "st_team_ledger",
+        "label": "Team & Sổ Worktree",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "rust_cli_team_ledger"
+      }
+    ],
+    "edges": []
+  },
+  "requires_subflow": true
+}

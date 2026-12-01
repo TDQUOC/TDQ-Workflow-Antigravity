@@ -1,0 +1,157 @@
+{
+  "node_id": "flow_pipeline_lifecycle",
+  "title": "Vòng Đời 3 Làn · Spec · Plan · Đa Agent & Tự Chữa Lành",
+  "subtitle": "State Machine · Lint R1–R18 · Auto-Skill · Multi-Agent · Finish/Idle",
+  "depth": 1,
+  "node_kind": "flow_root",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_state.py:cli",
+    "ast_symbol_sha256": "c8158e7c07f9ce19f6997d343fad32f1c414a833e12fa66d5886ed98392c8cc3",
+    "span_binding": {
+      "path": "scripts/tdq_state.py",
+      "line": 3569,
+      "end_line": 3808
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Quản lý vòng đời yêu cầu từ chọn 3 làn (Fast/Express/Deep/Investigate), duyệt Spec/Plan, thực thi đa agent trong worktree đến QC và về idle.",
+    "what_goes_where": "tdq_state.py giữ máy trạng thái và chữ ký duyệt; doc_lint/tdq_plan_scaffold kiểm định tài liệu; tdq_team điều phối worktree; tdq_finish khép lượt.",
+    "why_it_exists": "Bảo đảm không thể nhảy cóc pha, không mất dấu vết khi tạm dừng hoặc chuyển ca, và luôn đo được chi phí thời gian lẫn token.",
+    "edge_cases": [
+      "Cho phép Pause/Resume ở pha implement và tái khám phá trạng thái thực tế qua tdq_checkstatus.",
+      "Khi QC phát hiện lệch cho phép vòng tự chữa lành tối đa 3 lần trước khi chốt báo cáo."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Yêu cầu mới hoặc request đang dở dang cùng các tệp docs/tdq/"
+    ],
+    "outputs": [
+      "Trạng thái pha hợp lệ, plan đã kiểm wave, nhật ký thời gian và kết quả nghiệm thu"
+    ],
+    "side_effects": [
+      "Cập nhật state.json, workinglog.md, worktrees.json và đồng bộ Master Archify"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_state.py",
+      "line": 3569,
+      "end_line": 3808
+    },
+    {
+      "path": "scripts/tdq_checkstatus.py",
+      "line": 1,
+      "end_line": 695
+    },
+    {
+      "path": "scripts/tdq_finish.py",
+      "line": 1,
+      "end_line": 449
+    }
+  ],
+  "reused_by": [
+    "flow_master_pipeline",
+    "flow_pipeline_lifecycle"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "State Machine",
+    "SHA-256 Gate",
+    "Worktree"
+  ],
+  "algorithm": {
+    "summary": "Vận hành đồ thị chuyển pha có khóa duyệt chữ ký và cơ chế phục hồi sau gián đoạn.",
+    "steps": [
+      "Khởi tạo làn chạy phù hợp và hỗ trợ Pause/Resume hoặc chấm ca lệch",
+      "Khớp Auto-Skill 4 gốc, kiểm soát Token Budget và kiểm định R1–R18",
+      "Phân công đa agent trên worktree riêng, theo dõi timing/audit",
+      "Chạy Finish, QC tự chữa <= 3 vòng, cổng Commit/Merge -> sync-master -> idle"
+    ],
+    "complexity": "O(V + E)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-flow-pipeline-lifecycle",
+    "max_cols": 5,
+    "steps": [
+      {
+        "step_id": "st_state",
+        "label": "3 Làn & Pause/Resume",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "life_state_machine"
+      },
+      {
+        "step_id": "st_skill",
+        "label": "Auto-Skill & Budget",
+        "col": 1,
+        "lane": "branch",
+        "target_node_id": "life_auto_skill"
+      },
+      {
+        "step_id": "st_lint",
+        "label": "Lint R1–R18 & Scaffold",
+        "col": 1,
+        "lane": "main",
+        "target_node_id": "life_doc_lint_plan"
+      },
+      {
+        "step_id": "st_team",
+        "label": "Đa Agent & Worktree",
+        "col": 2,
+        "lane": "main",
+        "target_node_id": "life_multi_agent"
+      },
+      {
+        "step_id": "st_timing",
+        "label": "Timing, Trace & Audit",
+        "col": 3,
+        "lane": "branch",
+        "target_node_id": "life_timing_transcript"
+      },
+      {
+        "step_id": "st_finish",
+        "label": "Finish, QC & Về Idle",
+        "col": 4,
+        "lane": "main",
+        "target_node_id": "life_finish_qc_idle"
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_state",
+        "to": "st_skill"
+      },
+      {
+        "from": "st_state",
+        "to": "st_lint"
+      },
+      {
+        "from": "st_lint",
+        "to": "st_team"
+      },
+      {
+        "from": "st_skill",
+        "to": "st_team"
+      },
+      {
+        "from": "st_team",
+        "to": "st_timing"
+      },
+      {
+        "from": "st_team",
+        "to": "st_finish"
+      },
+      {
+        "from": "st_timing",
+        "to": "st_finish"
+      }
+    ]
+  },
+  "requires_subflow": true
+}

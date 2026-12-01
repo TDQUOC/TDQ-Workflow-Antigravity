@@ -1,0 +1,70 @@
+{
+  "node_id": "life_lease_lock",
+  "title": "Khóa Tệp Sidecar & Quản Lý TTL Lease Đa Tiến Trình",
+  "subtitle": "Chống tranh chấp ghi đồng thời giữa leader và subagent",
+  "depth": 3,
+  "node_kind": "security_crypto",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_lease.py:acquire_lease",
+    "ast_symbol_sha256": "2341f75e8cde74897fc4aaa8b8855aab0cb7edf069d8fe9d23c2ea4742bcecac",
+    "span_binding": {
+      "path": "scripts/tdq_lease.py",
+      "line": 281,
+      "end_line": 298
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Cấp phát khóa sidecar có thời hạn sống (TTL lease), gia hạn và thu hồi tự động khóa hết hạn trên cả Windows lẫn POSIX.",
+    "what_goes_where": "tdq_lease.py điều phối atomic lock cho tài nguyên dùng chung như sổ worktrees.json và bảng đen giao tiếp giữa các tiến trình.",
+    "why_it_exists": "Loại bỏ tình trạng ghi đè mất dữ liệu hoặc kẹt khóa vĩnh viễn khi một subagent bị dừng đột ngột.",
+    "edge_cases": [
+      "Khóa hết hạn TTL có thể được tiến trình khác thu hồi an toàn (reclaim) thay vì treo vĩnh viễn.",
+      "Hoạt động nhất quán trên Windows File System và Linux/macOS."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Đường dẫn tài nguyên cần khóa, định danh chủ sở hữu và TTL giây"
+    ],
+    "outputs": [
+      "Token lease hợp lệ hoặc trạng thái giải phóng/thu hồi khóa"
+    ],
+    "side_effects": [
+      "Tạo và gỡ tệp khóa sidecar .lock cạnh tài nguyên được bảo vệ"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_lease.py",
+      "line": 281,
+      "end_line": 298
+    },
+    {
+      "path": "scripts/tdq_worktree_registry.py",
+      "line": 1,
+      "end_line": 331
+    }
+  ],
+  "reused_by": [
+    "flow_pipeline_lifecycle"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Sidecar Lock",
+    "TTL Lease"
+  ],
+  "algorithm": {
+    "summary": "Tạo tệp khóa nguyên tử kèm dấu thời gian hết hạn và cơ chế thu hồi khóa chết.",
+    "steps": [
+      "Kiểm tra khóa hiện hữu và thu hồi nếu đã quá hạn TTL",
+      "Ghi tệp khóa mới nguyên tử bằng os.replace hoặc mở độc quyền",
+      "Gia hạn định kỳ hoặc giải phóng khóa khi xong tác vụ"
+    ],
+    "complexity": "O(1)"
+  }
+}

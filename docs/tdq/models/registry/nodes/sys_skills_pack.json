@@ -1,0 +1,102 @@
+{
+  "node_id": "sys_skills_pack",
+  "title": "Gói Kỹ Năng Điều Phối Deep, Spec & Plan",
+  "subtitle": "Bộ ba kỹ năng cốt lõi mở luồng phân tích đến lập kế hoạch",
+  "depth": 2,
+  "node_kind": "decision_branch",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md:tdq-deep",
+    "ast_symbol_sha256": "b3efded0c536506de8bd1b19e157c7e0a2ad6051f3a409574e453dd3f723c6db",
+    "span_binding": {
+      "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
+      "line": 1,
+      "end_line": 38
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "file_fallback"
+  },
+  "natural_explanation": {
+    "summary": "Đóng gói hướng dẫn quy trình chuẩn cho pha điều phối Deep Path, soạn đặc tả Archify BA và lập kế hoạch có kiểm chứng wave.",
+    "what_goes_where": "Nạp động qua skill_inventory/tdq skill --match khi người dùng mở luồng tính năng, spec hoặc plan.",
+    "why_it_exists": "Giới hạn nghiêm ngặt độ dài mỗi SKILL.md để giữ chi phí token thấp nhưng vẫn bảo đảm đủ bước và lệnh chuẩn.",
+    "edge_cases": [
+      "Tệp SKILL.md bị doc_lint kiểm soát chặt giới hạn dòng và định dạng frontmatter.",
+      "Cổng spec và plan bắt buộc dừng trình bày qua chat thuần, không bật /plan mode."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Ý định tác vụ và từ khóa khớp từ tdq skill --match"
+    ],
+    "outputs": [
+      "Quy trình từng bước cho pha analyze, spec và plan"
+    ],
+    "side_effects": [
+      "Chuyển tiếp trạng thái qua tdq state và sinh artifact Archify BA"
+    ]
+  },
+  "sources": [
+    {
+      "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
+      "line": 1,
+      "end_line": 38
+    },
+    {
+      "path": "plugins/tdq-workflow-agy/skills/tdq-spec/SKILL.md",
+      "line": 1,
+      "end_line": 28
+    },
+    {
+      "path": "plugins/tdq-workflow-agy/skills/tdq-plan/SKILL.md",
+      "line": 1,
+      "end_line": 27
+    }
+  ],
+  "reused_by": [
+    "flow_system_overview"
+  ],
+  "tech_stack": [
+    "SKILL.md",
+    "YAML Frontmatter",
+    "Archify BA"
+  ],
+  "algorithm": {
+    "summary": "Điều hướng tuần tự từ phân tích yêu cầu sang đặc tả rồi kế hoạch kiểm chứng được.",
+    "steps": [
+      "Mở làn Deep hoặc Express qua tdq-deep/SKILL.md",
+      "Soạn spec kèm xem trước Archify BA qua tdq-spec/SKILL.md",
+      "Chuyển spec đã duyệt thành plan kiểm wave qua tdq-plan/SKILL.md"
+    ],
+    "complexity": "O(1)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-sys-skills-pack",
+    "max_cols": 2,
+    "steps": [
+      {
+        "step_id": "st_qc_setup",
+        "label": "QC-Report & Setup",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "sys_skills_qc_setup"
+      },
+      {
+        "step_id": "st_auto_match",
+        "label": "Auto-Skill 4 Gốc",
+        "col": 1,
+        "lane": "branch",
+        "target_node_id": "life_auto_skill"
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_qc_setup",
+        "to": "st_auto_match"
+      }
+    ]
+  },
+  "requires_subflow": true
+}

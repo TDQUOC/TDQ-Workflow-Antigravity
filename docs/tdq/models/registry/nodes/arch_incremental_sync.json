@@ -7,11 +7,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "scripts/tdq_archify.py:sync_master",
-    "ast_symbol_sha256": "362654e81972621781a22db79ca261999a49fd233923acc536ef50c995658419",
+    "ast_symbol_sha256": "52f65b7f4f693086de33d29f352be98bde169bc7df76145ea0314ab1c3d42ee9",
     "span_binding": {
       "path": "scripts/tdq_archify.py",
-      "line": 1520,
-      "end_line": 1564
+      "line": 1546,
+      "end_line": 1590
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,12 +40,13 @@
   "sources": [
     {
       "path": "scripts/tdq_archify.py",
-      "line": 1520,
-      "end_line": 1564
+      "line": 1546,
+      "end_line": 1590
     }
   ],
   "reused_by": [
-    "flow_search_archify"
+    "flow_search_archify",
+    "flow_pipeline_lifecycle"
   ],
   "sub_flow": {
     "slice_id": "slice-arch-incremental-sync",

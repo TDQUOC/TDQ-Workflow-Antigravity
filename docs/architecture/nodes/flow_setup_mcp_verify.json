@@ -1,0 +1,152 @@
+{
+  "node_id": "flow_setup_mcp_verify",
+  "title": "Cài Đặt · MCP · Web Preview & Kiểm Định Thực Thi",
+  "subtitle": "Setup · MCP Policy/Shrink · Doc Server · Test/Eval/Vision/Simulate",
+  "depth": 1,
+  "node_kind": "flow_root",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_setup.py:main",
+    "ast_symbol_sha256": "4fa40fd1a72e52b69b7ed0587710f5ddc3ba786f4ae0e512b5e7ca9f381ab89b",
+    "span_binding": {
+      "path": "scripts/tdq_setup.py",
+      "line": 2235,
+      "end_line": 2250
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Bao phủ toàn bộ khâu cài đặt môi trường (`tdq_setup`), quản trị chính sách MCP, máy chủ xem tài liệu qua Tailscale/LAN và bộ kiểm định thực thi/thị giác.",
+    "what_goes_where": "Cung cấp hạ tầng cài phụ thuộc, bảo vệ MCP trust + nén schema, dựng web preview chỉ đọc và chạy bộ kiểm định cô lập (test, eval, vision-diff, simulate).",
+    "why_it_exists": "Khép kín vòng đời vận hành bằng cách bảo đảm công cụ luôn sẵn sàng, an toàn bảo mật và mọi thay đổi đều được kiểm chứng thực thi.",
+    "edge_cases": [
+      "Các bí mật như Tavily API key lưu tách trong kho riêng và được che chắn khi xuất báo cáo setup.",
+      "Máy chủ xem tài liệu mặc định chỉ đọc, giới hạn phạm vi dự án và không chấp nhận path traversal."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Yêu cầu cài đặt, cấu hình MCP, yêu cầu xem tài liệu hoặc bộ test/eval cần chạy"
+    ],
+    "outputs": [
+      "Trạng thái sẵn sàng môi trường, URL xem trước LAN/Tailscale và báo cáo kiểm định"
+    ],
+    "side_effects": [
+      "Cài đặt gói, ghi cấu hình MCP/setup, khởi chạy HTTP preview và xuất báo cáo HTML/MD"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_setup.py",
+      "line": 2235,
+      "end_line": 2250
+    },
+    {
+      "path": "scripts/mcp_policy.py",
+      "line": 1,
+      "end_line": 1034
+    },
+    {
+      "path": "scripts/tdq_doc_server.py",
+      "line": 1,
+      "end_line": 1415
+    }
+  ],
+  "reused_by": [
+    "flow_master_pipeline",
+    "flow_setup_mcp_verify"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "MCP Security",
+    "HTTP Preview",
+    "Test & Eval"
+  ],
+  "algorithm": {
+    "summary": "Tổ chức thành 2 nhánh lớn: Thiết lập hạ tầng MCP/Web và Hệ thống kiểm định đa tầng.",
+    "steps": [
+      "Cài phụ thuộc và kiểm tra trạng thái restart-resume trong tdq_setup",
+      "Áp chính sách tin cậy MCP, nén schema và phục vụ tài liệu qua Tailscale/LAN",
+      "Chạy kiểm thử cô lập, đánh giá skill/benchmark, vision-diff và giả lập 6 tầng"
+    ],
+    "complexity": "O(F + T)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-flow-setup-mcp-verify",
+    "max_cols": 6,
+    "steps": [
+      {
+        "step_id": "st_setup",
+        "label": "Cài Đặt & Trạng Thái",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "setup_installer_state"
+      },
+      {
+        "step_id": "st_mcp",
+        "label": "MCP Policy & Caveman",
+        "col": 1,
+        "lane": "main",
+        "target_node_id": "setup_mcp_security"
+      },
+      {
+        "step_id": "st_doc_srv",
+        "label": "Doc Server LAN/TS",
+        "col": 2,
+        "lane": "branch",
+        "target_node_id": "setup_doc_server"
+      },
+      {
+        "step_id": "st_test",
+        "label": "Test Cô Lập & Báo Cáo",
+        "col": 3,
+        "lane": "main",
+        "target_node_id": "verify_test_engine"
+      },
+      {
+        "step_id": "st_eval",
+        "label": "Eval, Bench & Vision",
+        "col": 4,
+        "lane": "branch",
+        "target_node_id": "verify_eval_vision"
+      },
+      {
+        "step_id": "st_sim",
+        "label": "Simulate 6T & Parity",
+        "col": 5,
+        "lane": "main",
+        "target_node_id": "verify_simulate_sync"
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_setup",
+        "to": "st_mcp"
+      },
+      {
+        "from": "st_mcp",
+        "to": "st_doc_srv"
+      },
+      {
+        "from": "st_mcp",
+        "to": "st_test"
+      },
+      {
+        "from": "st_test",
+        "to": "st_eval"
+      },
+      {
+        "from": "st_eval",
+        "to": "st_sim"
+      },
+      {
+        "from": "st_doc_srv",
+        "to": "st_sim"
+      }
+    ]
+  },
+  "requires_subflow": true
+}

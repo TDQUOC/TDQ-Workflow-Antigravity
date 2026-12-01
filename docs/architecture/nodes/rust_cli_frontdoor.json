@@ -1,0 +1,75 @@
+{
+  "node_id": "rust_cli_frontdoor",
+  "title": "Bộ Định Tuyến Cửa Trước main.rs · lib.rs · cli/mod.rs",
+  "subtitle": "Phân giải argv `tdq` / `cli` và kiểm tra `--expect-version`",
+  "depth": 2,
+  "node_kind": "decision_branch",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/mod.rs:dispatch_frontdoor",
+    "ast_symbol_sha256": "b573c209cb091b4ceeae4f8681b1033b24e92bb36f6971063504fade3469b96d",
+    "span_binding": {
+      "path": "hooks/rust/tdq-dispatch/src/cli/mod.rs",
+      "line": 111,
+      "end_line": 149
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Phân tích đối số khởi chạy nhị phân tdq-dispatch để rẽ nhánh giữa chế độ hook stdin, cửa trước `tdq <group>` và lệnh `cli --expect-version`.",
+    "what_goes_where": "main.rs phát hiện invoked_as_tdq hoặc tham số `tdq`/`cli`, giải quyết thư mục gốc workspace (find_project_ancestor) rồi chuyển vào cli/mod.rs.",
+    "why_it_exists": "Dùng chung một tệp thực thi duy nhất cho cả lifecycle hook lẫn mọi câu lệnh CLI quản trị.",
+    "edge_cases": [
+      "Khớp sai phiên bản --expect-version lập tức trả mã 20 để shim Python không chạy nhị phân cũ.",
+      "Hỗ trợ bí danh `tdq url` tự động quy đổi sang nhóm `doc url`."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Tham số argv dòng lệnh và đường dẫn làm việc hiện tại"
+    ],
+    "outputs": [
+      "Mã thoát xử lý từ nhóm native hoặc DELEGATE_EXIT=20"
+    ],
+    "side_effects": [
+      "Ghi log ISO-8601 ra stderr trừ khi TDQ_LOG=0"
+    ]
+  },
+  "sources": [
+    {
+      "path": "hooks/rust/tdq-dispatch/src/main.rs",
+      "line": 1,
+      "end_line": 431
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/lib.rs",
+      "line": 1,
+      "end_line": 45
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/mod.rs",
+      "line": 111,
+      "end_line": 149
+    }
+  ],
+  "reused_by": [
+    "flow_rust_cli"
+  ],
+  "tech_stack": [
+    "Rust",
+    "std::env",
+    "Multi-call Router"
+  ],
+  "algorithm": {
+    "summary": "Kiểm tra tên tệp gọi và tiền tố argv để điều phối đúng handler trong O(1).",
+    "steps": [
+      "Kiểm tra tên nhị phân (tdq) hoặc từ khóa con (tdq, cli)",
+      "Xác minh phiên bản kỳ vọng và cờ tắt TDQ_RUST_CLI=0",
+      "Ánh xạ tên nhóm lệnh sang module Rust hoặc mã thoát 20"
+    ],
+    "complexity": "O(1)"
+  }
+}

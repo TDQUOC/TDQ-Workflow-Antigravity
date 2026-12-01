@@ -2,10 +2,15 @@
   "schema_version": "1.0",
   "max_depth": 6,
   "root_flows": [
+    "flow_master_pipeline",
+    "flow_system_overview",
+    "flow_pipeline_lifecycle",
+    "flow_rust_cli",
     "flow_hooks_gates",
-    "flow_search_archify"
+    "flow_search_archify",
+    "flow_setup_mcp_verify"
   ],
-  "node_count": 20,
+  "node_count": 75,
   "cycles_detected": [
     {
       "from_node": "gate_stop_verify",
@@ -18,13 +23,44 @@
     {
       "from_node": "detail_cycle_dfs_guard",
       "to_node": "op_ast_dirty_compute",
-      "detected_at_depth": 4,
+      "detected_at_depth": 6,
       "handling": "anchor-back-to-breadcrumb",
       "step_id": "st_anchor",
+      "via": "cycle_back_to"
+    },
+    {
+      "from_node": "life_finish_qc_idle",
+      "to_node": "flow_master_pipeline",
+      "detected_at_depth": 3,
+      "handling": "anchor-back-to-breadcrumb",
+      "step_id": "st_idle_cycle",
       "via": "cycle_back_to"
     }
   ],
   "nodes": [
+    {
+      "node_id": "arch_delivery_engine",
+      "title": "Động Cơ Phân Phối CLI Archify & Khởi Chạy Trình Duyệt",
+      "depth": 2,
+      "node_kind": "portal_render",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/archify_delivery.py:atomic_delivery",
+      "ast_symbol_sha256": "8aab75d5b5877a0377bee75e31b8af1d4d935fbff67c7ee00fe776631406fb14",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/archify_delivery.py",
+        "line": 296,
+        "end_line": 313
+      },
+      "summary_sha256": "3137ba43dbf6432a7ec18c60825b5d6c860e01b70f01b3942790cd4f4458311a",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_search_archify"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/arch_delivery_engine.json"
+    },
     {
       "node_id": "arch_incremental_sync",
       "title": "Điều Phối Đồng Bộ Master Gia Tăng Theo AST",
@@ -33,17 +69,18 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "scripts/tdq_archify.py:sync_master",
-      "ast_symbol_sha256": "362654e81972621781a22db79ca261999a49fd233923acc536ef50c995658419",
+      "ast_symbol_sha256": "52f65b7f4f693086de33d29f352be98bde169bc7df76145ea0314ab1c3d42ee9",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_archify.py",
-        "line": 1520,
-        "end_line": 1564
+        "line": 1546,
+        "end_line": 1590
       },
       "summary_sha256": "714f1f281decfe8dadaabd8c6933ef8ec6adb89ed445610f19dc472b68b9256e",
       "sub_flow_slice_id": "slice-arch-incremental-sync",
       "reused_by": [
-        "flow_search_archify"
+        "flow_search_archify",
+        "flow_pipeline_lifecycle"
       ],
       "cache_status": "clean",
       "file_path": "nodes/arch_incremental_sync.json"
@@ -84,8 +121,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/archify_model.py",
-        "line": 856,
-        "end_line": 867
+        "line": 911,
+        "end_line": 922
       },
       "summary_sha256": "8f0a58fcbe0a64f088c7c30e1394b01bc5dca6e097c16134a603a730a2a3a5b7",
       "sub_flow_slice_id": "slice-arch-model-validate",
@@ -103,12 +140,12 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "scripts/archify_portal.py:build_portal_shell",
-      "ast_symbol_sha256": "49c347188f0ba37cf14a83ff1f30f3d4820bf3bbc32945a4179f9f3d508d0500",
+      "ast_symbol_sha256": "28a293d6195ec5ac83c116197d8907cadbb2c609cdcce311f2357819bb2a171d",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/archify_portal.py",
-        "line": 1323,
-        "end_line": 1368
+        "line": 1330,
+        "end_line": 1375
       },
       "summary_sha256": "305150a7e7782cf107a06c448bda622149b5708e1e5776afaa2041470c11700e",
       "sub_flow_slice_id": "slice-arch-portal-build",
@@ -117,6 +154,29 @@
       ],
       "cache_status": "clean",
       "file_path": "nodes/arch_portal_build.json"
+    },
+    {
+      "node_id": "arch_richness_coverage_gate",
+      "title": "Cổng Kiểm Định Độ Giàu Logic Node & Độ Phủ Master 100%",
+      "depth": 3,
+      "node_kind": "gate_check",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/archify_registry.py:evaluate_master_coverage",
+      "ast_symbol_sha256": "3035bf7ea8367b25c9bf6ab0973ed8ab7934839f5d645de1c52acd483809e2fa",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/archify_registry.py",
+        "line": 1636,
+        "end_line": 1679
+      },
+      "summary_sha256": "691619ef0df4142d57dfe6fb6660156bf7297edc73646811841824fce0b99d8d",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_search_archify"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/arch_richness_coverage_gate.json"
     },
     {
       "node_id": "detail_atomic_publish",
@@ -202,7 +262,7 @@
         "line": 126,
         "end_line": 165
       },
-      "summary_sha256": "9483a696203718ffaa98d1768c1ce97b67a9c5f1fb547709e22bea7442910358",
+      "summary_sha256": "8be47bf4b66c1d4546126f57496c2852744a9db167d3f8d569fc98948af8230a",
       "sub_flow_slice_id": null,
       "reused_by": [
         "flow_hooks_gates"
@@ -248,13 +308,85 @@
         "line": 3330,
         "end_line": 3391
       },
-      "summary_sha256": "216dfe6ad043799e869b78d2328f7869599d8967d29322fddea808a413b23bac",
+      "summary_sha256": "aa27bd6ac2c4e8dab3ffa27b426dc870c7047723c16553b2a1f3345e86d7f190",
       "sub_flow_slice_id": "slice-flow-hooks-gates",
       "reused_by": [
+        "flow_master_pipeline",
         "flow_hooks_gates"
       ],
       "cache_status": "clean",
       "file_path": "nodes/flow_hooks_gates.json"
+    },
+    {
+      "node_id": "flow_master_pipeline",
+      "title": "Luồng Tổng thể Quy trình TDQ Workflow (End-to-End)",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
+      "ast_symbol_sha256": "e5d2dca5ef6b2c9bae1aa3aa749c8cd469998c008f64aa1083df578b87ee2e3a",
+      "hash_mode": "file_fallback",
+      "span_binding": {
+        "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
+        "line": 1,
+        "end_line": 22
+      },
+      "summary_sha256": "2a7a867686e1386ccb5c7e0e482c7a897401aa3809a4cc1e829e77885fde5fc6",
+      "sub_flow_slice_id": "slice-flow-master-pipeline",
+      "reused_by": [
+        "flow_master_pipeline"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/flow_master_pipeline.json"
+    },
+    {
+      "node_id": "flow_pipeline_lifecycle",
+      "title": "Vòng Đời 3 Làn · Spec · Plan · Đa Agent & Tự Chữa Lành",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_state.py:cli",
+      "ast_symbol_sha256": "c8158e7c07f9ce19f6997d343fad32f1c414a833e12fa66d5886ed98392c8cc3",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_state.py",
+        "line": 3569,
+        "end_line": 3808
+      },
+      "summary_sha256": "900441ca2e10a4fd473ff4a7848b0ba35fe036d0628dcbd242385aa8525335f0",
+      "sub_flow_slice_id": "slice-flow-pipeline-lifecycle",
+      "reused_by": [
+        "flow_master_pipeline",
+        "flow_pipeline_lifecycle"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/flow_pipeline_lifecycle.json"
+    },
+    {
+      "node_id": "flow_rust_cli",
+      "title": "Cửa Trước Rust CLI Hợp Nhất (tdq / tdq-dispatch)",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/main.rs:main",
+      "ast_symbol_sha256": "b08f0d5603b79791470a7a147f2c7207d1e8fc6120fe3aa31e3e4ef09fef617f",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "hooks/rust/tdq-dispatch/src/main.rs",
+        "line": 230,
+        "end_line": 299
+      },
+      "summary_sha256": "33f5dbf412a4d1a5925a6b7de814040777d6aab2a40e25ce63987e585360dfa6",
+      "sub_flow_slice_id": "slice-flow-rust-cli",
+      "reused_by": [
+        "flow_master_pipeline",
+        "flow_rust_cli"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/flow_rust_cli.json"
     },
     {
       "node_id": "flow_search_archify",
@@ -268,16 +400,65 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_archify.py",
-        "line": 2129,
-        "end_line": 2152
+        "line": 2187,
+        "end_line": 2210
       },
-      "summary_sha256": "4f515987aced826816c44c70d4ea4c1ba1acae7b73e3c596b757b77fbe876cd6",
+      "summary_sha256": "cb7a62b6e7916707184f0cbad321ab44cd12a5778b61b5108298567f4e218bca",
       "sub_flow_slice_id": "slice-flow-search-archify",
       "reused_by": [
+        "flow_master_pipeline",
         "flow_search_archify"
       ],
       "cache_status": "clean",
       "file_path": "nodes/flow_search_archify.json"
+    },
+    {
+      "node_id": "flow_setup_mcp_verify",
+      "title": "Cài Đặt · MCP · Web Preview & Kiểm Định Thực Thi",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_setup.py:main",
+      "ast_symbol_sha256": "4fa40fd1a72e52b69b7ed0587710f5ddc3ba786f4ae0e512b5e7ca9f381ab89b",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_setup.py",
+        "line": 2235,
+        "end_line": 2250
+      },
+      "summary_sha256": "e33d36072283d30a6d61a83bd51fa988ae6f9c60a7b44c01fd1dbcfe4cdf14e6",
+      "sub_flow_slice_id": "slice-flow-setup-mcp-verify",
+      "reused_by": [
+        "flow_master_pipeline",
+        "flow_setup_mcp_verify"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/flow_setup_mcp_verify.json"
+    },
+    {
+      "node_id": "flow_system_overview",
+      "title": "Toàn Cảnh Kiến Trúc 5 Tầng TDQ-Workflow",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
+      "ast_symbol_sha256": "e5d2dca5ef6b2c9bae1aa3aa749c8cd469998c008f64aa1083df578b87ee2e3a",
+      "hash_mode": "file_fallback",
+      "span_binding": {
+        "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
+        "line": 1,
+        "end_line": 22
+      },
+      "summary_sha256": "5cb52f2b08135d00e7e2cf861889c627cbdc5d9296b0f42d229e59ed82c2cda0",
+      "sub_flow_slice_id": "slice-flow-system-overview",
+      "reused_by": [
+        "flow_master_pipeline",
+        "flow_system_overview"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/flow_system_overview.json"
     },
     {
       "node_id": "gate_command_rtk",
@@ -294,7 +475,7 @@
         "line": 3132,
         "end_line": 3172
       },
-      "summary_sha256": "8cf865433a1fe685d3fca0d279a296ff81aa98da877fc91be308a274fda3f5b9",
+      "summary_sha256": "f906df84b5d81bb379a9a3c3dfc99306eeeb30b96b740913d4fafe3f0ee1c191",
       "sub_flow_slice_id": "slice-gate-command-rtk",
       "reused_by": [
         "flow_hooks_gates"
@@ -317,7 +498,7 @@
         "line": 83,
         "end_line": 100
       },
-      "summary_sha256": "4e7cdaa66ba896a493ee8464dd4bd6398ab4de6bf42ba4ee2f58f43d5e4e04e1",
+      "summary_sha256": "27c842f52255ecc1a1f96be361b3dd0374b4f540221173b6d503bc4519b4066c",
       "sub_flow_slice_id": null,
       "reused_by": [
         "flow_hooks_gates",
@@ -341,7 +522,7 @@
         "line": 2932,
         "end_line": 2984
       },
-      "summary_sha256": "d3f0b4d2edfa6798593f8fe4883cc822125c1c588c38852b26a4d119072f0036",
+      "summary_sha256": "7ecba75808b3b458f9e89f39c972c0bec33cef81435f03467dd3724d282a8c65",
       "sub_flow_slice_id": "slice-gate-edit-guard",
       "reused_by": [
         "flow_hooks_gates"
@@ -364,7 +545,7 @@
         "line": 1732,
         "end_line": 1756
       },
-      "summary_sha256": "073424627fee3e1738afb7bed4896100c6c4e6b9d93798223ab5a3486055749f",
+      "summary_sha256": "61d2b98638b275f4d43ca073cae378d54c943c81fd6e7715dee9cfb7e1f39f1c",
       "sub_flow_slice_id": "slice-gate-search-order",
       "reused_by": [
         "flow_hooks_gates",
@@ -388,13 +569,383 @@
         "line": 319,
         "end_line": 328
       },
-      "summary_sha256": "2a7429641c38d0fef297d994aab83987f199e42643d6baa17972923c6cf7c200",
+      "summary_sha256": "b513f690fb99ba95b3da2f0134c8339b9edb7808cf7f64d214d7af630f0e9bc3",
       "sub_flow_slice_id": "slice-gate-stop-verify",
       "reused_by": [
         "flow_hooks_gates"
       ],
       "cache_status": "clean",
       "file_path": "nodes/gate_stop_verify.json"
+    },
+    {
+      "node_id": "hook_lifecycle_observers",
+      "title": "Bộ Xử Lý Sự Kiện SessionStart, UserPrompt & PreInvocation (Rust)",
+      "depth": 2,
+      "node_kind": "registry_op",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/events/session_start.rs:handle_session_start_v2",
+      "ast_symbol_sha256": "488f5f7d59abbecdea4b5ccdc62932aa037f2efcc269bae08efb5597c1cf75e8",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "hooks/rust/tdq-dispatch/src/events/session_start.rs",
+        "line": 420,
+        "end_line": 430
+      },
+      "summary_sha256": "a57fb32979b2d9f30e2cd09855e282a960cac6f24dcfb0b4c549767be3752b16",
+      "sub_flow_slice_id": "slice-hook-lifecycle-observers",
+      "reused_by": [
+        "flow_hooks_gates"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/hook_lifecycle_observers.json"
+    },
+    {
+      "node_id": "hook_post_events",
+      "title": "Bộ Xử Lý PostToolUse, PostInvocation & Notification (Rust)",
+      "depth": 3,
+      "node_kind": "registry_op",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/events/post_tool_use.rs:route_post_tool_use",
+      "ast_symbol_sha256": "ad44197ef55133719e7d05e4c703f4becd197acb91eaa5c032715bb0390f294c",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "hooks/rust/tdq-dispatch/src/events/post_tool_use.rs",
+        "line": 1260,
+        "end_line": 1290
+      },
+      "summary_sha256": "49a7b856f2a4bf0fd751293403bd65afcd5518b5373b0afcca40b8871c211506",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_hooks_gates"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/hook_post_events.json"
+    },
+    {
+      "node_id": "hook_rust_infra",
+      "title": "Hạ Tầng Rust Hook: Protocol, Storage & Sidecar Lock",
+      "depth": 3,
+      "node_kind": "storage_io",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/protocol.rs:HookDecision",
+      "ast_symbol_sha256": "48474f0535c2f8952dc5b57cde1046ddb2a93bae6aa18a49ea3af9c2f38354be",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "hooks/rust/tdq-dispatch/src/protocol.rs",
+        "line": 119,
+        "end_line": 130
+      },
+      "summary_sha256": "a5775d86f338d47e23f03e1b5404d1c976709061474aa2ecfa02f6ca826a3615",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_hooks_gates"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/hook_rust_infra.json"
+    },
+    {
+      "node_id": "life_auto_skill",
+      "title": "Định Tuyến Auto-Skill 4 Gốc & Đo Token Kỹ Năng",
+      "depth": 2,
+      "node_kind": "registry_op",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/skill_inventory.py:match_skills",
+      "ast_symbol_sha256": "2f6a4486a916f1b2e456f0802326ea431f761d6ca9f8d0d9fa9b69cc50542c04",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/skill_inventory.py",
+        "line": 671,
+        "end_line": 697
+      },
+      "summary_sha256": "9f5a4833141665f101fdd22a3c8d86120a79027f9137972258c803dd603e3ad7",
+      "sub_flow_slice_id": "slice-life-auto-skill",
+      "reused_by": [
+        "flow_pipeline_lifecycle",
+        "flow_system_overview"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/life_auto_skill.json"
+    },
+    {
+      "node_id": "life_ccr_store",
+      "title": "Kho Nén Ngữ Cảnh Không Mất Dữ Liệu (CCR)",
+      "depth": 3,
+      "node_kind": "storage_io",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_ccr.py:ingest_bytes",
+      "ast_symbol_sha256": "220346ab7e7dedd47a65692bc5f9104bc8f9bba3245d3c273527f31521ee44ed",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_ccr.py",
+        "line": 259,
+        "end_line": 300
+      },
+      "summary_sha256": "d9f5155f624683ccbabac7b6313477ff5388a0d5ed5344e64f1bf4f83f626d2b",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_pipeline_lifecycle"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/life_ccr_store.json"
+    },
+    {
+      "node_id": "life_doc_hygiene",
+      "title": "Chống Trùng Lặp Đoạn Văn & Tạo Chỉ Mục Luật Dài",
+      "depth": 3,
+      "node_kind": "registry_op",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/doc_dup.py:quet",
+      "ast_symbol_sha256": "42314709c3364aa044fab20aa2311ae475aef229feea6164b7d56c62c97ddfea",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/doc_dup.py",
+        "line": 137,
+        "end_line": 168
+      },
+      "summary_sha256": "dbddc51f61256567c1e513eaa92793f4e33f437f73b14af5fa3cfe68bcab5ca2",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_pipeline_lifecycle"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/life_doc_hygiene.json"
+    },
+    {
+      "node_id": "life_doc_lint_plan",
+      "title": "Kiểm Định Tài Liệu R1–R18 & Dựng Plan Wave",
+      "depth": 2,
+      "node_kind": "gate_check",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/doc_lint.py:main",
+      "ast_symbol_sha256": "521d6d825c87f55eb741fb4195f3f14766b52015cac7f3764f16b1b75d884b6a",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/doc_lint.py",
+        "line": 2223,
+        "end_line": 2255
+      },
+      "summary_sha256": "7c07219253c7e181ab7723c1791ac57c351b976df584d5b7789e381598fa0ed6",
+      "sub_flow_slice_id": "slice-life-doc-lint-plan",
+      "reused_by": [
+        "flow_pipeline_lifecycle"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/life_doc_lint_plan.json"
+    },
+    {
+      "node_id": "life_finish_qc_idle",
+      "title": "Chốt Lượt Finish, QC Tự Chữa (<= 3 Vòng) & Đóng Về Idle",
+      "depth": 2,
+      "node_kind": "gate_check",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_finish.py:main",
+      "ast_symbol_sha256": "8528d1f5e979ed4c5ed85f19f81157764ace7a298c1e7b8487f12c27eb01fd22",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_finish.py",
+        "line": 404,
+        "end_line": 445
+      },
+      "summary_sha256": "73cb4d2bb8b54b8a1e78b832e5b81d76b663da893757ebf8cd4ad3e3bd42bae1",
+      "sub_flow_slice_id": "slice-life-finish-qc-idle",
+      "reused_by": [
+        "flow_pipeline_lifecycle"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/life_finish_qc_idle.json"
+    },
+    {
+      "node_id": "life_lease_lock",
+      "title": "Khóa Tệp Sidecar & Quản Lý TTL Lease Đa Tiến Trình",
+      "depth": 3,
+      "node_kind": "security_crypto",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_lease.py:acquire_lease",
+      "ast_symbol_sha256": "2341f75e8cde74897fc4aaa8b8855aab0cb7edf069d8fe9d23c2ea4742bcecac",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_lease.py",
+        "line": 281,
+        "end_line": 298
+      },
+      "summary_sha256": "69790b835f5485fa63133179c03ed3ee218cc276d52a5afb01a0d09e8169d253",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_pipeline_lifecycle"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/life_lease_lock.json"
+    },
+    {
+      "node_id": "life_multi_agent",
+      "title": "Điều Phối Đa Agent, Sổ Worktree & Benchmark Team",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_team.py:main",
+      "ast_symbol_sha256": "0c51954729ba09bad15035d9836a8f90a046f71be93f4e24a992ede935c9f7f6",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_team.py",
+        "line": 3267,
+        "end_line": 3299
+      },
+      "summary_sha256": "dcf8aa9724556fbc9962d7e60f880bb690a4c32a683cf8465bffe5406bc73d3c",
+      "sub_flow_slice_id": "slice-life-multi-agent",
+      "reused_by": [
+        "flow_pipeline_lifecycle",
+        "flow_system_overview"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/life_multi_agent.json"
+    },
+    {
+      "node_id": "life_pause_resume",
+      "title": "Tái Khám Phá Phiên Dở Dang, Chấm Lệch & Meta-Gate",
+      "depth": 3,
+      "node_kind": "decision_branch",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_checkstatus.py:ket_luan",
+      "ast_symbol_sha256": "ae2a01a023de21b1b669eddf1912e94c2bb6ae8fb50216402db354255c5bbe51",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_checkstatus.py",
+        "line": 529,
+        "end_line": 538
+      },
+      "summary_sha256": "2c69b2ebde4207e7031aa136c191cbf71b5b047a0ba30a7996661e0382e24d5e",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_pipeline_lifecycle"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/life_pause_resume.json"
+    },
+    {
+      "node_id": "life_plan_scaffold_detail",
+      "title": "Xác Minh Plan Wave, Vùng File & Hoàn Tác An Toàn",
+      "depth": 3,
+      "node_kind": "registry_op",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_plan_scaffold.py:verify_plan",
+      "ast_symbol_sha256": "efc0739c509d16b29e819d344055d6eb8704b68839ce8def4a3f3928a29bcac2",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_plan_scaffold.py",
+        "line": 936,
+        "end_line": 960
+      },
+      "summary_sha256": "43c50621adc91caa8250397f8165305043b35602eadd620928e2048554ada36d",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_pipeline_lifecycle"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/life_plan_scaffold_detail.json"
+    },
+    {
+      "node_id": "life_state_machine",
+      "title": "Máy Trạng Thái 3 Làn, Cổng Duyệt SHA-256 & Pause/Resume",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_state.py:cli",
+      "ast_symbol_sha256": "c8158e7c07f9ce19f6997d343fad32f1c414a833e12fa66d5886ed98392c8cc3",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_state.py",
+        "line": 3569,
+        "end_line": 3808
+      },
+      "summary_sha256": "86cc34bf02b320522895304bc5ef86a9013bd37d5a4aa27b3af429f3b3dddd4c",
+      "sub_flow_slice_id": "slice-life-state-machine",
+      "reused_by": [
+        "flow_pipeline_lifecycle"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/life_state_machine.json"
+    },
+    {
+      "node_id": "life_timing_transcript",
+      "title": "Đo Timing Pha, Đọc Transcript Host & Bộ Đệm Phiên",
+      "depth": 2,
+      "node_kind": "registry_op",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_timing.py:tong_hop",
+      "ast_symbol_sha256": "02c4a5d9996f8162127bce8bc20d648ebbb3d04b39cf4c1b1955d41da15831af",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_timing.py",
+        "line": 747,
+        "end_line": 795
+      },
+      "summary_sha256": "10e3c80bea387341dcc12ec669d8d1294fe4d59040edd53fea3cdff154b648ce",
+      "sub_flow_slice_id": "slice-life-timing-transcript",
+      "reused_by": [
+        "flow_pipeline_lifecycle"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/life_timing_transcript.json"
+    },
+    {
+      "node_id": "life_token_budget",
+      "title": "Khóa Ngân Sách Token Luật & Kiểm Tra i18n",
+      "depth": 3,
+      "node_kind": "gate_check",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/token_budget.py:kiem_khoa",
+      "ast_symbol_sha256": "89d21ad4aaa361590cadf1e9de94b928affd7eadb46efffc8f00f3698388e5a9",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/token_budget.py",
+        "line": 136,
+        "end_line": 160
+      },
+      "summary_sha256": "cc68d60aacd89adacbf76d6202556a50a5890f21bc941223caffc6b5241ea015",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_pipeline_lifecycle"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/life_token_budget.json"
+    },
+    {
+      "node_id": "life_token_step_audit",
+      "title": "Kiểm Toán Token Tiêu Thụ & Số Bước Vòng Đời",
+      "depth": 3,
+      "node_kind": "registry_op",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/token_audit.py:main",
+      "ast_symbol_sha256": "31976584be10c205ea6d8ca28bba8315c757b58e65d4158fd5dfc3aab69042f6",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/token_audit.py",
+        "line": 922,
+        "end_line": 949
+      },
+      "summary_sha256": "22f665c68dafef4f4147e50a4529b5517b8ecdb296fe1bd743c9cba671c90bcf",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_pipeline_lifecycle"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/life_token_step_audit.json"
     },
     {
       "node_id": "op_ast_dirty_compute",
@@ -431,8 +982,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_archify.py",
-        "line": 1360,
-        "end_line": 1392
+        "line": 1386,
+        "end_line": 1418
       },
       "summary_sha256": "1e7cc1458b2d52d045187bb69524bdbac5881449eec9fc959dff16ee3fdd44a0",
       "sub_flow_slice_id": "slice-op-stage-slices-svg",
@@ -457,13 +1008,335 @@
         "line": 265,
         "end_line": 304
       },
-      "summary_sha256": "45e7c6e016893580ab1bbb09dba3b0d2a0511fe772d95fda526b73d6f9fc97ef",
+      "summary_sha256": "25e0cb02676b186bc25b737f17025686ac0d8e705b2e86a498e927e4461dd306",
       "sub_flow_slice_id": "slice-rtk-probe-rewrite",
       "reused_by": [
         "flow_hooks_gates"
       ],
       "cache_status": "clean",
       "file_path": "nodes/rtk_probe_rewrite.json"
+    },
+    {
+      "node_id": "rust_cli_3os_build",
+      "title": "Đóng Gói Nhị Phân 3 Hệ Điều Hành & Xác Thực Phiên Bản",
+      "depth": 2,
+      "node_kind": "registry_op",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_rust_cli.py:try_forward_to_rust_cli",
+      "ast_symbol_sha256": "4ae25c3c2e5538713bd1f80d2e3edefe932b99cf776f4f9b030bc94c4fa36563",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_rust_cli.py",
+        "line": 269,
+        "end_line": 279
+      },
+      "summary_sha256": "7b57b4e8cf74db94aebdb63972842db6f55a82f2b3a5f4b640ccb62fd135e066",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_rust_cli"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/rust_cli_3os_build.json"
+    },
+    {
+      "node_id": "rust_cli_frontdoor",
+      "title": "Bộ Định Tuyến Cửa Trước main.rs · lib.rs · cli/mod.rs",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/mod.rs:dispatch_frontdoor",
+      "ast_symbol_sha256": "b573c209cb091b4ceeae4f8681b1033b24e92bb36f6971063504fade3469b96d",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "hooks/rust/tdq-dispatch/src/cli/mod.rs",
+        "line": 111,
+        "end_line": 149
+      },
+      "summary_sha256": "3f7578d782b1674a536764626876f47d62a8d8f37a9b57c1693f3c9ad966a0a8",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_rust_cli"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/rust_cli_frontdoor.json"
+    },
+    {
+      "node_id": "rust_cli_passthrough",
+      "title": "Chuyển Tiếp Group C Passthrough & Công Tắc TDQ_RUST_CLI=0",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/passthrough.rs:run_passthrough_group_c",
+      "ast_symbol_sha256": "831c1b69c74d913078b9176f1805abae1982a3a1f7976eb25e28dcb03512cafa",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "hooks/rust/tdq-dispatch/src/cli/passthrough.rs",
+        "line": 115,
+        "end_line": 128
+      },
+      "summary_sha256": "14f1f5699385ddb40bec4129234a9ea4bf4db576351bc0142225cf1f8228cfbc",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_rust_cli"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/rust_cli_passthrough.json"
+    },
+    {
+      "node_id": "rust_cli_skill_doc",
+      "title": "Rust CLI: Khớp Skill 4 Gốc, Máy Chủ Doc & Kho CCR",
+      "depth": 3,
+      "node_kind": "network_rpc",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/skill_cmd.rs:run_skill_cmd",
+      "ast_symbol_sha256": "92016c1125eae656b15d063ebdbc0598dff704d755c0cf85e905b32328ca1d1f",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "hooks/rust/tdq-dispatch/src/cli/skill_cmd.rs",
+        "line": 1070,
+        "end_line": 1089
+      },
+      "summary_sha256": "1d7c9d80cb2be94cb30e50f6bea964e671a91728af1ddd8dd0837f9fe8a6f381",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_rust_cli"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/rust_cli_skill_doc.json"
+    },
+    {
+      "node_id": "rust_cli_team_ledger",
+      "title": "Rust CLI: Điều Phối Team Đa Agent & Sổ Worktree Nguyên Tử",
+      "depth": 3,
+      "node_kind": "storage_io",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs:run_team_cmd",
+      "ast_symbol_sha256": "489423c8ded51fe1ff26c1fcedef5ce582c752e04483826dd275a4235f1d2697",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
+        "line": 3235,
+        "end_line": 3271
+      },
+      "summary_sha256": "26bb0c2ced8504e0472b76cceae92fdb882db257f4c30dc27e40e0ea7571ac30",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_rust_cli"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/rust_cli_team_ledger.json"
+    },
+    {
+      "node_id": "rust_cli_wave1_core",
+      "title": "Wave 1 Rust CLI: State, Finish & Doc Lint R1–R18",
+      "depth": 2,
+      "node_kind": "registry_op",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs:run_state_cmd",
+      "ast_symbol_sha256": "a27ad5d8d35ac452bb8bcec9b49acea0b4128b83f858c670d6f5f9a2e63fe8ae",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs",
+        "line": 2594,
+        "end_line": 2631
+      },
+      "summary_sha256": "9f38acc885e7615c8b5104dc041b619b87910b49d70ae7d4df51c263b045b999",
+      "sub_flow_slice_id": "slice-rust-cli-wave1-core",
+      "reused_by": [
+        "flow_rust_cli"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/rust_cli_wave1_core.json"
+    },
+    {
+      "node_id": "rust_cli_wave2_tools",
+      "title": "Wave 2 Rust CLI: Scanners, CCR/Hash & Archify Status",
+      "depth": 2,
+      "node_kind": "registry_op",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/scanners.rs:run_mcp_cmd",
+      "ast_symbol_sha256": "db6ebc79606c6638b1e7e127299be148cb0676f4b84589a8c764d1c69fdd6558",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "hooks/rust/tdq-dispatch/src/cli/scanners.rs",
+        "line": 1166,
+        "end_line": 1168
+      },
+      "summary_sha256": "52bbbf267f65a7e24e427b0e62e7dc9001f75173fbf8832fcbeeb4d66c163b36",
+      "sub_flow_slice_id": "slice-rust-cli-wave2-tools",
+      "reused_by": [
+        "flow_rust_cli"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/rust_cli_wave2_tools.json"
+    },
+    {
+      "node_id": "rust_cli_wave3_orch",
+      "title": "Wave 3 Rust CLI: Plan Verify, Timing & Config/LSP",
+      "depth": 2,
+      "node_kind": "registry_op",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs:run_plan_cmd",
+      "ast_symbol_sha256": "f1b5e40a9a451101e9735306c56c3a4fdcce0f54b832832368d99c694565d4f8",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
+        "line": 2351,
+        "end_line": 2378
+      },
+      "summary_sha256": "11bed1c116381a7ddc74b152747ca8e480e59882d3d11b8048034b7b2ed3161e",
+      "sub_flow_slice_id": "slice-rust-cli-wave3-orch",
+      "reused_by": [
+        "flow_rust_cli"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/rust_cli_wave3_orch.json"
+    },
+    {
+      "node_id": "search_triangle_rules",
+      "title": "Luật Tam Giác Tìm Kiếm 3 Tầng, Replay & Graphify",
+      "depth": 3,
+      "node_kind": "decision_branch",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/search_rules.py:quyet_dinh",
+      "ast_symbol_sha256": "d309a180f7b3f2a5ddfba01b6ca50ae4f801f45d340dd5584a1ea045732a3343",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/search_rules.py",
+        "line": 1019,
+        "end_line": 1057
+      },
+      "summary_sha256": "e626dbbe0587a28efccc54043f43e002d67547fbc37db0bbcd3478419803398a",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_search_archify"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/search_triangle_rules.json"
+    },
+    {
+      "node_id": "setup_devtools_mcp",
+      "title": "Quản Lý Chrome DevTools MCP & Hồ Sơ Trình Duyệt Riêng",
+      "depth": 3,
+      "node_kind": "network_rpc",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_devtool_mcp.py:ensure_chrome_running",
+      "ast_symbol_sha256": "6f982a78c6928a83d374462fbf22542b7f2f75ea7e6474c17c2f760f604a820e",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_devtool_mcp.py",
+        "line": 362,
+        "end_line": 412
+      },
+      "summary_sha256": "e78bba4ea81e9fd012a5ce6ca228bb39ae7ea4ac904d5c20d3de1f6259776861",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_setup_mcp_verify"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/setup_devtools_mcp.json"
+    },
+    {
+      "node_id": "setup_doc_server",
+      "title": "Máy Chủ Xem Tài Liệu Chỉ Đọc & Định Tuyến Tailscale/LAN",
+      "depth": 2,
+      "node_kind": "network_rpc",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_doc_server.py:ensure_server",
+      "ast_symbol_sha256": "822012cb56b3c57ab67e91a6dcf5f3f03367f31a93b8cd0f6ea798945bed2525",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_doc_server.py",
+        "line": 1089,
+        "end_line": 1108
+      },
+      "summary_sha256": "dc1a50cdabb652b606937be57b26ddf7a87973bb4a63310d07f2f1b8077db470",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_setup_mcp_verify"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/setup_doc_server.json"
+    },
+    {
+      "node_id": "setup_installer_state",
+      "title": "Cài Đặt Công Cụ Tìm Kiếm, Trạng Thái Setup & Restart-Resume",
+      "depth": 2,
+      "node_kind": "storage_io",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_setup_state.py:evaluate_restart_resume",
+      "ast_symbol_sha256": "0fbdf7115c3a03df1f3809ee20498af8bab71c7309d808283af1831c248cb050",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_setup_state.py",
+        "line": 558,
+        "end_line": 578
+      },
+      "summary_sha256": "ce66f54291ae758327168e75b12ce46cb6a2b32fd9aede0c72eecd46f0bf624c",
+      "sub_flow_slice_id": "slice-setup-installer-state",
+      "reused_by": [
+        "flow_setup_mcp_verify"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/setup_installer_state.json"
+    },
+    {
+      "node_id": "setup_mcp_security",
+      "title": "Chính Sách Tin Cậy MCP, Proxy Nén Schema & Caveman",
+      "depth": 2,
+      "node_kind": "security_crypto",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/mcp_policy.py:evaluate_tool_call",
+      "ast_symbol_sha256": "0365a28ab797ed75326829b8abe48db5db8d58e86fd66f07f16c3934f5041b95",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/mcp_policy.py",
+        "line": 560,
+        "end_line": 591
+      },
+      "summary_sha256": "a99da2eaef583cb44eed87aad7559591256055a6dc7fa5cfcd93a5877f8273bc",
+      "sub_flow_slice_id": "slice-setup-mcp-security",
+      "reused_by": [
+        "flow_setup_mcp_verify"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/setup_mcp_security.json"
+    },
+    {
+      "node_id": "setup_status_html",
+      "title": "Trình Kết Xuất Trang Kiểm Tra Setup HTML Tự Chứa",
+      "depth": 3,
+      "node_kind": "portal_render",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/setup_status_render.py:render",
+      "ast_symbol_sha256": "d6b41c81157779a04b5bd6aade6457646e19180fc3bc58c8e59fc0148e4177a9",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/setup_status_render.py",
+        "line": 231,
+        "end_line": 251
+      },
+      "summary_sha256": "a9692868dd83a4276184fe9550b884249bdc7245bff59777a7c1b449fced90ef",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_setup_mcp_verify"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/setup_status_html.json"
     },
     {
       "node_id": "stop_disk_diff_check",
@@ -480,13 +1353,427 @@
         "line": 172,
         "end_line": 207
       },
-      "summary_sha256": "45ef012f77391085165ffbf5c717bafa2985b635947874aba94daad265b62b69",
+      "summary_sha256": "fdeebf2359962ceb0b5529cc0e3cead572fe6df70602b022c667cee5421f65be",
       "sub_flow_slice_id": "slice-stop-disk-diff-check",
       "reused_by": [
         "flow_hooks_gates"
       ],
       "cache_status": "clean",
       "file_path": "nodes/stop_disk_diff_check.json"
+    },
+    {
+      "node_id": "sys_agent_reviewer",
+      "title": "Agent Reviewer Đối Kháng & Đọc Cấu Hình Vai Trò",
+      "depth": 3,
+      "node_kind": "gate_check",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "plugins/tdq-workflow-agy/agents/tdq-reviewer.md:tdq-reviewer",
+      "ast_symbol_sha256": "5eb48d53e45d877b3c06b2506ed80dd5cd005b9cc9284d90e77fbe65130e06d4",
+      "hash_mode": "file_fallback",
+      "span_binding": {
+        "path": "plugins/tdq-workflow-agy/agents/tdq-reviewer.md",
+        "line": 1,
+        "end_line": 20
+      },
+      "summary_sha256": "bfb420f828200b5c6edb626fd3d8cba0dd64f5d3213971134e94ea472b48ffd8",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_system_overview"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/sys_agent_reviewer.json"
+    },
+    {
+      "node_id": "sys_agents_roles",
+      "title": "Hệ Vai Trò Subagent: Explorer, Implementer & QC-Tester",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "plugins/tdq-workflow-agy/agents/tdq-explorer.md:tdq-explorer",
+      "ast_symbol_sha256": "f5839cc3a04309e1480160c89926ae96c993ddbbd52815cb04a3317b92b340b3",
+      "hash_mode": "file_fallback",
+      "span_binding": {
+        "path": "plugins/tdq-workflow-agy/agents/tdq-explorer.md",
+        "line": 1,
+        "end_line": 20
+      },
+      "summary_sha256": "aa5786258de8ebec45b78afdceee9572b977c4c994213651d531e264d818c0d8",
+      "sub_flow_slice_id": "slice-sys-agents-roles",
+      "reused_by": [
+        "flow_system_overview"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/sys_agents_roles.json"
+    },
+    {
+      "node_id": "sys_config_domains",
+      "title": "Quản Lý Domain Pack, Cấu Hình & Phân Tầng Plugin",
+      "depth": 2,
+      "node_kind": "registry_op",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_domains.py:route_domain",
+      "ast_symbol_sha256": "4c909b91c3200748a538950ecfacdc9f82a48fedc060a4e040311cd285d9795c",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_domains.py",
+        "line": 351,
+        "end_line": 363
+      },
+      "summary_sha256": "b89224e6eef1e9c71735c355b04ed022d4fe2e86572660f8453daae97f176a15",
+      "sub_flow_slice_id": "slice-sys-config-domains",
+      "reused_by": [
+        "flow_system_overview"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/sys_config_domains.json"
+    },
+    {
+      "node_id": "sys_debt_markers",
+      "title": "Kiểm Tra Marker Nợ & Phân Loại Nhãn Luật",
+      "depth": 3,
+      "node_kind": "gate_check",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/kiem_no_marker.py:quet",
+      "ast_symbol_sha256": "796c1b131fff9b99c24a662fe4ed4c7d4150de0b3a248916cf056ea9adbb33f2",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/kiem_no_marker.py",
+        "line": 100,
+        "end_line": 108
+      },
+      "summary_sha256": "2e35887fbf8ca8878ba1a8b8e887c5b57c0b62dafc7ee91b9a644a2469436288",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_system_overview"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/sys_debt_markers.json"
+    },
+    {
+      "node_id": "sys_knowledge_debt",
+      "title": "Chắt Lọc Tri Thức Liên Tục & Sổ Nợ Phụ Thuộc",
+      "depth": 3,
+      "node_kind": "storage_io",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_knowledge.py:xac_thuc_bai_hoc",
+      "ast_symbol_sha256": "0050ebcdfd30abc2ae3d9bc154123678a4b1678640f136e7f24921103a81ab80",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_knowledge.py",
+        "line": 104,
+        "end_line": 156
+      },
+      "summary_sha256": "0c67e2f80989a6661051b2fc5b7542403496bc0b6fa2ef14f114c082542aa624",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_system_overview"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/sys_knowledge_debt.json"
+    },
+    {
+      "node_id": "sys_rules_core",
+      "title": "Tầng Luật Lõi AGENTS, Deep Workflow & An Toàn Git",
+      "depth": 2,
+      "node_kind": "gate_check",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
+      "ast_symbol_sha256": "e5d2dca5ef6b2c9bae1aa3aa749c8cd469998c008f64aa1083df578b87ee2e3a",
+      "hash_mode": "file_fallback",
+      "span_binding": {
+        "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
+        "line": 1,
+        "end_line": 22
+      },
+      "summary_sha256": "cb5fc28a60ba8820fd7c8b4d02f2ed9eb27a2fa873763c8471b7467995a543f0",
+      "sub_flow_slice_id": "slice-sys-rules-core",
+      "reused_by": [
+        "flow_system_overview"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/sys_rules_core.json"
+    },
+    {
+      "node_id": "sys_rules_domain_mcp",
+      "title": "Luật Ưu Tiên MCP, Python & Rust",
+      "depth": 3,
+      "node_kind": "gate_check",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "plugins/tdq-workflow-agy/rules/domain-mcp-first.md:domain-mcp-first",
+      "ast_symbol_sha256": "d4dc94351d008305a0fe20c30bcb6411d54a4b6d944d59c08848eb56078644d5",
+      "hash_mode": "file_fallback",
+      "span_binding": {
+        "path": "plugins/tdq-workflow-agy/rules/domain-mcp-first.md",
+        "line": 1,
+        "end_line": 10
+      },
+      "summary_sha256": "db5e82f67451e70b64390688d90e28ad0ceb95526fe52b224e4ab344bdfaa85c",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_system_overview"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/sys_rules_domain_mcp.json"
+    },
+    {
+      "node_id": "sys_rules_lang_app",
+      "title": "Luật Ngôn Ngữ TypeScript, Go & C#",
+      "depth": 3,
+      "node_kind": "gate_check",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "plugins/tdq-workflow-agy/rules/lang-typescript.md:lang-typescript",
+      "ast_symbol_sha256": "6e92bde2e27e5a9f2c1725caeed5fabeac1ad380e5f3bbe6904bed1860f329b2",
+      "hash_mode": "file_fallback",
+      "span_binding": {
+        "path": "plugins/tdq-workflow-agy/rules/lang-typescript.md",
+        "line": 1,
+        "end_line": 10
+      },
+      "summary_sha256": "56a38d878fa9d71fb7c252940e87e54e4c31b811e60a8ad441a7faa1394168e5",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_system_overview"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/sys_rules_lang_app.json"
+    },
+    {
+      "node_id": "sys_rules_lang_infra",
+      "title": "Luật SQL Migration & Shell / PowerShell",
+      "depth": 3,
+      "node_kind": "gate_check",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "plugins/tdq-workflow-agy/rules/lang-sql-migration.md:lang-sql-migration",
+      "ast_symbol_sha256": "a1f6ee7ae58922cf33d40133544eaba730edf9b7a0ec373f4e19e75ee933569f",
+      "hash_mode": "file_fallback",
+      "span_binding": {
+        "path": "plugins/tdq-workflow-agy/rules/lang-sql-migration.md",
+        "line": 1,
+        "end_line": 9
+      },
+      "summary_sha256": "e78d9183461bf34db08e9d0130d90d1c383b28bbe9d158fb21dd6282c437d980",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_system_overview"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/sys_rules_lang_infra.json"
+    },
+    {
+      "node_id": "sys_runtime_foundation",
+      "title": "Lớp Nền UTF-8, Alias Lệnh CLI & Đo Bề Mặt Ngữ Cảnh",
+      "depth": 2,
+      "node_kind": "registry_op",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/utf8_io.py:force_utf8",
+      "ast_symbol_sha256": "3c59ea6872920549a6b5eef5d99264d0375b9fd4106d453784ad4c979cc5656b",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/utf8_io.py",
+        "line": 67,
+        "end_line": 92
+      },
+      "summary_sha256": "18dbce45c6cf8918705e4da3c51d907dc4e3fb6bae599f1b76d8ad78eb2f0a22",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_system_overview"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/sys_runtime_foundation.json"
+    },
+    {
+      "node_id": "sys_skills_pack",
+      "title": "Gói Kỹ Năng Điều Phối Deep, Spec & Plan",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md:tdq-deep",
+      "ast_symbol_sha256": "b3efded0c536506de8bd1b19e157c7e0a2ad6051f3a409574e453dd3f723c6db",
+      "hash_mode": "file_fallback",
+      "span_binding": {
+        "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
+        "line": 1,
+        "end_line": 38
+      },
+      "summary_sha256": "a07d51a936783c27c7a0e43354bbdf6ee323cae56849d73b09389786dc5295b6",
+      "sub_flow_slice_id": "slice-sys-skills-pack",
+      "reused_by": [
+        "flow_system_overview"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/sys_skills_pack.json"
+    },
+    {
+      "node_id": "sys_skills_qc_setup",
+      "title": "Kỹ Năng QC-Report & Setup Hệ Thống",
+      "depth": 3,
+      "node_kind": "decision_branch",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "plugins/tdq-workflow-agy/skills/tdq-qc-report/SKILL.md:tdq-qc-report",
+      "ast_symbol_sha256": "b8b55686799603608bfa0b8a630a401f7997abbd1d17f1a463d790e46bc699e3",
+      "hash_mode": "file_fallback",
+      "span_binding": {
+        "path": "plugins/tdq-workflow-agy/skills/tdq-qc-report/SKILL.md",
+        "line": 1,
+        "end_line": 32
+      },
+      "summary_sha256": "355ed780b98fd12a9533eeaf272b57f83a33c4d56a57b88e5e826dbf91bb45db",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_system_overview"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/sys_skills_qc_setup.json"
+    },
+    {
+      "node_id": "verify_eval_vision",
+      "title": "Hệ Thống Đánh Giá Đa Host & Hợp Đồng Eval",
+      "depth": 2,
+      "node_kind": "gate_check",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_eval.py:main",
+      "ast_symbol_sha256": "60c721204dcdbeb2a3f93db906e0ea82316b4a8e6a1e3f27517399c30c163a75",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_eval.py",
+        "line": 1898,
+        "end_line": 1918
+      },
+      "summary_sha256": "680b0d232b3b1988a4f98a7776e4d2784b75c69f9a45ab342d7d4801b22a8d02",
+      "sub_flow_slice_id": "slice-verify-eval-vision",
+      "reused_by": [
+        "flow_setup_mcp_verify"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/verify_eval_vision.json"
+    },
+    {
+      "node_id": "verify_simulate_sync",
+      "title": "Kiểm Định Giả Lập 6 Tầng & Đồng Bộ Plugin Scripts",
+      "depth": 2,
+      "node_kind": "gate_check",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_simulate_verify.py:run_simulate_verify",
+      "ast_symbol_sha256": "6e12bf8e879537b0302d4433a65a89ffa8a21f9e0e97c77069905fb67fc60877",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_simulate_verify.py",
+        "line": 1364,
+        "end_line": 1398
+      },
+      "summary_sha256": "62d49a54ed2bca0234a06ffc93b7a16765fb30ffe3af64be9c750c44652189c3",
+      "sub_flow_slice_id": "slice-verify-simulate-sync",
+      "reused_by": [
+        "flow_setup_mcp_verify"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/verify_simulate_sync.json"
+    },
+    {
+      "node_id": "verify_skill_runtime_bench",
+      "title": "Đánh Giá Skill (O2) & Benchmark Hiệu Năng Thực Thi",
+      "depth": 3,
+      "node_kind": "registry_op",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_skill_eval.py:run_eval",
+      "ast_symbol_sha256": "11e0d56505cf490f84910c22335951b9fc3a873989be198abddfb71c2b38ef6f",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_skill_eval.py",
+        "line": 417,
+        "end_line": 456
+      },
+      "summary_sha256": "eec90835011e6537aca48264c475df9c05267027e3b75b2fb867d4f0c825b2df",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_setup_mcp_verify"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/verify_skill_runtime_bench.json"
+    },
+    {
+      "node_id": "verify_test_engine",
+      "title": "Động Cơ Kiểm Thử Vùng Chạm, Cô Lập Tiến Trình & Manifest",
+      "depth": 2,
+      "node_kind": "gate_check",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_test.py:main",
+      "ast_symbol_sha256": "e958e5b26850023eac46c9f2b04619394f7f4fd02e38b8397c65ea5274415e3b",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_test.py",
+        "line": 1939,
+        "end_line": 1977
+      },
+      "summary_sha256": "4fc0b2f3af3242cc06ea95e46063ff95262d9b4fd780f95ba73aa9b64748afed",
+      "sub_flow_slice_id": "slice-verify-test-engine",
+      "reused_by": [
+        "flow_setup_mcp_verify"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/verify_test_engine.json"
+    },
+    {
+      "node_id": "verify_test_reporting",
+      "title": "Bộ Đọc Kết Quả, Receipt Tái Dùng & Xuất Báo Cáo Offline",
+      "depth": 3,
+      "node_kind": "portal_render",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_test_report.py:export_report",
+      "ast_symbol_sha256": "d6169eb5c736ad776f4c746fbc311f12d6f727e2e049e2aa27397d1f5f9b3a6f",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_test_report.py",
+        "line": 350,
+        "end_line": 383
+      },
+      "summary_sha256": "bcd7125e17e985780d0004758064b94a1ed3cc34d311511c419110f5babd1e08",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_setup_mcp_verify"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/verify_test_reporting.json"
+    },
+    {
+      "node_id": "verify_vision_diff",
+      "title": "Động Cơ So Khớp Khác Biệt Thị Giác (Vision Diff & Figma)",
+      "depth": 3,
+      "node_kind": "portal_render",
+      "hydration_tier": "lazy_l3_plus",
+      "evidence_kind": "working-tree",
+      "symbol_ref": "scripts/tdq_vision_diff.py:compute_diff_mask",
+      "ast_symbol_sha256": "be84aec0e9a360407bef184a22c93e0a8bbd01b4abda77ce2d679103c6da0fe7",
+      "hash_mode": "tree_sitter_ast",
+      "span_binding": {
+        "path": "scripts/tdq_vision_diff.py",
+        "line": 188,
+        "end_line": 208
+      },
+      "summary_sha256": "c5a47bb7e8e0d0d178f21f2997e29b7eaee027663c2d8b1597260d79241fdc3e",
+      "sub_flow_slice_id": null,
+      "reused_by": [
+        "flow_setup_mcp_verify"
+      ],
+      "cache_status": "clean",
+      "file_path": "nodes/verify_vision_diff.json"
     }
   ]
 }

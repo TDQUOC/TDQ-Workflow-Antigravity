@@ -1,0 +1,75 @@
+{
+  "node_id": "rust_cli_skill_doc",
+  "title": "Rust CLI: Khớp Skill 4 Gốc, Máy Chủ Doc & Kho CCR",
+  "subtitle": "skill_cmd.rs · doc_cmd.rs · ccr_hash.rs",
+  "depth": 3,
+  "node_kind": "network_rpc",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/skill_cmd.rs:run_skill_cmd",
+    "ast_symbol_sha256": "92016c1125eae656b15d063ebdbc0598dff704d755c0cf85e905b32328ca1d1f",
+    "span_binding": {
+      "path": "hooks/rust/tdq-dispatch/src/cli/skill_cmd.rs",
+      "line": 1070,
+      "end_line": 1089
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Khớp danh mục kỹ năng từ 4 thư mục gốc (`skill_cmd.rs`), quản lý truy vấn URL/trạng thái máy chủ xem tài liệu (`doc_cmd.rs`) và quản trị CCR (`ccr_hash.rs`).",
+    "what_goes_where": "skill_cmd.rs đọc frontmatter YAML và chuẩn hóa tiếng Việt; doc_cmd.rs dò IP Tailscale/RFC1918 LAN để dựng URL xem trước chính xác; ccr_hash.rs truy hồi/dọn kho CCR.",
+    "why_it_exists": "Hợp nhất các thao tác tra cứu kỹ năng, lấy URL xem tài liệu và truy hồi ngữ cảnh nén ngay trong binary Rust.",
+    "edge_cases": [
+      "Nếu `tdq doc ensure` phát hiện server chưa chạy sẽ chuyển về passthrough khởi động daemon Python.",
+      "doc_cmd.rs phân loại rõ nguồn IP (Tailscale 100.64.0.0/10 vs LAN RFC1918)."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Truy vấn tìm skill, lệnh doc url/status/stop/ensure hoặc ID bản ghi CCR"
+    ],
+    "outputs": [
+      "JSON skill khớp, URL Tailscale/LAN hợp lệ hoặc nội dung CCR gốc"
+    ],
+    "side_effects": [
+      "Dừng tiến trình doc server khi gọi `stop` hoặc dọn kho CCR khi gọi `gc`"
+    ]
+  },
+  "sources": [
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/skill_cmd.rs",
+      "line": 1070,
+      "end_line": 1089
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/doc_cmd.rs",
+      "line": 1,
+      "end_line": 796
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/ccr_hash.rs",
+      "line": 1,
+      "end_line": 569
+    }
+  ],
+  "reused_by": [
+    "flow_rust_cli"
+  ],
+  "tech_stack": [
+    "Rust",
+    "YAML Parser",
+    "Tailscale/LAN Probe"
+  ],
+  "algorithm": {
+    "summary": "Phân giải cấu trúc frontmatter, giao diện mạng IPv4 và chỉ mục kho CCR trực tiếp.",
+    "steps": [
+      "Quét 4 gốc SKILL.md và tính điểm khớp trong skill_cmd.rs",
+      "Xác định host Tailscale/LAN và tạo URL xem trước trong doc_cmd.rs",
+      "Truy xuất hoặc thu gom rác kho nén trong ccr_hash.rs"
+    ],
+    "complexity": "O(S + N)"
+  }
+}

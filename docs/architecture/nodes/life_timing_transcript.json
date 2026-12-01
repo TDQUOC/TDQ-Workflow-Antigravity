@@ -1,0 +1,90 @@
+{
+  "node_id": "life_timing_transcript",
+  "title": "Đo Timing Pha, Đọc Transcript Host & Bộ Đệm Phiên",
+  "subtitle": "Theo dõi thời lượng thực tế và dấu vết thực thi theo từng vai trò",
+  "depth": 2,
+  "node_kind": "registry_op",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_timing.py:tong_hop",
+    "ast_symbol_sha256": "02c4a5d9996f8162127bce8bc20d648ebbb3d04b39cf4c1b1955d41da15831af",
+    "span_binding": {
+      "path": "scripts/tdq_timing.py",
+      "line": 747,
+      "end_line": 795
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Tính toán thời gian tường (wall time) từng pha, hợp nhất các khoảng thời gian từ transcript host và lưu bộ đệm chuẩn hóa cục bộ.",
+    "what_goes_where": "tdq_timing.py tổng hợp mốc thời gian và kiểm tra ngân sách thời gian; tdq_transcript.py đọc lịch sử Claude/Antigravity/Codex; tdq_transcript_cache.py lưu vết đã chuẩn hóa.",
+    "why_it_exists": "Đo lường hiệu năng quy trình bằng số liệu kiểm chứng được thay vì cảm tính và tránh quét lại toàn bộ transcript lớn.",
+    "edge_cases": [
+      "Transcript cache chỉ lưu dấu vết chuẩn hóa cục bộ theo request, tuyệt đối không lưu tin nhắn thô.",
+      "Tự động hợp nhất các khoảng thời gian chồng lấn của nhiều subagent chạy song song."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Thư mục nhật ký host, request slug và các mốc timing đã ghi"
+    ],
+    "outputs": [
+      "Bảng tổng hợp thời lượng theo pha/vai trò và cảnh báo vượt ngân sách"
+    ],
+    "side_effects": [
+      "Đọc transcript host và ghi bộ đệm request-local khi được kích hoạt"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_timing.py",
+      "line": 747,
+      "end_line": 795
+    },
+    {
+      "path": "scripts/tdq_transcript.py",
+      "line": 1,
+      "end_line": 1188
+    },
+    {
+      "path": "scripts/tdq_transcript_cache.py",
+      "line": 1,
+      "end_line": 317
+    }
+  ],
+  "reused_by": [
+    "flow_pipeline_lifecycle"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Interval Union",
+    "Transcript Parser"
+  ],
+  "algorithm": {
+    "summary": "Phân tích mốc thời gian đa nguồn và tính hợp các đoạn khoảng (interval union) không trùng lặp.",
+    "steps": [
+      "Nạp transcript host qua tdq_transcript.py và tận dụng bộ đệm cache",
+      "Gom khoảng thời gian theo pha và vai trò subagent",
+      "Tổng hợp bảng thời lượng và cảnh báo ngân sách trong tdq_timing.py"
+    ],
+    "complexity": "O(E log E)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-life-timing-transcript",
+    "max_cols": 1,
+    "steps": [
+      {
+        "step_id": "st_audit",
+        "label": "Audit Token & Số Bước",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "life_token_step_audit"
+      }
+    ],
+    "edges": []
+  },
+  "requires_subflow": true
+}

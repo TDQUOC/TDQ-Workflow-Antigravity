@@ -1019,6 +1019,39 @@ class TestRealArchifySchemaValidation(unittest.TestCase):
         receipt = json.loads(proc.stdout)
         self.assertTrue(receipt.get("ok"), f"Receipt ok was not True: {receipt}")
 
+    def test_validate_coverage_contract_accepts_valid_and_rejects_bad(self) -> None:
+        import copy
+        base_reg = {
+            "path": "docs/tdq/models/registry",
+            "root_flows": ["flow_master_pipeline", "flow_sub"],
+            "max_depth": 6,
+            "coverage_contract": {
+                "master_pipeline_flow": "flow_master_pipeline",
+                "subsystem_flows": ["flow_sub"],
+                "required_globs": ["scripts/*.py", "hooks/rust/src/**/*.rs"],
+                "excluded": [{"path": "scripts/utf8_io.py", "reason": "encoding bootstrap helper only"}],
+            },
+        }
+        model = {
+            "schema_version": 1,
+            "title": "Coverage Test",
+            "evidence_kind": "working-tree",
+            "source_paths": ["scripts", "hooks"],
+            "views": [{"id": "ov", "type": "architecture", "candidate": "ov.json"}],
+            "master": {"overview": "ov", "flows": [], "registry": base_reg},
+        }
+        self.assertIs(archify_model.validate_model(model), model)
+
+        bad_missing_reason = copy.deepcopy(model)
+        bad_missing_reason["master"]["registry"]["coverage_contract"]["excluded"][0]["reason"] = "short"
+        with self.assertRaises(ValueError):
+            archify_model.validate_model(bad_missing_reason)
+
+        bad_dup_sub = copy.deepcopy(model)
+        bad_dup_sub["master"]["registry"]["coverage_contract"]["subsystem_flows"] = ["flow_master_pipeline"]
+        with self.assertRaises(ValueError):
+            archify_model.validate_model(bad_dup_sub)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -43,7 +43,9 @@ VALID_VIEW_TYPES = frozenset({
 
 _MASTER_REQUIRED_KEYS = frozenset({"overview", "flows"})
 _MASTER_ALLOWED_KEYS = frozenset({"overview", "flows", "registry"})
-_MASTER_REGISTRY_ALLOWED_KEYS = frozenset({"path", "root_flows", "max_depth"})
+_MASTER_REGISTRY_ALLOWED_KEYS = frozenset({"path", "root_flows", "max_depth", "coverage_contract"})
+_COVERAGE_ALLOWED_KEYS = frozenset({"master_pipeline_flow", "subsystem_flows", "required_globs", "excluded"})
+_COVERAGE_REQUIRED_KEYS = frozenset({"master_pipeline_flow", "subsystem_flows", "required_globs"})
 
 
 def _log_enabled() -> bool:
@@ -760,6 +762,57 @@ def _validate_registry_root_flows(root_flows: Any) -> None:
             )
 
 
+def _validate_nonempty_id(value: Any, label: str) -> str:
+    """Validate a single non-empty, newline-free identifier or glob string."""
+    if not isinstance(value, str) or not value.strip() or "\n" in value or "\r" in value:
+        raise ValueError(f"{label} must be a non-empty string")
+    return value.strip()
+
+
+def _validate_coverage_excluded(excluded: Any) -> None:
+    """Validate optional coverage_contract.excluded list with mandatory reasons."""
+    if type(excluded) is not list:
+        raise ValueError("coverage_contract.excluded must be a list")
+    for idx, item in enumerate(excluded):
+        if type(item) is not dict or set(item) != {"path", "reason"}:
+            raise ValueError(f"coverage_contract.excluded[{idx}] must have only 'path' and 'reason'")
+        raw_path = _validate_nonempty_id(item.get("path"), f"coverage_contract.excluded[{idx}].path")
+        if not _is_safe_relative_path(raw_path):
+            raise ValueError(f"coverage_contract.excluded[{idx}].path must be safe relative: {raw_path!r}")
+        reason = _validate_nonempty_id(item.get("reason"), f"coverage_contract.excluded[{idx}].reason")
+        if len(reason) < 8:
+            raise ValueError(f"coverage_contract.excluded[{idx}].reason must be at least 8 chars")
+
+
+def _validate_coverage_contract(contract: Any) -> None:
+    """Validate master.registry.coverage_contract fail-closed."""
+    if type(contract) is not dict:
+        raise ValueError("master.registry.coverage_contract must be a dictionary")
+    unknown = set(contract) - _COVERAGE_ALLOWED_KEYS
+    missing = _COVERAGE_REQUIRED_KEYS - set(contract)
+    if unknown or missing:
+        raise ValueError(f"coverage_contract invalid keys: unknown={sorted(unknown)}, missing={sorted(missing)}")
+    spine = _validate_nonempty_id(contract.get("master_pipeline_flow"), "coverage_contract.master_pipeline_flow")
+    subs = contract.get("subsystem_flows")
+    if type(subs) is not list or not subs:
+        raise ValueError("coverage_contract.subsystem_flows must be a non-empty list")
+    seen_subs: set[str] = set()
+    for idx, fid in enumerate(subs):
+        clean_id = _validate_nonempty_id(fid, f"coverage_contract.subsystem_flows[{idx}]")
+        if clean_id == spine or clean_id in seen_subs:
+            raise ValueError(f"coverage_contract.subsystem_flows invalid/duplicate entry: {clean_id!r}")
+        seen_subs.add(clean_id)
+    globs = contract.get("required_globs")
+    if type(globs) is not list or not globs:
+        raise ValueError("coverage_contract.required_globs must be a non-empty list")
+    for idx, pat in enumerate(globs):
+        clean_pat = _validate_nonempty_id(pat, f"coverage_contract.required_globs[{idx}]")
+        if not _is_safe_relative_path(clean_pat):
+            raise ValueError(f"coverage_contract.required_globs[{idx}] must be safe relative: {clean_pat!r}")
+    if "excluded" in contract:
+        _validate_coverage_excluded(contract["excluded"])
+
+
 def _validate_master_registry(registry: Any) -> None:
     """Validate optional master.registry configuration fail-closed."""
     if type(registry) is not dict:
@@ -789,6 +842,8 @@ def _validate_master_registry(registry: Any) -> None:
             raise ValueError(
                 f"master.registry.max_depth must be an integer 1..8, got {max_depth!r}"
             )
+    if "coverage_contract" in registry:
+        _validate_coverage_contract(registry["coverage_contract"])
     _log(
         f"validated master.registry path={reg_path!r} "
         f"max_depth={registry.get('max_depth')}"

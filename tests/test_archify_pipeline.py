@@ -1484,6 +1484,61 @@ class TestIncrementalRegistrySyncPipeline(unittest.TestCase):
             self.assertFalse(tdq_archify.sync_master(model=bad_model, project=self.repo_dir, incremental=True))
             mock_fin.assert_not_called()
 
+    def test_sync_master_and_status_enforce_coverage_contract(self):
+        """sync_master fails closed and check_master_status marks stale when coverage fails."""
+        import contextlib
+        import io
+
+        sub_path = self.reg_dir / "nodes" / "flow-sub.json"
+        sub_node = _make_logic_node(
+            "flow-sub", src_path="src/billing.py", symbol_ref="src/billing.py::charge",
+            abs_src=self.billing_src, depth=1, slice_id="slice-sub",
+            steps=[{"step_id": "sb1", "label": "SubStep", "col": 0, "lane": "main"}],
+        )
+        sub_node["reused_by"] = ["flow-sub"]
+        sub_path.write_text(json.dumps(sub_node, indent=2), encoding="utf-8")
+
+        tdq_models_dir = self.repo_dir / "docs" / "tdq" / "models"
+        tdq_models_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(self.overview_cand, tdq_models_dir / "overview.json")
+        real_model_path = tdq_models_dir / "master.model.json"
+
+        data = json.loads(json.dumps(self.model_data))
+        data["master"]["registry"]["root_flows"] = ["flow-auth", "flow-sub"]
+        data["master"]["registry"]["coverage_contract"] = {
+            "master_pipeline_flow": "flow-auth",
+            "subsystem_flows": ["flow-sub"],
+            "required_globs": ["src/*.py", "extra_mod/*.py"],
+            "excluded": [],
+        }
+        real_model_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+        err_buf = io.StringIO()
+        calls: list[tuple[str, str]] = []
+        with contextlib.redirect_stderr(err_buf), mock.patch("tdq_archify.run_finalize", side_effect=self._spy_finalize(calls)):
+            self.assertFalse(tdq_archify.sync_master(model=real_model_path, project=self.repo_dir, incremental=True))
+        self.assertIn("Master coverage gate failed", err_buf.getvalue())
+
+        # Connect flow-auth -> flow-sub and verify sync_master + status == current
+        auth_node = json.loads(self.flow_auth_path.read_text(encoding="utf-8"))
+        auth_node["sub_flow"]["steps"].append({"step_id": "s2", "label": "SubLink", "col": 1, "lane": "main", "target_node_id": "flow-sub"})
+        self.flow_auth_path.write_text(json.dumps(auth_node, indent=2), encoding="utf-8")
+        with mock.patch("tdq_archify.run_finalize", side_effect=self._spy_finalize(calls)):
+            self.assertTrue(tdq_archify.sync_master(model=real_model_path, project=self.repo_dir, incremental=True))
+
+        st_ok = tdq_archify.check_master_status(project=self.repo_dir)
+        self.assertEqual(st_ok["status"], "current", st_ok)
+        self.assertEqual(st_ok["coverage_gaps"], [])
+        self.assertEqual(st_ok["spine_errors"], [])
+
+        # Drop an unmapped file matching required_globs -> status flips to stale even without source_paths change
+        extra_file = self.repo_dir / "extra_mod" / "new_cli.py"
+        extra_file.parent.mkdir(parents=True, exist_ok=True)
+        extra_file.write_text("x = 1\n", encoding="utf-8")
+        st_stale = tdq_archify.check_master_status(project=self.repo_dir)
+        self.assertEqual(st_stale["status"], "stale")
+        self.assertEqual(st_stale["coverage_gaps"], ["extra_mod/new_cli.py"])
+
 
 class TestDrilldownRenderCli(unittest.TestCase):
     """Test render --type drilldown and verify integration."""

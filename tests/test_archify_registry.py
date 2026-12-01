@@ -491,6 +491,71 @@ class TestArchifyRegistryDirtySetAndSync(unittest.TestCase):
         self.assertEqual(set(missing_res["dirty_nodes"]), {"node-compute", "node-other"})
         self.assertEqual(missing_res["node_statuses"]["node-compute"]["reason"], "missing_or_unsafe_source")
 
+    def test_evaluate_master_coverage_two_layer_gates(self) -> None:
+        import archify_registry
+
+        (self.project_root / "scripts").mkdir(parents=True, exist_ok=True)
+        (self.project_root / "scripts" / "a.py").write_text("def a():\n    return 1\n", encoding="utf-8")
+        (self.project_root / "scripts" / "b.py").write_text("def b():\n    return 2\n", encoding="utf-8")
+        reg = Path(tempfile.mkdtemp(prefix="cov_reg_"))
+        try:
+            (reg / "nodes").mkdir()
+            spine = _make_node(
+                "flow_master_pipeline", path="scripts/a.py", symbol_ref="scripts/a.py::a", depth=1,
+                slice_id="slice-master",
+                steps=[{"step_id": "s1", "label": "S1", "col": 0, "lane": "main", "target_node_id": "flow_sub"}],
+                reused_by=["flow_master_pipeline"],
+            )
+            sub = _make_node(
+                "flow_sub", path="scripts/b.py", symbol_ref="scripts/b.py::b", depth=1,
+                slice_id="slice-sub",
+                steps=[{"step_id": "s2", "label": "S2", "col": 0, "lane": "main", "summary": "Leaf detail description."}],
+                reused_by=["flow_master_pipeline", "flow_sub"],
+            )
+            orphan = _make_node(
+                "flow_orphan", path="scripts/a.py", symbol_ref="scripts/a.py::a", depth=1,
+                slice_id="slice-orphan",
+                steps=[{"step_id": "s3", "label": "S3", "col": 0, "lane": "main", "summary": "Unreachable flow."}],
+                reused_by=["flow_orphan"],
+            )
+            (reg / "nodes" / "flow_master_pipeline.json").write_text(json.dumps(spine), encoding="utf-8")
+            (reg / "nodes" / "flow_sub.json").write_text(json.dumps(sub), encoding="utf-8")
+            (reg / "nodes" / "flow_orphan.json").write_text(json.dumps(orphan), encoding="utf-8")
+
+            model_no_cc = {"master": {"overview": "ov", "flows": [], "registry": {"path": "reg"}}}
+            legacy = archify_registry.evaluate_master_coverage(model_no_cc, reg, self.project_root)
+            self.assertFalse(legacy["enabled"])
+            self.assertTrue(legacy["ok"])
+
+            cc = {
+                "master_pipeline_flow": "flow_master_pipeline",
+                "subsystem_flows": ["flow_sub", "flow_orphan"],
+                "required_globs": ["scripts/*.py"],
+                "excluded": [],
+            }
+            model_cc = {
+                "master": {
+                    "overview": "ov", "flows": [],
+                    "registry": {"path": "reg", "root_flows": ["flow_master_pipeline", "flow_sub", "flow_orphan"], "coverage_contract": cc},
+                }
+            }
+            fail_orphan = archify_registry.evaluate_master_coverage(model_cc, reg, self.project_root)
+            self.assertFalse(fail_orphan["ok"])
+            self.assertEqual(fail_orphan["orphan_flows"], ["flow_orphan"])
+
+            cc["subsystem_flows"] = ["flow_sub"]
+            model_cc["master"]["registry"]["root_flows"] = ["flow_master_pipeline", "flow_sub"]
+            (self.project_root / "scripts" / "new_unmapped.py").write_text("x = 1\n", encoding="utf-8")
+            fail_gap = archify_registry.evaluate_master_coverage(model_cc, reg, self.project_root)
+            self.assertFalse(fail_gap["ok"])
+            self.assertEqual(fail_gap["coverage_gaps"], ["scripts/new_unmapped.py"])
+
+            cc["excluded"] = [{"path": "scripts/new_unmapped.py", "reason": "helper excluded deliberately"}]
+            ok_res = archify_registry.evaluate_master_coverage(model_cc, reg, self.project_root)
+            self.assertTrue(ok_res["ok"], ok_res)
+        finally:
+            shutil.rmtree(reg, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

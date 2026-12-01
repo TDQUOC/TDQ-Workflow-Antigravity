@@ -1,0 +1,90 @@
+{
+  "node_id": "setup_mcp_security",
+  "title": "Chính Sách Tin Cậy MCP, Proxy Nén Schema & Caveman",
+  "subtitle": "mcp_policy.py · tdq_mcp_shrink.py · caveman_config.py",
+  "depth": 2,
+  "node_kind": "security_crypto",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/mcp_policy.py:evaluate_tool_call",
+    "ast_symbol_sha256": "0365a28ab797ed75326829b8abe48db5db8d58e86fd66f07f16c3934f5041b95",
+    "span_binding": {
+      "path": "scripts/mcp_policy.py",
+      "line": 560,
+      "end_line": 591
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Kiểm soát phân tầng tin cậy MCP kèm băm SHA-256 schema (`mcp_policy.py`), proxy rút gọn mô tả JSON-RPC MCP (`tdq_mcp_shrink.py`) và bật/tắt chế độ Caveman (`caveman_config.py`).",
+    "what_goes_where": "mcp_policy.py phân loại eager/quarantine/deny theo danh sách server tin cậy ~/.tdq/mcp-policy.json; tdq_mcp_shrink.py cắt filler prose trên luồng stdio JSON-RPC 2.0; caveman_config.py bọc cấu hình MCP an toàn có sao lưu.",
+    "why_it_exists": "Chống tấn công tool-poisoning qua mô tả MCP, giảm đáng kể chi phí token khai báo schema MCP và hỗ trợ khôi phục cấu hình nguyên vẹn.",
+    "edge_cases": [
+      "Nếu schema SHA-256 của công cụ MCP thay đổi bất ngờ so với baseline sẽ bị đưa vào quarantine.",
+      "caveman_config.py luôn lưu backup cấu hình MCP trước khi bọc proxy."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Lời gọi công cụ MCP, thông điệp JSON-RPC 2.0 hoặc cấu hình ~/.tdq/caveman.json"
+    ],
+    "outputs": [
+      "Quyết định cho phép/cách ly MCP, schema đã rút gọn hoặc trạng thái Caveman"
+    ],
+    "side_effects": [
+      "Đọc/ghi ~/.tdq/mcp-policy.json, ~/.tdq/caveman.json và tệp cấu hình MCP host"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/mcp_policy.py",
+      "line": 560,
+      "end_line": 591
+    },
+    {
+      "path": "scripts/tdq_mcp_shrink.py",
+      "line": 1,
+      "end_line": 409
+    },
+    {
+      "path": "scripts/caveman_config.py",
+      "line": 1,
+      "end_line": 558
+    }
+  ],
+  "reused_by": [
+    "flow_setup_mcp_verify"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "JSON-RPC 2.0",
+    "SHA-256 Schema Guard"
+  ],
+  "algorithm": {
+    "summary": "Băm chuẩn hóa JSON schema, lọc dữ liệu phản hồi `tools/list` và sao lưu cấu hình.",
+    "steps": [
+      "Đánh giá mức độ tin cậy server và khớp hash schema trong mcp_policy.py",
+      "Nén mô tả dài của MCP tools trên proxy stdio qua tdq_mcp_shrink.py",
+      "Quản lý opt-in Caveman và khôi phục bản sao lưu trong caveman_config.py"
+    ],
+    "complexity": "O(T)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-setup-mcp-security",
+    "max_cols": 1,
+    "steps": [
+      {
+        "step_id": "st_devtool",
+        "label": "Chrome DevTools MCP",
+        "col": 0,
+        "lane": "branch",
+        "target_node_id": "setup_devtools_mcp"
+      }
+    ],
+    "edges": []
+  },
+  "requires_subflow": true
+}

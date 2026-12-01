@@ -1,0 +1,75 @@
+{
+  "node_id": "rust_cli_3os_build",
+  "title": "Đóng Gói Nhị Phân 3 Hệ Điều Hành & Xác Thực Phiên Bản",
+  "subtitle": "Windows x64 · macOS arm64/x64 · Linux x86_64",
+  "depth": 2,
+  "node_kind": "registry_op",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_rust_cli.py:try_forward_to_rust_cli",
+    "ast_symbol_sha256": "4ae25c3c2e5538713bd1f80d2e3edefe932b99cf776f4f9b030bc94c4fa36563",
+    "span_binding": {
+      "path": "scripts/tdq_rust_cli.py",
+      "line": 269,
+      "end_line": 279
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Định vị nhị phân `tdq-dispatch` chuẩn theo OS/kiến trúc (`win`, `darwin-arm64/x64`, `linux-x86_64`), kiểm khớp phiên bản plugin và dự phòng Python khi thiếu hoặc lệch phiên bản.",
+    "what_goes_where": "tdq_rust_cli.py tìm nhị phân theo thứ tự TDQ_RUST_BIN -> plugin/bin -> bin -> target/release, xác minh `--expect-version` hoặc cache `--version` theo `(path, mtime_ns)`.",
+    "why_it_exists": "Cho phép phân phối nhị phân biên dịch sẵn cho 3 hệ điều hành mà không làm hỏng máy chưa có Rust toolchain hoặc đang nâng cấp phiên bản.",
+    "edge_cases": [
+      "Chế độ single_spawn=True gộp kiểm tra phiên bản vào cờ `--expect-version` để tiết kiệm 1 lần spawn tiến trình.",
+      "Nếu nhị phân cũ trả JSON hoặc lệch version sẽ tự rơi về Python mà không báo lỗi giả."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Tên lệnh con, đối số CLI, cờ TDQ_RUST_BIN và plugin.json"
+    ],
+    "outputs": [
+      "Tuple (returncode, stdout, stderr) hoặc None để Python tự chạy"
+    ],
+    "side_effects": [
+      "Cache kết quả probe `--version` trong bộ nhớ theo `(path, mtime_ns)`"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_rust_cli.py",
+      "line": 269,
+      "end_line": 279
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/lib.rs",
+      "line": 1,
+      "end_line": 45
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/main.rs",
+      "line": 1,
+      "end_line": 431
+    }
+  ],
+  "reused_by": [
+    "flow_rust_cli"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Cross-OS Binary",
+    "SemVer Check"
+  ],
+  "algorithm": {
+    "summary": "Phát hiện OS/CPU để chọn đúng tên tệp nhị phân và kiểm tra phiên bản trước khi thực thi.",
+    "steps": [
+      "Xác định danh sách tên nhị phân mục tiêu cho Windows, macOS hoặc Linux",
+      "Đọc phiên bản kỳ vọng từ plugin.json và truyền `--expect-version`",
+      "Chuyển về None để chạy Python nếu vắng nhị phân hoặc nhận mã thoát 20"
+    ],
+    "complexity": "O(1)"
+  }
+}

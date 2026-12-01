@@ -1,0 +1,90 @@
+{
+  "node_id": "setup_installer_state",
+  "title": "Cài Đặt Công Cụ Tìm Kiếm, Trạng Thái Setup & Restart-Resume",
+  "subtitle": "tdq_setup.py · tdq_setup_state.py · setup_status.py",
+  "depth": 2,
+  "node_kind": "storage_io",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_setup_state.py:evaluate_restart_resume",
+    "ast_symbol_sha256": "0fbdf7115c3a03df1f3809ee20498af8bab71c7309d808283af1831c248cb050",
+    "span_binding": {
+      "path": "scripts/tdq_setup_state.py",
+      "line": 558,
+      "end_line": 578
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Cài đặt `agent-lsp`, `rtk`, `graphify`, khai báo MCP server (`tdq_setup.py`), lưu dấu vân tay restart phiên (`tdq_setup_state.py`) và thu thập tình trạng máy (`setup_status.py`).",
+    "what_goes_where": "tdq_setup_state.py lưu trạng thái thiết lập và đối chiếu chữ ký phiên host sau khi khởi động lại IDE; setup_status.py thu thập dữ liệu kiểm tra thực tế và che bí mật nhạy cảm.",
+    "why_it_exists": "Giúp người dùng thiết lập một lần duy nhất trên Windows/macOS/Linux và biết chính xác bước nào cần restart IDE để kích hoạt MCP.",
+    "edge_cases": [
+      "mask_secrets và mask_home_paths che toàn bộ khóa API và đường dẫn người dùng trước khi xuất báo cáo.",
+      "Chạy kiểm chứng smoke thực tế cho cả Grep, LSP và Graphify sau khi cài."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Tham số cài đặt, cấu hình host hiện hành và biến môi trường"
+    ],
+    "outputs": [
+      "Kết quả smoke test, trạng thái restart-resume và cây dữ liệu status"
+    ],
+    "side_effects": [
+      "Cập nhật tệp trạng thái setup, secrets.env riêng và cấu hình MCP của host"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_setup.py",
+      "line": 1,
+      "end_line": 3355
+    },
+    {
+      "path": "scripts/tdq_setup_state.py",
+      "line": 558,
+      "end_line": 578
+    },
+    {
+      "path": "scripts/setup_status.py",
+      "line": 1,
+      "end_line": 643
+    }
+  ],
+  "reused_by": [
+    "flow_setup_mcp_verify"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Installer",
+    "Secret Masking"
+  ],
+  "algorithm": {
+    "summary": "Kiểm tra sẵn sàng theo từng bước, lưu dấu vân tay phiên và kiểm chứng thực tế.",
+    "steps": [
+      "Kiểm tra và cài các gói còn thiếu (LSP, RTK, Graphify) trong tdq_setup.py",
+      "Lưu và đánh giá trạng thái restart-resume qua tdq_setup_state.py",
+      "Gom dữ liệu chẩn đoán đã che bí mật qua setup_status.py"
+    ],
+    "complexity": "O(N)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-setup-installer-state",
+    "max_cols": 1,
+    "steps": [
+      {
+        "step_id": "st_status_html",
+        "label": "Báo Cáo Setup HTML",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "setup_status_html"
+      }
+    ],
+    "edges": []
+  },
+  "requires_subflow": true
+}

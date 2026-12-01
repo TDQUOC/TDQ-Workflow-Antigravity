@@ -1,0 +1,117 @@
+{
+  "node_id": "life_finish_qc_idle",
+  "title": "Chốt Lượt Finish, QC Tự Chữa (<= 3 Vòng) & Đóng Về Idle",
+  "subtitle": "Sổ cuối lượt · Tự chữa lệch · Commit/Merge -> sync-master -> idle",
+  "depth": 2,
+  "node_kind": "gate_check",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_finish.py:main",
+    "ast_symbol_sha256": "8528d1f5e979ed4c5ed85f19f81157764ace7a298c1e7b8487f12c27eb01fd22",
+    "span_binding": {
+      "path": "scripts/tdq_finish.py",
+      "line": 404,
+      "end_line": 445
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Gom toàn bộ thao tác cuối lượt vào một lệnh tdq_finish.py, điều phối QC tự chữa tối đa 3 vòng khi có lệch và khóa cổng Commit/Merge -> sync-master -> idle.",
+    "what_goes_where": "Chạy tuần tự lint, ghi workinglog, cập nhật pha, đóng sổ worktree, khóa token, cập nhật graphify/archify và phát URL xem trước rồi đưa state về idle.",
+    "why_it_exists": "Loại bỏ sai sót quên bước thủ công khi kết thúc tác vụ và giữ cổng Master Archify luôn tươi trước khi nghỉ.",
+    "edge_cases": [
+      "Nếu QC phát hiện lệch được phép tự chữa lành <= 3 vòng; quá 3 vòng hoặc lỗi nghiêm trọng phải dừng báo người dùng.",
+      "Kết thúc chu kỳ đưa request về idle và neo vòng đời quay lại luồng tổng thể flow_master_pipeline."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Kết quả implement/QC, nhánh worktree cần đóng và cờ xác nhận commit/merge"
+    ],
+    "outputs": [
+      "Gói hoàn tất lượt, trạng thái Master Archify hiện hành và state về idle"
+    ],
+    "side_effects": [
+      "Ghi workinglog, cập nhật state.json, chạy sync-master và đóng worktree"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_finish.py",
+      "line": 404,
+      "end_line": 445
+    },
+    {
+      "path": "scripts/tdq_state.py",
+      "line": 1,
+      "end_line": 3864
+    },
+    {
+      "path": "scripts/tdq_checkstatus.py",
+      "line": 1,
+      "end_line": 695
+    }
+  ],
+  "reused_by": [
+    "flow_pipeline_lifecycle"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Unified Finish",
+    "QC Self-Heal",
+    "Archify Sync"
+  ],
+  "algorithm": {
+    "summary": "Thực thi chuỗi bước đóng lượt nguyên tử, kiểm soát vòng tự chữa QC và quay vòng về chu trình mới.",
+    "steps": [
+      "Chạy kiểm chứng QC; tự chữa tối đa 3 vòng nếu phát hiện lệch nhỏ",
+      "Gom kiểm tra lint, worklog, timing, graphify và cổng Commit/Merge",
+      "Đồng bộ Master Archify (sync-master) và đặt trạng thái về idle"
+    ],
+    "complexity": "O(F)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-life-finish-qc-idle",
+    "max_cols": 3,
+    "steps": [
+      {
+        "step_id": "st_qc_self_heal",
+        "label": "QC Tự Chữa <= 3 Vòng",
+        "col": 0,
+        "lane": "main",
+        "summary": "Chạy kiểm định QC lite/full/ultra; khi phát hiện lệch cho phép tự chữa lành tối đa 3 vòng trước khi leo thang báo người dùng.",
+        "tech_badge": "QC Self-Heal"
+      },
+      {
+        "step_id": "st_commit_sync",
+        "label": "Commit -> sync-master",
+        "col": 1,
+        "lane": "main",
+        "target_node_id": "arch_incremental_sync"
+      },
+      {
+        "step_id": "st_idle_cycle",
+        "label": "Về Idle · Chu Trình Mới",
+        "col": 2,
+        "lane": "branch",
+        "cycle_back_to": "flow_master_pipeline"
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_qc_self_heal",
+        "to": "st_commit_sync",
+        "label": "đạt QC"
+      },
+      {
+        "from": "st_commit_sync",
+        "to": "st_idle_cycle",
+        "label": "current"
+      }
+    ]
+  },
+  "requires_subflow": true
+}

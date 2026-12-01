@@ -18,12 +18,12 @@
     "hash_mode": "tree_sitter_ast"
   },
   "natural_explanation": {
-    "summary": "Điều phối toàn bộ vòng đời hook từ lúc nhận payload Antigravity/Claude đến kiểm chứng hiệu ứng thực trên đĩa.",
-    "what_goes_where": "Chuẩn hóa payload sự kiện ở _common, chuyển qua PreToolUse (command_gate, search_gate, edit_gate) rồi chốt ở stop_gate.",
-    "why_it_exists": "Ngăn agent bỏ qua thứ tự tìm kiếm, sửa code khi chưa duyệt cổng hoặc kết thúc lượt với việc làm dở dang.",
+    "summary": "Điều phối toàn bộ vòng đời hook bằng nhị phân Rust tdq-dispatch từ SessionStart, PreToolUse, PostToolUse đến Stop Verify-by-Effect.",
+    "what_goes_where": "Chuẩn hóa payload ở protocol.rs và storage.rs, điều phối qua các handler Rust trong events/*.rs (session_start, pre_tool_use, post_tool_use, stop_streak) rồi chốt kiểm chứng đĩa cuối lượt.",
+    "why_it_exists": "Ngăn agent bỏ qua thứ tự tìm kiếm, sửa code khi chưa duyệt cổng hoặc kết thúc lượt với việc làm dở dang ở độ trễ dưới mili-giây.",
     "edge_cases": [
       "Payload JSON hỏng hoặc thiếu trường vẫn fail-open an toàn để không treo công cụ hợp lệ.",
-      "Chạy trong worktree .tdq-worktrees tự động chuyển nhánh kiểm tra qua subagent_stop."
+      "Chạy trong worktree .tdq-worktrees tự động áp ranh giới VÙNG FILE và quy tắc subagent trong events/pre_tool_use.rs."
     ]
   },
   "io_contract": {
@@ -34,7 +34,7 @@
       "Quyết định JSON allow/deny/overwrite hoặc cảnh báo ngữ cảnh"
     ],
     "side_effects": [
-      "Ghi sổ nhật ký lượt .tdq-turn.jsonl và log chuẩn ISO ra stderr"
+      "Ghi sổ nhật ký lượt shard trong .tdq-runtime dưới khóa lock.rs và log chuẩn ISO ra stderr"
     ]
   },
   "sources": [
@@ -42,45 +42,67 @@
       "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
       "line": 3330,
       "end_line": 3391
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+      "line": 319,
+      "end_line": 328
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/events/mod.rs",
+      "line": 1,
+      "end_line": 8
     }
   ],
   "reused_by": [
+    "flow_master_pipeline",
     "flow_hooks_gates"
   ],
   "sub_flow": {
     "slice_id": "slice-flow-hooks-gates",
-    "max_cols": 4,
+    "max_cols": 5,
     "steps": [
+      {
+        "step_id": "st_lifecycle",
+        "label": "Session & Post (Rust)",
+        "col": 0,
+        "lane": "branch",
+        "target_node_id": "hook_lifecycle_observers"
+      },
       {
         "step_id": "st_cmd",
         "label": "Cổng lệnh & nén RTK",
-        "col": 0,
+        "col": 1,
         "lane": "main",
         "target_node_id": "gate_command_rtk"
       },
       {
         "step_id": "st_search",
         "label": "Cổng tìm kiếm 3 tầng",
-        "col": 1,
+        "col": 2,
         "lane": "main",
         "target_node_id": "gate_search_order"
       },
       {
         "step_id": "st_edit",
         "label": "Cổng bảo vệ ghi tệp",
-        "col": 2,
+        "col": 3,
         "lane": "main",
         "target_node_id": "gate_edit_guard"
       },
       {
         "step_id": "st_stop",
-        "label": "Kiểm chứng Stop cuối lượt",
-        "col": 3,
+        "label": "Kiểm chứng Stop",
+        "col": 4,
         "lane": "main",
         "target_node_id": "gate_stop_verify"
       }
     ],
     "edges": [
+      {
+        "from": "st_lifecycle",
+        "to": "st_cmd"
+      },
       {
         "from": "st_cmd",
         "to": "st_search"

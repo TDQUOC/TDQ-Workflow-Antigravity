@@ -1,0 +1,90 @@
+{
+  "node_id": "rust_cli_wave2_tools",
+  "title": "Wave 2 Rust CLI: Scanners, CCR/Hash & Archify Status",
+  "subtitle": "Bộ công cụ quét nhanh MCP, i18n, ngân sách và băm",
+  "depth": 2,
+  "node_kind": "registry_op",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/scanners.rs:run_mcp_cmd",
+    "ast_symbol_sha256": "db6ebc79606c6638b1e7e127299be148cb0676f4b84589a8c764d1c69fdd6558",
+    "span_binding": {
+      "path": "hooks/rust/tdq-dispatch/src/cli/scanners.rs",
+      "line": 1166,
+      "end_line": 1168
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Cung cấp các lệnh quét nhanh (`mcp-policy`, `domains-route`, `i18n-check`, `token-budget`), kho CCR/archify-hash và kiểm tra trạng thái Archify (`verify`/`status`).",
+    "what_goes_where": "scanners.rs gom 4 bộ quét nhẹ vào Rust; ccr_hash.rs xử lý ingest/retrieve/summarize CCR và SHA-256; archify_status.rs đọc manifest kiểm tra `current`/`stale` không cần spawn Python.",
+    "why_it_exists": "Giúp mọi thao tác đọc kiểm tra (status, verify, mcp, budget, i18n) phản hồi tức thì dưới 10ms.",
+    "edge_cases": [
+      "Lệnh `tdq archify render` hoặc `sync-master` không nằm trong status nên trả mã 20 để passthrough sang tdq_archify.py.",
+      "ccr_hash.rs phát hiện nội dung phức tạp cần tóm tắt thông minh sẽ nhường lại Python nếu cần."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Đối số nhóm mcp, budget, domains, i18n-check, ccr, archify-hash, archify"
+    ],
+    "outputs": [
+      "Kết quả kiểm tra chính sách, hash SHA-256 hoặc trạng thái manifest"
+    ],
+    "side_effects": [
+      "Cập nhật ~/.tdq/mcp-policy.json hoặc lưu bản ghi CCR khi chạy lệnh ghi"
+    ]
+  },
+  "sources": [
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/scanners.rs",
+      "line": 1166,
+      "end_line": 1168
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/ccr_hash.rs",
+      "line": 1,
+      "end_line": 569
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/archify_status.rs",
+      "line": 1,
+      "end_line": 1154
+    }
+  ],
+  "reused_by": [
+    "flow_rust_cli"
+  ],
+  "tech_stack": [
+    "Rust",
+    "SHA-256",
+    "Fast Scanners"
+  ],
+  "algorithm": {
+    "summary": "Thực thi quét tệp trực tiếp bằng Rust và đối chiếu dấu vân tay manifest.",
+    "steps": [
+      "Quét MCP trust, i18n, domain và token budget trong scanners.rs",
+      "Quản lý kho nén CCR và tính băm file trong ccr_hash.rs",
+      "Kiểm tra tính tươi mới manifest trong archify_status.rs"
+    ],
+    "complexity": "O(F)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-rust-cli-wave2-tools",
+    "max_cols": 1,
+    "steps": [
+      {
+        "step_id": "st_skill_doc",
+        "label": "Skill, Doc & CCR",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "rust_cli_skill_doc"
+      }
+    ],
+    "edges": []
+  },
+  "requires_subflow": true
+}

@@ -1,0 +1,245 @@
+{
+  "title": "Archify BA Preview 1.1: Full Pipeline Tổng thể TDQ Workflow + 6 Phân hệ + Luật Độ phủ 2 Lớp",
+  "evidence_kind": "planned",
+  "max_depth": 4,
+  "root_flows": [
+    "preview_after_master_full",
+    "preview_before_incomplete"
+  ],
+  "nodes": {
+    "preview_after_master_full": {
+      "node_id": "preview_after_master_full",
+      "title": "Thiết kế Mới: Full End-to-End TDQ Pipeline làm Xương sống + 6 Phân hệ",
+      "subtitle": "Tab 1: Full Pipeline · 7 luồng gốc · 100% tệp lõi · Index < 260 KB",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "view_group": "after",
+      "evidence_kind": "planned",
+      "tech_stack": ["Archify Portal 7 Tabs", "Rust tdq-dispatch", "Python 3", "Coverage Gate A+B", "TDQ Rules"],
+      "algorithm": {
+        "summary": "Đặt Luồng Tổng thể Quy trình TDQ từ đầu đến cuối làm màn hình đầu tiên, nối click trực tiếp tới 6 phân hệ kỹ thuật, đồng thời khóa cổng kiểm 2 lớp (Xương sống + Độ phủ 123 tệp) vào quy trình TDQ.",
+        "steps": [
+          "Tab mặc định (flow_master_pipeline): 7 chặng Deep Path + 3 làn Fast/Express/Investigate + vòng Pause/Resume & QC tự chữa lành",
+          "Mỗi chặng bấm đi sâu thẳng vào 6 phân hệ: Toàn cảnh 5 tầng, Vòng đời & Đa Agent, Rust CLI, Cổng Hook, Tìm kiếm/Archify, Cài đặt/MCP/DocServer",
+          "Master Coverage Gate 2 lớp: Lớp A kiểm đủ luồng tổng thể & không phân hệ mồ côi; Lớp B kiểm 100% 123 tệp lõi",
+          "Khóa cứng vào rules/skills/templates TDQ và giữ vỏ HTML < 260 KB"
+        ],
+        "complexity": "O(F + N + E)"
+      },
+      "natural_explanation": {
+        "summary": "Khi mở Bản đồ Kiến trúc Tổng thể, người dùng nhìn thấy ngay toàn bộ vòng đời quy trình TDQ từ lúc gửi yêu cầu đến lúc hoàn tất và có thể bấm vào từng chặng để đi sâu xuống cả 6 phân hệ kỹ thuật bên dưới.",
+        "what_goes_where": "Tab đầu tiên trình bày bức tranh vận hành đầy đủ trên 3 làn (luồng chính, rẽ nhánh nhanh/điều tra, sửa lỗi tự chữa lành), còn 6 tab tiếp theo đi sâu từng khối mã nguồn thực tế.",
+        "why_it_exists": "Một trang kiến trúc được gọi là Master thực thụ chỉ khi thể hiện được cả đường đi tổng thể của cả hệ thống lẫn từng thành phần chi tiết và có rào khóa tự động ngăn thiếu lặp lại.",
+        "edge_cases": [
+          "Cổng Lớp A tự động báo stale nếu thiếu luồng xương sống hoặc tồn tại phân hệ bị cô lập không nối từ luồng chính.",
+          "Cổng Lớp B tự động báo stale nếu có tệp mã lõi mới chưa ánh xạ hoặc chưa khai báo loại trừ có lý do."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["123 tệp nguồn cốt lõi, master.model.json và toàn bộ hồ sơ nút registry"],
+        "outputs": [
+          "Master Portal 7 luồng gốc mở đầu bằng Full End-to-End TDQ Pipeline (< 260 KB HTML)",
+          "Cổng độ phủ 2 lớp Python & Rust đồng bộ + Luật khóa vĩnh viễn trong TDQ Workflow"
+        ],
+        "side_effects": [
+          "Tự động ngăn đóng QC/pha nếu bản đồ thiếu đường đi tổng thể hoặc sót module mới"
+        ]
+      },
+      "sources": [
+        {"path": "docs/tdq/models/master.model.json", "line": 1, "end_line": 96},
+        {"path": "scripts/tdq_archify.py", "line": 1520, "end_line": 1580},
+        {"path": "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md", "line": 1, "end_line": 24}
+      ],
+      "reused_by": [],
+      "sub_flow": {
+        "slice_id": "slice-preview-after-full",
+        "max_cols": 5,
+        "steps": [
+          {"step_id": "pf_start", "label": "1. Nhận lệnh & Phân 3 Làn", "col": 0, "lane": "main", "target_node_id": "mod_spine_pipeline", "tech_badge": "Fast/Exp/Deep"},
+          {"step_id": "pf_spec", "label": "2. Khảo sát · Spec · Plan", "col": 1, "lane": "main", "target_node_id": "mod_6_subsystems", "tech_badge": "LSP + Duyệt"},
+          {"step_id": "pf_impl", "label": "3. Thi công Rust · Hooks · Team", "col": 2, "lane": "main", "target_node_id": "mod_6_subsystems", "tech_badge": "tdq CLI"},
+          {"step_id": "pf_qc", "label": "4. QC (<=3 vòng) & Độ phủ 2 Lớp", "col": 3, "lane": "main", "target_node_id": "mod_gate_2layer", "tech_badge": "Spine + 100%"},
+          {"step_id": "pf_fast", "label": "Rẽ nhánh Fast Path / Điều tra", "col": 1, "lane": "branch", "summary": "Nhánh Fast (<=2 file/<=30 LOC), Express quick và Investigate song song; Pause/Resume khi vướng.", "tech_badge": "3 Lanes"},
+          {"step_id": "pf_rep", "label": "5. Báo cáo · URL · Luật TDQ", "col": 4, "lane": "main", "target_node_id": "mod_rule_portal", "tech_badge": "Commit/Idle"}
+        ],
+        "edges": [
+          {"from": "pf_start", "to": "pf_spec", "label": "Deep / Express"},
+          {"from": "pf_start", "to": "pf_fast", "label": "Fast / Investigate"},
+          {"from": "pf_spec", "to": "pf_impl", "label": "duyệt chat"},
+          {"from": "pf_impl", "to": "pf_qc", "label": "tdq finish"},
+          {"from": "pf_fast", "to": "pf_qc", "label": "chốt kiểm"},
+          {"from": "pf_qc", "to": "pf_rep", "label": "0 gap PASS"}
+        ]
+      }
+    },
+    "mod_spine_pipeline": {
+      "node_id": "mod_spine_pipeline",
+      "title": "M1a: Luồng Xương sống Full End-to-End TDQ Workflow (root_flows[0])",
+      "subtitle": "Toàn bộ 7 chặng + 3 làn + Pause/Resume nối trực tiếp các phân hệ",
+      "depth": 2,
+      "node_kind": "flow_root",
+      "view_group": "after",
+      "evidence_kind": "planned",
+      "tech_stack": ["Deep Path", "Express Lane", "Fast Path", "Approval Gates"],
+      "algorithm": "Mô hình hóa đầy đủ 7 chặng quy trình chuẩn (Prompt -> Analyze/LSP -> Spec+Preview -> Plan+Bench -> Implement/Hooks/Rust -> QC/Self-Heal/Coverage -> Report/HTML/Tailscale/Commit/Idle), có các bước rẽ nhánh Fast/Express/Investigate và liên kết target_node_id tới 6 phân hệ con.",
+      "natural_explanation": {
+        "summary": "Là tấm bản đồ định vị chính của toàn bộ TDQ Workflow giúp thấy mọi giai đoạn sống của một yêu cầu từ lúc mở đầu đến lúc khép vòng về idle.",
+        "what_goes_where": "Mở lên mặc định ở tab đầu tiên của Master Portal; bấm vào bất kỳ chặng nào sẽ dẫn thẳng sang phân hệ kỹ thuật xử lý chặng đó.",
+        "why_it_exists": "Khắc phục thiếu sót cốt lõi khi bản đồ Master trước đây không hề có bức tranh tổng thể end-to-end của quy trình.",
+        "edge_cases": [
+          "Đóng vòng từ Report/Commit về Idle dùng cycle_back_to hợp chuẩn để không bị xem là đồ thị lỗi."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Đặc tả vòng đời trong domain-deep-workflow.md và tdq-deep/SKILL.md"],
+        "outputs": ["Nút flow_master_pipeline ở root_flows[0] nối kín 6 phân hệ"],
+        "side_effects": ["Làm neo bắt buộc cho kiểm tra Lớp A của Master Coverage Gate"]
+      },
+      "sources": [
+        {"path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md", "line": 1, "end_line": 37},
+        {"path": "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md", "line": 8, "end_line": 14}
+      ],
+      "reused_by": ["preview_after_master_full"],
+      "sub_flow": {
+        "slice_id": "slice-mod-spine",
+        "max_cols": 4,
+        "steps": [
+          {"step_id": "sp_init", "label": "Route 3 Làn & Analyze LSP", "col": 0, "lane": "main", "summary": "Fast (<=2 file/<=30 LOC), Express quick, Deep full hay Investigate song song; kiểm LSP trước khi mở request.", "tech_badge": "Init + LSP"},
+          {"step_id": "sp_gate", "label": "Spec/Plan + Chat Approve", "col": 1, "lane": "main", "summary": "Sinh Spec + BA Drill-Down, duyệt chat thuần (0 popup), lập Plan + Wave Bench rồi duyệt chọn Mode.", "tech_badge": "SHA-256 Gate"},
+          {"step_id": "sp_exec", "label": "Red->Green · Hooks · Finish", "col": 2, "lane": "main", "summary": "Thực thi bằng Rust tdq CLI + PreToolUse Gates + tdq team/Worktree và chốt lượt 0 Python con.", "tech_badge": "tdq Runtime"},
+          {"step_id": "sp_close", "label": "QC · Report · Commit · Idle", "col": 3, "lane": "main", "summary": "QC + Red-Team + Self-Heal <= 3 vòng + Coverage Gate -> Report 4 phần -> sync-master -> idle.", "tech_badge": "End-to-End"}
+        ],
+        "edges": [
+          {"from": "sp_init", "to": "sp_gate", "label": "phase=spec/plan"},
+          {"from": "sp_gate", "to": "sp_exec", "label": "approve mode"},
+          {"from": "sp_exec", "to": "sp_close", "label": "qc -> report -> idle"}
+        ]
+      }
+    },
+    "mod_6_subsystems": {
+      "node_id": "mod_6_subsystems",
+      "title": "M1b: Bộ 6 Phân hệ Chuyên sâu Phủ 100% Tệp Lõi",
+      "subtitle": "System Overview · Lifecycle · Rust CLI · Hooks · Search/Archify · Setup/MCP",
+      "depth": 2,
+      "node_kind": "portal_render",
+      "view_group": "after",
+      "evidence_kind": "planned",
+      "tech_stack": ["6 Root Subsystems", "Tree-sitter AST SHA-256", ">= 42 Nodes"],
+      "algorithm": "Bổ sung 4 phân hệ bị thiếu và làm mới 2 phân hệ cũ (cập nhật flow_hooks_gates khớp Rust tdq-dispatch), gán span_binding và sources bao phủ 123/123 tệp cốt lõi across 7 miền.",
+      "natural_explanation": {
+        "summary": "Chứa toàn bộ cấu trúc kỹ thuật chi tiết của dự án từ Host IDE/Rules/Skills/Agents, Rust CLI hợp nhất Wave 1–3, Cổng Hook đến Tìm kiếm 3 tầng, Máy chủ đọc tài liệu và Kiểm định giả lập.",
+        "what_goes_where": "Mỗi phân hệ vừa mở được từ thanh tab trên cùng vừa đi tới trực tiếp từ chặng tương ứng trên Luồng Tổng thể.",
+        "why_it_exists": "Nâng tỷ lệ tệp lõi có mặt trên Bản đồ Tổng thể từ 7.3% lên 100%.",
+        "edge_cases": [
+          "Mọi file shim cũ đã chuyển sang Rust vẫn được neo vào nút tương thích ngược để không mất dấu."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["123 tệp lõi thuộc Rust CLI/Events/Core, Scripts, Rules, Skills, Agents"],
+        "outputs": ["6 phân hệ đầy đủ với >= 42 nút giàu mô tả Người dùng & Dev"],
+        "side_effects": ["Thay đổi ở bất kỳ file nào sẽ làm dirty đúng nút sở hữu trên Master Portal"]
+      },
+      "sources": [
+        {"path": "docs/tdq/models/registry/index.json", "line": 1, "end_line": 60}
+      ],
+      "reused_by": ["preview_after_master_full"]
+    },
+    "mod_gate_2layer": {
+      "node_id": "mod_gate_2layer",
+      "title": "M3: Cổng Master Coverage Gate 2 Lớp (Python & Rust Parity)",
+      "subtitle": "Lớp A: Xương sống nối đủ phân hệ · Lớp B: 0 tệp lõi bị sót",
+      "depth": 2,
+      "node_kind": "gate_check",
+      "view_group": "after",
+      "evidence_kind": "planned",
+      "tech_stack": ["Python 3", "Rust archify_status", "Graph Reachability", "Glob Scanner"],
+      "algorithm": "Lớp A duyệt đồ thị từ coverage_contract.master_pipeline_flow qua target_node_id và reused_by xác nhận chạm tới đủ mọi phân hệ; Lớp B đối chiếu required_globs trừ excluded với span_binding/sources.",
+      "natural_explanation": {
+        "summary": "Cơ chế tự động bảo vệ sự đầy đủ của Bản đồ Tổng thể: chỉ một thay đổi nhỏ tạo file lõi mới hay làm đứt liên kết từ luồng chính tới phân hệ là cổng báo ngay lập tức.",
+        "what_goes_where": "Chạy giống hệt nhau trong lệnh sync-master, lệnh kiểm trạng thái nhanh bằng Rust và bước chốt lượt cuối của TDQ.",
+        "why_it_exists": "Ngăn triệt để tình trạng máy báo current trong khi bản đồ bị hổng luồng chính hoặc thiếu mảng tính năng mới.",
+        "edge_cases": [
+          "Tệp phụ trợ nội bộ trong excluded bắt buộc có trường reason rõ ràng."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["coverage_contract (master_pipeline_flow, subsystem_flows, required_globs, excluded)"],
+        "outputs": ["current khi đủ Lớp A + B, hoặc stale kèm orphan_flows / coverage_gaps"],
+        "side_effects": ["Khóa không cho QC PASS hay chuyển phase=idle khi còn thiếu sót"]
+      },
+      "sources": [
+        {"path": "scripts/tdq_archify.py", "line": 1520, "end_line": 1580},
+        {"path": "hooks/rust/tdq-dispatch/src/cli/archify_status.rs", "line": 887, "end_line": 925}
+      ],
+      "reused_by": ["preview_after_master_full"]
+    },
+    "mod_rule_portal": {
+      "node_id": "mod_rule_portal",
+      "title": "M2, M4 & M5: Vỏ Trang < 260 KB, Luật TDQ & Xác minh 7 Tab",
+      "subtitle": "Lazy Hydration · Luật TDQ khóa độ phủ · Chrome MCP 0 lỗi · 3 OS",
+      "depth": 2,
+      "node_kind": "security_crypto",
+      "view_group": "after",
+      "evidence_kind": "planned",
+      "tech_stack": ["Lazy HTML Shell", "TDQ Rules", "Chrome DevTools MCP", "3-OS Rust Build"],
+      "algorithm": "Ưu tiên nạp eager flow_master_pipeline + lát tầng 1 để vỏ trang giữ dưới 260 KB; ghi luật bắt buộc đủ Xương sống + Độ phủ vào Rules/Templates; kiểm thử Red->Green, build 3 OS và duyệt 7 tab trên Chrome MCP.",
+      "natural_explanation": {
+        "summary": "Khóa kỷ luật cập nhật Bản đồ Tổng thể vào đúng quy trình làm việc hằng ngày của TDQ đồng thời giữ trang web 7 luồng mở nhanh, không lỗi trên mọi trình duyệt.",
+        "what_goes_where": "Luật được cài vào tài liệu hướng dẫn pha Sâu, mẫu Kế hoạch và mẫu QC trong khi vẫn giữ gọn ngân sách token.",
+        "why_it_exists": "Biến sự đầy đủ của Master Architecture Portal thành tiêu chuẩn mặc định cho mọi tính năng tương lai.",
+        "edge_cases": [
+          "Tái biên dịch bản Rust cho Windows, Linux và macOS để lệnh archify status khớp 100% trên mọi máy."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Bộ rules/skills/templates TDQ và dữ liệu portal 7 luồng"],
+        "outputs": ["index.html < 260 KB, 0 drift, 0 .pyc, Chrome MCP PASS 7 tab, Rust 3 OS PASS"],
+        "side_effects": ["Cập nhật token-budget.json đồng bộ trong repo và plugin"]
+      },
+      "sources": [
+        {"path": "scripts/archify_portal.py", "line": 1323, "end_line": 1369},
+        {"path": "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md", "line": 1, "end_line": 24}
+      ],
+      "reused_by": ["preview_after_master_full"]
+    },
+    "preview_before_incomplete": {
+      "node_id": "preview_before_incomplete",
+      "title": "Hiện trạng Trước Khi Sửa: Thiếu Pipeline Tổng thể & Thiếu 4/6 Phân hệ",
+      "subtitle": "0 luồng TDQ End-to-End · Chỉ 2 tab kỹ thuật · 7.3% độ phủ tệp · Mù độ phủ",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "view_group": "before",
+      "evidence_kind": "committed",
+      "tech_stack": ["2 Technical Tabs", "Hash-Only Check"],
+      "algorithm": "Master Portal mở lên chỉ thấy Luồng Cổng Hook và Luồng Tìm kiếm; hoàn toàn vắng mặt bức tranh Full Pipeline của TDQ Workflow cũng như toàn bộ Rust CLI, Vòng đời, Đa tác nhân và Doc Server.",
+      "natural_explanation": {
+        "summary": "Chưa có luồng tổng thể xuyên suốt quy trình TDQ và chỉ phản ánh 7.3% số tệp lõi của hệ thống, nên dù gọi là Master nhưng người xem không thể nắm được cách cả dự án vận hành từ đầu đến cuối.",
+        "what_goes_where": "Các mảng lớn mới xây như cụm lệnh Rust hay vòng đời 3 làn không có nút đại diện nào, trong khi cổng đồng bộ vẫn im lặng báo hợp lệ.",
+        "why_it_exists": "Cho thấy rõ khoảng trống trước khi nâng cấp lên kiến trúc 7 luồng nối thông và khóa kiểm định hai lớp.",
+        "edge_cases": [
+          "Thiếu cả đường dẫn kiểm chứng từ trình duyệt xác nhận đủ luồng nghiệp vụ chính."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Sổ đăng ký cũ 20 nút trên 2 luồng rời"],
+        "outputs": ["Không có Full End-to-End Pipeline và thiếu 114/123 tệp cốt lõi"],
+        "side_effects": ["Gây hiểu nhầm trạng thái current dù bản đồ không đủ toàn cảnh"]
+      },
+      "sources": [],
+      "reused_by": [],
+      "sub_flow": {
+        "slice_id": "slice-preview-before-inc",
+        "max_cols": 3,
+        "steps": [
+          {"step_id": "pi_nopipe", "label": "Thiếu hẳn Full Pipeline TDQ Tổng thể", "col": 0, "lane": "error", "summary": "Trang chủ chỉ mở vào Hook Gates, không thấy vòng đời Prompt -> Spec -> Plan -> Code -> QC -> Report -> Idle.", "tech_badge": "No Spine"},
+          {"step_id": "pi_miss4", "label": "Thiếu 4 phân hệ & 114/123 tệp lõi", "col": 1, "lane": "error", "summary": "Toàn bộ Rust CLI, System Overview, Lifecycle/Team và Setup/DocServer vắng bóng (7.3%).", "tech_badge": "9 / 123 Files"},
+          {"step_id": "pi_nogate", "label": "Không có cổng hay luật kiểm thiếu", "col": 2, "lane": "branch", "summary": "sync-master vẫn báo current vì chỉ băm 20 nút cũ, không kiểm xương sống lẫn file mới.", "tech_badge": "False Current"}
+        ],
+        "edges": [
+          {"from": "pi_nopipe", "to": "pi_miss4", "label": "mất toàn cảnh"},
+          {"from": "pi_miss4", "to": "pi_nogate", "label": "không bị phát hiện"}
+        ]
+      }
+    }
+  }
+}

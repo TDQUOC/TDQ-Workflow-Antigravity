@@ -1,0 +1,102 @@
+{
+  "node_id": "life_state_machine",
+  "title": "Máy Trạng Thái 3 Làn, Cổng Duyệt SHA-256 & Pause/Resume",
+  "subtitle": "Điều phối Fast/Express/Deep/Investigate và khóa chuyển pha",
+  "depth": 2,
+  "node_kind": "decision_branch",
+  "hydration_tier": "eager_l1_l2",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_state.py:cli",
+    "ast_symbol_sha256": "c8158e7c07f9ce19f6997d343fad32f1c414a833e12fa66d5886ed98392c8cc3",
+    "span_binding": {
+      "path": "scripts/tdq_state.py",
+      "line": 3569,
+      "end_line": 3808
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Quản lý máy trạng thái tập trung trong docs/tdq/state.json với các pha analyze -> spec -> plan -> implement -> qc -> report -> idle và cổng duyệt hash.",
+    "what_goes_where": "tdq_state.py thực thi chuyển pha, lưu chữ ký SHA-256 bản spec/plan lúc duyệt, mở khóa implement_pause và hỗ trợ chấm lệch khi tạm dừng.",
+    "why_it_exists": "Ngăn agent sửa code khi spec/plan chưa được người dùng duyệt hoặc khi tài liệu bị sửa đổi sau lúc duyệt.",
+    "edge_cases": [
+      "Cờ implement_pause cho phép kết thúc lượt hợp lệ giữa chừng để chờ hướng dẫn tiếp.",
+      "Cố tình chỉnh sửa thủ công state.json sẽ bị Edit Guard của Rust hook chặn đứng."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Lệnh CLI state (init, phase, approve, pause, lech, escalate)"
+    ],
+    "outputs": [
+      "Bản ghi state.json cập nhật nguyên tử kèm mã duyệt và lịch sử pha"
+    ],
+    "side_effects": [
+      "Ghi docs/tdq/state.json và tạo thư mục request mới khi init"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_state.py",
+      "line": 3569,
+      "end_line": 3808
+    },
+    {
+      "path": "scripts/tdq_checkstatus.py",
+      "line": 1,
+      "end_line": 695
+    },
+    {
+      "path": "scripts/tdq_meta_gate.py",
+      "line": 1,
+      "end_line": 503
+    }
+  ],
+  "reused_by": [
+    "flow_pipeline_lifecycle"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "State Machine",
+    "SHA-256"
+  ],
+  "algorithm": {
+    "summary": "Kiểm tra điều kiện tiên quyết chuyển pha và đối chiếu chữ ký SHA-256 của spec/plan.",
+    "steps": [
+      "Khởi tạo request theo làn quick/full/investigate",
+      "Khóa cổng duyệt bằng mã băm SHA-256 của tài liệu tương ứng",
+      "Hỗ trợ tạm dừng implement_pause hoặc tái khám phá phiên dở dang"
+    ],
+    "complexity": "O(1)"
+  },
+  "sub_flow": {
+    "slice_id": "slice-life-state-machine",
+    "max_cols": 2,
+    "steps": [
+      {
+        "step_id": "st_resume",
+        "label": "Tái Khám Phá & Ca Lệch",
+        "col": 0,
+        "lane": "main",
+        "target_node_id": "life_pause_resume"
+      },
+      {
+        "step_id": "st_ccr",
+        "label": "Nén Ngữ Cảnh CCR",
+        "col": 1,
+        "lane": "branch",
+        "target_node_id": "life_ccr_store"
+      }
+    ],
+    "edges": [
+      {
+        "from": "st_resume",
+        "to": "st_ccr"
+      }
+    ]
+  },
+  "requires_subflow": true
+}
