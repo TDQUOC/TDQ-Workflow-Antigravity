@@ -265,8 +265,18 @@ pub fn handle_stop_streak(payload: &HookPayload, workspace_root: &Path) -> Route
     RouteOutcome::DelegatePython
 }
 
+fn is_deep_paused(state: &TdqState) -> bool {
+    match state.implement_pause.as_ref() {
+        Some(serde_json::Value::Object(map)) => !map.is_empty(),
+        Some(serde_json::Value::String(s)) => !s.trim().is_empty(),
+        Some(serde_json::Value::Bool(b)) => *b,
+        Some(serde_json::Value::Null) | None => false,
+        Some(_) => true,
+    }
+}
+
 fn handle_stop_deep_only(payload: &HookPayload, workspace_root: &Path) -> RouteOutcome {
-    if is_terminal_stop(payload) || payload.continuation_active == Some(true) {
+    if is_terminal_stop(payload) {
         return RouteOutcome::Decided(HookDecision::empty_json());
     }
     let sid = payload.canonical_session_id();
@@ -276,32 +286,23 @@ fn handle_stop_deep_only(payload: &HookPayload, workspace_root: &Path) -> RouteO
     let Some(state) = read_tdq_state(workspace_root) else {
         return RouteOutcome::Decided(HookDecision::empty_json());
     };
-    let req = state
-        .active_request
-        .as_deref()
-        .map(str::trim)
-        .unwrap_or("");
+    let req = state.active_request.as_deref().map(str::trim).unwrap_or("");
     let phase = effective_phase(&state);
-    if req.is_empty() || phase == "idle" || !matches!(phase, "implement" | "qc") {
-        return RouteOutcome::Decided(HookDecision::empty_json());
-    }
-    let paused = state
-        .implement_pause
-        .as_ref()
-        .map(|v| !v.is_null() && v.as_str() != Some(""))
-        .unwrap_or(false);
-    if paused {
+    if req.is_empty() || phase == "idle" || !matches!(phase, "implement" | "qc") || is_deep_paused(&state) {
         return RouteOutcome::Decided(HookDecision::empty_json());
     }
     let tick = read_plan_tick_state(workspace_root, &state);
-    let open_count = tick.total.saturating_sub(tick.done_count);
-    let subagent_mode = state.implement_mode.as_deref() == Some("subagent");
-    let has_in_flight = tick.dispatched_count > 0 || (subagent_mode && tick.doing_count > 0);
+    let open_count = if phase == "qc" {
+        tick.total.saturating_sub(tick.done_count) + tick.dod_total.saturating_sub(tick.dod_done_count)
+    } else {
+        tick.total.saturating_sub(tick.done_count)
+    };
+    let has_in_flight = tick.dispatched_count > 0;
     if !tick.exists || open_count == 0 || has_in_flight {
         return RouteOutcome::Decided(HookDecision::empty_json());
     }
     let streak = record_stop_streak(workspace_root, &tick.sha);
-    if streak > 1 {
+    if streak > 2 {
         return RouteOutcome::Decided(HookDecision::empty_json());
     }
     let next_step = match next_open_task_hint(workspace_root, &state) {
@@ -309,13 +310,13 @@ fn handle_stop_deep_only(payload: &HookPayload, workspace_root: &Path) -> RouteO
         None => String::new(),
     };
     let msg = format!(
-        "[TDQ:UNFINISHED] {} open task(s) remain in active Deep plan.{} Finish and tick [x] or pause.",
+        "[TDQ:UNFINISHED] {} open task(s) remain in active Deep plan.{} Finish and tick [x]; small drift -> `lech add`; true blocker -> `tdq_state.py pause --loai (mat-truy-cap|pha-huy|dau-vao-user|tran-qc)`.",
         open_count, next_step
     );
     RouteOutcome::Decided(HookDecision::continue_run(msg))
 }
 
-/// Handle `Stop` with AGY-Native v2 `--deep-only` O(1) mode (max 1 streak).
+/// Handle `Stop` with AGY-Native v2 `--deep-only` O(1) mode (max 2 consecutive stops).
 pub fn handle_stop_streak_v2(
     payload: &HookPayload,
     workspace_root: &Path,
@@ -359,7 +360,7 @@ mod tests {
             RouteOutcome::Decided(HookDecision::empty_json())
         );
 
-        // Active Deep Path with open task -> streak 1 Continue, streak 2 Empty ({})
+        // Active Deep Path with open task -> streak 1 & 2 Continue, streak 3 Empty ({})
         fs::write(
             tmp.join("docs/tdq/state.json"),
             r#"{"active_request":"req-d","lane":"full","phase":"implement","plan_file":"docs/tdq/plan/req-d.md"}"#,
@@ -370,14 +371,19 @@ mod tests {
             "- [~] **T1.1** active — Test: `cargo test`\n- [ ] **T1.2** todo\n",
         )
         .unwrap();
-        match handle_stop_streak_v2(&p, &tmp, true) {
-            RouteOutcome::Decided(d) => {
-                assert_eq!(d.decision, DecisionKind::Continue);
-                assert!(d.reason.as_deref().unwrap_or("").contains("[TDQ:UNFINISHED]"));
+        for attempt in 1..=2 {
+            match handle_stop_streak_v2(&p, &tmp, true) {
+                RouteOutcome::Decided(d) => {
+                    assert_eq!(d.decision, DecisionKind::Continue, "attempt {}", attempt);
+                    let r = d.reason.as_deref().unwrap_or("");
+                    assert!(r.contains("[TDQ:UNFINISHED]"), "{}", r);
+                    assert!(r.contains("lech add"), "{}", r);
+                    assert!(r.contains("pause --loai (mat-truy-cap|pha-huy|dau-vao-user|tran-qc)"), "{}", r);
+                }
+                RouteOutcome::DelegatePython => panic!("deep-only stop must stay in Rust O(1)"),
             }
-            RouteOutcome::DelegatePython => panic!("deep-only stop must stay in Rust O(1)"),
         }
-        // Second stop exceeds max 1 streak -> {}
+        // Third stop exceeds streak cap 2 -> {}
         assert_eq!(
             handle_stop_streak_v2(&p, &tmp, true),
             RouteOutcome::Decided(HookDecision::empty_json())
@@ -556,10 +562,10 @@ mod tests {
             RouteOutcome::DelegatePython => panic!("unexpected delegation"),
         }
 
-        // Parent turn waiting on `[~]` while implement_mode=subagent must be exempt too.
+        // Parent turn on `[~]` (even implement_mode=subagent) must STILL be blocked; only `[>]` exempts
         fs::write(
             tmp.join("docs").join("tdq").join("plan").join("req-sub.md"),
-            "- [~] **T1.1** running in subagent\n- [ ] **T1.2** second task\n",
+            "- [~] **T1.1** running locally\n- [ ] **T1.2** second task\n",
         )
         .unwrap();
         let parent_stop = HookPayload {
@@ -567,9 +573,100 @@ mod tests {
             ..Default::default()
         };
         match handle_stop_streak_v2(&parent_stop, &tmp, true) {
+            RouteOutcome::Decided(d) => assert_eq!(d.decision, DecisionKind::Continue),
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        }
+
+        // True `[>]` dispatched subagent allows pausing to await wakeup
+        fs::write(
+            tmp.join("docs").join("tdq").join("plan").join("req-sub.md"),
+            "- [>] **T1.1** dispatched to subagent\n- [ ] **T1.2** second task\n",
+        )
+        .unwrap();
+        match handle_stop_streak_v2(&parent_stop, &tmp, true) {
             RouteOutcome::Decided(d) => assert_eq!(d.decision, DecisionKind::Empty),
             RouteOutcome::DelegatePython => panic!("unexpected delegation"),
         }
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_stop_deep_only_continuation_and_qc_dod_checkboxes() {
+        let tmp = std::env::temp_dir().join(format!("tdq_stop_cont_qc_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq").join("plan")).unwrap();
+        fs::write(
+            tmp.join("docs").join("tdq").join("state.json"),
+            r#"{"active_request":"req-cq","phase":"implement","lane":"full","plan_file":"docs/tdq/plan/req-cq.md"}"#,
+        )
+        .unwrap();
+        fs::write(
+            tmp.join("docs").join("tdq").join("plan").join("req-cq.md"),
+            "- [ ] **T1.1** open\n- [ ] Q1 dod\n",
+        )
+        .unwrap();
+
+        // continuation_active=true is STILL guarded up to streak <= 2
+        let cont_p = HookPayload {
+            conversation_id: Some("cont-1".to_string()),
+            continuation_active: Some(true),
+            ..Default::default()
+        };
+        for _ in 0..2 {
+            assert!(matches!(
+                handle_stop_streak_v2(&cont_p, &tmp, true),
+                RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Continue
+            ));
+        }
+        assert_eq!(
+            handle_stop_streak_v2(&cont_p, &tmp, true),
+            RouteOutcome::Decided(HookDecision::empty_json())
+        );
+
+        // Terminal stop still allows immediately
+        let term_p = HookPayload {
+            termination_reason: Some("USER_CANCELED".to_string()),
+            continuation_active: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(
+            handle_stop_streak_v2(&term_p, &tmp, true),
+            RouteOutcome::Decided(HookDecision::empty_json())
+        );
+
+        // Open Q1 does NOT block implement when all T* done, DOES block qc until all Q* are [x]
+        crate::storage::reset_stop_streak(&tmp);
+        fs::write(
+            tmp.join("docs").join("tdq").join("plan").join("req-cq.md"),
+            "- [x] **T1.1** done\n- [ ] Q1 unbolded\n- [ ] **Q2** bolded\n",
+        )
+        .unwrap();
+        assert_eq!(
+            handle_stop_streak_v2(&HookPayload::default(), &tmp, true),
+            RouteOutcome::Decided(HookDecision::empty_json())
+        );
+
+        fs::write(
+            tmp.join("docs").join("tdq").join("state.json"),
+            r#"{"active_request":"req-cq","phase":"qc","lane":"full","plan_file":"docs/tdq/plan/req-cq.md"}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            handle_stop_streak_v2(&HookPayload::default(), &tmp, true),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Continue
+                && d.reason.as_deref().unwrap_or("").contains("2 open task(s)")
+        ));
+
+        fs::write(
+            tmp.join("docs").join("tdq").join("plan").join("req-cq.md"),
+            "- [x] **T1.1** done\n- [x] Q1 unbolded\n- [x] **Q2** bolded\n",
+        )
+        .unwrap();
+        assert_eq!(
+            handle_stop_streak_v2(&HookPayload::default(), &tmp, true),
+            RouteOutcome::Decided(HookDecision::empty_json())
+        );
 
         let _ = fs::remove_dir_all(&tmp);
     }

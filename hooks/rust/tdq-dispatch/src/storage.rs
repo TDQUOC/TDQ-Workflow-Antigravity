@@ -606,6 +606,8 @@ pub struct PlanTickState {
     pub doing_count: usize,
     pub dispatched_count: usize,
     pub done_count: usize,
+    pub dod_total: usize,
+    pub dod_done_count: usize,
     pub sha: String,
 }
 
@@ -645,15 +647,50 @@ pub fn parse_task_checkbox(line: &str) -> Option<char> {
     }
 }
 
+/// Parse a DoD Q-checkbox line matching `- [ ] Q1 ...` or `- [ ] **Q1** ...` without Regex.
+pub fn parse_dod_q_checkbox(line: &str) -> Option<char> {
+    let after_dash = line.trim_start().strip_prefix('-')?;
+    let rest = after_dash.trim_start().as_bytes();
+    if rest.len() < 3 || rest[0] != b'[' || rest[2] != b']' {
+        return None;
+    }
+    let mark = match rest[1] {
+        b' ' | b'~' | b'x' | b'>' => rest[1] as char,
+        _ => return None,
+    };
+    let tail = std::str::from_utf8(&rest[3..]).ok()?;
+    if !tail.chars().next().is_some_and(char::is_whitespace) {
+        return None;
+    }
+    let after_box = tail.trim_start();
+    if let Some(bold_inner) = after_box.strip_prefix("**") {
+        let end = bold_inner.find("**")?;
+        let label = &bold_inner[..end];
+        let valid = label.starts_with('Q')
+            && label.len() >= 2
+            && label[1..].bytes().all(|b| b.is_ascii_digit());
+        return valid.then_some(mark);
+    }
+    let after_q = after_box.strip_prefix('Q')?;
+    let digits_len = after_q.bytes().take_while(|b| b.is_ascii_digit()).count();
+    if digits_len == 0 {
+        return None;
+    }
+    let after_digits = after_q[digits_len..].chars().next();
+    if after_digits.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return None;
+    }
+    Some(mark)
+}
+
 /// Inspect active plan file checkboxes and SHA-256 hash.
 pub fn read_plan_tick_state(workspace_root: &Path, state: &TdqState) -> PlanTickState {
     let rel_or_abs = match state.plan_file.as_deref() {
         Some(p) if !p.trim().is_empty() => PathBuf::from(p),
         _ => match state.active_request.as_deref() {
-            Some(req) if !req.trim().is_empty() => PathBuf::from("docs")
-                .join("tdq")
-                .join("plan")
-                .join(format!("{}.md", req)),
+            Some(req) if !req.trim().is_empty() => {
+                PathBuf::from("docs").join("tdq").join("plan").join(format!("{}.md", req))
+            }
             _ => return PlanTickState::default(),
         },
     };
@@ -662,15 +699,20 @@ pub fn read_plan_tick_state(workspace_root: &Path, state: &TdqState) -> PlanTick
     } else {
         workspace_root.join(rel_or_abs)
     };
-    let bytes = match fs::read(&plan_path) {
-        Ok(b) => b,
-        Err(_) => return PlanTickState::default(),
+    let Ok(bytes) = fs::read(&plan_path) else {
+        return PlanTickState::default();
     };
     let sha = format!("{:x}", Sha256::digest(&bytes));
     let content = String::from_utf8_lossy(&bytes);
     let (mut total, mut doing_count, mut dispatched_count, mut done_count) = (0, 0, 0, 0);
+    let (mut dod_total, mut dod_done_count) = (0, 0);
     for line in content.lines() {
-        if let Some(mark) = parse_task_checkbox(line) {
+        if let Some(mark) = parse_dod_q_checkbox(line) {
+            dod_total += 1;
+            if mark == 'x' {
+                dod_done_count += 1;
+            }
+        } else if let Some(mark) = parse_task_checkbox(line) {
             total += 1;
             match mark {
                 '~' => doing_count += 1,
@@ -686,6 +728,8 @@ pub fn read_plan_tick_state(workspace_root: &Path, state: &TdqState) -> PlanTick
         doing_count,
         dispatched_count,
         done_count,
+        dod_total,
+        dod_done_count,
         sha,
     }
 }
@@ -1525,6 +1569,41 @@ mod tests {
         reset_stop_streak(&tmp);
         let reset_raw = fs::read_to_string(&streak_path).unwrap();
         assert!(reset_raw.contains("\"count\":0"), "count>0 must reset to 0");
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_parse_dod_q_checkbox_and_read_plan_tick_state() {
+        assert_eq!(parse_dod_q_checkbox("- [ ] Q1 `AGENTS.md` check"), Some(' '));
+        assert_eq!(parse_dod_q_checkbox("  - [x] **Q2** token lock"), Some('x'));
+        assert_eq!(parse_dod_q_checkbox("- [~] Q10 working"), Some('~'));
+        assert_eq!(parse_dod_q_checkbox("- [>] Q3: dispatched"), Some('>'));
+        assert_eq!(parse_dod_q_checkbox("- [ ] **QC1.1** qc fix task"), None);
+        assert_eq!(parse_dod_q_checkbox("- [ ] Quick check"), None);
+        assert_eq!(parse_dod_q_checkbox("- [ ] Q1a sub"), None);
+        assert_eq!(parse_dod_q_checkbox("- [ ] plain bullet"), None);
+        assert_eq!(parse_task_checkbox("- [ ] plain bullet"), None);
+
+        let tmp = std::env::temp_dir().join(format!("tdq_dod_q_tick_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq/plan")).unwrap();
+        let plan_rel = "docs/tdq/plan/2026-12-01-dod.md";
+        fs::write(
+            tmp.join(plan_rel),
+            "- [x] **T1.1** done\n- [ ] Q1 unbolded\n- [x] **Q2** bolded\n- [ ] plain bullet\n",
+        )
+        .unwrap();
+        let st = TdqState {
+            active_request: Some("2026-12-01-dod".to_string()),
+            plan_file: Some(plan_rel.to_string()),
+            ..Default::default()
+        };
+        let tick = read_plan_tick_state(&tmp, &st);
+        assert_eq!(tick.total, 1);
+        assert_eq!(tick.done_count, 1);
+        assert_eq!(tick.dod_total, 2);
+        assert_eq!(tick.dod_done_count, 1);
 
         let _ = fs::remove_dir_all(&tmp);
     }

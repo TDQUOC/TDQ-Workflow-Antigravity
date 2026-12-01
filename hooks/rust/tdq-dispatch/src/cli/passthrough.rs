@@ -35,6 +35,7 @@ pub fn script_for_group(group: &str) -> Option<&'static str> {
         "setup" => Some("tdq_setup.py"),
         "vision-diff" => Some("tdq_vision_diff.py"),
         "simulate" => Some("tdq_simulate_verify.py"),
+        "bench" => Some("tdq_bench.py"),
         "graphify" => Some("tdq_graphify.py"),
         "i18n-check" => Some("i18n_check.py"),
         "devtool-mcp" => Some("tdq_devtool_mcp.py"),
@@ -137,6 +138,8 @@ mod tests {
         assert_eq!(script_for_group("FINISH"), Some("tdq_finish.py"));
         assert_eq!(script_for_group("lint"), Some("doc_lint.py"));
         assert_eq!(script_for_group("test"), Some("tdq_test.py"));
+        assert_eq!(script_for_group("bench"), Some("tdq_bench.py"));
+        assert_eq!(script_for_group("BENCH"), Some("tdq_bench.py"));
         assert_eq!(script_for_group("vision-diff"), Some("tdq_vision_diff.py"));
         assert_eq!(script_for_group("unknown-cmd"), None);
     }
