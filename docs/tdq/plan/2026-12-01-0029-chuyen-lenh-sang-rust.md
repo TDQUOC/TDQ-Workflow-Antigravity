@@ -205,7 +205,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Ra: `plugins/tdq-workflow-agy/skills/tdq-spec/SKILL.md`, `docs/tdq/token-budget.json`
   - Kiểm: `py -3 -B -X utf8 scripts/token_budget.py --kiem`
   - Không dùng cho: Không tự động cài đè bản local hay đẩy nhánh git ở bước này
-- [~] **T5.3** (e25m) M5: Build Rust 3 OS thật, đồng bộ `bin/`, kiểm kích thước `<= 4.5 MB`, làm mới Master Portal & `agy plugin validate` — Test: `agy plugin validate --strict plugins/tdq-workflow-agy; py -3 -B -X utf8 scripts/tdq_simulate_verify.py; py -3 -B -X utf8 scripts/tdq_archify.py status --json`
+- [x] **T5.3** (e25m) M5: Build Rust 3 OS thật, đồng bộ `bin/`, kiểm kích thước `<= 4.5 MB`, làm mới Master Portal & `agy plugin validate` — Test: `agy plugin validate --strict plugins/tdq-workflow-agy; py -3 -B -X utf8 scripts/tdq_simulate_verify.py; py -3 -B -X utf8 scripts/tdq_archify.py status --json`
   - Req: `§2 #5, §6 Q5 & Q6` · Ngoài phạm vi: `GIỮ NGUYÊN` `0 .pyc` và không chạm file cấu hình cá nhân ngoài repo
   - Chạm: `plugins/tdq-workflow-agy/bin/**`, `bin/**`, `docs/architecture/**`
   - Cần: `T5.2`
