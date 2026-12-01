@@ -23,7 +23,7 @@ Two supported Antigravity setup modes exist:
    - Clone or open the repository root and run `scripts/bootstrap.ps1` (Windows) or `scripts/bootstrap.sh` (macOS/Linux) first.
 
 ## 2. Core 7-Rung Search Ladder
-Run `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_lsp.py" check` to verify all seven search rungs:
+Run `tdq lsp check` to verify all seven search rungs:
 
 | Rung | Checks | Fix when missing |
 |---|---|---|
@@ -54,7 +54,7 @@ Run `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_lsp.py" check` to verify all seve
   - Chrome DevTools MCP (`chrome-devtools-plugin` / `chrome-devtools`): optional browser inspection and `tdq_vision_diff.py` visual diffing.
 - **Plugin update:** Check and update from remote marketplace via `--update-plugin`.
 - **User-level MCP trust (`~/.tdq/mcp-policy.json`):** Approve external write or destructive MCP servers once per user:
-  `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/mcp_policy.py" approve --server <server_name>`
+  `tdq mcp approve --server <server_name>`
 
 ## 4. Post-Restart Verification & Live Smoke
 - After IDE restart or on `[TDQ:SETUP]` resume, run:
@@ -64,5 +64,5 @@ Run `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_lsp.py" check` to verify all seve
   `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_simulate_verify.py" --plugin-root "${PLUGIN_ROOT}" --json`
 - Close the loop with 1 live `find_symbol` or `find_references` LSP call before claiming full readiness.
 
-Done when: `tdq_lsp.py check` exits `0` and `--post-restart-verify` or `tdq_simulate_verify.py` confirms `core_gate=PASS`.
+Done when: `tdq lsp check` exits `0` and `--post-restart-verify` or `tdq_simulate_verify.py` confirms `core_gate=PASS`.
 Next step: return to the user's request via Fast Path or `tdq-deep`.

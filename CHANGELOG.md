@@ -2,6 +2,13 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## Unreleased — CLI Rust thống nhất `tdq` (`2026-12-01-0029-chuyen-lenh-sang-rust`)
+
+Hợp nhất đa số lệnh CLI hằng ngày (`~95%` lượt gọi thực tế) vào cùng nhị phân Rust đa lệnh `tdq` (`tdq-dispatch`), giữ nguyên lớp vỏ tương thích `scripts/*.py` và passthrough minh bạch cho nhóm tác vụ nặng Python/Node.
+
+- **Cửa trước thống nhất `tdq` & Lõi CLI Rust Đợt 1+2+3 (`hooks/rust/tdq-dispatch/`, `install.py`):** Bổ sung `dispatch_frontdoor` cho phép gọi thẳng `tdq <nhóm> <lệnh>`. Nhóm lệnh mới phủ `state`, `lint`, `mcp`, `budget`, `domains`, `archify`, `plan`, `skill`, `doc`, `timing`, `config`, `lease`, `readiness`, `lsp`, `finish`, `team` và `ccr`. Riêng `tdq finish` chạy gộp tại chỗ với `0` tiến trình con Python, kèm passthrough cho nhóm nặng (`TDQ_RUST_CLI=0`).
+- **Tương thích ngược `scripts/*.py`, R10 & Chỉ dẫn `rules/`/`skills/` (`plugins/tdq-workflow-agy/`):** Gắn shim `single_spawn=True` cho `12` script tương ứng để tránh tạo hai tiến trình. Bộ kiểm `doc_lint` R10 nay nhận diện hợp đồng cờ `tdq` và dùng cờ `-B` chặn phát sinh `.pyc`. Toàn bộ chỉ dẫn `rules/`/`skills/` chuyển sang gọi `tdq`, vẫn giữ `AGENTS.md <= 2,500 B` (`always-on <= 5,000 B`).
+
 ## 2.1.0 — 2026-11-30
 
 Chuẩn hóa toàn diện trải nghiệm đọc tự nhiên 2 vùng và bổ sung cổng kiểm chất lượng nội dung `R18`. Đợt phát hành cũng chuyển mặc định sang Archify Drill-Down 4 tầng có 2 tab Người dùng/Dev, đồng thời bổ sung máy chủ chỉ đọc gắn URL Tailscale/LAN kế bên tệp HTML và Markdown (`2026-11-30-1607-trinh-bay-tu-nhien-archify`).

@@ -11,7 +11,7 @@ QC means running things for real and pasting fresh evidence. Never mark "probabl
 Read `muc_qc` (settled by the user during `analyze` or Express approval; default fallback `full`, never offer `off`):
 
 ```sh
-py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_state.py" get muc_qc
+tdq state get muc_qc
 ```
 
 | Mức | DoD | unit test | smoke test | runtime test | QC độc lập (`tdq-qc-tester`) |
@@ -29,7 +29,7 @@ py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_state.py" get muc_qc
    - `QC-F2`: Touched-area regression for every `Chạm:` module (`KHÔNG CÓ TEST: <node>` if uncovered — never count as PASS). <!-- i18n-allow -->
    - `QC-F3`: Verify every architectural constraint line in Spec `§5` holds against final diff.
    - `QC-F4`: Clean Code & Log audit (`<= 50` LOC/fn, shallow nesting, fail-closed checks, `TDQ_LOG=1/0` stderr vs pure JSON stdout, zero `ANTI-1/2/5/6`, Skill contract `Kiểm` & `Ra` checks, plus `tdq_vision_diff.py` if UI/HTML changed). Without source edits: `KHÔNG ÁP DỤNG — không sửa file code`. <!-- i18n-allow -->
-2. FAIL -> append `- [ ] **QCn.1** <work> — Test: <cmd>` under `## QC vòng N — fix` in the plan (no re-approval needed; cap **3 rounds**, over cap run `pause --loai tran-qc`). Missed numeric threshold -> record `tdq_state.py lech add` and mark `PASS (lệch, chờ duyệt)`. <!-- i18n-allow -->
+2. FAIL -> append `- [ ] **QCn.1** <work> — Test: <cmd>` under `## QC vòng N — fix` in the plan (no re-approval needed; cap **3 rounds**, over cap run `pause --loai tran-qc`). Missed numeric threshold -> record `tdq state lech add` and mark `PASS (lệch, chờ duyệt)`. <!-- i18n-allow -->
 
 ## 120s Cap & Investigate Mode
 
@@ -58,10 +58,10 @@ Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/
 <output thật, cắt gọn phần dài> <!-- i18n-allow -->
 
 ## Lệch spec chờ duyệt <!-- i18n-allow -->
-<`tdq_state.py lech list` hoặc "không có"> <!-- i18n-allow -->
+<`tdq state lech list` hoặc "không có"> <!-- i18n-allow -->
 
 ## Kết luận <!-- i18n-allow -->
 <PASS toàn bộ | FAIL: danh sách mục fail & task fix> <!-- i18n-allow -->
 ```
 
-Next step: `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_state.py" set phase=report`.
+Next step: `tdq state set phase=report`.

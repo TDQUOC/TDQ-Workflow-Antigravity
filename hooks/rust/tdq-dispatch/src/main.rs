@@ -4,7 +4,7 @@ use std::env;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
-use tdq_dispatch::cli::dispatch_cli;
+use tdq_dispatch::cli::{dispatch_cli, dispatch_frontdoor};
 use tdq_dispatch::events::notification::handle_notification;
 use tdq_dispatch::events::post_invocation::handle_post_invocation;
 use tdq_dispatch::events::post_tool_use::route_post_tool_use;
@@ -217,10 +217,28 @@ fn emit_log(event_name: &str, route: &str, elapsed_ms: f64, sid: &str) {
     );
 }
 
+fn invoked_as_tdq(arg0: Option<&str>) -> bool {
+    let Some(raw) = arg0 else {
+        return false;
+    };
+    Path::new(raw)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .is_some_and(|stem| stem.eq_ignore_ascii_case("tdq"))
+}
+
 fn main() {
     let argv: Vec<String> = env::args().collect();
+    let fallback_root = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    if invoked_as_tdq(argv.first().map(String::as_str)) {
+        let root = find_project_ancestor(&fallback_root);
+        std::process::exit(dispatch_frontdoor(&argv[1..], &root));
+    }
+    if argv.get(1).map(String::as_str) == Some("tdq") {
+        let root = find_project_ancestor(&fallback_root);
+        std::process::exit(dispatch_frontdoor(&argv[2..], &root));
+    }
     if argv.get(1).map(String::as_str) == Some("cli") {
-        let fallback_root = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let root = find_project_ancestor(&fallback_root);
         std::process::exit(dispatch_cli(&argv[2..], &root));
     }

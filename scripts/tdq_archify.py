@@ -2128,6 +2128,10 @@ def _build_cli_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     """CLI entrypoint for tdq_archify."""
+    import tdq_rust_cli
+    rust_rc = tdq_rust_cli.try_forward_to_rust_cli("archify", sys.argv[1:])
+    if rust_rc is not None:
+        return rust_rc
     parser = _build_cli_parser()
     args = parser.parse_args()
     handlers = {

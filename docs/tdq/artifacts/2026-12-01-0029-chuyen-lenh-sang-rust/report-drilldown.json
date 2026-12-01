@@ -1,0 +1,315 @@
+{
+  "title": "Báo cáo Kiến trúc: Hợp nhất Đa số Lệnh TDQ CLI sang Rust (tdq)",
+  "evidence_kind": "working-tree",
+  "max_depth": 4,
+  "root_flows": [
+    "report_after_rust",
+    "report_before_python"
+  ],
+  "nodes": {
+    "report_after_rust": {
+      "node_id": "report_after_rust",
+      "title": "Kiến trúc Mới: Cửa trước Hợp nhất Rust (Wave 1–3 · Đạt 7/7 DoD)",
+      "subtitle": "7–34 ms · 0 Python con · 2,944 pytest · 3 OS",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "view_group": "after",
+      "evidence_kind": "working-tree",
+      "tech_stack": ["Rust tdq-dispatch", "Python 3 Shim", "Single-Binary Multi-Call", "SHA-256 Lock", "3-OS Cross Build"],
+      "algorithm": {
+        "summary": "Định tuyến trực tiếp tại cửa trước Rust theo nhóm lệnh lõi, tiện ích nóng, chốt cuối lượt nội bộ và chuyển tiếp ngầm Group C hoặc khóa thoát TDQ_RUST_CLI=0.",
+        "steps": [
+          "Nhận argv tại cửa trước tdq (kiểm TDQ_RUST_CLI=0 và --expect-version)",
+          "Định tuyến Group A+B (Wave 1–3) vào 10 module Rust viết sẵn không spawn tiến trình con",
+          "Thực thi chuỗi tdq finish nội bộ (worklog, lint, archify, graphify, state, doc URL) bằng capture stdio",
+          "Chuyển tiếp ngầm Group C (archify render, setup, test, vision-diff) sang Python/Node gốc"
+        ],
+        "complexity": "O(1) dispatch + O(N) từng lệnh"
+      },
+      "natural_explanation": {
+        "summary": "Toàn bộ các lệnh thao tác hằng ngày của quy trình TDQ đã chạy trực tiếp bên trong nhị phân Rust duy nhất trên Windows, Linux và macOS với độ trễ giảm từ 97–1,200 ms xuống còn 6.6–34.5 ms.",
+        "what_goes_where": "Cửa trước Rust nắm nhóm lệnh lõi và tiện ích hằng ngày; chốt cuối lượt gọi hàm nội bộ không đẻ tiến trình phụ; Group C nặng vẫn nằm ở Python/Node nhưng được gọi xuyên suốt qua cùng một tên lệnh.",
+        "why_it_exists": "Xóa bỏ chi phí khởi động trình thông dịch Python lặp lại hàng nghìn lần mỗi ngày và giữ ngữ cảnh, khóa ghi, nhật ký TDQ_LOG đồng nhất trên cả ba nền tảng.",
+        "edge_cases": [
+          "Khi cần đối chiếu hoặc gỡ lỗi tức thời, đặt biến môi trường tắt Rust sẽ hoàn nguyên ngay sang Python thuần mà không đổi cú pháp lệnh.",
+          "Lệnh kiểm tra trạng thái kiến trúc riêng lẻ đạt 34.49 ms (~9.1x nhanh hơn Python) trong khi trung vị cả nhóm tiện ích nóng giữ ở mức 23.90 ms <= 25 ms."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Lệnh tdq <group> <subcommand> hoặc lời gọi qua shim Python cũ"],
+        "outputs": [
+          "Stdout JSON/text khớp 1:1 với bản Python và log ISO-8601 ra stderr khi TDQ_LOG=1",
+          "Ba tệp thực thi <= 3.90 MiB cho Windows, Linux musl và macOS arm64 khớp 100% SHA-256"
+        ],
+        "side_effects": [
+          "Cập nhật trạng thái, ngân sách token và chữ ký Archify an toàn qua khóa tập tin",
+          "Giữ 0 tệp .pyc bên trong gói plugin khi chạy kiểm thử"
+        ]
+      },
+      "sources": [
+        {"path": "hooks/rust/tdq-dispatch/src/cli/mod.rs", "line": 1, "end_line": 90},
+        {"path": "plugins/tdq-workflow-agy/rules/AGENTS.md", "line": 1, "end_line": 22}
+      ],
+      "reused_by": [],
+      "sub_flow": {
+        "slice_id": "slice-report-rust-after",
+        "max_cols": 4,
+        "steps": [
+          {"step_id": "rr_front", "label": "1. Cửa trước & Passthrough", "col": 0, "lane": "main", "target_node_id": "mod_rust_frontdoor", "tech_badge": "Rust CLI"},
+          {"step_id": "rr_core", "label": "2. Nhóm Lõi & Tiện ích Nóng", "col": 1, "lane": "main", "target_node_id": "mod_rust_core_utils", "tech_badge": "7–34 ms"},
+          {"step_id": "rr_fin", "label": "3. Chốt lượt & Điều phối", "col": 2, "lane": "main", "target_node_id": "mod_rust_finish_team", "tech_badge": "0 Python Con"},
+          {"step_id": "rr_compat", "label": "4. Shim 1-Spawn & 3 OS", "col": 3, "lane": "main", "target_node_id": "mod_rust_compat_3os", "tech_badge": "Win/Lin/Mac"}
+        ],
+        "edges": [
+          {"from": "rr_front", "to": "rr_core", "label": "Wave 1 + 2"},
+          {"from": "rr_core", "to": "rr_fin", "label": "Wave 3 nội bộ"},
+          {"from": "rr_fin", "to": "rr_compat", "label": "đóng gói 3 OS"}
+        ]
+      }
+    },
+    "mod_rust_frontdoor": {
+      "node_id": "mod_rust_frontdoor",
+      "title": "W1: Cửa trước tdq & Chuyển tiếp Group C (mod.rs / passthrough.rs)",
+      "subtitle": "Khởi động < 1 ms · TDQ_RUST_CLI=0 · Group C 100%",
+      "depth": 2,
+      "node_kind": "gate_check",
+      "view_group": "after",
+      "evidence_kind": "working-tree",
+      "tech_stack": ["Rust", "Frontdoor Router", "Exit 20 Delegation"],
+      "algorithm": {
+        "summary": "Phân tích cờ toàn cục trước khi định tuyến tên nhóm lệnh, ưu tiên kiểm tra khóa thoát TDQ_RUST_CLI=0 và chuyển tiếp sạch Group C khi gặp lệnh nặng.",
+        "steps": [
+          "Đọc TDQ_RUST_CLI=0 hoặc --expect-version để quyết định chạy Rust hay chuyển tiếp",
+          "Định tuyến Wave 1–3 vào các bộ xử lý Rust thuần",
+          "Định vị script chuẩn trong plugin/repo để chạy Group C mà không làm thay đổi mã thoát"
+        ],
+        "complexity": "O(1)"
+      },
+      "natural_explanation": {
+        "summary": "Đóng vai trò cổng điều phối duy nhất giúp người dùng và tác nhân chỉ cần gọi một lệnh thống nhất mà không phải nhớ tên script rời.",
+        "what_goes_where": "Lệnh nhanh đi thẳng vào nhánh xử lý gốc bằng Rust; lệnh nặng như render đồ họa hay chạy kiểm thử chuyển tiếp ngầm sang Python/Node; tên nhóm lạ trả mã lỗi rõ ràng thay vì rơi im lặng.",
+        "why_it_exists": "Loại bỏ sự phân mảnh giữa hàng chục tệp thực thi và đảm bảo khóa an toàn hoàn nguyên hoạt động tức thì.",
+        "edge_cases": [
+          "Biệt danh lệnh và cờ lạ được kiểm tra chặt với exit code 2 giống hệt Python."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Tham số dòng lệnh từ người dùng hoặc script"],
+        "outputs": ["Kết quả từ module Rust hoặc mã thoát nguyên bản của Group C"],
+        "side_effects": ["Không chạm tài liệu trạng thái nếu lệnh chỉ hỏi --help hoặc --version"]
+      },
+      "sources": [
+        {"path": "hooks/rust/tdq-dispatch/src/cli/mod.rs", "line": 91, "end_line": 170},
+        {"path": "hooks/rust/tdq-dispatch/src/cli/passthrough.rs", "line": 1, "end_line": 65}
+      ],
+      "reused_by": ["report_after_rust"],
+      "sub_flow": {
+        "slice_id": "slice-mod-frontdoor",
+        "max_cols": 3,
+        "steps": [
+          {"step_id": "fd_gate", "label": "Kiểm TDQ_RUST_CLI=0 & Phiên bản", "col": 0, "lane": "main", "summary": "Cho phép ngắt tức thì về Python thuần và khóa sai lệch phiên bản plugin.", "tech_badge": "Break-glass"},
+          {"step_id": "fd_route", "label": "Định tuyến Group A+B vào Rust", "col": 1, "lane": "main", "summary": "Hơn 95% lời gọi hằng ngày đi thẳng vào hàm nội bộ.", "tech_badge": "Wave 1–3"},
+          {"step_id": "fd_groupc", "label": "Chuyển tiếp Group C & Lỗi exit 2", "col": 2, "lane": "branch", "summary": "Lệnh nặng chạy qua trình biên dịch gốc; lệnh lạ báo lỗi chuẩn hóa.", "tech_badge": "Group C"}
+        ],
+        "edges": [
+          {"from": "fd_gate", "to": "fd_route", "label": "nhóm nội bộ"},
+          {"from": "fd_route", "to": "fd_groupc", "label": "nhóm nặng / lạ"}
+        ]
+      }
+    },
+    "mod_rust_core_utils": {
+      "node_id": "mod_rust_core_utils",
+      "title": "W2: Lõi State, DocLint R1–R18, MCP, Archify Status & Skill",
+      "subtitle": "Q1 med 8.13 ms · Q2 med 23.90 ms · User-only Policy",
+      "depth": 2,
+      "node_kind": "security_crypto",
+      "view_group": "after",
+      "evidence_kind": "working-tree",
+      "tech_stack": ["Rust", "Regex", "SHA-256 HashCache", "Unicode Folding", "JSON"],
+      "algorithm": {
+        "summary": "Thực thi thuần Rust toàn bộ thao tác đọc/ghi state.json có khóa, kiểm định R1–R18, chính sách MCP cấp user, ngân sách token, gấp dấu định tuyến domain và cache kiểm SHA-256 racy-clean.",
+        "steps": [
+          "state_cmd & mcp_policy: đọc/ghi an toàn user policy (~/.tdq/mcp-policy.json) và fail-closed mã 2 nếu hỏng",
+          "doc_lint_cmd: kiểm R1–R18, kiểm tham số lệnh tdq hợp lệ (R16) và tách riêng cờ từng nhóm",
+          "archify_status & skill_cmd: dùng HashCache chống racy-clean (cửa sổ 2 giây) và khớp kỹ năng tự động"
+        ],
+        "complexity": "O(F + L)"
+      },
+      "natural_explanation": {
+        "summary": "Thay thế hoàn toàn 9 công cụ thường xuyên nhất trong mỗi lượt làm việc bằng mã biên dịch sẵn có độ chính xác 1:1 và bảo mật fail-closed.",
+        "what_goes_where": "Chính sách MCP ghi duy nhất tại thư mục người dùng và từ chối ghi lọt vào kho dự án; bộ kiểm tài liệu bắt đúng cờ lệnh mới; bộ kiểm trạng thái sơ đồ dùng bộ nhớ đệm thông minh an toàn ngay cả khi vừa sửa tệp trong vòng 2 giây.",
+        "why_it_exists": "Giảm thời gian các lệnh kiểm tra lặp lại từ 97–375 ms xuống dưới 25 ms mà vẫn chặn chặt sai sót.",
+        "edge_cases": [
+          "Tệp chính sách người dùng bị hỏng cú pháp sẽ dừng ngay với mã thoát 2 thay vì rơi im lặng.",
+          "Khi 2 tệp thay đổi nội dung trong cùng giây mtime, bộ kiểm SHA-256 tự tính lại hàm băm để không bao giờ báo hiện trạng giả."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["state.json, mcp-policy.json, tài liệu Markdown, registry/manifest"],
+        "outputs": ["Kết quả đối sánh 100% với Python qua 8 bộ golden parity test"],
+        "side_effects": ["Xuất nhật ký ISO-8601 thống nhất khi TDQ_LOG=1, im lặng 0 B khi TDQ_LOG=0"]
+      },
+      "sources": [
+        {"path": "hooks/rust/tdq-dispatch/src/cli/scanners.rs", "line": 490, "end_line": 530},
+        {"path": "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs", "line": 2010, "end_line": 2050},
+        {"path": "plugins/tdq-workflow-agy/scripts/mcp_policy.py", "line": 660, "end_line": 780}
+      ],
+      "reused_by": ["report_after_rust"],
+      "sub_flow": {
+        "slice_id": "slice-mod-core-utils",
+        "max_cols": 3,
+        "steps": [
+          {"step_id": "cu_sec", "label": "State & MCP Fail-Closed (7 ms)", "col": 0, "lane": "main", "summary": "Quản lý vòng đời pha và khóa chính sách người dùng ~/.tdq/mcp-policy.json.", "tech_badge": "Q1 <= 15ms"},
+          {"step_id": "cu_lint", "label": "DocLint R1–R18 & Ngân sách (9–12 ms)", "col": 1, "lane": "main", "summary": "Kiểm R16/R18 cả cờ nhóm tdq mới và báo lỗi thiếu nhóm lệnh.", "tech_badge": "100% Parity"},
+          {"step_id": "cu_cache", "label": "Archify HashCache & Skill (23–34 ms)", "col": 2, "lane": "branch", "summary": "Nhanh hơn 9.1x so với Python và an toàn racy-clean 2 giây.", "tech_badge": "HashCache"}
+        ],
+        "edges": [
+          {"from": "cu_sec", "to": "cu_lint", "label": "chuẩn hóa I/O"},
+          {"from": "cu_lint", "to": "cu_cache", "label": "kiểm nhanh"}
+        ]
+      }
+    },
+    "mod_rust_finish_team": {
+      "node_id": "mod_rust_finish_team",
+      "title": "W3: Chuỗi tdq finish Nội bộ & Điều phối Team/Worktree",
+      "subtitle": "Finish 14.47 ms · 0 tiến trình con · Hàm <= 48 LOC",
+      "depth": 2,
+      "node_kind": "ui_action",
+      "view_group": "after",
+      "evidence_kind": "working-tree",
+      "tech_stack": ["Rust In-Process", "Stdio RAII Capture", "Git Worktree Ledger", "Timing Snapshot"],
+      "algorithm": {
+        "summary": "Chạy tuần tự các bước chốt lượt (khóa token, worklog, doc_lint, archify verify, graphify stale check, chuyển pha, phát URL) bằng capture stdio RAII trong cùng tiến trình.",
+        "steps": [
+          "Đóng gói WinRestore/UnixRestore cấp module (< 50 dòng/hàm) để gom output sạch sẽ",
+          "Gọi trực tiếp hàm Rust cho từng bước và thu gọn bảng tổng hợp trả về cho tác nhân",
+          "Cập nhật sổ worktree_registry và tính nhanh thống kê thời gian qua timing snapshot"
+        ],
+        "complexity": "O(S + F)"
+      },
+      "natural_explanation": {
+        "summary": "Thay thế chuỗi 4 đến 6 lần gọi tiến trình Python nối tiếp nhau khi kết thúc lượt bằng một đường ống chạy gọn trong 14.47 ms và điều phối worktree song song không xung đột.",
+        "what_goes_where": "Mỗi bước trong quy trình chốt lượt tách thành hàm gọn <= 48 dòng; trình chặn stderr và stdout tự động khôi phục ngay cả khi bước con trả lỗi.",
+        "why_it_exists": "Cắt giảm 98% thời gian chờ cuối lượt và giữ nguyên thứ tự chạy kể cả khi bước lint báo cảnh báo.",
+        "edge_cases": [
+          "Chế độ --dry-run mô phỏng toàn bộ kiểm tra mà không chạm bất kỳ tệp nào trên đĩa.",
+          "Khi bật bẫy PATH chặn hoàn toàn Python, đường ống chốt lượt vẫn thành công 100%."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Danh sách tệp sửa, mô tả log và pha mục tiêu"],
+        "outputs": ["Tóm tắt gọn các bước kèm liên kết xem tài liệu file:/// + HTTP"],
+        "side_effects": ["Cập nhật nhật ký workinglog và trạng thái nếu không chạy --dry-run"]
+      },
+      "sources": [
+        {"path": "hooks/rust/tdq-dispatch/src/cli/finish_cmd.rs", "line": 380, "end_line": 506},
+        {"path": "hooks/rust/tdq-dispatch/src/cli/finish_cmd.rs", "line": 945, "end_line": 992},
+        {"path": "hooks/rust/tdq-dispatch/src/cli/timing_cmd.rs", "line": 1, "end_line": 60}
+      ],
+      "reused_by": ["report_after_rust"],
+      "sub_flow": {
+        "slice_id": "slice-mod-finish-team",
+        "max_cols": 3,
+        "steps": [
+          {"step_id": "ft_stdio", "label": "Capture Stdio RAII an toàn", "col": 0, "lane": "main", "summary": "Khôi phục handle/fd chuẩn hóa trên Windows và Unix trong hàm <= 33 dòng.", "tech_badge": "RAII Guard"},
+          {"step_id": "ft_pipe", "label": "Chuỗi 6 bước Finish nội bộ (14 ms)", "col": 1, "lane": "main", "summary": "Gọi thẳng hàm Rust, đạt 0 Python subprocess qua bẫy PATH.", "tech_badge": "0 Subprocess"},
+          {"step_id": "ft_team", "label": "Team, Worktree Ledger & Timing", "col": 2, "lane": "branch", "summary": "Chặn tên nhánh cấm trước khi gọi git và dùng cache snapshot < 15 KB.", "tech_badge": "Wave 3"}
+        ],
+        "edges": [
+          {"from": "ft_stdio", "to": "ft_pipe", "label": "gom output"},
+          {"from": "ft_pipe", "to": "ft_team", "label": "chốt & thống kê"}
+        ]
+      }
+    },
+    "mod_rust_compat_3os": {
+      "node_id": "mod_rust_compat_3os",
+      "title": "W4: Shim 1-Spawn, Chỉ dẫn Rules/Skills & Build 3 OS",
+      "subtitle": "2,944 pytest PASS · 0 .pyc · Win/Lin/Mac <= 3.90 MiB",
+      "depth": 2,
+      "node_kind": "portal_render",
+      "view_group": "after",
+      "evidence_kind": "working-tree",
+      "tech_stack": ["Cargo Release Cross-Build", "Python Shim", "Markdown Rules", "Git Modes"],
+      "algorithm": {
+        "summary": "Gắn shim một bước cho 12 script Python, cập nhật đồng loạt tài liệu hướng dẫn sang lệnh tdq thống nhất và biên dịch chuẩn trên cả 3 máy thật (Win x64, Ubuntu musl, macOS arm64).",
+        "steps": [
+          "Đẩy các lệnh trong rules/, skills/, agents/ sang cú pháp tdq gọn nhẹ và cập nhật chữ ký token",
+          "Biên dịch song song bản release trên Windows, Ubuntu 100-95 (chạy thử trên nuc) và MacBook Air",
+          "Kiểm tra SHA-256 100% khớp, magic bytes chuẩn, quyền +x 100755, cô lập test frontdoor và 0 .pyc"
+        ],
+        "complexity": "O(OS count + tests)"
+      },
+      "natural_explanation": {
+        "summary": "Đảm bảo người dùng trên bất kỳ máy tính nào đều nhận được đúng một nhị phân chuẩn, không phát sinh rác bytecode Python và vượt qua 100% hơn 2,900 bài kiểm thử.",
+        "what_goes_where": "Thư mục nhị phân gốc và gói plugin chứa 3 bản biên dịch khớp từng byte; bộ test frontdoor đã cô lập trong thư mục tạm thay vì đọc trạng thái thật của kho.",
+        "why_it_exists": "Xóa rủi ro lệch phiên bản giữa các hệ điều hành và giữ gói plugin luôn sẵn sàng phân phối sạch sẽ.",
+        "edge_cases": [
+          "Bản macOS arm64 và Linux musl đều biên dịch và chạy test unit Rust 103/103 trực tiếp trên máy mục tiêu."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Mã nguồn Rust hoàn chỉnh sau QC Vòng 1"],
+        "outputs": ["3 nhị phân chính thức <= 3.90 MiB + 2,944/2,944 bài kiểm thử PASS"],
+        "side_effects": ["Đạt trạng thái current cho Master Portal và xác thực agy --strict"]
+      },
+      "sources": [
+        {"path": "tests/test_tdq_frontdoor.py", "line": 1, "end_line": 90},
+        {"path": "tests/test_tdq_log_rust_cli.py", "line": 1, "end_line": 65},
+        {"path": "tests/test_mcp_policy_v2.py", "line": 200, "end_line": 235}
+      ],
+      "reused_by": ["report_after_rust"],
+      "sub_flow": {
+        "slice_id": "slice-mod-compat-3os",
+        "max_cols": 3,
+        "steps": [
+          {"step_id": "c3_shim", "label": "Shim 12 Script & Rules Mới", "col": 0, "lane": "main", "summary": "Chuyển gọi cũ sang tdq một bước, giữ 0 drift và đạt ngân sách AGENTS.md.", "tech_badge": "0 Drift"},
+          {"step_id": "c3_build", "label": "Build Thật Win / Linux / macOS", "col": 1, "lane": "main", "summary": "3.45 / 3.90 / 2.96 MiB, 103/103 unit test trên cả 3 OS, mode 100755.", "tech_badge": "3 OS Match"},
+          {"step_id": "c3_qc", "label": "2,944 Pytest & Red-Team Vòng 2", "col": 2, "lane": "branch", "summary": "Cô lập test frontdoor, 0 .pyc và 0 lỗi P0/P1.", "tech_badge": "PASS 100%"}
+        ],
+        "edges": [
+          {"from": "c3_shim", "to": "c3_build", "label": "đồng bộ nhị phân"},
+          {"from": "c3_build", "to": "c3_qc", "label": "kiểm định Vòng 2"}
+        ]
+      }
+    },
+    "report_before_python": {
+      "node_id": "report_before_python",
+      "title": "Hiện trạng Cũ Trước Tối ưu: Gọi Tiến trình Python Rời (v2.1.0)",
+      "subtitle": "97–375 ms/lệnh · Finish ~1 giây · ~15 script rời",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "view_group": "before",
+      "evidence_kind": "committed",
+      "tech_stack": ["Python 3 CLI Scripts", "Multi-Subprocess", "Repeated Startup"],
+      "algorithm": "Mỗi lời gọi quy trình khởi tạo một tiến trình Python 3 mới từ đầu, nạp thư viện và phân tích cú pháp lại; lệnh chốt lượt tiếp tục gọi 4–6 tiến trình Python con nối tiếp.",
+      "natural_explanation": {
+        "summary": "Trước khi hợp nhất sang Rust, dù các hook phản hồi đã nhanh, phần lớn lệnh CLI hằng ngày vẫn chạy hoàn toàn qua các script Python riêng lẻ gây trễ 100 đến 1,200 ms mỗi lần gọi.",
+        "what_goes_where": "Từ đọc trạng thái, kiểm tra tài liệu đến chốt lượt đều tốn thời gian khởi động trình thông dịch; bước chốt cuối lượt gộp nhiều lệnh nên độ trễ cộng dồn chạm mức giây.",
+        "why_it_exists": "Làm đường cơ sở đối chiếu tốc độ 6–15x và mức tiết kiệm tiến trình con khi đặt cạnh kiến trúc Rust mới.",
+        "edge_cases": [
+          "Trên máy dùng nhiều lượt gọi tự động nối tiếp, độ trễ khởi động Python trở thành điểm nghẽn chính."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Hàng nghìn lời gọi script Python hằng ngày trong quy trình"],
+        "outputs": ["Độ trễ 96.9–375.5 ms/lệnh đơn và 600–1,200 ms khi chốt lượt"],
+        "side_effects": ["Nguy cơ phát sinh tệp .pyc nếu thiếu cờ cấm bytecode"]
+      },
+      "sources": [],
+      "reused_by": [],
+      "sub_flow": {
+        "slice_id": "slice-report-python-before",
+        "max_cols": 3,
+        "steps": [
+          {"step_id": "rb_spawn", "label": "Khởi động Python mỗi lệnh (97–126 ms)", "col": 0, "lane": "error", "summary": "Lệnh lõi như state/mcp/budget mất gần 0.1 giây chỉ để nạp trình thông dịch.", "tech_badge": "Baseline Q1"},
+          {"step_id": "rb_heavy", "label": "Tiện ích quét file & skill (102–375 ms)", "col": 1, "lane": "error", "summary": "Khớp kỹ năng, kiểm archify và rà tài liệu mất tới 0.37 giây mỗi lần chạy.", "tech_badge": "Baseline Q2"},
+          {"step_id": "rb_fin", "label": "Chốt lượt đẻ 4–6 Python con (~1 giây)", "col": 2, "lane": "error", "summary": "tdq_finish gọi nối tiếp worklog, lint, archify, doc_server và state.", "tech_badge": "Baseline Q3"}
+        ],
+        "edges": [
+          {"from": "rb_spawn", "to": "rb_heavy", "label": "cộng dồn trễ"},
+          {"from": "rb_heavy", "to": "rb_fin", "label": "nhân tiến trình con"}
+        ]
+      }
+    }
+  }
+}

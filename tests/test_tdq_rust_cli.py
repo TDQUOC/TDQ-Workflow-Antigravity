@@ -409,19 +409,21 @@ def test_tdq_state_wires_read_only_and_never_intercepts_writes(
     tdq_state.cli(["get", "phase"])
     assert capsys.readouterr().out.strip() == "spec"
 
-    # Write commands must NEVER route to Rust
+    # Write commands forward via `state` in Rust-first v2.1+ and fall back cleanly when Rust returns None
     write_calls: list[str] = []
     monkeypatch.setattr(
         tdq_rust_cli,
         "try_run_rust_cli",
-        lambda sub, _args, **_kw: write_calls.append(sub) or (0, "", ""),
+        lambda sub, _args, **_kw: write_calls.append(sub) or None,
     )
     tdq_state.cli(["set", "phase=analyze"])
     tdq_state.cli(["pause", "--loai", "dau-vao-user", "--ly-do", "waiting"])
     tdq_state.cli(["resume"])
     tdq_state.cli(["reset"])
     tdq_state.cli(["init", "2026-11-28-1400-fresh", "nhanh", "--bo-qua-lsp", "test"])
-    assert write_calls == []
+    assert write_calls == ["state", "state", "state", "state", "state"]
+    final_st = json.loads((tmp_path / "docs" / "tdq" / "state.json").read_text(encoding="utf-8"))
+    assert final_st["active_request"] == "2026-11-28-1400-fresh" and final_st["phase"] == "idle"
 
 
 def test_mcp_policy_wires_check_only_and_fallbacks(
@@ -429,19 +431,21 @@ def test_mcp_policy_wires_check_only_and_fallbacks(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """In AGY-Native v2.0.0, mcp_policy check runs user-trust policy directly in Python."""
+    """mcp_policy delegates to Rust `mcp` first and falls back cleanly to Python when None."""
     import mcp_policy
     import tdq_rust_cli
 
     monkeypatch.setenv("TDQ_USER_MCP_POLICY", str(tmp_path / "user-mcp-policy.json"))
+    monkeypatch.setenv("TDQ_RUST_CLI", "0")
     assert mcp_policy.main(["check", "tdq-workflow-agy_lsp", "find_symbol", "--cwd", str(tmp_path), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["decision"] == "allow"
 
-    non_check: list[str] = []
-    monkeypatch.setattr(tdq_rust_cli, "try_run_rust_cli", lambda sub, *_a, **_kw: non_check.append(sub) or None)
+    routed: list[str] = []
+    monkeypatch.delenv("TDQ_RUST_CLI", raising=False)
+    monkeypatch.setattr(tdq_rust_cli, "try_run_rust_cli", lambda sub, *_a, **_kw: routed.append(sub) or None)
     assert mcp_policy.main(["approve", "srv", "tool_a", "--cwd", str(tmp_path), "--json"]) == 0
     assert mcp_policy.main(["reset", "--cwd", str(tmp_path), "--json"]) == 0
-    assert non_check == []
+    assert routed == ["mcp", "mcp"]
 
 
 def test_tdq_domains_wires_route_only_and_fallbacks(
@@ -657,7 +661,7 @@ def test_real_rust_binary_symmetry_across_all_seven_scripts(
         cwd=proj,
         env={**env_rust, "TDQ_LOG": "1"},
     )
-    assert b"mcp_policy:" in logged_mcp.stderr
+    assert b"mcp-policy:" in logged_mcp.stderr or b"mcp_policy:" in logged_mcp.stderr
 
     # 3. tdq_domains.py: ASCII route + non-ASCII Vietnamese delegation parity
     for prompt in ("fix react component bug", "s\u1eeda l\u1ed7i react component"):

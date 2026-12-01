@@ -349,12 +349,12 @@ class LuatVaKhuon(unittest.TestCase):
 
     def test_khuon_report_co_bang_thoi_gian(self):
         noi_dung = self.doc("skills", "tdq-qc-report", "references", "report-template.md")
-        self.assertIn("tdq_timing.py show", noi_dung)
+        self.assertTrue("tdq timing show" in noi_dung or "tdq_timing.py show" in noi_dung)
         self.assertIn("Wall clock", noi_dung)
 
     def test_status_co_dong_dong_ho(self):
         noi_dung = self.doc("skills", "tdq-deep", "SKILL.md")
-        self.assertIn("tdq_timing.py status", noi_dung)
+        self.assertTrue("tdq timing status" in noi_dung or "tdq_timing.py status" in noi_dung)
 
     def test_cong_thuc_slug_moi_o_moi_noi(self):
         """Mọi chỗ in công thức slug phải có HHMM — sót một chỗ là chuẩn mới trôi."""

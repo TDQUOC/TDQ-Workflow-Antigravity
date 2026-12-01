@@ -16,16 +16,16 @@ For all Spec Previews, Report HTML deliverables, and the Master Architecture Por
 - Mandatory **Richness Gate** (`strict=True`): every node MUST have a real `natural_explanation.summary` (`>= 15` chars, never equal to `title`), non-empty `what_goes_where` or `why_it_exists`, valid `target_node_id` links, and technical metadata (`tech_stack`, `algorithm`, or `io_contract`). Multi-node root/complex nodes require `sub_flow.steps`, and every leaf step (`sub_flow.steps` without `target_node_id`) must carry a real `summary` (`>= 10` chars).
 
 ```sh
-py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_archify.py" render --type drilldown --candidate "docs/tdq/artifacts/<slug>/preview-drilldown.json" --out "docs/tdq/spec/<slug>-preview.html" --document "docs/tdq/spec/<slug>.md" --request "<slug>" --lane full --evidence-kind planned
-py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_archify.py" verify --document "docs/tdq/spec/<slug>.md" --manifest "docs/tdq/spec/<slug>-preview.manifest.json"
-py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_doc_server.py" url "docs/tdq/spec/<slug>.md" "docs/tdq/spec/<slug>-preview.html"
+tdq archify render --type drilldown --candidate "docs/tdq/artifacts/<slug>/preview-drilldown.json" --out "docs/tdq/spec/<slug>-preview.html" --document "docs/tdq/spec/<slug>.md" --request "<slug>" --lane full --evidence-kind planned
+tdq archify verify --document "docs/tdq/spec/<slug>.md" --manifest "docs/tdq/spec/<slug>-preview.manifest.json"
+tdq doc url "docs/tdq/spec/<slug>.md" "docs/tdq/spec/<slug>-preview.html"
 ```
 
 Always show the clickable `file:///` link and the live Tailscale/LAN HTTP URL side by side when presenting any `.html` or `.md` file in chat.
 
 ## Legacy Optional Fallback (`--type explainer`)
 
-When a legacy Archify native explainer (`truoc-sau.archify.md`) is explicitly requested, check Node/Archify (`tdq_archify.py check`), put `@meta locale=en` right under the title, skip `lane` rows, and render with `--type explainer`. Finish the spec's content before rendering/binding; any later content edit requires rerendering and rebinding before presentation. Plan references the approved preview and manifest rather than creating another design.
+When a legacy Archify native explainer (`truoc-sau.archify.md`) is explicitly requested, check Node/Archify (`tdq archify check`), put `@meta locale=en` right under the title, skip `lane` rows, and render with `--type explainer`. Finish the spec's content before rendering/binding; any later content edit requires rerendering and rebinding before presentation. Plan references the approved preview and manifest rather than creating another design.
 
 ## Approval Gate
 
