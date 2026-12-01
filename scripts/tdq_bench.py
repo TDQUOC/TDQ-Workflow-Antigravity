@@ -332,12 +332,12 @@ def _git(cwd, *args, check=True):
 
 def _team(repo, *args, wt=None):
     """Run tdq_team.py on the temp repo. Returns (seconds, returncode, stdout)."""
-    env = dict(os.environ, TDQ_PROJECT_DIR=repo, TDQ_LOG="0")
+    env = dict(os.environ, TDQ_PROJECT_DIR=repo, TDQ_LOG="0", PYTHONDONTWRITEBYTECODE="1")
     if wt:
         env["TDQ_WORKTREE_DIR"] = wt
     bat_dau = time.perf_counter()
     proc = subprocess.run(
-        [sys.executable, os.path.join(SCRIPTS_DIR, "tdq_team.py"), *args],
+        [sys.executable, "-B", "-X", "utf8", os.path.join(SCRIPTS_DIR, "tdq_team.py"), *args],
         capture_output=True,
         encoding="utf-8", errors="replace", text=True, timeout=GIT_TIMEOUT, env=env)
     return time.perf_counter() - bat_dau, proc.returncode, proc.stdout + proc.stderr
