@@ -119,15 +119,15 @@
     "docs/tdq/models/registry/nodes/verify_vision_diff.json"
   ],
   "source_files": {
-    "agents/tdq-explorer.md": "86b7621f8d934d0fbf740171c00308355d7287e823ebec1f02f0b83448abd65d",
+    "agents/tdq-explorer.md": "514652053548f9e184ea8e007c7a4330253709da71cc52c04c94089d61f06eca",
     "agents/tdq-implementer.md": "bf4a8eb7e1e69fd636338c34cf756cfe4d30698e36cf676fd69c6ffb643c31ae",
     "agents/tdq-qc-tester.md": "b301d6bb67b939f3594f4ceb7d76dbe7dce30547d9eb64a093bf5216016db4fc",
-    "agents/tdq-reviewer.md": "2a1c0940b1a0dbf9af787891124850139ed6f84ec8d9f2948aef1b14f98a8519",
+    "agents/tdq-reviewer.md": "5d197691615e43272af6e8c72ad3068f1ab125bd00e214dc11163024200f10c4",
     "docs/tdq/models/hooks-and-gates.json": "e0c2991e67d1414ede9d95c82b67814339bb0543ef9585d9cc0e068a9efe2614",
     "docs/tdq/models/optimization-report.json": "ef83b7effbcb1c3b7062f61cad2b58a9a3f657ee3b5add9ed9d4b2fc4acce2ac",
     "docs/tdq/models/overview.json": "36422966c09ac48c600469ed0ceb2646dc6de7506a1397018ea71ed0da95b746",
     "docs/tdq/models/pipeline-lifecycle.json": "15c8bdede572f4eebed294b93d2c2a3545c85d87b9811dd1305b8bf4d2574bc1",
-    "docs/tdq/models/registry/index.json": "3fbf37fbed9fab06e49a33ff92bb68a1f0e64fadb375412604daa8f90cd209a0",
+    "docs/tdq/models/registry/index.json": "bce51fbfd515d59de833df6b3266959934839090f621e8b0ab30b42d956a0ce1",
     "docs/tdq/models/registry/nodes/arch_delivery_engine.json": "a5668485a02834ab104b5e8bc354fcde92a494606fe3cfa93acaf4c53be09c93",
     "docs/tdq/models/registry/nodes/arch_incremental_sync.json": "277ff26347026fe796f1de3aaeae5ae88c31518ee33bf50f220b652c03b5cd1e",
     "docs/tdq/models/registry/nodes/arch_lsp_ladder.json": "9dcdc80413fd53719773e14113d67f9e77e3cfaa68a9c4cea9b43b1f604bfe97",
@@ -140,12 +140,12 @@
     "docs/tdq/models/registry/nodes/detail_stop_unfinished_check.json": "60df0ac3fc8253633126db09093131d42f5248eb9a1680e4e74c427e19a3cac0",
     "docs/tdq/models/registry/nodes/detail_tree_sitter_sha256.json": "46430e9460c10409e439f54c1f9cfef2b42e8acdd9c20f24619bb876d5194056",
     "docs/tdq/models/registry/nodes/flow_hooks_gates.json": "ce605f3a795b91cf1d63a494584a2796afaf7f62479a59a1a6c742b532293dc8",
-    "docs/tdq/models/registry/nodes/flow_master_pipeline.json": "ef79bd65e9de11fca60bfd25f2e764ebdaf420b275b96567fc8d6bbc34a92a9e",
+    "docs/tdq/models/registry/nodes/flow_master_pipeline.json": "12b576ebf2d6762feb414110a04bbbf103f28a063a17ad101bdd0955bf3b369f",
     "docs/tdq/models/registry/nodes/flow_pipeline_lifecycle.json": "68261fbdeb9000a58f72c61cd1dbdf9e67b76c20c95fbe44308afe6c6582ae80",
     "docs/tdq/models/registry/nodes/flow_rust_cli.json": "afd49aa3416e30caae1c52783302493708d6a8c2a48c035f065b2de15ad0e1d5",
     "docs/tdq/models/registry/nodes/flow_search_archify.json": "2ceb98bb03014cc994f5e559485182f9b39abcfbd059e03dc90bb629e2509d4c",
     "docs/tdq/models/registry/nodes/flow_setup_mcp_verify.json": "79f587635dcdcb58c778bd08273617d977d96cefdbf768c88726e39097a40b54",
-    "docs/tdq/models/registry/nodes/flow_system_overview.json": "595ac231a8f6c211916368bc1ba3189a007eed934911e1cbe5d976e968c1834e",
+    "docs/tdq/models/registry/nodes/flow_system_overview.json": "cc983cbe018fac85765f4f7b289f677bf806f778bacd1b23584cc47e05a314d9",
     "docs/tdq/models/registry/nodes/gate_command_rtk.json": "7c5952ba7ad1e0f744765b363b76d0715407cd9d9e68646bdae42b5ce4305c03",
     "docs/tdq/models/registry/nodes/gate_deny_handler.json": "39eac1fefcd3bb9331eb40fb76f85bb0f33272c33f0afd0d907261236141c660",
     "docs/tdq/models/registry/nodes/gate_edit_guard.json": "7f07f227a816ce7f4a164e5e3a35300be3d45124799c17fe8ea7d3022a027652",
@@ -190,7 +190,7 @@
     "docs/tdq/models/registry/nodes/sys_config_domains.json": "4caedced0e4c5cfd608aef4013bba370bbdbb3ba186da95ff0e361762a1ef6ac",
     "docs/tdq/models/registry/nodes/sys_debt_markers.json": "2b668c287e759ed1474254ce81e03a0fc21867c9b497647e75ad2751a79626c4",
     "docs/tdq/models/registry/nodes/sys_knowledge_debt.json": "bc3ef435bbe3feceb884961a2b37183b8b04dd9ffb9484fa80487e00f3e13c21",
-    "docs/tdq/models/registry/nodes/sys_rules_core.json": "3a3986f6468ce7912ae897e05b8ffe9d22f62820ef053975939d7b9139e32d5f",
+    "docs/tdq/models/registry/nodes/sys_rules_core.json": "4237782151a8e0dedf95be09e25081716e8b7df869bb82e5ff9f453a983a048e",
     "docs/tdq/models/registry/nodes/sys_rules_domain_mcp.json": "4fd15aebffc6b7c5c41429bde1abe099235ebbd2706e93bfa2539adb1c421945",
     "docs/tdq/models/registry/nodes/sys_rules_lang_app.json": "9bef982ddc65a3c92eacdc274def8672c20cf8f0c62a0616b08e9b282a82bc8e",
     "docs/tdq/models/registry/nodes/sys_rules_lang_infra.json": "d747ee82d6aa0bb5afd812a1fbaa4d560b7bca1b9755b6b547202b41bf1d32fd",
@@ -206,8 +206,8 @@
     "docs/tdq/models/runtime-verification.json": "6cdfbc0286fe2098905d2ca3fc35f267482d34a17e2148faed1971d93cd0e90e",
     "docs/tdq/models/search-and-archify.json": "da28a34fe219d0ad42fac31aa775d95a84fa17834b6bc6be714232df14d1906a",
     "hooks/rust/tdq-dispatch/.cargo/config.toml": "e36953627875c7fb2dd175c5540807ba093659baf907c6a9723fa01b02b3b195",
-    "hooks/rust/tdq-dispatch/Cargo.lock": "850721d5b1b5be976ccae1e6f2bd92f5c7332c1f4d8080056b2c3edd3efee676",
-    "hooks/rust/tdq-dispatch/Cargo.toml": "14a4051d095553c17c107cb9c0f8085776bd9d078492d25903a9ca23351db65e",
+    "hooks/rust/tdq-dispatch/Cargo.lock": "dab216bf067f22c2a2b9cba2325cbde5ca7d21eb37546136adf4c827e714c280",
+    "hooks/rust/tdq-dispatch/Cargo.toml": "09fbb9781dbe86138c769389b95eca38df4fd3993f41a93af3eb27d976a0051d",
     "hooks/rust/tdq-dispatch/build.rs": "f1d38a9eefb59e29d8439c4e0d51d79230b148a69803e626ea9f53826b459124",
     "hooks/rust/tdq-dispatch/src/cli/archify_status.rs": "0980871fb1f3193dcd3e84812dea4313efdf3b3aec4b7961dc24f0311084abdd",
     "hooks/rust/tdq-dispatch/src/cli/ccr_hash.rs": "a68aec216d17dc4c8d7404c72b0633c40a1ec04f39012692753139719e479114",
@@ -243,7 +243,7 @@
     "plugins/tdq-workflow-agy/agents/tdq-implementer.md": "bf4a8eb7e1e69fd636338c34cf756cfe4d30698e36cf676fd69c6ffb643c31ae",
     "plugins/tdq-workflow-agy/agents/tdq-qc-tester.md": "b301d6bb67b939f3594f4ceb7d76dbe7dce30547d9eb64a093bf5216016db4fc",
     "plugins/tdq-workflow-agy/agents/tdq-reviewer.md": "5d197691615e43272af6e8c72ad3068f1ab125bd00e214dc11163024200f10c4",
-    "plugins/tdq-workflow-agy/rules/AGENTS.md": "83c1512943d94ef741cae656f2607205419530b78e8d2d0dd9f8ea1329e12b73",
+    "plugins/tdq-workflow-agy/rules/AGENTS.md": "a33334547a339fda7e446b7811448a389b5e7f19c26d827b3b033df81ba8979b",
     "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md": "3f4d926b4d8a7cc5b8c95214a3ad6dd7d033f22e7e01d1e96d92e24b4c915bdf",
     "plugins/tdq-workflow-agy/rules/domain-git-safety.md": "733d65412c6523e51c100a42fdf695b0d34df58588e51993dafa500b5e05eb1c",
     "plugins/tdq-workflow-agy/rules/domain-mcp-first.md": "81a1aa7804ffef313fcceb1f87eb5891831689aa9f70dc7651d4f17c1e2947cf",
@@ -334,7 +334,7 @@
     "scripts/tdq_plan_scaffold.py": "6c064695ea121bca88da2d1a63cfdc6691ddcfd41ba51797b7e967b142c6f4b1",
     "scripts/tdq_readiness.py": "f6c956ae3a48b3f84d54d08b4423f4f5f48ca44aeda1dd213f6007a3df0a7ab1",
     "scripts/tdq_runtime_bench.py": "4b6f63a74f48ad79f0681a188a2a377c268471b751815d434e1c67a5e4cd0728",
-    "scripts/tdq_rust_cli.py": "acb25755fb7cbc510111e759d0f5d7da9a13146754e96ba52786f20b69094a8b",
+    "scripts/tdq_rust_cli.py": "ec252e46bad82c8d18ff2acea861f7a2b9efc8c12ba404a3d0076c255aed2336",
     "scripts/tdq_setup.py": "f7d551d4b70736ca454557134857a836fb65f25a3f8fdf7b85a02630437d962e",
     "scripts/tdq_setup_probe.mjs": "1cd997c373ccb8b99ab1be087d1c1ce4b2e7b5a0497c9489172d3104e4ca09e5",
     "scripts/tdq_setup_state.py": "e9d169fcfa06e3682195502d136b4c9771b2a89f98918024037ee4b20753a893",
@@ -358,22 +358,22 @@
     "scripts/token_audit.py": "33ae449bc3ef00e3f488f48f0f5d49f799ac0e5bc8f9c586316fa256bcae8165",
     "scripts/token_budget.py": "0b992614ea3ff5c66eec9c52815e994b771524d5f7ff3a56d1c2bd6cf12a66f4",
     "scripts/utf8_io.py": "892385782b4fabf5ecf378be2be06d3b011c4ee72acb2006da106bdcbf4f0119",
-    "skills/tdq-deep/SKILL.md": "c641aec897a9a01b3835707557ba131b0a9f514bbef42e56fc29a27f079bc164",
-    "skills/tdq-deep/references/analyze-research.md": "ab6f7e35bd0c56c4e8fe33f8e46855661212d3692c53f3cb3a60e8a2649eef53",
-    "skills/tdq-deep/references/build-quality.md": "d84ce091ab5aae401baf3b2bebca5448d572bb0c86ad84311b8ac3bd0e8b3bed",
-    "skills/tdq-deep/references/governance-addons.md": "d3a4c128deb07f97bcbe50c8412b823877403af0bdae75e48df4f6666ca24f15",
-    "skills/tdq-deep/references/interview.md": "83faf72764f342b777471eb93c308092f986bac31ab281de6d79116431e4bf7e",
-    "skills/tdq-deep/references/soul.md": "b41fd50081c58d863c5a9858035a5ec311e59826c2adb8f2667f68dbb1264d53",
-    "skills/tdq-plan/SKILL.md": "03e44cf70574568c6961da340602ab91ed6939be6bb3fc277790cdbd34c568f3",
-    "skills/tdq-plan/references/plan-template.md": "caf70e7fb72ee6d7cd0f20b3b2d618b3fb18d77a66677be7e32f4919c7d1eafe",
-    "skills/tdq-qc-report/SKILL.md": "47d4e3b953ad4aa82f157f86a13303e0e998a257489fca2f85e1ec0bf4cb4840",
-    "skills/tdq-qc-report/references/qc.md": "1128ce4cce81d0e2f1115c0b3fab213c2645cec3b5e2628e1e2bc80cfa8945f8",
-    "skills/tdq-qc-report/references/report-template.md": "75d45600baa6172fc72bd9930a3d2c7764489809e6ceb572601780d03c76041a",
+    "skills/tdq-deep/SKILL.md": "2f6b8ae7ed3e35dd65b3db877e32e48b38f93dbe45902cc68b2cd2fbcc547726",
+    "skills/tdq-deep/references/analyze-research.md": "cd875c56630d2a47ebaf5d668bcbbf17ee3f13cebbca157bd3247148cab489af",
+    "skills/tdq-deep/references/build-quality.md": "4dfb153f62eeb9524a5d2f12b73940b5c6c9716138ced30fd354c18b9b8c358c",
+    "skills/tdq-deep/references/governance-addons.md": "12ddce99ba07762d93a04ec0e494a67a229a03aadeb7c400f55bd63c33698c40",
+    "skills/tdq-deep/references/interview.md": "6aa6ebb4f29ddb23113821a466ec82b8469ae839d2a4b751b5f6192ca098343f",
+    "skills/tdq-deep/references/soul.md": "a1a9ca89850c76fd81405c7639e776ae3521f1a9470eb49fabc279c3c3bca9d1",
+    "skills/tdq-plan/SKILL.md": "e4778392b9c9781b596f7bf12fdd4e232d3e2a6f2c1ad801faaad3da88efddce",
+    "skills/tdq-plan/references/plan-template.md": "8fab93e0cef4ef8e0b8eaf36b5067912204a79a662d95b889d567829034e3ece",
+    "skills/tdq-qc-report/SKILL.md": "8098bbee6e62e60fc9f9f4b4415b8ddbbf45dfeba8bdddff80b81b3a6b2ece83",
+    "skills/tdq-qc-report/references/qc.md": "02010f7b198f21f0ca34e5ce987910ab8eb27e66a73f216290acd9482d279a2d",
+    "skills/tdq-qc-report/references/report-template.md": "89a43de9c73a739ae5733c80045a42073c9f8d666c3c906f173f7849d657cca3",
     "skills/tdq-setup/SKILL.md": "3378baa5607adc39c19dbf20ffb58c7acd67286725a74e8977573ed542ea9c00",
-    "skills/tdq-spec/SKILL.md": "c918ef1e069586ba1416e9e550995cd803f0931d1a3626906cb9a157be1c31a8",
+    "skills/tdq-spec/SKILL.md": "0c603767afca8ac987c0d9bfc517b5c7840b29717a28eb1f1dc5989f4c983316",
     "skills/tdq-spec/references/archify-ba.md": "138a2d18957d2b4c87e3c4b7730270d9c8ec00e57d1871ac2b143baa14968859",
-    "skills/tdq-spec/references/spec-template.md": "8ffaf4fdeeac09f2493c6a0a9d87a243ebec8c9179545f4664d9abc445950173",
-    "tests/test_agy_v2_budget.py": "1848fe651296e052150ea8c3e5428fa41c70e773c8d31a2878690caf46d91d63",
+    "skills/tdq-spec/references/spec-template.md": "754303dbc347aaba09fa12d16419b3050ca584247560b39075fef6090a4d2ac9",
+    "tests/test_agy_v2_budget.py": "9866690e6c05cdcdba85b877cbf80ba63eb1345cdeb841f2db0df4d995a67690",
     "tests/test_archify_finish.py": "5b1c0d6573318a8f65ee6abbb0e433c5fb60e20089fd7747c2195b74cd1fe7da",
     "tests/test_archify_model.py": "1aadb402d88a0d9c781ea84afa73dafed97feb571e44aa54c440967f13d7cd62",
     "tests/test_archify_pipeline.py": "8115ecd24b56da3110fd27597adde310581637f9a991e0530569fb64c7735dd4"
@@ -484,12 +484,12 @@
     "nodes/detail_stop_unfinished_check.json": "60df0ac3fc8253633126db09093131d42f5248eb9a1680e4e74c427e19a3cac0",
     "nodes/detail_tree_sitter_sha256.json": "46430e9460c10409e439f54c1f9cfef2b42e8acdd9c20f24619bb876d5194056",
     "nodes/flow_hooks_gates.json": "ce605f3a795b91cf1d63a494584a2796afaf7f62479a59a1a6c742b532293dc8",
-    "nodes/flow_master_pipeline.json": "ef79bd65e9de11fca60bfd25f2e764ebdaf420b275b96567fc8d6bbc34a92a9e",
+    "nodes/flow_master_pipeline.json": "12b576ebf2d6762feb414110a04bbbf103f28a063a17ad101bdd0955bf3b369f",
     "nodes/flow_pipeline_lifecycle.json": "68261fbdeb9000a58f72c61cd1dbdf9e67b76c20c95fbe44308afe6c6582ae80",
     "nodes/flow_rust_cli.json": "afd49aa3416e30caae1c52783302493708d6a8c2a48c035f065b2de15ad0e1d5",
     "nodes/flow_search_archify.json": "2ceb98bb03014cc994f5e559485182f9b39abcfbd059e03dc90bb629e2509d4c",
     "nodes/flow_setup_mcp_verify.json": "79f587635dcdcb58c778bd08273617d977d96cefdbf768c88726e39097a40b54",
-    "nodes/flow_system_overview.json": "595ac231a8f6c211916368bc1ba3189a007eed934911e1cbe5d976e968c1834e",
+    "nodes/flow_system_overview.json": "cc983cbe018fac85765f4f7b289f677bf806f778bacd1b23584cc47e05a314d9",
     "nodes/gate_command_rtk.json": "7c5952ba7ad1e0f744765b363b76d0715407cd9d9e68646bdae42b5ce4305c03",
     "nodes/gate_deny_handler.json": "39eac1fefcd3bb9331eb40fb76f85bb0f33272c33f0afd0d907261236141c660",
     "nodes/gate_edit_guard.json": "7f07f227a816ce7f4a164e5e3a35300be3d45124799c17fe8ea7d3022a027652",
@@ -534,7 +534,7 @@
     "nodes/sys_config_domains.json": "4caedced0e4c5cfd608aef4013bba370bbdbb3ba186da95ff0e361762a1ef6ac",
     "nodes/sys_debt_markers.json": "2b668c287e759ed1474254ce81e03a0fc21867c9b497647e75ad2751a79626c4",
     "nodes/sys_knowledge_debt.json": "bc3ef435bbe3feceb884961a2b37183b8b04dd9ffb9484fa80487e00f3e13c21",
-    "nodes/sys_rules_core.json": "3a3986f6468ce7912ae897e05b8ffe9d22f62820ef053975939d7b9139e32d5f",
+    "nodes/sys_rules_core.json": "4237782151a8e0dedf95be09e25081716e8b7df869bb82e5ff9f453a983a048e",
     "nodes/sys_rules_domain_mcp.json": "4fd15aebffc6b7c5c41429bde1abe099235ebbd2706e93bfa2539adb1c421945",
     "nodes/sys_rules_lang_app.json": "9bef982ddc65a3c92eacdc274def8672c20cf8f0c62a0616b08e9b282a82bc8e",
     "nodes/sys_rules_lang_infra.json": "d747ee82d6aa0bb5afd812a1fbaa4d560b7bca1b9755b6b547202b41bf1d32fd",
@@ -547,7 +547,7 @@
     "nodes/verify_test_engine.json": "d6ece645897f1fbce5f3c5801ae6371b1a353b52477a6c3095886accf83e4fd3",
     "nodes/verify_test_reporting.json": "9cb3263b49334af5eba9ce0fa0c38b011d6fd0a06a8b76dc79a0cff296776971",
     "nodes/verify_vision_diff.json": "4e231f562de900125ebd5405d41e787b7d193d373838f24bde31b8d2427233b2",
-    "registry-bundle.js": "bb3f65324727d7d414c8a395076b2cc65af33daf2505479889c770486a9d3ae2"
+    "registry-bundle.js": "ef5b6b1c16b6becf045bc0c92380731337e2fa048faef075f63b7e932b30c6c5"
   },
   "views": [
     {
@@ -648,7 +648,7 @@
         "bytes": 4128
       },
       "artifact": {
-        "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.4d556ba8a7424451a7b7a9aaf3269213\\pipeline-lifecycle.html",
+        "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.98e8f00f350a4c859e86057af79026c9\\pipeline-lifecycle.html",
         "sha256": "71a30a835c55ce430f5bde38452b25f274ad8f6bfe56c42b819648f13f522b8d",
         "bytes": 824757
       },
@@ -665,12 +665,12 @@
         "truncated": false
       },
       "evidence": {
-        "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.4d556ba8a7424451a7b7a9aaf3269213\\pipeline-lifecycle.finalize.json",
-        "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.4d556ba8a7424451a7b7a9aaf3269213\\pipeline-lifecycle.finalize-summary.json",
-        "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.4d556ba8a7424451a7b7a9aaf3269213\\pipeline-lifecycle.browser-check.json"
+        "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.98e8f00f350a4c859e86057af79026c9\\pipeline-lifecycle.finalize.json",
+        "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.98e8f00f350a4c859e86057af79026c9\\pipeline-lifecycle.finalize-summary.json",
+        "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.98e8f00f350a4c859e86057af79026c9\\pipeline-lifecycle.browser-check.json"
       },
       "visualReview": "not-requested",
-      "durationMs": 2982,
+      "durationMs": 2957,
       "browserCheck": {
         "requested": true,
         "ran": true
@@ -689,7 +689,7 @@
         "bytes": 4663
       },
       "artifact": {
-        "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.4d556ba8a7424451a7b7a9aaf3269213\\search-and-archify.html",
+        "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.98e8f00f350a4c859e86057af79026c9\\search-and-archify.html",
         "sha256": "b8c61b7c7b928309fe3c274247065ea51be1e87721553f9fef2c33758219f33e",
         "bytes": 824633
       },
@@ -706,12 +706,12 @@
         "truncated": false
       },
       "evidence": {
-        "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.4d556ba8a7424451a7b7a9aaf3269213\\search-and-archify.finalize.json",
-        "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.4d556ba8a7424451a7b7a9aaf3269213\\search-and-archify.finalize-summary.json",
-        "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.4d556ba8a7424451a7b7a9aaf3269213\\search-and-archify.browser-check.json"
+        "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.98e8f00f350a4c859e86057af79026c9\\search-and-archify.finalize.json",
+        "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.98e8f00f350a4c859e86057af79026c9\\search-and-archify.finalize-summary.json",
+        "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.98e8f00f350a4c859e86057af79026c9\\search-and-archify.browser-check.json"
       },
       "visualReview": "not-requested",
-      "durationMs": 3423,
+      "durationMs": 2899,
       "browserCheck": {
         "requested": true,
         "ran": true
@@ -730,7 +730,7 @@
         "bytes": 4900
       },
       "artifact": {
-        "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.4d556ba8a7424451a7b7a9aaf3269213\\hooks-and-gates.html",
+        "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.98e8f00f350a4c859e86057af79026c9\\hooks-and-gates.html",
         "sha256": "a802cd6ae2f5f2a3d444eec7cdfb4db63fa367f20595fb4575d4288964a2da9d",
         "bytes": 823086
       },
@@ -747,12 +747,12 @@
         "truncated": false
       },
       "evidence": {
-        "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.4d556ba8a7424451a7b7a9aaf3269213\\hooks-and-gates.finalize.json",
-        "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.4d556ba8a7424451a7b7a9aaf3269213\\hooks-and-gates.finalize-summary.json",
-        "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.4d556ba8a7424451a7b7a9aaf3269213\\hooks-and-gates.browser-check.json"
+        "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.98e8f00f350a4c859e86057af79026c9\\hooks-and-gates.finalize.json",
+        "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.98e8f00f350a4c859e86057af79026c9\\hooks-and-gates.finalize-summary.json",
+        "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.98e8f00f350a4c859e86057af79026c9\\hooks-and-gates.browser-check.json"
       },
       "visualReview": "not-requested",
-      "durationMs": 3823,
+      "durationMs": 3666,
       "browserCheck": {
         "requested": true,
         "ran": true
@@ -771,7 +771,7 @@
         "bytes": 4891
       },
       "artifact": {
-        "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.4d556ba8a7424451a7b7a9aaf3269213\\runtime-verification.html",
+        "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.98e8f00f350a4c859e86057af79026c9\\runtime-verification.html",
         "sha256": "1baa8767763441c77436fba4151fe3ec992831404dceae7643a23b0548bc679a",
         "bytes": 822816
       },
@@ -813,12 +813,12 @@
         "truncated": false
       },
       "evidence": {
-        "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.4d556ba8a7424451a7b7a9aaf3269213\\runtime-verification.finalize.json",
-        "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.4d556ba8a7424451a7b7a9aaf3269213\\runtime-verification.finalize-summary.json",
-        "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.4d556ba8a7424451a7b7a9aaf3269213\\runtime-verification.browser-check.json"
+        "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.98e8f00f350a4c859e86057af79026c9\\runtime-verification.finalize.json",
+        "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.98e8f00f350a4c859e86057af79026c9\\runtime-verification.finalize-summary.json",
+        "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.98e8f00f350a4c859e86057af79026c9\\runtime-verification.browser-check.json"
       },
       "visualReview": "not-requested",
-      "durationMs": 3477,
+      "durationMs": 3239,
       "browserCheck": {
         "requested": true,
         "ran": true
@@ -940,7 +940,7 @@
       "hash": "7453438e027e2d288725677d1d5b819a9f9ca8766ae2d9d5cc857aaf9cfd9f3b"
     },
     "slice-flow-master-pipeline": {
-      "hash": "373576e2d9f8f5c01bbe41bfddfd5218113d7c7507fbc5f2c3776b898399e1b2"
+      "hash": "2d7599696d636c50e14da4f3c4f4aff35072a5610699f9e1ddf0ac711673a796"
     },
     "slice-flow-pipeline-lifecycle": {
       "hash": "8dd8bffc2362ad0cbad7c46b59f60dbbfcb605865ef962053af711033687d8bc"
@@ -955,7 +955,7 @@
       "hash": "7f3bea2b5d15ee5b5d6e8f289e188fe323da4f20ce23d72251ba202b5b3d8bd1"
     },
     "slice-flow-system-overview": {
-      "hash": "7181d64339d8c3f091de631d6f9c4932614d77954c7e9f4322a89444e8ead3fb"
+      "hash": "b9c6aee99673d9f91e265c5698958c087998c1da6c87fb7a6149829a325a9d0d"
     },
     "slice-gate-command-rtk": {
       "hash": "709b8de42298b29f4098438fe9e5060cf1d3cee1e472106adb8b397e44b5acdf"
@@ -1024,7 +1024,7 @@
       "hash": "8a7156b76650329ab3ae494cf44de6e4e12c58fb4fbbcc22742cc02d8448df20"
     },
     "slice-sys-rules-core": {
-      "hash": "8c01e8de9e96ecf8079979d621868ab08ae890d836e85d9592c14b83a10f2d37"
+      "hash": "467c8a0ee10042fa781c13838906ee971d7049d981fe376d127a1d821a668c4c"
     },
     "slice-sys-skills-pack": {
       "hash": "05ae22f87eb9413ffb05788cd0d61b404973a69bf6de4e7d8f72e48bcf818442"

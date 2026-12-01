@@ -108,5 +108,5 @@ Transcript attribution: project_window. Complete covers selected supported obser
 - **Tóm tắt:** Khôi phục năm trụ cột hành vi cốt lõi của TDQ Workflow (`Ambiguity Gate`, `Research Anytime`, phỏng vấn hai tầng, thi công E2E một mạch và chuẩn `TDQ:GON`) mà vẫn giữ `AGENTS.md = 2,463 B` LF, Always-on `= 3,538 B`, `5` skills, `4` agents và `5` hook entries / `3` events (`version "2.1.0"`). · **Trước/Sau:** [docs/tdq/reports/2026-12-01-1546-restore-tdq-core-behavior.html](docs/tdq/reports/2026-12-01-1546-restore-tdq-core-behavior.html) · **Đã kiểm:** `tdq_meta_gate.py` `PASS (4/4)`, `smoke-e2e --changed` `177 passed`, `pytest -n 8` `2,972 passed, 6 skipped` (QC Vòng 2), `cargo clippy` `0` cảnh báo, `cargo test --locked` `119/119` trên 3 OS, `agy plugin validate --strict` PASS (`0 .pyc`), `tdq archify status` `current` (`123/123`). · **Rủi ro hồi quy:** Khóa bởi `tests/test_core_behavior_recovery.py`, `tests/test_doc_lint_r19.py`, `tests/test_rust_parity_doc_lint.py`, `tests/test_tdq_log_rust_cli.py`, và 119 Rust unit tests.
 <!-- tdq-archify-binding:start -->
 <!-- manifest: 2026-12-01-1546-restore-tdq-core-behavior.manifest.json -->
-<!-- manifest_digest: ec4c34ea3b67849d1bcc4ba602cd94c59364b4758f2eb2abe547c5dec101e0a4 -->
+<!-- manifest_digest: 15e0c3abb1ece465ab6c6f9b79b7529aa4833e20f46b9a4ec974769a1244bd7a -->
 <!-- tdq-archify-binding:end -->

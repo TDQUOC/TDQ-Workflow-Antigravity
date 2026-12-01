@@ -5,18 +5,18 @@ from pathlib import Path
 
 from .common_utils import EXCLUDED_SCRIPTS, make_rule_markdown, write_utf8
 
-PLUGIN_VERSION = "2.1.0"
+PLUGIN_VERSION = "2.2.0"
 
 
 def generate_plugin_json(plugin_root: Path) -> None:
-    """Write Antigravity-native plugin.json at plugin root (AGY-Native v2.1.0)."""
+    """Write Antigravity-native plugin.json at plugin root (AGY-Native v2.2.0)."""
     payload = {
         "name": "tdq-workflow-agy",
         "displayName": "TDQ Workflow (Antigravity)",
         "version": PLUGIN_VERSION,
         "repository": "https://github.com/TDQUOC/TDQ-Workflow-Antigravity",
         "description": (
-            "AGY-Native v2.1.0 engineering workflow for Google Antigravity: zero-ceremony Fast Path, "
+            "AGY-Native v2.2.0 engineering workflow for Google Antigravity: zero-ceremony Fast Path, "
             "guided Deep Path (analyze -> spec -> plan -> implement -> QC -> report), direct O(1) Rust hooks, "
             "LSP-first search, and Archify deliverables."
         ),
@@ -75,7 +75,7 @@ def _hook_cmd(bin_cmd: str, event_args: str) -> dict[str, str]:
 
 
 def generate_hooks_json(plugin_root: Path, bin_cmd: str | None = None) -> None:
-    """Write top-level Antigravity v2.1.0 hooks.json (5 entries across 3 O(1) Rust events)."""
+    """Write top-level Antigravity v2.2.0 hooks.json (5 entries across 3 O(1) Rust events)."""
     resolved_bin = bin_cmd if bin_cmd else _default_dispatch_bin()
     pre_tool_entries = (
         (
