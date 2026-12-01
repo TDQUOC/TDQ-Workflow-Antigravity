@@ -45,12 +45,12 @@
       "end_line": 3299
     },
     {
-      "path": "scripts/tdq_worktree_registry.py",
+      "path": "scripts/tdq_bench.py",
       "line": 1,
-      "end_line": 331
+      "end_line": 833
     },
     {
-      "path": "scripts/tdq_bench.py",
+      "path": "plugins/tdq-workflow-agy/scripts/tdq_bench.py",
       "line": 1,
       "end_line": 833
     }

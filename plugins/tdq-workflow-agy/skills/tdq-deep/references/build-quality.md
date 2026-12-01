@@ -33,7 +33,7 @@ Apply two ordered passes: **Pass 1 (`TDQ:GON` existence)** first, then **Pass 2 
 Climb top-down and stop at the first rung holding without breaking the complexity floor:
 
 1. **Need to exist?** Skip speculative/inferred wrappers or abstractions and state why in 1 line.
-2. **Already in codebase? (Search Before Creating):** Call `LSP` `find_symbol` (name + 2 synonyms), then `tdq graphify query` or `Grep`. Creating near a match requires `Tạo mới thay vì dùng <path> vì <reason>` <!-- i18n-allow --> in the plan.
+2. **Already in codebase? (Search Before Creating):** Call `LSP` `find_symbol` (name + 2 synonyms), then Graphify graph query or `Grep`. Creating near a match requires `Tạo mới thay vì dùng <path> vì <reason>` <!-- i18n-allow --> in the plan.
 3. **Standard library:** Use stdlib instead of custom helpers.
 4. **Native platform feature:** Prefer DB constraints, CSS, or shell builtins over custom glue.
 5. **Installed dependency:** Reuse existing dependencies; never add a package for a few lines.

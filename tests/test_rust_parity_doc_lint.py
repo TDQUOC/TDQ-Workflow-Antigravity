@@ -43,8 +43,8 @@ def _resolve_rust_bin() -> Path:
         for name in _exe_names():
             candidates.append(Path(cargo_target) / "release" / name)
     for name in _exe_names():
-        candidates.append(ROOT / "hooks" / "rust" / "tdq-dispatch" / "target" / "release" / name)
         candidates.append(ROOT / "plugins" / "tdq-workflow-agy" / "bin" / name)
+        candidates.append(ROOT / "hooks" / "rust" / "tdq-dispatch" / "target" / "release" / name)
     for cand in candidates:
         if cand.is_file():
             return cand
@@ -68,6 +68,7 @@ def _run_py(args: list[str], cwd: Path, tdq_log: str = "0") -> subprocess.Comple
 def _run_rust_tdq_lint(args: list[str], cwd: Path, tdq_log: str = "0") -> subprocess.CompletedProcess[str]:
     rust_bin = _resolve_rust_bin()
     env = dict(os.environ, TDQ_LOG=tdq_log, TDQ_RUST_CLI="1")
+    env.setdefault("TDQ_PLUGIN_ROOT", str(ROOT / "plugins" / "tdq-workflow-agy"))
     return subprocess.run(
         [str(rust_bin), "tdq", "lint", *args],
         cwd=str(cwd),
@@ -83,6 +84,7 @@ def _run_rust_tdq_lint(args: list[str], cwd: Path, tdq_log: str = "0") -> subpro
 def _run_rust_cli_direct(args: list[str], cwd: Path, tdq_log: str = "0") -> subprocess.CompletedProcess[str]:
     rust_bin = _resolve_rust_bin()
     env = dict(os.environ, TDQ_LOG=tdq_log, TDQ_RUST_CLI="1")
+    env.setdefault("TDQ_PLUGIN_ROOT", str(ROOT / "plugins" / "tdq-workflow-agy"))
     return subprocess.run(
         [str(rust_bin), "cli", "doc-lint", *args],
         cwd=str(cwd),

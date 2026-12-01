@@ -9,10 +9,7 @@ use crate::storage::{
 use std::path::Path;
 
 fn is_subagent_prompt(payload: &HookPayload, workspace_root: &Path, sid: &str) -> bool {
-    payload
-        .agent_type
-        .as_deref()
-        .is_some_and(|s| !s.trim().is_empty())
+    payload.effective_agent_type().is_some()
         || payload
             .agent_id
             .as_deref()

@@ -1,6 +1,6 @@
 # Report template
 <!-- muc-luc-dong:
-  Execution steps=6-46 · Report shape=47-98 · Check before presenting=99
+  Execution steps=6-25 · Report shape=26-56 · Check before presenting=57-59
 -->
 
 ## The execution steps

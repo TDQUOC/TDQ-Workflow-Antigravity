@@ -102,7 +102,7 @@ def sinh_plan(so_task, chong=0.0, phu_thuoc=0, ngay=None, phase=1):
         f"Ngày: {ngay} · Sinh bằng lệnh `dung-plan` của `scripts/tdq_bench.py`. "  # i18n-allow
         "Đây là bài thi, không phải việc thật.",  # i18n-allow
         "Soul: chất lượng > runtime > context cost · luật gốc: "  # i18n-allow
-        "skills/tdq-conventions/references/soul.md",
+        "skills/tdq-deep/references/soul.md",
         f"Mode thực thi: subagent — plan mẫu dựng để đo, không thi hành. "  # i18n-allow
         f"Tham số: chồng {chong}, phụ thuộc {phu_thuoc}.",  # i18n-allow
         "Trạng thái plan: MẪU (không duyệt, không thi hành)",  # i18n-allow
@@ -396,6 +396,23 @@ def _agent_stub(worktree, ma):
     return time.perf_counter() - bat_dau
 
 
+def _chay_task_mau(repo, wt, slug, plan_sao, so_task, mau):
+    """Run stubbed tasks, check, merge, and tick in the temp bench repo."""
+    for i in range(1, so_task + 1):
+        ma = f"T1.{i}"
+        worktree = os.path.join(wt, slug, ma.lower())
+        mau["t_task"].append(_agent_stub(worktree, ma))
+        for buoc, khoa, err_msg in (
+            ("kiem", "t_kiem", f"kiem {ma} reported an unexpected conflict"),
+            ("hop", "t_hop", f"hop {ma} failed"),
+        ):
+            giay, rc, ra = _team(repo, buoc, ma, wt=wt)
+            if rc != 0:
+                raise LoiThieuSo(f"{err_msg}: {ra.strip()}")
+            mau[khoa].append(giay)
+        mau["t_tick"].append(_do_tick(plan_sao, ma))
+
+
 def _do_mot_luot(so_task):
     """One full measuring round in the temp repo. Returns dict constant name → samples."""
     mau = {ten: [] for ten in HANG_SO}
@@ -405,22 +422,16 @@ def _do_mot_luot(so_task):
         slug = "2026-01-01-0000-plan-mau-bench"
         repo, rel = _dung_repo_tam(goc, slug, so_task)
         wt = os.path.join(goc, "worktrees")
-        # The tick is measured on a COPY of the plan: `tdq_team.py` locks the map to the plan sha,
-        # so editing the plan mid-round would kill the round itself. The copy holds identical
-        # content, so the I/O measured is still that of a real tick.
+        # Tick is measured on a copy: `tdq_team.py` locks the map to plan sha.
         plan_sao = os.path.join(goc, "plan-tick.md")
         shutil.copyfile(os.path.join(repo, rel), plan_sao)
-        giay, rc, ra = _team(repo, "phan-cong", wt=wt)
-        if rc != 0:
-            raise LoiThieuSo(f"phan-cong failed in the temp repo: {ra.strip()}")
-        chuan_bi = giay
-        giay, rc, ra = _team(repo, "kiem-ke", wt=wt)
-        if rc != 0:
-            raise LoiThieuSo(f"kiem-ke failed in the temp repo: {ra.strip()}")
-        chuan_bi += giay
-        giay_cum, _rc, _ra = _team(repo, "cum", wt=wt)
-        # t_phat of a wave = preparing the map + `cum` + `mo` for each task of the wave.
-        phat = chuan_bi + giay_cum
+        chuan_bi = 0.0
+        for step in ("phan-cong", "kiem-ke"):
+            giay, rc, ra = _team(repo, step, wt=wt)
+            if rc != 0:
+                raise LoiThieuSo(f"{step} failed in the temp repo: {ra.strip()}")
+            chuan_bi += giay
+        phat = chuan_bi + _team(repo, "cum", wt=wt)[0]
         for i in range(1, so_task + 1):
             ma = f"T1.{i}"
             giay, rc, ra = _team(repo, "mo", ma, wt=wt)
@@ -428,21 +439,8 @@ def _do_mot_luot(so_task):
                 raise LoiThieuSo(f"mo {ma} failed: {ra.strip()}")
             phat += giay
         mau["t_phat"].append(phat)
-        for i in range(1, so_task + 1):
-            ma = f"T1.{i}"
-            worktree = os.path.join(wt, slug, ma.lower())
-            mau["t_task"].append(_agent_stub(worktree, ma))
-            giay, rc, ra = _team(repo, "kiem", ma, wt=wt)
-            if rc != 0:
-                raise LoiThieuSo(f"kiem {ma} reported an unexpected conflict: {ra.strip()}")
-            mau["t_kiem"].append(giay)
-            giay, rc, ra = _team(repo, "hop", ma, wt=wt)
-            if rc != 0:
-                raise LoiThieuSo(f"hop {ma} failed: {ra.strip()}")
-            mau["t_hop"].append(giay)
-            mau["t_tick"].append(_do_tick(plan_sao, ma))
-        giay, _rc, _ra = _team(repo, "don", wt=wt)
-        mau["t_don"].append(giay)
+        _chay_task_mau(repo, wt, slug, plan_sao, so_task, mau)
+        mau["t_don"].append(_team(repo, "don", wt=wt)[0])
         return mau
     finally:
         if repo:

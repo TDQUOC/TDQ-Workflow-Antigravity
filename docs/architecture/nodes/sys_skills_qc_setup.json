@@ -8,7 +8,7 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "plugins/tdq-workflow-agy/skills/tdq-qc-report/SKILL.md:tdq-qc-report",
-    "ast_symbol_sha256": "b8b55686799603608bfa0b8a630a401f7997abbd1d17f1a463d790e46bc699e3",
+    "ast_symbol_sha256": "8098bbee6e62e60fc9f9f4b4415b8ddbbf45dfeba8bdddff80b81b3a6b2ece83",
     "span_binding": {
       "path": "plugins/tdq-workflow-agy/skills/tdq-qc-report/SKILL.md",
       "line": 1,

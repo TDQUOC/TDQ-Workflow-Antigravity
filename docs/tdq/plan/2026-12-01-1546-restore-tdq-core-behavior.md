@@ -3,7 +3,7 @@
 Ngày: 2026-12-01 · Spec: ../spec/2026-12-01-1546-restore-tdq-core-behavior.md (bản 1.0, ĐÃ DUYỆT)
 Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/references/soul.md
 Mode thực thi: subagent — mô phỏng trên 9 đầu việc qua 5 đợt (hệ số 1.5, phân công 6 việc và giữ 3 việc chạm tệp luật gốc) cho 15.3 phút theo đội so với 18.3 phút tuần tự, nhanh hơn 3.0 phút (~16.4%), kết hợp chạy song song các đợt tách biệt qua swarm trên Workspace branch (ĐỀ XUẤT, user chốt lúc duyệt)
-Trạng thái plan: ĐÃ DUYỆT (đang thi công)
+Trạng thái plan: HOÀN THÀNH <!-- i18n-allow -->
 
 > **Tóm tắt dễ hiểu:** Kế hoạch chia thành bốn giai đoạn để phục hồi quy trình phân tích, tra cứu, phỏng vấn và thi công liên tục. Kiến trúc mới giữ nguyên tốc độ xử lý nhanh. Đợt đầu sửa đồng loạt ba nhánh độc lập gồm quy tắc gốc, bốn tài liệu chuyên sâu theo pha và bộ kiểm tra đặc tả bằng Python. Đợt hai chạy song song nhánh cập nhật kỹ năng cùng mẫu giao diện với nhánh khóa phanh cơ học trong Rust. Cuối cùng hợp nhất khóa ngân sách, đồng bộ bản đồ tổng thể, biên dịch ba hệ điều hành và kiểm chứng toàn diện mức cao nhất.
 
@@ -109,7 +109,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
 
 ## P2 — Wave 2: Kỹ năng, Template, Manifest & Phanh Cơ học Rust + R19
 
-- [>] **T2.1** (e30m) Cập nhật 4 skill/template, `soul.md:65`, 2 agent (`tdq-explorer`/`tdq-reviewer`) + mirror LF, `plugin.json:6`, `hooks.json` (`|ask_question`) & `tools/patches/agy_manifests.py` — Test: `py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/skills && py -3 -B -X utf8 scripts/i18n_check.py plugins/tdq-workflow-agy/skills plugins/tdq-workflow-agy/agents && py -3 -B -X utf8 -m pytest tests/test_doc_lint_approval_ux.py tests/test_install_agy_v2.py -q`
+- [x] **T2.1** (e30m) Cập nhật 4 skill/template, `soul.md:65`, 2 agent (`tdq-explorer`/`tdq-reviewer`) + mirror LF, `plugin.json:6`, `hooks.json` (`|ask_question`) & `tools/patches/agy_manifests.py` — Test: `py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/skills && py -3 -B -X utf8 scripts/i18n_check.py plugins/tdq-workflow-agy/skills plugins/tdq-workflow-agy/agents && py -3 -B -X utf8 -m pytest tests/test_doc_lint_approval_ux.py tests/test_install_agy_v2.py -q`
   - Req: `§2#3 & #6, §3c#1, §5, §6 Q1, Q3 & Q6` · Ngoài phạm vi: `GIỮ NGUYÊN` `version == "2.1.0"`, `SKILL_LINE_LIMITS`, `5` entries / `3` events của `hooks.json` và `tdq-reviewer` read-only
   - Chạm: `plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md`, `plugins/tdq-workflow-agy/skills/tdq-deep/references/soul.md`, `plugins/tdq-workflow-agy/skills/tdq-spec/SKILL.md`, `plugins/tdq-workflow-agy/skills/tdq-spec/references/spec-template.md`, `plugins/tdq-workflow-agy/skills/tdq-plan/SKILL.md`, `plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md`, `plugins/tdq-workflow-agy/skills/tdq-qc-report/SKILL.md`, `plugins/tdq-workflow-agy/skills/tdq-qc-report/references/qc.md`, `plugins/tdq-workflow-agy/skills/tdq-qc-report/references/report-template.md`, `plugins/tdq-workflow-agy/agents/tdq-explorer.md`, `plugins/tdq-workflow-agy/agents/tdq-reviewer.md`, `plugins/tdq-workflow-agy/plugin.json`, `plugins/tdq-workflow-agy/hooks.json`, `tools/patches/agy_manifests.py`, `skills/tdq-deep/SKILL.md`, `skills/tdq-deep/references/soul.md`, `skills/tdq-spec/SKILL.md`, `skills/tdq-spec/references/spec-template.md`, `skills/tdq-plan/SKILL.md`, `skills/tdq-plan/references/plan-template.md`, `skills/tdq-qc-report/SKILL.md`, `skills/tdq-qc-report/references/qc.md`, `skills/tdq-qc-report/references/report-template.md`, `agents/tdq-explorer.md`, `agents/tdq-reviewer.md`
   - Cần: `T1.1, T1.2, T1.3`
@@ -125,7 +125,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Kiểm: `py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/skills && py -3 -B -X utf8 -m pytest tests/test_doc_lint_approval_ux.py tests/test_install_agy_v2.py -q`
   - Không dùng cho: Không sửa `token-budget.json` hay mã nguồn Rust trong task này
 
-- [>] **T2.2** (e30m) Cài đặt Rust O(1) Hooks (`reset_stop_streak`, `Stop --deep-only`, `[TDQ:ASK]` `handle_ask_tool`, Q-box), `doc_lint_cmd.rs` `R19` và passthrough `tdq bench` — Test: `cargo clippy --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked`
+- [x] **T2.2** (e30m) Cài đặt Rust O(1) Hooks (`reset_stop_streak`, `Stop --deep-only`, `[TDQ:ASK]` `handle_ask_tool`, Q-box), `doc_lint_cmd.rs` `R19` và passthrough `tdq bench` — Test: `cargo clippy --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked`
   - Req: `§2#4-6, §3c#2-5, §4, §6 Q4-Q7` · Ngoài phạm vi: `GIỮ NGUYÊN` `<= 5` hook entries và hành vi legacy non-v2 khi tắt `--deep-only`
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs`, `hooks/rust/tdq-dispatch/src/cli/passthrough.rs`, `hooks/rust/tdq-dispatch/src/cli/mod.rs`, `hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs`, `hooks/rust/tdq-dispatch/src/events/session_start.rs`, `hooks/rust/tdq-dispatch/src/events/stop_streak.rs`, `hooks/rust/tdq-dispatch/src/storage.rs`
   - Cần: `T1.3`
@@ -140,7 +140,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
 
 ## P3 — Wave 3: Ngân sách Token, Master Portal & Build 3 OS
 
-- [ ] **T3.1** (e22m) Khóa ngân sách token 3 bản `token-budget.json`, đồng bộ `sync_plugin_scripts.py`, cập nhật Master Registry (`100%` tệp lõi + `tdq_bench.py` plugin) và chạy `tdq archify sync-master` — Test: `py -3 -B -X utf8 scripts/token_budget.py --kiem && py -3 -B -X utf8 scripts/sync_plugin_scripts.py --check && py -3 -B -X utf8 scripts/tdq_archify.py status --json`
+- [x] **T3.1** (e22m) Khóa ngân sách token 3 bản `token-budget.json`, đồng bộ `sync_plugin_scripts.py`, cập nhật Master Registry (`100%` tệp lõi + `tdq_bench.py` plugin) và chạy `tdq archify sync-master` — Test: `py -3 -B -X utf8 scripts/token_budget.py --kiem && py -3 -B -X utf8 scripts/sync_plugin_scripts.py --check && py -3 -B -X utf8 scripts/tdq_archify.py status --json`
   - Req: `§2#2, #4 & #8, §5, §6 Q2 & Q8` · Ngoài phạm vi: `GIỮ NGUYÊN` trần `<= 3,500` token/tệp ref và `index.html < 260,000 B`
   - Chạm: `docs/tdq/token-budget.json`, `scripts/defaults/token-budget.json`, `plugins/tdq-workflow-agy/scripts/defaults/token-budget.json`, `docs/tdq/models/registry/nodes/life_multi_agent.json`, `docs/tdq/models/registry/index.json`, `docs/architecture/index.html`, `docs/architecture/manifest.json`, `docs/architecture/registry-bundle.js`
   - Cần: `T2.1, T2.2`
@@ -151,7 +151,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Logic cốt lõi: Chạy `token_budget.py`, chép sang `plugins/tdq-workflow-agy/scripts/defaults/token-budget.json`, chạy `sync_plugin_scripts.py`, cập nhật `sources`/`span_binding` trong `registry/nodes/` (kèm `plugins/tdq-workflow-agy/scripts/tdq_bench.py` ở `life_multi_agent.json`) rồi `tdq archify sync-master`
   - Ca góc hiểm & Assert: Xóa sạch `.pyc`/`__pycache__` trước khi kiểm `sync_plugin_scripts.py --check` · `assert status["status"] == "current" and html_bytes < 260_000`
 
-- [ ] **T3.2** (e28m) Biên dịch Rust release 3 OS (Windows local, Linux `ubuntu-100-95`, macOS `mbair`), đồng bộ `bin/` & `plugins/tdq-workflow-agy/bin/` (`<= 4.5 MB`, SHA-256 1-1, `100755`), chạy `agy plugin validate --strict` & xác nhận `0 .pyc` — Test: `agy plugin validate --strict plugins/tdq-workflow-agy && py -3 -B -X utf8 -m pytest tests/test_rust_parity_doc_lint.py tests/test_tdq_frontdoor.py tests/test_rust_dispatch_parity.py -q`
+- [x] **T3.2** (e28m) Biên dịch Rust release 3 OS (Windows local, Linux `ubuntu-100-95`, macOS `mbair`), đồng bộ `bin/` & `plugins/tdq-workflow-agy/bin/` (`<= 4.5 MB`, SHA-256 1-1, `100755`), chạy `agy plugin validate --strict` & xác nhận `0 .pyc` — Test: `agy plugin validate --strict plugins/tdq-workflow-agy && py -3 -B -X utf8 -m pytest tests/test_rust_parity_doc_lint.py tests/test_tdq_frontdoor.py tests/test_rust_dispatch_parity.py -q`
   - Req: `§2#7 & #9, §4, §6 Q7 & Q9` · Ngoài phạm vi: Không tự `git push`, không bỏ sót tarball tạm `/tmp/tdq-build*` trên máy build từ xa
   - Chạm: `bin/tdq-dispatch.exe`, `bin/tdq-dispatch-linux-x86_64`, `bin/tdq-dispatch-darwin-arm64`, `plugins/tdq-workflow-agy/bin/tdq-dispatch.exe`, `plugins/tdq-workflow-agy/bin/tdq-dispatch-linux-x86_64`, `plugins/tdq-workflow-agy/bin/tdq-dispatch-darwin-arm64`
   - Cần: `T3.1`
@@ -176,7 +176,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
 
 ## P4 — Log & test bắt buộc
 
-- [ ] **T4.1** (e8m) Log service bật mặc định (`TDQ_LOG=1/0` cho Python `doc_lint.py`/`tdq_bench.py` và Rust `tdq lint`/`tdq bench`/`PreToolUse`) — Test: `py -3 -B -X utf8 -m pytest tests/test_tdq_log_rust_cli.py tests/test_doc_lint_r19.py -q`
+- [x] **T4.1** (e8m) Log service bật mặc định (`TDQ_LOG=1/0` cho Python `doc_lint.py`/`tdq_bench.py` và Rust `tdq lint`/`tdq bench`/`PreToolUse`) — Test: `py -3 -B -X utf8 -m pytest tests/test_tdq_log_rust_cli.py tests/test_doc_lint_r19.py -q`
   - Req: `§4, §6 Q5 & Q9` · Ngoài phạm vi: `GIỮ NGUYÊN` chuẩn timestamp ISO-8601 stderr và không xuất `TDQ_LOG=0` ra môi trường phiên chạy `pytest`
   - Chạm: `tests/test_tdq_log_rust_cli.py`
   - Cần: `T3.2`
@@ -187,7 +187,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Logic cốt lõi: Bổ sung kiểm tra `tdq lint` trên spec có/không đạt R19 và `tdq bench --help` qua `isolated_tdq_env` trong `tests/test_tdq_log_rust_cli.py`
   - Ca góc hiểm & Assert: Lệnh lỗi với `TDQ_LOG=0` vẫn chỉ in thông báo lỗi chuẩn, không trộn log debug · `assert muted.stderr == "" and len(enabled.stderr) > 0`
 
-- [ ] **T4.2** (e22m) Viết `tests/test_core_behavior_recovery.py`, chạy trọn bộ `pytest -n 8 --dist=loadgroup`, kiểm `tdq archify status <= 45 ms`, `0 .pyc` & QC `ultra` (`tdq-qc-tester` + Red-Team `tdq-reviewer`) — Test: `py -3 -B -X utf8 -m pytest tests/test_core_behavior_recovery.py -q && py -3 -B -X utf8 -m pytest -n 8 --dist=loadgroup --tb=short -q`
+- [x] **T4.2** (e22m) Viết `tests/test_core_behavior_recovery.py`, chạy trọn bộ `pytest -n 8 --dist=loadgroup`, kiểm `tdq archify status <= 45 ms`, `0 .pyc` & QC `ultra` (`tdq-qc-tester` + Red-Team `tdq-reviewer`) — Test: `py -3 -B -X utf8 -m pytest tests/test_core_behavior_recovery.py -q && py -3 -B -X utf8 -m pytest -n 8 --dist=loadgroup --tb=short -q`
   - Req: `§2#9-10, §6 Q1-Q10` · Ngoài phạm vi: `GIỮ NGUYÊN` 100% test sẵn có không skip/nới assertion; không tự commit/push
   - Chạm: `tests/test_core_behavior_recovery.py`
   - Cần: `T4.1`
@@ -205,14 +205,38 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
 
 **Xong P4 khi**: `test_core_behavior_recovery.py` và trọn bộ `pytest -n 8 --dist=loadgroup` pass 100%, `0 .pyc`, `tdq archify status` đạt `current` (`<= 45 ms`), và cả `tdq-qc-tester` lẫn Red-Team `tdq-reviewer` đều ký `PASS`.
 
+## QC vòng 1 — fix
+
+- [x] **QC1.1** (e20m) Vá bảo mật `agent_role` ở `protocol.rs`, phát trực tiếp `[TDQ:ASK]` trên `HostKind::Agy`, sửa `tdq_bench.py` (`<= 50` LOC & `soul.md`) + `manifest.json`, và build lại Rust 3 OS — Test: `cargo clippy --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked`
+  - Req: `#53#1-2, #53#5, §6 Q5-Q7` · Ngoài phạm vi: `GIỮ NGUYÊN` `version == "2.1.0"`, `5` entries / `3` events ở `hooks.json`
+  - Chạm: `hooks/rust/tdq-dispatch/src/protocol.rs`, `hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs`, `hooks/rust/tdq-dispatch/src/events/post_tool_use.rs`, `hooks/rust/tdq-dispatch/src/events/pre_invocation.rs`, `hooks/rust/tdq-dispatch/src/events/user_prompt_submit.rs`, `plugins/tdq-workflow-agy/scripts/tdq_bench.py`, `scripts/tdq_bench.py`, `plugins/tdq-workflow-agy/manifest.json`, `tests/test_core_behavior_recovery.py`, `bin/tdq-dispatch.exe`, `bin/tdq-dispatch-linux-x86_64`, `bin/tdq-dispatch-darwin-arm64`, `plugins/tdq-workflow-agy/bin/tdq-dispatch.exe`, `plugins/tdq-workflow-agy/bin/tdq-dispatch-linux-x86_64`, `plugins/tdq-workflow-agy/bin/tdq-dispatch-darwin-arm64`
+  - Cần: `T4.2`
+  - Giao tiếp: Consumes: `#53` Red-Team PoCs | Produces: `HookPayload::effective_agent_type()`, `HookDecision::allow_inject()`, 3-OS SHA parity binaries
+  - Neo & Công cụ: `Edit` `protocol.rs` tại `HookPayload`, `HookDecision`; `Edit` `pre_tool_use.rs` tại `emit_ask_soft_remind()`; `Edit` `tdq_bench.py` tại `_do_mot_luot()`
+  - Trước → Sau: Gửi trùng `agent_type`+`agent_role` gây fail-open, AGY `[TDQ:ASK]` bị kẹt dead-letter, `_do_mot_luot` 52 dòng → Khóa chặt 2 trường riêng, phát `allow`+`injectSteps` trực tiếp, hàm `<= 45` LOC, rebuild 3 OS
+  - Tiêu chí chấp nhận (EARS): KHI gửi đồng thời `agent_type`+`agent_role` hoặc gọi `ask_question` ở `implement`/`qc` trên AGY, HỆ THỐNG PHẢI từ chối role cấm và phát `[TDQ:ASK]` trực tiếp từ `PreToolUse`
+  - Logic cốt lõi: Tách `agent_role` thành trường riêng + `effective_agent_type()`; trả `HookDecision::allow_inject()` kèm `append_turn_row` cho AGY; tách helper `_do_mot_luot` và sửa path `soul.md`
+  - Ca góc hiểm & Assert: `ask_question` lần 2 trong cùng `sid` phải im lặng (`already_reminded`) · `assert "[TDQ:ASK]" in json.dumps(agy_out) and agy_out["decision"] == "allow"`
+
+- [x] **QC1.2** (e18m) Vá `test_rust_parity_doc_lint.py` cho `smoke-e2e`, `tdq_meta_gate.py` (`i18n_check` `soul.md`/`spec-template.md` + `archify_model.py`), `hooks.json` `--profile guided`, 4 refs & sync toàn bộ — Test: `py -3 -B -X utf8 scripts/tdq_meta_gate.py && py -3 -B -X utf8 scripts/tdq_test.py smoke-e2e --changed`
+  - Req: `#52#1-2, #53#3-4, #53#6, §6 Q1-Q4 & Q8-Q9` · Ngoài phạm vi: `GIỮ NGUYÊN` Soul chữ ký gốc và `5` entries / `3` events của `hooks.json`
+  - Chạm: `tests/test_rust_parity_doc_lint.py`, `scripts/i18n_check.py`, `hooks/rust/tdq-dispatch/src/cli/scanners.rs`, `plugins/tdq-workflow-agy/hooks.json`, `plugins/tdq-workflow-agy/skills/tdq-deep/references/soul.md`, `plugins/tdq-workflow-agy/skills/tdq-spec/references/spec-template.md`, `plugins/tdq-workflow-agy/skills/tdq-deep/references/analyze-research.md`, `plugins/tdq-workflow-agy/skills/tdq-deep/references/build-quality.md`, `plugins/tdq-workflow-agy/skills/tdq-deep/references/governance-addons.md`, `plugins/tdq-workflow-agy/skills/tdq-qc-report/references/report-template.md`, `skills/tdq-deep/references/soul.md`, `skills/tdq-spec/references/spec-template.md`, `skills/tdq-deep/references/analyze-research.md`, `skills/tdq-deep/references/build-quality.md`, `skills/tdq-deep/references/governance-addons.md`, `skills/tdq-qc-report/references/report-template.md`
+  - Cần: `QC1.1`
+  - Giao tiếp: Consumes: `#52` & `#53` findings | Produces: `tdq_meta_gate` `PASS (4/4)`, `smoke-e2e --changed` `0 failed`, synced locks & Master Portal `current`
+  - Neo & Công cụ: `Edit` `test_rust_parity_doc_lint.py`, `i18n_check.py`, `scanners.rs`, `hooks.json`, 6 tệp ref + mirror LF
+  - Trước → Sau: `smoke-e2e` lỗi `127` trong `HOME` cô lập, `tdq_meta_gate` lỗi 97 i18n, `hooks.json` thiếu `--profile guided`, TOC/pointer lệch → Sạch `4/4` gate, `0 failed`, đồng bộ 100%
+  - Tiêu chí chấp nhận (EARS): KHI chạy `tdq_meta_gate.py` và `tdq_test.py smoke-e2e --changed`, HỆ THỐNG PHẢI trả `PASS (4/4 checks)` và `0 failed` với `0 .pyc`
+  - Logic cốt lõi: Ưu tiên `plugins/tdq-workflow-agy/bin` + `TDQ_PLUGIN_ROOT` trong `_resolve_rust_bin`; sửa đếm backtick CommonMark trong `i18n_check`; dùng 4 dấu backtick ở `spec-template.md` + `<!-- i18n-allow -->` ở `soul.md`; đồng bộ `--profile guided` và TOC `report-template.md`
+  - Ca góc hiểm & Assert: Giữ nguyên `i18n_check` 0 lỗi cho cả Rust CLI và Python fallback · `assert meta_rc == 0 and smoke_rc == 0`
+
 ## Definition of Done
-- [ ] Q1 `AGENTS.md <= 2,500 B` raw LF, tổng always-on `<= 5,000 B`, `5` skills, `4` agents, `5` hook entries / `3` events — `py -3 -B -X utf8 -m pytest tests/test_agy_v2_budget.py -q`
-- [ ] Q2 4 tệp tham chiếu mới dưới `skills/tdq-deep/references/` đạt `<= 3,500` token/tệp & `<= 500` dòng, `token_budget.py --kiem` `0` findings trên 3 bản lock, mirror LF 1-1 — `py -3 -B -X utf8 scripts/token_budget.py --kiem`
-- [ ] Q3 Giữ nguyên `SKILL_LINE_LIMITS` (`tdq-deep/spec/qc <= 100 L`, `tdq-plan/setup <= 132 L`), `doc_lint.py` `0` lỗi trên cả `plugins/tdq-workflow-agy/rules` & `skills`, `i18n_check.py` `0` lỗi — `py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/rules plugins/tdq-workflow-agy/skills && py -3 -B -X utf8 scripts/i18n_check.py plugins/tdq-workflow-agy/rules plugins/tdq-workflow-agy/skills plugins/tdq-workflow-agy/agents`
-- [ ] Q4 Luật `doc_lint` `R19` tương đồng 1:1 giữa Python `doc_lint.py` và Rust `tdq lint` (bắt spec `>= 2026-12-01-1546` thiếu `§1b` `Research`/`Interview` hoặc còn `§7` mở, bỏ qua spec cũ) — `py -3 -B -X utf8 -m pytest tests/test_doc_lint_r19.py tests/test_rust_parity_doc_lint.py -q`
-- [ ] Q5 Passthrough `tdq bench` gọi trực tiếp `tdq_bench.py` từ plugin & Rust CLI trả `exit 0`; `100%` tệp lõi không thiếu hụt (`coverage_gaps = []`) — `.\plugins\tdq-workflow-agy\bin\tdq-dispatch.exe tdq bench --help && py -3 -B -X utf8 scripts/tdq_archify.py status --json`
-- [ ] Q6 Phanh Rust O(1): `edit/session` gọi `reset_stop_streak`, `Stop --deep-only` chặn `continuation_active`/`subagent [~]`/`qc` Q-box tới `streak <= 2`, `ask_question` nhắc `[TDQ:ASK]` ở `implement`/`qc` & im lặng ở `analyze`/`spec`/`plan`, giữ `5` entries / `3` events — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked`
-- [ ] Q7 `cargo clippy --all-targets -- -D warnings` `0` cảnh báo, `cargo test --locked` `100%` PASS trên 3 OS (Win/Linux/macOS), binary `<= 4.5 MB` khớp SHA-256 1-1 giữa `bin/` & `plugins/tdq-workflow-agy/bin/` với mode `100755` — `cargo clippy --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --all-targets -- -D warnings`
-- [ ] Q8 `docs/architecture/index.html < 260,000 B`, `tdq archify status` trả `current`, `coverage_gaps = []`, trung vị `<= 45 ms` trên Windows — `.\plugins\tdq-workflow-agy\bin\tdq-dispatch.exe tdq archify status --json`
-- [ ] Q9 Trọn bộ `pytest -n 8 --dist=loadgroup --tb=short -q` `100%` PASS (gồm `test_core_behavior_recovery.py`), `sync_plugin_scripts.py --check` `0` drift, `agy plugin validate --strict` PASS, `0 .pyc` — `py -3 -B -X utf8 scripts/sync_plugin_scripts.py --check && agy plugin validate --strict plugins/tdq-workflow-agy && py -3 -B -X utf8 -m pytest -n 8 --dist=loadgroup --tb=short -q`
-- [ ] Q10 QC độc lập mức `ultra`: `tdq-qc-tester` và Red-Team `tdq-reviewer` đều kết luận `PASS`, xác minh `report-template.md:16-21` và luồng thực tế trong `docs/tdq/qc/2026-12-01-1546-restore-tdq-core-behavior.md` — kiểm biên bản QC độc lập của 2 tác nhân
+- [x] Q1 `AGENTS.md <= 2,500 B` raw LF, tổng always-on `<= 5,000 B`, `5` skills, `4` agents, `5` hook entries / `3` events — `py -3 -B -X utf8 -m pytest tests/test_agy_v2_budget.py -q`
+- [x] Q2 4 tệp tham chiếu mới dưới `skills/tdq-deep/references/` đạt `<= 3,500` token/tệp & `<= 500` dòng, `token_budget.py --kiem` `0` findings trên 3 bản lock, mirror LF 1-1 — `py -3 -B -X utf8 scripts/token_budget.py --kiem`
+- [x] Q3 Giữ nguyên `SKILL_LINE_LIMITS` (`tdq-deep/spec/qc <= 100 L`, `tdq-plan/setup <= 132 L`), `doc_lint.py` `0` lỗi trên cả `plugins/tdq-workflow-agy/rules` & `skills`, `i18n_check.py` `0` lỗi — `py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/rules plugins/tdq-workflow-agy/skills && py -3 -B -X utf8 scripts/i18n_check.py plugins/tdq-workflow-agy/rules plugins/tdq-workflow-agy/skills plugins/tdq-workflow-agy/agents`
+- [x] Q4 Luật `doc_lint` `R19` tương đồng 1:1 giữa Python `doc_lint.py` và Rust `tdq lint` (bắt spec `>= 2026-12-01-1546` thiếu `§1b` `Research`/`Interview` hoặc còn `§7` mở, bỏ qua spec cũ) — `py -3 -B -X utf8 -m pytest tests/test_doc_lint_r19.py tests/test_rust_parity_doc_lint.py -q`
+- [x] Q5 Passthrough `tdq bench` gọi trực tiếp `tdq_bench.py` từ plugin & Rust CLI trả `exit 0`; `100%` tệp lõi không thiếu hụt (`coverage_gaps = []`) — `.\plugins\tdq-workflow-agy\bin\tdq-dispatch.exe tdq bench --help && py -3 -B -X utf8 scripts/tdq_archify.py status --json`
+- [x] Q6 Phanh Rust O(1): `edit/session` gọi `reset_stop_streak`, `Stop --deep-only` chặn `continuation_active`/`subagent [~]`/`qc` Q-box tới `streak <= 2`, `ask_question` nhắc `[TDQ:ASK]` ở `implement`/`qc` & im lặng ở `analyze`/`spec`/`plan`, giữ `5` entries / `3` events — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked`
+- [x] Q7 `cargo clippy --all-targets -- -D warnings` `0` cảnh báo, `cargo test --locked` `100%` PASS trên 3 OS (Win/Linux/macOS), binary `<= 4.5 MB` khớp SHA-256 1-1 giữa `bin/` & `plugins/tdq-workflow-agy/bin/` với mode `100755` — `cargo clippy --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --all-targets -- -D warnings`
+- [x] Q8 `docs/architecture/index.html < 260,000 B`, `tdq archify status` trả `current`, `coverage_gaps = []`, trung vị `<= 45 ms` trên Windows — `.\plugins\tdq-workflow-agy\bin\tdq-dispatch.exe tdq archify status --json`
+- [x] Q9 Trọn bộ `pytest -n 8 --dist=loadgroup --tb=short -q` `100%` PASS (gồm `test_core_behavior_recovery.py`), `sync_plugin_scripts.py --check` `0` drift, `agy plugin validate --strict` PASS, `0 .pyc` — `py -3 -B -X utf8 scripts/sync_plugin_scripts.py --check && agy plugin validate --strict plugins/tdq-workflow-agy && py -3 -B -X utf8 -m pytest -n 8 --dist=loadgroup --tb=short -q`
+- [x] Q10 QC độc lập mức `ultra`: `tdq-qc-tester` và Red-Team `tdq-reviewer` đều kết luận `PASS`, xác minh `report-template.md:16-21` và luồng thực tế trong `docs/tdq/qc/2026-12-01-1546-restore-tdq-core-behavior.md` — kiểm biên bản QC độc lập của 2 tác nhân

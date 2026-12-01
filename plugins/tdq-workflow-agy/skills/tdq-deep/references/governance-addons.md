@@ -52,6 +52,8 @@ auto_policy: false
 ## Ngữ cảnh và vấn đề · ## Nguyên nhân gốc rễ · ## Quy tắc áp dụng · ## Bằng chứng kiểm chứng
 ```
 
+Repo-level governance helpers (available under repo `scripts/`):
+
 ```bash
 py -3 -B -X utf8 scripts/tdq_knowledge.py check docs/tdq/knowledge/
 py -3 -B -X utf8 scripts/tdq_harvest.py scan|list|approve|reject
@@ -63,7 +65,7 @@ Secret screening rejects API keys, private keys, bearer tokens, and generic secr
 
 - **Strictly opt-in:** Never launch or propose eval unsolicited. Report `eval: chưa kích hoạt (opt-in)` <!-- i18n-allow --> unless the user requests eval.
 - Activate only after explicit user consent: `tdq state eval-enable --by "<user words>"`.
-- Run isolated evaluations via `scripts/tdq_skill_eval.py {plan|check|run|report}` or `scripts/tdq_eval.py {setup|run|score|preflight|report}`: isolated temp `workspace`/`home`, balanced `AB`/`BA` repetitions, streaming SHA-256 transcripts, per-`(host, model)` cell metrics (`trigger_accuracy`, `outcome_quality`, `efficiency_metrics`), and deterministic verdicts (`KEEP`, `TRIM`, `DROP`, `INCONCLUSIVE`).
+- Run isolated evaluations via repo-only `scripts/tdq_skill_eval.py {plan|check|run|report}` or `scripts/tdq_eval.py {setup|run|score|preflight|report}`: isolated temp `workspace`/`home`, balanced `AB`/`BA` repetitions, streaming SHA-256 transcripts, per-`(host, model)` cell metrics (`trigger_accuracy`, `outcome_quality`, `efficiency_metrics`), and deterministic verdicts (`KEEP`, `TRIM`, `DROP`, `INCONCLUSIVE`).
 
 ## 4. Crash & Drift Recovery (`tdq_checkstatus.py`)
 
@@ -72,7 +74,7 @@ Use when a session crashed, context compacted/lost, machines switched, or anothe
 - **Disk is truth; `state.json` is only the claim.** Never run `tdq state init` or `reset`, and never delete/overwrite existing `brief`/`spec`/`plan`/`qc`/`report` files.
 - **Case `D1` protection:** If `state.json` is missing, corrupt, or `idle` while `docs/tdq/{spec,plan}/` holds an unfinished request, STOP and ask the user to rebuild state — never treat `D1` as a fresh project.
 - **3-step recovery:**
-  1. Run read-only `py -3 -B -X utf8 scripts/tdq_checkstatus.py report` (add `--json` for machine output) to inspect drift codes `D1..D12` (`ok`, `canh-bao`, `chan`).
+  1. Run read-only repo check `py -3 -B -X utf8 scripts/tdq_checkstatus.py report` (add `--json` for machine output) to inspect drift codes `D1..D12` (`ok`, `canh-bao`, `chan`).
   2. Print the 6-section output verbatim and ask the user for **one nod** before running any fix (`CẦN USER QUYẾT` <!-- i18n-allow --> -> STOP without guessing).
   3. After user approval in chat, execute only `tdq state set|approve` commands in order, re-run `report` until `TIẾP TỤC ĐƯỢC` <!-- i18n-allow -->, and resume the exact phase (`[>]` merges, `[~]` task).
 
@@ -85,7 +87,7 @@ Use when a session crashed, context compacted/lost, machines switched, or anothe
 | `tdq bench` | `gen-plan`, `calibrate`, `simulate --plan <plan> --thuc-do <json> --he-so-agent 1.5`, `scan` (`T_main` vs `T_team`) |
 | `tdq config` | `show [--json]`, `max-qc [--json]` (effective `p0`/`p1`, `ultra_max_subagents`, `model_ladder`) |
 | `tdq lease` | `status [--lease-id <id>]`, `reclaim` (manage sidecar locks in `docs/tdq/leases`) |
-| `tdq readiness` | Opt-in input-digest static probe cache (`mode=off\|auto`; live readiness verdicts are never cached) |
+| `tdq_readiness` | Library module (`scripts/tdq_readiness.py`) for input-digest static probe cache (`mode=off\|auto`; `tdq readiness` CLI is a no-op stub) |
 
 ### AGY 2.0 4-Tier Model & Effort Ladder (`tdq-config.json`)
 

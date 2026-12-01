@@ -1,26 +1,42 @@
 {
+  "skills/tdq-deep/references/analyze-research.md": {
+    "sha256": "cd875c56630d2a47ebaf5d668bcbbf17ee3f13cebbca157bd3247148cab489af",
+    "token": 2907
+  },
+  "skills/tdq-deep/references/build-quality.md": {
+    "sha256": "4dfb153f62eeb9524a5d2f12b73940b5c6c9716138ced30fd354c18b9b8c358c",
+    "token": 2278
+  },
+  "skills/tdq-deep/references/governance-addons.md": {
+    "sha256": "12ddce99ba07762d93a04ec0e494a67a229a03aadeb7c400f55bd63c33698c40",
+    "token": 2222
+  },
+  "skills/tdq-deep/references/interview.md": {
+    "sha256": "6aa6ebb4f29ddb23113821a466ec82b8469ae839d2a4b751b5f6192ca098343f",
+    "token": 2246
+  },
   "skills/tdq-deep/references/soul.md": {
-    "sha256": "46c9eea0b93a4d1873c06caa66c10d83747c806ba0f3d7bdcad9ca5e14a578ca",
-    "token": 2310
+    "sha256": "a1a9ca89850c76fd81405c7639e776ae3521f1a9470eb49fabc279c3c3bca9d1",
+    "token": 2349
   },
   "skills/tdq-plan/references/plan-template.md": {
-    "sha256": "26b26f7078eca24c0540f88eef3e8dcee98816661d27c5e10dc0c2e87bbd85cd",
-    "token": 2400
+    "sha256": "8fab93e0cef4ef8e0b8eaf36b5067912204a79a662d95b889d567829034e3ece",
+    "token": 2560
   },
   "skills/tdq-qc-report/references/qc.md": {
-    "sha256": "668ad373ffd0f5e658be69671d27e5ca4789c534ece26d97695f48e417b710bc",
-    "token": 1487
+    "sha256": "02010f7b198f21f0ca34e5ce987910ab8eb27e66a73f216290acd9482d279a2d",
+    "token": 1893
   },
   "skills/tdq-qc-report/references/report-template.md": {
-    "sha256": "dae3ad2ea2cb2892da087e340de49aecc691d51b10992647ccf0626b40695c56",
-    "token": 1740
+    "sha256": "89a43de9c73a739ae5733c80045a42073c9f8d666c3c906f173f7849d657cca3",
+    "token": 1934
   },
   "skills/tdq-spec/references/archify-ba.md": {
     "sha256": "138a2d18957d2b4c87e3c4b7730270d9c8ec00e57d1871ac2b143baa14968859",
     "token": 1087
   },
   "skills/tdq-spec/references/spec-template.md": {
-    "sha256": "58304a1c277b49bfecc9962ef3732ac6fd751e32f779a9de94bd58d425d934d4",
-    "token": 2664
+    "sha256": "754303dbc347aaba09fa12d16419b3050ca584247560b39075fef6090a4d2ac9",
+    "token": 2777
   }
 }

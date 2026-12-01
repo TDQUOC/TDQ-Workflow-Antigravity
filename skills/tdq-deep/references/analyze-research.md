@@ -39,9 +39,9 @@ Select the first search layer by query type instead of blind sequential scanning
 |---|---|---|
 | **1. Broad Sweep (`Grep`)** | Exact tokens, literals, UI text, routes, config keys, `tests/`, `docs/` | Unlimited Grep quota in `analyze` and `quick_analyze` to collect all candidate files |
 | **2. Structural Depth (`LSP`)** | Callers, safe renames, definitions, types, file AST outlines | `start_lsp` (explicit `root_dir` + `language_id`; open 1 file first for TS/JS), `list_symbols`, `find_references`, `go_to_definition` |
-| **3. Blast Radius (`Graphify`)** | Cross-module impact, vague concepts, 2-hop dependents | `tdq graphify affected "<symbol>"`, `query`, `path`, `explain`; remember `.graphifyignore` skips `tests/` and docs |
+| **3. Blast Radius (`Graphify`)** | Cross-module impact, vague concepts, 2-hop dependents | Query Graphify knowledge graph or `scripts/tdq_graphify.py` helpers (`graphify-out/graph.json`; note `tdq graphify` passthrough has no standalone CLI subcommands and `.graphifyignore` skips `tests/` and docs) |
 
-Guardrail on `blast_radius`: prefer `find_references` or `graphify affected`. Call `blast_radius` only on `<= 3` files with `scope="exported"` and `include_transitive=false`.
+Guardrail on `blast_radius`: prefer `find_references` or targeted `Grep` / Graphify graph queries. Call `blast_radius` only on `<= 3` files with `scope="exported"` and `include_transitive=false`.
 
 Record discovered files in the brief touch table:
 

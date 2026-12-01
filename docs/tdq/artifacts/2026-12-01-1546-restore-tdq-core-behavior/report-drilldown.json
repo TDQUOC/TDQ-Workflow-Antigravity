@@ -1,0 +1,517 @@
+{
+  "title": "Báo cáo Khôi phục Bộ lõi Hành vi TDQ Workflow (5 Trụ cột) Giữ Hiệu năng Cao",
+  "evidence_kind": "working-tree",
+  "root_flows": [
+    "n_report_root",
+    "n_report_before"
+  ],
+  "nodes": {
+    "n_report_root": {
+      "node_id": "n_report_root",
+      "title": "Sau request: Kiến trúc 5 Trụ cột Phân tầng & Phanh Rust O(1)",
+      "view_group": "after",
+      "depth": 1,
+      "tech_stack": [
+        "Rules Always-on (LF 2,463 B)",
+        "4 Progressive References",
+        "Python & Rust Parity",
+        "Rust O(1) Hooks (5 entries)"
+      ],
+      "algorithm": "Triage đầu vào qua Ambiguity Gate -> chuyển ngay phase=analyze khi mơ hồ hoặc quy mô lớn -> mở Research Anytime và phỏng vấn 2 tầng qua 4 tệp ref nạp đúng pha -> khóa cấu trúc Spec bằng doc_lint R19 + tdq bench -> ép E2E 1-turn và bảo vệ role qua phanh Rust O(1) trên 3 OS.",
+      "natural_explanation": {
+        "summary": "Kiến trúc sau nâng cấp phục hồi đầy đủ năm trụ cột quy trình mà vẫn giữ nguyên trần nạp thường trực và năm điểm móc sự kiện siêu nhẹ.",
+        "what_goes_where": "Luật điều phối gọn trong nhóm rules; hướng dẫn chuyên sâu tách vào bốn tệp tham chiếu theo pha; kiểm tra cấu trúc R19, tdq bench, phanh dừng và tách trường vai trò khóa đồng nhất trên Python và Rust.",
+        "why_it_exists": "Khắc phục triệt để tình trạng nhảy cóc phân tích, thiếu tra cứu, ngại phỏng vấn và dừng hỏi giữa lúc thi công mà không làm tăng dung lượng luôn nạp.",
+        "edge_cases": [
+          "Yêu cầu nhỏ rõ ràng vẫn đi luồng nhanh với không byte phát sinh thêm và thoát an toàn khi nảy sinh mơ hồ.",
+          "Khi trùng lặp agent_type và agent_role trên Rust payload vẫn bị chặn fail-closed nếu một trong hai là vai trò chỉ đọc."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Yêu cầu người dùng, tài nguyên dự án và quyết định phỏng vấn hai tầng",
+          "Payload hook Antigravity JSON (PreToolUse, SessionStart, Stop) và tệp Spec/Plan"
+        ],
+        "outputs": [
+          "Bộ 10 đầu ra §2, 3 binary OS khớp SHA-256 và Master Portal đạt trạng thái current (123/123)",
+          "Chứng nhận QC mức ultra qua 2 vòng (2,972 pytest, 177 smoke-e2e, 119 Cargo, Red-Team PASS)"
+        ],
+        "side_effects": [
+          "Cập nhật 3 bản khóa token-budget.json, mirror LF 19/19 cặp skills/agents và dựng docs/architecture/index.html (246,969 B)"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
+          "line": 1,
+          "end_line": 22
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md",
+          "line": 1,
+          "end_line": 31
+        }
+      ],
+      "reused_by": [
+        "n_report_root"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_report_after_overview",
+        "max_cols": 6,
+        "steps": [
+          {
+            "step_id": "step_rules_refs",
+            "label": "Luật lõi & 4 Ref theo pha",
+            "summary": "Chốt Ambiguity Gate, Research Anytime, phỏng vấn 2 tầng và nạp theo pha giữ Always-on 3,538 B.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_report_rules_refs"
+          },
+          {
+            "step_id": "step_skills_bench",
+            "label": "Kỹ năng, R19 & tdq bench",
+            "summary": "Đồng bộ bộ skill/template/agent, vá mẫu merge, ship tdq_bench.py và luật doc_lint R19.",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "n_report_r19_bench"
+          },
+          {
+            "step_id": "step_rust_hooks",
+            "label": "Phanh Rust O(1) & Bảo mật",
+            "summary": "Vá reset_stop_streak, Stop --deep-only, phát thẳng [TDQ:ASK] qua injectSteps và tách agent_role.",
+            "col": 2,
+            "lane": "main",
+            "target_node_id": "n_report_rust_hooks"
+          },
+          {
+            "step_id": "step_build_qc",
+            "label": "Build 3 OS & QC 2 vòng",
+            "summary": "Biên dịch Win/Linux/macOS, sync-master 123/123, chạy Meta-Gate, smoke-e2e và full pytest.",
+            "col": 3,
+            "lane": "main",
+            "target_node_id": "n_report_build_qc"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_rules_refs",
+            "to": "step_skills_bench"
+          },
+          {
+            "from": "step_skills_bench",
+            "to": "step_rust_hooks"
+          },
+          {
+            "from": "step_rust_hooks",
+            "to": "step_build_qc"
+          }
+        ]
+      }
+    },
+    "n_report_before": {
+      "node_id": "n_report_before",
+      "title": "Trước request: Mất 5 hành vi lõi, dead-code hook & lỗi đóng gói",
+      "view_group": "before",
+      "depth": 1,
+      "tech_stack": [
+        "Rules rút gọn v2.1.0",
+        "Rust Hooks (missing callers)"
+      ],
+      "natural_explanation": {
+        "summary": "Sau đợt tinh giản trước đó, hệ thống chạy nhanh nhưng rơi mất bước chuyển pha phân tích, tài liệu chuyên sâu, tra cứu tự do và ba chốt chặn tự động.",
+        "what_goes_where": "Quy trình dễ nhảy cóc trong pha idle; thiếu tệp tdq_bench.py trong plugin; cảnh báo hỏi trái pha và đặt lại bộ đếm dừng bị đứt mạch; mẫu gộp nhánh bị thụt nhầm dòng.",
+        "why_it_exists": "Ghi nhận đúng các lỗ hổng thực tế làm cơ sở kiểm chứng đối chiếu trước và sau khi khôi phục bộ lõi hành vi.",
+        "edge_cases": [
+          "Trong Vòng 1 còn lộ thêm fail-open khi gửi trùng agent_type và agent_role, lỗi dead-letter [TDQ:ASK] trên host AGY và đếm sai hàng rào backtick lồng nhau."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Hiện trạng mã nguồn nhánh dev trước đợt khôi phục và biên bản kiểm toán"
+        ],
+        "outputs": [
+          "Danh mục 5 trụ cột cần khôi phục cùng 3 bản vá bảo mật và kiểm chuẩn phát sinh ở QC Vòng 1"
+        ],
+        "side_effects": [
+          "Không áp dụng cho đặc tả cũ trước mốc 2026-12-01-1546 để giữ tương thích lịch sử"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/spec/2026-12-01-1546-restore-tdq-core-behavior.md",
+          "line": 25,
+          "end_line": 97
+        }
+      ],
+      "reused_by": [
+        "n_report_before"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_report_before_overview",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "step_before_rules",
+            "label": "Rơi pha, thiếu ref & tdq_bench",
+            "summary": "Nhảy cóc pha idle, thiếu 4 ref theo pha, thiếu tdq_bench.py và lỗi thụt mẫu merge.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_report_before_rules"
+          },
+          {
+            "step_id": "step_before_hooks",
+            "label": "Dead-code ASK & đếm dừng",
+            "summary": "Hỏi trái pha không phát ở v2, stop_streak không reset và lỗ hổng agent_role.",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "n_report_before_hooks"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_before_rules",
+            "to": "step_before_hooks"
+          }
+        ]
+      }
+    },
+    "n_report_before_rules": {
+      "node_id": "n_report_before_rules",
+      "title": "Trước request — Thiếu hướng dẫn theo pha & đóng gói công cụ",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "Markdown Rules v2.1.0",
+        "Python Scripts"
+      ],
+      "natural_explanation": {
+        "summary": "Quy tắc sau tinh giản thiếu khóa pha phân tích, tuyên ngôn tra cứu và hướng dẫn chi tiết từng chặng.",
+        "what_goes_where": "Thiếu 4 tệp references trong tdq-deep; report-template.md thụt nhầm nhánh merge; plugin thiếu tdq_bench.py.",
+        "why_it_exists": "Làm rõ phần khuyết về mặt quy tắc và công cụ đã được bổ sung ở T1.1–T1.3 và T2.1.",
+        "edge_cases": [
+          "Spec mới chưa có luật R19 kiểm bảng §1b và mục §7 mở."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Prompt phức tạp và tài liệu đặc tả mới"
+        ],
+        "outputs": [
+          "Dễ bỏ sót bước rà tài nguyên hoặc mang câu hỏi treo sang lập kế hoạch"
+        ],
+        "side_effects": [
+          "Lệnh tdq bench trong plugin thất bại vì thiếu tệp trong thư mục phân phối"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/research/2026-12-01-tdq-v2-core-recovery-audit.md",
+          "line": 1,
+          "end_line": 100
+        }
+      ],
+      "reused_by": [
+        "n_report_before"
+      ]
+    },
+    "n_report_before_hooks": {
+      "node_id": "n_report_before_hooks",
+      "title": "Trước request — Đứt mạch phanh Rust O(1) & lỗ hổng trường role",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "Rust Hooks (trước vá)",
+        "hooks.json"
+      ],
+      "natural_explanation": {
+        "summary": "Ba chốt chặn trong Rust bị vô hiệu hóa một phần do thiếu matcher hoặc thiếu caller, kèm ghi đè alias trên serde.",
+        "what_goes_where": "hooks.json thiếu ask_question và --profile guided; reset_stop_streak không được gọi từ edit/session; protocol.rs gộp agent_role vào agent_type.",
+        "why_it_exists": "Đối chứng trực tiếp cho các bản vá T2.2 và QC1.1–QC1.2.",
+        "edge_cases": [
+          "Cảnh báo mềm [TDQ:ASK] từng đi vào pending-reminders thay vì trả thẳng injectSteps."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Sự kiện PreToolUse, SessionStart và Stop từ IDE"
+        ],
+        "outputs": [
+          "Có nguy cơ dừng sớm giữa thi công hoặc lách kiểm quyền dual-field"
+        ],
+        "side_effects": [
+          "Đếm sai hàng rào backtick khi lồng khối markdown nhiều tầng"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/qc/2026-12-01-1546-restore-tdq-core-behavior.md",
+          "line": 57,
+          "end_line": 60
+        }
+      ],
+      "reused_by": [
+        "n_report_before"
+      ]
+    },
+    "n_report_rules_refs": {
+      "node_id": "n_report_rules_refs",
+      "title": "Luật lõi Always-on (2,463 B LF) & 4 Tệp Tham chiếu theo Pha",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "Markdown Rules/Skills",
+        "Token Budget Lock",
+        "LF Dual-Tree Mirror"
+      ],
+      "algorithm": "Cố định AGENTS.md ở mức 2,463 B LF với Ambiguity Gate và 6 invariants; đặt Phase-Idle Lock + Research Anytime trong domain-deep-workflow.md; đưa chi tiết B0, phỏng vấn 2 tầng, TDQ:GON và governance vào 4 tệp references nạp đúng pha.",
+      "natural_explanation": {
+        "summary": "Khôi phục toàn bộ tri thức quy trình mà tổng tài nguyên luôn nạp chỉ còn 3,538 byte và mỗi tệp tham chiếu đều dưới ngưỡng 3,500 token.",
+        "what_goes_where": "Bốn tệp analyze-research, interview, build-quality và governance-addons nằm trong skills/tdq-deep/references và mirror LF 1-1 sang cây gốc skills/.",
+        "why_it_exists": "Ngăn trôi quy trình ở tác vụ phức tạp mà không bắt luồng nhỏ rõ ràng phải gánh thêm token.",
+        "edge_cases": [
+          "Toàn bộ cụm ví dụ tiếng Việt giữ nguyên chữ đều gắn <!-- i18n-allow --> đúng chuẩn i18n_check.",
+          "Sửa triệt để lỗi thụt dòng gộp nhánh tại report-template.md và đường dẫn soul.md trong tdq_bench.py."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "plugins/tdq-workflow-agy/rules/*.md và 19 cặp {skills,agents}/**"
+        ],
+        "outputs": [
+          "Always-on 3,538 B (AGENTS.md 2,463 B LF), token_budget.py --kiem 10/10 đạt 0 findings"
+        ],
+        "side_effects": [
+          "3 bản token-budget.json đồng bộ SHA-256 cbd7390a... với 0 CRLF"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-deep/references/analyze-research.md",
+          "line": 1,
+          "end_line": 100
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-qc-report/references/report-template.md",
+          "line": 1,
+          "end_line": 59
+        }
+      ],
+      "reused_by": [
+        "n_report_root"
+      ]
+    },
+    "n_report_r19_bench": {
+      "node_id": "n_report_r19_bench",
+      "title": "Luật doc_lint R19 (Py ↔ Rust), i18n Fence & tdq bench Plugin",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "Python 3",
+        "Rust CLI",
+        "CommonMark Fence Parser"
+      ],
+      "algorithm": "Áp rule_r19 từ mốc 2026-12-01-1546 để bắt thiếu bảng §1b (Research/Interview) và câu hỏi mở ở §7; ánh xạ script_for_group(\"bench\") sang tdq_bench.py kèm manifest.json; đồng bộ đếm backtick CommonMark giữa i18n_check.py và scanners.rs.",
+      "natural_explanation": {
+        "summary": "Đảm bảo lớp kiểm duyệt văn bản và công cụ ước lượng tiến độ chạy đồng nhất giữa Python và Rust ngay trong gói plugin độc lập.",
+        "what_goes_where": "doc_lint.py và doc_lint_cmd.rs dùng chung mốc R19_MOC; passthrough.rs ánh xạ tdq bench tới plugin tdq_bench.py đã tách helper _chay_task_mau 15 dòng.",
+        "why_it_exists": "Chặn đặc tả mới còn câu hỏi treo hoặc bỏ qua lộ trình tra cứu/phỏng vấn, đồng thời loại bỏ lỗi false-positive i18n khi lồng khối markdown.",
+        "edge_cases": [
+          "Đặc tả cũ trước mốc 2026-12-01-1546 vẫn được miễn R19 để bảo vệ lịch sử dự án.",
+          "Khối bốn dấu backtick lồng ba dấu backtick không bị đóng sớm ở cả Python lẫn Rust."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Tệp docs/tdq/spec/*.md, lệnh tdq bench và tài liệu Markdown plugin"
+        ],
+        "outputs": [
+          "Báo lỗi [R19] khớp 1:1 Py ↔ Rust; 0 lỗi i18n trên toàn bộ 37 file trong Meta-Gate"
+        ],
+        "side_effects": [
+          "Ghi nhận tdq_bench.py vào plugins/tdq-workflow-agy/manifest.json và đồng bộ scripts/"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/scripts/doc_lint.py",
+          "line": 2196,
+          "end_line": 2400
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/scripts/tdq_bench.py",
+          "line": 399,
+          "end_line": 449
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/scanners.rs",
+          "line": 976,
+          "end_line": 1003
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/passthrough.rs",
+          "line": 15,
+          "end_line": 40
+        }
+      ],
+      "reused_by": [
+        "n_report_root"
+      ]
+    },
+    "n_report_rust_hooks": {
+      "node_id": "n_report_rust_hooks",
+      "title": "Phanh Rust O(1): ASK Trực tiếp AGY, Stop Hardening & Bảo mật agent_role",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "Rust 2021",
+        "hooks.json (5 entries)",
+        "PreToolUse / Stop / SessionStart"
+      ],
+      "algorithm": "Tách agent_role thành trường riêng kèm effective_agent_type() và ưu tiên is_readonly_role qua cả hai trường trong detect_subagent_role; định tuyến ask_question qua emit_ask_soft_remind dùng HookDecision::allow_inject trực tiếp trên AGY; gọi reset_stop_streak khi edit/session active và siết Stop --deep-only tới streak <= 2.",
+      "natural_explanation": {
+        "summary": "Phanh cơ học Rust hoạt động đúng trên host Antigravity ngay trong lượt PreToolUse mà không thêm bất kỳ điểm móc sự kiện nào.",
+        "what_goes_where": "hooks.json gộp ask_question cùng --profile guided vào 3 event; protocol.rs và pre_tool_use.rs phát [TDQ:ASK] qua injectSteps và chặn vượt quyền dual-role; stop_streak.rs giữ chặn continuation, subagent [~] và Q-box.",
+        "why_it_exists": "Ngăn agent dừng sớm giữa lượt thi công, phát hiện ngay câu hỏi trái pha và bít lỗ hổng ghi đè trường JSON khi kiểm quyền chỉ đọc.",
+        "edge_cases": [
+          "Lần gọi ask_question thứ hai trong cùng conversationId trả allow im lặng (already_reminded) và im lặng ở pha analyze/spec/plan hoặc khi implement_pause bật.",
+          "Gửi đồng thời agent_type và agent_role trái nhau vẫn bị từ chối ở cả edit_file và run_command."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "JSON sự kiện PreToolUse (--profile guided), SessionStart và Stop (--deep-only)"
+        ],
+        "outputs": [
+          "allow kèm injectSteps cho [TDQ:ASK] ở implement/qc; deny với vai trò chỉ đọc và git nguy hiểm; warm latency <= 45 ms"
+        ],
+        "side_effects": [
+          "Ghi turn row ASK và reset stop_streak.json khi chuyển pha hoặc sửa mã"
+        ]
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/protocol.rs",
+          "line": 253,
+          "end_line": 258
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+          "line": 2241,
+          "end_line": 2260
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+          "line": 278,
+          "end_line": 330
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/hooks.json",
+          "line": 1,
+          "end_line": 52
+        }
+      ],
+      "reused_by": [
+        "n_report_root"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_report_rust_detail",
+        "max_cols": 6,
+        "steps": [
+          {
+            "step_id": "step_role_hardening",
+            "label": "Tách trường agent_role",
+            "summary": "Ngăn fail-open serde khi payload mang đồng thời agent_type và agent_role.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_report_role_security"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "n_report_role_security": {
+      "node_id": "n_report_role_security",
+      "title": "Vá bảo mật dual-field agent_type & agent_role (Tầng 3)",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "Serde Protocol",
+        "Fail-Closed Guard"
+      ],
+      "natural_explanation": {
+        "summary": "Loại bỏ hoàn toàn lỗi ghi đè serde duplicate-field bằng cách tách riêng hai trường và ưu tiên kiểm quyền chỉ đọc trên cả hai.",
+        "what_goes_where": "protocol.rs định nghĩa agent_role độc lập và helper effective_agent_type(); detect_subagent_role quét is_readonly_role trên cả agent_type lẫn agent_role.",
+        "why_it_exists": "Bảo đảm không payload nào có thể lách hàng rào cấm ghi hoặc cấm lệnh nguy hiểm của vai trò kiểm duyệt.",
+        "edge_cases": [
+          "Hỗ trợ đầy đủ cả snake_case lẫn camelCase (agentType, agentRole)."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "HookPayload chứa một hoặc cả hai cặp trường role"
+        ],
+        "outputs": [
+          "Verdict DENY cho mọi tổ hợp chứa tdq-reviewer khi gọi edit_file hoặc run_command"
+        ],
+        "side_effects": [
+          "Áp dụng thống nhất qua pre_tool_use, post_tool_use, pre_invocation và user_prompt_submit"
+        ]
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/protocol.rs",
+          "line": 544,
+          "end_line": 647
+        },
+        {
+          "path": "tests/test_core_behavior_recovery.py",
+          "line": 1,
+          "end_line": 100
+        }
+      ],
+      "reused_by": [
+        "n_report_rust_hooks"
+      ]
+    },
+    "n_report_build_qc": {
+      "node_id": "n_report_build_qc",
+      "title": "Build 3 OS, Master Portal current (123/123) & Chứng nhận QC 2 Vòng",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "Win/Linux/macOS Release",
+        "Master Archify Portal",
+        "pytest / Meta-Gate / Strict Validate"
+      ],
+      "natural_explanation": {
+        "summary": "Đồng bộ hoàn chỉnh 3 nhị phân hệ điều hành, Master Portal trạng thái current và vượt qua trọn bộ kiểm thử hai vòng độc lập.",
+        "what_goes_where": "Biên dịch Rust trên Windows local, Linux ubuntu-100-95 và macOS mbair; chạy sync-master xuất docs/architecture/index.html 246,969 B; lưu kiểm chứng ở test_core_behavior_recovery.py và biên bản QC.",
+        "why_it_exists": "Bảo đảm mọi thay đổi hành vi, hiệu năng và bảo mật hoạt động đồng nhất trước khi đưa vào báo cáo hoàn công.",
+        "edge_cases": [
+          "test_rust_parity_doc_lint.py ưu tiên binary trong plugins/tdq-workflow-agy/bin khi HOME bị cô lập vẫn giữ ưu tiên TDQ_RUST_BIN."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Mã nguồn Rust/Python đã khóa và cây docs/tdq/models/registry/"
+        ],
+        "outputs": [
+          "119/119 Cargo (3 OS), 2,972 pytest, 177 smoke-e2e, Meta-Gate PASS (4/4), agy validate PASS, 0 .pyc"
+        ],
+        "side_effects": [
+          "Đặt quyền 100755 cho nhị phân Linux/macOS và sinh manifest chữ ký báo cáo"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/qc/2026-12-01-1546-restore-tdq-core-behavior.md",
+          "line": 1,
+          "end_line": 64
+        }
+      ],
+      "reused_by": [
+        "n_report_root"
+      ]
+    }
+  }
+}

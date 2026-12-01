@@ -248,6 +248,14 @@ impl HookDecision {
         dec
     }
 
+    /// Build `{"decision":"allow","injectSteps":[...]}` for non-blocking AGY PreToolUse reminders,
+    /// omitting `permissionDecision` on `--host claude`.
+    pub fn allow_inject(model_text: impl Into<String>) -> Self {
+        let mut dec = Self::inject_no_decide(model_text);
+        dec.decision = DecisionKind::Allow;
+        dec
+    }
+
     /// Attach shallow `overwrite` fields onto PreToolUse allow response.
     pub fn with_overwrite(mut self, overwrite_val: Value) -> Self {
         self.overwrite = Some(overwrite_val);
@@ -535,6 +543,8 @@ pub struct HookPayload {
     pub notification_message: Option<String>,
     #[serde(alias = "agentType", default)]
     pub agent_type: Option<String>,
+    #[serde(alias = "agentRole", default)]
+    pub agent_role: Option<String>,
     #[serde(alias = "agentId", default)]
     pub agent_id: Option<String>,
     #[serde(rename = "hookEventName", alias = "hook_event_name", default)]
@@ -620,6 +630,20 @@ impl HookPayload {
     /// Parse raw JSON stdin fail-open.
     pub fn from_json_str(s: &str) -> Self {
         serde_json::from_str(s).unwrap_or_default()
+    }
+
+    /// Return non-empty subagent role/type preferring `agent_type` (`agentType`) over `agent_role` (`agentRole`).
+    pub fn effective_agent_type(&self) -> Option<&str> {
+        self.agent_type
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                self.agent_role
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            })
     }
 
     /// Return sanitized session/conversation identifier matching Python `session_id()`.
@@ -962,7 +986,30 @@ mod tests {
         let raw = r#"{"agentType":"tdq-implementer","agentId":"agent-42"}"#;
         let payload = HookPayload::from_json_str(raw);
         assert_eq!(payload.agent_type.as_deref(), Some("tdq-implementer"));
+        assert_eq!(payload.effective_agent_type(), Some("tdq-implementer"));
         assert_eq!(payload.agent_id.as_deref(), Some("agent-42"));
+
+        let role_payload = HookPayload::from_json_str(r#"{"agent_role":"tdq-explorer"}"#);
+        assert_eq!(role_payload.agent_role.as_deref(), Some("tdq-explorer"));
+        assert_eq!(role_payload.effective_agent_type(), Some("tdq-explorer"));
+
+        let role_camel = HookPayload::from_json_str(r#"{"agentRole":"tdq-reviewer"}"#);
+        assert_eq!(role_camel.agent_role.as_deref(), Some("tdq-reviewer"));
+        assert_eq!(role_camel.effective_agent_type(), Some("tdq-reviewer"));
+
+        let both = HookPayload::from_json_str(
+            r#"{"agent_type":"tdq-implementer","agent_role":"tdq-reviewer","toolCall":{"name":"edit_file","args":{"TargetFile":"src/app.py"}}}"#,
+        );
+        assert_eq!(both.agent_type.as_deref(), Some("tdq-implementer"));
+        assert_eq!(both.agent_role.as_deref(), Some("tdq-reviewer"));
+        assert_eq!(both.normalize_tool_call().tool_name, "edit_file");
+
+        let both_camel = HookPayload::from_json_str(
+            r#"{"agentType":"tdq-reviewer","agentRole":"tdq-implementer","toolCall":{"name":"run_command","args":{"CommandLine":"git push --force"}}}"#,
+        );
+        assert_eq!(both_camel.agent_type.as_deref(), Some("tdq-reviewer"));
+        assert_eq!(both_camel.agent_role.as_deref(), Some("tdq-implementer"));
+        assert_eq!(both_camel.normalize_tool_call().tool_name, "run_command");
     }
 
     #[test]

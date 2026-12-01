@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bin\\tdq-dispatch.exe --event PreToolUse --edit-guard"
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --profile guided --edit-guard"
           }
         ]
       },
@@ -25,7 +25,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bin\\tdq-dispatch.exe --event PreToolUse --shell-guard"
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --profile guided --shell-guard"
           }
         ]
       },
@@ -34,7 +34,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bin\\tdq-dispatch.exe --event PreToolUse --mcp-guard"
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --profile guided --mcp-guard"
           }
         ]
       }
