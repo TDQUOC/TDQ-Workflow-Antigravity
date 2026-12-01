@@ -107,21 +107,28 @@ def allowed_fence_lines(lines):
     """
     allowed = set()
     marked = False
-    inside = False
+    open_len = 0
+    exempt = False
     for number, text in enumerate(lines, start=1):
         stripped = text.strip()
-        if stripped.startswith("```"):
-            if inside:
-                inside = False
-            else:
-                inside = marked
-            if inside:
+        tick_len = len(stripped) - len(stripped.lstrip("`"))
+        if open_len == 0 and tick_len >= 3:
+            open_len = tick_len
+            exempt = marked
+            if exempt:
                 allowed.add(number)
             marked = False
             continue
-        if inside:
-            allowed.add(number)
-        elif stripped.startswith("<!--") and ALLOW_MARKER in stripped:
+        if open_len > 0:
+            if tick_len >= open_len and not stripped[tick_len:].strip():
+                open_len = 0
+                exempt = False
+                marked = False
+                continue
+            if exempt:
+                allowed.add(number)
+            continue
+        if stripped.startswith("<!--") and ALLOW_MARKER in stripped:
             marked = True
         elif stripped:
             marked = False

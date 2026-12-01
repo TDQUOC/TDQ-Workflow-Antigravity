@@ -1,9 +1,9 @@
 # The spec shape
 
-Copy the block into `docs/tdq/spec/<slug>.md` and fill in every section (for `Work kind: investigate`, waive `§2b`, Archify BA preview, and R14 numeric baselines and state why). Keep **Zone 1** (`Tóm tắt dễ hiểu`, `§1`, `§2c`, `§3d`) in natural user-friendly prose (`R18`: `<= 60` words/bullet, `<= 3` backticks/100w, `0` raw file paths/flags/functions) and place all technical details in **Zone 2** (`§2`, `§2b`, `§3`, `§3b`, `§3c`, `§4`, `§5`, `§6`).
+Copy the block into `docs/tdq/spec/<slug>.md` and fill in every section (for `Work kind: investigate`, waive `§2b`, Archify BA preview, and R14 numeric baselines and state why). Keep **Zone 1** (`Tóm tắt dễ hiểu`, `§1`, `§2c`, `§3d`) in natural user-friendly prose (`R18`: `<= 60` words/bullet, `<= 3` backticks/100w, `0` raw file paths/flags/functions) and place all technical details in **Zone 2** (`§2`, `§2b`, `§3`, `§3b`, `§3c`, `§4`, `§5`, `§6`). <!-- i18n-allow: canonical Zone 1 heading -->
 
 <!-- i18n-allow: spec template written in the default document language -->
-```markdown
+````markdown
 # SPEC — <tên việc>
 
 Ngày: YYYY-MM-DD · Bản: 1.0 · Brief: ../brief/<slug>.md
@@ -115,8 +115,9 @@ DoD: <điều kiện đủ để tuyên bố xong; thêm `tdq_vision_diff.py` n�
 
 ## 7. Câu hỏi còn mở
 (Phải RỖNG — còn câu hỏi thì quay lại `analyze`.)
-```
+````
 
 ## Mode Notes
-- `build`: pair `§2c` with interactive 4-level Archify Drill-Down preview ([archify-ba.md](archify-ba.md)); `investigate`: keep `§3b` and `§6`, waive `§2b`, Archify preview, and R14 numeric baselines.
+- `build`: pair `§2c` with interactive 4-level Archify Drill-Down preview ([archify-ba.md](archify-ba.md)); `investigate`: keep `§1b`, `§3b`, `§6`, and empty `§7`, waiving `§2b`, Archify preview, and R14 numeric baselines.
+- Ground `§2b` via `LSP` / `Grep` / `Graphify` and measure R14 baselines first; `R19` requires `§1b` (`Research` and `Interview` rows with `CÓ`/`BỎ` <!-- i18n-allow --> + concrete reason) and empty `§7` (disambiguate open items in `analyze` before presenting).
 - Present a natural Zone-1 summary + Mermaid diagram + clickable `file:///` AND live Tailscale/LAN HTTP URL (`tdq doc url`) side by side for every `.md`/`.html` file in a plain chat turn (zero `ask_question` popup).

@@ -10,8 +10,8 @@
     "ast_symbol_sha256": "82d9e26e05992020d5954c7a3db8bc892876a72c50c01c02929c35ef4cdab31c",
     "span_binding": {
       "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
-      "line": 319,
-      "end_line": 328
+      "line": 320,
+      "end_line": 329
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
-      "line": 319,
-      "end_line": 328
+      "line": 320,
+      "end_line": 329
     }
   ],
   "reused_by": [

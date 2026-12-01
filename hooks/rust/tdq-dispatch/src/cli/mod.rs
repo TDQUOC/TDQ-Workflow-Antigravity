@@ -53,7 +53,7 @@ Usage: tdq <group> [args...]\n\n\
 Groups (Rust-first + transparent Python/Node passthrough for Group C):\n\
   state       Read/write workflow state, approvals, deviations\n\
   finish      End-of-turn lint, worklog, timing, phase, archify, URLs\n\
-  lint        Markdown rules R1-R18 (--pair, skills)\n\
+  lint        Markdown rules R1-R19 (--pair, skills)\n\
   mcp         User-level MCP trust policy (~/.tdq/mcp-policy.json)\n\
   budget      Skill reference token budget & lock\n\
   skill       Scan 4 Antigravity roots (--match, --loc)\n\
@@ -65,7 +65,7 @@ Groups (Rust-first + transparent Python/Node passthrough for Group C):\n\
   domains     Route domain packs (UTF-8 Vietnamese)\n\
   config      Plugin config, lease, readiness, lsp checks\n\
   ccr         Lossless large-payload store\n\
-  Group C     test, setup, vision-diff, simulate, graphify (transparent Python/Node)\n\n\
+  Group C     test, setup, vision-diff, simulate, bench, graphify (transparent Python/Node)\n\n\
 Env:\n\
   TDQ_RUST_CLI=0   Bypass Rust CLI handlers and delegate directly to Python.\n\
   TDQ_LOG=0        Mute ISO-8601 stderr diagnostics.",
@@ -220,6 +220,9 @@ mod tests {
     #[test]
     fn test_frontdoor_help_version_and_unknown() {
         let tmp = std::env::temp_dir();
+        let help = frontdoor_help_text();
+        assert!(help.contains("bench"), "help missing bench: {}", help);
+        assert!(help.contains("R1-R19"), "help missing R1-R19: {}", help);
         assert_eq!(dispatch_frontdoor(&[], &tmp), 0);
         assert_eq!(dispatch_frontdoor(&["--version".to_string()], &tmp), 0);
         assert_eq!(dispatch_frontdoor(&["--help".to_string()], &tmp), 0);

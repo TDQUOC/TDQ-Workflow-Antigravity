@@ -17,7 +17,7 @@ def generate_plugin_json(plugin_root: Path) -> None:
         "repository": "https://github.com/TDQUOC/TDQ-Workflow-Antigravity",
         "description": (
             "AGY-Native v2.1.0 engineering workflow for Google Antigravity: zero-ceremony Fast Path, "
-            "guided Deep Path (spec -> plan -> implement -> QC -> report), direct O(1) Rust hooks, "
+            "guided Deep Path (analyze -> spec -> plan -> implement -> QC -> report), direct O(1) Rust hooks, "
             "LSP-first search, and Archify deliverables."
         ),
         "logo": "assets/logo.svg",
@@ -79,7 +79,7 @@ def generate_hooks_json(plugin_root: Path, bin_cmd: str | None = None) -> None:
     resolved_bin = bin_cmd if bin_cmd else _default_dispatch_bin()
     pre_tool_entries = (
         (
-            "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content",
+            "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|ask_question",
             "PreToolUse --profile guided --edit-guard",
         ),
         (

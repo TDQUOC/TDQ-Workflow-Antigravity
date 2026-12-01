@@ -159,9 +159,7 @@ fn subagent_resume_decision(payload: &HookPayload, workspace_root: &Path, sid: &
     let pha = effective_phase(&state);
     let sess = read_sessions_role(workspace_root, sid);
     let role = payload
-        .agent_type
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
+        .effective_agent_type()
         .or_else(|| sess.as_ref().map(|r| r.role.as_str()).filter(|s| !s.trim().is_empty()))
         .unwrap_or("subagent");
     let task = sess
@@ -220,10 +218,7 @@ fn handle_pre_invocation_with_flag_and_host(
     host: HostKind,
 ) -> RouteOutcome {
     let sid = payload.canonical_session_id();
-    let is_subagent = payload
-        .agent_type
-        .as_deref()
-        .is_some_and(|s| !s.trim().is_empty())
+    let is_subagent = payload.effective_agent_type().is_some()
         || payload
             .agent_id
             .as_deref()

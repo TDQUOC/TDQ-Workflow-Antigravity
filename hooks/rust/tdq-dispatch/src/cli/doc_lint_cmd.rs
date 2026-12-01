@@ -1,4 +1,4 @@
-//! Rust CLI implementation for `tdq lint` (`doc_lint.py`) enforcing R1-R18.
+//! Rust CLI implementation for `tdq lint` (`doc_lint.py`) enforcing R1-R19.
 
 use crate::cli::passthrough::script_for_group;
 use crate::cli::DELEGATE_EXIT;
@@ -21,6 +21,25 @@ const R14_MOC: &str = "2026-10-03-0732";
 const R15_MOC: &str = "2026-11-20";
 const R16_MOC: &str = "2026-11-21-1819";
 const R18_MOC: &str = "2026-11-30-1607";
+const R19_MOC: &str = "2026-12-01-1546";
+const R19_PLACEHOLDER_REASONS: &[&str] = &[
+    "", "-", "\u{2014}", "\u{2013}", "...", "\u{2026}", "tbd", "todo", "n/a", "none",
+];
+const R19_EMPTY_7_MARKERS: &[&str] = &[
+    "",
+    "-",
+    "\u{2014}",
+    "\u{2013}",
+    "không",
+    "không có",
+    "không có câu hỏi còn mở",
+    "không còn câu hỏi mở",
+    "rỗng",
+    "none",
+    "n/a",
+    "empty",
+    "no open questions",
+];
 const CLI_DOC_SCENARIO_MAX_LINES: usize = 40;
 const CONTRACT_SCAN: usize = 8;
 
@@ -2528,6 +2547,268 @@ fn rule_r18(doc: &Doc, out: &mut Vec<String>) {
     }
 }
 
+fn r19_has_skip(line: &str) -> bool {
+    static RE_SKIP: OnceLock<Regex> = OnceLock::new();
+    re_slot(&RE_SKIP, r"<!--\s*spec-skip-r19([^>]*)-->")
+        .captures_iter(line)
+        .any(|cap| {
+            cap.get(1)
+                .and_then(|m| m.as_str().chars().next())
+                .is_some_and(|c| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
+        })
+}
+
+fn r19_has_allow(line: &str) -> bool {
+    static RE_ALLOW: OnceLock<Regex> = OnceLock::new();
+    if r19_has_skip(line) {
+        return true;
+    }
+    re_slot(&RE_ALLOW, r"<!--\s*(?:doc-lint:\s*)?allow\s+R19([^>]*)-->")
+        .captures_iter(line)
+        .any(|cap| {
+            cap.get(1)
+                .and_then(|m| m.as_str().chars().next())
+                .is_none_or(|c| !c.is_ascii_digit())
+        })
+}
+
+fn r19_bare_is_spec(lines: &[String]) -> bool {
+    for line in lines.iter().take(10) {
+        let s = line.trim_start();
+        if let Some(rest) = s.strip_prefix("# ") {
+            return rest.trim().to_uppercase().starts_with("SPEC");
+        }
+    }
+    false
+}
+
+fn r19_in_scope(file_path: &str, lines: &[String]) -> bool {
+    static RE_SLUG: OnceLock<Regex> = OnceLock::new();
+    static RE_SCOPE: OnceLock<Regex> = OnceLock::new();
+    let norm = file_path.replace('\\', "/");
+    let ten = norm.rsplit('/').next().unwrap_or(&norm);
+    if !ten.ends_with(".md")
+        || !re_slot(&RE_SLUG, r"^\d{4}-\d{2}-\d{2}-\d{4}").is_match(ten)
+        || (ten.len() >= 15 && &ten[..15] < R19_MOC)
+    {
+        return false;
+    }
+    let Some((parent_dir, _)) = norm.rsplit_once('/') else {
+        return r19_bare_is_spec(lines);
+    };
+    if norm.contains("docs/tdq/") {
+        return re_slot(&RE_SCOPE, r"(?:^|/)docs/tdq/spec/[^/]+$").is_match(&norm);
+    }
+    parent_dir.rsplit('/').next() == Some("spec")
+}
+
+fn r19_has_file_waiver(lines: &[String], fenced: &[bool]) -> bool {
+    static RE_1B: OnceLock<Regex> = OnceLock::new();
+    static RE_7: OnceLock<Regex> = OnceLock::new();
+    let h2_1b = re_slot(&RE_1B, r"(?i)^##\s+1b(?:\.|\s|$)");
+    let h2_7 = re_slot(&RE_7, r"^##\s+7(?:\.|\s|$)");
+    let hd_re = re_heading();
+    let mut before_h2 = true;
+    for (idx, line) in lines.iter().enumerate() {
+        if fenced[idx] {
+            continue;
+        }
+        if r19_has_skip(line) {
+            return true;
+        }
+        if hd_re.captures(line).is_some_and(|c| c[1].len() == 2) {
+            before_h2 = false;
+        }
+        if before_h2 && r19_has_allow(line) {
+            let nxt = lines.get(idx + 1).map(|s| s.trim()).unwrap_or("");
+            if idx == 0 || !(h2_1b.is_match(nxt) || h2_7.is_match(nxt)) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn r19_line_allowed(lines: &[String], fenced: &[bool], idx: usize) -> bool {
+    idx > 0 && !fenced[idx - 1] && r19_has_allow(&lines[idx - 1])
+}
+
+fn r19_find_h2_section(clean_lines: &[String], fenced: &[bool], h2_re: &Regex) -> Option<(usize, usize)> {
+    let hd_re = re_heading();
+    let mut start = None;
+    for (idx, line) in clean_lines.iter().enumerate() {
+        if fenced[idx] {
+            continue;
+        }
+        let Some(cap) = hd_re.captures(line) else {
+            continue;
+        };
+        let level = cap[1].len();
+        if let Some(st) = start {
+            if level <= 2 {
+                return Some((st, idx));
+            }
+        } else if level == 2 && h2_re.is_match(line.trim()) {
+            start = Some(idx);
+        }
+    }
+    start.map(|s| (s, clean_lines.len()))
+}
+
+fn py_repr(s: &str) -> String {
+    let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push(quote);
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c == quote => {
+                out.push('\\');
+                out.push(c);
+            }
+            c if c.is_control() => out.push_str(&format!("\\x{:02x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push(quote);
+    out
+}
+
+fn r19_validate_1b_row(
+    label: &str,
+    row_idx: usize,
+    cells: &[String],
+    lines: &[String],
+    fenced: &[bool],
+    loi: &mut Vec<(usize, String)>,
+) {
+    static RE_ANGLE: OnceLock<Regex> = OnceLock::new();
+    if r19_line_allowed(lines, fenced, row_idx) {
+        return;
+    }
+    let st_owned = cells.get(1).map(|s| s.replace('*', "")).unwrap_or_default();
+    let status = st_owned.trim_matches(|c: char| c == '`' || c == ' ').trim();
+    if !matches!(status.to_lowercase().as_str(), "c\u{00f3}" | "b\u{1ecf}") {
+        loi.push((
+            row_idx + 1,
+            format!("\u{00a7}1b row `{}` has status {} \u{2014} expected C\u{00d3} or B\u{1ece}", label, py_repr(status)),
+        ));
+    }
+    let reason = cells.get(2).map(String::as_str).unwrap_or("").trim();
+    let clean = reason.trim_matches(|c: char| matches!(c, '`' | '*' | ' ')).trim();
+    if R19_PLACEHOLDER_REASONS.contains(&clean.to_lowercase().as_str())
+        || re_slot(&RE_ANGLE, r"^<[^>]+>$").is_match(clean)
+    {
+        loi.push((
+            row_idx + 1,
+            format!("\u{00a7}1b row `{}` is missing a concrete reason in column 3", label),
+        ));
+    }
+}
+
+fn r19_check_1b(lines: &[String], clean_lines: &[String], fenced: &[bool], loi: &mut Vec<(usize, String)>) {
+    static RE_1B: OnceLock<Regex> = OnceLock::new();
+    static RE_RES: OnceLock<Regex> = OnceLock::new();
+    static RE_INT: OnceLock<Regex> = OnceLock::new();
+    let Some((sec_start, sec_end)) = r19_find_h2_section(clean_lines, fenced, re_slot(&RE_1B, r"(?i)^##\s+1b(?:\.|\s|$)")) else {
+        loi.push((1, "spec missing required `\u{00a7}1b` (`## 1b.`) roadmap section".to_string()));
+        return;
+    };
+    if r19_line_allowed(lines, fenced, sec_start) {
+        return;
+    }
+    let (res_re, int_re) = (re_slot(&RE_RES, r"(?i)^research(?:\s+web)?$"), re_slot(&RE_INT, r"(?i)^interview$"));
+    let (mut seen_research, mut seen_interview) = (false, false);
+    for idx in (sec_start + 1)..sec_end {
+        let stripped = clean_lines[idx].trim();
+        if fenced[idx] || !stripped.starts_with('|') { continue; }
+        let cells = r14_split_row(stripped);
+        if cells.is_empty() || cells[0].chars().all(|c| matches!(c, '-' | ':' | ' ')) { continue; }
+        let col0_owned = cells[0].replace('*', "");
+        let col0 = col0_owned.trim_matches(|c: char| c == '`' || c == ' ').trim();
+        if res_re.is_match(col0) {
+            seen_research = true;
+            r19_validate_1b_row("Research", idx, &cells, lines, fenced, loi);
+        } else if int_re.is_match(col0) {
+            seen_interview = true;
+            r19_validate_1b_row("Interview", idx, &cells, lines, fenced, loi);
+        }
+    }
+    if !seen_research { loi.push((sec_start + 1, "\u{00a7}1b roadmap table missing `Research` row".to_string())); }
+    if !seen_interview { loi.push((sec_start + 1, "\u{00a7}1b roadmap table missing `Interview` row".to_string())); }
+}
+
+fn r19_is_empty_7_line(clean_line: &str) -> bool {
+    static RE_DIV: OnceLock<Regex> = OnceLock::new();
+    static RE_BUL: OnceLock<Regex> = OnceLock::new();
+    let s = clean_line.trim();
+    if s.is_empty() || re_slot(&RE_DIV, r"^[-*_]{3,}$").is_match(s) {
+        return true;
+    }
+    if s.starts_with('(') && s.ends_with(')') && !s.contains('?') {
+        return true;
+    }
+    let no_bul = re_slot(&RE_BUL, r"^\s*[-*]\s+").replace(s, "");
+    let marker = no_bul
+        .trim_matches(|c| matches!(c, '`' | '*' | '_' | ' '))
+        .trim_end_matches('.')
+        .trim()
+        .to_lowercase();
+    R19_EMPTY_7_MARKERS.contains(&marker.as_str())
+}
+
+fn r19_check_7(lines: &[String], clean_lines: &[String], fenced: &[bool], loi: &mut Vec<(usize, String)>) {
+    static RE_7: OnceLock<Regex> = OnceLock::new();
+    let Some((sec_start, sec_end)) = r19_find_h2_section(clean_lines, fenced, re_slot(&RE_7, r"^##\s+7(?:\.|\s|$)")) else {
+        loi.push((1, "spec missing required `\u{00a7}7` (`## 7.`) open-questions section".to_string()));
+        return;
+    };
+    if r19_line_allowed(lines, fenced, sec_start) {
+        return;
+    }
+    for (idx, clean_line) in clean_lines.iter().enumerate().take(sec_end).skip(sec_start + 1) {
+        if r19_line_allowed(lines, fenced, idx) {
+            continue;
+        }
+        if !r19_is_empty_7_line(clean_line) {
+            loi.push((
+                idx + 1,
+                "\u{00a7}7 must have no unresolved open questions \u{2014} resolve in interview before approving spec".to_string(),
+            ));
+        }
+    }
+}
+
+fn r19_loi(lines: &[String], file_path: &str) -> Vec<(usize, String)> {
+    if !r19_in_scope(file_path, lines) {
+        return Vec::new();
+    }
+    let (fenced, clean_lines) = r18_fenced_and_clean(lines);
+    if r19_has_file_waiver(lines, &fenced) {
+        return Vec::new();
+    }
+    let mut loi = Vec::new();
+    r19_check_1b(lines, &clean_lines, &fenced, &mut loi);
+    r19_check_7(lines, &clean_lines, &fenced, &mut loi);
+    loi
+}
+
+fn rule_r19(doc: &Doc, out: &mut Vec<String>) {
+    static RE_SCOPE: OnceLock<Regex> = OnceLock::new();
+    let abs_norm = lexical_abs_path(Path::new(&doc.path)).to_string_lossy().replace('\\', "/");
+    if !re_slot(&RE_SCOPE, r"(?:^|/)docs/tdq/spec/[^/]+$").is_match(&abs_norm) {
+        return;
+    }
+    let loi = r19_loi(&doc.lines, &doc.path);
+    log_msg(&format!("R19 {} -> {} finding(s)", file_name_str(Path::new(&doc.path)), loi.len()));
+    for (so_dong, msg) in loi {
+        report(out, doc, so_dong - 1, "R19", &msg);
+    }
+}
+
 fn is_output_path(path: &Path) -> bool {
     let abs = lexical_abs_path(path).to_string_lossy().into_owned();
     let s = std::path::MAIN_SEPARATOR;
@@ -2550,6 +2831,7 @@ fn lint_doc(doc: &Doc) -> Vec<String> {
         rule_r15(doc, &mut out);
         rule_r16(doc, &mut out);
         rule_r18(doc, &mut out);
+        rule_r19(doc, &mut out);
         rule_cli_docs(doc, &mut out);
     } else {
         rule_r1(doc, &mut out);
@@ -2713,7 +2995,7 @@ fn lint_collected_paths(paths: &[String], default_root: &Path) -> i32 {
     rc
 }
 
-/// Dispatch `tdq lint ...` CLI subcommands with full R1-R18 parity.
+/// Dispatch `tdq lint ...` CLI subcommands with full R1-R19 parity.
 pub fn run_doc_lint_cmd(args: &[String], default_root: &Path) -> i32 {
     if args.first().map(String::as_str) == Some("--pair") {
         if args.len() != 3 {
@@ -2775,12 +3057,96 @@ mod tests {
         fs::create_dir_all(tmp.join("scripts")).unwrap();
         fs::create_dir_all(tmp.join("docs").join("tdq").join("bugs")).unwrap();
         fs::write(tmp.join("scripts").join("tdq_state.py"), "import argparse\nap = argparse.ArgumentParser()\nap.add_argument('--json', action='store_true')\n").unwrap();
+        fs::write(tmp.join("scripts").join("tdq_bench.py"), "import argparse\nap = argparse.ArgumentParser()\n").unwrap();
         let bug = tmp.join("docs").join("tdq").join("bugs").join("BUG.md");
-        fs::write(&bug, "# Bugs\n\n- Ok: `tdq state get --json`\n- Bad: `tdq state get --nonexistent-flag`\n").unwrap();
+        fs::write(&bug, "# Bugs\n\n- Ok: `tdq state get --json`\n- BenchOk: `tdq bench simulate --help`\n- Bad: `tdq state get --nonexistent-flag`\n").unwrap();
         let (rc, diags) = lint_files_in_memory(&[bug], &tmp);
         assert_eq!(rc, 1);
         assert_eq!(diags.len(), 1);
         assert!(diags[0].contains("--nonexistent-flag"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    fn build_r19_fixture(sec_1b: Option<&str>, sec_7: Option<&str>) -> String {
+        let mut lines = vec![
+            "# SPEC — R19 Parity Fixture".to_string(),
+            "Ngày: 2026-12-01 · Bản: 1.0 · Lane: full".to_string(),
+            "Work kind: build".to_string(),
+            "> **Tóm tắt dễ hiểu:** Ngắn gọn rõ ràng, không dùng đường dẫn hay tham số dòng lệnh.".to_string(),
+            "## 1. Mục tiêu & phạm vi".to_string(),
+            "- Kiểm tra cấu trúc đặc tả mới.".to_string(),
+        ];
+        if let Some(s1b) = sec_1b {
+            lines.push(s1b.to_string());
+        }
+        lines.extend([
+            "## 2b. Ranh giới module".to_string(),
+            "| Module | Vùng file | Phụ thuộc module | Đầu ra §2 nào |".to_string(),
+            "|---|---|---|---|".to_string(),
+            "| lint | `doc_lint_cmd.rs` | none | 5 |".to_string(),
+            "## 2c. Luồng hoạt động & Sơ đồ kiến trúc".to_string(),
+            "Tài liệu tách riêng nội dung tổng quan và chi tiết kỹ thuật.".to_string(),
+            "## 3b. Năng lực & công cụ".to_string(),
+            "| Skill | Nguồn | Phán quyết | Dùng ở đâu / Lý do loại |".to_string(),
+            "|---|---|---|---|".to_string(),
+            "| `tdq-spec` | plugin | NỀN | workflow |".to_string(),
+            "## 3d. Mental Model cho Fresher Dev".to_string(),
+            "- Cổng soát trước khi lập kế hoạch.".to_string(),
+            "## 6. QC & Definition of Done".to_string(),
+            "| # | Hạng mục kiểm | Điều kiện PASS | Đo trước | Dự phòng nếu trượt |".to_string(),
+            "|---|---|---|---|---|".to_string(),
+            "| Q1 | R19 | exit 0 | 0 | fix |".to_string(),
+        ]);
+        if let Some(s7) = sec_7 {
+            lines.push(s7.to_string());
+        }
+        lines.join("\n") + "\n"
+    }
+
+    #[test]
+    fn test_r19_scope_moc_exemptions_and_findings() {
+        assert_eq!(R19_MOC, "2026-12-01-1546");
+        let ok_1b = "## 1b. Lộ trình\n| Bước/phase | Chạy? | Vì sao |\n|---|---|---|\n| Research web | CÓ | Checked repo |\n| Interview | BỎ | Clear scope |";
+        let bad_txt = build_r19_fixture(None, Some("## 7. Câu hỏi còn mở\n- Should we support X?"));
+        let bad_lines: Vec<String> = bad_txt.lines().map(str::to_string).collect();
+
+        // Pre-MOC & non-spec documents exempt
+        assert!(r19_loi(&bad_lines, "docs/tdq/spec/2026-12-01-1545-old.md").is_empty());
+        assert!(r19_loi(&bad_lines, "docs/tdq/plan/2026-12-01-1546-demo.md").is_empty());
+        assert!(r19_loi(&bad_lines, "docs/tdq/artifacts/x/spec/2026-12-01-1546-demo.md").is_empty());
+
+        // Missing §1b + unresolved §7 detected with exact line & messages
+        let errs = r19_loi(&bad_lines, "docs/tdq/spec/2026-12-01-1546-demo.md");
+        assert_eq!(errs.len(), 2);
+        assert!(errs[0].1.contains("§1b"));
+        assert!(errs[1].1.contains("§7 must have no unresolved open questions"));
+
+        // Invalid status uses Python single-quote repr, placeholder reason flagged
+        let bad_rows = "## 1b. Lộ trình\n| Bước | Chạy? | Vì sao |\n|---|---|---|\n| Research | CÓ/BỎ | <lý do> |\n| Interview | MAYBE | TBD |";
+        let bad_row_txt = build_r19_fixture(Some(bad_rows), Some("## 7. Câu hỏi còn mở\n(Không có — done.)"));
+        let row_lines: Vec<String> = bad_row_txt.lines().map(str::to_string).collect();
+        let row_errs = r19_loi(&row_lines, "2026-12-01-1546-bare.md");
+        assert!(row_errs.iter().any(|(_, m)| m.contains("'CÓ/BỎ'")));
+        assert!(row_errs.iter().any(|(_, m)| m.contains("'MAYBE'")));
+        assert!(row_errs.iter().filter(|(_, m)| m.contains("missing a concrete reason")).count() == 2);
+
+        // Escape hatches: file-level spec-skip-r19 & allow R19, line-above allow R19, invalid suffixes rejected
+        let skip_lines: Vec<String> = format!("<!-- spec-skip-r19 -->\n{}", bad_txt).lines().map(str::to_string).collect();
+        assert!(r19_loi(&skip_lines, "docs/tdq/spec/2026-12-01-1546-demo.md").is_empty());
+        let bad_skip: Vec<String> = format!("<!-- spec-skip-r19-extra -->\n{}", bad_txt).lines().map(str::to_string).collect();
+        assert!(!r19_loi(&bad_skip, "docs/tdq/spec/2026-12-01-1546-demo.md").is_empty());
+        let bad_allow: Vec<String> = format!("<!-- doc-lint: allow R190 -->\n{}", bad_txt).lines().map(str::to_string).collect();
+        assert!(!r19_loi(&bad_allow, "docs/tdq/spec/2026-12-01-1546-demo.md").is_empty());
+
+        // In-memory lint_files_in_memory integration with clean spec
+        let tmp = env::temp_dir().join(format!("tdq_doc_lint_r19_unit_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq").join("spec")).unwrap();
+        let ok_spec = tmp.join("docs").join("tdq").join("spec").join("2026-12-01-1546-ok.md");
+        let ok_txt = build_r19_fixture(Some(ok_1b), Some("## 7. Câu hỏi còn mở\n- Không có."));
+        fs::write(&ok_spec, ok_txt).unwrap();
+        let (rc, diags) = lint_files_in_memory(&[ok_spec], &tmp);
+        assert_eq!(rc, 0, "unexpected diags: {:?}", diags);
         let _ = fs::remove_dir_all(&tmp);
     }
 }

@@ -44,10 +44,18 @@ pub(crate) fn detect_subagent_role(
     workspace_root: &Path,
     sid: &str,
 ) -> Option<String> {
-    if let Some(ref atype) = payload.agent_type {
-        if !atype.trim().is_empty() {
-            return Some(atype.trim().to_string());
+    for raw in [payload.agent_type.as_deref(), payload.agent_role.as_deref()]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if is_readonly_role(raw) {
+            return Some(raw.to_string());
         }
+    }
+    if let Some(atype) = payload.effective_agent_type() {
+        return Some(atype.to_string());
     }
     if let Some(rec) = read_sessions_role(workspace_root, sid) {
         if !rec.role.trim().is_empty() {
@@ -2233,11 +2241,7 @@ fn log_ask_gate(phase: &str, host: HostKind, action: &str) {
 fn emit_ask_soft_remind(workspace_root: &Path, host: HostKind, sid: &str) -> RouteOutcome {
     let line1 = "An unmet spec threshold is no reason to ask: apply the §6 fallback, `lech add`, carry on.";
     let line2 = "Ask only for mat-truy-cap · pha-huy · dau-vao-user · tran-qc, after `pause --loai`.";
-    if host == HostKind::Agy {
-        let detail = format!("{} {}", line1, line2);
-        queue_remind_once(workspace_root, sid, "ASK", &detail);
-        return RouteOutcome::Decided(HookDecision::allow());
-    }
+    let _ = host;
     let row = serde_json::json!({
         "ts": now_iso_utc(),
         "kind": "remind",
@@ -2247,7 +2251,7 @@ fn emit_ask_soft_remind(workspace_root: &Path, host: HostKind, sid: &str) -> Rou
         "source_event": "PreToolUse",
     });
     append_turn_row(workspace_root, sid, &row);
-    RouteOutcome::Decided(HookDecision::inject_no_decide(format!("[TDQ:ASK] {}\n{}", line1, line2)))
+    RouteOutcome::Decided(HookDecision::allow_inject(format!("[TDQ:ASK] {}\n{}", line1, line2)))
 }
 
 fn stash_pending_ui_call(
@@ -2929,6 +2933,30 @@ fn check_edit_role_scope(
     None
 }
 
+fn check_code_edit_gates(
+    workspace_root: &Path,
+    sid: &str,
+    state: &TdqState,
+    phase: &str,
+) -> Option<RouteOutcome> {
+    if let Some(deny) = check_p0_runtime_guard(workspace_root, sid) {
+        return Some(deny);
+    }
+    if let Some(deny) = check_p1_zero_downgrade_guard(workspace_root, sid, state) {
+        return Some(deny);
+    }
+    if matches!(phase, "analyze" | "spec" | "plan" | "mode") || cong_dang_cho(state).is_some() {
+        let gate = cong_dang_cho(state).unwrap_or(phase);
+        return Some(deny_with_block(
+            workspace_root,
+            sid,
+            "APPROVE",
+            &format!("{} approval pending before editing code in phase {}.", gate, phase),
+        ));
+    }
+    None
+}
+
 fn handle_edit_guard_v2(
     workspace_root: &Path,
     norm: &NormalizedToolCall,
@@ -2964,21 +2992,12 @@ fn handle_edit_guard_v2(
         .map(|r| r.eq_ignore_ascii_case("docs") || r.to_ascii_lowercase().starts_with("docs/"))
         .unwrap_or(false);
     if !in_docs {
-        if let Some(deny) = check_p0_runtime_guard(workspace_root, sid) {
+        if let Some(deny) = check_code_edit_gates(workspace_root, sid, state, phase) {
             return deny;
         }
-        if let Some(deny) = check_p1_zero_downgrade_guard(workspace_root, sid, state) {
-            return deny;
-        }
-        if matches!(phase, "analyze" | "spec" | "plan" | "mode") || cong_dang_cho(state).is_some() {
-            let gate = cong_dang_cho(state).unwrap_or(phase);
-            return deny_with_block(
-                workspace_root,
-                sid,
-                "APPROVE",
-                &format!("{} approval pending before editing code in phase {}.", gate, phase),
-            );
-        }
+    }
+    if matches!(phase, "implement" | "qc") {
+        crate::storage::reset_stop_streak(workspace_root);
     }
     RouteOutcome::Decided(HookDecision::allow())
 }
@@ -3302,6 +3321,14 @@ pub fn handle_pre_tool_use_with_options(
     let tname = norm.tool_name.as_str();
     let ctx = InvocationContext::new(workspace_root);
     let role_opt = detect_subagent_role(payload, workspace_root, &sid);
+    if !norm.is_mcp_wrapper
+        && matches!(
+            tname,
+            "ask_question" | "ask_user_question" | "AskUserQuestion"
+        )
+    {
+        return handle_ask_tool(payload, &norm, &ctx, host, &sid, role_opt.as_deref());
+    }
     if opts.edit_guard {
         return handle_edit_guard_v2(workspace_root, &norm, &sid, role_opt.as_deref(), &ctx);
     }
@@ -4782,15 +4809,23 @@ mod tests {
             ..Default::default()
         };
         match handle_pre_tool_use_for_host(&ask_impl, &tmp, HostKind::Agy) {
-            RouteOutcome::Decided(d) => assert_eq!(d.decision, DecisionKind::Allow),
+            RouteOutcome::Decided(d) => {
+                assert_eq!(d.decision, DecisionKind::Allow);
+                let agy_json = d.to_json_string();
+                assert!(agy_json.contains("\"injectSteps\""), "{}", agy_json);
+                assert!(agy_json.contains("[TDQ:ASK]"), "{}", agy_json);
+            }
             RouteOutcome::DelegatePython => panic!("unexpected delegation"),
         }
-        let queued = crate::storage::pop_pending_reminders(&tmp, "ask-impl-agy");
-        assert_eq!(queued.len(), 1);
-        assert_eq!(queued[0].code, "ASK");
-        // Second call in same session must not re-queue
-        let _ = handle_pre_tool_use_for_host(&ask_impl, &tmp, HostKind::Agy);
-        assert!(crate::storage::pop_pending_reminders(&tmp, "ask-impl-agy").is_empty());
+        assert!(!crate::storage::pending_reminders_path(&tmp, "ask-impl-agy").exists());
+        // Second call in same session returns silent allow without injectSteps
+        match handle_pre_tool_use_for_host(&ask_impl, &tmp, HostKind::Agy) {
+            RouteOutcome::Decided(d) => {
+                assert_eq!(d.decision, DecisionKind::Allow);
+                assert!(d.inject_steps.is_none());
+            }
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        }
 
         let ask_claude = HookPayload {
             conversation_id: Some("ask-impl-claude".to_string()),
@@ -5097,6 +5132,174 @@ mod tests {
             RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("READONLY")
         ));
 
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_v2_edit_guard_routes_ask_question_and_resets_stop_streak() {
+        let tmp = std::env::temp_dir().join(format!("tdq_v2_ask_reset_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq")).unwrap();
+        let edit_opts = v2_policy::PreToolUseOptions { edit_guard: true, ..Default::default() };
+
+        // 1. ask_question through --edit-guard is silent in analyze/spec/plan/mode/report/idle
+        for phase in ["idle", "analyze", "spec", "plan", "mode", "report"] {
+            let sid = format!("ask-v2-{}", phase);
+            fs::write(
+                tmp.join("docs/tdq/state.json"),
+                format!(r#"{{"active_request":"req-v2ask","lane":"full","phase":"{}"}}"#, phase),
+            )
+            .unwrap();
+            let ask_p = HookPayload {
+                conversation_id: Some(sid.clone()),
+                tool_name: Some("ask_question".to_string()),
+                ..Default::default()
+            };
+            assert!(matches!(
+                handle_pre_tool_use_with_options(&ask_p, &tmp, HostKind::Agy, edit_opts),
+                RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow
+            ));
+            assert!(!crate::storage::pending_reminders_path(&tmp, &sid).exists(), "phase {}", phase);
+        }
+
+        // 2. In implement/qc without pause -> AGY queues ASK, Claude emits [TDQ:ASK]; with pause -> silent
+        for phase in ["implement", "qc"] {
+            let sid_agy = format!("ask-agy-{}", phase);
+            fs::write(
+                tmp.join("docs/tdq/state.json"),
+                format!(r#"{{"active_request":"req-v2ask","lane":"full","phase":"{}"}}"#, phase),
+            )
+            .unwrap();
+            let ask_agy = HookPayload {
+                conversation_id: Some(sid_agy.clone()),
+                tool_name: Some("ask_question".to_string()),
+                ..Default::default()
+            };
+            match handle_pre_tool_use_with_options(&ask_agy, &tmp, HostKind::Agy, edit_opts) {
+                RouteOutcome::Decided(d) => {
+                    assert_eq!(d.decision, DecisionKind::Allow, "phase {}", phase);
+                    let raw = d.to_json_string();
+                    assert!(raw.contains("\"injectSteps\""), "phase {}: {}", phase, raw);
+                    assert!(raw.contains("[TDQ:ASK]"), "phase {}: {}", phase, raw);
+                }
+                RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+            }
+            assert!(!crate::storage::pending_reminders_path(&tmp, &sid_agy).exists());
+
+            let sid_cl = format!("ask-cl-{}", phase);
+            let ask_cl = HookPayload {
+                conversation_id: Some(sid_cl),
+                tool_name: Some("AskUserQuestion".to_string()),
+                ..Default::default()
+            };
+            match handle_pre_tool_use_with_options(&ask_cl, &tmp, HostKind::Claude, edit_opts) {
+                RouteOutcome::Decided(d) => assert!(d.to_claude_json("PreToolUse").contains("[TDQ:ASK]")),
+                RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+            }
+        }
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-v2ask","lane":"full","phase":"qc","implement_pause":{"loai":"dau-vao-user"}}"#,
+        )
+        .unwrap();
+        let ask_paused = HookPayload {
+            conversation_id: Some("ask-paused-v2".to_string()),
+            tool_name: Some("ask_question".to_string()),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use_with_options(&ask_paused, &tmp, HostKind::Agy, edit_opts),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow
+        ));
+        assert!(!crate::storage::pending_reminders_path(&tmp, "ask-paused-v2").exists());
+
+        // 3. handle_edit_guard_v2 resets stop_streak when edit allowed in implement/qc, NOT when denied
+        let streak_path = tmp.join("docs/tdq/stop_streak.json");
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-v2ask","lane":"full","phase":"implement","spec_approved":true,"plan_approved":true}"#,
+        )
+        .unwrap();
+        fs::write(&streak_path, r#"{"sha":"s1","count":2}"#).unwrap();
+        let ok_edit = HookPayload {
+            tool_name: Some("edit_file".to_string()),
+            tool_input: Some(json!({ "Path": tmp.join("src/app.py").to_string_lossy() })),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use_with_options(&ok_edit, &tmp, HostKind::Agy, edit_opts),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow
+        ));
+        assert!(fs::read_to_string(&streak_path).unwrap().contains("\"count\":0"));
+
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-v2ask","lane":"full","phase":"qc","spec_approved":true,"plan_approved":true}"#,
+        )
+        .unwrap();
+        fs::write(&streak_path, r#"{"sha":"s1","count":2}"#).unwrap();
+        let qc_doc_edit = HookPayload {
+            tool_name: Some("write_file".to_string()),
+            tool_input: Some(json!({ "Path": "docs/tdq/qc/report.md" })),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use_with_options(&qc_doc_edit, &tmp, HostKind::Agy, edit_opts),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow
+        ));
+        assert!(fs::read_to_string(&streak_path).unwrap().contains("\"count\":0"));
+
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-v2ask","lane":"full","phase":"spec","spec_approved":false}"#,
+        )
+        .unwrap();
+        fs::write(&streak_path, r#"{"sha":"s1","count":2}"#).unwrap();
+        assert!(matches!(
+            handle_pre_tool_use_with_options(&ok_edit, &tmp, HostKind::Agy, edit_opts),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+        ));
+        assert!(fs::read_to_string(&streak_path).unwrap().contains("\"count\":2"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_duplicate_agent_type_and_agent_role_cannot_bypass_readonly_or_git_guards() {
+        let tmp = std::env::temp_dir().join(format!("tdq_dup_role_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq")).unwrap();
+        fs::write(
+            tmp.join("docs").join("tdq").join("state.json"),
+            r#"{"active_request":"req-dup","phase":"implement","lane":"full","spec_approved":true,"plan_approved":true}"#,
+        )
+        .unwrap();
+
+        for raw in [
+            r#"{"conversationId":"dup-1","agent_type":"tdq-implementer","agent_role":"tdq-reviewer","toolCall":{"name":"edit_file","args":{"TargetFile":"src/app.py"}}}"#,
+            r#"{"conversationId":"dup-2","agentType":"tdq-reviewer","agentRole":"tdq-implementer","toolCall":{"name":"edit_file","args":{"TargetFile":"src/app.py"}}}"#,
+        ] {
+            let p = HookPayload::from_json_str(raw);
+            let opts = v2_policy::PreToolUseOptions { edit_guard: true, ..Default::default() };
+            match handle_pre_tool_use_with_options(&p, &tmp, HostKind::Agy, opts) {
+                RouteOutcome::Decided(d) => {
+                    assert_eq!(d.decision, DecisionKind::Deny, "{}", raw);
+                    assert!(d.reason.as_deref().unwrap_or("").contains("SCOPED-WRITE"));
+                }
+                RouteOutcome::DelegatePython => panic!("must stay in Rust"),
+            }
+        }
+
+        let force_raw = r#"{"conversationId":"dup-3","agent_type":"tdq-implementer","agent_role":"tdq-implementer","toolCall":{"name":"run_command","args":{"CommandLine":"git push --force origin dev"}}}"#;
+        let force_p = HookPayload::from_json_str(force_raw);
+        let shell_opts = v2_policy::PreToolUseOptions { shell_guard: true, ..Default::default() };
+        match handle_pre_tool_use_with_options(&force_p, &tmp, HostKind::Agy, shell_opts) {
+            RouteOutcome::Decided(d) => {
+                assert_eq!(d.decision, DecisionKind::Deny);
+                assert!(d.reason.as_deref().unwrap_or("").contains("TDQ:GIT"));
+            }
+            RouteOutcome::DelegatePython => panic!("must stay in Rust"),
+        }
         let _ = fs::remove_dir_all(&tmp);
     }
 }

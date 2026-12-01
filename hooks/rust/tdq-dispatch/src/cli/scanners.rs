@@ -974,18 +974,29 @@ fn is_vietnamese_char(ch: char) -> bool {
 }
 
 fn allowed_md_fence_lines(lines: &[&str]) -> HashSet<usize> {
-    let (mut allowed, mut marked, mut inside) = (HashSet::new(), false, false);
+    let (mut allowed, mut marked, mut open_len, mut exempt) = (HashSet::new(), false, 0usize, false);
     for (idx, line) in lines.iter().enumerate() {
         let n = idx + 1;
         let trimmed = line.trim();
-        if trimmed.starts_with("```") {
-            inside = if inside { false } else { marked };
-            if inside { allowed.insert(n); }
+        let tick_len = trimmed.bytes().take_while(|&b| b == b'`').count();
+        if open_len == 0 && tick_len >= 3 {
+            open_len = tick_len;
+            exempt = marked;
+            if exempt { allowed.insert(n); }
             marked = false;
             continue;
         }
-        if inside { allowed.insert(n); }
-        else if trimmed.starts_with("<!--") && trimmed.contains("i18n-allow") { marked = true; }
+        if open_len > 0 {
+            if tick_len >= open_len && trimmed[tick_len..].trim().is_empty() {
+                open_len = 0;
+                exempt = false;
+                marked = false;
+                continue;
+            }
+            if exempt { allowed.insert(n); }
+            continue;
+        }
+        if trimmed.starts_with("<!--") && trimmed.contains("i18n-allow") { marked = true; }
         else if !trimmed.is_empty() { marked = false; }
     }
     allowed
@@ -1190,6 +1201,13 @@ mod tests {
         let clean_py = tmp.join("clean.py");
         fs::write(&clean_py, "def ok():\n    return 1\n").unwrap();
         assert_eq!(run_i18n_check(&[clean_py.to_string_lossy().into_owned()], &tmp), 0);
+        let nested_md = tmp.join("nested.md");
+        fs::write(
+            &nested_md,
+            "<!-- i18n-allow -->\n````markdown\n# Mục tiêu\n```mermaid\nA-->B\n```\nPhần sau\n````\n",
+        )
+        .unwrap();
+        assert_eq!(run_i18n_check(&[nested_md.to_string_lossy().into_owned()], &tmp), 0);
         assert_eq!(run_token_budget(&["--kiem".into(), "--goc".into(), tmp.to_string_lossy().into_owned()], &tmp), 0);
 
         // Security check: <srv>_get_* must NOT falsely strip <srv>_ into read (tier=write -> 0 guided, 1 strict)

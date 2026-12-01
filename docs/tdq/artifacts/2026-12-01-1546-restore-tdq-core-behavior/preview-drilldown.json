@@ -1,0 +1,462 @@
+{
+  "title": "Archify BA Preview — Khôi phục Bộ lõi Hành vi TDQ Workflow (5 Trụ cột)",
+  "evidence_kind": "planned",
+  "root_flows": [
+    "n_after_root",
+    "n_before_root"
+  ],
+  "nodes": {
+    "n_after_root": {
+      "node_id": "n_after_root",
+      "title": "Thiết kế mới (Sau): Phân tầng 5 Trụ cột & Phanh Rust O(1)",
+      "view_group": "after",
+      "depth": 1,
+      "tech_stack": [
+        "Rules Always-on (LF <= 2,500 B)",
+        "Progressive References (4 tệp theo pha)",
+        "Rust O(1) Hooks (5 entries)",
+        "Python/Rust Parity (doc_lint R19 + tdq bench)"
+      ],
+      "algorithm": "Triage đầu vào bằng Ambiguity Gate -> giữ Fast Path 0 thêm token nếu rõ và nhỏ -> mở set phase=analyze khi mơ hồ/sâu -> nạp đúng ref theo pha (analyze-research, interview, build-quality, governance-addons) -> khóa E2E 1 mạch bằng Rust O(1) hooks + doc_lint R19.",
+      "natural_explanation": {
+        "summary": "Kiến trúc mới nạp hướng dẫn đúng theo từng pha và nối lại ba phanh cơ học trong Rust để giữ đồng thời kỷ luật lẫn tốc độ cao.",
+        "what_goes_where": "Luật định tuyến nằm gọn trong AGENTS.md dưới 2,500 B; quy trình chuyên sâu chia vào 4 tệp tham chiếu theo pha; phanh dừng sớm, cảnh báo hỏi trái pha và R19 được khóa ở tầng CLI và Hook Rust.",
+        "why_it_exists": "Khắc phục triệt để tình trạng bỏ sót phân tích, ngại phỏng vấn, thiếu tra cứu và dừng hỏi giữa lúc thi công mà không làm phình bộ nhớ nạp thường trực.",
+        "edge_cases": [
+          "Yêu cầu nhỏ rõ ràng vẫn đi luồng nhanh với +0 B chi phí nạp thêm.",
+          "Khi phát sinh mơ hồ giữa luồng nhanh sẽ thoát về quy trình phân tích có phỏng vấn."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Prompt người dùng và tài nguyên hiện có (docs/kien-truc.md, codebase 3 tầng, web)",
+          "Quyết định phỏng vấn 2 tầng lưu vào Brief 3 mục"
+        ],
+        "outputs": [
+          "Đặc tả đạt R14/R16/R18/R19 với mục 7 rỗng",
+          "Thi công E2E một mạch tới QC ultra, Master Portal current và 3 binary đồng bộ"
+        ],
+        "side_effects": [
+          "Cập nhật 3 bản token-budget.json và đồng bộ mirror LF giữa plugin và gốc"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/research/2026-12-01-tdq-v2-core-recovery-audit.md",
+          "line": 1,
+          "end_line": 140
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
+          "line": 1,
+          "end_line": 22
+        }
+      ],
+      "reused_by": [
+        "n_after_root"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_after_overview",
+        "max_cols": 6,
+        "steps": [
+          {
+            "step_id": "s_after_triage",
+            "label": "Phân tầng & Rào mơ hồ",
+            "summary": "Kiểm tra Prompt rõ hay mơ hồ; khóa Fast Path 0 thêm byte cho việc nhỏ rõ ràng.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_tier1_rules_refs"
+          },
+          {
+            "step_id": "s_after_analyze_turn",
+            "label": "Basic Turn & Research",
+            "summary": "Chuyển pha analyze, tra cứu mọi lúc, phỏng vấn 2 tầng rồi qua Spec và Plan.",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "n_basic_turn_skills"
+          },
+          {
+            "step_id": "s_after_rust_o1",
+            "label": "Phanh Rust O(1) & R19",
+            "summary": "Vá reset_stop_streak, siết Stop --deep-only, nối [TDQ:ASK] và kiểm R19 hai phía.",
+            "col": 2,
+            "lane": "main",
+            "target_node_id": "n_rust_hooks_r19"
+          },
+          {
+            "step_id": "s_after_bench_qc",
+            "label": "Wave Bench & QC Ultra",
+            "summary": "Đóng gói tdq bench, cập nhật registry 124 tệp, build 3 OS và chạy QC độc lập.",
+            "col": 3,
+            "lane": "main",
+            "target_node_id": "n_bench_portal_qc"
+          }
+        ],
+        "edges": [
+          {
+            "from": "s_after_triage",
+            "to": "s_after_analyze_turn"
+          },
+          {
+            "from": "s_after_analyze_turn",
+            "to": "s_after_rust_o1"
+          },
+          {
+            "from": "s_after_rust_o1",
+            "to": "s_after_bench_qc"
+          }
+        ]
+      }
+    },
+    "n_before_root": {
+      "node_id": "n_before_root",
+      "title": "Hiện trạng (Trước): Lỗ hổng v2.1.0 sau nén 6ce03f5e",
+      "view_group": "before",
+      "depth": 1,
+      "tech_stack": [
+        "AGENTS.md (2,437 B sát trần)",
+        "tdq-deep/SKILL.md (quên set phase=analyze)",
+        "hooks.json v2 (mất reset streak & ASK)"
+      ],
+      "algorithm": "init khởi tạo ở idle -> tdq-deep không gọi set phase=analyze -> viết brief trước khảo sát -> thiếu hướng dẫn Research & Interview -> vào implement không còn luật E2E 1 mạch và Stop bị kẹt streak sau 1 lần.",
+      "natural_explanation": {
+        "summary": "Bản hiện trạng nhẹ nhưng làm rơi quy trình phân tích, phỏng vấn làm rõ, tra cứu mọi pha và mất phanh dừng hỏi giữa chừng.",
+        "what_goes_where": "tdq-deep nhảy thẳng vào đặc tả khi pha state còn ở idle; AGENTS.md hạn chế ask_question mà thiếu luật cấm hỏi khi đang thi công; Rust hook bị ngắt mạch reset_stop_streak.",
+        "why_it_exists": "Kết quả từ việc cắt 191 tệp khi nâng cấp lên v2.0.0 và gỡ hai sự kiện nặng khỏi hooks.json mà chưa nối lại đường reset và chỉ dẫn lõi.",
+        "edge_cases": [
+          "3/6 yêu cầu gần đây bỏ qua pha analyze với 0 lần vào.",
+          "tdq_bench.py được gọi trong plan nhưng thiếu khỏi gói scripts plugin."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Prompt đầu vào có thể còn mơ hồ hoặc thiếu tham số"
+        ],
+        "outputs": [
+          "Brief thiếu mục Hỏi đáp, đặc tả thiếu đối chiếu thực tế, dễ hỏi giữa lúc thi công"
+        ],
+        "side_effects": [
+          "edit_guard_v2 thoát sớm khi phase giữ ở idle; domain-deep-workflow.md có sẵn 1 lỗi R5"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
+          "line": 1,
+          "end_line": 38
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/hooks.json",
+          "line": 1,
+          "end_line": 52
+        }
+      ],
+      "reused_by": [
+        "n_before_root"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_before_gaps",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "s_before_idle",
+            "label": "Bỏ sót pha analyze",
+            "summary": "Khởi tạo giữ pha idle nên cổng sửa tệp mở sớm và bỏ qua phỏng vấn sâu.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_before_intake_gap"
+          },
+          {
+            "step_id": "s_before_impl",
+            "label": "Tuột phanh implement",
+            "summary": "Thiếu luật E2E một mạch, ask_question lọt qua PreToolUse và streak không reset.",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "n_before_brake_gap"
+          }
+        ],
+        "edges": [
+          {
+            "from": "s_before_idle",
+            "to": "s_before_impl"
+          }
+        ]
+      }
+    },
+    "n_tier1_rules_refs": {
+      "node_id": "n_tier1_rules_refs",
+      "title": "Trụ cột 1 & 5: Always-on Mỏng + 4 Ref Chuyên sâu Theo Pha",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "AGENTS.md (<= 2,500 B LF)",
+        "domain-deep-workflow.md",
+        "4 Progressive References (<= 3,500 tok)"
+      ],
+      "algorithm": "Giữ tổng always-on <= 5,000 B và AGENTS.md <= 2,500 B LF; đặt cơ chế phân tích + Research Anytime + phỏng vấn 2 tầng + thi công sạch + addons quản trị vào 4 ref chỉ nạp khi vào đúng pha.",
+      "natural_explanation": {
+        "summary": "Khôi phục trọn vẹn kỷ luật tiền kỳ và hậu kỳ vào đúng tầng theo yêu cầu mà không tăng chi phí cho các việc nhỏ.",
+        "what_goes_where": "AGENTS.md giữ rào chắn mơ hồ và ranh giới hỏi đáp; 4 ref mới analyze-research, interview, build-quality, governance-addons nằm trong thư mục tham chiếu của tdq-deep và mirror sang root.",
+        "why_it_exists": "Tránh nhồi hàng nghìn dòng hướng dẫn vào mọi phiên làm việc đồng thời không cho phép bỏ qua bước làm rõ khi prompt thiếu dữ kiện.",
+        "edge_cases": [
+          "Bắt buộc dùng LF ở AGENTS.md để không vọt quá 2,500 byte trên Windows.",
+          "Sạch quy tắc R17 cấm ghép ask_question với từ confirm hoặc approve."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Ngân sách tối đa 2,500 B AGENTS.md và 3,500 token mỗi tệp reference"
+        ],
+        "outputs": [
+          "Khóa token hợp lệ trong 3 bản token-budget.json và 0 lỗi R5/R17/i18n"
+        ],
+        "side_effects": [
+          "Gắn i18n-allow cho các mẫu tiêu đề tiếng Việt giữ nguyên"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
+          "line": 1,
+          "end_line": 22
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md",
+          "line": 1,
+          "end_line": 26
+        }
+      ],
+      "reused_by": [
+        "n_after_root"
+      ]
+    },
+    "n_basic_turn_skills": {
+      "node_id": "n_basic_turn_skills",
+      "title": "Trụ cột 2 & 3: Khôi phục Nhịp Basic Turn & Tốc độ Research",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "tdq-deep / tdq-spec / tdq-plan / tdq-qc-report",
+        "tdq-explorer.md (search_web + Debug-RCA)",
+        "Offload Digest <= 1,500 chars"
+      ],
+      "algorithm": "Sau init gọi ngay set phase=analyze -> khảo sát 3 chiều + Research Anytime (giao nặng cho tdq-explorer ghi research/) -> Interview 2 tầng -> chốt brief -> set phase=spec -> Grounding & R14 -> set phase=plan -> LSP Ground Before Drafting -> E2E 1 mạch tới report & merge về nhanh_goc.",
+      "natural_explanation": {
+        "summary": "Sửa toàn bộ điểm đứt gãy trên đường ray từ lúc tiếp nhận tới lúc gộp nhánh, kết hợp offload kết quả tra cứu để giữ ngữ cảnh luôn gọn.",
+        "what_goes_where": "tdq-deep xử lý analyze, phase=mode ẩn, escalate-to-build, reset-breaker, 4 mã pause và blocker; tdq-spec và tdq-plan giữ Grounding và back-edge; report-template sửa lỗi thụt dòng merge nhánh.",
+        "why_it_exists": "Ngăn vòng lặp đoán mò, sửa tình trạng kẹt pha mode ẩn và chấm dứt việc merge nhầm ở nhánh chưa trong báo cáo.",
+        "edge_cases": [
+          "Dùng vung-cham trong lúc thi công và tron-bo một lần sau chỉnh sửa QC cuối.",
+          "Accessibility-first (take_snapshot, console, network) chạy trước khi diff ảnh giao diện."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Lệnh tdq state init / set / approve và dữ liệu khảo sát kho mã / web"
+        ],
+        "outputs": [
+          "Chuyển pha liền mạch, report-template merge chuẩn, tdq-explorer dùng được search_web"
+        ],
+        "side_effects": [
+          "Đồng bộ plugin.json với agy_manifests.py và làm sạch liên kết soul.md"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-spec/SKILL.md",
+          "line": 1,
+          "end_line": 28
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-plan/SKILL.md",
+          "line": 1,
+          "end_line": 27
+        }
+      ],
+      "reused_by": [
+        "n_after_root"
+      ]
+    },
+    "n_rust_hooks_r19": {
+      "node_id": "n_rust_hooks_r19",
+      "title": "Trụ cột 4: Phanh Rust O(1) & Cổng Đặc tả doc_lint R19",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "Rust stop_streak.rs / pre_tool_use.rs / storage.rs",
+        "doc_lint.py & doc_lint_cmd.rs (R19)",
+        "hooks.json (5 entries / 3 events)"
+      ],
+      "algorithm": "Gọi reset_stop_streak trong edit_guard và SessionStart (O(1)); cho Stop --deep-only giữ continuation đến streak <= 2, đếm Q-box ở QC và chỉ miễn subagent khi dispatched_count > 0; gộp |ask_question vào matcher PreToolUse gọi handle_ask_tool; kiểm R19 ở Py & Rust từ mốc 2026-12-01-1546.",
+      "natural_explanation": {
+        "summary": "Bịt kín mọi lỗ hổng khiến tác nhân dừng hỏi giữa lúc thi công và ép đặc tả mới phải chứng minh đã hoàn tất bảng lộ trình lẫn đóng hết câu hỏi mở.",
+        "what_goes_where": "Xử lý tại stop_streak.rs, pre_tool_use.rs, session_start.rs và hooks.json; luật R19 được cài đối xứng 1:1 giữa doc_lint.py và doc_lint_cmd.rs.",
+        "why_it_exists": "Luật văn bản vẫn có thể bị bỏ qua khi ngữ cảnh dài, nên cần phanh cơ học hằng số thời gian ở Rust và cổng kiểm tra cấu trúc khách quan.",
+        "edge_cases": [
+          "Miễn kiểm R19 cho toàn bộ đặc tả lịch sử trước mốc ngày 2026-12-01-1546.",
+          "Giữ nguyên tối đa 5 hook entries và 3 events để không vi phạm bất biến test ngân sách."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Hook JSON payload từ Host và đường dẫn tệp đặc tả cần kiểm"
+        ],
+        "outputs": [
+          "Cảnh báo mềm [TDQ:ASK] hoặc [TDQ:UNFINISHED] đúng lúc; lỗi [R19] khi đặc tả thiếu §1b/còn §7 mở"
+        ],
+        "side_effects": [
+          "Cập nhật stop_streak.json khi có thao tác sửa hoặc phiên mới"
+        ]
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+          "line": 268,
+          "end_line": 316
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+          "line": 2308,
+          "end_line": 2333
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs",
+          "line": 2478,
+          "end_line": 2530
+        }
+      ],
+      "reused_by": [
+        "n_after_root"
+      ]
+    },
+    "n_bench_portal_qc": {
+      "node_id": "n_bench_portal_qc",
+      "title": "Đóng gói tdq bench, Build 3 OS & QC Mức Ultra",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "tdq_bench.py + passthrough.rs",
+        "Cargo Cross-OS (Win / Linux / macOS)",
+        "Master Archify 124/124 & Ultra QC"
+      ],
+      "algorithm": "Copy và đồng bộ tdq_bench.py vào scripts của plugin -> nối tdq bench vào Rust passthrough -> map node mới vào registry và chạy sync-master -> biên dịch trên Windows, ubuntu-100-95, mbair với parity SHA-256 -> chạy toàn bộ test + 2 subagent QC ultra.",
+      "natural_explanation": {
+        "summary": "Sửa triệt để lỗi thiếu script benchmark trong gói plugin và khóa chất lượng toàn hệ thống bằng kiểm chứng chéo trên ba hệ điều hành.",
+        "what_goes_where": "tdq_bench.py vào plugin scripts và passthrough.rs; node mới vào registry; binary 3 OS đồng bộ giữa bin/ và plugin bin/.",
+        "why_it_exists": "Đảm bảo lệnh mô phỏng chọn mode chạy ở mọi dự án dùng plugin và không có chênh lệch nhị phân hay rò sót độ phủ.",
+        "edge_cases": [
+          "Đảm bảo các binary Linux/macOS giữ quyền thực thi 100755 sau git add trên Windows.",
+          "Chạy trọn bộ pytest không rò TDQ_LOG=0 và kiểm plugin sạch 0 .pyc."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Mã nguồn Rust đã sửa, scripts đồng bộ và 124 tệp lõi dự án"
+        ],
+        "outputs": [
+          "3 binary <= 4.5 MB khớp SHA-256; index.html < 260 KB; 2 kết luận PASS từ tdq-qc-tester & tdq-reviewer"
+        ],
+        "side_effects": [
+          "Cập nhật docs/architecture/manifest.json và hồ sơ QC/Report mới"
+        ]
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/mod.rs",
+          "line": 83,
+          "end_line": 108
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/scripts/doc_lint.py",
+          "line": 1812,
+          "end_line": 1900
+        }
+      ],
+      "reused_by": [
+        "n_after_root"
+      ]
+    },
+    "n_before_intake_gap": {
+      "node_id": "n_before_intake_gap",
+      "title": "Lỗ hổng Tiền kỳ: Mất Analyze, Research & Interview",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "tdq-deep/SKILL.md",
+        "tdq-spec / tdq-plan SKILL.md"
+      ],
+      "algorithm": "init xong bỏ quên set phase=analyze -> viết brief trước phỏng vấn -> thiếu quy trình tra cứu web và phỏng vấn 2 tầng -> chuyển thẳng sang spec dễ đoán mò.",
+      "natural_explanation": {
+        "summary": "Luồng tiền kỳ thiếu bước chuyển pha analyze, không có mẫu brief 3 mục và các lời cấm ask_question lấn át hoàn toàn việc phỏng vấn làm rõ.",
+        "what_goes_where": "Diễn ra tại tdq-deep/SKILL.md dòng 14–23 và hệ thống template không có nguồn nuôi từ upstream.",
+        "why_it_exists": "Khi nén các skill cũ thành 26–38 dòng, phần hướng dẫn phân tích, research và interview bị cắt bỏ gần hết.",
+        "edge_cases": [
+          "Không có rào chắn từ chối prompt mơ hồ ở Fast Path.",
+          "Mất hoàn toàn con trỏ tới interview.md từ tdq_state."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Prompt ngắn hoặc thiếu chi tiết từ người dùng"
+        ],
+        "outputs": [
+          "Brief cụt 16-26 dòng, không có mục Hỏi đáp và 0 hồ sơ research"
+        ],
+        "side_effects": [
+          "Pha state vẫn kẹt ở idle trong suốt bước chuẩn bị"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
+          "line": 14,
+          "end_line": 24
+        }
+      ],
+      "reused_by": [
+        "n_before_root"
+      ]
+    },
+    "n_before_brake_gap": {
+      "node_id": "n_before_brake_gap",
+      "title": "Lỗ hổng Thi công: Đứt phanh Stop, ASK & Bug Report",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "stop_streak.rs & pre_tool_use.rs",
+        "report-template.md"
+      ],
+      "algorithm": "PostToolUse và UserPromptSubmit bị gỡ làm reset_stop_streak thành code chết; handle_ask_tool không có matcher nên gọi ask_question giữa implement lọt qua hoàn toàn.",
+      "natural_explanation": {
+        "summary": "Cả lớp hướng dẫn lẫn phanh Rust đều không còn giữ được luồng thi công một mạch từ lúc duyệt kế hoạch cho đến báo cáo cuối.",
+        "what_goes_where": "Lỗi nằm ở nhánh PreToolUse v2 trong pre_tool_use.rs, điều kiện thả sớm ở stop_streak.rs và khối merge thụt dòng ở report-template.md.",
+        "why_it_exists": "Quá trình chuyển hook v2 chỉ nối 3 matcher chính mà bỏ quên ASK và chỗ reset bộ đếm streak.",
+        "edge_cases": [
+          "Lệch pha mode ẩn bị edit_guard chặn nhưng không tài liệu nào giải thích.",
+          "Thiếu tdq_bench.py trong plugin làm gãy lệnh mô phỏng kế hoạch."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Tín hiệu Stop hoặc lệnh ask_question giữa pha implement/qc"
+        ],
+        "outputs": [
+          "Tác nhân dừng sớm hoặc hỏi người dùng nhiều lần không bị giữ lại"
+        ],
+        "side_effects": [
+          "stop_streak.json không tự về 0 khi tiếp tục chỉnh mã"
+        ]
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+          "line": 268,
+          "end_line": 316
+        }
+      ],
+      "reused_by": [
+        "n_before_root"
+      ]
+    }
+  }
+}

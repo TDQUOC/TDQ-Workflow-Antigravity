@@ -1,6 +1,6 @@
 ---
 name: tdq-deep
-description: Orchestrate TDQ Express/Deep Path tasks (analyze, build, investigate, status, auto-skill matching) for >2 files or excluded domains.
+description: Orchestrate TDQ Express/Deep Path tasks (analyze, research, interview, build, investigate, status) for >2 files or excluded domains.
 ---
 
 # TDQ Deep Path & Express Orchestrator
@@ -8,28 +8,33 @@ description: Orchestrate TDQ Express/Deep Path tasks (analyze, build, investigat
 > Soul: **chất lượng > runtime > context cost** <!-- i18n-allow: canonical Soul line --> · Ref: `references/soul.md`
 
 ## 1. Open, Resume, or Pause Request
-- CLI fallback: prefer `tdq <group> ...` on `PATH`; if `tdq` is unavailable, substitute `py -3 -B -X utf8 "${PLUGIN_ROOT}/scripts/<script>.py"` (`${PLUGIN_ROOT}` is `~/.gemini/config/plugins/tdq-workflow-agy` or `plugins/tdq-workflow-agy`).
-- Check active state first: `tdq state next`.
+- CLI fallback: prefer `tdq <group> ...` on `PATH`; if unavailable, run `py -3 -B -X utf8 "${PLUGIN_ROOT}/scripts/<script>.py"`.
+- Check state first: `tdq state next`. If state crashed or drifted (`D1`), follow recovery in `references/governance-addons.md` (`tdq_checkstatus.py report`) instead of `init`.
 - Open a new request when scope exceeds `<= 2` files / `<= 30` LOC or enters an excluded domain:
   `tdq state init <YYYY-MM-DD-HHMM-slug> <full|quick> --kind <build|investigate> --lang <vi|en>`
-- Open the request branch from base (`dev` if present), record `loai_request`, `nhanh_goc`, `nhanh_request`, `muc_qc` (`lite|full|ultra`), and write `docs/tdq/brief/<slug>.md`.
-- Pause cleanly (`pause --loai <mat-truy-cap|pha-huy|dau-vao-user|tran-qc> --ly-do "<why>"`) and resume (`resume`).
+- Open the request branch from base (`dev` if present), set `loai_request`, `nhanh_goc`, `nhanh_request`, and run `tdq state set phase=analyze` (`quick` resolves to `quick_analyze`; never stay `idle`).
+- Pause ONLY for 4 closed `tdq state pause --loai <kind> --ly-do "<why>"` kinds, and resume via `tdq state resume`:
+  - `mat-truy-cap`: lost access, network, permission, or broken tool with no safe workaround.
+  - `pha-huy`: destructive or hard-to-undo action (data loss, DB schema, breaking public API, push/publish).
+  - `dau-vao-user`: secret, credential, payment input, or adding/dropping a Spec `§2` deliverable.
+  - `tran-qc`: QC fix loop exhausted 3 rounds (`QC3.x` failed).
 
-## 2. Analyze, Auto-Skill & Investigate Mode
-- Run `tdq skill --match "<task>" --files <paths> --json` at task start to discover and read relevant built-in or plugin `SKILL.md` guides.
-- Triangulate code via `LSP` (`start_lsp` / `find_symbol` / `find_references`) -> `Grep` -> `Graphify`.
-- Resolve real scope/design ambiguities via `ask_question` (recommended option first). Never switch into harness `/plan` mode.
-- **Express (`quick`):** Write brief + mini-plan, then run `tdq doc url` for live links. Present a User-First natural summary + Mermaid flow + side-by-side `file:///` and Tailscale/LAN URLs in a plain chat turn and STOP (never call `ask_question`). On reply, run `tdq state approve quick --by "<choice>"` -> implement -> QC -> report.
-- **Full (`build`):** Transition `tdq state set phase=spec` and invoke `tdq-spec`.
-- **Investigate (`--kind investigate`):** Fan out parallel `tdq-explorer` subagents (`evidence` shards under `docs/tdq/artifacts/<slug>/`); waives spec `§2b` and Archify BA preview.
+## 2. Analyze, Research Anytime & Interview
+- **Resource audit & survey (`references/analyze-research.md`):** Read prompt and `docs/kien-truc.md`. Run `tdq skill --match "<task>" --files <paths> --json` (B0). Triangulate via `Grep` / `LSP` / `Graphify` (3-Dimension Triangle).
+- **Research anytime (`analyze`/`spec`/`plan`):** Launch read-only `tdq-explorer` subagents or use `tavily-primary` / `search_web` / `chrome-devtools` (`tdq devtool-mcp`). Offload findings to `docs/tdq/research/<slug>.md` (`<= 1,500`-char digest).
+- **Interview (`references/interview.md`):** Clarify Tier-1 scope, numeric context, Tier-2 7-axis details, and `muc_qc` (`lite|full|ultra`, never offer `off`) via 1+ `ask_question` rounds until 0 open ambiguities remain. Also disambiguate `quick` unknowns in `quick_analyze`.
+- **Brief & Exit Gate (after survey + interview):** Record `tdq state set muc_qc=<lite|full|ultra>`, write 3-section `docs/tdq/brief/<slug>.md`, and run `tdq state set brief_file=docs/tdq/brief/<slug>.md`. Verify `0` open outcome-changing questions before advancing.
+- **Express (`quick`):** Draft brief + `<= 40`-line mini-plan, run `tdq doc url`, present User-First summary + Mermaid + side-by-side `file:///` and HTTP links in plain chat, and STOP (never call `ask_question` for consent). On reply, run `tdq state approve quick --by "<choice>"` -> `implement -> qc -> report`.
+- **Full (`build`):** Run `tdq state set phase=spec` and invoke `tdq-spec`.
+- **Investigate (`--kind investigate`):** Fan out parallel `tdq-explorer` workers (`tdq team evidence add|merge` under `docs/tdq/artifacts/<slug>/`); waives Spec `§2b` and Archify preview. Run `tdq state escalate-to-build --by "<user words>"` before any source edit.
 
-## 3. Build Execution & Multi-Agent Coordination
-- Record plan approval (`approve plan --by "<choice>" --mode <main|subagent>`) and run `set phase=implement`.
-- Execute phases in order: mark `[~]` (or `[>]` when dispatched to subagent), write failing real test (`red`), implement (`<= 50` LOC/fn, `TDQ_LOG=0` toggle), verify green, and tick `[x]` immediately.
-- **Subagent mode (`tdq team`):** Inspect `assign`, `audit`, `wave`; open isolated task branches (`Workspace: branch`, never `share`) via `open`, then `merge` and `clean`.
-- **Threshold deviation:** Record unavoidable DoD deviations with `tdq state lech add --q Qn --nguong "..." --do "..." --chon "..." --ly-do "..."`.
-- **Master Registry gate:** Requests adding or modifying core architecture, CLI, hooks, rules, skills, or workflow stages MUST update `docs/tdq/models/registry/`, run `tdq archify sync-master`, and verify `tdq archify status` reports `status=current` with `coverage_gaps=[]` and `spine_errors=[]` before `qc -> report -> idle`.
-- When all tasks pass, transition `set phase=qc` and invoke `tdq-qc-report`.
+## 3. Build Execution & Team Coordination (`references/build-quality.md`)
+- **Mode settlement:** Record plan consent via `tdq state approve plan --by "<choice>" --mode <main|subagent>`. If `--mode` was omitted, state enters `phase="mode"`: run `tdq state modes`, present selectable modes in plain chat, STOP, then re-run `approve plan --mode <mode> --by "<choice>"` (do NOT call `set phase=implement` manually).
+- **One-Turn E2E `implement -> qc -> report`:** Once in `implement`, run all tasks, `qc` (`<= 3` fix rounds), and `report` continuously in one turn. Never stop midway or call `ask_question` except for the 4 `pause --loai` kinds above.
+- **Quality & TDD:** Climb `TDQ:GON` 7-rung ladder + 5 SOLID checks; keep functions `<= 50` LOC (`cyc <= 10`, `cog <= 15`); use Anti-Batch TDD (`[~]` -> red -> edit -> green -> `[x]`) and `tdq test vung-cham` per task.
+- **Blockers, slips & breaker:** Apply `§6` fallback and `tdq state lech add` on unreachable metrics. Resolve technical blockers or `tdq-implementer` `STATUS: blocked` directly (diagnose, adjust touched paths or contracts, escalate model, or finish inline). Run `tdq state reset-breaker` only after fixing a P0 breaker root cause.
+- **Subagent mode (`tdq team`):** Run `assign`, `audit`, `wave`, `open`, `packet` (`Workspace: branch`, never `share`). Run `tdq team check <branch>` before `merge`, then `tdq team sweep --clean` before `set phase=qc` and `tdq-qc-report`.
+- **Add-ons (`references/governance-addons.md`):** Optional `tdq-lean`, `knowledge-template`, `eval-enable`, `tdq domains`, and AGY 2.0 model/effort ladder.
 
 ## 4. Status & Timing
 - Status check: `tdq timing status` · Full table: `tdq timing show`.

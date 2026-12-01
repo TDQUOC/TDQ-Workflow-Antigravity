@@ -8,11 +8,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "plugins/tdq-workflow-agy/rules/domain-mcp-first.md:domain-mcp-first",
-    "ast_symbol_sha256": "d4dc94351d008305a0fe20c30bcb6411d54a4b6d944d59c08848eb56078644d5",
+    "ast_symbol_sha256": "81a1aa7804ffef313fcceb1f87eb5891831689aa9f70dc7651d4f17c1e2947cf",
     "span_binding": {
       "path": "plugins/tdq-workflow-agy/rules/domain-mcp-first.md",
       "line": 1,
-      "end_line": 10
+      "end_line": 11
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -42,7 +42,7 @@
     {
       "path": "plugins/tdq-workflow-agy/rules/domain-mcp-first.md",
       "line": 1,
-      "end_line": 10
+      "end_line": 11
     },
     {
       "path": "plugins/tdq-workflow-agy/rules/lang-python.md",

@@ -21,6 +21,7 @@
     "skill_router.py",
     "skill_tokens.py",
     "tdq_archify.py",
+    "tdq_bench.py",
     "tdq_ccr.py",
     "tdq_config.py",
     "tdq_devtool_mcp.py",
