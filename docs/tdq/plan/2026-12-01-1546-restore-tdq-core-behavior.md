@@ -62,7 +62,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
 
 ## P1 — Wave 1: Luật Lõi, Tài liệu Chuyên sâu theo Pha & R19/Bench Python
 <!-- i18n-allow: Per-Task Mini-Spec (<= 30 lines/task) -->
-- [>] **T1.1** (e18m) Cập nhật 3 luật lõi (`AGENTS.md <= 2,500 B` LF, `domain-deep-workflow.md` fix R5 L25 & `i18n-allow` L26, `domain-mcp-first.md`) — Test: `py -3 -B -X utf8 -m pytest tests/test_agy_v2_budget.py -q && py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/rules && py -3 -B -X utf8 scripts/i18n_check.py plugins/tdq-workflow-agy/rules`
+- [x] **T1.1** (e18m) Cập nhật 3 luật lõi (`AGENTS.md <= 2,500 B` LF, `domain-deep-workflow.md` fix R5 L25 & `i18n-allow` L26, `domain-mcp-first.md`) — Test: `py -3 -B -X utf8 -m pytest tests/test_agy_v2_budget.py -q && py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/rules && py -3 -B -X utf8 scripts/i18n_check.py plugins/tdq-workflow-agy/rules`
   - Req: `§2#1, §5, §6 Q1 & Q3` · Ngoài phạm vi: `GIỮ NGUYÊN` `AGENTS.md` LF `<= 2,500 B`, chuỗi neo (`chất lượng > runtime > context cost`, `<= 2`, `<= 30`, `RIGHT`, `WRONG`)
   - Chạm: `plugins/tdq-workflow-agy/rules/AGENTS.md`, `plugins/tdq-workflow-agy/rules/domain-deep-workflow.md`, `plugins/tdq-workflow-agy/rules/domain-mcp-first.md`
   - Cần: Không
@@ -78,7 +78,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Kiểm: `py -3 -B -X utf8 -m pytest tests/test_agy_v2_budget.py -q && py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/rules`
   - Không dùng cho: Không thêm luật ngôn ngữ mới hay thay đổi 7 tệp `lang-*.md`
 
-- [>] **T1.2** (e25m) Tạo 4 tệp tham chiếu chuyên sâu (`analyze-research`, `interview`, `build-quality`, `governance-addons`) + mirror LF sang `skills/tdq-deep/references/` — Test: `py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/skills/tdq-deep/references && py -3 -B -X utf8 scripts/i18n_check.py plugins/tdq-workflow-agy/skills/tdq-deep/references`
+- [x] **T1.2** (e25m) Tạo 4 tệp tham chiếu chuyên sâu (`analyze-research`, `interview`, `build-quality`, `governance-addons`) + mirror LF sang `skills/tdq-deep/references/` — Test: `py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/skills/tdq-deep/references && py -3 -B -X utf8 scripts/i18n_check.py plugins/tdq-workflow-agy/skills/tdq-deep/references`
   - Req: `§2#2, §3c#1, §5, §6 Q2 & Q3` · Ngoài phạm vi: `GIỮ NGUYÊN` tổng số `5` skills, không đặt tệp dưới `references/rules/` (tránh R9)
   - Chạm: `plugins/tdq-workflow-agy/skills/tdq-deep/references/analyze-research.md`, `plugins/tdq-workflow-agy/skills/tdq-deep/references/interview.md`, `plugins/tdq-workflow-agy/skills/tdq-deep/references/build-quality.md`, `plugins/tdq-workflow-agy/skills/tdq-deep/references/governance-addons.md`, `skills/tdq-deep/references/analyze-research.md`, `skills/tdq-deep/references/interview.md`, `skills/tdq-deep/references/build-quality.md`, `skills/tdq-deep/references/governance-addons.md`
   - Cần: Không
@@ -89,7 +89,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Logic cốt lõi: `analyze-research.md` (B0 4 lý do đóng, Tam giác 3 tầng, Research Anytime `<= 1,500` chars, mẫu Brief 3 mục, `quick_analyze`); `interview.md` (2 tầng + Karpathy + `muc_qc` + `pause --loai`/`mode`/`reset-breaker`); `build-quality.md` (`TDQ:GON`, SOLID, Anti-Batch, `tdq team`); `governance-addons.md` (`tdq-lean`, `knowledge-template`, `eval-enable`, AGY 2.0 Model/Effort)
   - Ca góc hiểm & Assert: Gắn `<!-- i18n-allow -->` cho nhãn mẫu tiếng Việt; không dùng `confirm`/`approve` cùng `ask_question` · `assert all(p.read_bytes() == m.read_bytes() and b"\r\n" not in p.read_bytes() for p, m in pairs)`
 
-- [>] **T1.3** (e22m) Thêm luật `doc_lint` `R19` trong Python (`doc_lint.py`), ship `tdq_bench.py` vào plugin + sync `scripts/`, viết unit test `tests/test_doc_lint_r19.py` — Test: `py -3 -B -X utf8 -m pytest tests/test_doc_lint_r19.py tests/test_bench.py -q`
+- [x] **T1.3** (e22m) Thêm luật `doc_lint` `R19` trong Python (`doc_lint.py`), ship `tdq_bench.py` vào plugin + sync `scripts/`, viết unit test `tests/test_doc_lint_r19.py` — Test: `py -3 -B -X utf8 -m pytest tests/test_doc_lint_r19.py tests/test_bench.py -q`
   - Req: `§2#4-5, §3c#4-5, §4, §6 Q4-Q5` · Ngoài phạm vi: `GIỮ NGUYÊN` toàn bộ spec cũ trước `2026-12-01-1546` không báo đỏ R19
   - Chạm: `plugins/tdq-workflow-agy/scripts/doc_lint.py`, `scripts/doc_lint.py`, `plugins/tdq-workflow-agy/scripts/tdq_bench.py`, `scripts/tdq_bench.py`, `tests/test_doc_lint_r19.py`
   - Cần: Không
@@ -109,7 +109,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
 
 ## P2 — Wave 2: Kỹ năng, Template, Manifest & Phanh Cơ học Rust + R19
 
-- [ ] **T2.1** (e30m) Cập nhật 4 skill/template, `soul.md:65`, 2 agent (`tdq-explorer`/`tdq-reviewer`) + mirror LF, `plugin.json:6`, `hooks.json` (`|ask_question`) & `tools/patches/agy_manifests.py` — Test: `py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/skills && py -3 -B -X utf8 scripts/i18n_check.py plugins/tdq-workflow-agy/skills plugins/tdq-workflow-agy/agents && py -3 -B -X utf8 -m pytest tests/test_doc_lint_approval_ux.py tests/test_install_agy_v2.py -q`
+- [>] **T2.1** (e30m) Cập nhật 4 skill/template, `soul.md:65`, 2 agent (`tdq-explorer`/`tdq-reviewer`) + mirror LF, `plugin.json:6`, `hooks.json` (`|ask_question`) & `tools/patches/agy_manifests.py` — Test: `py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/skills && py -3 -B -X utf8 scripts/i18n_check.py plugins/tdq-workflow-agy/skills plugins/tdq-workflow-agy/agents && py -3 -B -X utf8 -m pytest tests/test_doc_lint_approval_ux.py tests/test_install_agy_v2.py -q`
   - Req: `§2#3 & #6, §3c#1, §5, §6 Q1, Q3 & Q6` · Ngoài phạm vi: `GIỮ NGUYÊN` `version == "2.1.0"`, `SKILL_LINE_LIMITS`, `5` entries / `3` events của `hooks.json` và `tdq-reviewer` read-only
   - Chạm: `plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md`, `plugins/tdq-workflow-agy/skills/tdq-deep/references/soul.md`, `plugins/tdq-workflow-agy/skills/tdq-spec/SKILL.md`, `plugins/tdq-workflow-agy/skills/tdq-spec/references/spec-template.md`, `plugins/tdq-workflow-agy/skills/tdq-plan/SKILL.md`, `plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md`, `plugins/tdq-workflow-agy/skills/tdq-qc-report/SKILL.md`, `plugins/tdq-workflow-agy/skills/tdq-qc-report/references/qc.md`, `plugins/tdq-workflow-agy/skills/tdq-qc-report/references/report-template.md`, `plugins/tdq-workflow-agy/agents/tdq-explorer.md`, `plugins/tdq-workflow-agy/agents/tdq-reviewer.md`, `plugins/tdq-workflow-agy/plugin.json`, `plugins/tdq-workflow-agy/hooks.json`, `tools/patches/agy_manifests.py`, `skills/tdq-deep/SKILL.md`, `skills/tdq-deep/references/soul.md`, `skills/tdq-spec/SKILL.md`, `skills/tdq-spec/references/spec-template.md`, `skills/tdq-plan/SKILL.md`, `skills/tdq-plan/references/plan-template.md`, `skills/tdq-qc-report/SKILL.md`, `skills/tdq-qc-report/references/qc.md`, `skills/tdq-qc-report/references/report-template.md`, `agents/tdq-explorer.md`, `agents/tdq-reviewer.md`
   - Cần: `T1.1, T1.2, T1.3`
@@ -125,7 +125,7 @@ Trạng thái plan: ĐÃ DUYỆT (đang thi công)
   - Kiểm: `py -3 -B -X utf8 scripts/doc_lint.py plugins/tdq-workflow-agy/skills && py -3 -B -X utf8 -m pytest tests/test_doc_lint_approval_ux.py tests/test_install_agy_v2.py -q`
   - Không dùng cho: Không sửa `token-budget.json` hay mã nguồn Rust trong task này
 
-- [ ] **T2.2** (e30m) Cài đặt Rust O(1) Hooks (`reset_stop_streak`, `Stop --deep-only`, `[TDQ:ASK]` `handle_ask_tool`, Q-box), `doc_lint_cmd.rs` `R19` và passthrough `tdq bench` — Test: `cargo clippy --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked`
+- [>] **T2.2** (e30m) Cài đặt Rust O(1) Hooks (`reset_stop_streak`, `Stop --deep-only`, `[TDQ:ASK]` `handle_ask_tool`, Q-box), `doc_lint_cmd.rs` `R19` và passthrough `tdq bench` — Test: `cargo clippy --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked`
   - Req: `§2#4-6, §3c#2-5, §4, §6 Q4-Q7` · Ngoài phạm vi: `GIỮ NGUYÊN` `<= 5` hook entries và hành vi legacy non-v2 khi tắt `--deep-only`
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs`, `hooks/rust/tdq-dispatch/src/cli/passthrough.rs`, `hooks/rust/tdq-dispatch/src/cli/mod.rs`, `hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs`, `hooks/rust/tdq-dispatch/src/events/session_start.rs`, `hooks/rust/tdq-dispatch/src/events/stop_streak.rs`, `hooks/rust/tdq-dispatch/src/storage.rs`
   - Cần: `T1.3`
