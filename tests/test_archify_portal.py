@@ -365,6 +365,27 @@ class TestArchifyPortalLogging(unittest.TestCase):
         self.assertEqual(buf_off.getvalue(), "")
 
 
+    def test_lazy_shell_prioritizes_first_root_and_stays_under_260kb(self) -> None:
+        import archify_portal
+
+        nodes: dict[str, dict] = {}
+        slices: dict[str, str] = {}
+        root_ids = [f"flow-root-{i}" for i in range(7)]
+        for idx, rid in enumerate(root_ids):
+            sid = f"s-{rid}"
+            steps = [{"step_id": f"st{idx}", "label": f"Step {idx}", "col": 0, "lane": "main", "target_node_id": f"n2-{idx}"}]
+            nodes[rid] = _make_node(rid, depth=1, slice_id=sid, steps=steps, reused_by=[rid])
+            slices[sid] = _make_svg(sid, [f"n2-{idx}"], pad_bytes=12_000)
+            n2_id = f"n2-{idx}"
+            n2_sid = f"s-{n2_id}"
+            nodes[n2_id] = _make_node(n2_id, depth=2, slice_id=n2_sid, steps=[], reused_by=[rid])
+            slices[n2_sid] = _make_svg(n2_sid, [], pad_bytes=32_000)
+        index = {"schema_version": "1.0", "max_depth": 6, "root_flows": root_ids, "node_count": len(nodes), "cycles_detected": [], "nodes": []}
+        html_out = archify_portal.build_portal_shell(index, slices, nodes, mode="lazy")
+        self.assertLess(len(html_out.encode("utf-8")), 260_000)
+        self.assertIn("s-flow-root-0", _extract_inline_slices_keys(html_out))
+
+
 def _extract_inline_slices_keys(html_text: str) -> set[str]:
     """Extract slice keys embedded inside the lazy bootstrap JSON script."""
     match = re.search(

@@ -1,0 +1,97 @@
+{
+  "plan_assignment_sha": "cd47630bf0d4f24858d752ba0623d287e434085c662163d6f453f5e3fae2a31f",
+  "plan_file": "docs/tdq/plan/2026-12-01-1116-master-arch-portal-rule.md",
+  "plan_sha": "d7c1d4e2e512bd92299fe9dddbc3821a3f9ee5c5ebfd4ff968dbd9e20caa6ce7",
+  "projection_mode": "explicit",
+  "projection_version": "v1",
+  "slug": "2026-12-01-1116-master-arch-portal-rule",
+  "tasks": {
+    "T1.1": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "scripts/archify_model.py",
+        "scripts/archify_registry.py",
+        "plugins/tdq-workflow-agy/scripts/archify_model.py",
+        "plugins/tdq-workflow-agy/scripts/archify_registry.py"
+      ]
+    },
+    "T1.2": {
+      "dot": 2,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "scripts/tdq_archify.py",
+        "scripts/archify_portal.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_archify.py",
+        "plugins/tdq-workflow-agy/scripts/archify_portal.py"
+      ]
+    },
+    "T2.1": {
+      "dot": 3,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/archify_status.rs",
+        "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs"
+      ]
+    },
+    "T2.2": {
+      "dot": 3,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/models/master.model.json",
+        "docs/tdq/models/registry/index.json"
+      ]
+    },
+    "T2.3": {
+      "dot": 3,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md",
+        "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
+        "plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md",
+        "plugins/tdq-workflow-agy/skills/tdq-qc-report/references/qc.md",
+        "skills/tdq-deep/SKILL.md",
+        "skills/tdq-plan/references/plan-template.md",
+        "skills/tdq-qc-report/references/qc.md",
+        "docs/tdq/token-budget.json",
+        "scripts/defaults/token-budget.json",
+        "plugins/tdq-workflow-agy/scripts/defaults/token-budget.json"
+      ]
+    },
+    "T3.1": {
+      "dot": 4,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/architecture/index.html",
+        "docs/architecture/registry-bundle.js",
+        "docs/architecture/manifest.json"
+      ]
+    },
+    "T3.2": {
+      "dot": 5,
+      "ly_do": "vung-khoa",
+      "quyet_dinh": "tu_lam",
+      "vung_file": []
+    },
+    "T4.1": {
+      "dot": 6,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "tests/test_archify_master_coverage.py"
+      ]
+    },
+    "T4.2": {
+      "dot": 7,
+      "ly_do": "mcp",
+      "quyet_dinh": "tu_lam",
+      "vung_file": []
+    }
+  }
+}

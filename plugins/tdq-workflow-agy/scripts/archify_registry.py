@@ -1424,3 +1424,157 @@ def sync_registry_index(
     _atomic_write_json(reg_root / "index.json", index_payload)
     _log(f"synced registry index: nodes={len(index_entries)} cycles={len(cycles)} include_planned={include_planned}")
     return index_payload
+
+
+_COVERAGE_SKIP_DIRS = frozenset({
+    ".git",
+    "node_modules",
+    ".venv",
+    "__pycache__",
+    "graphify-out",
+    "logs",
+    ".tdq-worktrees",
+    ".claude",
+    "target",
+    ".pytest_cache",
+    ".ruff_cache",
+})
+
+
+def _glob_to_regex(pattern: str) -> re.Pattern[str]:
+    """Compile a POSIX relative glob pattern (*, **, ?) into an anchored regex."""
+    norm = pattern.strip().replace("\\", "/")
+    out: list[str] = ["^"]
+    i = 0
+    while i < len(norm):
+        if norm.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif norm.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif norm[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif norm[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(norm[i]))
+            i += 1
+    out.append("$")
+    return re.compile("".join(out))
+
+
+def _walk_project_rel_files(project_root: Path) -> list[str]:
+    """List sorted POSIX relative file paths excluding cache/VCS/build dirs."""
+    rel_files: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(project_root):
+        dirnames[:] = sorted(d for d in dirnames if d not in _COVERAGE_SKIP_DIRS)
+        cur = Path(dirpath)
+        for fname in sorted(filenames):
+            rel_files.append((cur / fname).relative_to(project_root).as_posix())
+    return rel_files
+
+
+def _collect_node_bound_paths(nodes: dict[str, dict[str, Any]]) -> set[str]:
+    """Collect normalized POSIX paths bound via span_binding or sources across all nodes."""
+    bound: set[str] = set()
+    for node in nodes.values():
+        fp = node.get("fingerprint") or {}
+        sb = fp.get("span_binding") if isinstance(fp, dict) else None
+        if isinstance(sb, dict) and isinstance(sb.get("path"), str) and sb["path"].strip():
+            bound.add(sb["path"].strip().replace("\\", "/"))
+        for src in node.get("sources") or []:
+            if isinstance(src, dict) and isinstance(src.get("path"), str) and src["path"].strip():
+                bound.add(src["path"].strip().replace("\\", "/"))
+    return bound
+
+
+def _evaluate_spine_layer(
+    contract: dict[str, Any],
+    nodes: dict[str, dict[str, Any]],
+    root_flows: list[str],
+) -> tuple[list[str], list[str]]:
+    """Layer A check: verify master_pipeline_flow exists first and reaches all subsystem flows."""
+    spine = str(contract.get("master_pipeline_flow") or "").strip()
+    subsystems = [str(f).strip() for f in contract.get("subsystem_flows") or [] if str(f).strip()]
+    errors: list[str] = []
+    orphans: list[str] = []
+    if not spine or spine not in nodes:
+        errors.append(f"Spine flow missing from registry: {spine}")
+        return errors, list(subsystems)
+    if not root_flows or root_flows[0] != spine:
+        errors.append(f"Spine flow '{spine}' must be root_flows[0] (got {root_flows[:1]})")
+    if nodes[spine].get("depth") != 1 or not _has_subflow_steps(nodes[spine]):
+        errors.append(f"Spine flow '{spine}' must have depth=1 and non-empty sub_flow.steps")
+    reachable = _reachable_nodes(nodes, spine)
+    for fid in subsystems:
+        if fid not in nodes or fid not in root_flows or fid not in reachable:
+            orphans.append(fid)
+            errors.append(f"Spine orphan flow: {fid} is not reachable from {spine}")
+    return errors, orphans
+
+
+def _collect_excluded_files(contract: dict[str, Any], all_files: list[str]) -> tuple[set[str], list[str]]:
+    """Resolve excluded file paths matching contract.excluded entries with valid reasons."""
+    excluded_files: set[str] = set()
+    errors: list[str] = []
+    for item in contract.get("excluded") or []:
+        if not isinstance(item, dict):
+            continue
+        pat = str(item.get("path") or "").strip().replace("\\", "/")
+        reason = str(item.get("reason") or "").strip()
+        if not pat or len(reason) < 8:
+            errors.append(f"Excluded entry missing valid reason: {pat!r}")
+            continue
+        rx = _glob_to_regex(pat)
+        for rel in all_files:
+            if rx.match(rel):
+                excluded_files.add(rel)
+    return excluded_files, errors
+
+
+def evaluate_master_coverage(
+    model: dict[str, Any],
+    registry_dir: Path,
+    project_root: Path,
+) -> dict[str, Any]:
+    """Run 2-layer Master Coverage Gate (Layer A Spine + Layer B Core Files)."""
+    master = model.get("master") if isinstance(model, dict) else None
+    reg_cfg = master.get("registry") if isinstance(master, dict) else None
+    contract = reg_cfg.get("coverage_contract") if isinstance(reg_cfg, dict) else None
+    if not isinstance(contract, dict):
+        return {
+            "enabled": False, "ok": True, "spine_errors": [], "orphan_flows": [],
+            "coverage_gaps": [], "reasons": [], "total_required": 0, "covered_count": 0, "excluded_count": 0,
+        }
+    reg_root = Path(registry_dir).resolve()
+    proj_root = Path(project_root).resolve()
+    nodes, _, existing_index = _load_registry_nodes(reg_root)
+    raw_roots = reg_cfg.get("root_flows") or (existing_index.get("root_flows") if existing_index else []) or []
+    root_flows = [str(r).strip() for r in raw_roots if str(r).strip()]
+    spine_errors, orphan_flows = _evaluate_spine_layer(contract, nodes, root_flows)
+    all_files = _walk_project_rel_files(proj_root)
+    req_regexes = [_glob_to_regex(str(p)) for p in contract.get("required_globs") or []]
+    required_files = {rel for rel in all_files if any(rx.match(rel) for rx in req_regexes)}
+    covered_files = _collect_node_bound_paths(nodes)
+    excluded_files, excl_errors = _collect_excluded_files(contract, all_files)
+    spine_errors.extend(excl_errors)
+    gaps = sorted(required_files - covered_files - excluded_files)
+    reasons = list(spine_errors) + [f"Coverage gap: {p} not mapped in master registry" for p in gaps]
+    _log(
+        f"evaluated master coverage ok={not reasons} required={len(required_files)} "
+        f"covered={len(required_files & covered_files)} gaps={len(gaps)} spine_errors={len(spine_errors)}"
+    )
+    return {
+        "enabled": True,
+        "ok": not reasons,
+        "spine_errors": spine_errors,
+        "orphan_flows": orphan_flows,
+        "coverage_gaps": gaps,
+        "reasons": reasons,
+        "total_required": len(required_files),
+        "covered_count": len(required_files & covered_files),
+        "excluded_count": len(required_files & excluded_files),
+    }

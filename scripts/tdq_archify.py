@@ -1134,6 +1134,7 @@ def _sync_registry_context(
     reg_dir: Path,
     reg_cfg: dict[str, Any],
     project_root: Path,
+    model_data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compute dirty slices and sync registry index BEFORE source fingerprinting."""
     dirty_info = archify_registry.compute_dirty_set(reg_dir, project_root)
@@ -1147,6 +1148,10 @@ def _sync_registry_context(
         reg_index["root_flows"] = list(reg_cfg["root_flows"])
     if reg_cfg.get("max_depth") is not None:
         reg_index["max_depth"] = int(reg_cfg["max_depth"])
+    if isinstance(model_data, dict):
+        cov = archify_registry.evaluate_master_coverage(model_data, reg_dir, project_root)
+        if cov["enabled"] and not cov["ok"]:
+            raise ValueError("Master coverage gate failed: " + "; ".join(cov["reasons"][:10]))
     _log(f"registry pre-sync: nodes={len(nodes)} dirty_slices={dirty_info['dirty_slices']}")
     return {
         "reg_dir": reg_dir,
@@ -1549,7 +1554,7 @@ def sync_master(
     staging_dir.mkdir(parents=True, exist_ok=True)
     try:
         reg_pair = _resolve_registry_config(validated_model, project_root)
-        reg_ctx = _sync_registry_context(reg_pair[0], reg_pair[1], project_root) if reg_pair else None
+        reg_ctx = _sync_registry_context(reg_pair[0], reg_pair[1], project_root, validated_model) if reg_pair else None
         published_index = _execute_sync_staging(
             project_root, dest_dir, staging_dir, model_file, validated_model, reg_ctx, quality, incremental, full
         )
@@ -1562,6 +1567,33 @@ def sync_master(
     finally:
         if staging_dir.exists():
             shutil.rmtree(staging_dir, ignore_errors=True)
+
+
+def _apply_master_coverage_check(
+    project_root: Path,
+    status_val: str,
+    reasons: list[str],
+) -> tuple[str, bool, list[str], list[str]]:
+    """Evaluate coverage_contract when present in docs/tdq/models/master.model.json."""
+    model_path = project_root / "docs" / "tdq" / "models" / "master.model.json"
+    if not model_path.is_file():
+        return status_val, False, [], []
+    try:
+        model_data = json.loads(model_path.read_text(encoding="utf-8"))
+        reg_pair = _resolve_registry_config(model_data, project_root)
+        if not reg_pair:
+            return status_val, False, [], []
+        cov = archify_registry.evaluate_master_coverage(model_data, reg_pair[0], project_root)
+        if not cov.get("enabled"):
+            return status_val, False, [], []
+        if not cov.get("ok"):
+            reasons.extend(cov.get("reasons", []))
+            if status_val == "current":
+                status_val = "stale"
+        return status_val, True, list(cov.get("coverage_gaps", [])), list(cov.get("spine_errors", []))
+    except (OSError, ValueError, TypeError) as exc:
+        reasons.append(f"Error evaluating master coverage contract: {exc}")
+        return ("invalid" if status_val != "absent" else status_val), True, [], [str(exc)]
 
 
 def check_master_status(project: str | Path | None = None) -> dict:
@@ -1588,11 +1620,16 @@ def check_master_status(project: str | Path | None = None) -> dict:
     except (OSError, ValueError, TypeError) as exc:
         reasons.append(f"Error reading manifest child files: {exc}")
         status_val = "invalid"
-    return {
+    status_val, cov_enabled, gaps, spine_errors = _apply_master_coverage_check(project_root, status_val, reasons)
+    out: dict[str, Any] = {
         "status": status_val,
         "reasons": reasons,
         "manifest_path": manifest_path.relative_to(project_root).as_posix(),
     }
+    if cov_enabled:
+        out["coverage_gaps"] = gaps
+        out["spine_errors"] = spine_errors
+    return out
 
 
 def _check_bundle_child_tampering(man_path: Path) -> list[str]:
