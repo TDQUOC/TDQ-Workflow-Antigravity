@@ -105,5 +105,5 @@ Transcript attribution: project_window. Complete covers selected supported obser
 - Kiểm chứng đầy đủ với `cargo clippy` 0 cảnh báo, `cargo test --locked` pass 3 OS (`113 passed`), `pytest -n 8` (`2956 passed, 6 skipped`), `agy plugin validate --strict` pass (`version 2.1.0`), và Chrome DevTools MCP 7/7 tab.
 <!-- tdq-archify-binding:start -->
 <!-- manifest: 2026-12-01-1116-master-arch-portal-rule.manifest.json -->
-<!-- manifest_digest: 3ab26fd26e10c22d17a2cb92da26363b67307a9c689b2d8b96295ea814122739 -->
+<!-- manifest_digest: 9aed6dd82304817fdd413443927f1129760f02edef125637e9a8dccd0981cb3a -->
 <!-- tdq-archify-binding:end -->
