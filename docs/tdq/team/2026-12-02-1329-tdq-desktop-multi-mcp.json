@@ -1,0 +1,90 @@
+{
+  "plan_assignment_sha": "00dffc1b0ef8932941d2c623cc012813ac749b2f85ada2d9b322f242aeb0743e",
+  "plan_file": "docs/tdq/plan/2026-12-02-1329-tdq-desktop-multi-mcp.md",
+  "plan_sha": "b54ca546aebd79b93447e228ae34b908d39590366db1389187ca757d6fcbdad2",
+  "projection_mode": "explicit",
+  "projection_version": "v1",
+  "slug": "2026-12-02-1329-tdq-desktop-multi-mcp",
+  "tasks": {
+    "T1.1": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/shard-1-addon-setup-options.md",
+        "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/shard-1.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T1.2": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/sim/bench_sim.py",
+        "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/sim/sim-results.json",
+        "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/shard-2-empirical-simulations.md",
+        "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/shard-2.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T1.3": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/shard-3-multi-mcp-routing.md",
+        "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/shard-3.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T1.4": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/shard-4-blueprint-and-fixes.md",
+        "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/shard-4.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T2.1": {
+      "dot": 2,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/evidence.jsonl",
+        "docs/tdq/research/2026-12-02-1329-tdq-desktop-multi-mcp.md"
+      ],
+      "worktree_required": false
+    },
+    "T3.1": {
+      "dot": 3,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/redteam-audit.md"
+      ],
+      "worktree_required": false
+    },
+    "T3.2": {
+      "dot": 4,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/qc/2026-12-02-1329-tdq-desktop-multi-mcp.md"
+      ]
+    },
+    "T3.3": {
+      "dot": 5,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/report-drilldown.json",
+        "docs/tdq/reports/2026-12-02-1329-tdq-desktop-multi-mcp.md",
+        "docs/tdq/reports/2026-12-02-1329-tdq-desktop-multi-mcp.html",
+        "docs/tdq/reports/2026-12-02-1329-tdq-desktop-multi-mcp.manifest.json"
+      ]
+    }
+  }
+}

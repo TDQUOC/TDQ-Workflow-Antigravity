@@ -1,0 +1,702 @@
+{
+  "title": "Thiết kế Add-on `agent-desktop` (`tdq setup`) & Điều phối Đa MCP/Tools 5 Tầng (`TDQ-Workflow v2.2.0`)",
+  "evidence_kind": "working-tree",
+  "meta": {
+    "locale": "vi",
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Định tuyến 5 Tầng, Skills & Ngân sách v2.2.0"
+        },
+        "backend": {
+          "label": "Add-on Launcher, Facade 4-Tool & Dual-Track Rust/Py"
+        },
+        "security": {
+          "label": "Rào WinSta0, 10/10 Destructive, Batch & agy_manifests"
+        },
+        "database": {
+          "label": "Mô phỏng Sim-A..D & Sổ Bằng chứng 66 EV-*"
+        }
+      }
+    },
+    "translations": {
+      "viewer.kind.architecture": "Kiến trúc Add-on & Định tuyến 5 Tầng",
+      "viewer.kind.workflow": "Luồng Điều tra, Mô phỏng & Ultra QC 2 Lớp",
+      "legend.architecture.frontend": "Định tuyến 5 Tầng & Quy tắc Ngữ cảnh 0 B",
+      "legend.architecture.backend": "Add-on Facade/Native & Bản vá 19 File",
+      "legend.workflow.security": "Cổng Bảo mật 10/10 Destructive, WinSta0 & Ultra QC"
+    }
+  },
+  "root_flows": [
+    "n_after_overview",
+    "n_before_gaps"
+  ],
+  "nodes": {
+    "n_after_overview": {
+      "node_id": "n_after_overview",
+      "title": "Sau request: Add-on 2 Nhịp (8.30/10), Điều phối 5 Tầng & Blueprint 19 File",
+      "view_group": "after",
+      "depth": 1,
+      "tech_stack": [
+        "agent-desktop 1.4.0 (75 -> 4 Facade)",
+        "TDQ-Workflow v2.2.0",
+        "Rust tdq-dispatch + Python Parity",
+        "Sim-A..D Sandbox Harness"
+      ],
+      "algorithm": "Điều tra 4 shard song song + mô phỏng Sim-A..D (3.5s, 0 chạm host) -> hợp nhất 66 bằng chứng (53 Verified / 9 Inferred / 2 Single-source / 2 Unverified) -> Ultra QC 2 lớp (Red-Team 11 mục QC1.1 + qc-tester) -> chốt Option 1 -> Option 2 Facade & ma trận 19 file.",
+      "natural_explanation": {
+        "summary": "Hồ sơ hoàn công thiết kế tích hợp agent-desktop 1.4.0 thành add-on opt-in của tdq setup không kẹt WinSta0\\exebox-* và xây dựng ma trận điều phối đa MCP 5 tầng tự động giữ nguyên AGENTS.md = 2,463 B (+0 B).",
+        "what_goes_where": "Shard 1 chấm điểm 4 phương án add-on và bóc 6 nút thắt; Shard 2 đo Sim-A..D kèm live tdq-dispatch.exe; Shard 3 chuẩn hóa 5 tầng đa MCP + H1..H3; Shard 4 khóa ma trận 19 file Dual-Track và kiểm định ultra 2 lớp.",
+        "why_it_exists": "Khắc phục triệt để tình trạng shell bị cách ly trong WinSta0\\exebox-*, cắt giảm 88.12% schema payload / 96.03% name list khi tích hợp desktop, và giúp agent tự ghép chuỗi công cụ tối ưu.",
+        "edge_cases": [
+          "Tách rạch ròi số đo thực nghiệm Sim-A/B/C (Verified) khỏi mô hình 3D Sim-D (Inferred) và hai hạng mục macOS/Linux + runtime Facade (Unverified).",
+          "Đảm bảo 0 sửa đổi mã nguồn sản phẩm, 0 PII đường dẫn tài khoản và 0 chuỗi exebox- ID thô trên toàn bộ hồ sơ."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Mã nguồn TDQ-Workflow v2.2.0, binary agent-desktop 1.4.0 và cache schema MCP cục bộ",
+          "Bộ 4 phỏng vấn chốt phạm vi A1–A4 và ngưỡng kiểm định mức ultra"
+        ],
+        "outputs": [
+          "Sổ evidence.jsonl 66 bản ghi truy vết 1-1 với research.md (165 dòng) và biên bản QC PASS",
+          "Bản thiết kế 19 file Dual-Track Python/Rust kèm chứng minh ngân sách always-on 3,538 B"
+        ],
+        "side_effects": [
+          "0 thay đổi ngoài docs/tdq/, 0 đụng cấu hình host thật và 0 tệp .pyc trong plugin"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/research/2026-12-02-1329-tdq-desktop-multi-mcp.md",
+          "line": 1,
+          "end_line": 165
+        },
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/evidence.jsonl",
+          "line": 1,
+          "end_line": 66
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_after_overview",
+        "max_cols": 6,
+        "steps": [
+          {
+            "step_id": "step_addon",
+            "label": "Shard 1: 4 Hướng Add-on & 6 Blocker",
+            "summary": "Chấm điểm 4 phương án (Facade 8.30 > Native 8.10 > Hybrid 7.65 > Sandbox 6.15 Loại).",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_addon_setup"
+          },
+          {
+            "step_id": "step_sim",
+            "label": "Shard 2: Mô phỏng Sim-A..D",
+            "summary": "42.6 KB vs Facade 5,063 B (-88.12%), live tdq-dispatch.exe 8/8 và WF3 4,325 tok.",
+            "col": 1,
+            "lane": "branch",
+            "target_node_id": "n_sim_empirical"
+          },
+          {
+            "step_id": "step_routing",
+            "label": "Shard 3: Điều phối 5 Tầng & 0 B",
+            "summary": "H1/H2/H3 handoff, thang UI 3 bề mặt qc.md và bơm ngữ cảnh +0 B vào AGENTS.md.",
+            "col": 2,
+            "lane": "main",
+            "target_node_id": "n_multi_mcp_5layer"
+          },
+          {
+            "step_id": "step_blueprint",
+            "label": "Shard 4: Blueprint 19 File & Ultra QC",
+            "summary": "Vá state_cmd, desktop_* + 10 destructive, launcher, agy_manifests.py:90 và T3+T7.",
+            "col": 3,
+            "lane": "branch",
+            "target_node_id": "n_dualtrack_19files"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_addon",
+            "to": "step_sim"
+          },
+          {
+            "from": "step_sim",
+            "to": "step_routing"
+          },
+          {
+            "from": "step_routing",
+            "to": "step_blueprint"
+          }
+        ]
+      }
+    },
+    "n_before_gaps": {
+      "node_id": "n_before_gaps",
+      "title": "Trước request: Kẹt WinSta0, Bloat 75 Tool & Lệch Policy/Định tuyến",
+      "view_group": "before",
+      "depth": 1,
+      "tech_stack": [
+        "WinSta0\\exebox-* Sandbox",
+        "75 Tool Schema (42,609 B)",
+        "PreToolUse v1/v2 Lệch Ngược"
+      ],
+      "algorithm": "Trước điều tra chưa có cổng optional agent-desktop trong tdq_setup, bộ lọc desktop_* sai hai chiều và chỉ dẫn định tuyến giữa AGENTS.md với state_cmd.rs mâu thuẫn.",
+      "natural_explanation": {
+        "summary": "Môi trường ban đầu chặn run_command trong desktop cách ly WinSta0\\exebox-*, bỏ ngỏ 53/75 lệnh ghi dưới nhãn read ở v1, chặn nhầm 22/22 lệnh đọc ở v2 và chưa có mô hình phối hợp đa MCP.",
+        "what_goes_where": "Hai nút con ghi nhận nhóm lỗ hổng add-on/policy và nhóm phân mảnh định tuyến làm căn cứ đối chiếu với kiến trúc sau nghiên cứu.",
+        "why_it_exists": "Xác lập baseline thực tế trước khi thiết kế để chứng minh từng hạng mục trong 19 file vá đều xuất phát từ lỗ hổng có dẫn chứng path:line.",
+        "edge_cases": [
+          "Lệch matcher ở tools/patches/agy_manifests.py:90 nếu không phát hiện sẽ âm thầm ghi đè hooks.json:33 khi build lại plugin."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Hiện trạng repo TDQ-Workflow v2.2.0 và host Windows có agent-desktop 1.4.0 & 1.1.0"
+        ],
+        "outputs": [
+          "Danh sách 6 blocker kỹ thuật, 3 lỗi nội bộ và 5/10 lỗ hổng routing BM25"
+        ],
+        "side_effects": [
+          "Tồn tại nguy cơ rò quyền desktop_launch/batch và phình 1,510 B name list khi bật thô"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/spec/2026-12-02-1329-tdq-desktop-multi-mcp.md",
+          "line": 80,
+          "end_line": 88
+        }
+      ],
+      "reused_by": [
+        "n_before_gaps"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_before_gaps",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "step_b_env",
+            "label": "Bẫy WinSta0, Shim & Lỗi Policy",
+            "summary": "run_command kẹt exebox-*, lệch fnm 1.4.0/npm 1.1.0 và sai phân loại 75 tool desktop_*.",
+            "col": 0,
+            "lane": "error",
+            "target_node_id": "n_before_sandbox_bloat"
+          },
+          {
+            "step_id": "step_b_route",
+            "label": "Lệch Thứ tự Tìm mã & Routing",
+            "summary": "state_cmd.rs ghi 'grep is the last layer', thiếu nhánh Desktop A11y trong qc.md:32.",
+            "col": 1,
+            "lane": "branch",
+            "target_node_id": "n_before_routing_drift"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_b_env",
+            "to": "step_b_route"
+          }
+        ]
+      }
+    },
+    "n_before_sandbox_bloat": {
+      "node_id": "n_before_sandbox_bloat",
+      "title": "Trước request — Bẫy WinSta0\\exebox-*, Shim Drift & Cặp Lỗi Policy v1/v2",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "WinSta0\\exebox-*",
+        "fnm 1.4.0 vs npm 1.1.0",
+        "mcp_policy.py & pre_tool_use.rs"
+      ],
+      "algorithm": "run_command trả EnumWindows=0 trong desktop cách ly; tdq_mcp_launcher.mjs thiếu mode bin và bỏ sót APPDATA/fnm; pre_tool_use.rs & mcp_policy.py không bóc tiền tố desktop_.",
+      "natural_explanation": {
+        "summary": "Nhóm nút thắt hạ tầng khiến việc dùng agent-desktop vừa dễ gọi nhầm shim 1.1.0 chậm +125 ms, vừa bị kẹt ở shell sandbox hoặc bị lọt lệnh phá hủy khi mở tin cậy server.",
+        "what_goes_where": "Mọi bằng chứng gốc nằm trong Shard 1 và được chứng minh định lượng lại toàn bộ trên 75 tool thật ở Sim-B.",
+        "why_it_exists": "Chỉ ra lý do không thể chỉ sửa một file cấu hình mà phải đồng bộ launcher, probe, setup và hai tầng Rust/Python policy.",
+        "edge_cases": [
+          "Cờ allow-scripts=9router trong .npmrc chặn postinstall.js nên bỏ qua link binary bản địa."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "scripts/tdq_mcp_launcher.mjs, scripts/mcp_policy.py, hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs"
+        ],
+        "outputs": [
+          "6 blocker có path:line kèm số đo lỗi 53/75 FN (v1) và 22/22 FP + 9/10 miss destructive (v2)"
+        ],
+        "side_effects": [
+          "Yêu cầu không đưa agent-desktop vào V2_BASELINE_TRUSTED mặc định toàn cục"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/shard-1-addon-setup-options.md",
+          "line": 43,
+          "end_line": 95
+        }
+      ],
+      "reused_by": [
+        "n_before_gaps"
+      ]
+    },
+    "n_before_routing_drift": {
+      "node_id": "n_before_routing_drift",
+      "title": "Trước request — Lệch state_cmd.rs vs AGENTS.md & 5/10 Prompt Hụt BM25",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "state_cmd.rs:188,195",
+        "qc.md:32",
+        "skill_router.py KhoBM25"
+      ],
+      "algorithm": "state_cmd.rs và tdq_state.py ép 'grep is the last layer' trái AGENTS.md:21; qc.md:32 thiếu tầng Desktop A11y; 5/10 prompt test hụt năng lực kỳ vọng trong 36 skills live.",
+      "natural_explanation": {
+        "summary": "Thiếu bảng định tuyến một cửa và thiếu từ khóa desktop trong DOMAIN_TRIGGERS khiến agent dễ chụp ảnh mù hoặc bỏ qua ValuePattern khi xử lý hộp thoại hệ điều hành.",
+        "what_goes_where": "Khảo sát tập trung ở Shard 3 và đo định lượng routing gap ở Sim-C.",
+        "why_it_exists": "Làm rõ khoảng trống điều phối đa MCP trước khi thiết kế ma trận 5 tầng và cơ chế bơm ngữ cảnh +0 B.",
+        "edge_cases": [
+          "Tệp legacy docs/tdq/audit/skill-index.json (284 mục) và designer.json vẫn tham chiếu skill v1 cũ."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "state_cmd.rs, tdq_state.py, qc.md, skill_inventory.py, skill_cmd.rs"
+        ],
+        "outputs": [
+          "Danh mục 5/10 prompt hụt năng lực và điểm lệch runtime hooks.json v1 vs v2"
+        ],
+        "side_effects": [
+          "Xác nhận nhánh [TDQ:SEARCH] và [TDQ:DOC] hiện là mã v1 chưa đấu dây trong hooks.json:13-41"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/shard-3-multi-mcp-routing.md",
+          "line": 41,
+          "end_line": 63
+        }
+      ],
+      "reused_by": [
+        "n_before_gaps"
+      ]
+    },
+    "n_addon_setup": {
+      "node_id": "n_addon_setup",
+      "title": "Tầng 2 — Chấm điểm 4 Phương án Add-on & Lộ trình Opt-in Hai Nhịp",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "--with-agent-desktop",
+        "AGENT_DESKTOP_HOME + icacls",
+        "plugin_tiers / mcp_config.json"
+      ],
+      "algorithm": "Chấm trọng số 25% Quality / 25% Sandbox / 25% Bloat+v2.2.0 / 15% Latency / 10% Maintenance: Option 2 Facade (8.30/10) #1, Option 1 Native (8.10/10) #2, Option 3 Hybrid (7.65/10) #3, Option 4 Sandbox (6.15/10) Loại.",
+      "natural_explanation": {
+        "summary": "Thay vì nhồi agent-desktop vào plugin mặc định hoặc hạ cấp terminal sandbox, tdq setup gắn optional companion opt-in vào ~/.gemini/config/mcp_config.json theo lộ trình 2 nhịp an toàn.",
+        "what_goes_where": "Nhịp A dùng Option 1 (0 proxy mới, chạy native binary qua launcher mode bin); Nhịp B chuyển mặc định sang Option 2 (4-tool Facade) kèm WinSta0 diagnostic probe của Option 3.",
+        "why_it_exists": "Bảo vệ các phiên chỉ sửa code thuần túy không phải gánh 75 tên tool trong <mcp_servers> và giữ nguyên AGENTS.md 2,463 B.",
+        "edge_cases": [
+          "Nâng cấp nhãn EV-S1-15 (Inferred) cho giả định stdio MCP chạy trên WinSta0\\Default, yêu cầu probe live trong Phase B."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "scripts/tdq_setup.py (_apply_optional_companions_agy), agy-customizations loading priority"
+        ],
+        "outputs": [
+          "Ma trận chấm điểm 4 phương án và thiết kế cờ --with-agent-desktop --desktop-mode facade|native"
+        ],
+        "side_effects": [
+          "Thiếu agent-desktop trên máy chỉ ghi SKIPPED, tuyệt đối không chặn Core Gate"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/shard-1-addon-setup-options.md",
+          "line": 98,
+          "end_line": 146
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_addon_facade",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "step_to_facade",
+            "label": "Kiến trúc Facade 4-Tool",
+            "summary": "Gom 75 actions -> 4 tools (5,063 B, -88.12% payload / -96.03% name list).",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_facade_4tool_arch"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "n_sim_empirical": {
+      "node_id": "n_sim_empirical",
+      "title": "Tầng 2 — Bộ Mô phỏng Thực nghiệm Sim-A..D & Kiểm chứng Live Rust 8/8",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "sim/bench_sim.py (45 hàm <= 39 LOC)",
+        "agent-desktop 1.4.0 stdio JSON-RPC",
+        "tdq-dispatch.exe live probe"
+      ],
+      "algorithm": "Chạy cô lập trong TemporaryDirectory (TDQ_LOG=0, TDQ_KHONG_CHAM_MAY=1): đo 75 tool thật qua tdq_mcp_shrink.py (-1.17%), Facade 4-tool (-88.12%), live tdq-dispatch.exe 8/8, setup --scan-json và mô hình 3D Sim-D.",
+      "natural_explanation": {
+        "summary": "Xác minh thực nghiệm Caveman chỉ cắt được 1.17% trên schema Rust của agent-desktop (trái ngược mức -26.53% trên 108 TDQ tools), đồng thời chứng minh trực tiếp lỗi v2 qua binary Rust thật.",
+        "what_goes_where": "Mọi số đo Sim-A/B/C lưu trực tiếp tại sim/sim-results.json (Verified), còn mô hình chi phí Workflow 1..4 của Sim-D tách riêng (Inferred).",
+        "why_it_exists": "Ngăn thiên vị số liệu bằng cách đo thật trên binary và cộng đầy đủ 1,266 tok schema Facade + launcher latency vào Workflow #3 (4,325 tok, -59.95%, 1.92x, Q=94.1).",
+        "edge_cases": [
+          "Thời gian tường (ms) dao động tự nhiên vài ms giữa các lượt chạy tươi (3.467s..3.657s); toàn bộ kích thước byte và kết quả audit 75 tool bất biến."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "agent-desktop-win32-x64.exe mcp --headed, tdq-dispatch.exe, tdq_mcp_shrink.py, skill_router.py"
+        ],
+        "outputs": [
+          "sim/sim-results.json (host_mutated=false, pii_redacted=true, stderr=0 B)"
+        ],
+        "side_effects": [
+          "0 chạm tới ~/.gemini/config/mcp_config.json, ~/.tdq/mcp-policy.json và docs/tdq/state.json"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/sim/bench_sim.py",
+          "line": 622,
+          "end_line": 655
+        },
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/shard-2-empirical-simulations.md",
+          "line": 19,
+          "end_line": 114
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ]
+    },
+    "n_multi_mcp_5layer": {
+      "node_id": "n_multi_mcp_5layer",
+      "title": "Tầng 2 — Kiến trúc Điều phối Đa MCP 5 Tầng & Bơm Ngữ cảnh +0 B AGENTS.md",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "5 Layers (LSP/Web/Desktop/Vision/Docs)",
+        "domain-mcp-first.md (model_decision)",
+        "DOMAIN_TRIGGERS + KhoBM25"
+      ],
+      "algorithm": "Phân công 5 tầng chuyên trách (LSP->Grep->Graphify | chrome-devtools | agent-desktop | tdq_vision_diff <= 3 rounds | tavily+Probe), mở rộng qc.md:32 thành thang 3 bề mặt và giữ AGENTS.md ở 2,463 B.",
+      "natural_explanation": {
+        "summary": "Thay vì tăng quy tắc luôn nạp, hệ thống đặt bảng định tuyến 5 tầng vào rule model_decision, tận dụng lazy-load 357 JSON trên đĩa của Antigravity và nén 75 tool thành 4 đầu mối chống nhiễu.",
+        "what_goes_where": "Sửa điểm lệch state_cmd.rs:188 / tdq_state.py:1710-1711 sang chuẩn LSP -> Grep -> Graphify, đính chính chính xác hooks.json v2.2.0, và đồng bộ DOMAIN_TRIGGERS + designer.json.",
+        "why_it_exists": "Giúp tác tử tự động chọn đúng tầng nhanh và chuẩn nhất theo tín hiệu bước hiện tại (3D Rubric: Quality > Runtime ms > Context Cost).",
+        "edge_cases": [
+          "Chỉ các hook SessionStart (--silent-on-idle) và PreToolUse (--edit/shell/mcp-guard) đang nối trong hooks.json:1-52; [TDQ:SEARCH] và [TDQ:DOC] là mã v1 chưa đấu dây."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "SOTA Anthropic Advanced Tool Use (Single-source), Antigravity <appDataDir>/mcp/*, hooks.json:1-52"
+        ],
+        "outputs": [
+          "Ma trận 5 tầng, thang QC 3 bề mặt cho qc.md:32 và 3 hợp đồng handoff H1/H2/H3"
+        ],
+        "side_effects": [
+          "Giữ AGENTS.md = 2,463 B (+0 B) và total always-on = 3,538 B (+0 B)"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/shard-3-multi-mcp-routing.md",
+          "line": 107,
+          "end_line": 250
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_routing_handoff",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "step_h2_zalo",
+            "label": "Hợp đồng H2: Web <-> Win32 Dialog",
+            "summary": "CDP upload_file kẹt -> desktop_set_value (ValuePattern) -> window_closed -> CDP verify.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_handoff_zalo_win32"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "n_dualtrack_19files": {
+      "node_id": "n_dualtrack_19files",
+      "title": "Tầng 2 — Blueprint 19 File Dual-Track Python/Rust, Build 3-OS & Smoke T1..T7",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "19-File Patch Matrix",
+        "tools/patches/agy_manifests.py:90",
+        "sync_plugin_scripts.py + 3-Phase Rollout"
+      ],
+      "algorithm": "Tuân thủ Clean Architecture (plugins/.../scripts/ -> scripts/ qua sync_plugin_scripts.py; hooks/ gọi scripts/): bổ sung file #19 agy_manifests.py:90 đồng bộ matcher mcp_.*|call_mcp_tool, chia 3 phase A/B/C và rollback 1 bước.",
+      "natural_explanation": {
+        "summary": "Bản thiết kế lập chi tiết từng dòng cần sửa từ policy default, Rust hook, Node launcher, setup probe tới bộ kiểm thử smoke T1..T7 (giữ nguyên T6, thêm T7) và thứ tự build 3-OS.",
+        "what_goes_where": "Bổ sung agy_manifests.py:90 (gọi bởi build_agy_plugin.py:583) để ngăn build plugin tự động làm co hẹp matcher hooks.json:33.",
+        "why_it_exists": "Đảm bảo request build sau này có thể thực thi tuần tự không lệch giữa Rust binary 3-OS và Python fallback.",
+        "edge_cases": [
+          "Tất cả smoke test desktop dưới TDQ_KHONG_CHAM_MAY=1 giữ 0 đụng chạm config thật và không phá test_no_window_flags.py."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "docs/kien-truc.md:21-29, tests/test_agy_v2_budget.py, build-rust-hooks.yml"
+        ],
+        "outputs": [
+          "Bảng 19 file kèm cặp parity, lộ trình Phase A/B/C và quy trình rollback 1 bước"
+        ],
+        "side_effects": [
+          "Chưa áp dụng lên mã sản phẩm trong phạm vi investigate (0 diff ngoài docs/tdq/)"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/shard-4-blueprint-and-fixes.md",
+          "line": 24,
+          "end_line": 50
+        },
+        {
+          "path": "tools/patches/agy_manifests.py",
+          "line": 77,
+          "end_line": 106
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_blueprint_qc",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "step_qc_gate",
+            "label": "Ultra QC 2 Lớp: Red-Team + Tester",
+            "summary": "Vòng 1 (5H/3M/3L) -> QC1.1 -> Vòng 2 Red-Team & QC PASS 66/66 EV.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_ultra_qc_gate"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "n_facade_4tool_arch": {
+      "node_id": "n_facade_4tool_arch",
+      "title": "Tầng 3 — Thiết kế 4-Tool Facade MCP (`tdq_desktop_facade_mcp.mjs`)",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "desktop_observe / act / window / system",
+        "5,063 B (-88.12%) / 60 B (-96.03%)",
+        "Pass Gate <= 6,000 B"
+      ],
+      "algorithm": "Gom trọn 75 enum action vào 4 meta-tool stdio qua tdq_desktop_facade_mcp.mjs (giảm name list từ 1,510 B xuống 60 B và full tools/list từ 42,609 B xuống 5,063 B), chuẩn hóa ValuePattern.SetValue mặc định cho nhập đường dẫn.",
+      "natural_explanation": {
+        "summary": "Thay vì phơi 75 lệnh rời rạc khiến model nhiễu chọn nhầm và Caveman chỉ cắt được 1.17%, Facade 4-tool giữ bàn điều khiển siêu gọn và có chỗ cho Tool Use Examples trong trần 6,000 B.",
+        "what_goes_where": "Script dự kiến đặt tại plugins/tdq-workflow-agy/scripts/tdq_desktop_facade_mcp.mjs (Phase C), đồng bộ 1 chiều ra scripts/ qua sync_plugin_scripts.py.",
+        "why_it_exists": "Giải quyết tận gốc nút thắt tool-name dilution trong <mcp_servers> ở Antigravity.",
+        "edge_cases": [
+          "Độ trễ chuyển tiếp stdio thực tế của proxy vẫn giữ trạng thái Unverified (EV-M-02) cho tới Phase C của request build."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "4 JSON Schema chuẩn hóa trong bench_sim.py:252-410 phủ đủ 75 actions"
+        ],
+        "outputs": [
+          "Payload 5,063 B (1,266 tok), name list 60 B (15 tok), ngưỡng PASS <= 6,000 B"
+        ],
+        "side_effects": [
+          "Yêu cầu kiểm định bảo mật tầng 4 trên action, batch.commands_json và output_path"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/sim/bench_sim.py",
+          "line": 252,
+          "end_line": 410
+        },
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/shard-4-blueprint-and-fixes.md",
+          "line": 110,
+          "end_line": 122
+        }
+      ],
+      "reused_by": [
+        "n_addon_setup"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_facade_security",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "step_policy_guard",
+            "label": "Rào 10/10 Destructive, Batch & Launch",
+            "summary": "Chặn bypass batch.commands_json, nâng launch=Destructive & output_path=Write.",
+            "col": 0,
+            "lane": "branch",
+            "target_node_id": "n_policy_desktop_security"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "n_handoff_zalo_win32": {
+      "node_id": "n_handoff_zalo_win32",
+      "title": "Tầng 3 — Hợp đồng Handoff H2: Web CDP <-> Win32 File Dialog (Zalo-style)",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "chrome-devtools upload_file boundary",
+        "ValuePattern.SetValue (desktop_set_value)",
+        "Effect Witness (witness_diff)"
+      ],
+      "algorithm": "Khi upload_file kẹt ràng buộc local hoặc click bật OS File Picker -> desktop_list_windows -> desktop_snapshot --compact -> desktop_set_value (tránh AutoComplete cắt SendInput) -> click Open (window_closed) -> take_snapshot + network 2xx.",
+      "natural_explanation": {
+        "summary": "Chuẩn hóa bước bắt tay tường minh giữa trình duyệt và desktop bản địa với đầy đủ trigger, payload, fallback khi gặp UIPI/POLICY_DENIED và bằng chứng xác nhận hai đầu.",
+        "what_goes_where": "Quy trình ghi vào rule model_decision domain-mcp-first.md và nâng cấp thang kiểm tra UI 3 bề mặt trong qc.md:32.",
+        "why_it_exists": "Loại bỏ vòng lặp chụp ảnh mù khi điều khiển hộp thoại hệ điều hành (giảm 59.95% token và nâng điểm mô hình chất lượng lên 94.1 ở Sim-D Workflow #3).",
+        "edge_cases": [
+          "Tuyệt đối không dùng desktop_type nếu ValuePattern.SetValue khả dụng; cấm bấm gửi lặp khi chưa có witness DOM + HTTP 2xx."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "source_pageId, attachment_trigger_uid, absolute_file_path, expected_dom_marker"
+        ],
+        "outputs": [
+          "delivered_verified + witness_diff (window_closed) + DOM attachment node & 2xx"
+        ],
+        "side_effects": [
+          "Chuyển trạng thái sang pause --loai mat-truy-cap nếu gặp UIPI hoặc đòi --headed"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/shard-3-multi-mcp-routing.md",
+          "line": 140,
+          "end_line": 200
+        }
+      ],
+      "reused_by": [
+        "n_multi_mcp_5layer"
+      ]
+    },
+    "n_ultra_qc_gate": {
+      "node_id": "n_ultra_qc_gate",
+      "title": "Tầng 3 — Kiểm định Mức Ultra: Red-Team Vòng 1->2 & QC Độc lập Q1–Q6",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "tdq-reviewer (5H/3M/3L -> PASS)",
+        "tdq-qc-tester (QC-I1..I4 & Q1..Q5)",
+        "doc_lint + archify verify + meta_gate"
+      ],
+      "algorithm": "Red-Team Vòng 1 phát hiện 5 HIGH/3 MEDIUM/3 LOW -> @integrator vá triệt để tại QC1.1 -> Red-Team Vòng 2 VERDICT: PASS (0H/0M) -> qc-tester chạy tươi bench_sim.py + Q1..Q5 PASS -> T3.3 xuất báo cáo + Archify current.",
+      "natural_explanation": {
+        "summary": "Quy trình kiểm định hai lớp chứng minh hiệu quả thực chất: Red-Team bắt được lỗ hổng batch/launch/output_path, sai nhánh hooks.json, thiếu agy_manifests.py:90 và cổng 4,096 B mâu thuẫn trước khi khóa Q6.",
+        "what_goes_where": "Lưu đầy đủ vết kiểm toán tại redteam-audit.md, docs/tdq/qc/2026-12-02-1329-tdq-desktop-multi-mcp.md và plan/*.md.",
+        "why_it_exists": "Bảo đảm 100% tuyên bố kỹ thuật khớp path:line thật, trung thực 4 nhãn confidence và sạch PII.",
+        "edge_cases": [
+          "Đồng bộ câu chữ theo số đo chính thức 88.12% payload / 96.03% name list khi xuất báo cáo T3.3."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "evidence.jsonl (66 dòng), research.md (165 dòng), sim/bench_sim.py, shard-1..4"
+        ],
+        "outputs": [
+          "VERDICT: PASS từ cả tdq-reviewer lẫn tdq-qc-tester; doc_lint Rust & Python 0 vi phạm"
+        ],
+        "side_effects": [
+          "0 sửa đổi ngoài docs/tdq/, 0 commit/push tự động, 0 thay đổi phase=idle"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/qc/2026-12-02-1329-tdq-desktop-multi-mcp.md",
+          "line": 1,
+          "end_line": 111
+        },
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/redteam-audit.md",
+          "line": 1,
+          "end_line": 27
+        }
+      ],
+      "reused_by": [
+        "n_dualtrack_19files"
+      ]
+    },
+    "n_policy_desktop_security": {
+      "node_id": "n_policy_desktop_security",
+      "title": "Tầng 4 — Hàng rào Bảo mật 10/10 Destructive, Batch Đệ quy & Output Path",
+      "view_group": "after",
+      "depth": 4,
+      "tech_stack": [
+        "10/10 Destructive (incl. launch & batch)",
+        "Recursive commands_json Fail-Closed",
+        "output_path / out Containment -> Write"
+      ],
+      "algorithm": "Đặt tên server gạch nối agent-desktop (tránh split '_' tại pre_tool_use.rs:1003) -> bóc tiền tố desktop_ -> nâng launch & batch lên Destructive kèm parse đệ quy commands_json -> khóa output_path/out ở Write -> kiểm tier TRƯỚC trusted_servers.",
+      "natural_explanation": {
+        "summary": "Lớp bảo vệ sâu chặn toàn bộ đường lách quyền của desktop_* lẫn 4-tool Facade dù server đã được người dùng approve hoặc ở chế độ strict/guided.",
+        "what_goes_where": "Áp dụng đồng bộ trên 4 file cốt lõi: mcp-policy.default.json, mcp_policy.py, pre_tool_use.rs và scanners.rs, cùng kiểm tra matcher agy_manifests.py:90.",
+        "why_it_exists": "Ngăn lỗ hổng nhồi lệnh close-app/sandbox_exec vào desktop_act(action='batch'), gọi desktop_launch RCE dưới mác Write, hay ghi PNG tùy ý dưới nhãn Read.",
+        "edge_cases": [
+          "JSON lỗi cú pháp trong batch.commands_json phải fail-closed thành deny; agent-desktop không được phép vào V2_BASELINE_TRUSTED mặc định."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "norm.server_name, norm.tool_name, args.action, args.commands_json, args.output_path / out"
+        ],
+        "outputs": [
+          "Phân tầng nhất quán Read / Write (khóa đường dẫn) / Destructive (ask/deny) trên cả Rust & Python"
+        ],
+        "side_effects": [
+          "Khóa parity matcher giữa agy_manifests.py:90 và hooks.json:33 bằng test tự động"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-1329-tdq-desktop-multi-mcp/shard-4-blueprint-and-fixes.md",
+          "line": 66,
+          "end_line": 99
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+          "line": 2657,
+          "end_line": 2710
+        }
+      ],
+      "reused_by": [
+        "n_facade_4tool_arch"
+      ]
+    }
+  }
+}
