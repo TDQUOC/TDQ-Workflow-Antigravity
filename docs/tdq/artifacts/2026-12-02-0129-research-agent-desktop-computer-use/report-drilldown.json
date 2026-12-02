@@ -1,0 +1,647 @@
+{
+  "title": "Nghiên cứu `agent-desktop`, Hệ sinh thái Computer Use & Tích hợp `TDQ-Workflow v2.2.0`",
+  "evidence_kind": "working-tree",
+  "meta": {
+    "locale": "vi",
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Agent & Kỹ năng TDQ (Option 1)"
+        },
+        "backend": {
+          "label": "Lõi Rust agent-desktop & Pipeline 5 chặng"
+        },
+        "security": {
+          "label": "Hàng rào OS, UIPI, TCC & Cổng lọc PII"
+        },
+        "database": {
+          "label": "Sổ chứng cứ (65 EV-S*) & Bench Windows"
+        }
+      }
+    },
+    "translations": {
+      "viewer.kind.architecture": "Kiến trúc lõi & Tích hợp",
+      "viewer.kind.workflow": "Luồng nghiên cứu & Tích hợp 3 tầng",
+      "legend.architecture.frontend": "Agent & Kỹ năng TDQ (Option 1)",
+      "legend.architecture.backend": "Lõi Rust agent-desktop & 3 OS Adapter",
+      "legend.workflow.security": "Cổng lọc PII, ACL & Giới hạn OS"
+    }
+  },
+  "root_flows": [
+    "n_after_overview",
+    "n_before_gaps"
+  ],
+  "nodes": {
+    "n_after_overview": {
+      "node_id": "n_after_overview",
+      "title": "Sau request: Toàn cảnh Nghiên cứu 4 Mũi & Tích hợp Option 1 (4.90/5.00)",
+      "view_group": "after",
+      "depth": 1,
+      "tech_stack": [
+        "Rust 2024 (6 crates)",
+        "PlatformAdapter (Win/macOS/Linux)",
+        "Windows CLI v1.1.0 Bench",
+        "TDQ-Workflow v2.2.0"
+      ],
+      "algorithm": "Điều tra song song 4 shard chỉ-đọc -> hợp nhất 65 chứng cứ (53 Verified / 11 Single-source / 1 Unverified) -> kiểm định QC 2 vòng -> chốt Option 1 Progressive Skill + Local CLI + Cổng PII 3 tầng.",
+      "natural_explanation": {
+        "summary": "Hồ sơ hoàn chỉnh bóc tách kiến trúc 6 crate của agent-desktop, 17 phép đo Windows thực tế, bẫy 3 hệ điều hành và thiết kế tích hợp 3 tầng tiết kiệm ngữ cảnh cho TDQ-Workflow.",
+        "what_goes_where": "Shard 1 giải phẫu mã nguồn lõi và pipeline 60 lệnh; Shard 2 tổng hợp ưu/nhược điểm và delta 3 phiên bản; Shard 3 đo tốc độ thực nghiệm Windows; Shard 4 đối chiếu 16 đối thủ qua 8 trục và chốt phương án tích hợp.",
+        "why_it_exists": "Giúp đội ngũ chọn đúng công cụ theo từng lớp giao diện (Web vs Native OS vs Canvas) mà không làm phình quy tắc nền AGENTS.md hoặc làm rò rỉ dữ liệu màn hình.",
+        "edge_cases": [
+          "Tách rõ Cache.GetItems chỉ chạy ở probe GTK4 chứ không dùng trong Linux production adapter.",
+          "Áp dụng kỷ luật confidence để không đánh đồng benchmark thứ cấp hay changelog chưa chạy thành Verified."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Kho mã nguồn agent-desktop v1.0.2 (chỉ-đọc) và CLI cài sẵn Windows v1.1.0",
+          "Hệ sinh thái 4 nhóm (16 đối thủ Computer Use) và ràng buộc TDQ-Workflow v2.2.0"
+        ],
+        "outputs": [
+          "Sổ evidence.jsonl 65 bản ghi, hồ sơ research.md (141 dòng) và biên bản QC PASS",
+          "Thiết kế kiến trúc tích hợp Option 1 (4.90/5.00) bảo toàn AGENTS.md = 2,463 B LF"
+        ],
+        "side_effects": [
+          "0 thay đổi mã nguồn sản phẩm và 0 PII đường dẫn tài khoản trên toàn bộ 11 tệp hồ sơ"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/research/2026-12-02-0129-research-agent-desktop-computer-use.md",
+          "line": 1,
+          "end_line": 141
+        },
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-0129-research-agent-desktop-computer-use/evidence.jsonl",
+          "line": 1,
+          "end_line": 65
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_after_research_overview",
+        "max_cols": 6,
+        "steps": [
+          {
+            "step_id": "step_s1_arch",
+            "label": "Shard 1: Kiến trúc & FFI",
+            "summary": "6 crate, PlatformAdapter 4 subtrait, FFI ABI v6 và pipeline 5 chặng trên 60 lệnh.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_arch_pipeline"
+          },
+          {
+            "step_id": "step_s2_limits",
+            "label": "Shard 2: Bẫy 3 OS & Delta",
+            "summary": "Ưu/nhược 3 OS, điểm mù canvas/Wayland/UIPI/GTK4 và đối chiếu 1.0.2/1.1.0/v1.3.1.",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "n_limits_versions"
+          },
+          {
+            "step_id": "step_s3_bench",
+            "label": "Shard 3: Đo Windows v1.1.0",
+            "summary": "17 benchmark chỉ-đọc: .exe 16.57 ms vs .ps1 138–150 ms, UIA floor 45.5–48.3 ms.",
+            "col": 2,
+            "lane": "main",
+            "target_node_id": "n_win_empirical"
+          },
+          {
+            "step_id": "step_s4_tdq",
+            "label": "Shard 4: Đối thủ & Tích hợp",
+            "summary": "Ma trận 4 nhóm x 8 trục và chốt Option 1 (4.90/5.00) bảo toàn AGENTS.md 2,463 B.",
+            "col": 3,
+            "lane": "main",
+            "target_node_id": "n_ecosystem_tdq"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_s1_arch",
+            "to": "step_s2_limits"
+          },
+          {
+            "from": "step_s2_limits",
+            "to": "step_s3_bench"
+          },
+          {
+            "from": "step_s3_bench",
+            "to": "step_s4_tdq"
+          }
+        ]
+      }
+    },
+    "n_before_gaps": {
+      "node_id": "n_before_gaps",
+      "title": "Trước request: Thiếu bản đồ nội tại, số đo Windows & phương án tích hợp",
+      "view_group": "before",
+      "depth": 1,
+      "tech_stack": [
+        "Ghi chú recon sơ bộ",
+        "Chưa benchmark cục bộ"
+      ],
+      "algorithm": "Nhận diện hai khoảng trống chính trước điều tra: thiếu kiểm chứng nội tại 6 crate/FFI/bẫy 3 OS và chưa có số đo Windows cùng ma trận chọn phương án tích hợp.",
+      "natural_explanation": {
+        "summary": "Trước đợt điều tra, hệ thống chỉ có ghi chú ban đầu nên chưa rõ cách tách core khỏi adapter, FFI parity gaps, chi phí wrapper Windows hay rủi ro phình ngân sách nếu gắn trực tiếp vào TDQ.",
+        "what_goes_where": "Hai nút con ghi nhận hiện trạng thiếu bằng chứng kiến trúc/OS và thiếu số liệu thực nghiệm/so sánh đối thủ làm mốc đối chiếu với thiết kế mới.",
+        "why_it_exists": "Làm rõ giá trị gia tăng của quá trình nghiên cứu 4 shard và giải thích lý do loại bỏ phương án nhúng FFI hay MCP wrapper.",
+        "edge_cases": [
+          "Nếu không kiểm tra trực tiếp Windows wrapper, agent dễ gọi qua powershell.exe gây tốn thêm ~122–134 ms mỗi bước."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Tài liệu recon-agent-desktop.md và recon-computer-use-web.md"
+        ],
+        "outputs": [
+          "Danh sách 4 câu hỏi điều tra và tiêu chí QC Q1–Q6"
+        ],
+        "side_effects": [
+          "Kích hoạt pha analyze và chốt 4 quyết định A1–A4 ở vòng phỏng vấn"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/spec/2026-12-02-0129-research-agent-desktop-computer-use.md",
+          "line": 25,
+          "end_line": 65
+        }
+      ],
+      "reused_by": [
+        "n_before_gaps"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_before_gaps",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "step_b_arch",
+            "label": "Chưa rõ kiến trúc & bẫy OS",
+            "summary": "Chưa đối chiếu path:line 6 crate, FFI gaps và giới hạn 3 hệ điều hành.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_before_blind"
+          },
+          {
+            "step_id": "step_b_bench",
+            "label": "Chưa đo Win & chưa chốt tích hợp",
+            "summary": "Chưa có benchmark Windows và bảng điểm chọn Option 1/2/3 cho TDQ.",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "n_before_unbench"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_b_arch",
+            "to": "step_b_bench"
+          }
+        ]
+      }
+    },
+    "n_before_blind": {
+      "node_id": "n_before_blind",
+      "title": "Trước request — Chưa bóc tách 6 crate, FFI parity & ngoại lệ adapter",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "Recon sơ bộ",
+        "Thiếu kiểm chứng nguồn"
+      ],
+      "algorithm": "Dựa vào ghi chú tổng quan ban đầu trước khi đọc trực tiếp Cargo.toml, adapter OS và probes/FINDINGS.md.",
+      "natural_explanation": {
+        "summary": "Trước nghiên cứu, nhóm chưa xác minh liệu Linux có dùng Cache.GetItems ở bản production hay không và chưa định vị được 2 parity gap trong thư viện FFI.",
+        "what_goes_where": "Những giả định chưa kiểm chứng về hiệu năng GTK4 hoặc FFI có thể dẫn tới quyết định nhúng sai lầm.",
+        "why_it_exists": "Khẳng định vai trò của Shard 1 và Shard 2 trong việc đọc thẳng mã nguồn Rust để loại bỏ suy đoán.",
+        "edge_cases": [
+          "Tránh lặp lại ngộ nhận rằng FFI hỗ trợ đầy đủ --skeleton và --root như CLI."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Giả thuyết kiến trúc từ recon sơ bộ"
+        ],
+        "outputs": [
+          "37 câu hỏi xác minh chuyển giao cho Shard 1 & Shard 2"
+        ],
+        "side_effects": [
+          "Chưa có sổ evidence.jsonl truy vết 1-1"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-0129-research-agent-desktop-computer-use/shard-1-arch-pipeline.md",
+          "line": 1,
+          "end_line": 44
+        }
+      ],
+      "reused_by": [
+        "n_before_gaps"
+      ]
+    },
+    "n_before_unbench": {
+      "node_id": "n_before_unbench",
+      "title": "Trước request — Chưa đo Windows CLI & chưa khóa trần ngân sách TDQ",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "Chưa có win-bench.json",
+        "Chưa so sánh 8 trục"
+      ],
+      "algorithm": "Chưa có dữ liệu đo độ trễ wrapper trên Windows v1.1.0 và chưa chấm điểm 3 hướng tích hợp đối chiếu trần AGENTS.md 2,500 B.",
+      "natural_explanation": {
+        "summary": "Thiếu số đo thực tế khiến không thấy được độ trễ +122–134 ms khi gọi qua PowerShell hay lỗi PERM_DENIED ở thư mục trạng thái dùng chung.",
+        "what_goes_where": "Nhu cầu kết hợp benchmark máy thật (Shard 3) và ma trận 8 trục (Shard 4) để tránh tự viết MCP wrapper thừa.",
+        "why_it_exists": "Làm rõ bước chuyển từ phỏng đoán sang quyết định dựa trên số đo.",
+        "edge_cases": [
+          "Phải giữ mutating_commands_run = 0 khi đo trên máy đang làm việc."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Binary Windows agent-desktop v1.1.0 và tài liệu TDQ-Workflow v2.2.0"
+        ],
+        "outputs": [
+          "Đề bài đo 17 benchmark chỉ-đọc và ma trận tích hợp 3 phương án"
+        ],
+        "side_effects": [
+          "Yêu cầu che 100% PII đường dẫn tài khoản cục bộ"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-0129-research-agent-desktop-computer-use/shard-3-windows-empirical-bench.md",
+          "line": 1,
+          "end_line": 30
+        }
+      ],
+      "reused_by": [
+        "n_before_gaps"
+      ]
+    },
+    "n_arch_pipeline": {
+      "node_id": "n_arch_pipeline",
+      "title": "Kiến trúc 6 Crate, PlatformAdapter & Pipeline 5 Chặng / 60 Lệnh",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "agent-desktop-core",
+        "PlatformAdapter (4 subtraits)",
+        "60 CLI Subcommands"
+      ],
+      "algorithm": "Ingress (từ chối bare @eN, check PermissionReport) -> Observe (Chromium backoff 25->400ms, RefStore 1 MiB / 128->96) -> Auto-Wait (5000ms không giữ lease) + InteractionLease + 5-point hit-test -> Dispatch (headless vs --headed, settle 50-400ms) -> JSON v2.5 (retry='safe' khi delivery='not_delivered').",
+      "natural_explanation": {
+        "summary": "Phân tách cứng domain thuần trong agent-desktop-core (8 crate, cấm import OS crate) khỏi 3 adapter nền tảng qua trait PlatformAdapter và kiểm tra tự động bằng script gieo lỗi giả lập.",
+        "what_goes_where": "Shard 1 ghi nhận 17 bằng chứng Verified đối chiếu Cargo.toml, check_architecture.py, lib.rs, snapshot.rs, ref_action/mod.rs và delivery_semantics.rs.",
+        "why_it_exists": "Giữ toàn bộ logic định danh ref, auto-wait và fail-closed đồng nhất giữa Windows, macOS và Linux.",
+        "edge_cases": [
+          "4 lệnh held-input (key-down/up, mouse-down/up) luôn từ chối ACTION_NOT_SUPPORTED ở chế độ stateless.",
+          "Full snapshot quá budget vẫn trả complete=false, truncated=true còn --root trả TIMEOUT."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Lệnh CLI/Batch/FFI và đối tượng ref @snapshot_id:eN"
+        ],
+        "outputs": [
+          "JSON envelope v2.5 (exit 0/1/2) kèm OperationReport và RecoveryHint"
+        ],
+        "side_effects": [
+          "Tạo khóa InteractionLease độc quyền liên tiến trình trong lúc thực thi hành động"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-0129-research-agent-desktop-computer-use/shard-1-arch-pipeline.md",
+          "line": 9,
+          "end_line": 60
+        },
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-0129-research-agent-desktop-computer-use/shard-1-arch-pipeline.md",
+          "line": 123,
+          "end_line": 192
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_arch_ffi_detail",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "step_ffi_os",
+            "label": "Chi tiết 3 OS Adapter & C-ABI FFI v6",
+            "summary": "Xem cơ chế Windows MTA/UIPI, Linux D-Bus/Wayland, macOS RetainedRef & 2 FFI parity gaps.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_ffi_adapter_detail"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "n_ffi_adapter_detail": {
+      "node_id": "n_ffi_adapter_detail",
+      "title": "Chi tiết 3 OS Adapter & C-ABI FFI v6 (2 Parity Gaps)",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "C-ABI v6 (panic=unwind)",
+        "COM MTA / UIPI",
+        "zbus / x11rb / AXUIElement"
+      ],
+      "algorithm": "C-ABI v6 trap_panic* (catch_unwind) + _Static_assert; Windows bootstrap MTA + TokenIntegrityLevel; Linux zbus GetChildren (không dùng Cache.GetItems) + Mutter RemoteDesktop; macOS host giữ RetainedRefSession 15 phút.",
+      "natural_explanation": {
+        "summary": "Lớp C-ABI v6 ép dùng profile panic=unwind và mang 2 thiếu hụt tương đương nghiêm trọng so với CLI, trong khi mỗi adapter OS xử lý bảo mật và apartment/bus theo cơ chế riêng.",
+        "what_goes_where": "ad_snapshot bỏ qua window_id, --skeleton và --root; ad_close_app và ad_drag không trả OperationReport; AdNativeHandle bị khóa thread-affine.",
+        "why_it_exists": "Đây là bằng chứng trực tiếp buộc TDQ-Workflow loại Option 2 (nhúng FFI vào tdq-dispatch vốn dùng panic=abort).",
+        "edge_cases": [
+          "Windows CLI dùng ensure_owned_process_mta_and_dpi còn FFI dùng CoIncrementMTAUsage để an toàn khi host đang STA."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Gọi C-ABI extern \"C\" hoặc adapter OS từ build_adapter()"
+        ],
+        "outputs": [
+          "AdResult / LAST_ERROR (caps 1 MiB string, 100k list, 512 MiB image)"
+        ],
+        "side_effects": [
+          "macOS host v1.0.2 tự thoát sau PERM_DENIED để nhận quyền TCC mới ở lần sau"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-0129-research-agent-desktop-computer-use/shard-1-arch-pipeline.md",
+          "line": 63,
+          "end_line": 120
+        }
+      ],
+      "reused_by": [
+        "n_arch_pipeline"
+      ]
+    },
+    "n_limits_versions": {
+      "node_id": "n_limits_versions",
+      "title": "Ưu/Nhược điểm, Bẫy 3 OS & Biến động 1.0.2 -> 1.1.0 -> v1.3.1 (note 1.4.0)",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "probes/FINDINGS.md",
+        "Windows / Linux / macOS",
+        "Envelope 2.5 -> 2.6 -> 2.7"
+      ],
+      "algorithm": "Tổng hợp 20 bằng chứng EV-S2-* (19 Verified nội bộ + 1 Single-source delta phiên bản) đối chiếu bẫy cold-start, occlusion, UIPI, Wayland, GTK4 role 61, macOS TCC và rò rỉ PII.",
+      "natural_explanation": {
+        "summary": "agent-desktop giảm mạnh nhiễu ngữ cảnh và chạy headless an toàn, nhưng mù trên canvas, chịu bẫy cold-start/UIPI/Wayland/GTK4 role 61 và làm lộ PII thô nếu không bọc lớp lọc.",
+        "what_goes_where": "Bảng đối chiếu phân ranh giới rõ giữa v1.0.2 (repo cục bộ, ABI 6), v1.1.0 (CLI Win, ABI 7, gỡ command host mặc định) và v1.3.1 (+mcp, +sandbox, rustix 1.1.6, ghi chú npm 1.4.0).",
+        "why_it_exists": "Ngăn người tích hợp dùng sai phiên bản hoặc gặp kẹt hệ điều hành ngoài thực địa.",
+        "edge_cases": [
+          "GTK4 Adw.PasswordEntryRow mang role 61 không che giá trị nên GetText trả mật khẩu plaintext.",
+          "File Explorer đánh AutomationId theo chỉ số hàng gây aliasing 5/29 dòng khi thiếu kiểm chữ."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "probes/{windows,linux}/FINDINGS.md, docs/solutions/, changelog upstream"
+        ],
+        "outputs": [
+          "Danh mục bẫy theo OS và bảng delta 3 phiên bản có gắn confidence trung thực"
+        ],
+        "side_effects": [
+          "Cảnh báo tắt jev-desktop và session --screenshots khi có dữ liệu nhạy cảm"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-0129-research-agent-desktop-computer-use/shard-2-pros-cons-os-limits.md",
+          "line": 7,
+          "end_line": 82
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ]
+    },
+    "n_win_empirical": {
+      "node_id": "n_win_empirical",
+      "title": "Đo Thực nghiệm Chỉ-đọc Windows v1.1.0 (17 Benchmarks, 0 PII)",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "agent-desktop-win32-x64.exe",
+        "Python perf_counter_ns",
+        "WinSta0\\exebox-* & ACL"
+      ],
+      "algorithm": "Đo warmup=1 + runs=5 (P95 nội suy tuyến tính) trên 17 tác vụ read-only (mutating_commands_run=0): tách rõ chi phí wrapper CLR/Node và tầng khởi tạo COM/UIA ~29–30 ms.",
+      "natural_explanation": {
+        "summary": "Gọi thẳng binary .exe đạt 16.57 ms trong khi PowerShell .ps1 tốn tới 138.56–150.46 ms; nhóm lệnh đụng UIA luôn chịu ngưỡng khởi tạo tối thiểu ~45.5–48.3 ms ngay cả khi thoát sớm.",
+        "what_goes_where": "win-bench.json lưu trọn 17 chuỗi mẫu đã che toàn bộ đường dẫn tài khoản (<APPDATA_NPM>, <HOME>, <REDACTED_ID>).",
+        "why_it_exists": "Cung cấp cơ sở định lượng để ép caller TDQ gọi thẳng .exe và cô lập AGENT_DESKTOP_HOME theo mức quyền.",
+        "edge_cases": [
+          "Trộn quyền admin tạo latest_snapshot_id khiến status mặc định trả PERM_DENIED (46.06 ms); đặt AGENT_DESKTOP_HOME khôi phục exit 0 (45.53 ms).",
+          "Desktop sandbox WinSta0\\exebox-* làm EnumWindows trả 0 hwnd nên snapshot thất bại sạch với INTERNAL."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "17 tổ hợp lệnh read-only với warmup=1, runs=5"
+        ],
+        "outputs": [
+          "win-bench.json (356 dòng), 12 bản ghi EV-S3-* Verified"
+        ],
+        "side_effects": [
+          "0 thao tác click/gõ/--headed chạm vào giao diện người dùng"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-0129-research-agent-desktop-computer-use/win-bench.json",
+          "line": 1,
+          "end_line": 40
+        },
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-0129-research-agent-desktop-computer-use/shard-3-windows-empirical-bench.md",
+          "line": 12,
+          "end_line": 79
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ]
+    },
+    "n_ecosystem_tdq": {
+      "node_id": "n_ecosystem_tdq",
+      "title": "Ma trận 4 Nhóm × 8 Trục & Chốt Tích hợp TDQ Option 1 (4.90/5.00)",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "4 Nhóm (16 Công cụ)",
+        "Option 1: Skill + CLI",
+        "TDQ v2.2.0 Budgets"
+      ],
+      "algorithm": "Đối chiếu agent-desktop vs Nhóm A (Native A11y), B (Vision), C (Hybrid OmniParser/UFO2), D (Browser-Boundary) trên 8 trục -> chấm trọng số 3 phương án theo Soul chất lượng > runtime > context cost.",
+      "natural_explanation": {
+        "summary": "agent-desktop vượt trội về tốc độ và chi phí ở app native đa OS, thua hoàn toàn trong trình duyệt và trên canvas; chấm điểm chốt Option 1 (4.90/5.00) thay vì FFI (2.65) hay MCP wrapper (3.00).",
+        "what_goes_where": "Shard 4 và mục 4 hồ sơ research trình bày ma trận đầy đủ kèm caveat Single-source/Unverified cho số liệu web đối thủ.",
+        "why_it_exists": "Ngăn lặp lại chi phí 13.7K–17K token schema MCP hoặc làm vỡ kiến trúc 7 crate panic=abort của tdq-dispatch.",
+        "edge_cases": [
+          "Mức giảm ~84% token của agent-desktop mang nhãn Single-source kèm caveat shard-2:11.",
+          "Mốc frontier 2026 72.6%–74.2% của OpenAI mang nhãn Unverified."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Số liệu 16 đối thủ (EV-S4-01..13) và bất biến TDQ v2.2.0 (EV-S4-14..16)"
+        ],
+        "outputs": [
+          "Bảng quyết định 'Hơn gì · Thua gì · Chọn công cụ nào' và kiến trúc 3 tầng"
+        ],
+        "side_effects": [
+          "Giữ AGENTS.md = 2,463 B LF và always-on = 3,538 B nguyên vẹn 100%"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-0129-research-agent-desktop-computer-use/shard-4-competitors-integration.md",
+          "line": 14,
+          "end_line": 145
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_tdq_3tier_arch",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "step_3tier_qa",
+            "label": "Tháp kiểm thử 3 tầng Antigravity",
+            "summary": "Phân luồng Web (chrome-devtools) / Native OS (agent-desktop CLI) / Visual (tdq_vision_diff).",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_tdq_3tier_design"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "n_tdq_3tier_design": {
+      "node_id": "n_tdq_3tier_design",
+      "title": "Kiến trúc 3 Tầng QA trên TDQ-Workflow v2.2.0 (Tầng 3)",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "chrome-devtools MCP",
+        "Group C tdq desktop",
+        "tdq_vision_diff.py"
+      ],
+      "algorithm": "Tầng 1 Web/HTML -> chrome-devtools hoặc agent-browser; Tầng 2 Native OS -> on-demand skill + Group C passthrough gọi trực tiếp .exe; Tầng 3 Canvas -> window screenshot + tdq_vision_diff (<= 3 vòng, --ignore-boxes).",
+      "natural_explanation": {
+        "summary": "Tổ chức điều phối ba tầng tách bạch ranh giới giữa trình duyệt, ứng dụng native và đồ họa pixel để mỗi loại giao diện dùng đúng công cụ rẻ và tin cậy nhất.",
+        "what_goes_where": "Giữ nguyên 5 plugin skills và 3.17–4.15 MB binary bằng cách ánh xạ Group C passthrough.rs và gắn từ khóa định tuyến vào skill_inventory.",
+        "why_it_exists": "Kết hợp bài học từ Peekaboo (Mac capture + AX) và UFO2 (A11y-first, Vision fallback có chọn lọc).",
+        "edge_cases": [
+          "Web UI tuyệt đối đi chrome-devtools để tránh bug 2s debounce AXEnhancedUserInterface trên macOS."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Tác vụ QC/E2E UI và ranh giới loại ứng dụng mục tiêu"
+        ],
+        "outputs": [
+          "Định tuyến chính xác giữa MCP trình duyệt, CLI desktop hoặc vision diff"
+        ],
+        "side_effects": [
+          "Kích hoạt lớp kiểm soát PII và cô lập quyền trước khi gọi desktop CLI"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-02-0129-research-agent-desktop-computer-use/shard-4-competitors-integration.md",
+          "line": 147,
+          "end_line": 188
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
+          "line": 1,
+          "end_line": 22
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/passthrough.rs",
+          "line": 1,
+          "end_line": 44
+        }
+      ],
+      "reused_by": [
+        "n_ecosystem_tdq"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_pii_guardrails",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "step_pii_crr",
+            "label": "Cổng PII, ACL & CCR Redaction",
+            "summary": "Chặn session --screenshots / jev-desktop / clipboard read và đẩy output > 32 KB qua tdq ccr.",
+            "col": 0,
+            "lane": "branch",
+            "target_node_id": "n_pii_policy_guard"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "n_pii_policy_guard": {
+      "node_id": "n_pii_policy_guard",
+      "title": "Hàng rào Bảo mật, Chống rò PII & ACL Isolation (Tầng 4)",
+      "view_group": "after",
+      "depth": 4,
+      "tech_stack": [
+        "PreToolUse --shell-guard",
+        "tdq ccr redaction",
+        "AGENT_DESKTOP_HOME"
+      ],
+      "algorithm": "Fail-closed chặn cờ rò PII -> đặt AGENT_DESKTOP_HOME tách quyền theo token -> lọc payload > 32 KB qua redact_ccr_secrets + mask_home_paths trước khi vào transcript.",
+      "natural_explanation": {
+        "summary": "Chặn triệt để các kênh phát tán dữ liệu desktop thô của agent-desktop và xử lý lỗi ACL owner chéo quyền trước khi dữ liệu chạm tới lịch sử chat.",
+        "what_goes_where": "Tái sử dụng hạ tầng redact_ccr_secrets trong storage.rs, PreToolUse guard trong pre_tool_use.rs và test ngân sách trong test_agy_v2_budget.py.",
+        "why_it_exists": "Khắc phục nhược điểm lộ PII thô của snapshot/screenshot/jev-desktop đã chứng minh ở Shard 2 và lỗi PERM_DENIED ở Shard 3.",
+        "edge_cases": [
+          "Cờ --no-values của jev-desktop vẫn làm rò PII qua label/tiêu đề/argv nên phải chặn hẳn theo mặc định."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Lệnh gọi agent-desktop và JSON stdout kích thước lớn"
+        ],
+        "outputs": [
+          "Lệnh sạch an toàn quyền + output đã redact PII (< 32 KB)"
+        ],
+        "side_effects": [
+          "Tự gắn hậu kiểm QC-I1..I4 và Q1–Q6 xác minh PASS 100%"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/qc/2026-12-02-0129-research-agent-desktop-computer-use.md",
+          "line": 88,
+          "end_line": 111
+        },
+        {
+          "path": "tests/test_agy_v2_budget.py",
+          "line": 47,
+          "end_line": 97
+        }
+      ],
+      "reused_by": [
+        "n_tdq_3tier_design"
+      ]
+    }
+  }
+}
