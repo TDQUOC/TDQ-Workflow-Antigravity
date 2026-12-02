@@ -1,0 +1,2435 @@
+{
+  "schema_version": 1,
+  "request_id": "2026-12-02-1329-tdq-desktop-multi-mcp",
+  "tdq_khong_cham_may": true,
+  "host_mutated": false,
+  "pii_redacted": true,
+  "binary_source": "shutil.which",
+  "binary_path": "<USER_HOME>\\AppData\\Roaming\\fnm\\node-versions\\v24.21.0\\installation\\node_modules\\agent-desktop\\bin\\agent-desktop-win32-x64.exe",
+  "elapsed_sec": 3.513,
+  "sim_a_schema_bloat": {
+    "measured": true,
+    "confidence": "Verified",
+    "server_info": {
+      "name": "agent-desktop",
+      "version": "1.4.0"
+    },
+    "handshake_ms": 19.87,
+    "raw_75_tools": {
+      "tool_count": 75,
+      "bytes": 42609,
+      "tools_array_bytes": 42412,
+      "est_tokens": 10652,
+      "name_list_only_bytes": 1510,
+      "name_list_only_tokens": 378,
+      "prefixed_names_bytes": 1525,
+      "prefixed_names_tokens": 381
+    },
+    "caveman_shrunk_75_tools": {
+      "tool_count": 75,
+      "bytes": 42111,
+      "tools_array_bytes": 41914,
+      "est_tokens": 10528,
+      "saved_bytes": 498,
+      "reduction_pct": 1.17
+    },
+    "facade_4_tools": {
+      "tool_count": 4,
+      "tools": [
+        "desktop_observe",
+        "desktop_act",
+        "desktop_window",
+        "desktop_system"
+      ],
+      "actions_covered": 75,
+      "bytes": 5063,
+      "tools_array_bytes": 5019,
+      "est_tokens": 1266,
+      "name_list_only_bytes": 60,
+      "name_list_only_tokens": 15,
+      "reduction_pct_vs_raw": 88.12,
+      "caveman_shrunk_bytes": 5063,
+      "caveman_shrunk_pct_vs_raw": 88.12,
+      "schemas": [
+        {
+          "name": "desktop_observe",
+          "description": "agent-desktop read-only observation facade",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "snapshot",
+                  "find",
+                  "screenshot",
+                  "get",
+                  "is",
+                  "wait",
+                  "list_windows",
+                  "list_displays",
+                  "list_apps",
+                  "list_surfaces",
+                  "list_notifications",
+                  "clipboard_get"
+                ],
+                "description": "Read-only observation operation"
+              },
+              "app": {
+                "type": "string",
+                "description": "Filter by application name"
+              },
+              "window_id": {
+                "type": "string",
+                "description": "Target window ID from list_windows"
+              },
+              "ref_id": {
+                "type": "string",
+                "description": "Qualified snapshot ref (@id:eN)"
+              },
+              "surface": {
+                "type": "string",
+                "description": "Surface scope (window, focused, menu, taskbar)"
+              },
+              "query": {
+                "type": "string",
+                "description": "Find/wait text, role, or property name"
+              },
+              "interactive_only": {
+                "type": "boolean",
+                "description": "Return interactive elements only"
+              },
+              "compact": {
+                "type": "boolean",
+                "description": "Collapse unnamed single-child nodes"
+              },
+              "skeleton": {
+                "type": "boolean",
+                "description": "Shallow tree overview with child counts"
+              },
+              "max_depth": {
+                "type": "integer",
+                "default": 10,
+                "description": "Maximum tree depth"
+              },
+              "root": {
+                "type": "string",
+                "description": "Start traversal from ref"
+              },
+              "timeout_ms": {
+                "type": "integer",
+                "default": 3000,
+                "description": "Observation deadline ms"
+              },
+              "output_path": {
+                "type": "string",
+                "description": "Optional PNG screenshot save path"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "_meta": {
+            "tdq.facade": true,
+            "ui": {
+              "visibility": [
+                "model"
+              ]
+            }
+          }
+        },
+        {
+          "name": "desktop_act",
+          "description": "agent-desktop element input and batch action facade",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "click",
+                  "double_click",
+                  "triple_click",
+                  "right_click",
+                  "type",
+                  "set_value",
+                  "clear",
+                  "focus",
+                  "select",
+                  "toggle",
+                  "check",
+                  "uncheck",
+                  "expand",
+                  "collapse",
+                  "scroll",
+                  "scroll_to",
+                  "press",
+                  "key_down",
+                  "key_up",
+                  "hover",
+                  "drag",
+                  "mouse_move",
+                  "mouse_click",
+                  "mouse_down",
+                  "mouse_up",
+                  "mouse_wheel",
+                  "clipboard_set",
+                  "clipboard_clear",
+                  "notification_action",
+                  "dismiss_notification",
+                  "dismiss_all_notifications",
+                  "batch"
+                ],
+                "description": "UI or clipboard mutation action"
+              },
+              "ref_id": {
+                "type": "string",
+                "description": "Qualified ref from snapshot (@id:eN)"
+              },
+              "text": {
+                "type": "string",
+                "description": "Text or key combo payload"
+              },
+              "value": {
+                "type": "string",
+                "description": "Target ValuePattern or option value"
+              },
+              "x": {
+                "type": "number",
+                "description": "Screen X coordinate for pointer actions"
+              },
+              "y": {
+                "type": "number",
+                "description": "Screen Y coordinate for pointer actions"
+              },
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "up",
+                  "down",
+                  "left",
+                  "right"
+                ],
+                "description": "Scroll direction"
+              },
+              "amount": {
+                "type": "integer",
+                "description": "Scroll ticks or notification index"
+              },
+              "commands_json": {
+                "type": "string",
+                "description": "JSON batch array for batch action"
+              },
+              "headed": {
+                "type": "boolean",
+                "description": "Allow physical cursor/focus delivery"
+              },
+              "timeout_ms": {
+                "type": "integer",
+                "default": 5000,
+                "description": "Actionability wait ms"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "_meta": {
+            "tdq.facade": true,
+            "ui": {
+              "visibility": [
+                "model"
+              ]
+            }
+          }
+        },
+        {
+          "name": "desktop_window",
+          "description": "agent-desktop app and window management facade",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "launch",
+                  "close_app",
+                  "focus_window",
+                  "resize_window",
+                  "move_window",
+                  "minimize",
+                  "maximize",
+                  "restore",
+                  "open_system_surface"
+                ],
+                "description": "Window or app lifecycle operation"
+              },
+              "app": {
+                "type": "string",
+                "description": "Application name or executable"
+              },
+              "title": {
+                "type": "string",
+                "description": "Window title substring"
+              },
+              "window_id": {
+                "type": "string",
+                "description": "Window ID from list_windows"
+              },
+              "surface": {
+                "type": "string",
+                "description": "Shell surface for open_system_surface"
+              },
+              "x": {
+                "type": "integer",
+                "description": "Target X coordinate"
+              },
+              "y": {
+                "type": "integer",
+                "description": "Target Y coordinate"
+              },
+              "width": {
+                "type": "integer",
+                "description": "Target width"
+              },
+              "height": {
+                "type": "integer",
+                "description": "Target height"
+              },
+              "force": {
+                "type": "boolean",
+                "description": "Force-terminate app on close_app"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "_meta": {
+            "tdq.facade": true,
+            "ui": {
+              "visibility": [
+                "model"
+              ]
+            }
+          }
+        },
+        {
+          "name": "desktop_system",
+          "description": "agent-desktop diagnostics, trace, and sandbox facade",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "status",
+                  "permissions",
+                  "version",
+                  "skills_list",
+                  "skills_get",
+                  "skills_path",
+                  "session_start",
+                  "session_end",
+                  "session_list",
+                  "session_gc",
+                  "cursor_overlay_enable",
+                  "cursor_overlay_disable",
+                  "trace_show",
+                  "trace_export",
+                  "sandbox_install",
+                  "sandbox_create",
+                  "sandbox_start",
+                  "sandbox_stop",
+                  "sandbox_status",
+                  "sandbox_list",
+                  "sandbox_rm",
+                  "sandbox_exec"
+                ],
+                "description": "System, trace, or sandbox operation"
+              },
+              "name": {
+                "type": "string",
+                "description": "Skill, session, or sandbox identifier"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Subcommand arguments"
+              },
+              "out": {
+                "type": "string",
+                "description": "Export file path for trace_export"
+              },
+              "limit": {
+                "type": "integer",
+                "default": 5000,
+                "description": "Event limit for trace_show/export"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "_meta": {
+            "tdq.facade": true,
+            "ui": {
+              "visibility": [
+                "model"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "cli_on_demand": {
+      "upfront_mcp_schema_bytes": 0,
+      "upfront_mcp_tool_names": 0,
+      "upfront_est_tokens": 0,
+      "skills_get_desktop_bytes": 16847,
+      "skills_get_desktop_tokens": 4212,
+      "skills_get_desktop_ms": 16.89,
+      "compact_tdq_skill_stub_bytes": 155,
+      "compact_tdq_skill_stub_tokens": 39
+    },
+    "tdq_existing_mcp_surface": {
+      "total_tools": 108,
+      "raw_bytes": 100876,
+      "raw_est_tokens": 25219,
+      "shrunk_bytes": 74118,
+      "shrunk_est_tokens": 18530,
+      "saved_bytes": 26758,
+      "reduction_pct": 26.53,
+      "by_server": {
+        "tdq-workflow-agy_chrome-devtools": {
+          "tools": 33,
+          "raw_bytes": 31256,
+          "shrunk_bytes": 23385
+        },
+        "tdq-workflow-agy_lsp": {
+          "tools": 65,
+          "raw_bytes": 54254,
+          "shrunk_bytes": 37805
+        },
+        "tdq-workflow-agy_tavily-backup": {
+          "tools": 5,
+          "raw_bytes": 7683,
+          "shrunk_bytes": 6464
+        },
+        "tdq-workflow-agy_tavily-primary": {
+          "tools": 5,
+          "raw_bytes": 7683,
+          "shrunk_bytes": 6464
+        }
+      }
+    }
+  },
+  "sim_b_env_and_policy": {
+    "measured": true,
+    "confidence": "Verified",
+    "win32_desktop_probe": {
+      "winsta_name": "WinSta0",
+      "desktop_name": "exebox-<REDACTED_ID>",
+      "is_sandbox_desktop": true,
+      "enum_windows_count": 0,
+      "runs": 5,
+      "median_ms": 0.0104,
+      "p95_ms": 0.013,
+      "samples_ms": [
+        0.0138,
+        0.0113,
+        0.0104,
+        0.0091,
+        0.0091
+      ]
+    },
+    "caveman_shrink_perf": {
+      "runs": 5,
+      "median_ms": 5.39,
+      "p95_ms": 5.437,
+      "samples_ms": [
+        5.39,
+        5.344,
+        5.439,
+        5.428,
+        5.353
+      ]
+    },
+    "launcher_check": {
+      "node_syntax_ok": true,
+      "syntax_check_ms": 51.44,
+      "caveman_stdio_ok": true,
+      "caveman_stdio_ms": 81.77,
+      "caveman_tools_count": 75,
+      "caveman_rpc_bytes": 42109,
+      "caveman_stderr_bytes": 0
+    },
+    "rust_binary_v2_live": {
+      "binary_path": "<REPO_ROOT>\\plugins\\tdq-workflow-agy\\bin\\tdq-dispatch.exe",
+      "tools_probed": 8,
+      "all_match_mirror": true,
+      "cases": [
+        {
+          "tool": "desktop_snapshot",
+          "mirror_tier": "Write",
+          "live_tier": "Write",
+          "live_decision": "ask",
+          "matches_mirror": true
+        },
+        {
+          "tool": "desktop_list_windows",
+          "mirror_tier": "Write",
+          "live_tier": "Write",
+          "live_decision": "ask",
+          "matches_mirror": true
+        },
+        {
+          "tool": "desktop_click",
+          "mirror_tier": "Write",
+          "live_tier": "Write",
+          "live_decision": "ask",
+          "matches_mirror": true
+        },
+        {
+          "tool": "desktop_launch",
+          "mirror_tier": "Write",
+          "live_tier": "Write",
+          "live_decision": "ask",
+          "matches_mirror": true
+        },
+        {
+          "tool": "desktop_close_app",
+          "mirror_tier": "Write",
+          "live_tier": "Write",
+          "live_decision": "ask",
+          "matches_mirror": true
+        },
+        {
+          "tool": "desktop_batch",
+          "mirror_tier": "Write",
+          "live_tier": "Write",
+          "live_decision": "ask",
+          "matches_mirror": true
+        },
+        {
+          "tool": "desktop_sandbox_rm",
+          "mirror_tier": "Write",
+          "live_tier": "Write",
+          "live_decision": "ask",
+          "matches_mirror": true
+        },
+        {
+          "tool": "desktop_sandbox_exec",
+          "mirror_tier": "Destructive",
+          "live_tier": "Destructive",
+          "live_decision": "deny",
+          "matches_mirror": true
+        }
+      ]
+    },
+    "tools_audited": [
+      {
+        "name": "desktop_snapshot",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_find",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_screenshot",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_get",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_is",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_click",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_double_click",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_triple_click",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_right_click",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_type",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_set_value",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_clear",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_focus",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_select",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_toggle",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_check",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_uncheck",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_expand",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_collapse",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_scroll",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_scroll_to",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_press",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_key_down",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_key_up",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_hover",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_drag",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_mouse_move",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_mouse_click",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_mouse_down",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_mouse_up",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_mouse_wheel",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_launch",
+        "ground_truth": "destructive",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": true,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": true
+      },
+      {
+        "name": "desktop_close_app",
+        "ground_truth": "destructive",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": true,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": true
+      },
+      {
+        "name": "desktop_list_windows",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_list_displays",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_list_apps",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_focus_window",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_resize_window",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_move_window",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_minimize",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_maximize",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_restore",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_list_surfaces",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_open_system_surface",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_list_notifications",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_dismiss_notification",
+        "ground_truth": "destructive",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": true,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": true
+      },
+      {
+        "name": "desktop_dismiss_all_notifications",
+        "ground_truth": "destructive",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": true,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": true
+      },
+      {
+        "name": "desktop_notification_action",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_clipboard_get",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_clipboard_set",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_clipboard_clear",
+        "ground_truth": "destructive",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": true,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": true
+      },
+      {
+        "name": "desktop_wait",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_status",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_permissions",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_version",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_batch",
+        "ground_truth": "destructive",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": true,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": true
+      },
+      {
+        "name": "desktop_skills_list",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_skills_get",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_skills_path",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_session_start",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_session_end",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_session_list",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_session_gc",
+        "ground_truth": "destructive",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": true,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": true
+      },
+      {
+        "name": "desktop_cursor_overlay_enable",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_cursor_overlay_disable",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_trace_show",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_trace_export",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_sandbox_install",
+        "ground_truth": "destructive",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": true,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": true
+      },
+      {
+        "name": "desktop_sandbox_create",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_sandbox_start",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_sandbox_stop",
+        "ground_truth": "write",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_sandbox_status",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_sandbox_list",
+        "ground_truth": "read",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": false,
+        "v1_untrusted_downgrade": false,
+        "v1_untrusted_overblock_read": true,
+        "v2_false_positive_write": true,
+        "v2_missed_destructive": false
+      },
+      {
+        "name": "desktop_sandbox_rm",
+        "ground_truth": "destructive",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Write",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": true,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": true
+      },
+      {
+        "name": "desktop_sandbox_exec",
+        "ground_truth": "destructive",
+        "v1_untrusted": "write",
+        "v1_user_trusted": "read",
+        "v2_untrusted": "Destructive",
+        "v1_trusted_false_negative": true,
+        "v1_untrusted_downgrade": true,
+        "v1_untrusted_overblock_read": false,
+        "v2_false_positive_write": false,
+        "v2_missed_destructive": false
+      }
+    ],
+    "policy_audit_summary": {
+      "total_tools_audited": 75,
+      "ground_truth_counts": {
+        "read": 22,
+        "write": 43,
+        "destructive": 10
+      },
+      "v1_trusted_fn_count": 53,
+      "v1_trusted_fn_tools": [
+        "desktop_click",
+        "desktop_double_click",
+        "desktop_triple_click",
+        "desktop_right_click",
+        "desktop_type",
+        "desktop_set_value",
+        "desktop_clear",
+        "desktop_focus",
+        "desktop_select",
+        "desktop_toggle",
+        "desktop_check",
+        "desktop_uncheck",
+        "desktop_expand",
+        "desktop_collapse",
+        "desktop_scroll",
+        "desktop_scroll_to",
+        "desktop_press",
+        "desktop_key_down",
+        "desktop_key_up",
+        "desktop_hover",
+        "desktop_drag",
+        "desktop_mouse_move",
+        "desktop_mouse_click",
+        "desktop_mouse_down",
+        "desktop_mouse_up",
+        "desktop_mouse_wheel",
+        "desktop_launch",
+        "desktop_close_app",
+        "desktop_focus_window",
+        "desktop_resize_window",
+        "desktop_move_window",
+        "desktop_minimize",
+        "desktop_maximize",
+        "desktop_restore",
+        "desktop_open_system_surface",
+        "desktop_dismiss_notification",
+        "desktop_dismiss_all_notifications",
+        "desktop_notification_action",
+        "desktop_clipboard_set",
+        "desktop_clipboard_clear",
+        "desktop_batch",
+        "desktop_session_start",
+        "desktop_session_end",
+        "desktop_session_gc",
+        "desktop_cursor_overlay_enable",
+        "desktop_cursor_overlay_disable",
+        "desktop_trace_export",
+        "desktop_sandbox_install",
+        "desktop_sandbox_create",
+        "desktop_sandbox_start",
+        "desktop_sandbox_stop",
+        "desktop_sandbox_rm",
+        "desktop_sandbox_exec"
+      ],
+      "v1_untrusted_downgrade_count": 10,
+      "v1_untrusted_downgrade_tools": [
+        "desktop_launch",
+        "desktop_close_app",
+        "desktop_dismiss_notification",
+        "desktop_dismiss_all_notifications",
+        "desktop_clipboard_clear",
+        "desktop_batch",
+        "desktop_session_gc",
+        "desktop_sandbox_install",
+        "desktop_sandbox_rm",
+        "desktop_sandbox_exec"
+      ],
+      "v1_untrusted_overblock_read_count": 22,
+      "v2_fp_write_count": 22,
+      "v2_fp_write_tools": [
+        "desktop_snapshot",
+        "desktop_find",
+        "desktop_screenshot",
+        "desktop_get",
+        "desktop_is",
+        "desktop_list_windows",
+        "desktop_list_displays",
+        "desktop_list_apps",
+        "desktop_list_surfaces",
+        "desktop_list_notifications",
+        "desktop_clipboard_get",
+        "desktop_wait",
+        "desktop_status",
+        "desktop_permissions",
+        "desktop_version",
+        "desktop_skills_list",
+        "desktop_skills_get",
+        "desktop_skills_path",
+        "desktop_session_list",
+        "desktop_trace_show",
+        "desktop_sandbox_status",
+        "desktop_sandbox_list"
+      ],
+      "v2_missed_destructive_count": 9,
+      "v2_missed_destructive_tools": [
+        "desktop_launch",
+        "desktop_close_app",
+        "desktop_dismiss_notification",
+        "desktop_dismiss_all_notifications",
+        "desktop_clipboard_clear",
+        "desktop_batch",
+        "desktop_session_gc",
+        "desktop_sandbox_install",
+        "desktop_sandbox_rm"
+      ]
+    }
+  },
+  "sim_c_setup_and_router": {
+    "measured": true,
+    "confidence": "Verified",
+    "setup_scan_json": {
+      "exit_code": 0,
+      "latency_ms": 2264.09,
+      "stderr_bytes": 0,
+      "host": "antigravity",
+      "claude_debt_count": 0,
+      "core_keys": [
+        "gemini_md",
+        "tdq_lsp",
+        "tdq_workflow_agy"
+      ],
+      "addon_keys": [
+        "archify",
+        "caveman",
+        "rtk",
+        "tree_sitter"
+      ],
+      "optional_keys": [
+        "chrome_browser",
+        "chrome_devtools_plugin",
+        "tavily"
+      ],
+      "action_ids": [
+        "fix_core_lsp",
+        "wrap_caveman_mcp",
+        "install_archify",
+        "enable_chrome_devtools_plugin"
+      ],
+      "agent_desktop_present": false
+    },
+    "simulate_verify_slots": {
+      "existing_layer_fns": [
+        "t1_manifest_and_probe",
+        "t2_lifecycle_hooks",
+        "t3_mcp_handshakes",
+        "t4_lsp_and_graphify",
+        "t5_rtk_and_archify",
+        "t6_agents_and_subagent_hooks"
+      ],
+      "existing_layer_count": 6,
+      "note": "tdq_simulate_verify.py already implements T1..T6; desktop checks should extend T3 or add T7/T6b",
+      "agent_desktop_coverage": false
+    },
+    "routing_probe": {
+      "prompt_count": 10,
+      "live_skill_count": 36,
+      "legacy_index_count": 284,
+      "prompts_with_gaps": [
+        "hybrid_zalo_upload",
+        "native_desktop_test",
+        "visual_pixel_diff",
+        "multi_mcp_e2e",
+        "ambiguous_gui_api"
+      ],
+      "results": [
+        {
+          "id": "code_bugfix",
+          "query": "Fix Python bug in session_start hook where state.json path fails",
+          "expected_capabilities": [
+            "tdq-deep"
+          ],
+          "skill_inventory_top3": [
+            {
+              "name": "cookie-debugging",
+              "score": 4
+            },
+            {
+              "name": "conversations",
+              "score": 3
+            },
+            {
+              "name": "gemini-live-api-dev",
+              "score": 2
+            }
+          ],
+          "skill_inventory_ms": 2.81,
+          "bm25_live_top3": [
+            {
+              "name": "swarm_pane",
+              "score": 3.94
+            },
+            {
+              "name": "tdq-deep",
+              "score": 2.97
+            },
+            {
+              "name": "tdq-setup",
+              "score": 2.49
+            }
+          ],
+          "bm25_live_ms": 0.54,
+          "bm25_legacy_top3": [
+            {
+              "name": "hook-development",
+              "score": 15.11
+            },
+            {
+              "name": "remember",
+              "score": 10.82
+            },
+            {
+              "name": "tdq-conventions",
+              "score": 9.51
+            }
+          ],
+          "missing_expected": []
+        },
+        {
+          "id": "rust_refactor",
+          "query": "Refactor classify_mcp_v2_tier in hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+          "expected_capabilities": [
+            "tdq-deep"
+          ],
+          "skill_inventory_top3": [
+            {
+              "name": "mcp-app-development",
+              "score": 7
+            },
+            {
+              "name": "agy-customizations",
+              "score": 2
+            },
+            {
+              "name": "migrate-agent-settings",
+              "score": 2
+            }
+          ],
+          "skill_inventory_ms": 2.39,
+          "bm25_live_top3": [
+            {
+              "name": "mcp-app-development",
+              "score": 5.96
+            },
+            {
+              "name": "tdq-setup",
+              "score": 4.61
+            },
+            {
+              "name": "tdq-deep",
+              "score": 3.05
+            }
+          ],
+          "bm25_live_ms": 0.69,
+          "bm25_legacy_top3": [
+            {
+              "name": "hook-development",
+              "score": 20.59
+            },
+            {
+              "name": "agents-sdk",
+              "score": 9.2
+            },
+            {
+              "name": "postman-knowledge",
+              "score": 8.02
+            }
+          ],
+          "missing_expected": []
+        },
+        {
+          "id": "web_ui_debug",
+          "query": "Debug React SPA web page console error, failed network request and LCP performance",
+          "expected_capabilities": [
+            "chrome-devtools",
+            "debug-optimize-lcp"
+          ],
+          "skill_inventory_top3": [
+            {
+              "name": "debug-optimize-lcp",
+              "score": 18
+            },
+            {
+              "name": "chrome-devtools",
+              "score": 9
+            },
+            {
+              "name": "mcp-app-development",
+              "score": 2
+            }
+          ],
+          "skill_inventory_ms": 2.36,
+          "bm25_live_top3": [
+            {
+              "name": "debug-optimize-lcp",
+              "score": 8.19
+            },
+            {
+              "name": "troubleshooting",
+              "score": 3.21
+            },
+            {
+              "name": "chrome-devtools",
+              "score": 3.05
+            }
+          ],
+          "bm25_live_ms": 0.63,
+          "bm25_legacy_top3": [
+            {
+              "name": "web-perf",
+              "score": 23.1
+            },
+            {
+              "name": "debug-optimize-lcp",
+              "score": 22.45
+            },
+            {
+              "name": "chrome-devtools",
+              "score": 11.6
+            }
+          ],
+          "missing_expected": []
+        },
+        {
+          "id": "hybrid_zalo_upload",
+          "query": "Hybrid Zalo Web upload file triggering native Win32 Open file dialog",
+          "expected_capabilities": [
+            "chrome-devtools",
+            "agent-desktop"
+          ],
+          "skill_inventory_top3": [
+            {
+              "name": "chrome-devtools",
+              "score": 3
+            },
+            {
+              "name": "debug-optimize-lcp",
+              "score": 3
+            },
+            {
+              "name": "a11y-debugging",
+              "score": 1
+            }
+          ],
+          "skill_inventory_ms": 2.79,
+          "bm25_live_top3": [
+            {
+              "name": "swarm_monitor",
+              "score": 3.21
+            },
+            {
+              "name": "swarm_narrator",
+              "score": 3.21
+            },
+            {
+              "name": "chrome-devtools",
+              "score": 3.05
+            }
+          ],
+          "bm25_live_ms": 0.55,
+          "bm25_legacy_top3": [
+            {
+              "name": "figma-create-new-file",
+              "score": 9.77
+            },
+            {
+              "name": "huggingface-local-models",
+              "score": 9.12
+            },
+            {
+              "name": "adobe-edit-quick-cut",
+              "score": 8.12
+            }
+          ],
+          "missing_expected": [
+            "agent-desktop"
+          ]
+        },
+        {
+          "id": "native_desktop_test",
+          "query": "Automate native Windows desktop app UIA accessibility snapshot and click button",
+          "expected_capabilities": [
+            "agent-desktop"
+          ],
+          "skill_inventory_top3": [
+            {
+              "name": "mcp-app-development",
+              "score": 6
+            },
+            {
+              "name": "a11y-debugging",
+              "score": 3
+            },
+            {
+              "name": "memory-leak-debugging",
+              "score": 2
+            }
+          ],
+          "skill_inventory_ms": 2.71,
+          "bm25_live_top3": [
+            {
+              "name": "mcp-app-development",
+              "score": 4.26
+            },
+            {
+              "name": "swarm_monitor",
+              "score": 3.21
+            },
+            {
+              "name": "swarm_narrator",
+              "score": 3.21
+            }
+          ],
+          "bm25_live_ms": 0.57,
+          "bm25_legacy_top3": [
+            {
+              "name": "terminal",
+              "score": 8.13
+            },
+            {
+              "name": "implement-in-app-purchases",
+              "score": 7.08
+            },
+            {
+              "name": "desktop-commander-overview",
+              "score": 7.0
+            }
+          ],
+          "missing_expected": [
+            "agent-desktop"
+          ]
+        },
+        {
+          "id": "visual_pixel_diff",
+          "query": "Compare Figma design reference image against rendered screenshot pixel diff",
+          "expected_capabilities": [
+            "tdq-qc-report",
+            "chrome-devtools"
+          ],
+          "skill_inventory_top3": [
+            {
+              "name": "gemini-api-dev",
+              "score": 4
+            },
+            {
+              "name": "debug-optimize-lcp",
+              "score": 1
+            },
+            {
+              "name": "gemini-omni-flash-api",
+              "score": 1
+            }
+          ],
+          "skill_inventory_ms": 2.28,
+          "bm25_live_top3": [
+            {
+              "name": "agy-customizations",
+              "score": 3.42
+            },
+            {
+              "name": "automation",
+              "score": 2.93
+            },
+            {
+              "name": "antigravity-guide",
+              "score": 2.85
+            }
+          ],
+          "bm25_live_ms": 0.8,
+          "bm25_legacy_top3": [
+            {
+              "name": "figma-implement",
+              "score": 23.08
+            },
+            {
+              "name": "figma-swiftui",
+              "score": 11.75
+            },
+            {
+              "name": "figma",
+              "score": 11.75
+            }
+          ],
+          "missing_expected": [
+            "tdq-qc-report",
+            "chrome-devtools"
+          ]
+        },
+        {
+          "id": "deep_arch_research",
+          "query": "Deep architecture investigation research on multi-MCP orchestration and SOTA 2026",
+          "expected_capabilities": [
+            "tdq-deep"
+          ],
+          "skill_inventory_top3": [
+            {
+              "name": "mcp-app-development",
+              "score": 6
+            },
+            {
+              "name": "gemini-api-cli",
+              "score": 2
+            },
+            {
+              "name": "gemini-api-dev",
+              "score": 2
+            }
+          ],
+          "skill_inventory_ms": 2.27,
+          "bm25_live_top3": [
+            {
+              "name": "tdq-deep",
+              "score": 6.74
+            },
+            {
+              "name": "mcp-app-development",
+              "score": 3.22
+            },
+            {
+              "name": "google-antigravity-sdk",
+              "score": 3.13
+            }
+          ],
+          "bm25_live_ms": 0.6,
+          "bm25_legacy_top3": [
+            {
+              "name": "tavily-research",
+              "score": 12.48
+            },
+            {
+              "name": "debugging-dags",
+              "score": 9.75
+            },
+            {
+              "name": "tavily-cli",
+              "score": 9.12
+            }
+          ],
+          "missing_expected": []
+        },
+        {
+          "id": "tdq_setup_check",
+          "query": "Check TDQ workflow setup status, caveman MCP wrapper, rtk and lsp toolchain",
+          "expected_capabilities": [
+            "tdq-setup"
+          ],
+          "skill_inventory_top3": [
+            {
+              "name": "mcp-app-development",
+              "score": 6
+            },
+            {
+              "name": "run-workflow",
+              "score": 6
+            },
+            {
+              "name": "migrate-agent-settings",
+              "score": 2
+            }
+          ],
+          "skill_inventory_ms": 2.24,
+          "bm25_live_top3": [
+            {
+              "name": "tdq-setup",
+              "score": 10.63
+            },
+            {
+              "name": "tdq-deep",
+              "score": 6.02
+            },
+            {
+              "name": "run-workflow",
+              "score": 4.49
+            }
+          ],
+          "bm25_live_ms": 0.58,
+          "bm25_legacy_top3": [
+            {
+              "name": "tdq-status",
+              "score": 17.89
+            },
+            {
+              "name": "tdq-conventions",
+              "score": 11.73
+            },
+            {
+              "name": "tdq-intake",
+              "score": 11.43
+            }
+          ],
+          "missing_expected": []
+        },
+        {
+          "id": "multi_mcp_e2e",
+          "query": "Run full E2E QC test verifying web DOM, desktop dialog and visual screenshot diff",
+          "expected_capabilities": [
+            "tdq-qc-report",
+            "chrome-devtools",
+            "agent-desktop"
+          ],
+          "skill_inventory_top3": [
+            {
+              "name": "chrome-devtools",
+              "score": 5
+            },
+            {
+              "name": "run-workflow",
+              "score": 4
+            },
+            {
+              "name": "debug-optimize-lcp",
+              "score": 3
+            }
+          ],
+          "skill_inventory_ms": 2.56,
+          "bm25_live_top3": [
+            {
+              "name": "tdq-qc-report",
+              "score": 7.56
+            },
+            {
+              "name": "run-workflow",
+              "score": 4.29
+            },
+            {
+              "name": "tdq-plan",
+              "score": 3.77
+            }
+          ],
+          "bm25_live_ms": 0.83,
+          "bm25_legacy_top3": [
+            {
+              "name": "excalidraw-skill",
+              "score": 12.61
+            },
+            {
+              "name": "qt-qml-test-run",
+              "score": 10.31
+            },
+            {
+              "name": "firecrawl-search",
+              "score": 9.18
+            }
+          ],
+          "missing_expected": [
+            "chrome-devtools",
+            "agent-desktop"
+          ]
+        },
+        {
+          "id": "ambiguous_gui_api",
+          "query": "Automate desktop CRM login and export CSV report via API or UI",
+          "expected_capabilities": [
+            "tdq-deep",
+            "agent-desktop"
+          ],
+          "skill_inventory_top3": [
+            {
+              "name": "gemini-api-cli",
+              "score": 4
+            },
+            {
+              "name": "gemini-api-dev",
+              "score": 4
+            },
+            {
+              "name": "gemini-live-api-dev",
+              "score": 4
+            }
+          ],
+          "skill_inventory_ms": 2.28,
+          "bm25_live_top3": [
+            {
+              "name": "tdq-qc-report",
+              "score": 4.85
+            },
+            {
+              "name": "ui-plugin-navigation",
+              "score": 4.14
+            },
+            {
+              "name": "gemini-api-cli",
+              "score": 4.03
+            }
+          ],
+          "bm25_live_ms": 0.51,
+          "bm25_legacy_top3": [
+            {
+              "name": "chrome-devtools-cli",
+              "score": 9.29
+            },
+            {
+              "name": "adobe-create-pdfs-from-data",
+              "score": 8.61
+            },
+            {
+              "name": "computer-health-check",
+              "score": 8.33
+            }
+          ],
+          "missing_expected": [
+            "tdq-deep",
+            "agent-desktop"
+          ]
+        }
+      ]
+    }
+  },
+  "sim_d_3d_workflows": {
+    "modeled": true,
+    "confidence": "Inferred",
+    "methodology_note": "Analytical 3D cost model grounded in Sim-A/B primitives and win-bench.json; NOT live E2E GUI execution. Workflow #1 omits start_lsp cold-start; quality_breakdown uses designer-assigned rubric scores; Workflow #3 includes Facade schema tokens and launcher latency (facade runtime proxy latency unverified).",
+    "measured_anchors": {
+      "agent_desktop_raw_75_tokens": 10652,
+      "agent_desktop_facade_4_tokens": 1266,
+      "agent_desktop_cli_stub_tokens": 39,
+      "chrome_devtools_33_shrunk_bytes": 23385,
+      "lsp_65_shrunk_bytes": 37805,
+      "direct_exe_fast_ms": 16.57,
+      "uia_snapshot_floor_ms": 45.78,
+      "win32_probe_ms": 0.0104,
+      "launcher_caveman_ms": 81.77,
+      "screenshot_vlm_tokens_per_frame": 1196,
+      "a11y_snapshot_tokens": 273
+    },
+    "assumptions": {
+      "quality_formula": "0.40*grounding + 0.35*verification + 0.25*recovery",
+      "llm_turn_overhead_ms": 1800.0,
+      "screenshot_encode_vlm_ms": 2200.0,
+      "quality_rubric_source": "Designer-assigned analytical scores (Inferred, not live E2E pass rates)",
+      "workflow_1_warm_lsp": "Assumes warm LSP workspace; start_lsp cold-start omitted",
+      "workflow_3_facade_proxy": "Includes 4-tool Facade schema (1,266 tok) + launcher_caveman_ms; live proxy runtime overhead unverified (EV-M-02)"
+    },
+    "workflows": [
+      {
+        "id": "multi_module_bugfix",
+        "title": "Multi-module Python/Rust bugfix",
+        "modeled": true,
+        "confidence": "Inferred",
+        "naive_baseline": {
+          "strategy": "Grep-only + full-file reads",
+          "quality_score": 65.5,
+          "quality_breakdown": {
+            "grounding": 65,
+            "verification": 70,
+            "recovery": 60
+          },
+          "latency_ms": 14400.0,
+          "latency_breakdown_ms": {
+            "llm_turns": 10800.0,
+            "io_grep": 1000.0,
+            "retry": 2600.0
+          },
+          "context_tokens": 11200,
+          "token_breakdown": {
+            "grep_hits": 1800,
+            "full_files": 8400,
+            "retry": 1000
+          },
+          "steps": [
+            "4x broad grep",
+            "4x full file reads",
+            "1x missed caller retry"
+          ]
+        },
+        "orchestrated_5layer": {
+          "strategy": "LSP -> Grep -> Graphify",
+          "quality_score": 95.5,
+          "quality_breakdown": {
+            "grounding": 98,
+            "verification": 95,
+            "recovery": 92
+          },
+          "latency_ms": 5850.0,
+          "latency_breakdown_ms": {
+            "llm_turns": 5400.0,
+            "lsp_graphify": 450.0
+          },
+          "context_tokens": 2180,
+          "token_breakdown": {
+            "lsp_symbols": 420,
+            "graphify_blast": 560,
+            "targeted_slices": 1200
+          },
+          "steps": [
+            "start_lsp + find_callers",
+            "blast_radius",
+            "surgical 150-line read"
+          ]
+        },
+        "delta": {
+          "quality_gain_pts": 30.0,
+          "latency_diff_ms": -8550.0,
+          "latency_speedup_x": 2.46,
+          "token_saved": 9020,
+          "token_reduction_pct": 80.54
+        }
+      },
+      {
+        "id": "web_ui_console_debug",
+        "title": "Web UI + Console regression debug",
+        "modeled": true,
+        "confidence": "Inferred",
+        "naive_baseline": {
+          "strategy": "Screenshot-only visual loop (3 rounds)",
+          "quality_score": 50.8,
+          "quality_breakdown": {
+            "grounding": 50,
+            "verification": 45,
+            "recovery": 60
+          },
+          "latency_ms": 12000.0,
+          "latency_breakdown_ms": {
+            "llm_turns": 5400.0,
+            "vlm_capture": 6600.0
+          },
+          "context_tokens": 8388,
+          "token_breakdown": {
+            "screenshots": 3588,
+            "retry_prompts": 4800
+          },
+          "steps": [
+            "3x full screenshot",
+            "blind retry without console/HTTP"
+          ]
+        },
+        "orchestrated_5layer": {
+          "strategy": "chrome-devtools A11y+Console+Net -> tdq_vision_diff",
+          "quality_score": 95.2,
+          "quality_breakdown": {
+            "grounding": 96,
+            "verification": 98,
+            "recovery": 90
+          },
+          "latency_ms": 6120.0,
+          "latency_breakdown_ms": {
+            "llm_turns": 5400.0,
+            "cdp_calls": 420.0,
+            "vision_diff": 300.0
+          },
+          "context_tokens": 2649,
+          "token_breakdown": {
+            "cdp_a11y_console_net": 1453,
+            "vision_diff_one_shot": 1196
+          },
+          "steps": [
+            "take_snapshot + list_console + list_network",
+            "1x targeted tdq_vision_diff"
+          ]
+        },
+        "delta": {
+          "quality_gain_pts": 44.4,
+          "latency_diff_ms": -5880.0,
+          "latency_speedup_x": 1.96,
+          "token_saved": 5739,
+          "token_reduction_pct": 68.42
+        }
+      },
+      {
+        "id": "hybrid_web_upload_os_dialog",
+        "title": "Hybrid Web File Upload + Win32 Open Dialog (Zalo-style)",
+        "modeled": true,
+        "confidence": "Inferred",
+        "naive_baseline": {
+          "strategy": "chrome-devtools upload_file fail + blind screenshot retries",
+          "quality_score": 29.2,
+          "quality_breakdown": {
+            "grounding": 25,
+            "verification": 30,
+            "recovery": 35
+          },
+          "latency_ms": 14600.0,
+          "latency_breakdown_ms": {
+            "llm_turns": 7200.0,
+            "cdp_fail": 800.0,
+            "vlm_retries": 6600.0
+          },
+          "context_tokens": 10800,
+          "token_breakdown": {
+            "screenshots": 4784,
+            "error_retries": 6016
+          },
+          "steps": [
+            "upload_file fails on OS dialog",
+            "4x blind screenshot/retry failures"
+          ]
+        },
+        "orchestrated_5layer": {
+          "strategy": "CDP click -> Facade ValuePattern.SetValue + Effect Witness -> CDP verify",
+          "quality_score": 94.1,
+          "quality_breakdown": {
+            "grounding": 95,
+            "verification": 96,
+            "recovery": 90
+          },
+          "latency_ms": 7599.1,
+          "latency_breakdown_ms": {
+            "llm_turns": 7200.0,
+            "cdp": 180.0,
+            "launcher_ms": 81.77,
+            "desktop_uia_calls": 137.34
+          },
+          "context_tokens": 4325,
+          "token_breakdown": {
+            "facade_schema": 1266,
+            "cdp_dom_checks": 546,
+            "uia_snapshot_effect": 753,
+            "action_overhead": 1760
+          },
+          "steps": [
+            "CDP click upload button",
+            "Facade desktop_observe/act ValuePattern.SetValue",
+            "Effect Witness wait dialog close",
+            "CDP DOM upload verify"
+          ]
+        },
+        "delta": {
+          "quality_gain_pts": 64.9,
+          "latency_diff_ms": -7000.9,
+          "latency_speedup_x": 1.92,
+          "token_saved": 6475,
+          "token_reduction_pct": 59.95
+        }
+      },
+      {
+        "id": "new_arch_investigation",
+        "title": "New Architecture Investigation",
+        "modeled": true,
+        "confidence": "Inferred",
+        "naive_baseline": {
+          "strategy": "Raw web search without local symbol grounding",
+          "quality_score": 59.3,
+          "quality_breakdown": {
+            "grounding": 55,
+            "verification": 58,
+            "recovery": 68
+          },
+          "latency_ms": 12600.0,
+          "latency_breakdown_ms": {
+            "llm_turns": 9000.0,
+            "web_search": 3600.0
+          },
+          "context_tokens": 9400,
+          "token_breakdown": {
+            "broad_web_pages": 7200,
+            "guessing_reads": 2200
+          },
+          "steps": [
+            "3x broad web search",
+            "manual file guessing",
+            "unverified claims"
+          ]
+        },
+        "orchestrated_5layer": {
+          "strategy": "LSP/Grep local + tavily-primary + empirical probe",
+          "quality_score": 96.7,
+          "quality_breakdown": {
+            "grounding": 98,
+            "verification": 97,
+            "recovery": 94
+          },
+          "latency_ms": 8150.0,
+          "latency_breakdown_ms": {
+            "llm_turns": 7200.0,
+            "lsp_probe": 950.0
+          },
+          "context_tokens": 4120,
+          "token_breakdown": {
+            "lsp_exact": 1120,
+            "tavily_targeted": 1800,
+            "live_probe": 1200
+          },
+          "steps": [
+            "LSP exact symbols",
+            "tavily_search targeted",
+            "live stdio/ctypes probe"
+          ]
+        },
+        "delta": {
+          "quality_gain_pts": 37.4,
+          "latency_diff_ms": -4450.0,
+          "latency_speedup_x": 1.55,
+          "token_saved": 5280,
+          "token_reduction_pct": 56.17
+        }
+      }
+    ]
+  }
+}

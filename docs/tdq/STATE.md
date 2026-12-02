@@ -1,18 +1,18 @@
 # TDQ STATE (generated — do not hand-edit)
-Updated: 2026-12-02T11:30:00+07:00 · Project: C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity · schema 3
+Updated: 2026-12-02T15:12:38+07:00 · Project: C:\Users\admin\Documents\Projects\TDQ-Workflow-Antigravity · schema 3
 
 | Field | Value |
 |---|---|
-| Request | 2026-12-02-0129-research-agent-desktop-computer-use |
+| Request | 2026-12-02-1329-tdq-desktop-multi-mcp |
 | Work kind | investigate |
 | Lane | full |
 | Phase | idle |
-| Spec | docs/tdq/spec/2026-12-02-0129-research-agent-desktop-computer-use.md — ✔ approved |
-| Plan | docs/tdq/plan/2026-12-02-0129-research-agent-desktop-computer-use.md — ✔ approved |
+| Spec | docs/tdq/spec/2026-12-02-1329-tdq-desktop-multi-mcp.md — ✔ approved |
+| Plan | docs/tdq/plan/2026-12-02-1329-tdq-desktop-multi-mcp.md — ✔ approved |
 | Quick approval | (not applicable) |
 | Doc language | vi |
 | Lean level | full |
-| QC level | full |
+| QC level | ultra |
 | Run mode | subagent |
 
 ## Where we are
