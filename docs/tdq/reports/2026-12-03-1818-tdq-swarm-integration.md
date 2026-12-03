@@ -109,5 +109,5 @@ Transcript attribution: project_window. Complete covers selected supported obser
   - Cập nhật `token-budget.json`, đồng bộ `7` node Master Registry (`tdq_archify.py status` = `current`, `123/123`), hoàn tất QC và Báo cáo 2 vùng + Archify Drill-Down HTML.
 <!-- tdq-archify-binding:start -->
 <!-- manifest: 2026-12-03-1818-tdq-swarm-integration.manifest.json -->
-<!-- manifest_digest: a7407e88830441de1c4831be59748896f305cd6bb9383ca3e6e0507f46f92070 -->
+<!-- manifest_digest: ef76c03efae86a053ae225b99175a21ed57f8dbd0a6fbb4072e9b8e1510736cb -->
 <!-- tdq-archify-binding:end -->
