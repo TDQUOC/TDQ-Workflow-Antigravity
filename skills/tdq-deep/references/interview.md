@@ -52,6 +52,15 @@ Walk the **7 axes** and ask only questions whose answers change the resulting be
 - **Exit Gate (`analyze -> spec`):** Confirm final scope, required installs/dependencies, and `muc_qc` are settled, then `tdq state set phase=spec`.
 - **Back-edge from `spec` or `plan`:** If drafting Spec `§7` (`Câu hỏi còn mở` <!-- i18n-allow -->) or Plan `Chạm:`/`Cần:` <!-- i18n-allow --> uncovers a new product ambiguity, stop drafting, disambiguate via `ask_question`, update Brief `## Hỏi đáp` <!-- i18n-allow -->, and empty Spec `§7` before presenting.
 
+### Opt-In Antigravity Swarm Trigger
+
+- **Config check:** Inspect `tdq config show --json` (`swarm.ask_on_open` default `true`, `swarm.ask_lanes` `["full", "quick"]`).
+- **Trigger condition:** Ask during the first `ask_question` clarifying interview on `full` (`analyze`) or `quick` (`quick_analyze`). ZERO trigger on Fast Path (`<= 2` files / `<= 30` LOC), and skip the duplicate prompt if `/swarm` was already invoked or a Swarm session is already active.
+- **Concrete `ask_question` options:**
+  - **Option A `(Recommended for multi-module/complex builds)`:** Enable Antigravity Swarm end-to-end (`analyze -> implement -> qc -> report`), following `references/swarm-orchestration.md` with `swarm.role_models` and recording `implement_mode = "subagent"` at the Plan gate.
+  - **Option B:** Standard TDQ workflow without `swarm` tools (NEVER call any `swarm` action unprompted).
+- **Record response:** Log the verbatim user choice in Brief `## Hỏi đáp` <!-- i18n-allow -->.
+
 ## 4. `muc_qc` User Selection
 
 On `full`, call `ask_question` at the end of `analyze` (before Spec `§6`) to select `muc_qc`. On `quick`, include `muc_qc` options inside the single plain-chat invitation (never call `ask_question` for that gate).

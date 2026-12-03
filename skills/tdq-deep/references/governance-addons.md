@@ -85,7 +85,7 @@ Use when a session crashed, context compacted/lost, machines switched, or anothe
 | `tdq domains` | `list`, `route --prompt "<ask>"`, `check-transition`, `check-edit`, `validate`, `init-pack` (8 domain packs + P1 lock) |
 | `tdq devtool-mcp` | Check Chrome DevTools MCP (`port 9222`); `py -3 -B -X utf8 "${PLUGIN_ROOT}/scripts/tdq_devtool_mcp.py" setup\|launch` |
 | `tdq bench` | `gen-plan`, `calibrate`, `simulate --plan <plan> --thuc-do <json> --he-so-agent 1.5`, `scan` (`T_main` vs `T_team`) |
-| `tdq config` | `show [--json]`, `max-qc [--json]` (effective `p0`/`p1`, `ultra_max_subagents`, `model_ladder`) |
+| `tdq config` | `show [--json]`, `max-qc [--json]` (effective `p0`/`p1`, `ultra_max_subagents`, `model_ladder`, `swarm.ask_on_open`, `swarm.role_models`) |
 | `tdq lease` | `status [--lease-id <id>]`, `reclaim` (manage sidecar locks in `docs/tdq/leases`) |
 | `tdq_readiness` | Library module (`scripts/tdq_readiness.py`) for input-digest static probe cache (`mode=off\|auto`; `tdq readiness` CLI is a no-op stub) |
 
@@ -99,3 +99,5 @@ Agents keep `model: inherit` as baseline. Override per task complexity (`invoke_
 | **2** | `gemini-4-hydrogen` | `inherit` | `gemini-4-hydrogen-{low,medium,high,xhigh}` | Standard implementation (`tdq-implementer`), build/refactor fixes |
 | **3** | `gemini-4-neon` | `inherit` / `pro` | `gemini-4-neon-{low,medium,high,xhigh}` | Deep reasoning: Rust/hooks, `tdq-reviewer`, `tdq-qc-tester` (`ultra`), RCA |
 | **4** | `gemini-4-carbon` | `pro` | `gemini-4-carbon-{low,medium,high}` | Security audits and auto-escalation after 2 consecutive failures |
+
+- **Opted-in Swarm Defaults:** Opted-in Swarm sessions resolve role defaults from `tdq-config.json` `swarm.role_models` (`gemini-4-hydrogen-high`/`xhigh` for `worker`, `worker_complex`, `explorer`, `integrator`, `monitor`; `inherit` for `planner`, `plan_verifier`, `qc_tester`, `redteam_reviewer`) and follow `references/swarm-orchestration.md`.

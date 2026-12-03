@@ -72,6 +72,7 @@ def _run_tdq(
         "TDQ_MCP_QUARANTINE_ENABLED",
         "TDQ_DOMAIN_ROUTER_ENABLED",
         "TDQ_ZERO_DOWNGRADE_ENABLED",
+        "TDQ_SWARM_ASK_ON_OPEN",
         "TDQ_HOST",
     ):
         env.pop(key, None)
@@ -261,6 +262,102 @@ def test_config_show_max_qc_and_env_parity(
             assert r.stdout == p.stdout
 
     assert _run_dispatch_cli(dispatch_exe, "config", ["max-qc", "--cwd", str(proj)], cwd=proj).returncode == 0
+
+
+def _run_config_json(
+    tdq_bin: Path,
+    proj: Path,
+    *,
+    rust_cli: bool,
+    tdq_log: str = "0",
+    extra_env: dict[str, str] | None = None,
+) -> tuple[subprocess.CompletedProcess[str], dict[str, Any]]:
+    proc = _run_tdq(
+        tdq_bin,
+        ["config", "show", "--json", "--cwd", str(proj)],
+        cwd=proj,
+        rust_cli=rust_cli,
+        tdq_log=tdq_log,
+        extra_env=extra_env,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return proc, json.loads(proc.stdout)
+
+
+def test_swarm_config_defaults_and_project_override_parity(
+    tdq_binaries: tuple[Path, Path], tmp_path: Path
+) -> None:
+    tdq_bin, _ = tdq_binaries
+    proj = tmp_path / "swarm_cfg_proj"
+    proj.mkdir()
+
+    _, r_def = _run_config_json(tdq_bin, proj, rust_cli=True)
+    _, p_def = _run_config_json(tdq_bin, proj, rust_cli=False)
+    assert r_def["swarm"] == p_def["swarm"] == {
+        "ask_on_open": True,
+        "ask_lanes": ["full", "quick"],
+        "strict_opt_in": True,
+        "role_models": {
+            "worker": "gemini-4-hydrogen-high",
+            "worker_complex": "gemini-4-hydrogen-xhigh",
+            "explorer": "gemini-4-hydrogen-high",
+            "integrator": "gemini-4-hydrogen-xhigh",
+            "monitor": "gemini-4-hydrogen-high",
+            "planner": "inherit",
+            "plan_verifier": "inherit",
+            "qc_tester": "inherit",
+            "redteam_reviewer": "inherit",
+        },
+        "workspace_policy": {
+            "concurrent_writers": "branch",
+            "readers_verifiers_integrator": "inherit",
+        },
+    }
+
+    cfg_path = proj / "docs" / "tdq" / "config.json"
+    cfg_path.parent.mkdir(parents=True)
+    cfg_path.write_text(
+        json.dumps({"swarm": {"ask_on_open": False, "role_models": {"worker": "gemini-4-neon-high"}}}),
+        encoding="utf-8",
+    )
+    _, r_ov = _run_config_json(tdq_bin, proj, rust_cli=True)
+    _, p_ov = _run_config_json(tdq_bin, proj, rust_cli=False)
+    assert r_ov["swarm"] == p_ov["swarm"]
+    assert r_ov["swarm"]["ask_on_open"] is False
+    assert r_ov["swarm"]["role_models"]["worker"] == "gemini-4-neon-high"
+    assert r_ov["swarm"]["role_models"]["planner"] == "inherit"
+
+
+def test_swarm_config_env_override_and_log_parity(
+    tdq_binaries: tuple[Path, Path], tmp_path: Path
+) -> None:
+    tdq_bin, _ = tdq_binaries
+    proj = tmp_path / "swarm_env_proj"
+    proj.mkdir()
+
+    _, r_off = _run_config_json(tdq_bin, proj, rust_cli=True, extra_env={"TDQ_SWARM_ASK_ON_OPEN": "0"})
+    _, p_off = _run_config_json(tdq_bin, proj, rust_cli=False, extra_env={"TDQ_SWARM_ASK_ON_OPEN": "0"})
+    assert r_off["swarm"] == p_off["swarm"]
+    assert r_off["swarm"]["ask_on_open"] is False
+
+    for tdq_log in ("1", "0"):
+        r_inv, r_json = _run_config_json(
+            tdq_bin, proj, rust_cli=True, tdq_log=tdq_log, extra_env={"TDQ_SWARM_ASK_ON_OPEN": "maybe"}
+        )
+        p_inv, p_json = _run_config_json(
+            tdq_bin, proj, rust_cli=False, tdq_log=tdq_log, extra_env={"TDQ_SWARM_ASK_ON_OPEN": "maybe"}
+        )
+        assert r_json["swarm"] == p_json["swarm"]
+        assert r_json["swarm"]["ask_on_open"] is True
+        if tdq_log == "1":
+            for proc in (r_inv, p_inv):
+                assert any(
+                    ISO_LOG_RE.search(line) and "WARN" in line and "TDQ_SWARM_ASK_ON_OPEN" in line
+                    for line in proc.stderr.splitlines()
+                ), proc.stderr
+        else:
+            assert r_inv.stderr == ""
+            assert p_inv.stderr == ""
 
 
 def test_lease_status_reclaim_and_readiness_parity(

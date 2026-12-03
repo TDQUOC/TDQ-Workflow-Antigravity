@@ -1,0 +1,636 @@
+{
+  "title": "Báo cáo Kiến trúc: Tích hợp Antigravity Swarm & Cổng Hỏi Bật Chủ động",
+  "evidence_kind": "working-tree",
+  "meta": {
+    "locale": "vi",
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "TDQ Opt-In & Skills (0 B always-on)"
+        },
+        "backend": {
+          "label": "Swarm Config Dual-Track (Python & Rust)"
+        },
+        "security": {
+          "label": "Strict Opt-In, Scope Lock & v2.2.0 Budget"
+        },
+        "database": {
+          "label": "8 Swarm Patterns & Master Registry"
+        }
+      }
+    },
+    "translations": {
+      "viewer.kind.architecture": "Kiến trúc Tích hợp Swarm & Cấu hình Dual-Track",
+      "viewer.kind.workflow": "Luồng Hỏi Bật Chủ động & 8 Mẫu Điều phối Swarm",
+      "legend.architecture.frontend": "Cổng Hỏi Opt-In & Tài liệu Kỹ năng TDQ",
+      "legend.architecture.backend": "Khối swarm trong tdq-config.json & config_cmd.rs",
+      "legend.workflow.security": "Ngân sách v2.2.0, Quy tắc Opt-In & Kiểm định Parity"
+    }
+  },
+  "root_flows": [
+    "n_after_overview",
+    "n_before_gaps"
+  ],
+  "nodes": {
+    "n_after_overview": {
+      "node_id": "n_after_overview",
+      "title": "Sau request: Hỏi Bật Swarm Chủ động, 8 Mẫu Điều phối & Cấu hình Dual-Track",
+      "view_group": "after",
+      "depth": 1,
+      "tech_stack": [
+        "TDQ-Workflow v2.2.0",
+        "Antigravity Swarm (Opt-In)",
+        "Python tdq_config.py + Rust config_cmd.rs",
+        "AGY-Native 0 B Always-On"
+      ],
+      "algorithm": "Đọc swarm.ask_on_open -> Hỏi opt-in trong analyze/quick_analyze (bỏ qua Fast Path và khi /swarm đã bật) -> Nếu CÓ thì nạp swarm-orchestration.md và áp dụng 8 mẫu điều phối cùng role_models mặc định Hydrogen/inherit xuyên suốt analyze..report -> Kiểm định full + sync-master.",
+      "natural_explanation": {
+        "summary": "Hệ thống đã hoàn thiện cổng hỏi bật Antigravity Swarm ngay khi mở request full/quick, đóng gói tài liệu 8 mẫu điều phối on-demand (9,629 B) và đồng bộ khối swarm trên cả Python lẫn Rust tdq-dispatch.exe mà AGENTS.md giữ nguyên 2,463 B (+0 B).",
+        "what_goes_where": "Gồm 4 hợp phần đã nghiệm thu: Cổng hỏi opt-in ở rule và interview, Tài liệu 8 mẫu Swarm nạp theo nhu cầu ở cả plugin và repo, Khối cấu hình swarm đồng bộ Python/Rust/Windows .exe, và Sổ đăng ký kiến trúc tổng + token-budget.json ở trạng thái current.",
+        "why_it_exists": "Giải quyết triệt để rào cản phải nhớ gõ /swarm thủ công và đưa chính sách chọn mô hình Hydrogen/inherit từ cấu hình nội bộ thành tiêu chuẩn đa kho dùng chung.",
+        "edge_cases": [
+          "Giữ nguyên 100% state.json schema v6 và implement_mode=subagent; không tự khởi chạy Swarm khi người dùng chưa đồng ý hoặc đang ở Fast Path.",
+          "Bản build Rust cục bộ trên Windows đã cập nhật tdq-dispatch.exe ở bin/ và plugins/; bản Linux/macOS giữ việc hợp nhất JSON swarm qua deep_merge_map chờ CI 3-OS."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Cấu hình swarm (TDQ_SWARM_ASK_ON_OPEN > project > plugin > defaults)",
+          "Lựa chọn CÓ/KHÔNG của người dùng ở vòng ask_question đầu pha analyze/quick_analyze"
+        ],
+        "outputs": [
+          "swarm-orchestration.md (9,629 B, 0 B always-on) + cổng hỏi & dẫn nối tại 8 tệp kỹ năng/luật",
+          "tdq_config.py + config_cmd.rs + tdq-dispatch.exe đồng bộ 100%, test mới PASS và Master Portal current"
+        ],
+        "side_effects": [
+          "AGENTS.md giữ nguyên 2,463 B (+0 B), always-on giữ nguyên 3,538 B (+0 B), 0 .pyc trong plugin"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-deep/references/swarm-orchestration.md",
+          "line": 1,
+          "end_line": 137
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md",
+          "line": 1,
+          "end_line": 32
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_after_overview",
+        "max_cols": 6,
+        "steps": [
+          {
+            "step_id": "step_optin",
+            "label": "1. Cổng Hỏi Opt-In",
+            "summary": "Hỏi bật Swarm đầu pha analyze/quick_analyze khi chưa chạy Swarm.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_optin_gate"
+          },
+          {
+            "step_id": "step_patterns",
+            "label": "2. 8 Mẫu Swarm Chuẩn",
+            "summary": "Nạp swarm-orchestration.md (0 B always-on) cho toàn vòng đời.",
+            "col": 1,
+            "lane": "branch",
+            "target_node_id": "n_swarm_patterns"
+          },
+          {
+            "step_id": "step_config",
+            "label": "3. Cấu hình Dual-Track",
+            "summary": "Khối swarm trong tdq-config.json khớp 100% Python và Rust.",
+            "col": 2,
+            "lane": "main",
+            "target_node_id": "n_swarm_config"
+          },
+          {
+            "step_id": "step_verify",
+            "label": "4. Parity & Master Portal",
+            "summary": "Đủ unit/parity test, token-budget, meta-gate và tdq archify status current.",
+            "col": 3,
+            "lane": "branch",
+            "target_node_id": "n_qc_master_sync"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_optin",
+            "to": "step_patterns"
+          },
+          {
+            "from": "step_patterns",
+            "to": "step_config"
+          },
+          {
+            "from": "step_config",
+            "to": "step_verify"
+          }
+        ]
+      }
+    },
+    "n_before_gaps": {
+      "node_id": "n_before_gaps",
+      "title": "Trước request: Phải Gõ /swarm Thủ công, Quy tắc Cục bộ & Thiếu Mẫu Bảng tin",
+      "view_group": "before",
+      "depth": 1,
+      "tech_stack": [
+        "swarm-model-policy.md (Cục bộ)",
+        "tdq_config.py / config_cmd.rs (Chưa có khóa swarm)",
+        "interview.md (Chưa có câu hỏi Swarm)"
+      ],
+      "algorithm": "Mở request full/quick chỉ chạy phỏng vấn phạm vi + muc_qc mà không hỏi bật Swarm; quy tắc chọn model Hydrogen/inherit chỉ nằm trong .agents/rules/swarm-model-policy.md riêng của repo này.",
+      "natural_explanation": {
+        "summary": "Trước khi sửa, người dùng phải tự nhớ gõ /swarm ở đầu phiên chat, nếu không tác tử bị khóa không được tự kích hoạt Swarm ngay cả với các tác vụ phức tạp cần đa chiều phản biện.",
+        "what_goes_where": "Gồm hai nút đối chiếu nguyên nhân gốc rễ ở tầng quy trình hỏi bật và tầng cấu hình/tài liệu kỹ năng.",
+        "why_it_exists": "Làm rõ khoảng trống đã được giải quyết giữa năng lực native Swarm của Antigravity với bộ kỹ năng TDQ-Workflow v2.2.0.",
+        "edge_cases": [
+          "Một số dự án cài plugin TDQ từ xa không có tệp rule cục bộ nên thiếu chính sách Hydrogen/inherit."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "plugins/tdq-workflow-agy/skills/tdq-deep/references/interview.md và tdq-config.json v2.2.0 trước chỉnh sửa"
+        ],
+        "outputs": [
+          "Đã xử lý triệt để 3 lỗ hổng: cổng hỏi opt-in, tài liệu 8 mẫu Swarm và khối config swarm chuẩn"
+        ],
+        "side_effects": [
+          "Không còn phụ thuộc trí nhớ người dùng hoặc tệp cấu hình cục bộ đơn lẻ"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-deep/references/interview.md",
+          "line": 1,
+          "end_line": 94
+        }
+      ],
+      "reused_by": [
+        "n_before_gaps"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_before_gaps",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "step_b_trigger",
+            "label": "Thiếu Cổng Hỏi Opt-In",
+            "summary": "analyze/quick_analyze trước đây chưa hỏi có bật Antigravity Swarm hay không.",
+            "col": 0,
+            "lane": "error",
+            "target_node_id": "n_before_no_optin"
+          },
+          {
+            "step_id": "step_b_config",
+            "label": "Thiếu Config & Mẫu Swarm",
+            "summary": "tdq-config.json từng thiếu role_models Swarm; skills thiếu 8 mẫu chuẩn.",
+            "col": 1,
+            "lane": "branch",
+            "target_node_id": "n_before_missing_config"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_b_trigger",
+            "to": "step_b_config"
+          }
+        ]
+      }
+    },
+    "n_before_no_optin": {
+      "node_id": "n_before_no_optin",
+      "title": "Trước request — Quy tắc Swarm Tách rời, Phải Gõ /swarm Thủ công",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "tdq-deep/SKILL.md",
+        "interview.md",
+        "native_swarm Strict Opt-In"
+      ],
+      "algorithm": "native_swarm cấm gọi swarm nếu không có /swarm hoặc skill đọc chỉ dẫn; interview.md trước đây chỉ hỏi scope và muc_qc nên người dùng ít được mời bật Swarm đúng lúc.",
+      "natural_explanation": {
+        "summary": "Trước đây công cụ swarm khóa chặt quy tắc chỉ chạy khi người dùng tự gõ lệnh; việc thiếu câu hỏi ở đầu pha analyze khiến người dùng bỏ lỡ chất lượng đa tác tử ở các việc lớn.",
+        "what_goes_where": "Khắc phục đồng bộ tại interview.md, tdq-deep/SKILL.md và domain-deep-workflow.md.",
+        "why_it_exists": "Bảo toàn ranh giới không tự bật ngầm nhưng mở cánh cửa chủ động chỉ với một lựa chọn ở vòng 1.",
+        "edge_cases": [
+          "Ở Fast Path (<= 2 file, <= 30 LOC) vẫn giữ không hỏi để bảo đảm tốc độ Zero-Ceremony."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md:22-35"
+        ],
+        "outputs": [
+          "Đã bổ sung kiểm tra swarm.ask_on_open & hỏi ask_question ở vòng phỏng vấn đầu"
+        ],
+        "side_effects": [
+          "Giữ nguyên hidden phase='mode' và approve plan --mode subagent"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
+          "line": 22,
+          "end_line": 35
+        }
+      ],
+      "reused_by": [
+        "n_before_gaps"
+      ]
+    },
+    "n_before_missing_config": {
+      "node_id": "n_before_missing_config",
+      "title": "Trước request — tdq-config.json Thiếu Mục swarm & Kỹ năng Dùng Bảng Cũ",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "tdq-config.json v2.2.0",
+        "tdq_config.py & config_cmd.rs",
+        "governance-addons.md"
+      ],
+      "algorithm": "tdq-config.json trước đây thiếu swarm.role_models, swarm.ask_on_open và swarm.workspace_policy; skills chưa chuẩn hóa đủ 8 mẫu #seq/P2P/fork/model/plan.json/[done].",
+      "natural_explanation": {
+        "summary": "Chính sách phân vai Hydrogen cho worker/monitor và inherit cho planner/qc/redteam trước đây chưa nằm trong tdq-config.json và cặp CLI Python/Rust.",
+        "what_goes_where": "Đã bổ sung đồng thời ở tdq-config.json, DEFAULT_CONFIG trong scripts/tdq_config.py và default_config_value() trong hooks/rust/tdq-dispatch/src/cli/config_cmd.rs.",
+        "why_it_exists": "Chứng minh hiệu quả của thiết kế hợp đồng JSON đồng bộ hai track Python và Rust.",
+        "edge_cases": [
+          "Đã kiểm thực tế boolean sai kiểu và TDQ_SWARM_ASK_ON_OPEN cho cùng đầu ra giữa Python và Rust."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "plugins/tdq-workflow-agy/tdq-config.json"
+        ],
+        "outputs": [
+          "Khối swarm hoàn chỉnh được nhúng vào cấu hình mặc định hai ngôn ngữ"
+        ],
+        "side_effects": [
+          "Giữ nguyên tương thích 100% các khóa qc, agents, p0, p1 cũ"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/tdq-config.json",
+          "line": 1,
+          "end_line": 100
+        }
+      ],
+      "reused_by": [
+        "n_before_gaps"
+      ]
+    },
+    "n_optin_gate": {
+      "node_id": "n_optin_gate",
+      "title": "Cổng Hỏi Bật Swarm Chủ động (Đầu pha analyze / quick_analyze)",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "interview.md",
+        "tdq-deep/SKILL.md",
+        "domain-deep-workflow.md"
+      ],
+      "algorithm": "Nếu !active_swarm && config.swarm.ask_on_open && lane in config.swarm.ask_lanes -> gộp câu hỏi opt-in Swarm vào ask_question vòng phỏng vấn đầu -> ghi Brief ## Hỏi đáp -> nếu CÓ thì kích hoạt Swarm xuyên suốt analyze..report.",
+      "natural_explanation": {
+        "summary": "Đặt câu hỏi opt-in ngay đầu vòng phỏng vấn làm rõ ở Express và Deep Path (đạt chuẩn R17 plain-chat gate), bỏ qua hoàn toàn ở Fast Path hoặc khi người dùng đã tự gõ /swarm.",
+        "what_goes_where": "Triển khai tại domain-deep-workflow.md (L14), tdq-deep/SKILL.md (L26) và interview.md (L55-63), phản chiếu khớp 100% sang skills/.",
+        "why_it_exists": "Tuân thủ nghiêm ngặt luật không tự ý gọi công cụ swarm của Antigravity mà vẫn giúp người dùng bật Swarm chỉ trong một lần bấm.",
+        "edge_cases": [
+          "Kiểm định bởi test_swarm_docs_opt_in.py và tdq_meta_gate.py (0 lỗi R17, 0 lỗi i18n, AGENTS.md giữ đúng 2,463 B)."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "swarm.ask_on_open, swarm.ask_lanes, trạng thái /swarm trong phiên"
+        ],
+        "outputs": [
+          "Lựa chọn CÓ/KHÔNG lưu vào Brief ## Hỏi đáp; không bao giờ gọi swarm tool nếu user chọn KHÔNG"
+        ],
+        "side_effects": [
+          "Không tăng dung lượng always-on (3,538 B <= 5,000 B)"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-deep/references/interview.md",
+          "line": 55,
+          "end_line": 65
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md",
+          "line": 13,
+          "end_line": 16
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_optin_gate",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "step_opt_yes",
+            "label": "Chọn CÓ -> Chạy Swarm",
+            "summary": "Nạp swarm-orchestration.md, dùng swarm từ analyze tới report và chốt --mode subagent.",
+            "col": 0,
+            "lane": "main"
+          },
+          {
+            "step_id": "step_opt_no",
+            "label": "Chọn KHÔNG -> Luồng Chuẩn",
+            "summary": "Không gọi bất kỳ hành động swarm nào; giữ main hoặc invoke_subagent thường.",
+            "col": 1,
+            "lane": "branch"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_opt_yes",
+            "to": "step_opt_no"
+          }
+        ]
+      }
+    },
+    "n_swarm_patterns": {
+      "node_id": "n_swarm_patterns",
+      "title": "Tài liệu Tham chiếu 8 Mẫu Điều phối Swarm (0 B Always-On)",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "swarm-orchestration.md (9,629 B)",
+        "tdq-plan & plan-template.md",
+        "qc.md & build-quality.md"
+      ],
+      "algorithm": "Tài liệu on-demand 9,629 B (< 24,000 B) chứa đủ 8 mẫu phối hợp chuẩn hóa giữa native_swarm/swarm_pane với TDQ Deep Path, Wave Plan và QC.",
+      "natural_explanation": {
+        "summary": "Chuẩn hóa trọn vẹn 8 mẫu phối hợp Swarm vào tài liệu tham chiếu chỉ nạp theo nhu cầu, đồng bộ khớp SHA-256 giữa plugin và cây skills/ gốc cùng các chỉ dẫn chéo ở build-quality, governance-addons, tdq-plan và qc.",
+        "what_goes_where": "swarm-orchestration.md tại skills/tdq-deep/references/ và plugins/tdq-workflow-agy/skills/tdq-deep/references/, kèm dẫn nối ở 5 tệp quy trình.",
+        "why_it_exists": "Chuyển đổi điều phối đa tác tử sang giao tiếp #seq, bàn giao P2P, fork ngữ cảnh ấm, đổi model in-place và khóa an toàn branch vs inherit.",
+        "edge_cases": [
+          "Nêu rõ branch worktree không chứa untracked docs/tdq/ và cách bỏ qua plan.json an toàn nếu bị hook [TDQ:APPROVE] chặn ở analyze/investigate."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Chuẩn native_swarm và swarm_pane/SKILL.md"
+        ],
+        "outputs": [
+          "Tài liệu 8 mẫu điều phối vượt qua i18n_check, R17, token_budget và test_swarm_docs_opt_in"
+        ],
+        "side_effects": [
+          "tdq-plan/SKILL.md ở mức 31 dòng (<= 132 trần); token-budget.json khóa đủ 11 tệp references (< 3,500 tokens)"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-deep/references/swarm-orchestration.md",
+          "line": 1,
+          "end_line": 137
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-plan/SKILL.md",
+          "line": 1,
+          "end_line": 31
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_swarm_patterns",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "step_p_board",
+            "label": "Board #seq & P2P @name",
+            "summary": "Dẫn #seq thay copy digest; author <-> verifier bàn giao ngang hàng.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_patterns_collab"
+          },
+          {
+            "step_id": "step_p_resilience",
+            "label": "Fork, Model & Workspace",
+            "summary": "Nhân bản ấm fork, đổi model khi hết quota, writers dùng branch.",
+            "col": 1,
+            "lane": "branch",
+            "target_node_id": "n_patterns_lifecycle"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_p_board",
+            "to": "step_p_resilience"
+          }
+        ]
+      }
+    },
+    "n_patterns_collab": {
+      "node_id": "n_patterns_collab",
+      "title": "Chi tiết Mẫu 1–4: Coordinator, #seq, @name P2P & Warm fork",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "#seq Reference Protocol",
+        "@name Doorbell & P2P Handoff",
+        "Warm fork & tasks shards"
+      ],
+      "algorithm": "Coordinator điều phối và đánh giá diff thay vì viết code nặng inline; giao tiếp qua #seq và đánh thức đúng peer tiếp theo bằng @name (author <-> verifier).",
+      "natural_explanation": {
+        "summary": "Bốn nguyên tắc giao tiếp giúp giảm phình ngữ cảnh bảng tin, ghép 1 verifier cho 2–4 authors và truyền dẫn ngữ cảnh ấm qua fork.",
+        "what_goes_where": "Mục 2 (Patterns 1–4) trong swarm-orchestration.md kết hợp build-quality.md và qc.md.",
+        "why_it_exists": "Loại bỏ việc copy-paste báo cáo dài và tránh tình trạng hai worker ghi đè lẫn nhau.",
+        "edge_cases": [
+          "Đã áp dụng thực chiến ngay trong quá trình thi công Wave 1 & Wave 2 của request này qua các worker nhánh độc lập."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Wave DAG từ tdq team assign và bài đăng #seq"
+        ],
+        "outputs": [
+          "Luồng bàn giao author <-> verifier -> @coordinator [done]"
+        ],
+        "side_effects": [
+          "Không lãng phí lượt đánh thức thừa vì @name không dùng để CC"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-qc-report/references/qc.md",
+          "line": 17,
+          "end_line": 42
+        }
+      ],
+      "reused_by": [
+        "n_swarm_patterns"
+      ]
+    },
+    "n_patterns_lifecycle": {
+      "node_id": "n_patterns_lifecycle",
+      "title": "Chi tiết Mẫu 5–8: Đổi Model In-Place, branch/inherit, plan.json & Đóng Yên lặng",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "swarm{action:'model'} Quota Recovery",
+        "workspace:'branch' vs 'inherit'",
+        "swarm_pane plan.json & [done]"
+      ],
+      "algorithm": "Hết quota -> swarm{action:'model'} giữ hội thoại; writers dùng branch, readers/verifiers/integrator dùng inherit; ghi plan.json đúng schema Swarm UI và đóng bằng 1 dòng [done] không @ + open_board.",
+      "natural_explanation": {
+        "summary": "Bốn nguyên tắc vận hành bền vững đã được kiểm chứng thực tế qua việc ghi thành công plan.json ở implement, cherry-pick sạch 6 worker branch và đồng bộ với integrator.",
+        "what_goes_where": "Mục 3–4 (Patterns 5–8) trong swarm-orchestration.md kết hợp plan-template.md.",
+        "why_it_exists": "Tránh mất lịch sử khi đổi model, tránh xóa nhầm branch chưa merge và xử lý an toàn với hook [TDQ:APPROVE].",
+        "edge_cases": [
+          "Tài liệu hóa rõ ràng untracked docs/tdq/ caveat để coordinator luôn cấp brief self-contained cho worker nhánh."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "swarm.workspace_policy và swarm.role_models từ tdq-config.json"
+        ],
+        "outputs": [
+          "Quy trình recovery quota, merge branch trước kill và đóng monitor yên lặng"
+        ],
+        "side_effects": [
+          "Bảo toàn state.json và ngăn leak worktree trước phase=qc"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-deep/references/build-quality.md",
+          "line": 68,
+          "end_line": 84
+        }
+      ],
+      "reused_by": [
+        "n_swarm_patterns"
+      ]
+    },
+    "n_swarm_config": {
+      "node_id": "n_swarm_config",
+      "title": "Cấu hình 'swarm' Linh hoạt & Đồng bộ Dual-Track Python/Rust",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "tdq-config.json",
+        "scripts/tdq_config.py",
+        "hooks/rust/tdq-dispatch/src/cli/config_cmd.rs"
+      ],
+      "algorithm": "DEFAULT_CONFIG['swarm'] + default_config_value()['swarm'] chuẩn hóa ask_on_open, ask_lanes, strict_opt_in, role_models, workspace_policy cùng env override TDQ_SWARM_ASK_ON_OPEN và 2 helper resolve_swarm_config / resolve_swarm_role_model.",
+      "natural_explanation": {
+        "summary": "Khối cấu hình swarm hoạt động đồng nhất giữa Python tdq_config.py và Rust tdq-dispatch.exe, qua đủ kiểm chứng mặc định Hydrogen/inherit, project override, TDQ_SWARM_ASK_ON_OPEN và TDQ_LOG=0/1.",
+        "what_goes_where": "tdq-config.json (gốc & plugin), scripts/tdq_config.py (sync zero drift), hooks/rust/tdq-dispatch/src/cli/config_cmd.rs và tdq-dispatch.exe tại bin/ & plugins/.",
+        "why_it_exists": "Cung cấp cấu hình chuẩn dùng chung cho mọi repo cài plugin mà không làm thay đổi state.json schema hay legacy model tiers.",
+        "edge_cases": [
+          "Giá trị boolean sai kiểu phát log WARN ISO-8601 ra stderr khi TDQ_LOG=1, tắt sạch stderr khi TDQ_LOG=0, và giữ JSON stdout hợp lệ."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Plugin/project tdq-config.json và TDQ_SWARM_ASK_ON_OPEN"
+        ],
+        "outputs": [
+          "Đầu ra JSON tdq config show --json khớp 100% giữa Python và Rust"
+        ],
+        "side_effects": [
+          "Đã khắc phục chuẩn hóa LF trên Windows cho test parity giữa tdq-config.json gốc và plugin"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_config.py",
+          "line": 538,
+          "end_line": 649
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/config_cmd.rs",
+          "line": 115,
+          "end_line": 135
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_swarm_config",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "step_cfg_py",
+            "label": "Python tdq_config.py",
+            "summary": "DEFAULT_CONFIG['swarm'], TDQ_SWARM_ASK_ON_OPEN, resolve_swarm_* <= 50 LOC.",
+            "col": 0,
+            "lane": "main"
+          },
+          {
+            "step_id": "step_cfg_rs",
+            "label": "Rust config_cmd.rs + .exe",
+            "summary": "Cập nhật default_config_value(), merge & env override; cargo build --release PASS.",
+            "col": 1,
+            "lane": "branch"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_cfg_py",
+            "to": "step_cfg_rs"
+          }
+        ]
+      }
+    },
+    "n_qc_master_sync": {
+      "node_id": "n_qc_master_sync",
+      "title": "Kiểm thử Parity, Meta-Gate, Ngân sách v2.2.0 & Master Portal Current",
+      "view_group": "after",
+      "depth": 4,
+      "tech_stack": [
+        "pytest & cargo test --locked (120/120)",
+        "tdq_meta_gate.py & token_budget.py",
+        "tdq archify sync-master & status (123/123)"
+      ],
+      "algorithm": "Kiểm định trọn vẹn Q1–Q5 và QC-F1..F4 sau sửa lỗi QC vòng 1 (R17 & R13 token-budget): cargo test --locked (120/120), 29/29 test mục tiêu Swarm/parity, tron-bo --workers 4 (2,980 pass / 9 skip / 2 fail tải-môi trường, xác nhận độc lập 24/24 PASS), smoke-e2e (177/177 in 56.72s), meta-gate (4/4) và tdq archify status current (123/123).",
+      "natural_explanation": {
+        "summary": "Sau 1 vòng fix QC xử lý 6 cảnh báo R17 và cập nhật token-budget.json cho 11 file references, toàn bộ kiểm thử mục tiêu (29/29), Rust cargo test (120/120), Smoke E2E (177/177 trong 56.72s), xác nhận độc lập 4 module biên (24/24), Meta-Gate (4/4), plugin strict validation và Master Portal (123/123) đều đạt PASS.",
+        "what_goes_where": "Bổ sung tests/test_swarm_config.py, tests/test_swarm_docs_opt_in.py, mở rộng tests/test_rust_parity_timing_config.py, ghi biên bản QC, cập nhật token-budget.json và 7 node trong docs/tdq/models/registry/.",
+        "why_it_exists": "Bảo chứng đầu ra không gây hồi quy cho bất kỳ thành phần nào của TDQ-Workflow v2.2.0.",
+        "edge_cases": [
+          "Phát hiện và sửa triệt để 6 lỗi R17 (tdq_meta_gate) và 6 cảnh báo R13 token-budget.json ở QC vòng 1.",
+          "Phiên tron-bo --workers 4 (2,991 cases, 308.21s) ghi nhận 2 lỗi sẵn có từ TDQ_PLUGIN_ROOT/timeout 20s tải song song và cả 4 module liên quan đạt 24 passed in 43.69s khi kiểm chứng độc lập."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Toàn bộ tệp đã sửa trên feat/tdq-swarm-integration"
+        ],
+        "outputs": [
+          "QC record docs/tdq/qc/2026-12-03-1818-tdq-swarm-integration.md và Master Portal current (0 gaps, 0 spine_errors)"
+        ],
+        "side_effects": [
+          "0 .pyc trong plugin, 0 drift sync_plugin_scripts, 0 Vietnamese line trong plugin"
+        ]
+      },
+      "sources": [
+        {
+          "path": "tests/test_swarm_config.py",
+          "line": 1,
+          "end_line": 345
+        },
+        {
+          "path": "tests/test_swarm_docs_opt_in.py",
+          "line": 1,
+          "end_line": 400
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ]
+    }
+  }
+}

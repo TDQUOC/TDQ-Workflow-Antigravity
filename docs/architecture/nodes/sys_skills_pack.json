@@ -8,11 +8,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md:tdq-deep",
-    "ast_symbol_sha256": "2f6b8ae7ed3e35dd65b3db877e32e48b38f93dbe45902cc68b2cd2fbcc547726",
+    "ast_symbol_sha256": "945321ca8bec096b69c16c5a9ff557203effaf0b2d05b44aea5894bb714c8e6f",
     "span_binding": {
       "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
       "line": 1,
-      "end_line": 43
+      "end_line": 44
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -20,11 +20,11 @@
   },
   "natural_explanation": {
     "summary": "Đóng gói hướng dẫn quy trình chuẩn cho pha điều phối Deep Path, soạn đặc tả Archify BA và lập kế hoạch có kiểm chứng wave.",
-    "what_goes_where": "Nạp động qua skill_inventory/tdq skill --match khi người dùng mở luồng tính năng, spec hoặc plan.",
+    "what_goes_where": "Nạp động qua skill_inventory/tdq skill --match khi người dùng mở luồng tính năng, spec hoặc plan; tdq-deep/references/swarm-orchestration.md bổ sung tài liệu 8 mẫu Swarm và opt-in theo nhu cầu.",
     "why_it_exists": "Giới hạn nghiêm ngặt độ dài mỗi SKILL.md để giữ chi phí token thấp nhưng vẫn bảo đảm đủ bước và lệnh chuẩn.",
     "edge_cases": [
       "Tệp SKILL.md bị doc_lint kiểm soát chặt giới hạn dòng và định dạng frontmatter.",
-      "Cổng spec và plan bắt buộc dừng trình bày qua chat thuần, không bật /plan mode."
+      "Cổng spec và plan bắt buộc dừng trình bày qua chat thuần, không bật /plan mode; phiên Swarm luôn giữ implement_mode=subagent."
     ]
   },
   "io_contract": {
@@ -42,7 +42,7 @@
     {
       "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
       "line": 1,
-      "end_line": 43
+      "end_line": 44
     },
     {
       "path": "plugins/tdq-workflow-agy/skills/tdq-spec/SKILL.md",
@@ -52,7 +52,7 @@
     {
       "path": "plugins/tdq-workflow-agy/skills/tdq-plan/SKILL.md",
       "line": 1,
-      "end_line": 27
+      "end_line": 31
     }
   ],
   "reused_by": [

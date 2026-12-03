@@ -47,12 +47,12 @@
     {
       "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
       "line": 1,
-      "end_line": 37
+      "end_line": 44
     },
     {
       "path": "scripts/tdq_config.py",
       "line": 1,
-      "end_line": 544
+      "end_line": 707
     }
   ],
   "reused_by": [
