@@ -2,6 +2,14 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 2.3.0 — 2026-12-03
+
+Tích hợp quy chuẩn **Antigravity Swarm** kèm cổng hỏi bật chủ động (opt-in) trong `TDQ-Workflow`. Đợt phát hành cũng hoàn thiện nghiên cứu `agent-desktop` và đồng bộ `v2.3.0` đa nền tảng (`2026-12-02-1329-tdq-desktop-multi-mcp`, `2026-12-03-1818-tdq-swarm-integration`).
+
+- **Cổng hỏi bật Swarm & `8` mẫu điều phối (`rules/domain-deep-workflow.md`, `skills/tdq-deep/references/swarm-orchestration.md`, `interview.md`, `tdq-plan`, `qc.md`):** Tự động hỏi opt-in bật Antigravity Swarm ở vòng phỏng vấn đầu của `analyze` (`full`) và `quick_analyze` (`quick`). Cơ chế này miễn tuyệt đối cho Fast Path (`<= 2` tệp, `<= 30` LOC) và phiên đã bật `/swarm`. Chuẩn hóa `8` mẫu Swarm (`#seq`, `@name` P2P, 1 verifier cho 2–4 authors, `fork` ấm, `model` recovery, `plan.json` + `Screenshot:`, `swarm_wait` + `[done]`, `branch` vs `inherit`) hoàn toàn on-demand (`9,629 B`, `+0 B` always-on, `AGENTS.md = 2,463 B`).
+- **Cấu hình `"swarm"` dual-track Python/Rust (`tdq-config.json`, `tdq_config.py`, `hooks/rust/tdq-dispatch/src/cli/config_cmd.rs`):** Thêm khối `"swarm"` (`ask_on_open`, `ask_lanes`, `strict_opt_in`, `role_models` Hydrogen `high`/`xhigh` + `inherit`, `workspace_policy`) cùng biến `TDQ_SWARM_ASK_ON_OPEN`. Bổ sung `resolve_swarm_config()` và `resolve_swarm_role_model()` kèm unit/parity test `100%` giữa Python và Rust (`TDQ_LOG=0` sạch stderr).
+- **Nghiên cứu `agent-desktop` & Phát hành `v2.3.0` (`docs/tdq/research/2026-12-02-1329-tdq-desktop-multi-mcp.md`, `docs/architecture/`, `bin/`, `plugins/tdq-workflow-agy/`):** Tổng hợp 4 phương án add-on `agent-desktop` và mô hình kết hợp đa MCP `5` tầng. Cập nhật `7` node Master Architecture Portal (`current`, `123/123`), biên dịch đồng bộ `tdq-dispatch 2.3.0` trên `3` hệ điều hành (`Windows x64`, `Linux x86_64 musl`, `macOS arm64`) và đồng bộ bản cài cục bộ.
+
 ## 2.2.0 — 2026-12-01
 
 Hợp nhất cửa trước Rust `tdq`, nâng cấp Master Architecture Portal 7 luồng kèm cổng khóa độ phủ 123 tệp lõi, và khôi phục trọn vẹn 5 trụ cột hành vi TDQ Workflow giữ hiệu năng O(1) (`2026-12-01-0029-chuyen-lenh-sang-rust`, `2026-12-01-1116-master-arch-portal-rule`, `2026-12-01-1546-restore-tdq-core-behavior`).

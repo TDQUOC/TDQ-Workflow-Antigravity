@@ -30,7 +30,7 @@ Trạng thái plan: CHỜ DUYỆT
 
 ## Phân bổ Model & Effort
 <!-- i18n-allow: canonical model/effort plan allocation table -->
-> User được quyền đổi `model` hoặc `effort` lúc duyệt plan (`flash` cho explorer, `inherit` cho implementer/QC).
+> User được quyền đổi `model` hoặc `effort` lúc duyệt plan (`flash` cho explorer, `inherit` cho implementer/QC; khi chạy Swarm mặc định theo `tdq config show` `swarm.role_models`: `gemini-4-hydrogen-*` cho workers/monitor/integrator, `inherit` cho planner/QC/Red-Team).
 
 | Pha | Vai trò | Model | Effort | Ghi chú |
 |---|---|---|---|---|

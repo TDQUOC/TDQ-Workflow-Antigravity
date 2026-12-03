@@ -21,6 +21,7 @@ tdq state get muc_qc
 | `ultra` | CÓ | CÓ (trọn suite) | CÓ (<60s) | CÓ | CÓ | <!-- i18n-allow -->
 
 - `ultra`: `tdq-qc-tester` runs up to `qc.ultra_max_subagents` parallel shards per `tdq-config.json` (default `5`; `0`/`"unlimited"` = unbounded) plus read-only `tdq-reviewer` Red-Team audit.
+- **Swarm QC:** Keep QC and Red-Team roles on `inherit` (per `swarm.role_models`), verify all writer branches are landed and `tdq team sweep --clean` ran before `phase=qc`, and close opted-in Swarm sessions cleanly after `report` with 1 quiet `[done]` post (no `@`).
 
 ## Execution steps & What to run
 

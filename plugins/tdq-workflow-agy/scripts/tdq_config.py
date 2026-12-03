@@ -11,6 +11,7 @@ Env:
     TDQ_ZERO_DOWNGRADE_ENABLED    Override p1.zero_downgrade_enabled (0/false/no/off or 1/true/yes/on).
     TDQ_ENFORCEMENT_PROFILE       Override p0.enforcement_profile (guided or strict).
     TDQ_MCP_QUARANTINE_ENABLED    Override p0.mcp_quarantine_enabled (0/false/no/off or 1/true/yes/on).
+    TDQ_SWARM_ASK_ON_OPEN         Override swarm.ask_on_open (0/false/no/off or 1/true/yes/on).
     PAPERCLIP_BRIDGE_ENABLED      Override paperclip_bridge.enabled (1/0).
     TDQ_PAPERCLIP_BRIDGE_ENABLED  Override paperclip_bridge.enabled (1/0, takes precedence).
     TDQ_PROJECT_DIR               Fallback project root when --cwd is omitted.
@@ -52,11 +53,13 @@ _SECTION_BOOL_KEYS: dict[str, tuple[str, ...]] = {
     "p0": ("mcp_quarantine_enabled",),
     "p1": ("domain_router_enabled", "zero_downgrade_enabled"),
     "paperclip_bridge": ("enabled",),
+    "swarm": ("ask_on_open", "strict_opt_in"),
 }
 _SECTION_BOOL_ENV_OVERRIDES: tuple[tuple[str, str, str], ...] = (
     ("TDQ_MCP_QUARANTINE_ENABLED", "p0", "mcp_quarantine_enabled"),
     ("TDQ_DOMAIN_ROUTER_ENABLED", "p1", "domain_router_enabled"),
     ("TDQ_ZERO_DOWNGRADE_ENABLED", "p1", "zero_downgrade_enabled"),
+    ("TDQ_SWARM_ASK_ON_OPEN", "swarm", "ask_on_open"),
     ("PAPERCLIP_BRIDGE_ENABLED", "paperclip_bridge", "enabled"),
     ("TDQ_PAPERCLIP_BRIDGE_ENABLED", "paperclip_bridge", "enabled"),
 )
@@ -141,6 +144,26 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "paperclip_bridge": {
         "enabled": False,
     },
+    "swarm": {
+        "ask_on_open": True,
+        "ask_lanes": ["full", "quick"],
+        "strict_opt_in": True,
+        "role_models": {
+            "worker": "gemini-4-hydrogen-high",
+            "worker_complex": "gemini-4-hydrogen-xhigh",
+            "explorer": "gemini-4-hydrogen-high",
+            "integrator": "gemini-4-hydrogen-xhigh",
+            "monitor": "gemini-4-hydrogen-high",
+            "planner": "inherit",
+            "plan_verifier": "inherit",
+            "qc_tester": "inherit",
+            "redteam_reviewer": "inherit",
+        },
+        "workspace_policy": {
+            "concurrent_writers": "branch",
+            "readers_verifiers_integrator": "inherit",
+        },
+    },
 }
 
 ROLE_DEFAULT_TIERS: dict[str, int] = {
@@ -152,6 +175,33 @@ ROLE_DEFAULT_TIERS: dict[str, int] = {
     "qc-tester": 3,
     "tdq-reviewer": 3,
     "reviewer": 3,
+}
+_VALID_SWARM_WORKSPACES: tuple[str, ...] = ("inherit", "share", "branch")
+_SWARM_ROLE_ALIASES: dict[str, str] = {
+    "w": "worker",
+    "worker": "worker",
+    "implementer": "worker",
+    "tdq-implementer": "worker",
+    "tdq_implementer": "worker",
+    "worker-complex": "worker_complex",
+    "worker_complex": "worker_complex",
+    "tdq-explorer": "explorer",
+    "tdq_explorer": "explorer",
+    "explorer": "explorer",
+    "integrator": "integrator",
+    "monitor": "monitor",
+    "planner": "planner",
+    "plan-verifier": "plan_verifier",
+    "plan_verifier": "plan_verifier",
+    "tdq-qc-tester": "qc_tester",
+    "tdq_qc_tester": "qc_tester",
+    "qc-tester": "qc_tester",
+    "qc_tester": "qc_tester",
+    "tdq-reviewer": "redteam_reviewer",
+    "tdq_reviewer": "redteam_reviewer",
+    "redteam-reviewer": "redteam_reviewer",
+    "redteam_reviewer": "redteam_reviewer",
+    "reviewer": "redteam_reviewer",
 }
 
 
@@ -483,6 +533,119 @@ def resolve_model_for_role(
         "recommended_swarm_model": _pick_swarm_model(selected, escalated),
         "use_for": selected.get("use_for", ""),
     }
+
+
+def _normalize_swarm_bool(raw_swarm: dict[str, Any], key: str, default: bool) -> bool:
+    """Return a normalized boolean field from the swarm section."""
+    val = raw_swarm.get(key, default)
+    if isinstance(val, bool):
+        return val
+    parsed = _parse_bool_value(val, f"swarm.{key}")
+    return default if parsed is None else parsed
+
+
+def _normalize_ask_lanes(raw_lanes: Any, default_lanes: list[str]) -> list[str]:
+    """Validate swarm.ask_lanes as a non-empty list of non-blank strings."""
+    if (
+        isinstance(raw_lanes, list)
+        and raw_lanes
+        and all(isinstance(item, str) and item.strip() for item in raw_lanes)
+    ):
+        return [item.strip() for item in raw_lanes]
+    _log(f"WARN invalid swarm.ask_lanes={raw_lanes!r}; falling back to defaults")
+    return list(default_lanes)
+
+
+def _coerce_model_str(raw: Any, label: str, fallback: str) -> str:
+    """Return stripped non-empty model string or log warning and return fallback."""
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    _log(f"WARN invalid {label}={raw!r}; falling back to {fallback!r}")
+    return fallback
+
+
+def _normalize_role_models(
+    raw_models: Any, default_models: dict[str, str]
+) -> dict[str, str]:
+    """Normalize swarm.role_models, falling back per key on invalid entries."""
+    if not isinstance(raw_models, dict):
+        _log(f"WARN invalid swarm.role_models={raw_models!r}; falling back to defaults")
+        return dict(default_models)
+    normalized: dict[str, str] = {}
+    for role, default_model in default_models.items():
+        if role not in raw_models:
+            _log(f"WARN missing swarm.role_models.{role}; falling back to {default_model!r}")
+            normalized[role] = default_model
+        else:
+            normalized[role] = _coerce_model_str(
+                raw_models[role], f"swarm.role_models.{role}", default_model
+            )
+    for role, val in raw_models.items():
+        if role in normalized:
+            continue
+        if isinstance(val, str) and val.strip():
+            normalized[role] = val.strip()
+        else:
+            _log(f"WARN invalid swarm.role_models.{role}={val!r}; ignoring entry")
+    return normalized
+
+
+def _normalize_workspace_policy(
+    raw_policy: Any, default_policy: dict[str, str]
+) -> dict[str, str]:
+    """Normalize swarm.workspace_policy, falling back per key on invalid entries."""
+    if not isinstance(raw_policy, dict):
+        _log(f"WARN invalid swarm.workspace_policy={raw_policy!r}; falling back to defaults")
+        return dict(default_policy)
+    normalized: dict[str, str] = {}
+    for key, default_mode in default_policy.items():
+        val = raw_policy.get(key)
+        if isinstance(val, str) and val.strip().lower() in _VALID_SWARM_WORKSPACES:
+            normalized[key] = val.strip().lower()
+        else:
+            _log(
+                f"WARN invalid swarm.workspace_policy.{key}={val!r}; "
+                f"falling back to {default_mode!r}"
+            )
+            normalized[key] = default_mode
+    return normalized
+
+
+def resolve_swarm_config(cwd: str | Path | None = None) -> dict[str, Any]:
+    """Load merged config and return a validated, normalized swarm section."""
+    defaults = copy.deepcopy(DEFAULT_CONFIG["swarm"])
+    cfg = load_config(cwd=cwd)
+    raw_swarm = cfg.get("swarm")
+    if not isinstance(raw_swarm, dict):
+        _log(f"WARN invalid swarm={raw_swarm!r}; falling back to defaults")
+        return defaults
+    return {
+        "ask_on_open": _normalize_swarm_bool(raw_swarm, "ask_on_open", defaults["ask_on_open"]),
+        "ask_lanes": _normalize_ask_lanes(raw_swarm.get("ask_lanes"), defaults["ask_lanes"]),
+        "strict_opt_in": _normalize_swarm_bool(
+            raw_swarm, "strict_opt_in", defaults["strict_opt_in"]
+        ),
+        "role_models": _normalize_role_models(
+            raw_swarm.get("role_models"), defaults["role_models"]
+        ),
+        "workspace_policy": _normalize_workspace_policy(
+            raw_swarm.get("workspace_policy"), defaults["workspace_policy"]
+        ),
+    }
+
+
+def resolve_swarm_role_model(
+    role: str, complex_task: bool = False, cwd: str | Path | None = None
+) -> str:
+    """Resolve effective swarm model ID (or 'inherit') for a normalized role."""
+    norm_role = role.strip().lower() if isinstance(role, str) else ""
+    canonical = _SWARM_ROLE_ALIASES.get(norm_role, "worker")
+    if canonical == "worker" and complex_task:
+        canonical = "worker_complex"
+    swarm_cfg = resolve_swarm_config(cwd=cwd)
+    default_models = DEFAULT_CONFIG["swarm"]["role_models"]
+    model = swarm_cfg["role_models"].get(canonical, default_models[canonical])
+    return model.strip() or default_models[canonical]
 
 
 def _print_show_text(cfg: dict[str, Any], max_qc: int | None) -> None:

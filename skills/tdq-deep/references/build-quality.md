@@ -77,3 +77,8 @@ Run `tdq team` wave discipline in all modes; in `subagent` mode the leader assig
 4. **Pre-QC Cleanup:** Run `tdq team sweep --clean` BEFORE `tdq state set phase=qc` (`tdq state` blocks `phase=qc` while worktrees remain open).
 5. **Investigation Shards:** For `work_kind=investigate` (`no_worktree`), workers run `tdq team evidence add --slug <slug> --shard <id> --claim "..." --source "file:line"` and leader merges via `tdq team evidence merge`.
 6. **Test Scope:** Run `tdq test vung-cham` (touched module + blast radius) per task during `implement` and individual fix rounds. Run `tdq test tron-bo` (full suite) and `tdq test smoke-e2e --changed` (`< 60s`) at `QC-F1` and after the final fix round.
+
+### Opted-in Antigravity Swarm Sessions (`references/swarm-orchestration.md`)
+
+- **Schema & Worktree Discipline:** Keep `implement_mode = "subagent"` in `state.json` (zero schema change), spawn concurrent writers with `workspace:"branch"`, coordinate via `#seq` board refs, and pair `author <-> verifier` peers with `workspace:"inherit"`.
+- **Land Before Kill & Pre-QC Sweep:** Verify and land all worker branch commits before calling `swarm{action:"kill"}`, and run `tdq team sweep --clean` before transitioning to `phase=qc`.
