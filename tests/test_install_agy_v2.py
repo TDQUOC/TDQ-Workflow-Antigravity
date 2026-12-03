@@ -150,8 +150,8 @@ def test_sync_tree_inplace_rotates_locked_windows_exe(
 
 
 def test_agy_manifests_v2_plugin_and_hooks_json(tmp_path: Path) -> None:
-    """agy_manifests generates v2.2.0 plugin.json and strictly 5 hooks across 3 events."""
-    assert agy_manifests.PLUGIN_VERSION == "2.2.0"
+    """agy_manifests generates v2.3.0 plugin.json and strictly 5 hooks across 3 events."""
+    assert agy_manifests.PLUGIN_VERSION == "2.3.0"
 
     agy_manifests.generate_plugin_json(tmp_path)
     plugin_data = json.loads((tmp_path / "plugin.json").read_text(encoding="utf-8"))

@@ -1,6 +1,6 @@
 [package]
 name = "tdq-dispatch"
-version = "2.2.0"
+version = "2.3.0"
 edition = "2021"
 authors = ["TDQ Workflow Team"]
 description = "High-performance standalone hook dispatcher for Antigravity"
