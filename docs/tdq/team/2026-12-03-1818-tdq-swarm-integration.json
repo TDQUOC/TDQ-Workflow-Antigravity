@@ -1,0 +1,109 @@
+{
+  "plan_assignment_sha": "6e604d56a2827c517df1ede7f72b9cd1ebe2d1678c3ed362d7638ca0d386ab31",
+  "plan_file": "docs/tdq/plan/2026-12-03-1818-tdq-swarm-integration.md",
+  "plan_sha": "6ba88176931f442b418e2d4e8e80fa76cc7342574c7416cfdefae6e31c2575e3",
+  "projection_mode": "explicit",
+  "projection_version": "v1",
+  "slug": "2026-12-03-1818-tdq-swarm-integration",
+  "tasks": {
+    "T1.1": {
+      "dot": 1,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/skills/tdq-deep/references/swarm-orchestration.md",
+        "skills/tdq-deep/references/swarm-orchestration.md"
+      ]
+    },
+    "T1.2": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "tdq-config.json",
+        "plugins/tdq-workflow-agy/tdq-config.json",
+        "plugins/tdq-workflow-agy/scripts/tdq_config.py",
+        "scripts/tdq_config.py",
+        "tests/test_swarm_config.py"
+      ]
+    },
+    "T1.3": {
+      "dot": 1,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md",
+        "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
+        "plugins/tdq-workflow-agy/skills/tdq-deep/references/interview.md",
+        "skills/tdq-deep/SKILL.md",
+        "skills/tdq-deep/references/interview.md"
+      ]
+    },
+    "T1.4": {
+      "dot": 1,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/skills/tdq-deep/references/build-quality.md",
+        "plugins/tdq-workflow-agy/skills/tdq-deep/references/governance-addons.md",
+        "plugins/tdq-workflow-agy/skills/tdq-plan/SKILL.md",
+        "plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md",
+        "plugins/tdq-workflow-agy/skills/tdq-qc-report/references/qc.md",
+        "skills/tdq-deep/references/build-quality.md",
+        "skills/tdq-deep/references/governance-addons.md",
+        "skills/tdq-plan/SKILL.md",
+        "skills/tdq-plan/references/plan-template.md",
+        "skills/tdq-qc-report/references/qc.md"
+      ]
+    },
+    "T2.1": {
+      "dot": 2,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/config_cmd.rs",
+        "plugins/tdq-workflow-agy/bin/tdq-dispatch.exe",
+        "bin/tdq-dispatch.exe",
+        "tests/test_rust_parity_timing_config.py"
+      ]
+    },
+    "T2.2": {
+      "dot": 2,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "tests/test_swarm_docs_opt_in.py"
+      ]
+    },
+    "T3.1": {
+      "dot": 3,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/models/registry/nodes/sys_config_domains.json",
+        "docs/tdq/models/registry/nodes/rust_cli_wave3_orch.json",
+        "docs/tdq/models/registry/nodes/sys_rules_core.json",
+        "docs/tdq/models/registry/nodes/sys_skills_pack.json",
+        "docs/tdq/models/registry/index.json",
+        "docs/architecture/index.html",
+        "docs/architecture/manifest.json"
+      ]
+    },
+    "T4.1": {
+      "dot": 4,
+      "ly_do": "vung-khoa",
+      "quyet_dinh": "tu_lam",
+      "vung_file": []
+    },
+    "T4.2": {
+      "dot": 5,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/qc/2026-12-03-1818-tdq-swarm-integration.md",
+        "docs/tdq/reports/2026-12-03-1818-tdq-swarm-integration.md",
+        "docs/tdq/reports/2026-12-03-1818-tdq-swarm-integration.html"
+      ]
+    }
+  }
+}

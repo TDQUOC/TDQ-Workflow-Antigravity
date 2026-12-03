@@ -24,7 +24,7 @@
     "why_it_exists": "Ngăn tuyệt đối thao tác phá hủy như force-push, prefix nhánh AI, tự ý sửa state.json hoặc bỏ qua cổng duyệt chat.",
     "edge_cases": [
       "Các domain nhạy cảm luôn ép nâng cấp lên Deep Path dù số dòng sửa nhỏ.",
-      "Cấm dùng /plan mode của harness để tránh xung đột với cổng duyệt chat chuẩn TDQ."
+      "Cấm dùng /plan mode của harness; cổng hỏi bật Swarm chỉ chạy opt-in đầu pha analyze/quick_analyze (không hỏi trên Fast Path)."
     ]
   },
   "io_contract": {
@@ -47,7 +47,7 @@
     {
       "path": "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md",
       "line": 1,
-      "end_line": 24
+      "end_line": 32
     },
     {
       "path": "plugins/tdq-workflow-agy/rules/domain-git-safety.md",

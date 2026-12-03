@@ -1192,7 +1192,7 @@
         "line": 2351,
         "end_line": 2378
       },
-      "summary_sha256": "11bed1c116381a7ddc74b152747ca8e480e59882d3d11b8048034b7b2ed3161e",
+      "summary_sha256": "155cc08d1992bf5f85204c3ea96d2ddd9c07831aa41e5dacd3d7a10089dbac8a",
       "sub_flow_slice_id": "slice-rust-cli-wave3-orch",
       "reused_by": [
         "flow_rust_cli"
@@ -1422,7 +1422,7 @@
         "line": 351,
         "end_line": 363
       },
-      "summary_sha256": "b89224e6eef1e9c71735c355b04ed022d4fe2e86572660f8453daae97f176a15",
+      "summary_sha256": "ab37376525e0bf47b8af50ddb6ab758b8a548da3368e54a89fa7c4323ca2098e",
       "sub_flow_slice_id": "slice-sys-config-domains",
       "reused_by": [
         "flow_system_overview"
@@ -1491,7 +1491,7 @@
         "line": 1,
         "end_line": 22
       },
-      "summary_sha256": "cb5fc28a60ba8820fd7c8b4d02f2ed9eb27a2fa873763c8471b7467995a543f0",
+      "summary_sha256": "35bad88f0278bb15c9fe6c31d4f118f6be47a52119f4aaa2ab9ed1044870f8e9",
       "sub_flow_slice_id": "slice-sys-rules-core",
       "reused_by": [
         "flow_system_overview"
@@ -1599,14 +1599,14 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md:tdq-deep",
-      "ast_symbol_sha256": "2f6b8ae7ed3e35dd65b3db877e32e48b38f93dbe45902cc68b2cd2fbcc547726",
+      "ast_symbol_sha256": "945321ca8bec096b69c16c5a9ff557203effaf0b2d05b44aea5894bb714c8e6f",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
         "line": 1,
-        "end_line": 43
+        "end_line": 44
       },
-      "summary_sha256": "a07d51a936783c27c7a0e43354bbdf6ee323cae56849d73b09389786dc5295b6",
+      "summary_sha256": "0c40cac38c734002f7157bea84edd6d1138cc45a2789d842bbccb839df0a0477",
       "sub_flow_slice_id": "slice-sys-skills-pack",
       "reused_by": [
         "flow_system_overview"

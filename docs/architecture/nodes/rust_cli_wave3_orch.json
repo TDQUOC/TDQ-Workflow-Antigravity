@@ -24,7 +24,7 @@
     "why_it_exists": "Hoàn tất Wave 3 chuyển hầu hết logic nghiệp vụ phức tạp sang Rust để đạt hiệu suất ổn định trên cả Windows, Linux và macOS.",
     "edge_cases": [
       "Lệnh sinh scaffold phức tạp chưa port từ plan_cmd vẫn trả mã 20 cho Python đảm nhận.",
-      "config_cmd.rs dùng chung thuật toán deep merge và precedence env > project > plugin."
+      "config_cmd.rs dùng chung thuật toán deep merge, hỗ trợ khóa swarm (TDQ_SWARM_ASK_ON_OPEN) và precedence env > project > plugin."
     ]
   },
   "io_contract": {
@@ -52,7 +52,7 @@
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/config_cmd.rs",
       "line": 1,
-      "end_line": 1504
+      "end_line": 1580
     }
   ],
   "reused_by": [

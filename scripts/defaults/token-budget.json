@@ -4,28 +4,32 @@
     "token": 2907
   },
   "skills/tdq-deep/references/build-quality.md": {
-    "sha256": "4dfb153f62eeb9524a5d2f12b73940b5c6c9716138ced30fd354c18b9b8c358c",
-    "token": 2278
+    "sha256": "acac4bea05540db7587f7ca26f53f03a0e769bb4e770022889403fafc362714a",
+    "token": 2421
   },
   "skills/tdq-deep/references/governance-addons.md": {
-    "sha256": "12ddce99ba07762d93a04ec0e494a67a229a03aadeb7c400f55bd63c33698c40",
-    "token": 2222
+    "sha256": "682a347a717414006697204c3a75851e1bc45ef89f87e4cf34b96ea38628b9b2",
+    "token": 2346
   },
   "skills/tdq-deep/references/interview.md": {
-    "sha256": "6aa6ebb4f29ddb23113821a466ec82b8469ae839d2a4b751b5f6192ca098343f",
-    "token": 2246
+    "sha256": "f6e7a4c01f7381e31cf70820f78bd0f4991419ddcfed8618a5712f429f3e52cd",
+    "token": 2525
   },
   "skills/tdq-deep/references/soul.md": {
     "sha256": "a1a9ca89850c76fd81405c7639e776ae3521f1a9470eb49fabc279c3c3bca9d1",
     "token": 2349
   },
+  "skills/tdq-deep/references/swarm-orchestration.md": {
+    "sha256": "83842adccccf6bf539d2af6c5e4c74cac05d3c9b1f65d516c6795153e7f60484",
+    "token": 2671
+  },
   "skills/tdq-plan/references/plan-template.md": {
-    "sha256": "8fab93e0cef4ef8e0b8eaf36b5067912204a79a662d95b889d567829034e3ece",
-    "token": 2560
+    "sha256": "987e4cddb1ebc72c590a51c9bd0ba7f3101450d6817f68d43da5d2a8f747ca5a",
+    "token": 2620
   },
   "skills/tdq-qc-report/references/qc.md": {
-    "sha256": "02010f7b198f21f0ca34e5ce987910ab8eb27e66a73f216290acd9482d279a2d",
-    "token": 1893
+    "sha256": "527f9867f8453bc94bbfb6cd2f5cb2ea24091a2cbcac21219d9f964f9ad32855",
+    "token": 1971
   },
   "skills/tdq-qc-report/references/report-template.md": {
     "sha256": "89a43de9c73a739ae5733c80045a42073c9f8d666c3c906f173f7849d657cca3",

@@ -34,6 +34,7 @@ const BOOL_ENV_OVERRIDES: &[(&str, &str, &str)] = &[
     ("TDQ_MCP_QUARANTINE_ENABLED", "p0", "mcp_quarantine_enabled"),
     ("TDQ_DOMAIN_ROUTER_ENABLED", "p1", "domain_router_enabled"),
     ("TDQ_ZERO_DOWNGRADE_ENABLED", "p1", "zero_downgrade_enabled"),
+    ("TDQ_SWARM_ASK_ON_OPEN", "swarm", "ask_on_open"),
     ("PAPERCLIP_BRIDGE_ENABLED", "paperclip_bridge", "enabled"),
     ("TDQ_PAPERCLIP_BRIDGE_ENABLED", "paperclip_bridge", "enabled"),
 ];
@@ -112,7 +113,19 @@ fn default_config_value() -> Value {
             "budget_caps": {"soft_warn_ratio": 0.8, "hard_stop_tokens": Value::Null, "hard_stop_usd": Value::Null}
         },
         "p1": {"domain_router_enabled": true, "zero_downgrade_enabled": true},
-        "paperclip_bridge": {"enabled": false}
+        "paperclip_bridge": {"enabled": false},
+        "swarm": {
+            "ask_on_open": true,
+            "ask_lanes": ["full", "quick"],
+            "strict_opt_in": true,
+            "role_models": {
+                "worker": "gemini-4-hydrogen-high", "worker_complex": "gemini-4-hydrogen-xhigh",
+                "explorer": "gemini-4-hydrogen-high", "integrator": "gemini-4-hydrogen-xhigh",
+                "monitor": "gemini-4-hydrogen-high", "planner": "inherit",
+                "plan_verifier": "inherit", "qc_tester": "inherit", "redteam_reviewer": "inherit"
+            },
+            "workspace_policy": {"concurrent_writers": "branch", "readers_verifiers_integrator": "inherit"}
+        }
     })
 }
 
@@ -227,10 +240,11 @@ fn normalize_section_bools(
 }
 
 fn merge_config_layer(cfg: &mut Map<String, Value>, layer: &Map<String, Value>) {
-    let sec_keys: [(&str, &[&str]); 3] = [
+    let sec_keys: [(&str, &[&str]); 4] = [
         ("p0", &["mcp_quarantine_enabled"]),
         ("p1", &["domain_router_enabled", "zero_downgrade_enabled"]),
         ("paperclip_bridge", &["enabled"]),
+        ("swarm", &["ask_on_open", "strict_opt_in"]),
     ];
     let prevs: HashMap<&str, Map<String, Value>> = sec_keys
         .iter()
@@ -1499,6 +1513,68 @@ mod tests {
         assert_eq!(updated["module"]["python:."]["ket_qua"]["trang_thai"], "DAT");
         assert_eq!(lsp_cmd_ghi_kiem(&tmp, &[], "python:.", 1, true), EXIT_THIEU);
         assert_eq!(run_lsp_cmd(&["check".into()], &tmp), DELEGATE_EXIT);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    struct EnvVarGuard(&'static str, Option<std::ffi::OsString>);
+    impl EnvVarGuard {
+        fn set(key: &'static str, val: Option<&str>) -> Self {
+            let prev = env::var_os(key);
+            match val {
+                Some(v) => env::set_var(key, v),
+                None => env::remove_var(key),
+            }
+            Self(key, prev)
+        }
+    }
+    impl Drop for EnvVarGuard {
+        fn drop(&mut self) {
+            match &self.1 {
+                Some(v) => env::set_var(self.0, v),
+                None => env::remove_var(self.0),
+            }
+        }
+    }
+
+    #[test]
+    fn test_swarm_config_defaults_override_and_env() {
+        let _guard = EnvVarGuard::set("TDQ_SWARM_ASK_ON_OPEN", None);
+        let tmp = env::temp_dir().join(format!("tdq_swarm_cfg_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq")).unwrap();
+        fs::write(tmp.join("tdq-config.json"), "{}").unwrap();
+        let def = default_config_value();
+        assert_eq!(def["swarm"]["ask_on_open"], true);
+        assert_eq!(def["swarm"]["strict_opt_in"], true);
+        assert_eq!(def["swarm"]["ask_lanes"], json!(["full", "quick"]));
+        assert_eq!(def["swarm"]["role_models"]["worker"], "gemini-4-hydrogen-high");
+        assert_eq!(def["swarm"]["role_models"]["worker_complex"], "gemini-4-hydrogen-xhigh");
+        assert_eq!(def["swarm"]["role_models"]["explorer"], "gemini-4-hydrogen-high");
+        assert_eq!(def["swarm"]["role_models"]["integrator"], "gemini-4-hydrogen-xhigh");
+        assert_eq!(def["swarm"]["role_models"]["monitor"], "gemini-4-hydrogen-high");
+        for role in ["planner", "plan_verifier", "qc_tester", "redteam_reviewer"] {
+            assert_eq!(def["swarm"]["role_models"][role], "inherit");
+        }
+        assert_eq!(def["swarm"]["workspace_policy"], json!({"concurrent_writers": "branch", "readers_verifiers_integrator": "inherit"}));
+
+        let proj_cfg = tmp.join("docs").join("tdq").join("config.json");
+        fs::write(&proj_cfg, r#"{"swarm":{"ask_on_open":false,"role_models":{"worker":"gemini-4-neon-high"}}}"#).unwrap();
+        let over = load_effective_config(&tmp, &tmp);
+        assert_eq!(over["swarm"]["ask_on_open"], false);
+        assert_eq!(over["swarm"]["strict_opt_in"], true);
+        assert_eq!(over["swarm"]["role_models"]["worker"], "gemini-4-neon-high");
+        assert_eq!(over["swarm"]["role_models"]["planner"], "inherit");
+
+        fs::write(&proj_cfg, r#"{"swarm":{"ask_on_open":"maybe","strict_opt_in":"0"}}"#).unwrap();
+        let fallback = load_effective_config(&tmp, &tmp);
+        assert_eq!(fallback["swarm"]["ask_on_open"], true);
+        assert_eq!(fallback["swarm"]["strict_opt_in"], false);
+
+        fs::write(&proj_cfg, r#"{"swarm":{"ask_on_open":true}}"#).unwrap();
+        env::set_var("TDQ_SWARM_ASK_ON_OPEN", "0");
+        assert_eq!(load_effective_config(&tmp, &tmp)["swarm"]["ask_on_open"], false);
+        env::set_var("TDQ_SWARM_ASK_ON_OPEN", "maybe");
+        assert_eq!(load_effective_config(&tmp, &tmp)["swarm"]["ask_on_open"], true);
         let _ = fs::remove_dir_all(&tmp);
     }
 }

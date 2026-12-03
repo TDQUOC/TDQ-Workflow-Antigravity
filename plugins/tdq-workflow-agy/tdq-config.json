@@ -80,5 +80,25 @@
   "p1": {
     "domain_router_enabled": true,
     "zero_downgrade_enabled": true
+  },
+  "swarm": {
+    "ask_on_open": true,
+    "ask_lanes": ["full", "quick"],
+    "strict_opt_in": true,
+    "role_models": {
+      "worker": "gemini-4-hydrogen-high",
+      "worker_complex": "gemini-4-hydrogen-xhigh",
+      "explorer": "gemini-4-hydrogen-high",
+      "integrator": "gemini-4-hydrogen-xhigh",
+      "monitor": "gemini-4-hydrogen-high",
+      "planner": "inherit",
+      "plan_verifier": "inherit",
+      "qc_tester": "inherit",
+      "redteam_reviewer": "inherit"
+    },
+    "workspace_policy": {
+      "concurrent_writers": "branch",
+      "readers_verifiers_integrator": "inherit"
+    }
   }
 }
