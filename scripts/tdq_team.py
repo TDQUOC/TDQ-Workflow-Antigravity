@@ -95,13 +95,26 @@ TIEN_TO_FILE_LUAT = ("skills/", "hooks/", "agents/", "rules/", ".claude/", ".cod
 # Branch/worktree name prefixes that are banned (CLAUDE.md §2).
 TEN_CAM = ("claude", "antigravity", "gemini", "codex")
 
-# Cap on branches running at once. 4, because coordination failure points grow as n(n-1)/2:
-# 4 agents is 6 points, 10 agents is already 45 (research round 1, section 4). This is an
-# UPPER cap — fewer ready tasks means fewer launched, never wait to fill up to 4.
-TRAN_SONG_SONG = 4
+# Default concurrency cap on branches running at once (configurable via team.max_parallel_branches).
+# Upper cap only — fewer ready tasks means fewer launched; never wait to fill up to the cap.
+TRAN_SONG_SONG = 6
 # Dispatch burst share before promoting 1 globally oldest task across tiers.
 OLDEST_DISPATCH_SHARE = 4
 _PRIORITY_TIERS = {"high": 0, "normal": 1, "low": 2}
+_NONE_VALUES = frozenset({"", "none", "n/a", "na", "-", "empty", "kh\u00f4ng"})
+_BUILTIN_CONTRACT_TYPES = frozenset({
+    "str", "int", "float", "bool", "dict", "list", "set", "tuple", "bytes",
+    "None", "Any", "Optional", "List", "Dict", "Set", "Tuple", "Sequence",
+})
+_CONTRACT_FILE_EXTS = (
+    ".py", ".rs", ".ts", ".tsx", ".js", ".jsx", ".md", ".txt", ".json", ".toml", ".yaml", ".yml",
+)
+_BACKTICK_TOKEN_RE = re.compile(r"`([^`]+)`")
+_CALL_IDENT_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_.]*)\s*\(")
+_IDENT_ONLY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
+_DECL_PREFIX_RE = re.compile(
+    r"^(?:(?:async\s+)?def|class|fn|struct|enum|trait|interface|type|function\*?)\s+"
+)
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS_DIR)
@@ -572,31 +585,97 @@ def b_level(tasks, phu_thuoc):
     return {t.ma: tinh(t.ma, set()) for t in tasks}
 
 
-def _la_file_luat(duong):
-    return duong.startswith(TIEN_TO_FILE_LUAT)
+def _canonicalize_luat_path(rel_path: str) -> tuple[str, bool]:
+    """Return `(canonical_lower_posix_path, escaped_above_root)` for `file-luat` checks."""
+    if not isinstance(rel_path, str):
+        return "", True
+    raw = rel_path.strip().replace("\\", "/").lower()
+    stack: list[str] = []
+    for seg in raw.split("/"):
+        if not seg or seg == ".":
+            continue
+        if seg == "..":
+            if not stack:
+                return "", True
+            stack.pop()
+        else:
+            stack.append(seg)
+    return "/".join(stack), False
 
 
-def quyet_dinh_task(task, tasks):
+def _normalize_rel_path(rel_path: str) -> str:
+    """Normalize path separators to forward slashes and strip leading `./` prefixes."""
+    norm = rel_path.strip().replace("\\", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm
+
+
+def _la_file_luat(duong: str) -> bool:
+    """True when `duong` targets TDQ rule/hook/skill/agent paths or escapes the repo."""
+    norm, escaped = _canonicalize_luat_path(duong)
+    if escaped:
+        return True
+    if not norm:
+        return False
+    parts = norm.split("/")
+    fname = parts[-1]
+    if fname in ("agents.md", "claude.md", "hooks.json"):
+        return True
+    if parts[0] in ("skills", "hooks", "agents", "rules", ".claude", ".codex", ".agents"):
+        return True
+    if len(parts) >= 3 and parts[0] == "plugins" and parts[2] in ("skills", "hooks", "agents", "rules"):
+        return True
+    return "hooks" in parts
+
+
+def _is_doc_only_luat_path(rel_path: str) -> bool:
+    """True when `rel_path` is a safe `.md`/`.txt` doc path (never hooks, AGENTS.md, or CLAUDE.md)."""
+    norm, escaped = _canonicalize_luat_path(rel_path)
+    if escaped or not norm:
+        return False
+    parts = norm.split("/")
+    fname = parts[-1]
+    if "hooks" in parts or fname in ("agents.md", "claude.md", "hooks.json"):
+        return False
+    return fname.endswith((".md", ".txt"))
+
+
+def _is_blocked_file_luat(vung_file, allow_doc_only: bool) -> bool:
+    """True when `vung_file` hits TIEN_TO_FILE_LUAT and is not exclusively safe doc paths."""
+    if not any(_la_file_luat(d) for d in vung_file):
+        return False
+    return not (allow_doc_only and all(_is_doc_only_luat_path(d) for d in vung_file))
+
+
+def _has_unfinished_prose_ref(task, tasks) -> bool:
+    """True when prose in `task.text` mentions another unfinished task ID."""
+    chua_xong = {t.ma for t in tasks if not t.xong}
+    for dong in task.text:
+        for ref in _TASK_REF.findall(dong):
+            if ref != task.ma and ref in chua_xong:
+                return True
+    return False
+
+
+def quyet_dinh_task(task, tasks, allow_doc_only=True):
     """(quyet_dinh, ly_do) for one task. Default is ASSIGN — keeping it needs a reason."""
     if task.can_mcp:
         return "tu_lam", "mcp"
     if not task.vung_file:
         return "tu_lam", "vung-khoa"
-    if any(_la_file_luat(d) for d in task.vung_file):
+    if _is_blocked_file_luat(task.vung_file, allow_doc_only):
         return "tu_lam", "file-luat"
     if any(doc_phu_thuoc(tasks).values()):
         # The plan declared `Cần:` → a dependency is a SCHEDULING constraint (`chia_dot` handles it),  # i18n-allow
         # not a reason to keep the task. Keeping it here would let a `Cần:` line kill parallelism.  # i18n-allow
         return "giao", ""
-    chua_xong = {t.ma for t in tasks if not t.xong}
-    for dong in task.text:
-        for ref in _TASK_REF.findall(dong):
-            if ref != task.ma and ref in chua_xong:
-                return "tu_lam", "phu-thuoc"
+    if _has_unfinished_prose_ref(task, tasks):
+        return "tu_lam", "phu-thuoc"
     return "giao", ""
 
 
-def chia_dot(tasks, quyet_dinh, project_root="."):
+def chia_dot(tasks, quyet_dinh, project_root=".", tcas_mode="symbol"):
     """Assign a wave number to each task. Wave 1 runs first, same wave = in parallel.
 
     At least one task declares a dependency line → order by the DEPENDENCY GRAPH: a task sits
@@ -604,18 +683,94 @@ def chia_dot(tasks, quyet_dinh, project_root="."):
     phase boundaries. No task declares one → fall back to the old rule by phase name, so plans
     written before this rule produce exactly the same waves as before.
 
-    Rule for both paths: two tasks touching the same file are never in the same wave (TCAS collision checked).
+    Rule for both paths: two tasks colliding by file or TCAS never share a wave.
     """
     phu_thuoc = doc_phu_thuoc(tasks)
+    task_syms = {t.ma: _extract_task_mutated_symbols(t) for t in tasks}
     if not any(phu_thuoc.values()):
         _log("chia-dot → no task declares a dependency line, falling back to phase-name order")
-        return _chia_dot_theo_phase(tasks, project_root)
+        return _chia_dot_theo_phase(tasks, project_root, tcas_mode=tcas_mode, task_syms=task_syms)
     khai = sum(1 for v in phu_thuoc.values() if v)
     _log(f"chia-dot → {khai}/{len(tasks)} task(s) declare dependencies, ordering by graph")
-    return _chia_dot_theo_phu_thuoc(tasks, phu_thuoc, project_root)
+    return _chia_dot_theo_phu_thuoc(
+        tasks, phu_thuoc, project_root, tcas_mode=tcas_mode, task_syms=task_syms
+    )
 
 
 # ------------------------------------------------------------- TCAS AST Analysis
+def _normalize_dotted_symbol(cand: str) -> list[str]:
+    """Extract exported symbol names from a validated identifier or dotted path."""
+    if "." not in cand:
+        return [cand]
+    parts = [p for p in cand.split(".") if p and p not in ("self", "cls")]
+    if not parts:
+        return []
+    out = [parts[-1]]
+    if parts[0][:1].isupper() and parts[0] not in out:
+        out.append(parts[0])
+    return out
+
+
+def _clean_contract_symbol(token: str) -> list[str]:
+    """Normalize a symbol token from CONTRACT-DELTA or Produces into identifier name(s)."""
+    cand = token.strip().strip("`")
+    while cand.startswith("- "):
+        cand = cand[2:].strip()
+    cand = _DECL_PREFIX_RE.sub("", cand).split("(", 1)[0].rstrip(":").strip()
+    if not cand or "/" in cand or cand.lower().endswith(_CONTRACT_FILE_EXTS):
+        return []
+    if not _IDENT_ONLY_RE.match(cand):
+        return []
+    if cand.lower() in _NONE_VALUES or cand in _BUILTIN_CONTRACT_TYPES:
+        return []
+    return _normalize_dotted_symbol(cand)
+
+
+def _extract_contract_symbols_from_text(text: str) -> set[str]:
+    """Extract public symbol names from a CONTRACT-DELTA or Produces text payload."""
+    body = text.strip()
+    while body.startswith("- "):
+        body = body[2:].strip()
+    if body.lower() in _NONE_VALUES:
+        return set()
+    syms: set[str] = set()
+    for raw in _BACKTICK_TOKEN_RE.findall(body):
+        syms.update(_clean_contract_symbol(raw))
+    for call_name in _CALL_IDENT_RE.findall(body):
+        syms.update(_clean_contract_symbol(call_name))
+    for seg in re.split(r"[,;]", body):
+        cleaned = seg.strip()
+        while cleaned.startswith("- "):
+            cleaned = cleaned[2:].strip()
+        syms.update(_clean_contract_symbol(cleaned))
+    return syms
+
+
+def _extract_task_mutated_symbols(task: Task) -> set[str] | None:
+    """Extract mutated/produced public symbols from a Task, or None if undeclared."""
+    has_decl = False
+    syms: set[str] = set()
+    sections = getattr(task, "_sections", ())
+    for idx, raw_line in enumerate(task.text):
+        stripped = raw_line.strip()
+        if stripped.startswith("- "):
+            stripped = stripped[2:].strip()
+        low = stripped.lower()
+        sec = sections[idx] if idx < len(sections) else ""
+        if low.startswith("contract-delta:"):
+            has_decl = True
+            syms.update(_extract_contract_symbols_from_text(stripped.split(":", 1)[1]))
+        elif sec == "contract_delta":
+            has_decl = True
+            syms.update(_extract_contract_symbols_from_text(stripped))
+        elif low.startswith(("giao ti\u1ebfp:", "giao tiep:")) and "produces:" in low:
+            has_decl = True
+            p_idx = low.index("produces:")
+            prod_part = stripped[p_idx + len("produces:"):].split("|", 1)[0]
+            syms.update(_extract_contract_symbols_from_text(prod_part))
+    return syms if has_decl else None
+
+
 def extract_ast_imports(file_path):
     """Parse a python file using ast.parse and extract imported module names."""
     if not os.path.isfile(file_path) or not file_path.endswith(".py"):
@@ -641,6 +796,111 @@ def extract_ast_imports(file_path):
     return imports
 
 
+def _attr_chain(node: ast.AST) -> list[str] | None:
+    """Return dotted attribute chain `[base_id, attr1, ...]` if rooted at ast.Name."""
+    parts: list[str] = []
+    cur = node
+    while isinstance(cur, ast.Attribute):
+        parts.append(cur.attr)
+        cur = cur.value
+    if not isinstance(cur, ast.Name):
+        return None
+    parts.append(cur.id)
+    parts.reverse()
+    return parts
+
+
+def _record_ast_import(
+    node: ast.Import,
+    peer_mod_names: set[str],
+    module_aliases: dict[str, tuple[str, ...]],
+    dotted_prefixes: set[tuple[str, ...]],
+) -> None:
+    for alias in node.names:
+        parts = tuple(alias.name.split("."))
+        if alias.name in peer_mod_names or parts[0] in peer_mod_names:
+            if alias.asname:
+                module_aliases[alias.asname] = parts
+            else:
+                dotted_prefixes.add(parts)
+
+
+def _is_peer_import_alias(mod: str, alias_name: str, level: int, peer_mod_names: set[str]) -> bool:
+    if alias_name == "*":
+        return False
+    candidate = f"{mod}.{alias_name}" if mod else alias_name
+    if candidate in peer_mod_names:
+        return True
+    return level > 0 and not mod and alias_name in peer_mod_names
+
+
+def _record_ast_import_from(
+    node: ast.ImportFrom,
+    peer_mod_names: set[str],
+    imported_syms: set[str],
+    module_aliases: dict[str, tuple[str, ...]],
+) -> None:
+    mod = node.module or ""
+    if mod in peer_mod_names:
+        for alias in node.names:
+            imported_syms.add("*" if alias.name == "*" else alias.name.split(".")[0])
+        return
+    for alias in node.names:
+        if _is_peer_import_alias(mod, alias.name, node.level, peer_mod_names):
+            local = alias.asname or alias.name
+            module_aliases[local] = (local,)
+
+
+def _collect_attr_usages(
+    tree: ast.AST,
+    module_aliases: dict[str, tuple[str, ...]],
+    dotted_prefixes: set[tuple[str, ...]],
+) -> set[str]:
+    used: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Attribute):
+            continue
+        chain = _attr_chain(node)
+        if not chain or len(chain) < 2:
+            continue
+        if chain[0] in module_aliases:
+            used.add(chain[1])
+        for prefix in dotted_prefixes:
+            if len(chain) > len(prefix) and tuple(chain[:len(prefix)]) == prefix:
+                used.add(chain[len(prefix)])
+    return used
+
+
+def _walk_import_nodes(
+    tree: ast.AST, peer_mod_names: set[str]
+) -> tuple[set[str], dict[str, tuple[str, ...]], set[tuple[str, ...]]]:
+    imported_syms: set[str] = set()
+    module_aliases: dict[str, tuple[str, ...]] = {}
+    dotted_prefixes: set[tuple[str, ...]] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            _record_ast_import(node, peer_mod_names, module_aliases, dotted_prefixes)
+        elif isinstance(node, ast.ImportFrom):
+            _record_ast_import_from(node, peer_mod_names, imported_syms, module_aliases)
+    return imported_syms, module_aliases, dotted_prefixes
+
+
+def _extract_py_imported_symbols(file_path: str, peer_mod_names: set[str]) -> set[str]:
+    """Extract imported symbols and `<alias>.<attr>` usages touching `peer_mod_names`."""
+    if not os.path.isfile(file_path) or not file_path.endswith(".py"):
+        return set()
+    try:
+        with open(file_path, "r", encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), filename=file_path)
+    except Exception:
+        return set()
+
+    imported_syms, module_aliases, dotted_prefixes = _walk_import_nodes(tree, peer_mod_names)
+    if module_aliases or dotted_prefixes:
+        imported_syms.update(_collect_attr_usages(tree, module_aliases, dotted_prefixes))
+    return imported_syms
+
+
 def file_to_module_names(rel_path):
     """Convert relative file path to possible module import names."""
     p = rel_path.replace("\\", "/")
@@ -656,47 +916,88 @@ def file_to_module_names(rel_path):
     return names
 
 
-def detect_tcas_collision(task_a_files, task_b_files, project_root="."):
-    """Detect if task_b imports code modified by task_a, or vice-versa."""
-    # 1. Direct file collision
+def _check_legacy_import_hit(
+    importer_files, peer_mod_names: set[str], project_root: str
+) -> tuple[bool, str]:
+    if not peer_mod_names:
+        return False, ""
+    for fpath in importer_files:
+        full_path = os.path.join(project_root, fpath)
+        hit = extract_ast_imports(full_path) & peer_mod_names
+        if hit:
+            return True, f"TCAS AST collision: {fpath} imports modified module {hit}"
+    return False, ""
+
+
+def _check_symbol_import_hit(
+    importer_files, peer_mod_names: set[str], peer_syms, project_root: str
+) -> tuple[bool, str]:
+    if not peer_mod_names:
+        return False, ""
+    norm_peer = set(peer_syms) if peer_syms is not None else None
+    for fpath in importer_files:
+        full_path = os.path.join(project_root, fpath)
+        imp_syms = _extract_py_imported_symbols(full_path, peer_mod_names)
+        if not imp_syms:
+            continue
+        if "*" in imp_syms:
+            return True, f"TCAS symbol collision: {fpath} wildcard-imports peer module"
+        if norm_peer is None:
+            return True, f"TCAS AST collision: {fpath} imports {sorted(imp_syms)}"
+        overlap = imp_syms & norm_peer
+        if overlap:
+            return True, f"TCAS symbol collision: {fpath} imports mutated symbol {sorted(overlap)}"
+    return False, ""
+
+
+def detect_tcas_collision(
+    task_a_files,
+    task_b_files,
+    project_root=".",
+    syms_a=None,
+    syms_b=None,
+    tcas_mode="symbol",
+):
+    """Detect direct overlap or AST import/symbol collision between two file sets."""
     direct = set(task_a_files) & set(task_b_files)
     if direct:
         return True, f"Direct file collision: {direct}"
 
-    # 2. TCAS AST Import Dependency Analysis
-    mod_names_a = set()
-    for f in task_a_files:
-        mod_names_a.update(file_to_module_names(f))
+    mod_names_a = {m for f in task_a_files for m in file_to_module_names(f)}
+    mod_names_b = {m for f in task_b_files for m in file_to_module_names(f)}
+    mode = (tcas_mode or "symbol").strip().lower()
+    if mode == "import":
+        hit, msg = _check_legacy_import_hit(task_b_files, mod_names_a, project_root)
+        return (True, msg) if hit else _check_legacy_import_hit(task_a_files, mod_names_b, project_root)
 
-    mod_names_b = set()
-    for f in task_b_files:
-        mod_names_b.update(file_to_module_names(f))
-
-    for fb in task_b_files:
-        full_b = os.path.join(project_root, fb)
-        imports_b = extract_ast_imports(full_b)
-        hit = imports_b & mod_names_a
-        if hit:
-            return True, f"TCAS AST collision: {fb} imports modified module {hit}"
-
-    for fa in task_a_files:
-        full_a = os.path.join(project_root, fa)
-        imports_a = extract_ast_imports(full_a)
-        hit = imports_a & mod_names_b
-        if hit:
-            return True, f"TCAS AST collision: {fa} imports modified module {hit}"
-
-    return False, ""
+    hit, msg = _check_symbol_import_hit(task_b_files, mod_names_a, syms_a, project_root)
+    if hit:
+        return True, msg
+    return _check_symbol_import_hit(task_a_files, mod_names_b, syms_b, project_root)
 
 
-def _dot_som_nhat(task, dot_toi_thieu, tasks_theo_dot, project_root="."):
+def _dot_som_nhat(
+    task, dot_toi_thieu, tasks_theo_dot, project_root=".", tcas_mode="symbol", task_syms=None
+):
     """The earliest wave from `dot_toi_thieu` on that touches no other task's files (TCAS aware)."""
     dot = dot_toi_thieu
     files = set(task.vung_file)
+    sym_map = task_syms if task_syms is not None else {}
+    syms_b = sym_map.get(task.ma) if task.ma in sym_map else _extract_task_mutated_symbols(task)
     while True:
         co_va_cham = False
         for other in tasks_theo_dot.get(dot, []):
-            va_cham, ly_do = detect_tcas_collision(other.vung_file, files, project_root)
+            syms_a = (
+                sym_map.get(other.ma) if other.ma in sym_map else _extract_task_mutated_symbols(other)
+            )
+            va_cham, ly_do = detect_tcas_collision(
+                other.vung_file,
+                files,
+                project_root,
+                syms_a=syms_a,
+                syms_b=syms_b,
+                tcas_mode=tcas_mode,
+            )
             if va_cham:
                 _log(f"tcas-collision → {task.ma} collisions with {other.ma} ({ly_do}) at wave {dot}")
                 co_va_cham = True
@@ -708,34 +1009,52 @@ def _dot_som_nhat(task, dot_toi_thieu, tasks_theo_dot, project_root="."):
     return dot
 
 
-def _chia_dot_theo_phu_thuoc(tasks, phu_thuoc, project_root="."):
+def _default_sym_map(tasks, task_syms):
+    if task_syms is not None:
+        return task_syms
+    return {t.ma: _extract_task_mutated_symbols(t) for t in tasks}
+
+
+def _ready_graph_tasks(con_lai: dict, dot_theo_task: dict, phu_thuoc: dict) -> list:
+    ready = [
+        t for t in con_lai.values() if all(c in dot_theo_task for c in phu_thuoc[t.ma])
+    ]
+    if ready:
+        return ready
+    _log(f"chia-dot → cut the dependency cycle at {', '.join(sorted(con_lai))}")
+    return list(con_lai.values())
+
+
+def _chia_dot_theo_phu_thuoc(
+    tasks, phu_thuoc, project_root=".", tcas_mode="symbol", task_syms=None
+):
     """Topological order: each task sits after the largest wave of the tasks it needs (TCAS aware)."""
     con_lai = {t.ma: t for t in tasks}
     dot_theo_task = {}
     tasks_theo_dot = {}
+    sym_map = _default_sym_map(tasks, task_syms)
     while con_lai:
-        san_sang = [t for t in con_lai.values()
-                    if all(c in dot_theo_task for c in phu_thuoc[t.ma])]
-        cat_vong = not san_sang
-        if cat_vong:
-            _log(f"chia-dot → cut the dependency cycle at {', '.join(sorted(con_lai))}")
-            san_sang = list(con_lai.values())
-        for t in san_sang:
+        for t in _ready_graph_tasks(con_lai, dot_theo_task, phu_thuoc):
             nen = max((dot_theo_task.get(c, 0) for c in phu_thuoc[t.ma]), default=0) + 1
-            dot_theo_task[t.ma] = _dot_som_nhat(t, nen, tasks_theo_dot, project_root)
+            dot_theo_task[t.ma] = _dot_som_nhat(
+                t, nen, tasks_theo_dot, project_root, tcas_mode=tcas_mode, task_syms=sym_map
+            )
             del con_lai[t.ma]
     return dot_theo_task
 
 
-def _chia_dot_theo_phase(tasks, project_root="."):
+def _chia_dot_theo_phase(tasks, project_root=".", tcas_mode="symbol", task_syms=None):
     """Old rule: phase order IS dependency order; split files inside each phase (TCAS aware)."""
     dot_theo_task = {}
     nen = 0
+    sym_map = _default_sym_map(tasks, task_syms)
     for phase in sorted({t.phase for t in tasks}, key=_khoa_phase):
         trong_phase = [t for t in tasks if t.phase == phase]
         tasks_theo_dot = {}
         for t in trong_phase:
-            dot_rel = _dot_som_nhat(t, 1, tasks_theo_dot, project_root)
+            dot_rel = _dot_som_nhat(
+                t, 1, tasks_theo_dot, project_root, tcas_mode=tcas_mode, task_syms=sym_map
+            )
             dot_theo_task[t.ma] = nen + dot_rel
         nen += max(tasks_theo_dot.keys(), default=0)
     return dot_theo_task
@@ -884,27 +1203,51 @@ def _task_files(task: dict) -> list[str]:
     return [str(item) for item in raw if item]
 
 
+def _validate_cap(cap: int | None) -> int:
+    limit = TRAN_SONG_SONG if cap is None else cap
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+        raise ValueError("cap must be a positive integer")
+    return limit
+
+
+def _task_syms(task: dict):
+    if "syms" in task:
+        return task.get("syms")
+    return task.get("symbols")
+
+
 def _wave_collides(
-    wave: list[dict], task_files: list[str], project_root: str
+    wave: list[dict], task: dict, project_root: str, tcas_mode: str = "symbol"
 ) -> bool:
+    task_files = _task_files(task)
+    syms_b = _task_syms(task)
     for other in wave:
         collided, _ = detect_tcas_collision(
-            _task_files(other), task_files, project_root
+            _task_files(other),
+            task_files,
+            project_root,
+            syms_a=_task_syms(other),
+            syms_b=syms_b,
+            tcas_mode=tcas_mode,
         )
         if collided:
             return True
     return False
 
 
-def _pack_ready_waves(ordered: list[dict], project_root: str) -> list[list[dict]]:
+def _pack_ready_waves(
+    ordered: list[dict],
+    project_root: str,
+    cap: int = TRAN_SONG_SONG,
+    tcas_mode: str = "symbol",
+) -> list[list[dict]]:
     waves: list[list[dict]] = []
     for task in ordered:
-        t_files = _task_files(task)
         target_wave = next(
             (
                 w for w in waves
-                if len(w) < TRAN_SONG_SONG
-                and not _wave_collides(w, t_files, project_root)
+                if len(w) < cap
+                and not _wave_collides(w, task, project_root, tcas_mode=tcas_mode)
             ),
             None,
         )
@@ -920,9 +1263,12 @@ def dispatch_ready_waves(
     done_ids=None,
     project_root: str = ".",
     oldest_share: int = OLDEST_DISPATCH_SHARE,
+    cap: int | None = None,
+    tcas_mode: str = "symbol",
 ) -> list[list[dict]]:
     """Deduplicate, filter satisfied blocked_by deps, and pack non-colliding waves."""
     share = _validate_oldest_share(oldest_share)
+    limit = _validate_cap(cap)
     unique = _dedupe_idempotency(tasks)
     done_set = set(done_ids or ())
     ready = [t for t in unique if _is_task_ready(t, done_set)]
@@ -932,10 +1278,10 @@ def dispatch_ready_waves(
         )
         return []
     ordered = prioritize_tasks(ready, oldest_share=share)
-    waves = _pack_ready_waves(ordered, project_root)
+    waves = _pack_ready_waves(ordered, project_root, cap=limit, tcas_mode=tcas_mode)
     _log(
         f"dispatch-queue -> unique={len(unique)} ready={len(ready)} "
-        f"waves={len(waves)} share={share}"
+        f"waves={len(waves)} share={share} cap={limit} tcas={tcas_mode}"
     )
     return waves
 
@@ -1004,8 +1350,14 @@ def lenh_phan_cong(project, _args):
     tasks = doc_plan(plan)
     if not tasks:
         raise LoiLuat(f"The plan holds no readable task: {plan}")
-    quyet = {t.ma: quyet_dinh_task(t, tasks) for t in tasks}
-    dot = chia_dot(tasks, quyet, project_root=project)
+    team_cfg = tdq_config.resolve_team_config(project)
+    quyet = {
+        t.ma: quyet_dinh_task(
+            t, tasks, allow_doc_only=team_cfg["allow_doc_only_file_luat"]
+        )
+        for t in tasks
+    }
+    dot = chia_dot(tasks, quyet, project_root=project, tcas_mode=team_cfg["tcas_mode"])
     proj_sha, proj_mode = tinh_sha_projection(tasks)
     ban_do = {
         "slug": slug,
@@ -1124,63 +1476,201 @@ def _ly_do_hoan(ma, tien_quyet, tasks, khoa, vung_file):
     return None
 
 
-def lenh_cum(project, _args):
-    _slug, plan, ban_do = _boi_canh_ban_do(project)
+def _inflight_tcas_reason(
+    ma: str,
+    vung_file: list[str],
+    peer_ids: list[str],
+    tasks: dict,
+    project: str,
+    task_syms: dict,
+    tcas_mode: str,
+) -> str | None:
+    """Return TCAS collision message against any peer task ID, or None if clean."""
+    syms_b = task_syms.get(ma)
+    for peer_ma in peer_ids:
+        peer = tasks.get(peer_ma)
+        if peer is None:
+            continue
+        hit, msg = detect_tcas_collision(
+            peer.vung_file,
+            vung_file,
+            project,
+            syms_a=task_syms.get(peer_ma),
+            syms_b=syms_b,
+            tcas_mode=tcas_mode,
+        )
+        if hit:
+            return f"TCAS collision with {peer_ma}: {msg}"
+    return None
+
+
+def _collect_cum_candidates(
+    con_lai: list[str],
+    ban_do: dict,
+    tien_quyet: dict,
+    tasks: dict,
+    khoa: dict,
+    dang_bay: list[str],
+    project: str,
+    task_syms: dict,
+    tcas_mode: str,
+) -> tuple[list[dict], list[tuple[str, str]]]:
+    """Filter pending assigned tasks into ready candidates and held items."""
+    ready_candidates: list[dict] = []
+    hoan: list[tuple[str, str]] = []
+    for ma in con_lai:
+        vung = ban_do["tasks"][ma]["vung_file"]
+        ly_do = _ly_do_hoan(ma, tien_quyet, tasks, khoa, vung)
+        if ly_do:
+            hoan.append((ma, ly_do))
+            continue
+        tcas_msg = _inflight_tcas_reason(
+            ma, vung, dang_bay, tasks, project, task_syms, tcas_mode
+        )
+        if tcas_msg:
+            hoan.append((ma, tcas_msg))
+            continue
+        ready_candidates.append(
+            {"id": ma, "vung_file": list(vung), "syms": task_syms.get(ma)}
+        )
+    return ready_candidates, hoan
+
+
+def _classify_unlaunched_candidates(
+    ready_candidates: list[dict],
+    phat: list[str],
+    khoa: dict,
+    tien_quyet: dict,
+    tasks: dict,
+    project: str,
+    task_syms: dict,
+    tcas_mode: str,
+    cap: int,
+    dang_bay_count: int,
+) -> tuple[list[tuple[str, str]], list[str]]:
+    """Split unlaunched candidates into collision-held vs cap-waiting lists."""
+    phat_set = set(phat)
+    da_dat = dict(khoa)
+    for ma in phat:
+        for duong in tasks[ma].vung_file:
+            da_dat[duong] = ma
+    extra_hoan: list[tuple[str, str]] = []
+    cho_slot: list[str] = []
+    for cand in ready_candidates:
+        ma = cand["id"]
+        if ma in phat_set:
+            continue
+        vung = cand["vung_file"]
+        ly_do = _ly_do_hoan(ma, tien_quyet, tasks, da_dat, vung)
+        if ly_do:
+            extra_hoan.append((ma, ly_do))
+            continue
+        tcas_msg = _inflight_tcas_reason(
+            ma, vung, phat, tasks, project, task_syms, tcas_mode
+        )
+        if tcas_msg:
+            extra_hoan.append((ma, tcas_msg))
+            continue
+        _log(
+            f"cum → {ma} is ready but hits the {cap}-branch cap "
+            f"({dang_bay_count} in flight), waiting for a slot"
+        )
+        cho_slot.append(ma)
+    return extra_hoan, cho_slot
+
+
+def _locked_by_inflight(tasks: dict, dang_bay: list[str]) -> dict[str, str]:
+    khoa: dict[str, str] = {}
+    for ma in dang_bay:
+        for duong in tasks[ma].vung_file:
+            khoa[duong] = ma
+    return khoa
+
+
+def _pending_assigned_ids(ban_do: dict, tasks: dict) -> list[str]:
+    out: list[str] = []
+    for ma, rec in ban_do["tasks"].items():
+        task = tasks.get(ma)
+        if rec["quyet_dinh"] == "giao" and task is not None and not task.xong and not task.da_giao:
+            out.append(ma)
+    return out
+
+
+def _build_cum_state(plan: str, ban_do: dict) -> dict:
+    """Compute tasks, priorities, prereqs, in-flight locks, and pending IDs for wave."""
     danh_sach = doc_plan(plan)
     tasks = {t.ma: t for t in danh_sach}
     phu_thuoc = doc_phu_thuoc(danh_sach)
     diem_gang = b_level(danh_sach, phu_thuoc)
     dot_theo_task = {ma: rec.get("dot", 0) for ma, rec in ban_do["tasks"].items()}
     tien_quyet = _tien_quyet(tasks, phu_thuoc, dot_theo_task)
-
-    khoa = {}                               # file → the task holding it
     dang_bay = [ma for ma, t in tasks.items() if t.da_giao]
-    for ma in dang_bay:
-        for duong in tasks[ma].vung_file:
-            khoa[duong] = ma
-    con_lai = [ma for ma, rec in ban_do["tasks"].items()
-               if rec["quyet_dinh"] == "giao"
-               and ma in tasks and not tasks[ma].xong and not tasks[ma].da_giao]
-    if not con_lai:
-        _log("cum → NO assignable task left")
-        print("DONE: no task left to hand to a sub-agent.")
-        return 0
-    if khoa:
-        print("Locked areas: " + ", ".join(
-            f"{duong} ({ma})" for duong, ma in sorted(khoa.items())))
-
-    # Critical path first: the task stretching the total the most gets a slot first.
+    con_lai = _pending_assigned_ids(ban_do, tasks)
     con_lai.sort(key=lambda ma: (-diem_gang.get(ma, 0), ma))
-    phat, hoan, cho_slot = [], [], []
-    da_dat = dict(khoa)                     # including files taken in this very round
-    for ma in con_lai:
-        vung = ban_do["tasks"][ma]["vung_file"]
-        ly_do = _ly_do_hoan(ma, tien_quyet, tasks, da_dat, vung)
-        if ly_do:
-            hoan.append((ma, ly_do))
-            continue
-        # The cap counts tasks still in flight: launching round after round while counting
-        # only this round would open 4 more branches every time, making the cap moot.
-        if len(dang_bay) + len(phat) >= TRAN_SONG_SONG:
-            _log(f"cum → {ma} is ready but hits the {TRAN_SONG_SONG}-branch cap "
-                 f"({len(dang_bay)} in flight), waiting for a slot")
-            cho_slot.append(ma)
-            continue
-        phat.append(ma)
-        for duong in vung:
-            da_dat[duong] = ma
+    return {
+        "tasks": tasks,
+        "tien_quyet": tien_quyet,
+        "dang_bay": dang_bay,
+        "khoa": _locked_by_inflight(tasks, dang_bay),
+        "con_lai": con_lai,
+        "task_syms": {ma: _extract_task_mutated_symbols(t) for ma, t in tasks.items()},
+    }
 
+
+def _print_cum_report(
+    ban_do: dict,
+    phat: list[str],
+    hoan: list[tuple[str, str]],
+    cho_slot: list[str],
+    cap: int,
+    dang_bay_count: int,
+) -> None:
+    """Print wave launchable tasks, held items, and slot-waiting summary."""
     print(f"Ready: {len(phat)} task(s)")
     for ma in phat:
         print(f"  {ma}  {' '.join(ban_do['tasks'][ma]['vung_file'])}")
-    # Say exactly why each task is not launched: the leader must tell "the map missed a
-    # task" apart from "the task is legitimately blocked".
     for ma, ly_do in hoan:
         print(f"  HELD {ma} — {ly_do}")
     if cho_slot:
-        print(f"  WAITING FOR A SLOT: {len(cho_slot)} task(s) (cap {TRAN_SONG_SONG} branches at "
-              f"once, {len(dang_bay)} in flight): " + ", ".join(sorted(cho_slot)))
+        print(
+            f"  WAITING FOR A SLOT: {len(cho_slot)} task(s) (cap {cap} branches at "
+            f"once, {dang_bay_count} in flight): " + ", ".join(sorted(cho_slot))
+        )
     _log(f"cum → launch {len(phat)} · hold {len(hoan)} · waiting for a slot {len(cho_slot)}")
+
+
+def lenh_cum(project, _args):
+    """Show the next launchable wave packed by dispatch_ready_waves under resolved team config."""
+    _slug, plan, ban_do = _boi_canh_ban_do(project)
+    team_cfg = tdq_config.resolve_team_config(project)
+    cap = team_cfg["max_parallel_branches"]
+    tcas_mode = team_cfg["tcas_mode"]
+    ctx = _build_cum_state(plan, ban_do)
+    if not ctx["con_lai"]:
+        _log("cum → NO assignable task left")
+        print("DONE: no task left to hand to a sub-agent.")
+        return 0
+    if ctx["khoa"]:
+        print("Locked areas: " + ", ".join(
+            f"{duong} ({ma})" for duong, ma in sorted(ctx["khoa"].items())))
+
+    ready_candidates, hoan = _collect_cum_candidates(
+        ctx["con_lai"], ban_do, ctx["tien_quyet"], ctx["tasks"], ctx["khoa"],
+        ctx["dang_bay"], project, ctx["task_syms"], tcas_mode,
+    )
+    available_slots = max(0, cap - len(ctx["dang_bay"]))
+    phat: list[str] = []
+    if ready_candidates and available_slots > 0:
+        waves = dispatch_ready_waves(
+            ready_candidates, project_root=project, cap=available_slots, tcas_mode=tcas_mode
+        )
+        phat = [item["id"] for item in waves[0]] if waves else []
+    extra_hoan, cho_slot = _classify_unlaunched_candidates(
+        ready_candidates, phat, ctx["khoa"], ctx["tien_quyet"], ctx["tasks"],
+        project, ctx["task_syms"], tcas_mode, cap, len(ctx["dang_bay"]),
+    )
+    hoan.extend(extra_hoan)
+    _print_cum_report(ban_do, phat, hoan, cho_slot, cap, len(ctx["dang_bay"]))
     return 0
 
 
@@ -1482,8 +1972,336 @@ def _tao_ntfs_junction_sharing(project_dir, worktree_dir):
         return []
 
 
+_CHECK_CACHE_TTL_SEC = 3600
+
+
+def _effective_reuse(project: str, args) -> bool:
+    """True when CLI --reuse or team.worktree_pool_default config enables pooling."""
+    cfg = tdq_config.resolve_team_config(project)
+    return bool(getattr(args, "reuse", False)) or bool(cfg.get("worktree_pool_default", False))
+
+
+def _duong_worktree_active(project, slug, ma):
+    """Return active open ledger worktree path if it exists on disk, else default path."""
+    target = str(ma).lower()
+    for row in so_wt.dong_mo(project, slug=slug):
+        if str(row.get("ma_task") or "").lower() == target:
+            duong = row.get("duong_dan")
+            if duong and os.path.isdir(duong):
+                return duong
+    return _duong_worktree(project, slug, target)
+
+
+def _git_rev_parse(project: str, ref: str) -> str:
+    """Return full commit SHA for `ref`, or empty string on failure."""
+    proc = _git(project, "rev-parse", "--verify", ref, check=False)
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def _check_cache_path(project: str, slug: str) -> str:
+    return os.path.join(project, ".tdq-runtime", "team-check-cache", f"{slug}.json")
+
+
+def _task_test_cmd_sha(project: str, ma: str) -> str | None:
+    """Return SHA-256 hex digest of raw stripped `lay_lenh_test(task)` or None."""
+    task = _task_theo_ma(project, ma)
+    if task is None:
+        return None
+    raw_cmd = lay_lenh_test(task)
+    if not raw_cmd:
+        return None
+    return hashlib.sha256(raw_cmd.strip().encode("utf-8")).hexdigest()
+
+
+def _read_check_cache_unlocked(cache_path: str) -> dict:
+    """Read and validate check-cache JSON; raises ValueError on corrupt/unexpected shape."""
+    if not os.path.isfile(cache_path):
+        return {"schema_version": 1, "entries": {}}
+    with open(cache_path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    if not isinstance(data, dict) or data.get("schema_version") != 1:
+        raise ValueError("unexpected check-cache schema")
+    if not isinstance(data.get("entries"), dict):
+        raise ValueError("unexpected check-cache entries")
+    return data
+
+
+def _write_check_cache_entry(
+    project: str, slug: str, ma: str, nhanh: str, tich_hop: str
+) -> None:
+    """Persist a verified check-cache entry atomically under NTFS sidecar lock."""
+    task_sha = _git_rev_parse(project, nhanh)
+    tip_sha = _git_rev_parse(project, tich_hop)
+    cmd_sha = _task_test_cmd_sha(project, ma)
+    if not (task_sha and tip_sha and cmd_sha):
+        return
+    cache_path = _check_cache_path(project, slug)
+    try:
+        with _ntfs_lock(cache_path + ".lock"):
+            try:
+                data = _read_check_cache_unlocked(cache_path)
+            except (OSError, ValueError, UnicodeDecodeError):
+                data = {"schema_version": 1, "entries": {}}
+            data["entries"][str(ma).upper()] = {
+                "branch": nhanh,
+                "task_head_sha": task_sha,
+                "integration_tip_sha": tip_sha,
+                "test_cmd_sha": cmd_sha,
+                "verified_at": int(time.time()),
+                "ttl_sec": _CHECK_CACHE_TTL_SEC,
+                "passed": True,
+            }
+            _atomic_write_text(cache_path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    except (OSError, TimeoutError) as exc:
+        _log(f"WARN check-cache write skipped for {ma}: {exc}")
+
+
+def _evict_check_cache_entry(project: str, slug: str, ma: str) -> None:
+    """Remove `ma` from check-cache if present; fails safe on lock/corrupt errors."""
+    cache_path = _check_cache_path(project, slug)
+    if not os.path.isfile(cache_path):
+        return
+    key = str(ma).upper()
+    try:
+        with _ntfs_lock(cache_path + ".lock"):
+            try:
+                data = _read_check_cache_unlocked(cache_path)
+            except (OSError, ValueError, UnicodeDecodeError):
+                data = {"schema_version": 1, "entries": {}}
+            if key in data["entries"] or not os.path.isfile(cache_path):
+                data["entries"].pop(key, None)
+                _atomic_write_text(
+                    cache_path, json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+                )
+    except (OSError, TimeoutError) as exc:
+        _log(f"WARN check-cache evict skipped for {ma}: {exc}")
+
+
+def _entry_ttl_valid(entry: dict) -> bool:
+    if not isinstance(entry, dict) or entry.get("passed") is not True:
+        return False
+    ttl = entry.get("ttl_sec")
+    verified_at = entry.get("verified_at")
+    if isinstance(ttl, bool) or not isinstance(ttl, int) or ttl <= 0:
+        return False
+    if isinstance(verified_at, bool) or not isinstance(verified_at, int):
+        return False
+    age = int(time.time()) - verified_at
+    return 0 <= age <= ttl
+
+
+def _entry_shas_match(
+    entry: dict, project: str, ma: str, nhanh: str, tich_hop: str, duong_wt: str
+) -> bool:
+    if entry.get("branch") != nhanh:
+        return False
+    if os.path.isdir(duong_wt) and not _sach(duong_wt):
+        return False
+    cmd_sha = _task_test_cmd_sha(project, ma)
+    task_sha = _git_rev_parse(project, nhanh)
+    tip_sha = _git_rev_parse(project, tich_hop)
+    if not (cmd_sha and task_sha and tip_sha):
+        return False
+    return (
+        entry.get("task_head_sha") == task_sha
+        and entry.get("integration_tip_sha") == tip_sha
+        and entry.get("test_cmd_sha") == cmd_sha
+    )
+
+
+def _check_cache_hit(
+    project: str, slug: str, ma: str, nhanh: str, tich_hop: str, duong_wt: str
+) -> bool:
+    """Return True only when check-cache holds a fresh, clean, SHA-matched passing entry."""
+    cache_path = _check_cache_path(project, slug)
+    if not os.path.isfile(cache_path):
+        return False
+    try:
+        with _ntfs_lock(cache_path + ".lock"):
+            data = _read_check_cache_unlocked(cache_path)
+    except (OSError, TimeoutError, ValueError, UnicodeDecodeError) as exc:
+        _log(f"WARN check-cache read failed closed for {ma}: {exc}")
+        return False
+    entry = data["entries"].get(str(ma).upper())
+    if not _entry_ttl_valid(entry):
+        return False
+    return _entry_shas_match(entry, project, ma, nhanh, tich_hop, duong_wt)
+
+
+def _pool_json_path(project: str) -> str:
+    return os.path.join(project, ".tdq-runtime", "worktree-pool.json")
+
+
+def _pool_root_dir(project: str) -> str:
+    return os.path.join(_thu_muc_goc_worktree(project), "_pool")
+
+
+def _is_pooled_worktree(project: str, duong: str) -> bool:
+    """True when `duong` resolves strictly inside `_pool/` (never a symlink or `_pool` root)."""
+    if not duong or os.path.islink(duong):
+        return False
+    pool_root = os.path.realpath(_pool_root_dir(project))
+    real_duong = os.path.realpath(duong)
+    return real_duong != pool_root and real_duong.startswith(pool_root + os.sep)
+
+
+def _now_iso_sec() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _read_pool_unlocked(pool_path: str) -> dict:
+    if not os.path.isfile(pool_path):
+        return {"schema_version": 1, "slots": []}
+    try:
+        with open(pool_path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError, UnicodeDecodeError) as exc:
+        raise LoiLuat(f"Worktree pool file is unreadable ({pool_path}): {exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("slots"), list):
+        raise LoiLuat(f"Worktree pool file has unexpected shape ({pool_path}).")
+    return data
+
+
+def _write_pool_unlocked(pool_path: str, data: dict) -> None:
+    _atomic_write_text(pool_path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
+def _next_pool_slot(slots: list[dict], pool_root: str) -> tuple[str, str]:
+    used_ids = {str(s.get("slot_id") or "") for s in slots}
+    idx = 1
+    while True:
+        slot_id = f"slot-{idx}"
+        slot_path = os.path.join(pool_root, slot_id)
+        if slot_id not in used_ids and not os.path.lexists(slot_path):
+            return slot_id, slot_path
+        idx += 1
+
+
+def _try_reuse_free_slot(
+    project: str, pool_data: dict, slug: str, ma: str, nhanh: str
+) -> str | None:
+    """Quarantine out-of-bounds/dirty free slots and return first clean reused slot path."""
+    for slot in pool_data["slots"]:
+        if slot.get("status") != "free":
+            continue
+        slot_path = str(slot.get("path") or "")
+        if not slot_path or not os.path.isdir(slot_path):
+            continue
+        slot_id = str(slot.get("slot_id") or os.path.basename(slot_path))
+        if not _is_pooled_worktree(project, slot_path):
+            slot["status"] = "quarantined"
+            slot["updated_at"] = _now_iso_sec()
+            _log(f"pool quarantine out-of-bounds {slot_id}: {slot_path}")
+            continue
+        if _ly_do_chan_thu_muc(project, slot_id, "", slot_path) is not None:
+            slot["status"] = "quarantined"
+            slot["updated_at"] = _now_iso_sec()
+            _log(f"pool quarantine {slot_id}: {slot_path}")
+            continue
+        _git(slot_path, "reset", "--hard")
+        _git(slot_path, "clean", "-fd")
+        _git(slot_path, "checkout", nhanh)
+        slot.update(
+            status="in_use",
+            slug=slug,
+            ma_task=ma,
+            nhanh=nhanh,
+            updated_at=_now_iso_sec(),
+        )
+        return slot_path
+    return None
+
+
+def _update_pool_slot(
+    project: str,
+    slot_path: str,
+    status: str,
+    *,
+    slug: str = "",
+    ma_task: str = "",
+    nhanh: str = "",
+    remove: bool = False,
+) -> None:
+    """Update or remove the matching slot entry in `.tdq-runtime/worktree-pool.json`."""
+    pool_path = _pool_json_path(project)
+    if not os.path.isfile(pool_path):
+        return
+    target = os.path.realpath(slot_path)
+    with _ntfs_lock(pool_path + ".lock"):
+        pool_data = _read_pool_unlocked(pool_path)
+        kept: list[dict] = []
+        for slot in pool_data["slots"]:
+            cur = os.path.realpath(str(slot.get("path") or ""))
+            if cur != target:
+                kept.append(slot)
+            elif not remove:
+                slot.update(
+                    status=status,
+                    slug=slug,
+                    ma_task=ma_task,
+                    nhanh=nhanh,
+                    updated_at=_now_iso_sec(),
+                )
+                kept.append(slot)
+        pool_data["slots"] = kept
+        _write_pool_unlocked(pool_path, pool_data)
+
+
+def _open_pooled_worktree(
+    project: str, slug: str, ma: str, nhanh: str, tich_hop: str
+) -> str:
+    """Allocate or reuse a clean `_pool/slot-<i>` worktree and mark it `in_use`."""
+    if not _co_nhanh(project, nhanh):
+        _git(project, "branch", nhanh, tich_hop)
+    pool_path = _pool_json_path(project)
+    with _ntfs_lock(pool_path + ".lock"):
+        pool_data = _read_pool_unlocked(pool_path)
+        slot_path = _try_reuse_free_slot(project, pool_data, slug, ma, nhanh)
+        if slot_path is None:
+            pool_root = _pool_root_dir(project)
+            os.makedirs(pool_root, exist_ok=True)
+            slot_id, slot_path = _next_pool_slot(pool_data["slots"], pool_root)
+            _git(project, "worktree", "add", slot_path, nhanh)
+            pool_data["slots"].append(
+                {
+                    "slot_id": slot_id,
+                    "path": slot_path,
+                    "status": "in_use",
+                    "slug": slug,
+                    "ma_task": ma,
+                    "nhanh": nhanh,
+                    "updated_at": _now_iso_sec(),
+                }
+            )
+        _write_pool_unlocked(pool_path, pool_data)
+    return slot_path
+
+
+def _open_standard_worktree(
+    project: str, slug: str, ma: str, nhanh: str, tich_hop: str
+) -> str:
+    """Create a dedicated `<worktree_root>/<slug>/<task>` worktree."""
+    duong = _duong_worktree(project, slug, ma.lower())
+    if os.path.isdir(duong):
+        raise LoiLuat(f"{ma} already has a worktree: {duong}")
+    if not _co_nhanh(project, nhanh):
+        _git(project, "branch", nhanh, tich_hop)
+    os.makedirs(os.path.dirname(duong), exist_ok=True)
+    _git(project, "worktree", "add", duong, nhanh)
+    return duong
+
+
+def _ensure_no_open_task_wt(project: str, slug: str, ma: str) -> None:
+    target = str(ma).lower()
+    for row in so_wt.dong_mo(project, slug=slug):
+        if str(row.get("ma_task") or "").lower() == target:
+            duong = row.get("duong_dan") or ""
+            if duong and os.path.isdir(duong):
+                raise LoiLuat(f"{ma} already has a worktree: {duong}")
+
+
 def lenh_mo(project, args):
-    slug, plan, ban_do = _boi_canh_ban_do(project)
+    slug, _plan, ban_do = _boi_canh_ban_do(project)
     ma = args.task
     if ma not in ban_do["tasks"]:
         raise LoiLuat(f"The map holds no task {ma}.")
@@ -1497,20 +2315,16 @@ def lenh_mo(project, args):
         return 0
     if not _la_repo(project):
         raise LoiLuat("This directory is not a git repo — no worktree can be opened.")
+    reuse = _effective_reuse(project, args)
+    _ensure_no_open_task_wt(project, slug, ma)
+    so_wt.kiem_ghi_duoc(project)
     tich_hop, _ = _bao_dam_tich_hop(project, slug)
     nhanh = _ten_nhanh(slug, ma)
-    duong = _duong_worktree(project, slug, ma.lower())
-    if os.path.isdir(duong):
-        raise LoiLuat(f"{ma} already has a worktree: {duong}")
-    # BEFORE git touches anything: a worktree opened against a ledger that cannot be
-    # written is invisible to `soat` and to the qc gate — exactly the orphan this
-    # request exists to abolish.
-    so_wt.kiem_ghi_duoc(project)
-    if not _co_nhanh(project, nhanh):
-        _git(project, "branch", nhanh, tich_hop)
-    os.makedirs(os.path.dirname(duong), exist_ok=True)
-    _git(project, "worktree", "add", duong, nhanh)
-    # Only AFTER git succeeded: a row written any earlier is a row that lies.
+    duong = (
+        _open_pooled_worktree(project, slug, ma, nhanh, tich_hop)
+        if reuse
+        else _open_standard_worktree(project, slug, ma, nhanh, tich_hop)
+    )
     so_wt.mo_dong(project, slug, ma, nhanh, duong)
     so_wt.ghi_md(project)
     junctions = _tao_ntfs_junction_sharing(project, duong)
@@ -1620,7 +2434,7 @@ def _kiem_test_cua_task(project, slug, ma, nhanh):
     task = _task_theo_ma(project, ma)
     if task is None:                       # a raw branch name, no task line to read
         return None, None
-    duong = _duong_worktree(project, slug, str(ma).lower())
+    duong = _duong_worktree_active(project, slug, ma)
     ma_thoat, lenh, ra = chay_test_task(duong, task)
     if ma_thoat is None:
         _log(f"check {nhanh} → PLAN error, no test command")
@@ -1647,17 +2461,23 @@ def lenh_kiem(project, args):
     xung_dot, file_dung = _do_xung_dot(project, tich_hop, nhanh)
     _log(f"check {nhanh} → {'CONFLICT' if xung_dot else 'clean'}")
     if xung_dot:
+        _evict_check_cache_entry(project, slug, args.task)
         print(f"CONFLICT: {nhanh} does not merge cleanly into {tich_hop}")
         for duong in file_dung:
             print(f"  {duong}")
         print("How to fix: resolve it inside the task's worktree, then run `kiem` again.")
         return 1
-    # The sub-agent's own `TICK-READY` is its own claim. Verify it here instead: run the
-    # task's `Test:` inside its worktree, so nothing unproven reaches the integration branch.
     ly_do, lenh = _kiem_test_cua_task(project, slug, args.task, nhanh)
     if ly_do is not None:
+        _evict_check_cache_entry(project, slug, args.task)
         return 1
     if lenh:
+        duong_wt = _duong_worktree_active(project, slug, args.task)
+        if not os.path.isdir(duong_wt) or _sach(duong_wt):
+            _write_check_cache_entry(project, slug, args.task, nhanh, tich_hop)
+        else:
+            _log(f"check {nhanh} → dirty worktree; skipping check-cache write")
+            _evict_check_cache_entry(project, slug, args.task)
         print(f"Test of {args.task} passed: `{lenh}`")
     print(f"Clean: {nhanh} merges into {tich_hop}.")
     return 0
@@ -1670,7 +2490,7 @@ def _rebase_len_tich_hop(project, slug, ma, nhanh, tich_hop):
     human can look afterwards. A failing rebase is aborted immediately — a worktree left in
     the middle of a rebase is worse than no rebase at all.
     """
-    duong = _duong_worktree(project, slug, str(ma).lower())
+    duong = _duong_worktree_active(project, slug, ma)
     if not os.path.isdir(duong):
         return None                              # nothing checked out to rebase
     if _git(project, "merge-base", "--is-ancestor", tich_hop, nhanh,
@@ -1685,6 +2505,95 @@ def _rebase_len_tich_hop(project, slug, ma, nhanh, tich_hop):
     return None
 
 
+def _run_hop_gates(
+    project: str, slug: str, ma: str, nhanh: str, tich_hop: str, duong_wt: str, reuse_cache: bool
+) -> bool:
+    """Run rebase, merge-tree conflict check, and check-cache-aware Test gate."""
+    loi_rebase = _rebase_len_tich_hop(project, slug, ma, nhanh, tich_hop)
+    if loi_rebase is not None:
+        _log(f"merge {nhanh} → BLOCKED by a failed rebase")
+        _loi(f"BLOCKED: {nhanh} does not rebase onto {tich_hop} — the rebase was aborted, "
+             f"the worktree is back where it was.")
+        _loi(loi_rebase.strip()[-2000:])
+        _loi(f"Run `python3 scripts/tdq_team.py check {ma}` once it is settled.")
+        _in_goi_y([{"ma_task": ma, "nhanh": nhanh, "ly_do": "rebase-hong", "duong_dan": duong_wt}])
+        return False
+    xung_dot, file_dung = _do_xung_dot(project, tich_hop, nhanh)
+    if xung_dot:
+        _log(f"merge {nhanh} → BLOCKED by a conflict")
+        _loi(f"BLOCKED: {nhanh} conflicts with {tich_hop} at "
+             f"{', '.join(file_dung) or '(file unknown)'}.")
+        _loi(f"Run `python3 scripts/tdq_team.py check {ma}` for the detail, merge only once it is resolved.")
+        _in_goi_y([{"ma_task": ma, "nhanh": nhanh, "ly_do": "xung-dot", "duong_dan": duong_wt}])
+        return False
+    if reuse_cache and _check_cache_hit(project, slug, ma, nhanh, tich_hop, duong_wt):
+        _log(f"merge {nhanh} → check-cache HIT (skipping duplicate Test:)")
+        print(f"Check-cache HIT for {ma}: skipped duplicate Test:")
+        return True
+    ly_do, _lenh = _kiem_test_cua_task(project, slug, ma, nhanh)
+    if ly_do is not None:
+        _log(f"merge {nhanh} → BLOCKED by a red test ({ly_do})")
+        _loi(f"BLOCKED: {nhanh} is NOT merged — fix it in the worktree, then run "
+             f"`python3 scripts/tdq_team.py check {ma}` again.")
+        _in_goi_y([{"ma_task": ma, "nhanh": nhanh, "ly_do": f"test-{ly_do}", "duong_dan": duong_wt}])
+        return False
+    return True
+
+
+def _release_pooled_worktree(
+    project: str, slug: str, ma: str, nhanh: str, duong: str, tich_hop: str, reuse_pool: bool
+) -> dict | None:
+    """Release a clean pooled slot back to free (reuse) or remove it."""
+    chan = _ly_do_chan(project, ma, nhanh, duong, tich_hop)
+    if chan is not None:
+        _update_pool_slot(project, duong, "quarantined", slug=slug, ma_task=ma, nhanh=nhanh)
+        so_wt.ghi_md(project)
+        return chan
+    if reuse_pool:
+        _git(duong, "checkout", "--detach", tich_hop)
+        _git(duong, "reset", "--hard")
+        _git(duong, "clean", "-fd")
+        if _co_nhanh(project, nhanh) and nhanh != tich_hop:
+            _git(project, "branch", "-D", nhanh, check=False)
+        _update_pool_slot(project, duong, "free")
+        so_wt.dong_dong(project, slug, ma, "pooled")
+        so_wt.ghi_md(project)
+        _log(f"released {ma} → pooled worktree {duong} free, branch {nhanh} deleted")
+        print(f"Released pooled worktree ({duong}), branch {nhanh} deleted.")
+        return None
+    chan_rm = _thu_don(project, slug, ma, nhanh, duong, tich_hop)
+    so_wt.ghi_md(project)
+    if chan_rm is None:
+        _update_pool_slot(project, duong, "free", remove=True)
+        print(f"Cleaned up: worktree removed, branch {nhanh} deleted.")
+        return None
+    _update_pool_slot(project, duong, "quarantined", slug=slug, ma_task=ma, nhanh=nhanh)
+    return chan_rm
+
+
+def _finish_hop_cleanup(
+    project: str, slug: str, ma: str, nhanh: str, duong: str, tich_hop: str, reuse_pool: bool
+) -> int:
+    """Clean or release the merged worktree back to the pool and update ledger."""
+    if not os.path.isdir(duong):
+        so_wt.dong_dong(project, slug, ma, "bien-mat")
+        so_wt.ghi_md(project)
+        _update_pool_slot(project, duong, "free", remove=True)
+        return 0
+    if _is_pooled_worktree(project, duong):
+        chan = _release_pooled_worktree(project, slug, ma, nhanh, duong, tich_hop, reuse_pool)
+        if chan is not None:
+            _in_goi_y([chan])
+        return 0
+    chan = _thu_don(project, slug, ma, nhanh, duong, tich_hop)
+    so_wt.ghi_md(project)
+    if chan is None:
+        print(f"Cleaned up: worktree removed, branch {nhanh} deleted.")
+        return 0
+    _in_goi_y([chan])
+    return 0
+
+
 def lenh_hop(project, args):
     slug, _plan, ban_do = _boi_canh_ban_do(project)
     if not _la_repo(project):
@@ -1693,67 +2602,26 @@ def lenh_hop(project, args):
     nhanh = _nhanh_cua(project, slug, ban_do, args.task)
     if not _co_nhanh(project, nhanh):
         raise LoiLuat(f"No branch {nhanh}.")
-    # Merging into the request branch means merging into the leader's own working tree. Doing
-    # that on top of uncommitted work is how a merge eats changes nobody asked it to touch —
-    # the same rule the intake step and the report step follow: stop, name the files, ask.
     ban = _thay_doi_da_theo_doi(project) if duong_tich_hop == project else ""
     if ban:
         raise LoiLuat(
             f"Tracked files are modified, so {nhanh} cannot be merged into {tich_hop} yet — "
             f"`merge --no-ff` would sweep them into the merge commit. Commit or set them "
             f"aside, then run merge again:\n{ban}")
-    # Gap H2: the branch was opened at the start of the wave, so by the time the second agent
-    # merges, its base is already old. Rebase onto the current integration tip FIRST, in the
-    # task's own worktree, so every merge accounts for everything that landed before it.
-    loi_rebase = _rebase_len_tich_hop(project, slug, args.task, nhanh, tich_hop)
-    if loi_rebase is not None:
-        _log(f"merge {nhanh} → BLOCKED by a failed rebase")
-        _loi(f"BLOCKED: {nhanh} does not rebase onto {tich_hop} — the rebase was aborted, "
-             f"the worktree is back where it was.")
-        _loi(loi_rebase.strip()[-2000:])
-        _loi(f"Run `python3 scripts/tdq_team.py check {args.task}` once it is settled.")
-        _in_goi_y([{"ma_task": args.task, "nhanh": nhanh, "ly_do": "rebase-hong",
-                    "duong_dan": _duong_worktree(project, slug, args.task.lower())}])
+    team_cfg = tdq_config.resolve_team_config(project)
+    duong = _duong_worktree_active(project, slug, args.task)
+    if not _run_hop_gates(
+        project, slug, args.task, nhanh, tich_hop, duong, bool(team_cfg.get("reuse_check_cache", True))
+    ):
         return 1
-    xung_dot, file_dung = _do_xung_dot(project, tich_hop, nhanh)
-    if xung_dot:
-        _log(f"merge {nhanh} → BLOCKED by a conflict")
-        _loi(f"BLOCKED: {nhanh} conflicts with {tich_hop} at "
-             f"{', '.join(file_dung) or '(file unknown)'}.")
-        _loi(f"Run `python3 scripts/tdq_team.py check {args.task}` for the detail, "
-             f"merge only once it is resolved.")
-        _in_goi_y([{"ma_task": args.task, "nhanh": nhanh, "ly_do": "xung-dot",
-                    "duong_dan": _duong_worktree(project, slug, args.task.lower())}])
-        return 1
-    # The branch merges cleanly — but clean is not the same as correct. Verify the task's own
-    # test before the integration branch takes a single commit.
-    ly_do, _lenh = _kiem_test_cua_task(project, slug, args.task, nhanh)
-    if ly_do is not None:
-        _log(f"merge {nhanh} → BLOCKED by a red test ({ly_do})")
-        _loi(f"BLOCKED: {nhanh} is NOT merged — fix it in the worktree, then run "
-             f"`python3 scripts/tdq_team.py check {args.task}` again.")
-        _in_goi_y([{"ma_task": args.task, "nhanh": nhanh, "ly_do": f"test-{ly_do}",
-                    "duong_dan": _duong_worktree(project, slug, args.task.lower())}])
-        return 1
-    # rerere: a conflict repeating across waves is remembered with its resolution (research §2).
     _git(project, "config", "rerere.enabled", "true")
-    _git(duong_tich_hop, "merge", "--no-ff", "-m",
-         f"merge {nhanh} into {tich_hop}", nhanh)
+    _git(duong_tich_hop, "merge", "--no-ff", "-m", f"merge {nhanh} into {tich_hop}", nhanh)
+    _evict_check_cache_entry(project, slug, args.task)
     _log(f"merge {nhanh} → into {tich_hop}")
     print(f"Merged {nhanh} into {tich_hop}.")
     print(f"Gathered on: {tich_hop} ({duong_tich_hop})")
-    duong = _duong_worktree(project, slug, args.task.lower())
-    if not os.path.isdir(duong):
-        so_wt.dong_dong(project, slug, args.task, "bien-mat")
-        so_wt.ghi_md(project)
-        return 0
-    chan = _thu_don(project, slug, args.task, nhanh, duong, tich_hop)
-    so_wt.ghi_md(project)
-    if chan is None:
-        print(f"Cleaned up: worktree removed, branch {nhanh} deleted.")
-        return 0
-    _in_goi_y([chan])
-    return 0
+    reuse_pool = _effective_reuse(project, args)
+    return _finish_hop_cleanup(project, slug, args.task, nhanh, duong, tich_hop, reuse_pool)
 
 
 def _kich_thuoc(duong):
@@ -1781,67 +2649,109 @@ def _tuoi_ngay(tao_luc):
         return 0
 
 
-def lenh_soat(project, args):
-    """Sweep every worktree the ledger knows about, across ALL requests.
+def _prune_missing_pool_slots(project: str) -> None:
+    """Remove pool entries whose slot directory no longer exists on disk."""
+    pool_path = _pool_json_path(project)
+    if not os.path.isfile(pool_path):
+        return
+    with _ntfs_lock(pool_path + ".lock"):
+        pool_data = _read_pool_unlocked(pool_path)
+        kept = [
+            s for s in pool_data["slots"]
+            if s.get("path") and os.path.isdir(str(s["path"]))
+        ]
+        if len(kept) != len(pool_data["slots"]):
+            pool_data["slots"] = kept
+            _write_pool_unlocked(pool_path, pool_data)
 
-    Why across all requests and not just the open one: `don` only ever saw the current
-    slug, so a worktree of a finished request could never be reached again — that is the
-    exact way disk usage grows without anyone noticing.
-    """
-    if not _la_repo(project):
-        raise LoiLuat("This directory is not a git repo.")
-    goc = os.path.realpath(_thu_muc_goc_worktree(project))
-    dong = so_wt.dong_mo(project)
 
-    # A row whose directory is gone was cleaned by hand; close it instead of nagging.
+def _sweep_one_open_row(
+    project: str, ban_ghi: dict, do_clean: bool, canh_bao: list[str], goi_y: list[dict]
+) -> int:
+    duong, nhanh, slug = ban_ghi["duong_dan"], ban_ghi["nhanh"], ban_ghi["slug"]
+    ma = ban_ghi["ma_task"]
+    tich_hop = _nhanh_tich_hop(project, slug)
+    byte = _kich_thuoc(duong)
+    tuoi = _tuoi_ngay(ban_ghi.get("tao_luc"))
+    print(
+        f"| {ma} | {slug} | {duong} | {tuoi} | "
+        f"{_doc_mb(byte):.1f} | {'yes' if _sach(duong) else 'no'} | "
+        f"{'yes' if _da_merge(project, nhanh, tich_hop) else 'no'} |"
+    )
+    if tuoi > so_wt.TRAN_TUOI_NGAY:
+        canh_bao.append(f"WARNING: {ma} is {tuoi} days old (threshold {so_wt.TRAN_TUOI_NGAY} days) — clean it up.")
+    if not do_clean:
+        chan = _ly_do_chan(project, ma, nhanh, duong, tich_hop)
+        if chan is not None:
+            goi_y.append(chan)
+        return byte
+    chan = _thu_don(project, slug, ma, nhanh, duong, tich_hop)
+    if chan is None:
+        print(f"  cleaned: {ma}")
+        if _is_pooled_worktree(project, duong):
+            _update_pool_slot(project, duong, "free", remove=True)
+        return 0
+    if _is_pooled_worktree(project, duong):
+        _update_pool_slot(project, duong, "quarantined", slug=slug, ma_task=ma, nhanh=nhanh)
+    goi_y.append(chan)
+    return byte
+
+
+def _sweep_open_rows(project: str, con_lai: list[dict], do_clean: bool) -> tuple[list[str], list[dict], int]:
+    canh_bao, goi_y, tong_byte = [], [], 0
+    print("| Task | Request | Path | Age (days) | Size (MB) | Clean? | Merged? |")
+    print("|---|---|---|---|---|---|---|")
+    for ban_ghi in con_lai:
+        tong_byte += _sweep_one_open_row(project, ban_ghi, do_clean, canh_bao, goi_y)
+    if not con_lai:
+        print("(the ledger holds no open worktree)")
+    return canh_bao, goi_y, tong_byte
+
+
+def _sweep_untracked_dirs(
+    project: str, la: list[dict], do_clean: bool, goi_y: list[dict]
+) -> None:
+    if not la:
+        return
+    print("\nIn scope, no ledger row:")
+    for w in la:
+        duong = w["duong_dan"]
+        print(f"  {duong}")
+        if not do_clean:
+            continue
+        chan = _ly_do_chan_thu_muc(project, os.path.basename(duong), w.get("nhanh", ""), duong)
+        if chan is None:
+            loi = _go_thu_muc(project, duong)
+            if loi is None:
+                print(f"  cleaned: {duong}")
+                if _is_pooled_worktree(project, duong):
+                    _update_pool_slot(project, duong, "free", remove=True)
+                continue
+            chan = _ly_do_tu_choi(project, os.path.basename(duong), w.get("nhanh", ""), duong, loi[0])
+        if _is_pooled_worktree(project, duong):
+            _update_pool_slot(project, duong, "quarantined")
+        goi_y.append(chan)
+    if do_clean:
+        _git(project, "worktree", "prune")
+
+
+def _collect_open_rows_for_sweep(project: str) -> list[dict]:
     con_lai, da_dong = [], 0
-    for ban_ghi in dong:
+    for ban_ghi in so_wt.dong_mo(project):
         duong = ban_ghi.get("duong_dan")
         if duong and os.path.isdir(duong):
             con_lai.append(ban_ghi)
             continue
-        # A row with no path can never be acted on, and it would keep the qc gate shut
-        # forever. Close it — losing a broken row beats deadlocking the workflow.
         ly_do = "bien-mat" if duong else "thieu-duong-dan"
         so_wt.dong_dong(project, ban_ghi.get("slug"), ban_ghi.get("ma_task"), ly_do)
         da_dong += 1
         print(f"closed row {ban_ghi.get('ma_task')}: {ly_do}")
     if da_dong:
-        # Without prune git keeps the dead entry in .git/worktrees and refuses to open
-        # the same task again.
         _git(project, "worktree", "prune")
+    return con_lai
 
-    canh_bao, goi_y, tong_byte = [], [], 0
-    print("| Task | Request | Path | Age (days) | Size (MB) | Clean? | Merged? |")
-    print("|---|---|---|---|---|---|---|")
-    for ban_ghi in con_lai:
-        duong, nhanh, slug = ban_ghi["duong_dan"], ban_ghi["nhanh"], ban_ghi["slug"]
-        tich_hop = _nhanh_tich_hop(project, slug)
-        byte = _kich_thuoc(duong)
-        tong_byte += byte
-        tuoi = _tuoi_ngay(ban_ghi.get("tao_luc"))
-        sach = _sach(duong)
-        merged = _da_merge(project, nhanh, tich_hop)
-        print(f"| {ban_ghi['ma_task']} | {slug} | {duong} | {tuoi} | "
-              f"{_doc_mb(byte):.1f} | {'yes' if sach else 'no'} | "
-              f"{'yes' if merged else 'no'} |")
-        if tuoi > so_wt.TRAN_TUOI_NGAY:
-            canh_bao.append(f"WARNING: {ban_ghi['ma_task']} is {tuoi} days old "
-                            f"(threshold {so_wt.TRAN_TUOI_NGAY} days) — clean it up.")
-        if args.don:
-            chan = _thu_don(project, slug, ban_ghi["ma_task"], nhanh, duong, tich_hop)
-            if chan is None:
-                print(f"  cleaned: {ban_ghi['ma_task']}")
-                tong_byte -= byte
-                continue
-            goi_y.append(chan)
-        else:
-            chan = _ly_do_chan(project, ban_ghi["ma_task"], nhanh, duong, tich_hop)
-            if chan is not None:
-                goi_y.append(chan)
-    if not con_lai:
-        print("(the ledger holds no open worktree)")
 
+def _partition_untracked_worktrees(project: str, goc: str, con_lai: list[dict]) -> tuple[list[str], list[dict]]:
     biet = {os.path.realpath(d["duong_dan"]) for d in con_lai if d.get("duong_dan")}
     ngoai, la = [], []
     for w in _liet_ke_worktree(project)[1:]:
@@ -1850,47 +2760,156 @@ def lenh_soat(project, args):
             ngoai.append(w["duong_dan"])
         elif that not in biet:
             la.append(w)
-    if la:
-        # The integration worktree lands here, and so does anything left behind by an
-        # older version of this tool. In scope, so it is cleaned — but only its
-        # DIRECTORY: the integration branch is what holds the merged work (decision D5).
-        print("")
-        print("In scope, no ledger row:")
-        for w in la:
-            duong = w["duong_dan"]
-            print(f"  {duong}")
-            if not args.don:
-                continue
-            chan = _ly_do_chan_thu_muc(project, os.path.basename(duong),
-                                       w.get("nhanh", ""), duong)
-            if chan is None:
-                loi = _go_thu_muc(project, duong)
-                if loi is None:
-                    print(f"  cleaned: {duong}")
-                    continue
-                chan = _ly_do_tu_choi(project, os.path.basename(duong),
-                                      w.get("nhanh", ""), duong, loi[0])
-            goi_y.append(chan)
-        _git(project, "worktree", "prune")
+    return ngoai, la
+
+
+def _print_sweep_tail(
+    project: str, goc: str, ngoai: list[str], canh_bao: list[str], goi_y: list[dict], tong_byte: int, open_count: int
+) -> None:
     if ngoai:
-        print("")
-        print("Out of scope (listed only, never removed — they live outside "
-              f"{goc}):")
+        print(f"\nOut of scope (listed only, never removed — they live outside {goc}):")
         for duong in ngoai:
             print(f"  {duong}")
-
     if _doc_mb(tong_byte) > so_wt.TRAN_TONG_MB:
-        canh_bao.append(f"WARNING: worktrees take {_doc_mb(tong_byte):.0f} MB "
-                        f"(threshold {so_wt.TRAN_TONG_MB} MB) — clean them up.")
+        canh_bao.append(f"WARNING: worktrees take {_doc_mb(tong_byte):.0f} MB (threshold {so_wt.TRAN_TONG_MB} MB) — clean them up.")
     so_wt.ghi_md(project)
-    _log(f"sweep → {len(con_lai)} open · {_doc_mb(tong_byte):.1f} MB · "
-         f"{len(goi_y)} kept back")
+    _log(f"sweep → {open_count} open · {_doc_mb(tong_byte):.1f} MB · {len(goi_y)} kept back")
     for dong_canh in canh_bao:
         print(dong_canh)
     _in_goi_y(goi_y)
-    # Spec §2 output 4: a dirty worktree exits non-zero. Not merged yet is a normal state
-    # of a running wave, so it is reported without failing the command.
-    return 1 if any(m["ly_do"] in ("ban", "bo-qua") for m in goi_y) else 0
+
+
+def lenh_soat(project, args):
+    """Sweep every worktree the ledger knows about, across ALL requests."""
+    if not _la_repo(project):
+        raise LoiLuat("This directory is not a git repo.")
+    goc = os.path.realpath(_thu_muc_goc_worktree(project))
+    con_lai = _collect_open_rows_for_sweep(project)
+    canh_bao, goi_y, tong_byte = _sweep_open_rows(project, con_lai, args.don)
+    ngoai, la = _partition_untracked_worktrees(project, goc, con_lai)
+    _sweep_untracked_dirs(project, la, args.don, goi_y)
+    if args.don:
+        _prune_missing_pool_slots(project)
+    _print_sweep_tail(project, goc, ngoai, canh_bao, goi_y, tong_byte, len(con_lai))
+    for item in goi_y:
+        if item["ly_do"] in ("ban", "bo-qua"):
+            return 1
+    return 0
+
+
+def _close_slot_row_if_named(project: str, slot: dict, reason: str) -> None:
+    s_slug = str(slot.get("slug") or "")
+    s_task = str(slot.get("ma_task") or "")
+    if s_slug and s_task:
+        so_wt.dong_dong(project, s_slug, s_task, reason)
+
+
+def _try_remove_pool_slot_dir(project: str, slot: dict, slot_id: str, slot_path: str) -> dict | None:
+    """Return blocking suggestion if `slot_path` cannot be removed cleanly, else None."""
+    nhanh = str(slot.get("nhanh") or "")
+    chan = _ly_do_chan_thu_muc(project, slot_id, nhanh, slot_path)
+    if chan is not None:
+        return chan
+    loi = _go_thu_muc(project, slot_path)
+    if loi is None:
+        _close_slot_row_if_named(project, slot, "cleaned")
+        return None
+    return _ly_do_tu_choi(project, slot_id, nhanh, slot_path, loi[0])
+
+
+def _reclaim_single_pool_slot(project: str, slot: dict, current_slug: str, giu: list[dict]) -> tuple[bool, int]:
+    """Try reclaiming one pool slot; returns (keep_in_json, removed_count)."""
+    slot_path = str(slot.get("path") or "")
+    s_slug = str(slot.get("slug") or "")
+    if slot.get("status") == "in_use" and s_slug and s_slug != current_slug:
+        return True, 0
+    if not slot_path or not os.path.isdir(slot_path):
+        _close_slot_row_if_named(project, slot, "bien-mat")
+        return False, 0
+    slot_id = str(slot.get("slot_id") or os.path.basename(slot_path))
+    chan = _try_remove_pool_slot_dir(project, slot, slot_id, slot_path)
+    if chan is None:
+        return False, 1
+    slot["status"] = "quarantined"
+    slot["updated_at"] = _now_iso_sec()
+    giu.append(chan)
+    return True, 0
+
+
+def _reclaim_untracked_pool_wts(project: str, pool_root: str, seen_paths: set[str], giu: list[dict]) -> int:
+    removed = 0
+    real_pool = os.path.realpath(pool_root)
+    for w in _liet_ke_worktree(project)[1:]:
+        that = os.path.realpath(w["duong_dan"])
+        if not that.startswith(real_pool + os.sep) or that in seen_paths:
+            continue
+        duong = w["duong_dan"]
+        chan = _ly_do_chan_thu_muc(project, os.path.basename(duong), "", duong)
+        if chan is not None:
+            giu.append(chan)
+        elif _go_thu_muc(project, duong) is None:
+            removed += 1
+    return removed
+
+
+def _reclaim_pool_slots(project: str, current_slug: str, giu: list[dict]) -> int:
+    """Reclaim clean/missing `_pool/slot-*` directories and update `worktree-pool.json`."""
+    pool_path = _pool_json_path(project)
+    pool_root = _pool_root_dir(project)
+    if not os.path.isfile(pool_path) and not os.path.isdir(pool_root):
+        return 0
+    removed = 0
+    seen_paths: set[str] = set()
+    if os.path.isfile(pool_path):
+        with _ntfs_lock(pool_path + ".lock"):
+            pool_data = _read_pool_unlocked(pool_path)
+            kept: list[dict] = []
+            for slot in pool_data["slots"]:
+                sp = str(slot.get("path") or "")
+                if sp:
+                    seen_paths.add(os.path.realpath(sp))
+                keep, inc = _reclaim_single_pool_slot(project, slot, current_slug, giu)
+                removed += inc
+                if keep:
+                    kept.append(slot)
+            pool_data["slots"] = kept
+            _write_pool_unlocked(pool_path, pool_data)
+    return removed + _reclaim_untracked_pool_wts(project, pool_root, seen_paths, giu)
+
+
+def _clean_single_task(project: str, slug: str, task: str, reuse: bool) -> int:
+    duong = _duong_worktree_active(project, slug, task)
+    nhanh = _ten_nhanh(slug, task)
+    tich_hop = _nhanh_tich_hop(project, slug)
+    if not os.path.isdir(duong):
+        so_wt.dong_dong(project, slug, task, "bien-mat")
+        so_wt.ghi_md(project)
+        _update_pool_slot(project, duong, "free", remove=True)
+        if reuse:
+            giu: list[dict] = []
+            _reclaim_pool_slots(project, slug, giu)
+            _git(project, "worktree", "prune")
+            _in_goi_y(giu)
+        print(f"Worktree for {task} already cleaned.")
+        _log(f"clean {task} → already cleaned")
+        return 0
+    chan = _thu_don(project, slug, task, nhanh, duong, tich_hop)
+    so_wt.ghi_md(project)
+    if _is_pooled_worktree(project, duong):
+        if chan is None:
+            _update_pool_slot(project, duong, "free", remove=True)
+        else:
+            _update_pool_slot(project, duong, "quarantined", slug=slug, ma_task=task, nhanh=nhanh)
+    if reuse:
+        giu_extra: list[dict] = []
+        _reclaim_pool_slots(project, slug, giu_extra)
+        _git(project, "worktree", "prune")
+        _in_goi_y(giu_extra)
+    if chan is not None:
+        _in_goi_y([chan])
+        return 1
+    print(f"Removed worktree of {task}, pruned.")
+    return 0
 
 
 def lenh_don(project, args):
@@ -1898,48 +2917,29 @@ def lenh_don(project, args):
     if not _la_repo(project):
         raise LoiLuat("This directory is not a git repo.")
     task = getattr(args, "task", None)
+    reuse = bool(getattr(args, "reuse", False))
     if task:
-        duong = _duong_worktree(project, slug, task.lower())
-        nhanh = _ten_nhanh(slug, task)
-        tich_hop = _nhanh_tich_hop(project, slug)
-        if not os.path.isdir(duong):
-            so_wt.dong_dong(project, slug, task, "bien-mat")
-            so_wt.ghi_md(project)
-            print(f"Worktree for {task} already cleaned.")
-            _log(f"clean {task} → already cleaned")
-            return 0
-        chan = _thu_don(project, slug, task, nhanh, duong, tich_hop)
-        so_wt.ghi_md(project)
-        if chan is not None:
-            _in_goi_y([chan])
-            return 1
-        print(f"Removed worktree of {task}, pruned.")
-        return 0
+        return _clean_single_task(project, slug, task, reuse)
     goc = os.path.join(_thu_muc_goc_worktree(project), slug)
     ra = _git(project, "worktree", "list", "--porcelain").stdout
     duong_list = [d.split(" ", 1)[1] for d in ra.splitlines() if d.startswith("worktree ")]
-    da_go = 0
-    # realpath on both sides: on macOS `/var` is a symlink of `/private/var`, so comparing
-    # by abspath misses and `don` silently removes nothing.
+    da_go, giu = 0, []
     goc_that = os.path.realpath(goc)
-    giu = []
     for duong in duong_list:
-        if os.path.realpath(duong).startswith(goc_that):
-            # An end-of-wave cleanup must never be the thing that eats work nobody
-            # committed yet: keep it, name it, let the user decide.
-            chan = _ly_do_chan_thu_muc(project, os.path.basename(duong), "", duong)
-            if chan is not None:
-                giu.append(chan)
-                continue
-            # `git worktree remove`, NOT `rm -rf`: deleting by hand leaves junk in
-            # .git/worktrees and git still thinks the worktree is alive (research §2).
-            loi = _go_thu_muc(project, duong)
-            if loi is not None:
-                giu.append(_ly_do_tu_choi(project, os.path.basename(duong), "",
-                                          duong, loi[0]))
-                continue
-            da_go += 1
+        if not os.path.realpath(duong).startswith(goc_that):
+            continue
+        chan = _ly_do_chan_thu_muc(project, os.path.basename(duong), "", duong)
+        if chan is not None:
+            giu.append(chan)
+            continue
+        loi = _go_thu_muc(project, duong)
+        if loi is not None:
+            giu.append(_ly_do_tu_choi(project, os.path.basename(duong), "", duong, loi[0]))
+            continue
+        da_go += 1
+    da_go += _reclaim_pool_slots(project, slug, giu)
     _git(project, "worktree", "prune")
+    so_wt.ghi_md(project)
     _log(f"clean → removed {da_go} worktree(s), kept {len(giu)}")
     print(f"Removed {da_go} worktree(s) of {slug}, pruned.")
     _in_goi_y(giu)
@@ -2094,7 +3094,7 @@ def lenh_go(project, args):
         raise LoiLuat(f"No branch {nhanh}. Open it first: "
                       f"python3 scripts/tdq_team.py open {args.task}")
     xung_dot, file_dung = _do_xung_dot(project, tich_hop, nhanh)
-    duong_wt = _duong_worktree(project, slug, str(args.task).lower())
+    duong_wt = _duong_worktree_active(project, slug, args.task)
     print(f"Branch:      {nhanh}")
     print(f"Integration: {tich_hop}")
     print(f"Worktree:    {duong_wt}")
@@ -2880,9 +3880,8 @@ def _extract_mini_spec_fields(task):
 
 
 def _build_packet_payload(project, slug, task, tasks, ban_do):
-    goc = os.environ.get("TDQ_WORKTREE_DIR") or os.path.join(project, ".tdq-worktrees")
     wt_dir = (
-        os.path.join(goc, slug, task.ma.lower())
+        _duong_worktree_active(project, slug, task.ma)
         if task.worktree_required
         else "(no_worktree — root cwd, write ONLY artifact shards)"
     )
@@ -3213,6 +4212,53 @@ LENH = {
 BANG_TEN = tdq_ten_lenh.BANG_DOI_TEN["tdq_team.py"]
 
 
+def _configure_subparser_args(ten: str, con) -> None:
+    if ten in ("open", "check", "merge", "resolve"):
+        con.add_argument("task", help="task code (T1.1) or the full branch name")
+    if ten in ("open", "merge"):
+        con.add_argument("--reuse", action="store_true", default=False, help="opt in to reusable worktree pool slots")
+    if ten == "packet":
+        con.add_argument("task", help="task code (T1.1)")
+        con.add_argument("--plan", default=None, help="path to the plan markdown file")
+        con.add_argument("--format", choices=("md", "json"), default="md", help="output format (md or json)")
+    if ten == "clean":
+        con.add_argument("task", nargs="?", default=None, help="optional task code (T1.1) or branch name to clean")
+        con.add_argument("--reuse", action="store_true", default=False, help="reclaim clean reusable pool worktree slots")
+    if ten == "sweep":
+        con.add_argument("--clean", "--don", dest="don", action="store_true", help="also remove every worktree that passes all 3 conditions")
+
+
+def _configure_runtime_subparser(ten: str, con) -> None:
+    if ten == "validate-handoff":
+        con.add_argument("--file", default=None, help="path to JSON or text handoff file")
+        con.add_argument("--text", default=None, help="raw handoff JSON or 7-line digest string")
+        con.add_argument("--json", action="store_true", help="emit JSON verdict output")
+    elif ten == "blackboard":
+        con.add_argument("action", nargs="?", choices=("read", "record", "clear"), default="read")
+        con.add_argument("--slug", default=None, help="request slug (default: active_request)")
+        con.add_argument("--task", default=None, help="task ID filter or target")
+        con.add_argument("--status", default=None, help="entry status (done|failed|blocked)")
+        con.add_argument("--summary", default="", help="short status summary")
+        con.add_argument("--role", default="unknown", help="agent role name")
+        con.add_argument("--model", default="", help="model ID used")
+        con.add_argument("--error", default="", help="error diagnostic snippet")
+        con.add_argument("--json", action="store_true", help="emit JSON output")
+    elif ten == "evidence":
+        con.add_argument("action", choices=("add", "merge", "render"), help="evidence action")
+        con.add_argument("--slug", default=None, help="request slug (default: active_request)")
+        con.add_argument("--shard", default="", help="optional worker shard ID (writes <shard>.ev.jsonl)")
+        con.add_argument("--claim", default="", help="claim summary text")
+        con.add_argument("--claim-file", default=None, help="UTF-8 file path containing claim text")
+        con.add_argument("--source", default="", help="file:line or URL+ts citation")
+        con.add_argument("--excerpt", default="", help="optional supporting excerpt")
+        con.add_argument("--excerpt-file", default=None, help="UTF-8 file path containing excerpt")
+        con.add_argument("--confidence", default="medium", choices=("high", "medium", "low"))
+        con.add_argument("--role", default="unknown", help="worker role name")
+        con.add_argument("--status", default="confirmed", choices=("confirmed", "disputed", "open"))
+        con.add_argument("--out", default=None, help="optional output path for render")
+        con.add_argument("--json", action="store_true", help="emit JSON output")
+
+
 def build_parser():
     p = argparse.ArgumentParser(
         prog="tdq_team.py",
@@ -3220,47 +4266,8 @@ def build_parser():
     sub = p.add_subparsers(dest="lenh")
     for ten, (_ham, mo_ta) in LENH.items():
         con = sub.add_parser(ten, help=mo_ta)
-        if ten in ("open", "check", "merge", "resolve"):
-            con.add_argument("task", help="task code (T1.1) or the full branch name")
-        if ten == "packet":
-            con.add_argument("task", help="task code (T1.1)")
-            con.add_argument("--plan", default=None, help="path to the plan markdown file")
-            con.add_argument("--format", choices=("md", "json"), default="md",
-                             help="output format (md or json)")
-        if ten == "validate-handoff":
-            con.add_argument("--file", default=None, help="path to JSON or text handoff file")
-            con.add_argument("--text", default=None, help="raw handoff JSON or 7-line digest string")
-            con.add_argument("--json", action="store_true", help="emit JSON verdict output")
-        if ten == "blackboard":
-            con.add_argument("action", nargs="?", choices=("read", "record", "clear"), default="read")
-            con.add_argument("--slug", default=None, help="request slug (default: active_request)")
-            con.add_argument("--task", default=None, help="task ID filter or target")
-            con.add_argument("--status", default=None, help="entry status (done|failed|blocked)")
-            con.add_argument("--summary", default="", help="short status summary")
-            con.add_argument("--role", default="unknown", help="agent role name")
-            con.add_argument("--model", default="", help="model ID used")
-            con.add_argument("--error", default="", help="error diagnostic snippet")
-            con.add_argument("--json", action="store_true", help="emit JSON output")
-        if ten == "evidence":
-            con.add_argument("action", choices=("add", "merge", "render"), help="evidence action")
-            con.add_argument("--slug", default=None, help="request slug (default: active_request)")
-            con.add_argument("--shard", default="", help="optional worker shard ID (writes <shard>.ev.jsonl)")
-            con.add_argument("--claim", default="", help="claim summary text")
-            con.add_argument("--claim-file", default=None, help="UTF-8 file path containing claim text")
-            con.add_argument("--source", default="", help="file:line or URL+ts citation")
-            con.add_argument("--excerpt", default="", help="optional supporting excerpt")
-            con.add_argument("--excerpt-file", default=None, help="UTF-8 file path containing excerpt")
-            con.add_argument("--confidence", default="medium", choices=("high", "medium", "low"))
-            con.add_argument("--role", default="unknown", help="worker role name")
-            con.add_argument("--status", default="confirmed", choices=("confirmed", "disputed", "open"))
-            con.add_argument("--out", default=None, help="optional output path for render")
-            con.add_argument("--json", action="store_true", help="emit JSON output")
-        if ten == "clean":
-            con.add_argument("task", nargs="?", default=None,
-                             help="optional task code (T1.1) or branch name to clean")
-        if ten == "sweep":
-            con.add_argument("--clean", "--don", dest="don", action="store_true",
-                             help="also remove every worktree that passes all 3 conditions")
+        _configure_subparser_args(ten, con)
+        _configure_runtime_subparser(ten, con)
     return p
 
 

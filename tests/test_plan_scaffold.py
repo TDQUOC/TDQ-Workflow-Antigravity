@@ -582,6 +582,163 @@ class TestCheckWave(unittest.TestCase):
         rc_dep, errs_dep = scaffold.check_wave(plan_missing_dep, self.cwd)
         self.assertEqual(rc_dep, 1, errs_dep)
 
+    def _write_passive_import_fixture(self) -> str:
+        _write(self.cwd, "src/mod_a.py", "def helper():\n    return 1\n\ndef stable():\n    return 2\n")
+        _write(self.cwd, "src/mod_b.py", "from mod_a import stable\n\ndef use_b():\n    return stable()\n")
+        return _write(
+            self.cwd,
+            "docs/tdq/plan/2026-12-04-tcas-wave.md",
+            "\n".join([
+                "# PLAN — tcas wave",
+                "## P1 — core",
+                "- [ ] **T1.1** (e5m) Update helper — Test: `pytest`",
+                "  - Chạm: `src/mod_a.py`",  # i18n-allow
+                "  - Cần: Không",  # i18n-allow
+                "  - CONTRACT-DELTA: update helper()",
+                "- [ ] **T1.2** (e5m) Use stable — Test: `pytest`",
+                "  - Chạm: `src/mod_b.py`",  # i18n-allow
+                "  - Cần: Không",  # i18n-allow
+                "  - Giao tiếp: Consumes: stable() | Produces: use_b()",  # i18n-allow
+                "",
+            ]),
+        )
+
+    def test_check_wave_tcas_symbol_mode_keeps_wave1_and_import_mode_splits(self):
+        plan = self._write_passive_import_fixture()
+        calls: list[tuple[str | None, dict[str, int]]] = []
+        orig_chia_dot = scaffold.tdq_team.chia_dot
+        orig_env = os.environ.pop("TDQ_TCAS_MODE", None)
+
+        def spy_chia_dot(tasks, quyet_dinh, project_root=".", tcas_mode="symbol"):
+            waves = orig_chia_dot(tasks, quyet_dinh, project_root=project_root, tcas_mode=tcas_mode)
+            calls.append((tcas_mode, dict(waves)))
+            return waves
+
+        scaffold.tdq_team.chia_dot = spy_chia_dot
+        try:
+            rc_sym, errs_sym = scaffold.check_wave(plan, self.cwd)
+            self.assertEqual(rc_sym, 0, errs_sym)
+            _write(self.cwd, "docs/tdq/config.json", '{"team": {"tcas_mode": "import"}}')
+            rc_imp, errs_imp = scaffold.check_wave(plan, self.cwd)
+            self.assertEqual(rc_imp, 0, errs_imp)
+        finally:
+            scaffold.tdq_team.chia_dot = orig_chia_dot
+            if orig_env is not None:
+                os.environ["TDQ_TCAS_MODE"] = orig_env
+
+        self.assertEqual(calls[0], ("symbol", {"T1.1": 1, "T1.2": 1}))
+        self.assertEqual(calls[1], ("import", {"T1.1": 1, "T1.2": 2}))
+
+    def test_check_wave_tcas_env_override_to_import_splits_waves(self):
+        plan = self._write_passive_import_fixture()
+        orig = os.environ.get("TDQ_TCAS_MODE")
+        os.environ["TDQ_TCAS_MODE"] = "import"
+        calls: list[dict[str, int]] = []
+        orig_chia_dot = scaffold.tdq_team.chia_dot
+
+        def spy_chia_dot(tasks, quyet_dinh, project_root=".", tcas_mode="symbol"):
+            waves = orig_chia_dot(tasks, quyet_dinh, project_root=project_root, tcas_mode=tcas_mode)
+            calls.append(dict(waves))
+            return waves
+
+        scaffold.tdq_team.chia_dot = spy_chia_dot
+        try:
+            rc, errs = scaffold.check_wave(plan, self.cwd)
+            self.assertEqual(rc, 0, errs)
+        finally:
+            scaffold.tdq_team.chia_dot = orig_chia_dot
+            if orig is None:
+                os.environ.pop("TDQ_TCAS_MODE", None)
+            else:
+                os.environ["TDQ_TCAS_MODE"] = orig
+
+        self.assertEqual(calls[0], {"T1.1": 1, "T1.2": 2})
+
+    def test_check_wave_blocks_same_wave_produces_conflict_and_arity_mismatch(self):
+        plan_produces_dup = _write(
+            self.cwd,
+            "docs/tdq/plan/2026-12-04-produces-dup.md",
+            "\n".join([
+                "# PLAN — parallel produces",
+                "## P1 — core",
+                "- [ ] **T1.1** (e5m) Producer A — Test: `pytest`",
+                "  - Chạm: `src/a.py`",  # i18n-allow
+                "  - Cần: Không",  # i18n-allow
+                "  - Giao tiếp: Consumes: None | Produces: f(a)",  # i18n-allow
+                "- [ ] **T1.2** (e5m) Producer B — Test: `pytest`",
+                "  - Chạm: `src/b.py`",  # i18n-allow
+                "  - Cần: Không",  # i18n-allow
+                "  - Giao tiếp: Consumes: None | Produces: f(a, b)",  # i18n-allow
+                "",
+            ]),
+        )
+        rc_dup, errs_dup = scaffold.check_wave(plan_produces_dup, self.cwd)
+        self.assertEqual(rc_dup, 1, errs_dup)
+
+        plan_arity = _write(
+            self.cwd,
+            "docs/tdq/plan/2026-12-04-arity-mismatch.md",
+            "\n".join([
+                "# PLAN — arity mismatch",
+                "## P1 — core",
+                "- [ ] **T1.1** (e5m) Producer — Test: `pytest`",
+                "  - Chạm: `src/a.py`",  # i18n-allow
+                "  - Cần: Không",  # i18n-allow
+                "  - Giao tiếp: Consumes: None | Produces: f(a, b)",  # i18n-allow
+                "- [ ] **T1.2** (e5m) Consumer — Test: `pytest`",
+                "  - Chạm: `src/b.py`",  # i18n-allow
+                "  - Cần: T1.1",  # i18n-allow
+                "  - Giao tiếp: Consumes: f(a) | Produces: g()",  # i18n-allow
+                "",
+            ]),
+        )
+        rc_arity, errs_arity = scaffold.check_wave(plan_arity, self.cwd)
+        self.assertEqual(rc_arity, 1, errs_arity)
+        self.assertTrue(any("Signature mismatch" in e for e in errs_arity), errs_arity)
+
+    def test_check_wave_blocks_mixed_delta_produces_and_mutated_import_without_dep(self):
+        plan_mixed = _write(
+            self.cwd,
+            "docs/tdq/plan/2026-12-04-mixed-conflict.md",
+            "\n".join([
+                "# PLAN — mixed conflict",
+                "## P1 — core",
+                "- [ ] **T1.1** (e5m) Producer A — Test: `pytest`",
+                "  - Chạm: `src/a.py`",  # i18n-allow
+                "  - Cần: Không",  # i18n-allow
+                "  - CONTRACT-DELTA: update shared_api()",
+                "- [ ] **T1.2** (e5m) Producer B — Test: `pytest`",
+                "  - Chạm: `src/b.py`",  # i18n-allow
+                "  - Cần: Không",  # i18n-allow
+                "  - Giao tiếp: Consumes: None | Produces: shared_api()",  # i18n-allow
+                "",
+            ]),
+        )
+        rc_mix, errs_mix = scaffold.check_wave(plan_mixed, self.cwd)
+        self.assertEqual(rc_mix, 1, errs_mix)
+
+        _write(self.cwd, "src/mod_a.py", "def stable():\n    return 2\n")
+        _write(self.cwd, "src/mod_b.py", "from mod_a import stable\n\ndef use_b():\n    return stable()\n")
+        plan_mutated = _write(
+            self.cwd,
+            "docs/tdq/plan/2026-12-04-mutated-sym.md",
+            "\n".join([
+                "# PLAN — mutated imported symbol",
+                "## P1 — core",
+                "- [ ] **T1.1** (e5m) Mutate stable — Test: `pytest`",
+                "  - Chạm: `src/mod_a.py`",  # i18n-allow
+                "  - Cần: Không",  # i18n-allow
+                "  - CONTRACT-DELTA: update stable()",
+                "- [ ] **T1.2** (e5m) Use stable — Test: `pytest`",
+                "  - Chạm: `src/mod_b.py`",  # i18n-allow
+                "  - Cần: Không",  # i18n-allow
+                "  - Giao tiếp: Consumes: stable() | Produces: use_b()",  # i18n-allow
+                "",
+            ]),
+        )
+        rc_mut, errs_mut = scaffold.check_wave(plan_mutated, self.cwd)
+        self.assertEqual(rc_mut, 1, errs_mut)
+
 
 class TestLoggingAndCompliance(unittest.TestCase):
     """TDQ_LOG default-on / TDQ_LOG=0 muted, stdlib-only, no hooks import."""
@@ -605,6 +762,40 @@ class TestLoggingAndCompliance(unittest.TestCase):
         self.assertEqual(rc_off, 0, err_off)
         self.assertEqual(err_off.strip(), "")
 
+    def test_check_wave_tdq_log_0_silences_stderr(self):
+        _write(self.cwd, "src/mod_a.py", "def helper():\n    return 1\n\ndef stable():\n    return 2\n")
+        _write(self.cwd, "src/mod_b.py", "from mod_a import stable\n\ndef use_b():\n    return stable()\n")
+        plan = _write(
+            self.cwd,
+            "docs/tdq/plan/2026-12-04-log-wave.md",
+            "\n".join([
+                "# PLAN — log check wave",
+                "## P1 — core",
+                "- [ ] **T1.1** (e5m) Update helper — Test: `pytest`",
+                "  - Chạm: `src/mod_a.py`",  # i18n-allow
+                "  - Cần: Không",  # i18n-allow
+                "  - CONTRACT-DELTA: update helper()",
+                "- [ ] **T1.2** (e5m) Use stable — Test: `pytest`",
+                "  - Chạm: `src/mod_b.py`",  # i18n-allow
+                "  - Cần: Không",  # i18n-allow
+                "  - Giao tiếp: Consumes: stable() | Produces: use_b()",  # i18n-allow
+                "",
+            ]),
+        )
+        rc_off, _out_off, err_off = _run_scaffold(
+            self.cwd, "--check-wave", plan, "--root", self.cwd,
+            env={"TDQ_RUST_CLI": "0", "TDQ_LOG": "0"},
+        )
+        self.assertEqual(rc_off, 0, err_off)
+        self.assertEqual(err_off.strip(), "")
+
+        rc_on, _out_on, err_on = _run_scaffold(
+            self.cwd, "--check-wave", plan, "--root", self.cwd,
+            env={"TDQ_RUST_CLI": "0", "TDQ_LOG": "1"},
+        )
+        self.assertEqual(rc_on, 0, err_on)
+        self.assertRegex(err_on, r"\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\]")
+
     def test_no_hooks_import_and_stdlib_only(self):
         src_path = os.path.join(SCRIPTS_DIR, "tdq_plan_scaffold.py")
         with open(src_path, encoding="utf-8") as fh:
@@ -616,7 +807,7 @@ class TestLoggingAndCompliance(unittest.TestCase):
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imported.append(node.module.split(".")[0])
         self.assertNotIn("hooks", imported)
-        allowed_local = {"utf8_io", "tdq_team", "tdq_ten_lenh", "tdq_rust_cli"}
+        allowed_local = {"utf8_io", "tdq_config", "tdq_team", "tdq_ten_lenh", "tdq_rust_cli"}
         stdlib = getattr(sys, "stdlib_module_names", set())
         for mod in imported:
             if mod in allowed_local:

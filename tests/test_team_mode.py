@@ -570,13 +570,23 @@ class PhanCongTest(TeamBase):
         self._project(f"""# PLAN — mau
 
 ## P1 — nen
-- [ ] **T1.1** (n3 e5m) sua luat build — Test: `{LENH_LUON_XANH}`
+- [ ] **T1.1** (n3 e5m) sua hook luat — Test: `{LENH_LUON_XANH}`
+  - Chạm: `hooks/guard.py`
+- [ ] **T1.2** (n3 e5m) sua doc skill — Test: `{LENH_LUON_XANH}`
   - Chạm: `skills/tdq-build/SKILL.md`
 """)
         self.chay("assign")
-        rec = self._ban_do()["tasks"]["T1.1"]
-        self.assertEqual(rec["quyet_dinh"], "tu_lam")
-        self.assertEqual(rec["ly_do"], "file-luat")
+        rec_hook = self._ban_do()["tasks"]["T1.1"]
+        self.assertEqual(rec_hook["quyet_dinh"], "tu_lam")
+        self.assertEqual(rec_hook["ly_do"], "file-luat")
+        rec_doc = self._ban_do()["tasks"]["T1.2"]
+        self.assertEqual(rec_doc["quyet_dinh"], "giao")
+
+        with mock.patch.dict(os.environ, {"TDQ_ALLOW_DOC_ONLY_FILE_LUAT": "0"}):
+            self.chay("assign")
+        rec_strict = self._ban_do()["tasks"]["T1.2"]
+        self.assertEqual(rec_strict["quyet_dinh"], "tu_lam")
+        self.assertEqual(rec_strict["ly_do"], "file-luat")
 
     def test_ghi_plan_sha_de_khoa_ban_do(self):
         self._project(PLAN_8_TASK)
@@ -796,7 +806,7 @@ class TranSongSongTest(TeamBase):
 
     def test_tran_phan_du_in_cho_slot(self):
         _phat, out = self._phat(PLAN_N_ROI)
-        self.assertIn("WAITING FOR A SLOT: 5 task", out)
+        self.assertIn("WAITING FOR A SLOT: 3 task", out)
 
     def test_tran_it_task_thi_phat_it(self):
         plan = "\n".join(PLAN_N_ROI.splitlines()[:7]) + "\n"
@@ -805,27 +815,27 @@ class TranSongSongTest(TeamBase):
         self.assertNotIn("CHỜ SLOT", out)
 
     def test_tran_dem_ca_task_dang_bay(self):
-        """Trần là trần của SỐ NHÁNH ĐANG CHẠY, không phải của một lượt phát.
-
-        Phát liên tục mà chỉ đếm trong lượt thì 3 task `[>]` cộng 4 task mới = 7 nhánh
-        cùng lúc — vượt đúng cái trần vừa đặt.
-        """
+        """Trần là trần của SỐ NHÁNH ĐANG CHẠY, không phải của một lượt phát."""
         plan = PLAN_N_ROI
         for i in (1, 2, 3):
             plan = plan.replace(f"- [ ] **T1.{i}**", f"- [>] **T1.{i}**")
         phat, out = self._phat(plan)
-        self.assertEqual(len(phat), 1, out)
+        self.assertEqual(len(phat), 3, out)
 
     def test_tran_day_slot_thi_khong_phat_them(self):
         plan = PLAN_N_ROI
-        for i in (1, 2, 3, 4):
+        for i in (1, 2, 3, 4, 5, 6):
             plan = plan.replace(f"- [ ] **T1.{i}**", f"- [>] **T1.{i}**")
         phat, out = self._phat(plan)
         self.assertEqual(phat, [], out)
         self.assertIn("WAITING FOR A SLOT", out)
 
     def test_tran_la_hang_so_co_chu_thich_nguon(self):
-        self.assertEqual(tdq_team.TRAN_SONG_SONG, 4)
+        self.assertEqual(tdq_team.TRAN_SONG_SONG, 6)
+        with mock.patch.dict(os.environ, {"TDQ_MAX_PARALLEL_BRANCHES": "4"}):
+            phat4, out4 = self._phat(PLAN_N_ROI)
+        self.assertEqual(len(phat4), 4, out4)
+        self.assertIn("WAITING FOR A SLOT: 5 task", out4)
 
 
 class LyDoGiuTest(TeamBase):

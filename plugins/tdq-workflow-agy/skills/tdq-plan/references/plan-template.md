@@ -78,7 +78,7 @@ Trạng thái plan: CHỜ DUYỆT
 **Xong P1 khi**: <điều kiện đo được>
 
 ## Cụm song song
-(BẮT BUỘC trong mọi plan; nêu rõ wave độc lập hoặc `một cụm vì <lý do>`, ép `Workspace: branch` cho subagent.)
+(BẮT BUỘC trong mọi plan; ưu tiên DAG theo `Cần:` và tách hợp đồng/interface sớm vào Đợt 1 Contract-First tới trần `team.max_parallel_branches`, ép `Workspace: branch` cho subagent.)
 
 ## Luật file nóng (một file, nhiều task chạm)
 (File có `>= 2` task khai ở `Chạm:` phải nâng lên đợt sớm hoặc gán một chủ ghi duy nhất.)
@@ -99,4 +99,5 @@ Mark `[x]` as each item PASSes with evidence in `docs/tdq/qc/<slug>.md`.
 
 ## Planning & Mode Notes
 - **Pass-1 Scaffolder:** Run `tdq plan --files <targets> --from-spec <spec>` and `tdq plan --emit-cards --files <targets> --from-spec <spec>` before Pass-2 details; answer all 5 Semantic Self-Review questions (`Q1..Q5`) as PASS before presenting.
-- **Hidden `phase="mode"`:** If the user approves the plan without specifying `--mode`, run `tdq state modes --json`, present selectable modes (`chon_duoc: true`) in plain chat, STOP, then record `tdq state approve plan --mode <mode> --by "<choice>"`.
+- **Ready-Queue DAG & Contract-First:** Express true cross-task edges with `Cần:` <!-- i18n-allow --> and extract shared interface/schema changes into Wave 1 (`Contract-First`) so Symbol-TCAS keeps passive readers concurrent up to `team.max_parallel_branches` (default `6`).
+- **Hidden `phase="mode"` & Swarm `plan.json`:** If the user approves the plan without specifying `--mode`, run `tdq state modes --json`, present selectable modes (`chon_duoc: true`) in plain chat, STOP, then record `tdq state approve plan --mode <mode> --by "<choice>"`. In opted-in Swarm runs, keep `.system_generated/swarm/plan.json` updated by outcome thread (`swarm_pane`).

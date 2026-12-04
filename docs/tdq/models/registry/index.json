@@ -305,10 +305,10 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-        "line": 3357,
-        "end_line": 3418
+        "line": 3419,
+        "end_line": 3480
       },
-      "summary_sha256": "aa27bd6ac2c4e8dab3ffa27b426dc870c7047723c16553b2a1f3345e86d7f190",
+      "summary_sha256": "7b0a9aefafab7e996234552895dcaf3479f61b06bb9133f84ecd42e08a6f02b1",
       "sub_flow_slice_id": "slice-flow-hooks-gates",
       "reused_by": [
         "flow_master_pipeline",
@@ -352,8 +352,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_state.py",
-        "line": 3569,
-        "end_line": 3808
+        "line": 3570,
+        "end_line": 3809
       },
       "summary_sha256": "900441ca2e10a4fd473ff4a7848b0ba35fe036d0628dcbd242385aa8525335f0",
       "sub_flow_slice_id": "slice-flow-pipeline-lifecycle",
@@ -472,8 +472,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-        "line": 3151,
-        "end_line": 3191
+        "line": 3213,
+        "end_line": 3253
       },
       "summary_sha256": "f906df84b5d81bb379a9a3c3dfc99306eeeb30b96b740913d4fafe3f0ee1c191",
       "sub_flow_slice_id": "slice-gate-command-rtk",
@@ -519,8 +519,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-        "line": 2960,
-        "end_line": 3003
+        "line": 3022,
+        "end_line": 3065
       },
       "summary_sha256": "7ecba75808b3b458f9e89f39c972c0bec33cef81435f03467dd3724d282a8c65",
       "sub_flow_slice_id": "slice-gate-edit-guard",
@@ -542,8 +542,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-        "line": 1740,
-        "end_line": 1764
+        "line": 1802,
+        "end_line": 1826
       },
       "summary_sha256": "61d2b98638b275f4d43ca073cae378d54c943c81fd6e7715dee9cfb7e1f39f1c",
       "sub_flow_slice_id": "slice-gate-search-order",
@@ -797,10 +797,10 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_team.py",
-        "line": 3267,
-        "end_line": 3299
+        "line": 4274,
+        "end_line": 4306
       },
-      "summary_sha256": "dcf8aa9724556fbc9962d7e60f880bb690a4c32a683cf8465bffe5406bc73d3c",
+      "summary_sha256": "6e7119132d10a7cd1c584723e1c3f91794ab87e6cba7a0b1f7857e9bdfe87a98",
       "sub_flow_slice_id": "slice-life-multi-agent",
       "reused_by": [
         "flow_pipeline_lifecycle",
@@ -844,10 +844,10 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_plan_scaffold.py",
-        "line": 936,
-        "end_line": 960
+        "line": 937,
+        "end_line": 961
       },
-      "summary_sha256": "43c50621adc91caa8250397f8165305043b35602eadd620928e2048554ada36d",
+      "summary_sha256": "8af381f33cbe9db4204efddcf18fcdd43abc74863f5916aa84d2b9757948db9d",
       "sub_flow_slice_id": null,
       "reused_by": [
         "flow_pipeline_lifecycle"
@@ -867,8 +867,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_state.py",
-        "line": 3569,
-        "end_line": 3808
+        "line": 3570,
+        "end_line": 3809
       },
       "summary_sha256": "86cc34bf02b320522895304bc5ef86a9013bd37d5a4aa27b3af429f3b3dddd4c",
       "sub_flow_slice_id": "slice-life-state-machine",
@@ -1120,10 +1120,10 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
-        "line": 3235,
-        "end_line": 3271
+        "line": 4011,
+        "end_line": 4047
       },
-      "summary_sha256": "26bb0c2ced8504e0472b76cceae92fdb882db257f4c30dc27e40e0ea7571ac30",
+      "summary_sha256": "4b81716aa1b1dabacd17ddd256f9ba91ec5295252102e7c8379796de0437140d",
       "sub_flow_slice_id": null,
       "reused_by": [
         "flow_rust_cli"
@@ -1189,10 +1189,10 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
-        "line": 2351,
-        "end_line": 2378
+        "line": 2330,
+        "end_line": 2357
       },
-      "summary_sha256": "155cc08d1992bf5f85204c3ea96d2ddd9c07831aa41e5dacd3d7a10089dbac8a",
+      "summary_sha256": "3d0ca42e9a06ed197416b6c6a43ec16ba23af7bb7ce1cccc04b6ed314f627f65",
       "sub_flow_slice_id": "slice-rust-cli-wave3-orch",
       "reused_by": [
         "flow_rust_cli"
@@ -1422,7 +1422,7 @@
         "line": 351,
         "end_line": 363
       },
-      "summary_sha256": "ab37376525e0bf47b8af50ddb6ab758b8a548da3368e54a89fa7c4323ca2098e",
+      "summary_sha256": "44f12ea502e85e67b608219991f91f49841f3e476d735f51b23f43ccb570ec31",
       "sub_flow_slice_id": "slice-sys-config-domains",
       "reused_by": [
         "flow_system_overview"

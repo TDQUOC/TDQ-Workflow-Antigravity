@@ -28,13 +28,14 @@ def _resolve_release_binary() -> Path | None:
     cargo_target = os.environ.get("CARGO_TARGET_DIR", "").strip()
     if cargo_target:
         candidates.append(Path(cargo_target) / "release" / bin_name)
-    candidates.extend([
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Temp" / "tdq_tgt_t33" / "release" / bin_name,
+    for cand in [
         ROOT / "hooks" / "rust" / "tdq-dispatch" / "target" / "release" / bin_name,
+        ROOT / "bin" / bin_name,
         PLUGIN_ROOT / "bin" / bin_name,
-    ])
-    for cand in candidates:
-        if cand.is_file():
+        Path(cargo_target) / "release" / bin_name if cargo_target else None,
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Temp" / "tdq_tgt_t33" / "release" / bin_name,
+    ]:
+        if cand is not None and cand.is_file():
             return cand
     return None
 
@@ -73,6 +74,11 @@ def _run_tdq(
         "TDQ_DOMAIN_ROUTER_ENABLED",
         "TDQ_ZERO_DOWNGRADE_ENABLED",
         "TDQ_SWARM_ASK_ON_OPEN",
+        "TDQ_MAX_PARALLEL_BRANCHES",
+        "TDQ_ALLOW_DOC_ONLY_FILE_LUAT",
+        "TDQ_TCAS_MODE",
+        "TDQ_REUSE_CHECK_CACHE",
+        "TDQ_WORKTREE_POOL_DEFAULT",
         "TDQ_HOST",
     ):
         env.pop(key, None)
@@ -440,3 +446,65 @@ def test_tdq_log_zero_vs_enabled_contract(
     loud = _run_tdq(tdq_bin, ["config", "max-qc", "--cwd", str(proj)], cwd=proj, rust_cli=True, tdq_log="1")
     assert loud.returncode == 0
     assert ISO_LOG_RE.search(loud.stderr)
+
+
+def test_team_config_defaults_project_env_and_log_parity(
+    tdq_binaries: tuple[Path, Path], tmp_path: Path
+) -> None:
+    tdq_bin, _ = tdq_binaries
+    proj = tmp_path / "team_cfg_proj"
+    proj.mkdir()
+
+    _, r_def = _run_config_json(tdq_bin, proj, rust_cli=True)
+    _, p_def = _run_config_json(tdq_bin, proj, rust_cli=False)
+    assert r_def["team"] == p_def["team"] == {
+        "max_parallel_branches": 6,
+        "allow_doc_only_file_luat": True,
+        "tcas_mode": "symbol",
+        "reuse_check_cache": True,
+        "worktree_pool_default": False,
+    }
+
+    cfg_path = proj / "docs" / "tdq" / "config.json"
+    cfg_path.parent.mkdir(parents=True)
+    cfg_path.write_text(
+        json.dumps({"team": {"max_parallel_branches": 99, "tcas_mode": "import"}}),
+        encoding="utf-8",
+    )
+    _, r_ov = _run_config_json(tdq_bin, proj, rust_cli=True)
+    _, p_ov = _run_config_json(tdq_bin, proj, rust_cli=False)
+    assert r_ov["team"] == p_ov["team"]
+    assert r_ov["team"]["max_parallel_branches"] == 16
+    assert r_ov["team"]["tcas_mode"] == "import"
+
+    env_ov = {
+        "TDQ_MAX_PARALLEL_BRANCHES": "0",
+        "TDQ_ALLOW_DOC_ONLY_FILE_LUAT": "0",
+        "TDQ_TCAS_MODE": "SYMBOL",
+        "TDQ_REUSE_CHECK_CACHE": "off",
+        "TDQ_WORKTREE_POOL_DEFAULT": "1",
+    }
+    _, r_env = _run_config_json(tdq_bin, proj, rust_cli=True, extra_env=env_ov)
+    _, p_env = _run_config_json(tdq_bin, proj, rust_cli=False, extra_env=env_ov)
+    assert r_env["team"] == p_env["team"] == {
+        "max_parallel_branches": 1,
+        "allow_doc_only_file_luat": False,
+        "tcas_mode": "symbol",
+        "reuse_check_cache": False,
+        "worktree_pool_default": True,
+    }
+
+    for tdq_log in ("1", "0"):
+        r_bad, r_j = _run_config_json(
+            tdq_bin, proj, rust_cli=True, tdq_log=tdq_log, extra_env={"TDQ_MAX_PARALLEL_BRANCHES": "abc"}
+        )
+        p_bad, p_j = _run_config_json(
+            tdq_bin, proj, rust_cli=False, tdq_log=tdq_log, extra_env={"TDQ_MAX_PARALLEL_BRANCHES": "abc"}
+        )
+        assert r_j["team"] == p_j["team"]
+        if tdq_log == "1":
+            for proc in (r_bad, p_bad):
+                assert ISO_LOG_RE.search(proc.stderr), proc.stderr
+        else:
+            assert r_bad.stderr == ""
+            assert p_bad.stderr == ""

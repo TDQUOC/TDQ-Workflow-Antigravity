@@ -34,15 +34,26 @@ def rust_bin() -> Path:
     if env_bin and Path(env_bin).is_file():
         return Path(env_bin)
 
-    target_dir = _cargo_target_dir()
-    for profile in ("release", "debug"):
-        cand = target_dir / profile / EXE_NAME
+    env_target = os.environ.get("CARGO_TARGET_DIR", "").strip()
+    if env_target:
+        for profile in ("release", "debug"):
+            cand = Path(env_target) / profile / EXE_NAME
+            if cand.is_file():
+                return cand
+
+    crate_target = ROOT / "hooks" / "rust" / "tdq-dispatch" / "target"
+    for cand in (
+        crate_target / "release" / EXE_NAME,
+        ROOT / "bin" / EXE_NAME,
+        ROOT / "plugins" / "tdq-workflow-agy" / "bin" / EXE_NAME,
+        crate_target / "debug" / EXE_NAME,
+    ):
         if cand.is_file():
             return cand
 
-    crate_target = ROOT / "hooks" / "rust" / "tdq-dispatch" / "target"
+    target_dir = _cargo_target_dir()
     for profile in ("release", "debug"):
-        cand = crate_target / profile / EXE_NAME
+        cand = target_dir / profile / EXE_NAME
         if cand.is_file():
             return cand
 

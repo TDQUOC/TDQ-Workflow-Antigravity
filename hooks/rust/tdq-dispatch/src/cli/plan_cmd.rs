@@ -1,5 +1,7 @@
 //! Rust CLI implementation for `tdq plan --verify-plan` and `--check-wave` (`tdq_plan_scaffold.py`).
 
+use crate::cli::config_cmd::load_team_config;
+use crate::cli::team_cmd::{extract_task_mutated_symbols_from_lines, symbol_tcas_collision};
 use crate::cli::{cli_log, DELEGATE_EXIT};
 use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -1909,90 +1911,24 @@ fn verify_plan(plan_path: &str, root_dir: Option<&str>, spec_path: Option<&str>,
 
 // ------------------------------------------------------------------ wave checker
 
-fn file_to_module_names(rel_path: &str) -> HashSet<String> {
-    let p = rel_path.replace('\\', "/");
-    let Some(no_ext) = p.strip_suffix(".py") else {
-        return HashSet::new();
-    };
-    let parts: Vec<&str> = no_ext.split('/').collect();
-    let mut out = HashSet::new();
-    if let Some(last) = parts.last() {
-        out.insert((*last).to_string());
-    }
-    for i in 0..parts.len() {
-        out.insert(parts[i..].join("."));
-    }
-    out
-}
-
-fn extract_py_imports(file_path: &Path) -> HashSet<String> {
-    if !file_path.is_file() || file_path.extension().and_then(|s| s.to_str()) != Some("py") {
-        return HashSet::new();
-    }
-    let Ok(raw) = fs::read_to_string(file_path) else {
-        return HashSet::new();
-    };
-    let mut out = HashSet::new();
-    let mut in_triple: Option<&'static str> = None;
-    for line in raw.lines() {
-        let was_t = in_triple.is_some();
-        let still_t = scan_py_triple_quote(line, &mut in_triple);
-        if was_t || still_t {
-            continue;
-        }
-        let s = line.trim();
-        if let Some(rest) = s.strip_prefix("import ") {
-            for item in rest.split('#').next().unwrap_or("").split(',') {
-                let mod_name = item.split_whitespace().next().unwrap_or("");
-                if !mod_name.is_empty() {
-                    out.insert(mod_name.split('.').next().unwrap_or(mod_name).to_string());
-                    out.insert(mod_name.to_string());
-                }
-            }
-        } else if let Some(rest) = s.strip_prefix("from ") {
-            let mod_name = rest.split_whitespace().next().unwrap_or("");
-            if !mod_name.is_empty() && !mod_name.starts_with('.') {
-                out.insert(mod_name.split('.').next().unwrap_or(mod_name).to_string());
-                out.insert(mod_name.to_string());
-            }
-        }
-    }
-    out
-}
-
-fn detect_tcas_collision(a_files: &[String], b_files: &[String], root: &Path) -> bool {
-    let a_set: HashSet<&str> = a_files.iter().map(String::as_str).collect();
-    if b_files.iter().any(|f| a_set.contains(f.as_str())) {
-        return true;
-    }
-    let mod_a: HashSet<String> = a_files.iter().flat_map(|f| file_to_module_names(f)).collect();
-    let mod_b: HashSet<String> = b_files.iter().flat_map(|f| file_to_module_names(f)).collect();
-    for fb in b_files {
-        let imps = extract_py_imports(&root.join(fb));
-        if !imps.is_disjoint(&mod_a) {
-            return true;
-        }
-    }
-    for fa in a_files {
-        let imps = extract_py_imports(&root.join(fa));
-        if !imps.is_disjoint(&mod_b) {
-            return true;
-        }
-    }
-    false
-}
-
 fn dot_som_nhat<'a>(
     task: &'a Task,
     min_dot: usize,
     by_dot: &mut HashMap<usize, Vec<&'a Task>>,
     root: &Path,
+    mutated_syms: &HashMap<&str, Option<HashSet<String>>>,
+    tcas_mode: &str,
 ) -> usize {
+    let syms_t = mutated_syms.get(task.ma.as_str()).and_then(Option::as_ref);
     let mut dot = min_dot;
     loop {
-        let collides = by_dot
-            .get(&dot)
-            .is_some_and(|peers| peers.iter().any(|o| detect_tcas_collision(&o.vung_file, &task.vung_file, root)));
+        let collides = by_dot.get(&dot).is_some_and(|peers| {
+            peers.iter().any(|o| {
+                let syms_o = mutated_syms.get(o.ma.as_str()).and_then(Option::as_ref);
+                symbol_tcas_collision(&o.vung_file, &task.vung_file, syms_o, syms_t, root, tcas_mode)
+                    .is_some()
+            })
+        });
         if !collides {
             break;
         }
@@ -2002,26 +1938,45 @@ fn dot_som_nhat<'a>(
     dot
 }
 
-fn chia_dot(tasks: &[Task], deps: &HashMap<String, HashSet<String>>, root: &Path) -> HashMap<String, usize> {
+fn chia_dot_by_phase(
+    tasks: &[Task],
+    root: &Path,
+    mutated_syms: &HashMap<&str, Option<HashSet<String>>>,
+    tcas_mode: &str,
+) -> HashMap<String, usize> {
     let mut out = HashMap::new();
-    if !deps.values().any(|s| !s.is_empty()) {
-        let mut phases: Vec<String> = tasks.iter().map(|t| t.phase.clone()).collect();
-        phases.sort_by_key(|p| {
-            let num: usize = p.trim_start_matches(|c: char| !c.is_ascii_digit()).parse().unwrap_or(0);
-            (num, p.clone())
-        });
-        phases.dedup();
-        let mut nen = 0usize;
-        for ph in phases {
-            let mut by_dot: HashMap<usize, Vec<&Task>> = HashMap::new();
-            for t in tasks.iter().filter(|t| t.phase == ph) {
-                let rel = dot_som_nhat(t, 1, &mut by_dot, root);
-                out.insert(t.ma.clone(), nen + rel);
-            }
-            nen += by_dot.keys().copied().max().unwrap_or(0);
+    let mut phases: Vec<String> = tasks.iter().map(|t| t.phase.clone()).collect();
+    phases.sort_by_key(|p| {
+        let num: usize = p.trim_start_matches(|c: char| !c.is_ascii_digit()).parse().unwrap_or(0);
+        (num, p.clone())
+    });
+    phases.dedup();
+    let mut nen = 0usize;
+    for ph in phases {
+        let mut by_dot: HashMap<usize, Vec<&Task>> = HashMap::new();
+        for t in tasks.iter().filter(|t| t.phase == ph) {
+            let rel = dot_som_nhat(t, 1, &mut by_dot, root, mutated_syms, tcas_mode);
+            out.insert(t.ma.clone(), nen + rel);
         }
-        return out;
+        nen += by_dot.keys().copied().max().unwrap_or(0);
     }
+    out
+}
+
+fn chia_dot_with_mode(
+    tasks: &[Task],
+    deps: &HashMap<String, HashSet<String>>,
+    root: &Path,
+    tcas_mode: &str,
+) -> HashMap<String, usize> {
+    let mutated_syms: HashMap<&str, Option<HashSet<String>>> = tasks
+        .iter()
+        .map(|t| (t.ma.as_str(), extract_task_mutated_symbols_from_lines(&t.text)))
+        .collect();
+    if !deps.values().any(|s| !s.is_empty()) {
+        return chia_dot_by_phase(tasks, root, &mutated_syms, tcas_mode);
+    }
+    let mut out = HashMap::new();
     let mut remaining: Vec<&Task> = tasks.iter().collect();
     let mut by_dot: HashMap<usize, Vec<&Task>> = HashMap::new();
     while !remaining.is_empty() {
@@ -2040,7 +1995,7 @@ fn chia_dot(tasks: &[Task], deps: &HashMap<String, HashSet<String>>, root: &Path
                 .max()
                 .unwrap_or(0)
                 + 1;
-            let d = dot_som_nhat(t, nen, &mut by_dot, root);
+            let d = dot_som_nhat(t, nen, &mut by_dot, root, &mutated_syms, tcas_mode);
             out.insert(t.ma.clone(), d);
             remaining.retain(|x| x.ma != t.ma);
         }
@@ -2059,6 +2014,7 @@ struct DeltaItem {
 struct WaveContracts {
     deltas: Vec<DeltaItem>,
     produces: BTreeMap<String, (usize, String)>,
+    produces_syms: BTreeSet<String>,
     consumes_sigs: BTreeMap<String, (usize, String)>,
     consumes_syms: BTreeSet<String>,
 }
@@ -2095,32 +2051,44 @@ fn extract_sigs_from_text(text: &str) -> BTreeMap<String, (usize, String)> {
     sigs
 }
 
-fn parse_giao_tiep_line(
-    body: &str,
-    produces: &mut BTreeMap<String, (usize, String)>,
-    consumes_sigs: &mut BTreeMap<String, (usize, String)>,
-    consumes_syms: &mut BTreeSet<String>,
+fn extract_contract_part(
+    part: &str,
+    sigs: &mut BTreeMap<String, (usize, String)>,
+    syms: &mut BTreeSet<String>,
 ) {
-    if let Some((_, prod)) = body.split_once("Produces:") {
-        produces.extend(extract_sigs_from_text(prod));
-    }
-    let Some((_, cons_rest)) = body.split_once("Consumes:") else {
-        return;
-    };
-    let cons_part = cons_rest.split('|').next().unwrap_or("");
-    let ext = extract_sigs_from_text(cons_part);
-    consumes_syms.extend(ext.keys().cloned());
-    consumes_sigs.extend(ext);
-    for cap in backtick_re().captures_iter(cons_part) {
+    let ext = extract_sigs_from_text(part);
+    syms.extend(ext.keys().cloned());
+    sigs.extend(ext);
+    for cap in backtick_re().captures_iter(part) {
         let clean = cap[1].trim().trim_end_matches("()");
-        if ident_re().is_match(clean) && !BUILTIN_TYPES.contains(&clean) {
-            consumes_syms.insert(clean.to_string());
+        if ident_re().is_match(clean)
+            && !BUILTIN_TYPES.contains(&clean)
+            && !NONE_VALUES.contains(&clean.to_lowercase().as_str())
+        {
+            syms.insert(clean.rsplit('.').next().unwrap_or(clean).to_string());
         }
     }
 }
 
+fn parse_giao_tiep_line(
+    body: &str,
+    produces: &mut BTreeMap<String, (usize, String)>,
+    produces_syms: &mut BTreeSet<String>,
+    consumes_sigs: &mut BTreeMap<String, (usize, String)>,
+    consumes_syms: &mut BTreeSet<String>,
+) {
+    if let Some((_, prod_rest)) = body.split_once("Produces:") {
+        let prod_part = prod_rest.split('|').next().unwrap_or("");
+        extract_contract_part(prod_part, produces, produces_syms);
+    }
+    if let Some((_, cons_rest)) = body.split_once("Consumes:") {
+        let cons_part = cons_rest.split('|').next().unwrap_or("");
+        extract_contract_part(cons_part, consumes_sigs, consumes_syms);
+    }
+}
+
 fn parse_task_wave_contracts(task: &Task) -> WaveContracts {
-    let (mut deltas, mut produces) = (Vec::new(), BTreeMap::new());
+    let (mut deltas, mut produces, mut produces_syms) = (Vec::new(), BTreeMap::new(), BTreeSet::new());
     let (mut consumes_sigs, mut consumes_syms) = (BTreeMap::new(), BTreeSet::new());
     for line in task.text.iter().skip(1) {
         let low = line.trim().to_lowercase();
@@ -2140,11 +2108,12 @@ fn parse_task_wave_contracts(task: &Task) -> WaveContracts {
             }
             if !is_remove {
                 produces.extend(sigs);
+                produces_syms.extend(names.iter().cloned());
             }
             deltas.push(DeltaItem { is_remove, paths: extract_paths(val, false), names });
         } else if low.starts_with("giao tiếp:") {
             let body = line.split_once(':').map(|x| x.1).unwrap_or("");
-            parse_giao_tiep_line(body, &mut produces, &mut consumes_sigs, &mut consumes_syms);
+            parse_giao_tiep_line(body, &mut produces, &mut produces_syms, &mut consumes_sigs, &mut consumes_syms);
         }
     }
     for syms in task.tham_chieu_syms.values() {
@@ -2152,7 +2121,7 @@ fn parse_task_wave_contracts(task: &Task) -> WaveContracts {
             consumes_syms.insert(s.rsplit('.').next().unwrap_or(s.as_str()).to_string());
         }
     }
-    WaveContracts { deltas, produces, consumes_sigs, consumes_syms }
+    WaveContracts { deltas, produces, produces_syms, consumes_sigs, consumes_syms }
 }
 
 fn check_parallel_deltas(
@@ -2164,23 +2133,32 @@ fn check_parallel_deltas(
     waves: &HashMap<String, usize>,
     errs: &mut Vec<String>,
 ) {
-    if c1.deltas.is_empty() {
-        return;
-    }
     let n1: BTreeSet<&str> = c1.deltas.iter().flat_map(|d| d.names.iter().map(String::as_str)).collect();
     let p1: BTreeSet<&str> = c1.deltas.iter().flat_map(|d| d.paths.iter().map(String::as_str)).collect();
+    let prod1: BTreeSet<&str> = n1.iter().copied().chain(c1.produces_syms.iter().map(String::as_str)).collect();
+    if prod1.is_empty() && p1.is_empty() {
+        return;
+    }
     for t2 in rest {
         let Some(c2) = info.get(&t2.ma) else { continue; };
-        if waves.get(&t2.ma).copied().unwrap_or(1) != w1 || c2.deltas.is_empty() {
+        if waves.get(&t2.ma).copied().unwrap_or(1) != w1 {
             continue;
         }
         let n2: BTreeSet<&str> = c2.deltas.iter().flat_map(|d| d.names.iter().map(String::as_str)).collect();
         let p2: BTreeSet<&str> = c2.deltas.iter().flat_map(|d| d.paths.iter().map(String::as_str)).collect();
-        let mut overlap: Vec<&str> = n1.intersection(&n2).copied().chain(p1.intersection(&p2).copied()).collect();
-        overlap.sort();
-        overlap.dedup();
-        if !overlap.is_empty() {
-            errs.push(format!("Wave {}: parallel CONTRACT-DELTA conflict between {} and {} on {}", w1, t1.ma, t2.ma, overlap.join(", ")));
+        let mut delta_overlap: Vec<&str> = n1.intersection(&n2).copied().chain(p1.intersection(&p2).copied()).collect();
+        delta_overlap.sort();
+        delta_overlap.dedup();
+        if !delta_overlap.is_empty() {
+            errs.push(format!("Wave {}: parallel CONTRACT-DELTA conflict between {} and {} on {}", w1, t1.ma, t2.ma, delta_overlap.join(", ")));
+        }
+        let prod2: BTreeSet<&str> = n2.iter().copied().chain(c2.produces_syms.iter().map(String::as_str)).collect();
+        let dset: BTreeSet<&str> = delta_overlap.iter().copied().collect();
+        let mut prod_overlap: Vec<&str> = prod1.intersection(&prod2).copied().filter(|s| !dset.contains(s)).collect();
+        prod_overlap.sort();
+        prod_overlap.dedup();
+        if !prod_overlap.is_empty() {
+            errs.push(format!("Wave {}: parallel Produces conflict between {} and {} on {}", w1, t1.ma, t2.ma, prod_overlap.join(", ")));
         }
     }
 }
@@ -2235,7 +2213,8 @@ fn check_wave(plan_path: &str, root_dir: Option<&str>, default_root: &Path) -> (
         return (1, vec![format!("Plan contains no tasks: {}", plan_path)]);
     }
     let deps = doc_phu_thuoc(&tasks);
-    let waves = chia_dot(&tasks, &deps, &root);
+    let team_cfg = load_team_config(&root, &root);
+    let waves = chia_dot_with_mode(&tasks, &deps, &root, &team_cfg.tcas_mode);
     let ancestors = ancestor_map(&deps);
     let info: HashMap<String, WaveContracts> = tasks.iter().map(|t| (t.ma.clone(), parse_task_wave_contracts(t))).collect();
     let mut errs = Vec::new();
@@ -2445,6 +2424,47 @@ mod tests {
         let (rc, errs) = verify_plan(&plan.to_string_lossy(), None, None, &tmp);
         assert_eq!(rc, 0, "errs={:?}", errs);
         assert!(errs.is_empty());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_check_wave_symbol_tcas_mode_and_import_fallback() {
+        let prev = env::var_os("TDQ_TCAS_MODE");
+        env::remove_var("TDQ_TCAS_MODE");
+        let tmp = env::temp_dir().join(format!("tdq_plan_sym_tcas_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        write_f(&tmp, "src/mod_a.py", "def stable():\n    return 1\ndef internal_fn():\n    return 2\n");
+        write_f(&tmp, "src/mod_b.py", "from mod_a import stable\ndef use_b():\n    return stable()\n");
+        let plan = write_f(
+            &tmp,
+            "docs/tdq/plan/sym.md",
+            "# PLAN\n## P1 — par\n- [ ] **T1.1** Work A — Test: `pytest`\n  - Chạm: `src/mod_a.py`\n  - Cần: Không\n  - CONTRACT-DELTA: update `internal_fn()` body\n- [ ] **T1.2** Work B — Test: `pytest`\n  - Chạm: `src/mod_b.py`\n  - Cần: Không\n  - Giao tiếp: Consumes: `stable()` | Produces: `use_b()`\n",
+        );
+        let tasks = doc_plan(&fs::read_to_string(&plan).unwrap().lines().map(String::from).collect::<Vec<_>>());
+        let deps = doc_phu_thuoc(&tasks);
+        let sym_waves = chia_dot_with_mode(&tasks, &deps, &tmp, "symbol");
+        assert_eq!(sym_waves.get("T1.1"), Some(&1));
+        assert_eq!(sym_waves.get("T1.2"), Some(&1));
+        let imp_waves = chia_dot_with_mode(&tasks, &deps, &tmp, "import");
+        assert_ne!(imp_waves.get("T1.1"), imp_waves.get("T1.2"));
+        let (rc, errs) = check_wave(&plan.to_string_lossy(), None, &tmp);
+        assert_eq!(rc, 0, "errs={:?}", errs);
+
+        // Regression QC1.4: same-wave Produces: conflict caught even when CONTRACT-DELTA is empty
+        let dup_prod = write_f(
+            &tmp,
+            "docs/tdq/plan/dup_prod.md",
+            "# PLAN\n## P1 — dup\n\
+             - [ ] **T1.1** Work A — Test: `pytest`\n  - Chạm: `src/x.py`\n  - Giao tiếp: Consumes: `None` | Produces: `make_tok(id: str)`\n\
+             - [ ] **T1.2** Work B — Test: `pytest`\n  - Chạm: `src/y.py`\n  - Giao tiếp: Consumes: `None` | Produces: `make_tok(id: str)`\n",
+        );
+        let (rc_dup, errs_dup) = check_wave(&dup_prod.to_string_lossy(), None, &tmp);
+        assert_eq!(rc_dup, 1, "expected Produces conflict, got errs={:?}", errs_dup);
+        assert!(errs_dup.iter().any(|e| e.contains("parallel Produces conflict")), "errs={:?}", errs_dup);
+        match prev {
+            Some(v) => env::set_var("TDQ_TCAS_MODE", v),
+            None => env::remove_var("TDQ_TCAS_MODE"),
+        }
         let _ = fs::remove_dir_all(&tmp);
     }
 }

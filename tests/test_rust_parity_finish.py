@@ -49,15 +49,17 @@ def _resolve_or_build_release_binary() -> Path:
     temp_root = Path(os.environ.get("TEMP") or os.environ.get("TMP") or "/tmp")
     candidates: list[Path] = []
     cargo_target = os.environ.get("CARGO_TARGET_DIR", "").strip()
-    for base in (
-        Path(cargo_target) if cargo_target else None,
-        temp_root / "tdq_tgt_t41",
-        ROOT / "hooks" / "rust" / "tdq-dispatch" / "target",
+    for rel_cand in (
+        ROOT / "hooks" / "rust" / "tdq-dispatch" / "target" / "release",
+        ROOT / "bin",
+        ROOT / "plugins" / "tdq-workflow-agy" / "bin",
+        Path(cargo_target) / "release" if cargo_target else None,
+        temp_root / "tdq_tgt_t41" / "release",
     ):
-        if base is None:
+        if rel_cand is None:
             continue
         for name in _exe_names():
-            candidates.append(base / "release" / name)
+            candidates.append(rel_cand / name)
     for cand in candidates:
         if cand.is_file():
             return cand

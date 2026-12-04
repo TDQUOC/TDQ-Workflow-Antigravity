@@ -11,8 +11,8 @@
     "ast_symbol_sha256": "f1b5e40a9a451101e9735306c56c3a4fdcce0f54b832832368d99c694565d4f8",
     "span_binding": {
       "path": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
-      "line": 2351,
-      "end_line": 2378
+      "line": 2330,
+      "end_line": 2357
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -23,8 +23,8 @@
     "what_goes_where": "plan_cmd.rs tích hợp bộ phân tích token Python để đối chiếu symbol trong plan; timing_cmd.rs đọc lịch sử host và hợp nhất khoảng thời gian; config_cmd.rs phục vụ nhóm config/lease/readiness/lsp.",
     "why_it_exists": "Hoàn tất Wave 3 chuyển hầu hết logic nghiệp vụ phức tạp sang Rust để đạt hiệu suất ổn định trên cả Windows, Linux và macOS.",
     "edge_cases": [
-      "Lệnh sinh scaffold phức tạp chưa port từ plan_cmd vẫn trả mã 20 cho Python đảm nhận.",
-      "config_cmd.rs dùng chung thuật toán deep merge, hỗ trợ khóa swarm (TDQ_SWARM_ASK_ON_OPEN) và precedence env > project > plugin."
+      "Lệnh sinh scaffold phức tạp chưa port từ plan_cmd vẫn trả mã 20 cho Python đảm nhận; check_wave chia sẻ Symbol-TCAS & TeamConfig từ config_cmd/team_cmd.",
+      "config_cmd.rs dùng chung deep merge cho swarm và team (TDQ_MAX_PARALLEL_BRANCHES kẹp [1,16], TDQ_TCAS_MODE, TDQ_REUSE_CHECK_CACHE, TDQ_WORKTREE_POOL_DEFAULT) theo env > project > plugin."
     ]
   },
   "io_contract": {
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
-      "line": 2351,
-      "end_line": 2378
+      "line": 2330,
+      "end_line": 2357
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/timing_cmd.rs",
@@ -52,7 +52,7 @@
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/config_cmd.rs",
       "line": 1,
-      "end_line": 1580
+      "end_line": 1770
     }
   ],
   "reused_by": [

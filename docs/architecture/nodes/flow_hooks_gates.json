@@ -10,8 +10,8 @@
     "ast_symbol_sha256": "485ce44445fa82d3578af2445767351c5571afb51ada96263e97b13a7222c8fb",
     "span_binding": {
       "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-      "line": 3357,
-      "end_line": 3418
+      "line": 3419,
+      "end_line": 3480
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -23,7 +23,7 @@
     "why_it_exists": "Ngăn agent bỏ qua thứ tự tìm kiếm, sửa code khi chưa duyệt cổng hoặc kết thúc lượt với việc làm dở dang ở độ trễ dưới mili-giây.",
     "edge_cases": [
       "Payload JSON hỏng hoặc thiếu trường vẫn fail-open an toàn để không treo công cụ hợp lệ.",
-      "Chạy trong worktree .tdq-worktrees tự động áp ranh giới VÙNG FILE và quy tắc subagent trong events/pre_tool_use.rs."
+      "PreToolUse chặn `workspace:\"share\"` với writer song song và chỉ ép `inherit` → `branch` khi prompt có dòng đường dẫn `WORKTREE:` thực ngoài workspace."
     ]
   },
   "io_contract": {
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-      "line": 3357,
-      "end_line": 3418
+      "line": 3419,
+      "end_line": 3480
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
