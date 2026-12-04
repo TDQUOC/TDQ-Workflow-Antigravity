@@ -20,7 +20,7 @@ ISO_TS_RE = re.compile(r"^\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")
 
 def test_constants_preserved():
     """Queue and concurrency constants keep their canonical defaults."""
-    assert tdq_team.TRAN_SONG_SONG == 4
+    assert tdq_team.TRAN_SONG_SONG == 6
     assert tdq_team.OLDEST_DISPATCH_SHARE == 4
 
 
@@ -187,18 +187,18 @@ def test_existing_cli_subcommands_preserved():
         assert name in tdq_team.LENH
 
 
-def test_dispatch_ready_waves_respects_cap_and_tcas_collisions(tmp_path: Path):
-    """Splits direct/AST TCAS collisions into separate waves and caps at 4."""
+def test_dispatch_ready_waves_respects_cap_and_tcas_collisions(tmp_path: Path, monkeypatch):
+    """Splits direct/Symbol-TCAS collisions, honors cap=6, and keeps cap=4 env override."""
     (tmp_path / "producer.py").write_text(
-        "def value():\n    return 1\n", encoding="utf-8"
+        "def value():\n    return 1\ndef helper():\n    return 2\n", encoding="utf-8"
     )
     (tmp_path / "consumer.py").write_text(
-        "import producer\n\ndef read():\n    return producer.value()\n",
+        "from producer import value\n\ndef read():\n    return value()\n",
         encoding="utf-8",
     )
     (tmp_path / "other.py").write_text("X = 2\n", encoding="utf-8")
 
-    # 1. Direct file + AST import collision splitting
+    # 1. Direct file + undeclared AST collision splitting vs declared safe Symbol-TCAS
     colliding_tasks = [
         {"id": "t_prod", "priority": "high", "files": ["producer.py"]},
         {"id": "t_direct", "priority": "high", "vung_file": ["producer.py"]},
@@ -212,7 +212,15 @@ def test_dispatch_ready_waves_respects_cap_and_tcas_collisions(tmp_path: Path):
     for wave in waves:
         assert len(wave) <= tdq_team.TRAN_SONG_SONG
 
-    # 2. TRAN_SONG_SONG = 4 concurrency cap + aging preserved across waves
+    declared_symbol_safe = [
+        {"id": "t_prod", "priority": "high", "files": ["producer.py"], "symbols": {"helper"}},
+        {"id": "t_ast", "priority": "high", "files": ["consumer.py"], "symbols": {"read"}},
+        {"id": "t_indep", "priority": "normal", "files": ["other.py"]},
+    ]
+    sym_waves = tdq_team.dispatch_ready_waves(declared_symbol_safe, project_root=str(tmp_path))
+    assert len(sym_waves) == 1
+
+    # 2. TRAN_SONG_SONG = 6 concurrency cap + explicit TDQ_MAX_PARALLEL_BRANCHES=4 override
     many = [
         {"id": "low_old", "priority": "low", "enqueued_at": 1, "files": ["f0.py"]},
         {"id": "h1", "priority": "high", "enqueued_at": 10, "files": ["f1.py"]},
@@ -220,9 +228,19 @@ def test_dispatch_ready_waves_respects_cap_and_tcas_collisions(tmp_path: Path):
         {"id": "h3", "priority": "high", "enqueued_at": 12, "files": ["f3.py"]},
         {"id": "h4", "priority": "high", "enqueued_at": 13, "files": ["f4.py"]},
         {"id": "h5", "priority": "high", "enqueued_at": 14, "files": ["f5.py"]},
+        {"id": "h6", "priority": "high", "enqueued_at": 15, "files": ["f6.py"]},
     ]
-    capped_waves = tdq_team.dispatch_ready_waves(many, project_root=str(tmp_path))
-    assert [[t["id"] for t in w] for w in capped_waves] == [
+    capped_6 = tdq_team.dispatch_ready_waves(many, project_root=str(tmp_path))
+    assert [[t["id"] for t in w] for w in capped_6] == [
+        ["h1", "h2", "h3", "h4", "low_old", "h5"],
+        ["h6"],
+    ]
+
+    monkeypatch.setenv("TDQ_MAX_PARALLEL_BRANCHES", "4")
+    env_cap = tdq_team.tdq_config.resolve_team_config(tmp_path)["max_parallel_branches"]
+    assert env_cap == 4
+    capped_4 = tdq_team.dispatch_ready_waves(many[:6], project_root=str(tmp_path), cap=env_cap)
+    assert [[t["id"] for t in w] for w in capped_4] == [
         ["h1", "h2", "h3", "h4"],
         ["low_old", "h5"],
     ]

@@ -21,6 +21,10 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 const DEFAULT_MAX_QC_SUBAGENTS: i64 = 5;
 const DEFAULT_AUTO_ESCALATE_RETRIES: i64 = 2;
+const DEFAULT_TEAM_MAX_PARALLEL: usize = 6;
+const MIN_TEAM_MAX_PARALLEL: i64 = 1;
+const MAX_TEAM_MAX_PARALLEL: i64 = 16;
+const DEFAULT_TEAM_TCAS_MODE: &str = "symbol";
 const EXIT_OK: i32 = 0;
 const EXIT_THIEU: i32 = 3;
 const NGUONG_FILE: usize = 3;
@@ -35,9 +39,34 @@ const BOOL_ENV_OVERRIDES: &[(&str, &str, &str)] = &[
     ("TDQ_DOMAIN_ROUTER_ENABLED", "p1", "domain_router_enabled"),
     ("TDQ_ZERO_DOWNGRADE_ENABLED", "p1", "zero_downgrade_enabled"),
     ("TDQ_SWARM_ASK_ON_OPEN", "swarm", "ask_on_open"),
+    ("TDQ_ALLOW_DOC_ONLY_FILE_LUAT", "team", "allow_doc_only_file_luat"),
+    ("TDQ_REUSE_CHECK_CACHE", "team", "reuse_check_cache"),
+    ("TDQ_WORKTREE_POOL_DEFAULT", "team", "worktree_pool_default"),
     ("PAPERCLIP_BRIDGE_ENABLED", "paperclip_bridge", "enabled"),
     ("TDQ_PAPERCLIP_BRIDGE_ENABLED", "paperclip_bridge", "enabled"),
 ];
+
+/// Validated multi-agent team scheduler and pool settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeamConfig {
+    pub max_parallel_branches: usize,
+    pub allow_doc_only_file_luat: bool,
+    pub tcas_mode: String,
+    pub reuse_check_cache: bool,
+    pub worktree_pool_default: bool,
+}
+
+impl Default for TeamConfig {
+    fn default() -> Self {
+        Self {
+            max_parallel_branches: DEFAULT_TEAM_MAX_PARALLEL,
+            allow_doc_only_file_luat: true,
+            tcas_mode: DEFAULT_TEAM_TCAS_MODE.to_string(),
+            reuse_check_cache: true,
+            worktree_pool_default: false,
+        }
+    }
+}
 
 fn log_enabled(silenced: bool) -> bool {
     !silenced && env::var("TDQ_LOG").as_deref() != Ok("0")
@@ -84,6 +113,19 @@ fn now_epoch_f64() -> f64 {
 // tdq config
 // ---------------------------------------------------------------------------
 
+fn default_agents_value() -> Value {
+    json!({
+        "default_model": "inherit",
+        "auto_escalate_retries": DEFAULT_AUTO_ESCALATE_RETRIES,
+        "model_ladder": [
+            {"tier": 1, "family": "gemini-3.8-flash", "invoke_model": "flash", "swarm_models": ["gemini-3.8-flash-low", "gemini-3.8-flash-medium", "gemini-3.8-flash-high"], "use_for": "trinh-sat-don-gian"},
+            {"tier": 2, "family": "gemini-4-hydrogen", "invoke_model": "inherit", "swarm_models": ["gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh"], "use_for": "code-chuan"},
+            {"tier": 3, "family": "gemini-4-neon", "invoke_model": "inherit", "swarm_models": ["gemini-4-neon-low", "gemini-4-neon-medium", "gemini-4-neon-high", "gemini-4-neon-xhigh"], "use_for": "suy-luan-sau-qc-rust"},
+            {"tier": 4, "family": "gemini-4-carbon", "invoke_model": "pro", "swarm_models": ["gemini-4-carbon-low", "gemini-4-carbon-medium", "gemini-4-carbon-high"], "use_for": "bao-mat-va-leo-thang"}
+        ]
+    })
+}
+
 fn default_config_value() -> Value {
     json!({
         "qc": {
@@ -91,16 +133,7 @@ fn default_config_value() -> Value {
             "full_light_qc": true,
             "allow_unlimited_keywords": ["0", "unlimited", "none", "khong-gioi-han"]
         },
-        "agents": {
-            "default_model": "inherit",
-            "auto_escalate_retries": DEFAULT_AUTO_ESCALATE_RETRIES,
-            "model_ladder": [
-                {"tier": 1, "family": "gemini-3.8-flash", "invoke_model": "flash", "swarm_models": ["gemini-3.8-flash-low", "gemini-3.8-flash-medium", "gemini-3.8-flash-high"], "use_for": "trinh-sat-don-gian"},
-                {"tier": 2, "family": "gemini-4-hydrogen", "invoke_model": "inherit", "swarm_models": ["gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh"], "use_for": "code-chuan"},
-                {"tier": 3, "family": "gemini-4-neon", "invoke_model": "inherit", "swarm_models": ["gemini-4-neon-low", "gemini-4-neon-medium", "gemini-4-neon-high", "gemini-4-neon-xhigh"], "use_for": "suy-luan-sau-qc-rust"},
-                {"tier": 4, "family": "gemini-4-carbon", "invoke_model": "pro", "swarm_models": ["gemini-4-carbon-low", "gemini-4-carbon-medium", "gemini-4-carbon-high"], "use_for": "bao-mat-va-leo-thang"}
-            ]
-        },
+        "agents": default_agents_value(),
         "p0": {
             "lease_enabled": true,
             "lease_ttl_sec": 300,
@@ -125,6 +158,13 @@ fn default_config_value() -> Value {
                 "plan_verifier": "inherit", "qc_tester": "inherit", "redteam_reviewer": "inherit"
             },
             "workspace_policy": {"concurrent_writers": "branch", "readers_verifiers_integrator": "inherit"}
+        },
+        "team": {
+            "max_parallel_branches": DEFAULT_TEAM_MAX_PARALLEL,
+            "allow_doc_only_file_luat": true,
+            "tcas_mode": DEFAULT_TEAM_TCAS_MODE,
+            "reuse_check_cache": true,
+            "worktree_pool_default": false
         }
     })
 }
@@ -239,12 +279,64 @@ fn normalize_section_bools(
     }
 }
 
+fn parse_team_parallel_val(raw: &Value, label: &str) -> Option<usize> {
+    let n = match raw {
+        Value::Number(num) => num.as_i64(),
+        Value::String(s) => s.trim().parse::<i64>().ok(),
+        _ => None,
+    };
+    let Some(val) = n else {
+        emit_log("tdq_config", &format!("WARN invalid {}={}; ignoring override", label, raw), false);
+        return None;
+    };
+    let clamped = val.clamp(MIN_TEAM_MAX_PARALLEL, MAX_TEAM_MAX_PARALLEL) as usize;
+    if clamped as i64 != val {
+        emit_log("tdq_config", &format!("WARN clamped {}={} to {}", label, val, clamped), false);
+    }
+    Some(clamped)
+}
+
+fn parse_tcas_mode_val(raw: &Value, label: &str) -> Option<String> {
+    if let Some(s) = raw.as_str() {
+        let norm = s.trim().to_ascii_lowercase();
+        if matches!(norm.as_str(), "symbol" | "import") {
+            return Some(norm);
+        }
+    }
+    emit_log("tdq_config", &format!("WARN invalid {}={}; ignoring override", label, raw), false);
+    None
+}
+
+fn normalize_team_layer(cfg: &mut Map<String, Value>, prev_team: &Map<String, Value>, layer: &Map<String, Value>) {
+    let Some(Value::Object(lteam)) = layer.get("team") else {
+        return;
+    };
+    let Some(Value::Object(team)) = cfg.get_mut("team") else {
+        return;
+    };
+    if let Some(raw_cap) = lteam.get("max_parallel_branches") {
+        if let Some(cap) = parse_team_parallel_val(raw_cap, "team.max_parallel_branches") {
+            team.insert("max_parallel_branches".to_string(), Value::from(cap as u64));
+        } else if let Some(prev) = prev_team.get("max_parallel_branches") {
+            team.insert("max_parallel_branches".to_string(), prev.clone());
+        }
+    }
+    if let Some(raw_mode) = lteam.get("tcas_mode") {
+        if let Some(mode) = parse_tcas_mode_val(raw_mode, "team.tcas_mode") {
+            team.insert("tcas_mode".to_string(), Value::String(mode));
+        } else if let Some(prev) = prev_team.get("tcas_mode") {
+            team.insert("tcas_mode".to_string(), prev.clone());
+        }
+    }
+}
+
 fn merge_config_layer(cfg: &mut Map<String, Value>, layer: &Map<String, Value>) {
-    let sec_keys: [(&str, &[&str]); 4] = [
+    let sec_keys: [(&str, &[&str]); 5] = [
         ("p0", &["mcp_quarantine_enabled"]),
         ("p1", &["domain_router_enabled", "zero_downgrade_enabled"]),
         ("paperclip_bridge", &["enabled"]),
         ("swarm", &["ask_on_open", "strict_opt_in"]),
+        ("team", &["allow_doc_only_file_luat", "reuse_check_cache", "worktree_pool_default"]),
     ];
     let prevs: HashMap<&str, Map<String, Value>> = sec_keys
         .iter()
@@ -270,6 +362,7 @@ fn merge_config_layer(cfg: &mut Map<String, Value>, layer: &Map<String, Value>) 
             }
         }
     }
+    normalize_team_layer(cfg, &prevs["team"], layer);
     apply_flat_p1_fallback(cfg, layer);
 }
 
@@ -317,6 +410,49 @@ fn apply_env_overrides(cfg: &mut Map<String, Value>) {
             }
         }
     }
+    if let Ok(raw) = env::var("TDQ_MAX_PARALLEL_BRANCHES") {
+        if !raw.trim().is_empty() {
+            if let Some(cap) = parse_team_parallel_val(&Value::String(raw), "TDQ_MAX_PARALLEL_BRANCHES") {
+                if let Some(Value::Object(team)) = cfg.get_mut("team") {
+                    team.insert("max_parallel_branches".to_string(), Value::from(cap as u64));
+                }
+            }
+        }
+    }
+    if let Ok(raw) = env::var("TDQ_TCAS_MODE") {
+        if !raw.trim().is_empty() {
+            if let Some(mode) = parse_tcas_mode_val(&Value::String(raw), "TDQ_TCAS_MODE") {
+                if let Some(Value::Object(team)) = cfg.get_mut("team") {
+                    team.insert("tcas_mode".to_string(), Value::String(mode));
+                }
+            }
+        }
+    }
+}
+
+/// Resolve normalized team concurrency, doc-only delegation, TCAS, and pool settings.
+pub fn load_team_config(cwd: &Path, default_root: &Path) -> TeamConfig {
+    let cfg = load_effective_config(cwd, default_root);
+    let mut out = TeamConfig::default();
+    let Some(team) = cfg.get("team").and_then(Value::as_object) else {
+        return out;
+    };
+    if let Some(cap) = team.get("max_parallel_branches").and_then(|v| parse_team_parallel_val(v, "team.max_parallel_branches")) {
+        out.max_parallel_branches = cap;
+    }
+    if let Some(b) = team.get("allow_doc_only_file_luat").and_then(Value::as_bool) {
+        out.allow_doc_only_file_luat = b;
+    }
+    if let Some(m) = team.get("tcas_mode").and_then(|v| parse_tcas_mode_val(v, "team.tcas_mode")) {
+        out.tcas_mode = m;
+    }
+    if let Some(b) = team.get("reuse_check_cache").and_then(Value::as_bool) {
+        out.reuse_check_cache = b;
+    }
+    if let Some(b) = team.get("worktree_pool_default").and_then(Value::as_bool) {
+        out.worktree_pool_default = b;
+    }
+    out
 }
 
 fn load_effective_config(cwd: &Path, default_root: &Path) -> Value {
@@ -1575,6 +1711,55 @@ mod tests {
         assert_eq!(load_effective_config(&tmp, &tmp)["swarm"]["ask_on_open"], false);
         env::set_var("TDQ_SWARM_ASK_ON_OPEN", "maybe");
         assert_eq!(load_effective_config(&tmp, &tmp)["swarm"]["ask_on_open"], true);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_team_config_defaults_override_clamp_and_env() {
+        let _g1 = EnvVarGuard::set("TDQ_MAX_PARALLEL_BRANCHES", None);
+        let _g2 = EnvVarGuard::set("TDQ_ALLOW_DOC_ONLY_FILE_LUAT", None);
+        let _g3 = EnvVarGuard::set("TDQ_TCAS_MODE", None);
+        let _g4 = EnvVarGuard::set("TDQ_REUSE_CHECK_CACHE", None);
+        let tmp = env::temp_dir().join(format!("tdq_team_cfg_rs_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq")).unwrap();
+        fs::write(tmp.join("tdq-config.json"), "{}").unwrap();
+
+        let tc = load_team_config(&tmp, &tmp);
+        assert_eq!(tc.max_parallel_branches, 6);
+        assert!(tc.allow_doc_only_file_luat);
+        assert_eq!(tc.tcas_mode, "symbol");
+        assert!(tc.reuse_check_cache);
+        assert!(!tc.worktree_pool_default);
+
+        let proj_cfg = tmp.join("docs").join("tdq").join("config.json");
+        fs::write(
+            &proj_cfg,
+            r#"{"team":{"max_parallel_branches":99,"allow_doc_only_file_luat":false,"tcas_mode":"import","reuse_check_cache":false,"worktree_pool_default":true}}"#,
+        )
+        .unwrap();
+        let clamped = load_team_config(&tmp, &tmp);
+        assert_eq!(clamped.max_parallel_branches, 16);
+        assert!(!clamped.allow_doc_only_file_luat);
+        assert_eq!(clamped.tcas_mode, "import");
+        assert!(!clamped.reuse_check_cache);
+        assert!(clamped.worktree_pool_default);
+
+        fs::write(&proj_cfg, r#"{"team":{"max_parallel_branches":true,"tcas_mode":"bogus","allow_doc_only_file_luat":"nope"}}"#).unwrap();
+        let safe = load_team_config(&tmp, &tmp);
+        assert_eq!(safe.max_parallel_branches, 6);
+        assert!(safe.allow_doc_only_file_luat);
+        assert_eq!(safe.tcas_mode, "symbol");
+
+        env::set_var("TDQ_MAX_PARALLEL_BRANCHES", "0");
+        env::set_var("TDQ_ALLOW_DOC_ONLY_FILE_LUAT", "0");
+        env::set_var("TDQ_TCAS_MODE", "IMPORT");
+        env::set_var("TDQ_REUSE_CHECK_CACHE", "off");
+        let by_env = load_team_config(&tmp, &tmp);
+        assert_eq!(by_env.max_parallel_branches, 1);
+        assert!(!by_env.allow_doc_only_file_luat);
+        assert_eq!(by_env.tcas_mode, "import");
+        assert!(!by_env.reuse_check_cache);
         let _ = fs::remove_dir_all(&tmp);
     }
 }

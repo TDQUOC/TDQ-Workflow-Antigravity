@@ -55,16 +55,18 @@ def _resolve_or_build_release_binary() -> Path:
     temp_root = Path(os.environ.get("LOCALAPPDATA") or os.environ.get("TEMP") or os.environ.get("TMP") or "/tmp")
     cargo_target = os.environ.get("CARGO_TARGET_DIR", "").strip()
     candidates: list[Path] = []
-    for base in [
-        Path(cargo_target) if cargo_target else None,
-        temp_root / "Temp" / "tdq_tgt_t42",
-        temp_root / "tdq_tgt_t42",
-        ROOT / "hooks" / "rust" / "tdq-dispatch" / "target",
+    for rel_cand in [
+        ROOT / "hooks" / "rust" / "tdq-dispatch" / "target" / "release",
+        ROOT / "bin",
+        PLUGIN_ROOT / "bin",
+        Path(cargo_target) / "release" if cargo_target else None,
+        temp_root / "Temp" / "tdq_tgt_t42" / "release",
+        temp_root / "tdq_tgt_t42" / "release",
     ]:
-        if base is None:
+        if rel_cand is None:
             continue
         for name in _exe_names():
-            candidates.append(base / "release" / name)
+            candidates.append(rel_cand / name)
     for cand in candidates:
         if cand.is_file():
             return cand
@@ -114,6 +116,14 @@ def _run_tdq(
     env["TDQ_LOG"] = tdq_log
     env["TDQ_PLUGIN_ROOT"] = str(PLUGIN_ROOT)
     env["TDQ_PROJECT_DIR"] = str(cwd)
+    for k in (
+        "TDQ_MAX_PARALLEL_BRANCHES",
+        "TDQ_ALLOW_DOC_ONLY_FILE_LUAT",
+        "TDQ_TCAS_MODE",
+        "TDQ_REUSE_CHECK_CACHE",
+        "TDQ_WORKTREE_POOL_DEFAULT",
+    ):
+        env.pop(k, None)
     if rust_cli:
         env.pop("TDQ_RUST_CLI", None)
         env.pop("TDQ_HOOK_ENGINE", None)
@@ -485,3 +495,233 @@ def test_team_tdq_log_on_and_muted_with_zero(
     res_off = _run_tdq(tdq_bin, ["team", "assign"], cwd=proj, rust_cli=True, tdq_log="0")
     assert res_off.returncode == 0
     assert res_off.stderr.strip() == ""
+
+
+def test_team_p0_doc_only_symbol_tcas_and_cap6_parity(
+    tdq_binaries: tuple[Path, Path], tmp_path: Path
+) -> None:
+    tdq_bin, _ = tdq_binaries
+    slug = "2026-12-04-p0-parity"
+    green_cmd = f'"{sys.executable}" -c "pass"'
+    lines = [
+        "# PLAN — P0 parity",
+        "",
+        "## P1 — par",
+        f"- [ ] **T1.1** (e5m) Mutate helper — Test: `{green_cmd}`",
+        "  - Chạm: `src/mod_a.py`",
+        "  - CONTRACT-DELTA: update `internal_fn()`",
+        f"- [ ] **T1.2** (e5m) Passive reader — Test: `{green_cmd}`",
+        "  - Chạm: `src/mod_b.py`",
+        "  - Giao tiếp: Consumes: `stable()` | Produces: `use_b()`",
+        f"- [ ] **T1.3** (e5m) Skill doc edit — Test: `{green_cmd}`",
+        "  - Chạm: `skills/guide.md`",
+        f"- [ ] **T1.4** (e5m) Hook script — Test: `{green_cmd}`",
+        "  - Chạm: `hooks/blocker.py`",
+    ]
+    for idx in range(5, 10):
+        lines.extend([
+            f"- [ ] **T1.{idx}** (e5m) Extra {idx} — Test: `{green_cmd}`",
+            f"  - Chạm: `src/ext_{idx}.py`",
+        ])
+    plan_text = "\n".join(lines) + "\n"
+
+    proj_r = tmp_path / "p0_r"
+    proj_p = tmp_path / "p0_p"
+    for proj in (proj_r, proj_p):
+        _write_utf8(proj, "src/mod_a.py", "def stable():\n    return 1\ndef internal_fn():\n    return 2\n")
+        _write_utf8(proj, "src/mod_b.py", "from mod_a import stable\ndef use_b():\n    return stable()\n")
+        _seed_project(proj, slug, plan_text)
+        assert _run_tdq(tdq_bin, ["team", "assign"], cwd=proj, rust_cli=(proj == proj_r)).returncode == 0
+
+    map_r = json.loads((proj_r / "docs" / "tdq" / "team" / f"{slug}.json").read_text(encoding="utf-8"))
+    map_p = json.loads((proj_p / "docs" / "tdq" / "team" / f"{slug}.json").read_text(encoding="utf-8"))
+    assert map_r["tasks"] == map_p["tasks"]
+    assert map_r["tasks"]["T1.1"]["dot"] == map_r["tasks"]["T1.2"]["dot"] == 1
+    assert map_r["tasks"]["T1.3"]["quyet_dinh"] == "giao"
+    assert map_r["tasks"]["T1.4"]["quyet_dinh"] == "tu_lam"
+    assert map_r["tasks"]["T1.4"]["ly_do"] == "file-luat"
+
+    wr = _run_tdq(tdq_bin, ["team", "wave"], cwd=proj_r, rust_cli=True)
+    wp = _run_tdq(tdq_bin, ["team", "wave"], cwd=proj_p, rust_cli=False)
+    assert wr.returncode == wp.returncode == 0
+    assert wr.stdout == wp.stdout
+    assert "Ready: 6 task(s)" in wr.stdout
+    assert "WAITING FOR A SLOT: 2 task(s)" in wr.stdout
+
+    # Fallback TDQ_TCAS_MODE=import splits T1.1 & T1.2 across waves in BOTH Rust and Python
+    for proj, is_rust in ((proj_r, True), (proj_p, False)):
+        assert _run_tdq(
+            tdq_bin, ["team", "assign"], cwd=proj, rust_cli=is_rust, extra_env={"TDQ_TCAS_MODE": "import"}
+        ).returncode == 0
+    imp_r = json.loads((proj_r / "docs" / "tdq" / "team" / f"{slug}.json").read_text(encoding="utf-8"))
+    imp_p = json.loads((proj_p / "docs" / "tdq" / "team" / f"{slug}.json").read_text(encoding="utf-8"))
+    assert imp_r["tasks"] == imp_p["tasks"]
+    assert imp_r["tasks"]["T1.1"]["dot"] != imp_r["tasks"]["T1.2"]["dot"]
+
+
+def test_team_p1_cross_tool_check_cache_and_pool_reuse_parity(
+    tdq_binaries: tuple[Path, Path], tmp_path: Path
+) -> None:
+    tdq_bin, _ = tdq_binaries
+    slug = "2026-12-04-pool-cache"
+    counter = tmp_path / "hits.log"
+    c_fwd = str(counter).replace("\\", "/")
+    plan_text = (
+        "# PLAN — cross-tool pool & cache\n\n"
+        "## P1 — par\n"
+        f"- [ ] **T1.1** (e5m) First — Test: `python3 bump.py {c_fwd}`\n"
+        "  - Chạm: `src/a.txt`\n"
+        f"- [ ] **T1.2** (e5m) Second — Test: `python3 bump.py {c_fwd}`\n"
+        "  - Chạm: `src/b.txt`\n"
+    )
+    proj = tmp_path / "repo"
+    proj.mkdir()
+    _init_git_repo(proj)
+    _write_utf8(proj, ".gitignore", ".env\n.tdq-worktrees/\n.tdq-runtime/\n")
+    _write_utf8(
+        proj,
+        "bump.py",
+        "import pathlib, sys\np = pathlib.Path(sys.argv[1])\np.write_text((p.read_text() if p.exists() else '') + 'hit\\n', encoding='utf-8')\n",
+    )
+    subprocess.run(["git", "add", ".gitignore", "bump.py"], cwd=str(proj), check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "add bump"], cwd=str(proj), check=True)
+    _seed_project(proj, slug, plan_text)
+
+    assert _run_tdq(tdq_bin, ["team", "assign"], cwd=proj, rust_cli=True).returncode == 0
+    # Open T1.1 with Python --reuse, commit, check with Python (writes check-cache), merge with Rust --reuse (cache HIT!)
+    assert _run_tdq(tdq_bin, ["team", "open", "T1.1", "--reuse"], cwd=proj, rust_cli=False).returncode == 0
+    pool = json.loads((proj / ".tdq-runtime" / "worktree-pool.json").read_text(encoding="utf-8"))
+    slot1 = Path(pool["slots"][0]["path"])
+    assert slot1.is_dir() and "slot-1" in str(slot1)
+    _write_utf8(slot1, "src/a.txt", "one\n")
+    subprocess.run(["git", "add", "src/a.txt"], cwd=str(slot1), check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "t1.1"], cwd=str(slot1), check=True)
+
+    assert _run_tdq(tdq_bin, ["team", "check", "T1.1"], cwd=proj, rust_cli=False).returncode == 0
+    assert len(counter.read_text(encoding="utf-8").splitlines()) == 1
+
+    mrg = _run_tdq(tdq_bin, ["team", "merge", "T1.1", "--reuse"], cwd=proj, rust_cli=True)
+    assert mrg.returncode == 0, mrg.stderr
+    assert "Check-cache HIT" in mrg.stdout
+    assert len(counter.read_text(encoding="utf-8").splitlines()) == 1
+
+    # Rust opens T1.2 --reuse and reuses slot-1; drop .env and verify quarantine keeps it safe
+    assert _run_tdq(tdq_bin, ["team", "open", "T1.2", "--reuse"], cwd=proj, rust_cli=True).returncode == 0
+    pool_after = json.loads((proj / ".tdq-runtime" / "worktree-pool.json").read_text(encoding="utf-8"))
+    assert len(pool_after["slots"]) == 1
+    assert pool_after["slots"][0]["ma_task"] == "T1.2"
+    _write_utf8(slot1, "src/b.txt", "two\n")
+    subprocess.run(["git", "add", "src/b.txt"], cwd=str(slot1), check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "t1.2"], cwd=str(slot1), check=True)
+    _write_utf8(slot1, ".env", "SECRET=keep\n")
+    assert _run_tdq(tdq_bin, ["team", "merge", "T1.2", "--reuse"], cwd=proj, rust_cli=False).returncode == 0
+    assert (slot1 / ".env").is_file()
+    pool_q = json.loads((proj / ".tdq-runtime" / "worktree-pool.json").read_text(encoding="utf-8"))
+    assert pool_q["slots"][0]["status"] == "quarantined"
+
+    # Ledger maintains exact 7-field TRUONG rows
+    ledger = json.loads((proj / "docs" / "tdq" / "worktrees.json").read_text(encoding="utf-8"))
+    for row in ledger["dong"]:
+        assert len(row) == 7
+
+    (slot1 / ".env").unlink()
+    assert _run_tdq(tdq_bin, ["team", "sweep", "--clean"], cwd=proj, rust_cli=True).returncode == 0
+
+
+def test_team_qc_remediation_rust_python_parity(
+    tdq_binaries: tuple[Path, Path], tmp_path: Path
+) -> None:
+    """QC1.1-QC1.4 parity: file-luat bypass, cmd_wave TCAS hold, corrupt/outside pool containment."""
+    tdq_bin, _ = tdq_binaries
+    green_cmd = f'"{sys.executable}" -c "pass"'
+
+    # 1. Canonical file-luat normalization parity across bypass vectors
+    slug_luat = "2026-12-04-luat-parity"
+    bypass_plan = (
+        "# PLAN — luat bypass parity\n\n## P1 — sec\n"
+        f"- [ ] **T1.1** (e5m) Doc skill — Test: `{green_cmd}`\n  - Chạm: `plugins/tdq-workflow-agy/skills/x/SKILL.md`\n"
+        f"- [ ] **T1.2** (e5m) Plugin hook txt — Test: `{green_cmd}`\n  - Chạm: `plugins/tdq-workflow-agy/hooks/a.txt`\n"
+        f"- [ ] **T1.3** (e5m) Plugin rules AGENTS — Test: `{green_cmd}`\n  - Chạm: `plugins/tdq-workflow-agy/rules/AGENTS.md`\n"
+        f"- [ ] **T1.4** (e5m) Parent traversal hook — Test: `{green_cmd}`\n  - Chạm: `docs/../hooks/foo.md`\n"
+        f"- [ ] **T1.5** (e5m) Root escape — Test: `{green_cmd}`\n  - Chạm: `../escape.md`\n"
+        f"- [ ] **T1.6** (e5m) Case hook — Test: `{green_cmd}`\n  - Chạm: `Hooks/foo.md`\n"
+    )
+    pr_l, pp_l = tmp_path / "luat_r", tmp_path / "luat_p"
+    for p, is_rs in ((pr_l, True), (pp_l, False)):
+        _seed_project(p, slug_luat, bypass_plan)
+        assert _run_tdq(tdq_bin, ["team", "assign"], cwd=p, rust_cli=is_rs).returncode == 0
+    mr = json.loads((pr_l / "docs" / "tdq" / "team" / f"{slug_luat}.json").read_text(encoding="utf-8"))
+    mp = json.loads((pp_l / "docs" / "tdq" / "team" / f"{slug_luat}.json").read_text(encoding="utf-8"))
+    assert mr["tasks"] == mp["tasks"]
+    assert mr["tasks"]["T1.1"]["quyet_dinh"] == "giao"
+    for tid in ("T1.2", "T1.3", "T1.4", "T1.5", "T1.6"):
+        assert mr["tasks"][tid]["quyet_dinh"] == "tu_lam"
+        assert mr["tasks"][tid]["ly_do"] == "file-luat"
+
+    # 2. team wave stdout parity on TCAS collision (after assign)
+    slug_w = "2026-12-04-wave-tcas-parity"
+    wave_plan = (
+        "# PLAN — wave tcas\n\n## P1 — par\n"
+        f"- [>] **T1.1** (e5m) Producer — Test: `{green_cmd}`\n"
+        "  - Chạm: `src/prod_a.py`\n  - CONTRACT-DELTA: change `shared_sig()`\n"
+        f"- [ ] **T1.2** (e5m) Consumer — Test: `{green_cmd}`\n"
+        "  - Chạm: `src/cons_b.py`\n  - Cần: Không\n"
+        f"- [ ] **T1.3** (e5m) Clean C — Test: `{green_cmd}`\n"
+        "  - Chạm: `src/indep_c.py`\n  - Cần: Không\n"
+    )
+    pr_w, pp_w = tmp_path / "wave_r", tmp_path / "wave_p"
+    outs_w = []
+    for p, is_rs in ((pr_w, True), (pp_w, False)):
+        _write_utf8(p, "src/prod_a.py", "def shared_sig():\n    return 1\n")
+        _write_utf8(p, "src/cons_b.py", "def f():\n    return 0\n")
+        _write_utf8(p, "src/indep_c.py", "def ok():\n    return 2\n")
+        _seed_project(p, slug_w, wave_plan)
+        assert _run_tdq(tdq_bin, ["team", "assign"], cwd=p, rust_cli=is_rs).returncode == 0
+        _write_utf8(p, "src/cons_b.py", "from src.prod_a import shared_sig\n\ndef f():\n    return shared_sig()\n")
+        res = _run_tdq(tdq_bin, ["team", "wave"], cwd=p, rust_cli=is_rs)
+        assert res.returncode == 0
+        outs_w.append(res.stdout)
+    assert outs_w[0] == outs_w[1]
+    assert "Ready: 1 task(s)" in outs_w[0]
+    assert "HELD T1.2 — TCAS collision with T1.1:" in outs_w[0]
+
+    # 3. Corrupt worktree-pool.json fail-closed + out-of-pool slot quarantine parity
+    for idx, is_rs in enumerate((True, False)):
+        proj = tmp_path / f"pool_sec_{idx}"
+        proj.mkdir()
+        _init_git_repo(proj)
+        slug_p = "2026-12-04-pool-sec"
+        plan_p = (
+            "# PLAN — pool sec\n\n## P1 — par\n"
+            f"- [ ] **T1.1** (e5m) Task 1 — Test: `{green_cmd}`\n  - Chạm: `src/a.txt`\n"
+        )
+        _seed_project(proj, slug_p, plan_p)
+        assert _run_tdq(tdq_bin, ["team", "assign"], cwd=proj, rust_cli=is_rs).returncode == 0
+        pool_file = proj / ".tdq-runtime" / "worktree-pool.json"
+        pool_file.parent.mkdir(parents=True, exist_ok=True)
+        pool_file.write_text("{corrupt-json", encoding="utf-8")
+        fail_res = _run_tdq(tdq_bin, ["team", "open", "T1.1", "--reuse"], cwd=proj, rust_cli=is_rs)
+        assert fail_res.returncode != 0
+        assert pool_file.read_text(encoding="utf-8") == "{corrupt-json"
+
+        victim = tmp_path / f"victim_{idx}"
+        subprocess.run(["git", "-C", str(proj), "branch", "victim-br", "HEAD"], check=True)
+        subprocess.run(["git", "-C", str(proj), "worktree", "add", str(victim), "victim-br"], check=True)
+        pool_file.write_text(
+            json.dumps({
+                "schema_version": 1,
+                "slots": [{
+                    "slot_id": "slot-victim", "path": str(victim), "status": "free",
+                    "slug": "", "ma_task": "", "nhanh": "", "updated_at": "2026-12-04T00:00:00",
+                }],
+            }),
+            encoding="utf-8",
+        )
+        ok_res = _run_tdq(tdq_bin, ["team", "open", "T1.1", "--reuse"], cwd=proj, rust_cli=is_rs)
+        assert ok_res.returncode == 0, ok_res.stderr
+        assert "slot-1" in ok_res.stdout
+        v_br = subprocess.check_output(["git", "-C", str(victim), "rev-parse", "--abbrev-ref", "HEAD"], text=True, encoding="utf-8").strip()
+        assert v_br == "victim-br"
+        q_pool = json.loads(pool_file.read_text(encoding="utf-8"))
+        assert q_pool["slots"][0]["status"] == "quarantined"
+

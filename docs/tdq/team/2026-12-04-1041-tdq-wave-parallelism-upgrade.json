@@ -1,0 +1,144 @@
+{
+  "plan_assignment_sha": "2577d35501e9579b0bdea391710f87ca150f111c3e124defeeaa7f20ae222841",
+  "plan_file": "docs/tdq/plan/2026-12-04-1041-tdq-wave-parallelism-upgrade.md",
+  "plan_sha": "56e78e6d8e7c6c7da6d9beced495e026b53ec1e6eccad526f7dbaae32b4fd039",
+  "projection_mode": "explicit",
+  "projection_version": "v1",
+  "slug": "2026-12-04-1041-tdq-wave-parallelism-upgrade",
+  "tasks": {
+    "T1.1": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "tdq-config.json",
+        "plugins/tdq-workflow-agy/tdq-config.json",
+        "plugins/tdq-workflow-agy/scripts/tdq_config.py",
+        "scripts/tdq_config.py",
+        "tests/test_team_config.py"
+      ]
+    },
+    "T1.2": {
+      "dot": 1,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/config_cmd.rs"
+      ]
+    },
+    "T1.3": {
+      "dot": 1,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs"
+      ]
+    },
+    "T2.1": {
+      "dot": 2,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/scripts/tdq_team.py",
+        "scripts/tdq_team.py",
+        "tests/test_team_parallel_p0.py"
+      ]
+    },
+    "T2.2": {
+      "dot": 2,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs"
+      ]
+    },
+    "T2.3": {
+      "dot": 2,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs"
+      ]
+    },
+    "T2.4": {
+      "dot": 3,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/skills/tdq-deep/references/swarm-orchestration.md",
+        "plugins/tdq-workflow-agy/skills/tdq-deep/references/build-quality.md",
+        "plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md",
+        "skills/tdq-deep/references/swarm-orchestration.md",
+        "skills/tdq-deep/references/build-quality.md",
+        "skills/tdq-plan/references/plan-template.md",
+        "plugins/tdq-workflow-agy/scripts/tdq_state.py",
+        "scripts/tdq_state.py",
+        "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs",
+        "hooks/rust/tdq-dispatch/src/events/session_start.rs"
+      ]
+    },
+    "T3.1": {
+      "dot": 4,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/scripts/tdq_team.py",
+        "scripts/tdq_team.py",
+        "tests/test_team_pool_cache.py"
+      ]
+    },
+    "T3.2": {
+      "dot": 3,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs"
+      ]
+    },
+    "T4.1": {
+      "dot": 5,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/scripts/tdq_plan_scaffold.py",
+        "scripts/tdq_plan_scaffold.py",
+        "tests/test_plan_scaffold.py"
+      ]
+    },
+    "T4.2": {
+      "dot": 4,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "bin/tdq-dispatch.exe",
+        "plugins/tdq-workflow-agy/bin/tdq-dispatch.exe"
+      ]
+    },
+    "T5.1": {
+      "dot": 6,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "tests/test_tdq_queue.py",
+        "tests/test_team_mode.py",
+        "tests/test_rust_parity_team.py",
+        "tests/test_rust_parity_timing_config.py",
+        "tests/test_agy_v2_budget.py"
+      ]
+    },
+    "T5.2": {
+      "dot": 7,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/models/registry/index.json",
+        "docs/tdq/models/registry/nodes/life_multi_agent.json",
+        "docs/tdq/models/registry/nodes/rust_cli_team_ledger.json",
+        "docs/tdq/models/registry/nodes/life_plan_scaffold_detail.json",
+        "docs/tdq/models/registry/nodes/flow_hooks_gates.json",
+        "docs/architecture/index.html",
+        "docs/architecture/manifest.json"
+      ]
+    }
+  }
+}

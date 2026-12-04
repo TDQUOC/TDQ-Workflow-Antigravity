@@ -20,7 +20,7 @@
   },
   "natural_explanation": {
     "summary": "Nạp gói tên miền (auth, payment, schema, public-api...), áp khóa zero-downgrade và quản lý bật/tắt tầng plugin.",
-    "what_goes_where": "tdq_domains.py định tuyến văn bản tiếng Việt/Anh sang gói domain; tdq_config.py cung cấp enforcement profile, model_ladder và khối cấu hình swarm (ask_on_open, role_models); plugin_tiers.py quản lý tầng cài đặt plugin.",
+    "what_goes_where": "tdq_domains.py định tuyến văn bản tiếng Việt/Anh sang gói domain; tdq_config.py cung cấp enforcement profile, model_ladder, khối swarm (ask_on_open, role_models) và khối team (max_parallel_branches=6, allow_doc_only_file_luat, tcas_mode, reuse_check_cache, worktree_pool_default); plugin_tiers.py quản lý tầng plugin.",
     "why_it_exists": "Bảo vệ các thay đổi rủi ro cao khỏi bị hạ nhầm về Fast Path và hỗ trợ mở rộng luật theo từng lĩnh vực nghiệp vụ.",
     "edge_cases": [
       "Khi domain đã khóa Deep Path thì can_transition_domain chặn mọi chuyển đổi hạ làn.",
@@ -47,7 +47,7 @@
     {
       "path": "scripts/tdq_config.py",
       "line": 1,
-      "end_line": 707
+      "end_line": 861
     },
     {
       "path": "scripts/plugin_tiers.py",

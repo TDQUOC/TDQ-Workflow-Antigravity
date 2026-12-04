@@ -217,14 +217,14 @@ const ROW_QUICK: PhaseRow = PhaseRow {
 
 const ROW_IMPL_SUBAGENT: PhaseRow = PhaseRow {
     entry: "plan_approved = true and implement_mode = subagent",
-    action: "Assign the WHOLE plan first (step 0), then release wave by wave to sub-agents, merging one wave before releasing the next — the leader only does what cannot be split",
+    action: "Assign the WHOLE plan first (step 0), then pipeline ready tasks up to cap (default 6 via team.max_parallel_branches) to sub-agents, merging finished branches and backfilling free slots immediately — the leader only does what cannot be split",
     cmd: "python3 scripts/tdq_state.py set phase=qc",
     checklist: &[
         "Step 0: python3 scripts/tdq_team.py assign — read the whole plan, write the map docs/tdq/team/<slug>.json (per task: dispatched / kept + reason + file zone + wave)",
         "python3 scripts/tdq_team.py audit — a map breaking the rules exits non-zero, fix it and re-run",
-        "python3 scripts/tdq_team.py wave — take the next wave, open a branch with `open <task-id>`, mark [>] on EVERY task just dispatched (many [>] is valid, [~] still only one)",
-        "A sub-agent reports done → `check <branch>` to scan for conflicts → `merge <branch>` → flip [>] to [x] RIGHT AWAY",
-        "Wave finished → `clean` to clean the worktrees, then `wave` for the next wave; repeat until no task is left",
+        "python3 scripts/tdq_team.py wave — fill up to cap slots via `open <task-id>` (`--reuse` optional), mark [>] on EVERY dispatched task (many [>] is valid, [~] still only one)",
+        "Sub-agent done → `check <branch>` (writes check-cache) → `merge <branch>` (`--reuse` optional) → flip [>] to [x] RIGHT AWAY",
+        "Backfill free slots via `wave`; keep reusable Swarm workers `waiting` across waves until landed; run `sweep --clean` before `phase=qc`",
     ],
     done_when: "Every task in the plan is ticked [x] and no leftover worktree remains",
     forbidden: "Doing a task the map marked as dispatched yourself on main; merging before `check` passes; leaving several tasks marked [~]",

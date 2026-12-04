@@ -1673,6 +1673,51 @@ fn extract_task_id_from_text(text: &str) -> String {
         .unwrap_or_default()
 }
 
+fn has_real_worktree_path(prompt: &str, workspace_root: &Path) -> bool {
+    let Ok(canon_root) = fs::canonicalize(workspace_root) else {
+        return false;
+    };
+    let mut fence_marker: Option<&'static str> = None;
+    for line in prompt.lines() {
+        let trimmed = line.trim_start();
+        if let Some(marker) = fence_marker {
+            if trimmed.starts_with(marker) {
+                fence_marker = None;
+            }
+            continue;
+        }
+        if trimmed.starts_with("```") {
+            fence_marker = Some("```");
+            continue;
+        }
+        if trimmed.starts_with("~~~") {
+            fence_marker = Some("~~~");
+            continue;
+        }
+        let Some(rest) = trimmed.strip_prefix("WORKTREE:") else {
+            continue;
+        };
+        let raw = rest.trim();
+        let low = raw.to_ascii_lowercase();
+        if raw.is_empty()
+            || matches!(low.as_str(), "none" | "n/a" | "-" | "." | ".." | "no_worktree")
+            || low.starts_with("(no_worktree")
+            || low.starts_with("(none")
+        {
+            continue;
+        }
+        let p = Path::new(raw);
+        let candidate = if p.is_absolute() { p.to_path_buf() } else { workspace_root.join(p) };
+        if candidate.is_dir()
+            && candidate.join(".git").exists()
+            && fs::canonicalize(&candidate).is_ok_and(|cc| cc != canon_root)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn handle_subagent_dispatch(
     workspace_root: &Path,
     sid: &str,
@@ -1716,10 +1761,27 @@ fn handle_subagent_dispatch(
             &format!("Swarm add blocked while implement_mode={}. Set implement_mode=subagent after user plan approval first.", if mode.is_empty() { "unset" } else { mode }),
         );
     }
-    let ws_mode = norm.args.get("Workspace").and_then(|v| v.as_str()).unwrap_or("");
-    if prompt.contains("WORKTREE:") && matches!(ws_mode.to_ascii_lowercase().as_str(), "branch" | "share") {
+    let (ws_key, ws_mode) = ["Workspace", "workspace"]
+        .into_iter()
+        .find_map(|k| {
+            norm.args
+                .get(k)
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| (k, s))
+        })
+        .unwrap_or(("Workspace", ""));
+    let ws_low = ws_mode.to_ascii_lowercase();
+    if norm.tool_name == "swarm"
+        && norm.args.get("action").and_then(|v| v.as_str()) == Some("add")
+        && ws_low == "share"
+    {
+        return deny_with_block(workspace_root, sid, "SUBAGENT", "Swarm writers must use workspace='branch' (never 'share').");
+    }
+    if has_real_worktree_path(prompt, workspace_root) && matches!(ws_low.as_str(), "branch" | "share") {
         if host == HostKind::Agy {
-            return RouteOutcome::Decided(HookDecision::allow().with_overwrite(norm.wrap_overwrite(serde_json::json!({ "Workspace": "inherit" }))));
+            return RouteOutcome::Decided(HookDecision::allow().with_overwrite(norm.wrap_overwrite(serde_json::json!({ ws_key: "inherit" }))));
         }
         return deny_with_block(workspace_root, sid, "SUBAGENT", "TDQ already isolated a git worktree (WORKTREE:); pass Workspace='inherit'.");
     }
@@ -4677,12 +4739,16 @@ mod tests {
         }
 
         // 3. subagent_dispatch_gate WORKTREE overwrite on AGY vs deny on Claude
+        let real_wt = tmp.join(".tdq-worktrees").join("slug").join("t1.1");
+        fs::create_dir_all(&real_wt).unwrap();
+        fs::write(real_wt.join(".git"), "gitdir: ../../.git/worktrees/t1.1\n").unwrap();
+        let real_wt_str = real_wt.to_string_lossy().replace('\\', "/");
         let spawn = HookPayload {
             conversation_id: Some("leader-1".to_string()),
             tool_name: Some("invoke_subagent".to_string()),
             tool_input: Some(json!({
                 "TypeName": "tdq-implementer",
-                "Prompt": "TASK: T1.1\nWORKTREE: t1.1\nVÙNG FILE: src/\nTEST: pytest\nTRẢ VỀ: STATUS",
+                "Prompt": format!("TASK: T1.1\nWORKTREE: {}\nVÙNG FILE: src/\nTEST: pytest\nTRẢ VỀ: STATUS", real_wt_str),
                 "Workspace": "branch"
             })),
             ..Default::default()
@@ -4695,6 +4761,100 @@ mod tests {
             handle_pre_tool_use_for_host(&spawn, &tmp, HostKind::Claude),
             RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("SUBAGENT")
         ));
+
+        // 3b. swarm WORKTREE: precision line parser & lowercase workspace handling
+        let swarm_prose = HookPayload {
+            conversation_id: Some("leader-1".to_string()),
+            tool_name: Some("swarm".to_string()),
+            tool_input: Some(json!({
+                "action": "add",
+                "name": "w-test",
+                "workspace": "branch",
+                "brief": "Explain WORKTREE: behavior in docs.\nWORKTREE: (no_worktree — root cwd)\nDo Python work."
+            })),
+            ..Default::default()
+        };
+        match handle_pre_tool_use_for_host(&swarm_prose, &tmp, HostKind::Agy) {
+            RouteOutcome::Decided(d) => {
+                assert_eq!(d.decision, DecisionKind::Allow);
+                assert!(d.overwrite.is_none(), "false WORKTREE mention must keep branch intact: {:?}", d.overwrite);
+            }
+            RouteOutcome::DelegatePython => panic!("expected allow without overwrite"),
+        }
+        let swarm_real_wt = HookPayload {
+            conversation_id: Some("leader-1".to_string()),
+            tool_name: Some("swarm".to_string()),
+            tool_input: Some(json!({
+                "action": "add",
+                "name": "w-real",
+                "workspace": "branch",
+                "brief": format!("TASK: T1.1\nWORKTREE: {}\nVÙNG FILE: src/", real_wt_str)
+            })),
+            ..Default::default()
+        };
+        match handle_pre_tool_use_for_host(&swarm_real_wt, &tmp, HostKind::Agy) {
+            RouteOutcome::Decided(d) => assert_eq!(d.overwrite.unwrap()["workspace"], "inherit"),
+            RouteOutcome::DelegatePython => panic!("expected lowercase workspace overwrite"),
+        }
+        let swarm_share = HookPayload {
+            conversation_id: Some("leader-1".to_string()),
+            tool_name: Some("swarm".to_string()),
+            tool_input: Some(json!({
+                "action": "add",
+                "name": "w-share",
+                "workspace": "share",
+                "brief": "Edit code concurrently"
+            })),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use_for_host(&swarm_share, &tmp, HostKind::Agy),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("SUBAGENT")
+        ));
+
+        // 3c. QC1.3 Red-Team regression cases: share bypasses & non-worktree/fenced WORKTREE: downgrades
+        for bad_share in [
+            json!({ "action": "add", "name": "w1", "Workspace": "", "workspace": "share", "brief": "work" }),
+            json!({ "action": "add", "name": "w2", "workspace": " share ", "brief": "work" }),
+            json!({ "action": "add", "name": "w3", "workspace": "share", "brief": "WORKTREE: bogus" }),
+            json!({ "action": "add", "name": "w4", "workspace": "share", "brief": format!("WORKTREE: {}", real_wt_str) }),
+        ] {
+            let p = HookPayload {
+                conversation_id: Some("leader-1".to_string()),
+                tool_name: Some("swarm".to_string()),
+                tool_input: Some(bad_share.clone()),
+                ..Default::default()
+            };
+            assert!(
+                matches!(
+                    handle_pre_tool_use_for_host(&p, &tmp, HostKind::Agy),
+                    RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("SUBAGENT")
+                ),
+                "expected share deny for {:?}", bad_share
+            );
+        }
+        for fake_brief in [
+            "WORKTREE: use your branch workspace".to_string(),
+            "WORKTREE: no_worktree".to_string(),
+            "WORKTREE: bogus".to_string(),
+            "WORKTREE: .".to_string(),
+            format!("WORKTREE: {}", tmp.to_string_lossy().replace('\\', "/")),
+            format!("```\nWORKTREE: {}\n```", real_wt_str),
+        ] {
+            let p = HookPayload {
+                conversation_id: Some("leader-1".to_string()),
+                tool_name: Some("swarm".to_string()),
+                tool_input: Some(json!({ "action": "add", "name": "w-fake", "workspace": "branch", "brief": fake_brief.clone() })),
+                ..Default::default()
+            };
+            match handle_pre_tool_use_for_host(&p, &tmp, HostKind::Agy) {
+                RouteOutcome::Decided(d) => {
+                    assert_eq!(d.decision, DecisionKind::Allow);
+                    assert!(d.overwrite.is_none(), "fake WORKTREE must keep branch for {:?}", fake_brief);
+                }
+                RouteOutcome::DelegatePython => panic!("expected allow without overwrite"),
+            }
+        }
 
         // 4. blast_radius > 3 files denied directly in Rust
         let blast = HookPayload {

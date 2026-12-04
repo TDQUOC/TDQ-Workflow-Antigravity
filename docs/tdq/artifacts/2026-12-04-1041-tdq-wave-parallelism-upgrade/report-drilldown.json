@@ -1,0 +1,1066 @@
+{
+  "title": "Báo cáo Kiến trúc: Nâng cấp Song song Wave/Swarm & Tăng tốc Điều phối TDQ-Workflow (P0 + P1)",
+  "evidence_kind": "working-tree",
+  "meta": {
+    "locale": "vi",
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Kế hoạch Contract-First & Tài liệu Swarm"
+        },
+        "backend": {
+          "label": "Ready-Queue, TCAS Ký hiệu & Config Dual-Track"
+        },
+        "security": {
+          "label": "Bảo vệ file-luat, Check-Cache SHA, Pool Sạch & Hook"
+        },
+        "database": {
+          "label": "Worktree Pool _pool/, Parity & Master Registry"
+        }
+      }
+    },
+    "translations": {
+      "viewer.kind.architecture": "Kiến trúc Tăng tốc Điều phối Dual-Track Python & Rust",
+      "viewer.kind.workflow": "Luồng Hàng đợi Sẵn sàng 6 Luồng & Vòng đời Tác tử Ấm",
+      "legend.architecture.frontend": "Contract-First Plan & Tài liệu Swarm 0 B Always-On",
+      "legend.architecture.backend": "team Config, Ready-Queue Scheduler & Symbol-TCAS",
+      "legend.workflow.security": "An toàn Doc-Only, Cache Sau Rebase, Pool Sạch & Hook"
+    }
+  },
+  "root_flows": [
+    "n_after_overview",
+    "n_before_bottlenecks"
+  ],
+  "nodes": {
+    "n_after_overview": {
+      "node_id": "n_after_overview",
+      "title": "Sau nâng cấp: Hàng đợi Sẵn sàng 6 Luồng, Symbol-TCAS, Worktree Pool & Tác tử Ấm",
+      "view_group": "after",
+      "depth": 1,
+      "tech_stack": [
+        "tdq-config.json (team section)",
+        "Python scripts/ <-> Rust tdq-dispatch",
+        "Symbol-Level TCAS & Contract-First",
+        "Check-Cache & --reuse Pool + Hook Fix"
+      ],
+      "algorithm": "Đọc team.* (cap=6, allow_doc_only=true, tcas_mode=symbol) -> nới file-luat 100% tài liệu -> lọc phụ thuộc & xung đột ký hiệu công khai qua Ready-Queue tự nạp khe trống -> tái sử dụng test qua check-cache & khe _pool/ khi chọn --reuse -> giữ tác tử waiting & P2P #seq qua hook pre_tool_use chuẩn xác.",
+      "natural_explanation": {
+        "summary": "Kiến trúc mới tháo bỏ đồng loạt cả bảy điểm nghẽn P0 và P1 để nhiều tác tử chạy gối đầu thực sự ở ngưỡng tối ưu sáu luồng mà vẫn giữ nguyên kiểm soát xung đột git và tính tương thích lược đồ v6.",
+        "what_goes_where": "Bốn trụ cột phối hợp chặt giữa cấu hình và bộ lập lịch Python/Rust, bộ kiểm định kế hoạch Contract-First, tầng bộ nhớ đệm và tái sử dụng worktree, cùng lớp hook kiểm soát lệnh và tài liệu Swarm.",
+        "why_it_exists": "Kết quả mô phỏng RCA trên hai trăm tám mươi kế hoạch chứng minh chỉ nới trần đơn lẻ gần như vô hiệu nếu chưa mở nguồn cung task tài liệu, chưa đấu nối hàng đợi sẵn sàng và chưa gỡ khóa import giả.",
+        "edge_cases": [
+          "Giữ nguyên fallback tuần tự theo phase khi kế hoạch cũ không khai báo dòng Cần: để tương thích 100% với toàn bộ lịch sử.",
+          "Giữ nguyên schema state v6 (main|subagent|codex) và cấu trúc bảy trường worktrees.json, đồng thời không đụng tới hạng mục P2 hay ngưỡng ngân sách AGY-Native v2.3.0."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Kế hoạch docs/tdq/plan/<slug>.md có dòng Cần:, Chạm: và CONTRACT-DELTA:",
+          "Cấu hình team từ env > project > plugin > defaults (tdq-config.json)"
+        ],
+        "outputs": [
+          "Lịch chạy Ready-Queue tới 6 luồng tự nạp khe trống, bỏ khóa giả import đọc và giảm churn kill/checkout",
+          "Đầu ra CLI & JSON khớp 100% giữa scripts/tdq_team.py, scripts/tdq_plan_scaffold.py và bin/tdq-dispatch.exe"
+        ],
+        "side_effects": [
+          "Tạo cache cục bộ có khóa tại .tdq-runtime/team-check-cache/ và kho slot tùy chọn tại <worktree_root>/_pool/",
+          "AGENTS.md giữ <= 2,500 B và Master Registry luôn đạt 0 coverage_gaps"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/spec/2026-12-04-1041-tdq-wave-parallelism-upgrade.md",
+          "line": 1,
+          "end_line": 224
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_after_overview",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "step_rq_doc",
+            "label": "1. Config team, Ready-Queue & Doc-Only",
+            "summary": "Đấu nối dispatch_ready_waves cap=6 cấu hình được và nới file-luat cho .md/.txt.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_ready_queue_cap6"
+          },
+          {
+            "step_id": "step_tcas_cf",
+            "label": "2. Symbol-TCAS & Contract-First",
+            "summary": "Thu hẹp TCAS về ký hiệu công khai và siết kiểm hợp đồng check_wave.",
+            "col": 1,
+            "lane": "branch",
+            "target_node_id": "n_symbol_tcas_contract"
+          },
+          {
+            "step_id": "step_pool_cache",
+            "label": "3. Check-Cache & Pool --reuse",
+            "summary": "Tránh chạy Test: lặp cùng HEAD post-rebase và mượn/trả khe sạch _pool/.",
+            "col": 2,
+            "lane": "main",
+            "target_node_id": "n_pool_cache"
+          },
+          {
+            "step_id": "step_hook_warm",
+            "label": "4. Hook WORKTREE:, Swarm Ấm & QC",
+            "summary": "Giữ branch khi không có WORKTREE: ngoài, P2P #seq, kiểm Parity & Master Sync.",
+            "col": 3,
+            "lane": "branch",
+            "target_node_id": "n_hook_warm_swarm"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_rq_doc",
+            "to": "step_tcas_cf"
+          },
+          {
+            "from": "step_tcas_cf",
+            "to": "step_pool_cache"
+          },
+          {
+            "from": "step_pool_cache",
+            "to": "step_hook_warm"
+          }
+        ]
+      }
+    },
+    "n_before_bottlenecks": {
+      "node_id": "n_before_bottlenecks",
+      "title": "Trước nâng cấp: Barie Đợt Cứng cap=4, Khóa Giả 27.9%, Churn Kill & Ép inherit",
+      "view_group": "before",
+      "depth": 1,
+      "tech_stack": [
+        "TRAN_SONG_SONG = 4 (hardcoded)",
+        "dispatch_ready_waves (0 callers)",
+        "AST Import-level TCAS & Double Test"
+      ],
+      "algorithm": "assign giữ toàn bộ TIEN_TO_FILE_LUAT dù chỉ sửa .md -> chia_dot & lenh_cum khóa cứng ở 4 nhánh không tự nạp bù slot giữa đợt -> detect_tcas_collision chặn chéo mọi import đọc -> lenh_hop chạy lặp Test: sau lenh_kiem rồi xóa worktree và kill worker.",
+      "natural_explanation": {
+        "summary": "Quy trình hiện hành ép đa tác tử chạy qua năm lớp phanh nối tiếp nhau nên trung bình mỗi đợt chỉ có chưa tới hai tác tử thật sự hoạt động cùng lúc và tốn hơn một trăm giây chết mỗi nhịp.",
+        "what_goes_where": "Tập trung thành hai nhóm vấn đề cốt lõi tại lớp lập lịch đầu vào và lớp thực thi hợp nhất nhánh dưới đáy.",
+        "why_it_exists": "Làm rõ bằng số liệu thực đo đa máy Windows và MacBook Air lý do cần sửa đồng bộ từ cấu hình đến hook.",
+        "edge_cases": [
+          "Ngay cả khi tăng TRAN_SONG_SONG đơn lẻ mà giữ nguyên barie đợt và khóa file-luat thì mô phỏng M2 cho tốc độ gần như không đổi."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "scripts/tdq_team.py, team_cmd.rs, plan_cmd.rs và pre_tool_use.rs bản v2.3.0"
+        ],
+        "outputs": [
+          "Nhận diện 6 điểm nghẽn định lượng: 64.1% wave 1 task, 61.3% file-luat giữ việc, 27.9% khóa giả AST, 79.6-96.7% churn kill"
+        ],
+        "side_effects": [
+          "Lệ thuộc straggler nội cụm (trung vị 159s) và lặp chạy Test: khi gộp mỗi nhánh"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/reports/2026-12-03-2228-swarm-wave-parallelism-rca.md",
+          "line": 32,
+          "end_line": 71
+        }
+      ],
+      "reused_by": [
+        "n_before_bottlenecks"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_before_bottlenecks",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "step_b_sched",
+            "label": "Barie Đợt & Giữ Việc Tài liệu",
+            "summary": "dispatch_ready_waves bỏ hoang (1 ref), cap=4 cứng và file-luat khóa cả file .md.",
+            "col": 0,
+            "lane": "error",
+            "target_node_id": "n_before_barriers"
+          },
+          {
+            "step_id": "step_b_exec",
+            "label": "TCAS Giả, Test Lặp & Hook Ép inherit",
+            "summary": "27.9% cặp bị chặn import đọc, chạy lại Test: ở merge và WORKTREE: ép inherit nhầm.",
+            "col": 1,
+            "lane": "branch",
+            "target_node_id": "n_before_churn_lock"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_b_sched",
+            "to": "step_b_exec"
+          }
+        ]
+      }
+    },
+    "n_before_barriers": {
+      "node_id": "n_before_barriers",
+      "title": "Trước request — Barie Wave/Phase, Cap 4 Cứng & Khóa 61.3% Task ở file-luat",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "scripts/tdq_team.py",
+        "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs"
+      ],
+      "algorithm": "quyet_dinh_task chặn tu_lam bất kỳ path nào bắt đầu bằng 9 tiền tố TIEN_TO_FILE_LUAT bất kể phần mở rộng; TRAN_SONG_SONG=4 khóa cứng tại cả Python lẫn Rust; dispatch_ready_waves chỉ tồn tại trong test.",
+      "natural_explanation": {
+        "summary": "Gần một nửa toàn bộ đầu việc từ sáu mươi bảy hồ sơ lịch sử bị giữ lại cho người điều phối tự làm, trong đó gần phân nửa task khóa luật chỉ sửa tài liệu văn bản.",
+        "what_goes_where": "Hàm quyet_dinh_task, chia_dot, lenh_cum ở Python và bản Rust tương ứng trong team_cmd.rs.",
+        "why_it_exists": "Chứng minh nguồn cung việc giao cho tác tử bị nghẽn ngay từ bước phân công trước khi mở bất kỳ nhánh nào.",
+        "edge_cases": [
+          "Khi kế hoạch không ghi Cần: theo phase, mọi phase sau đều đứng đợi trọn bộ phase trước dù không chung tệp."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "scripts/tdq_team.py:101,579-596,918-940,1127-1184"
+        ],
+        "outputs": [
+          "Xác nhận H1, H3, H4 kìm hãm độ song song trung bình thực tế dưới hai luồng"
+        ],
+        "side_effects": [
+          "Gây phân mảnh sáu mươi tư phần trăm wave chỉ có một task duy nhất"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_team.py",
+          "line": 636,
+          "end_line": 680
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
+          "line": 1435,
+          "end_line": 1632
+        }
+      ],
+      "reused_by": [
+        "n_before_bottlenecks"
+      ]
+    },
+    "n_before_churn_lock": {
+      "node_id": "n_before_churn_lock",
+      "title": "Trước request — Import TCAS Khóa Giả 27.9%, Test Lặp, Xóa Worktree & Hook WORKTREE:",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "detect_tcas_collision (Python/Rust)",
+        "lenh_hop / cmd_merge",
+        "pre_tool_use.rs:1719-1725"
+      ],
+      "algorithm": "detect_tcas_collision đụng import chỉ đọc sẽ đẩy sang wave sau; lenh_hop luôn chạy lại Test: sau lenh_kiem; _thu_don xóa hẳn worktree rồi kill worker; pre_tool_use kiểm prompt.contains(\"WORKTREE:\") thô nên có thể ép nhầm Workspace='inherit'.",
+      "natural_explanation": {
+        "summary": "Các nhánh chạy xong sớm vừa mất thêm thời gian kiểm thử lặp lại khi gộp, vừa bị xóa sạch vùng làm việc và đóng hẳn tác tử thay vì giữ ấm chờ việc mới.",
+        "what_goes_where": "Khối TCAS trong team/plan, vòng check->merge->thu_don và nhánh WORKTREE: trong hook PreToolUse.",
+        "why_it_exists": "Chỉ rõ nguồn gốc độ trễ nối giữa hai lượt tác tử và tỷ lệ đóng worker lên tới gần chín mươi bảy phần trăm.",
+        "edge_cases": [
+          "Nếu chỉ nhắc tên trường WORKTREE: trong hướng dẫn hoặc trạng thái no_worktree, hook vẫn ép chuyển sang inherit."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "scripts/tdq_team.py:659-690,1657-1756 & pre_tool_use.rs:1719-1725"
+        ],
+        "outputs": [
+          "Xác định H2, H5, H6 cần sửa đồng bộ cả Python và Rust"
+        ],
+        "side_effects": [
+          "Phát sinh thêm chi phí checkout cây mã và trễ điều phối lặp"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_team.py",
+          "line": 2180,
+          "end_line": 2280
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+          "line": 1676,
+          "end_line": 1800
+        }
+      ],
+      "reused_by": [
+        "n_before_bottlenecks"
+      ]
+    },
+    "n_ready_queue_cap6": {
+      "node_id": "n_ready_queue_cap6",
+      "title": "Hàng đợi Sẵn sàng cap=6 Cấu hình được & Nới file-luat Tài liệu An toàn",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "dispatch_ready_waves + b_level",
+        "team.max_parallel_branches = 6",
+        "team.allow_doc_only_file_luat = true"
+      ],
+      "algorithm": "Đọc cap từ config team -> quyet_dinh_task kiểm tra 100% tài liệu (.md/.txt, không hooks/, không AGENTS.md/CLAUDE.md) -> lenh_cum & cmd_wave điều phối Ready-Queue xuyên phase theo b_level, nạp bù ngay cap - in_flight khe khi có tác tử xong sớm.",
+      "natural_explanation": {
+        "summary": "Thay vì dừng cả đoàn tàu ở ranh giới từng đợt, hệ thống tự động nhấc các việc đã đủ điều kiện tiên quyết lên lấp ngay vào khe trống tới tối đa sáu nhánh an toàn.",
+        "what_goes_where": "Chia hai nhánh phụ trách cấu hình hai track Python/Rust và bộ lọc an toàn cho phép giao việc thuần tài liệu.",
+        "why_it_exists": "Ngưỡng sáu luồng đạt điểm cân bằng tối ưu trên hai trăm tám mươi kế hoạch mà không làm tăng mạnh xung đột hợp nhất như ngưỡng tám hoặc mười hai.",
+        "edge_cases": [
+          "Kế hoạch cũ không khai báo bất kỳ dòng Cần: nào vẫn rơi êm về thứ tự phase nguyên bản để tránh phá vỡ hợp đồng ngầm."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Cấu hình team.* hợp nhất, đồ thị Cần: của kế hoạch và trạng thái in_flight hiện tại"
+        ],
+        "outputs": [
+          "Danh sách task phát ngay (tối đa cap - in_flight), lý do giữ HELD hoặc WAITING FOR A SLOT"
+        ],
+        "side_effects": [
+          "Hàm dispatch_ready_waves có caller sản xuất thực thụ và mở nguồn cung các task tài liệu kỹ năng"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_team.py",
+          "line": 1261,
+          "end_line": 1287
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
+          "line": 1495,
+          "end_line": 1632
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_rq_doc",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "step_cfg_dual",
+            "label": "Cấu hình team Python <-> Rust",
+            "summary": "team.max_parallel_branches=6 + env override khớp 100%.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_config_dual_track"
+          },
+          {
+            "step_id": "step_doc_filter",
+            "label": "Bộ lọc 100% Doc-Only file-luat",
+            "summary": "Chỉ giao khi tất cả path Chạm: là .md/.txt ngoài hooks/ và AGENTS.md.",
+            "col": 1,
+            "lane": "branch",
+            "target_node_id": "n_doc_only_filter"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_cfg_dual",
+            "to": "step_doc_filter"
+          }
+        ]
+      }
+    },
+    "n_config_dual_track": {
+      "node_id": "n_config_dual_track",
+      "title": "Khối Cấu hình 'team' & Parity 100% tdq_config.py <-> config_cmd.rs",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "tdq-config.json",
+        "tdq_config.py",
+        "config_cmd.rs"
+      ],
+      "algorithm": "Khởi tạo mặc định khối team (max_parallel_branches=6, allow_doc_only_file_luat=true, tcas_mode='symbol', reuse_check_cache=true, worktree_pool_default=false) -> merge env > project > plugin > defaults -> chuẩn hóa kiểu an toàn.",
+      "natural_explanation": {
+        "summary": "Mọi ngưỡng song song và công tắc tính năng đều có thể điều chỉnh linh hoạt theo dự án hoặc biến môi trường mà không cần sửa mã nguồn rồi biên dịch lại.",
+        "what_goes_where": "Cập nhật tdq-config.json ở gốc & plugin, tdq_config.py và config_cmd.rs cùng bộ kiểm tra parity JSON.",
+        "why_it_exists": "Đảm bảo bản Rust tốc độ cao và bản Python dự phòng luôn dùng đúng một bộ tham số giống hệt nhau.",
+        "edge_cases": [
+          "Giá trị boolean hoặc số nguyên sai kiểu sẽ tự động ghi cảnh báo ra stderr (ẩn khi TDQ_LOG=0) và lùi an toàn về giá trị mặc định."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "tdq-config.json plugin/project + TDQ_MAX_PARALLEL_BRANCHES, TDQ_ALLOW_DOC_ONLY_FILE_LUAT, TDQ_TCAS_MODE, TDQ_REUSE_CHECK_CACHE"
+        ],
+        "outputs": [
+          "JSON thống nhất qua tdq config show --json và hàm resolve_team_config"
+        ],
+        "side_effects": [
+          "Không làm gãy các khóa cũ qc, agents, p0, p1, paperclip_bridge, swarm"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_config.py",
+          "line": 60,
+          "end_line": 110
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/config_cmd.rs",
+          "line": 116,
+          "end_line": 170
+        }
+      ],
+      "reused_by": [
+        "n_ready_queue_cap6"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_cfg_clamp",
+        "max_cols": 2,
+        "steps": [
+          {
+            "step_id": "step_detail_clamp",
+            "label": "Chi tiết Kẹp Giá trị [1, 16] & Fallback",
+            "summary": "Kiểm biến môi trường nguyên dương, bool chuẩn hóa và enum tcas_mode.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_detail_env_clamp"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "n_detail_env_clamp": {
+      "node_id": "n_detail_env_clamp",
+      "title": "Kẹp Ngưỡng An toàn [1, 16] & Chuẩn hóa Fail-Closed Cho Các Công tắc team",
+      "view_group": "after",
+      "depth": 4,
+      "tech_stack": [
+        "clamp_parallel_branches",
+        "_parse_bool_value",
+        "TDQ_LOG=0 stderr discipline"
+      ],
+      "algorithm": "Nếu max_parallel_branches không phải số nguyên (hoặc là bool) -> warn + fallback 6; nếu < 1 -> kẹp lên 1, nếu > 16 -> kẹp xuống 16; tcas_mode ngoài {'symbol','import'} -> warn + fallback 'symbol'.",
+      "natural_explanation": {
+        "summary": "Bộ phân tích cấu hình chặn đứng mọi đầu vào vô lý ngay tại ranh giới đọc tệp để bộ lập lịch không bao giờ mở không nhánh hoặc hàng trăm nhánh làm sập máy.",
+        "what_goes_where": "Hàm chuẩn hóa nội bộ <= 50 dòng nằm trong tdq_config.py và config_cmd.rs.",
+        "why_it_exists": "Tuân thủ nguyên tắc thiết kế không nuốt lỗi và giữ stdout JSON luôn tinh sạch dù đầu vào cấu hình lỗi.",
+        "edge_cases": [
+          "Đặt TDQ_MAX_PARALLEL_BRANCHES=false hay chuỗi rác không được ép bool thành 0/1 trong Python."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Giá trị thô từ env hoặc JSON project/plugin"
+        ],
+        "outputs": [
+          "Tuple chuẩn hóa max_parallel_branches trong [1..16], bool sạch, mode hợp lệ"
+        ],
+        "side_effects": [
+          "Chỉ ghi WARN theo định dạng ISO-8601 ra stderr khi TDQ_LOG khác 0"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_config.py",
+          "line": 767,
+          "end_line": 805
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/config_cmd.rs",
+          "line": 434,
+          "end_line": 456
+        }
+      ],
+      "reused_by": [
+        "n_config_dual_track"
+      ]
+    },
+    "n_doc_only_filter": {
+      "node_id": "n_doc_only_filter",
+      "title": "Bộ lọc 100% Doc-Only Cho Nhóm file-luat (Giữ Khóa Hooks, Script & AGENTS.md)",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "quyet_dinh_task",
+        "_is_doc_only_luat_path",
+        "Workspace: branch"
+      ],
+      "algorithm": "Với mọi p trong task.vung_file: p không bắt đầu bằng 'hooks/', tên tệp viết thường không thuộc {'agents.md','claude.md'}, đuôi tệp thuộc {'.md','.txt'}. Nếu đạt tất cả 100% và allow_doc_only_file_luat=true -> cho phép 'giao'; ngược lại -> 'tu_lam' ('file-luat').",
+      "natural_explanation": {
+        "summary": "Các đầu việc chỉ viết hoặc cập nhật tài liệu hướng dẫn kỹ năng được giao xuống tác tử nhánh cô lập thay vì làm tắc nghẽn tại người điều phối, còn mọi tệp thực thi và quy tắc gốc vẫn bị giữ chặt.",
+        "what_goes_where": "Hàm quyet_dinh_task trong scripts/tdq_team.py và hooks/rust/tdq-dispatch/src/cli/team_cmd.rs.",
+        "why_it_exists": "Giải phóng nguồn cung ba trăm lẻ tám đầu việc tài liệu lịch sử mà không tạo bất kỳ rủi ro tự sửa bộ lọc an toàn hay kịch bản chạy.",
+        "edge_cases": [
+          "Chỉ cần một tệp .md đi kèm với một tệp .py, .rs, .json hoặc AGENTS.md trong cùng Chạm: thì toàn task lập tức bị giữ lại làm file-luat."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "task.vung_file, task.can_mcp, allow_doc_only_file_luat từ config"
+        ],
+        "outputs": [
+          "('giao', '') cho task 100% doc-only an toàn hoặc ('tu_lam', 'file-luat') nếu chạm code/hook/AGENTS.md"
+        ],
+        "side_effects": [
+          "Không chạm 5 nhóm lý do LY_DO_GIU nên lệnh tdq team audit giữ nguyên tương thích 100%"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_team.py",
+          "line": 588,
+          "end_line": 655
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
+          "line": 707,
+          "end_line": 780
+        }
+      ],
+      "reused_by": [
+        "n_ready_queue_cap6"
+      ]
+    },
+    "n_symbol_tcas_contract": {
+      "node_id": "n_symbol_tcas_contract",
+      "title": "Symbol-Level TCAS & Contract-First Validation (`check_wave` Dual-Track)",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "detect_tcas_collision (Python/Rust)",
+        "tdq_plan_scaffold.py",
+        "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs"
+      ],
+      "algorithm": "Trực tiếp trùng file Chạm: -> luôn đụng độ. Khi khác file và tcas_mode='symbol': trích xuất tên ký hiệu import thực sự và đối chiếu với ký hiệu sửa/xuất trong CONTRACT-DELTA:/Produces:/Consumes:; chỉ nâng wave khi trùng ký hiệu công khai.",
+      "natural_explanation": {
+        "summary": "Thay vì hễ tệp A có dòng import tệp B là đẩy hai việc ra hai đợt khác nhau, bộ lập lịch mới chỉ tách đợt khi hai bên chạm cùng hàm hoặc cùng hợp đồng dữ liệu công khai.",
+        "what_goes_where": "Hàm detect_tcas_collision và bộ phân tích hợp đồng trong tdq_team.py, team_cmd.rs, tdq_plan_scaffold.py và plan_cmd.rs cùng mẫu kế hoạch plan-template.md.",
+        "why_it_exists": "Loại bỏ gần hai mươi tám phần trăm khóa chéo giả trong các kế hoạch trước đây đồng thời bắt buộc khai hợp đồng rõ từ đầu sóng.",
+        "edge_cases": [
+          "Gặp câu lệnh wildcard import * (không xác định đích danh ký hiệu) hoặc tcas_mode='import' thì giữ chế độ bảo thủ đẩy đợt như cũ."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Hai danh sách vung_file, thông tin CONTRACT-DELTA:/Produces:/Consumes: và tcas_mode"
+        ],
+        "outputs": [
+          "(va_cham: bool, ly_do: str) cho chia_dot/lenh_cum và danh sách cảnh báo Contract-First trong check_wave"
+        ],
+        "side_effects": [
+          "Giữ nguyên chữ ký 3 đối số detect_tcas_collision(a, b, root) qua tham số tùy chọn mặc định"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_plan_scaffold.py",
+          "line": 1066,
+          "end_line": 1125
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
+          "line": 2090,
+          "end_line": 2225
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_tcas_delta",
+        "max_cols": 2,
+        "steps": [
+          {
+            "step_id": "step_sym_match",
+            "label": "Khớp AST Ký hiệu & Delta",
+            "summary": "Giao nhau Imported Symbols với Produces/CONTRACT-DELTA thay cho module-level.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_tcas_delta_match"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "n_tcas_delta_match": {
+      "node_id": "n_tcas_delta_match",
+      "title": "Đối chiếu AST Imported Symbols vs Produces / CONTRACT-DELTA (Python & Rust)",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "ast.ImportFrom / attr usage",
+        "plan_cmd.rs / team_cmd.rs",
+        "plan-template.md"
+      ],
+      "algorithm": "Phân giải danh sách symbol cụ thể được import (hoặc wildcard '*') trên từng tệp chạm -> so với tập symbol khai ở Produces:/CONTRACT-DELTA: của task đối tác -> nếu giao rỗng và khác tệp thì cho phép chạy song song cùng wave.",
+      "natural_explanation": {
+        "summary": "Hai mô đun nhập nhau qua tên miền hàm ổn định nay thoải mái triển khai cùng một lúc miễn là hợp đồng chữ ký đã đóng băng từ task nền.",
+        "what_goes_where": "Bản Python dùng ast.parse chuẩn và bản Rust tách hàm quét tương đương trên cả team_cmd.rs lẫn plan_cmd.rs.",
+        "why_it_exists": "Ngăn trạng thái lệch kết quả giữa `tdq team assign/wave` và `tdq plan --check-wave` giữa hai ngôn ngữ.",
+        "edge_cases": [
+          "Nếu có dòng CONTRACT-DELTA: xóa hoặc đổi arity của ký hiệu dùng bởi task cùng đợt -> check_wave chặn cứng và yêu cầu bổ sung Cần:."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Mã nguồn Python/Rust mục tiêu và phần thân meta CONTRACT-DELTA:/Giao tiếp: trong plan"
+        ],
+        "outputs": [
+          "Cờ va chạm chính xác ở mức ký hiệu công khai + cảnh báo lệch arity"
+        ],
+        "side_effects": [
+          "Yêu cầu file plan mẫu bổ sung hướng dẫn Contract-First đầu sóng"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_team.py",
+          "line": 749,
+          "end_line": 985
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md",
+          "line": 53,
+          "end_line": 103
+        }
+      ],
+      "reused_by": [
+        "n_symbol_tcas_contract"
+      ]
+    },
+    "n_pool_cache": {
+      "node_id": "n_pool_cache",
+      "title": "Cache Kết quả `check -> merge` & Cơ chế Worktree Pool `--reuse` Opt-In",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        ".tdq-runtime/team-check-cache/",
+        "<worktree_root>/_pool/",
+        "lock.rs / _ntfs_lock"
+      ],
+      "algorithm": "check PASS ghi fingerprint SHA-256 (nhánh + task_head_sha + integration_tip_sha + test_cmd) -> merge kiểm rebase xong: nếu SHA còn khớp và worktree sạch trong 3600s thì bỏ chạy lại Test:; nếu open/merge mang cờ --reuse thì mượn và tẩy sạch khe trong _pool/.",
+      "natural_explanation": {
+        "summary": "Tránh lãng phí công sức chạy lại bộ kiểm thử y hệt khi mã không đổi sau lệnh kiểm, đồng thời cho phép mượn lại vùng làm việc sạch thay vì tạo mới và xóa sổ liên tục.",
+        "what_goes_where": "Bổ sung vào chu trình open, check, merge, sweep/clean của tdq_team.py và team_cmd.rs dưới bảo vệ khóa tệp nguyên tử.",
+        "why_it_exists": "Rút ngắn đáng kể độ trễ gộp nhánh lặp ở coordinator mà vẫn tuyệt đối không lọt mã lỗi nếu rebase làm đổi commit.",
+        "edge_cases": [
+          "Giữ nguyên bảy trường schema_version=1 trong docs/tdq/worktrees.json; thư mục _pool/ được sweep --clean dọn sạch hoàn toàn trước khi sang pha qc."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Cờ --reuse tùy chọn, cấu hình reuse_check_cache và trạng thái git HEAD của worktree"
+        ],
+        "outputs": [
+          "Bỏ chạy Test: lặp khi verified, hoặc tái sử dụng khe _pool/slot-i sạch tinh sau merge"
+        ],
+        "side_effects": [
+          "Ghi nguyên tử .tdq-runtime/team-check-cache/<slug>.json và .tdq-runtime/worktree-pool.json"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_team.py",
+          "line": 2139,
+          "end_line": 2279
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
+          "line": 2089,
+          "end_line": 2197
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_pool_cache",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "step_chk_cache",
+            "label": "Cache Kiểm thử Post-Rebase",
+            "summary": "Khớp SHA task + SHA integration + lệnh test trong TTL 3600s.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_check_cache_guard"
+          },
+          {
+            "step_id": "step_wt_pool",
+            "label": "Worktree Pool Opt-In --reuse",
+            "summary": "Mượn khe _pool/ sạch ở open và trả khe sạch sau merge --no-ff.",
+            "col": 1,
+            "lane": "branch",
+            "target_node_id": "n_worktree_pool_slot"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_chk_cache",
+            "to": "step_wt_pool"
+          }
+        ]
+      }
+    },
+    "n_check_cache_guard": {
+      "node_id": "n_check_cache_guard",
+      "title": "Xác thực Check-Cache Trước Merge (Tự Hủy Fail-Closed Khi Rebase/Đổi SHA)",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "SHA-256 fingerprint",
+        "TTL 3600s",
+        "Atomic JSON + sidecar lock"
+      ],
+      "algorithm": "Sau _rebase_len_tich_hop trong merge: lấy current_task_head và current_tip -> so với bản ghi team-check-cache -> CHỈ bỏ qua _kiem_test_cua_task nếu khớp cả hai SHA, cùng test_cmd_sha, tree sạch và còn hạn 3600s; bất kỳ sai khác nào đều chạy lại Test: đầy đủ.",
+      "natural_explanation": {
+        "summary": "Bộ nhớ đệm gắn chặt với đúng cặp mã băm git sau bước rebase nên chỉ bỏ qua kiểm thử lặp khi nhánh thật sự chưa thay đổi lấy một bit.",
+        "what_goes_where": "Hàm lưu/kiểm cache nằm trong lenh_kiem/lenh_hop của tdq_team.py và cmd_check/cmd_merge của team_cmd.rs.",
+        "why_it_exists": "Tránh lỗi nghiêm trọng khi nhánh khác vừa gộp vào integration khiến rebase làm thay đổi ngữ cảnh chạy test.",
+        "edge_cases": [
+          "Nếu file cache JSON hỏng hoặc khóa lock quá hạn, hệ thống coi như cache miss và chạy lại Test: bình thường."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "task_head_sha, integration_tip_sha, normalized_test_cmd, age_sec, worktree clean status"
+        ],
+        "outputs": [
+          "Boolean cache_hit + thông báo ngắn hoặc thực thi lại _kiem_test_cua_task"
+        ],
+        "side_effects": [
+          "Cập nhật/dọn phiếu hết hạn trong .tdq-runtime/team-check-cache/<slug>.json"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_team.py",
+          "line": 2001,
+          "end_line": 2130
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
+          "line": 2329,
+          "end_line": 2474
+        }
+      ],
+      "reused_by": [
+        "n_pool_cache"
+      ]
+    },
+    "n_worktree_pool_slot": {
+      "node_id": "n_worktree_pool_slot",
+      "title": "Vòng đời Khe Worktree Pool (`_pool/slot-i`) Không Phá Lược đồ worktrees.json",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        ".tdq-runtime/worktree-pool.json",
+        "<worktree_root>/_pool/",
+        "worktree_registry.rs (7 trường)"
+      ],
+      "algorithm": "open <task> --reuse: khóa pool -> chọn slot 'free' đạt kiểm sạch -> checkout -B tdq/<slug>/<task> trên base tich_hop & ghi dòng ledger; merge <task> --reuse: kiểm sạch & zero precious ignored -> detach HEAD tại tich_hop, reset --hard && clean -fd, xóa nhánh task & trả slot 'free'.",
+      "natural_explanation": {
+        "summary": "Cơ chế cho mượn khe làm việc giúp giữ sẵn cây thư mục đã checkout nóng thay vì tạo rồi xóa vật lý trên Windows NTFS vốn chậm và dễ vướng khóa tệp.",
+        "what_goes_where": "Mở rộng nhánh --reuse trong open, merge, sweep --clean và clean của cả Python lẫn Rust CLI.",
+        "why_it_exists": "Kết hợp tốc độ tái sử dụng khe làm việc với sổ theo dõi cũ 7 trường nguyên vẹn nên cổng phase=qc vẫn gác sạch 100%.",
+        "edge_cases": [
+          "Nếu không truyền --reuse, toàn bộ open/merge vận hành y hệt hành vi truyền thống."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Cờ --reuse ở open/merge và yêu cầu dọn từ sweep --clean / clean"
+        ],
+        "outputs": [
+          "Đường dẫn worktree hoạt động cho task hoặc khe sạch về hàng chờ free"
+        ],
+        "side_effects": [
+          "Quản lý trạng thái free/in_use trong .tdq-runtime/worktree-pool.json độc lập với worktrees.json"
+        ]
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/worktree_registry.rs",
+          "line": 12,
+          "end_line": 47
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
+          "line": 2812,
+          "end_line": 2962
+        }
+      ],
+      "reused_by": [
+        "n_pool_cache"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_pool_hygiene",
+        "max_cols": 2,
+        "steps": [
+          {
+            "step_id": "step_pool_clean",
+            "label": "Tẩy Sạch & Bảo vệ Ignored",
+            "summary": "Chặn thu hồi/tái cấp nếu còn tệp .env/key hoặc bị khóa trên đĩa.",
+            "col": 0,
+            "lane": "branch",
+            "target_node_id": "n_detail_pool_hygiene"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "n_detail_pool_hygiene": {
+      "node_id": "n_detail_pool_hygiene",
+      "title": "Kiểm tra Sạch Nghiêm ngặt & Cách ly File Ignored Quý hiếm Trước Tái cấp Slot",
+      "view_group": "after",
+      "depth": 4,
+      "tech_stack": [
+        "_file_bo_qua_dang_ke (RAC_SINH_LAI)",
+        "_khoa_khong",
+        "git reset --hard && git clean -fd"
+      ],
+      "algorithm": "Trước mọi thao tác detach hoặc tái cấp slot: kiểm worktree có đang locked, status --porcelain rỗng và _file_bo_qua_dang_ke rỗng. Chỉ dùng clean -fd (không có -x làm mất tệp cấu hình riêng chưa theo dõi) sau khi đã qua kiểm tra.",
+      "natural_explanation": {
+        "summary": "Lớp bảo vệ bốn bước đảm bảo việc mượn lại thư mục cũ không bao giờ xóa nhầm tệp bí mật hay để lọt thay đổi bẩn từ tác vụ trước sang tác vụ sau.",
+        "what_goes_where": "Tái sử dụng bộ hàm _ly_do_chan_thu_muc và RAC_SINH_LAI trong tdq_team.py / blocking_dir_reason trong team_cmd.rs.",
+        "why_it_exists": "Khóa an toàn mặc định đúng như người dùng đã chọn ở câu hỏi phỏng vấn thứ hai.",
+        "edge_cases": [
+          "Slot gặp lỗi bẩn hoặc khóa sẽ được đánh dấu quarantined và nhường quyền mở slot sạch mới thay thế."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Đường dẫn slot trong _pool/ và danh sách RAC_SINH_LAI"
+        ],
+        "outputs": [
+          "Xác nhận slot đạt chuẩn sạch hoặc từ chối kèm item gợi ý an toàn"
+        ],
+        "side_effects": [
+          "Bảo vệ 100% file ignored ngoài danh sách tự sinh (__pycache__, .pytest_cache, .venv...)"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_team.py",
+          "line": 2782,
+          "end_line": 2890
+        }
+      ],
+      "reused_by": [
+        "n_worktree_pool_slot"
+      ]
+    },
+    "n_hook_warm_swarm": {
+      "node_id": "n_hook_warm_swarm",
+      "title": "Sửa `pre_tool_use.rs` `WORKTREE:`, Hướng dẫn Swarm Ấm & Master Registry Sync",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "pre_tool_use.rs:1719-1725",
+        "swarm-orchestration.md & build-quality.md",
+        "ROW_IMPL_SUBAGENT & sync-master"
+      ],
+      "algorithm": "Parser dòng ^WORKTREE:\\s*(.+)$ loại trừ rỗng/(no_worktree -> giữ workspace:'branch' khi không có đường dẫn ngoài; cập nhật swarm-orchestration.md, build-quality.md, ROW_IMPL_SUBAGENT cho giữ worker waiting & P2P #seq; biên dịch Rust + kiểm full + sync-master.",
+      "natural_explanation": {
+        "summary": "Hoàn chỉnh lớp điều phối Swarm ở hai đầu: bộ lọc lệnh không ép nhầm ngữ cảnh tách nhánh của worker mới và bộ hướng dẫn chuyển hẳn sang giữ tác tử ấm bàn giao ngang hàng.",
+        "what_goes_where": "Sửa cụm kiểm tra trong pre_tool_use.rs, cập nhật tài liệu tham chiếu (0 B vào always-on) cùng state_cmd.rs/tdq_state.py rồi kiểm thử toàn diện.",
+        "why_it_exists": "Xóa nguyên nhân cuối cùng khiến worker ghi song song bị ép chạy chung thư mục gốc hoặc bị đóng hàng loạt sau mỗi lượt đơn.",
+        "edge_cases": [
+          "Vẫn giữ tuyệt đối luật chặn workspace='share' cho concurrent writers và giữ state schema v6."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Tool args của invoke_subagent / swarm{action:'add'} và nội dung prompt"
+        ],
+        "outputs": [
+          "Hook phân biệt chuẩn WORKTREE: thật/giả; bộ tài liệu + nhị phân đồng bộ 100%"
+        ],
+        "side_effects": [
+          "Cập nhật Master Registry đạt 0 coverage_gaps và 0 spine_errors"
+        ]
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+          "line": 1676,
+          "end_line": 1800
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-deep/references/swarm-orchestration.md",
+          "line": 70,
+          "end_line": 140
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_hook_warm",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "step_hook_fix",
+            "label": "Parser Dòng WORKTREE: Chính xác",
+            "summary": "Hỗ trợ Workspace/workspace và giữ branch khi thiếu WORKTREE: path thực.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_hook_worktree_regex"
+          },
+          {
+            "step_id": "step_qc_reg",
+            "label": "Biên dịch Rust, Test Full & Sync",
+            "summary": "Warm waiting docs + parity pytest + cargo test + archify sync-master.",
+            "col": 1,
+            "lane": "branch",
+            "target_node_id": "n_parity_master_qc"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_hook_fix",
+            "to": "step_qc_reg"
+          }
+        ]
+      }
+    },
+    "n_hook_worktree_regex": {
+      "node_id": "n_hook_worktree_regex",
+      "title": "Parser Dòng `^WORKTREE:\\s*(.+)$` Trong `pre_tool_use.rs` (Case-Safe Workspace)",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+        "HostKind::Agy overwrite"
+      ],
+      "algorithm": "Duyệt từng dòng prompt tìm tiền tố WORKTREE: -> trích giá trị trim -> bỏ qua nếu rỗng hoặc bắt đầu bằng '(no_worktree' / '(none'. Chỉ khi có đường dẫn cô lập thật mới áp dụng ghi đè 'inherit'; ngược lại giữ nguyên 'branch' và vẫn chặn 'share'.",
+      "natural_explanation": {
+        "summary": "Sửa lỗi so khớp chuỗi con quá rộng khiến những chỉ dẫn bình thường hoặc tác vụ chỉ-đọc không dùng worktree bị hiểu nhầm là đã có sẵn thư mục git tách biệt.",
+        "what_goes_where": "Khối xử lý subagent/swarm trong pre_tool_use.rs kèm unit test Rust kiểm định đủ bốn trường hợp biên.",
+        "why_it_exists": "Phối hợp mượt mà giữa worktree quản lý bởi `tdq team open` và nhánh cô lập gốc `workspace:'branch'` của Swarm.",
+        "edge_cases": [
+          "Đọc cả khóa 'Workspace' (camelCase) lẫn 'workspace' (lowercase) để bảo đảm không bỏ sót trường hợp gọi swarm tool."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "prompt lines, Workspace/workspace string, HostKind"
+        ],
+        "outputs": [
+          "Allow giữ nguyên branch hoặc overwrite Workspace='inherit' đúng ngữ cảnh WORKTREE: thật"
+        ],
+        "side_effects": [
+          "Giữ nguyên hành vi từ chối nếu truyền share khi chưa cô lập hợp lệ"
+        ]
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+          "line": 1676,
+          "end_line": 1800
+        }
+      ],
+      "reused_by": [
+        "n_hook_warm_swarm"
+      ]
+    },
+    "n_parity_master_qc": {
+      "node_id": "n_parity_master_qc",
+      "title": "Đồng bộ Tài liệu Swarm Ấm, Test Parity Full & Cập nhật Master Registry",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "swarm-orchestration.md & build-quality.md",
+        "cargo test --locked & pytest",
+        "tdq archify sync-master"
+      ],
+      "algorithm": "Cập nhật hướng dẫn giữ worker waiting (không kill giữa chừng), bàn giao @author -> @verifier -> @integrator qua #seq và --reuse -> sync_plugin_scripts -> build release Rust -> chạy trọn suite QC mức full.",
+      "natural_explanation": {
+        "summary": "Đảm bảo cả mã nguồn hai ngôn ngữ, nhị phân thực thi, bộ tài liệu quy chuẩn và sơ đồ kiến trúc tổng đều nhất quán ở mức kiểm định cao nhất trước khi gộp.",
+        "what_goes_where": "Từ tài liệu kỹ năng, cặp nhị phân Windows tại bin/, toàn bộ bộ kiểm thử Python/Rust tới cây node của Master Registry.",
+        "why_it_exists": "Khép kín chuỗi chất lượng sau khi sửa các mô đun lõi đang được hơn một trăm bài kiểm định bảo vệ.",
+        "edge_cases": [
+          "Giữ nguyên các ký hiệu tiếng Việt bắt buộc bằng thẻ i18n-allow và đảm bảo 0 .pyc xuất hiện trong gói plugin."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Toàn bộ tệp sửa đổi trên nhánh feat/2026-12-04-1041-tdq-wave-parallelism-upgrade"
+        ],
+        "outputs": [
+          "Bộ kiểm thử Python & Rust PASS, 0 drift, 0 i18n error, Master Portal status=current"
+        ],
+        "side_effects": [
+          "Cập nhật spans & chi tiết trong docs/tdq/models/registry/nodes/*.json"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-deep/references/build-quality.md",
+          "line": 65,
+          "end_line": 84
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs",
+          "line": 218,
+          "end_line": 235
+        }
+      ],
+      "reused_by": [
+        "n_hook_warm_swarm"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_master_detail",
+        "max_cols": 2,
+        "steps": [
+          {
+            "step_id": "step_reg_detail",
+            "label": "Chuẩn Mực Độ Phủ Master 100%",
+            "summary": "Cập nhật life_multi_agent, rust_cli_team_ledger, life_plan_scaffold_detail, flow_hooks_gates.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_detail_parity_registry"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "n_detail_parity_registry": {
+      "node_id": "n_detail_parity_registry",
+      "title": "Xác thực Master Registry, Ngân sách AGY-Native v2.3.0 & Smoke-E2E (< 60s)",
+      "view_group": "after",
+      "depth": 4,
+      "tech_stack": [
+        "tdq archify sync-master & status",
+        "sync_plugin_scripts.py --check",
+        "tdq test smoke-e2e --changed"
+      ],
+      "algorithm": "Cập nhật node Master Registry ứng với các hàm thay đổi -> chạy archify sync-master -> xác minh gaps=0, spine_errors=0 -> kiểm ngân sách AGENTS.md <= 2,500 B và smoke-e2e --changed < 60s.",
+      "natural_explanation": {
+        "summary": "Chốt kiểm định cuối đảm bảo bản nâng cấp tốc độ không làm sụt bất kỳ chuẩn mực kiến trúc, ngân sách ngữ cảnh hay tính đúng đắn đầu cuối nào.",
+        "what_goes_where": "Bảng sổ cái Master Architecture Registry và các kiểm thử tổng hợp tại pha QC full.",
+        "why_it_exists": "Tuân thủ triết lý cốt lõi chất lượng đứng trên runtime và chi phí ngữ cảnh.",
+        "edge_cases": [
+          "Ghi rõ bản build nhị phân Rust cục bộ trên Windows không cập nhật file bin của Linux/macOS cho tới khi CI đa hệ điều hành chạy."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Nhánh code đã đồng bộ và nhị phân biên dịch release"
+        ],
+        "outputs": [
+          "Bằng chứng PASS đủ Q1..Q7, archify status=current, 0 .pyc"
+        ],
+        "side_effects": [
+          "Khóa sổ kiến trúc khớp hoàn toàn với span AST hiện hành"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/models/registry/index.json",
+          "line": 1,
+          "end_line": 100
+        }
+      ],
+      "reused_by": [
+        "n_parity_master_qc"
+      ]
+    }
+  }
+}

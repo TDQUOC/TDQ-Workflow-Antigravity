@@ -1,8 +1,9 @@
 //! Rust CLI implementation for `tdq team` (`tdq_team.py`).
 
+use crate::cli::config_cmd::load_team_config;
 use crate::cli::worktree_registry::{
-    self, check_writable, close_row, open_row, open_rows, write_md, BlockingItem, TRAN_TONG_MB,
-    TRAN_TUOI_NGAY,
+    self, check_writable, close_row, now_iso_naive, open_row, open_rows, write_md, BlockingItem,
+    TRAN_TONG_MB, TRAN_TUOI_NGAY,
 };
 use crate::cli::resolve_cli_cwd;
 use crate::lock::{acquire_sidecar_lock, atomic_write_file};
@@ -26,7 +27,8 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
-const TRAN_SONG_SONG: usize = 4;
+const CHECK_CACHE_TTL_SEC: u64 = 3600;
+const TEAM_LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_PACKET_INLINE_FILES: usize = 2;
 const MAX_PACKET_SPAN_LINES: usize = 120;
 const PACKET_BOUNDARY_LINES: usize = 3;
@@ -40,10 +42,6 @@ const ROOT_FILES: &[&str] = &[
     "package.json",
     "pyrightconfig.json",
     "tdq-config.json",
-];
-const TIEN_TO_FILE_LUAT: &[&str] = &[
-    "skills/", "hooks/", "agents/", "rules/", ".claude/", ".codex/", ".agents/", "CLAUDE.md",
-    "AGENTS.md",
 ];
 const RAC_SINH_LAI: &[&str] = &[
     "__pycache__",
@@ -706,15 +704,71 @@ fn ly_do_giu_desc(code: &str) -> Option<&'static str> {
     }
 }
 
-fn quyet_dinh_task(task: &Task, tasks: &[Task], any_deps: bool) -> (&'static str, &'static str) {
+pub(crate) fn canonicalize_luat_path(rel_path: &str) -> (String, bool) {
+    let raw = rel_path.trim().replace('\\', "/").to_ascii_lowercase();
+    let mut stack: Vec<&str> = Vec::new();
+    for seg in raw.split('/') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            if stack.pop().is_none() {
+                return (String::new(), true);
+            }
+        } else {
+            stack.push(seg);
+        }
+    }
+    (stack.join("/"), false)
+}
+
+pub(crate) fn is_file_luat_path(rel_path: &str) -> bool {
+    let (norm, escaped) = canonicalize_luat_path(rel_path);
+    if escaped {
+        return true;
+    }
+    if norm.is_empty() {
+        return false;
+    }
+    let parts: Vec<&str> = norm.split('/').collect();
+    let fname = *parts.last().unwrap_or(&"");
+    if matches!(fname, "agents.md" | "claude.md" | "hooks.json") {
+        return true;
+    }
+    if matches!(parts[0], "skills" | "hooks" | "agents" | "rules" | ".claude" | ".codex" | ".agents") {
+        return true;
+    }
+    if parts.len() >= 3 && parts[0] == "plugins" && matches!(parts[2], "skills" | "hooks" | "agents" | "rules") {
+        return true;
+    }
+    parts.contains(&"hooks")
+}
+
+pub(crate) fn is_doc_only_luat_path(rel_path: &str) -> bool {
+    let (norm, escaped) = canonicalize_luat_path(rel_path);
+    if escaped || norm.is_empty() {
+        return false;
+    }
+    let parts: Vec<&str> = norm.split('/').collect();
+    let fname = *parts.last().unwrap_or(&"");
+    if parts.contains(&"hooks") || matches!(fname, "agents.md" | "claude.md" | "hooks.json") {
+        return false;
+    }
+    fname.ends_with(".md") || fname.ends_with(".txt")
+}
+
+fn quyet_dinh_task_with(task: &Task, tasks: &[Task], any_deps: bool, allow_doc_only: bool) -> (&'static str, &'static str) {
     if task.can_mcp {
         return ("tu_lam", "mcp");
     }
     if task.vung_file.is_empty() {
         return ("tu_lam", "vung-khoa");
     }
-    if task.vung_file.iter().any(|d| TIEN_TO_FILE_LUAT.iter().any(|p| d.starts_with(p))) {
-        return ("tu_lam", "file-luat");
+    if task.vung_file.iter().any(|d| is_file_luat_path(d)) {
+        let all_docs = allow_doc_only && task.vung_file.iter().all(|d| is_doc_only_luat_path(d));
+        if !all_docs {
+            return ("tu_lam", "file-luat");
+        }
     }
     if any_deps {
         return ("giao", "");
@@ -729,6 +783,179 @@ fn quyet_dinh_task(task: &Task, tasks: &[Task], any_deps: bool) -> (&'static str
         }
     }
     ("giao", "")
+}
+
+#[allow(dead_code)]
+fn quyet_dinh_task(task: &Task, tasks: &[Task], any_deps: bool) -> (&'static str, &'static str) {
+    quyet_dinh_task_with(task, tasks, any_deps, true)
+}
+
+fn collect_contract_idents(text: &str, out: &mut HashSet<String>) {
+    static CALL_RE: OnceLock<Regex> = OnceLock::new();
+    let call_re = re_slot(&CALL_RE, r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(");
+    for m in call_re.captures_iter(text) {
+        if let Some(sym) = m.get(1) {
+            out.insert(sym.as_str().to_string());
+        }
+    }
+    for cap in backtick_re().captures_iter(text) {
+        let tok = cap[1].trim();
+        let before_paren = tok.split('(').next().unwrap_or(tok).trim();
+        let head = before_paren.split_whitespace().last().unwrap_or("");
+        if !head.is_empty()
+            && !head.contains('/')
+            && !head.contains('\\')
+            && head.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+        {
+            if let Some(leaf) = head.rsplit('.').next().filter(|s| !s.is_empty()) {
+                out.insert(leaf.to_string());
+            }
+        }
+    }
+}
+
+pub(crate) fn extract_task_mutated_symbols_from_lines(lines: &[String]) -> Option<HashSet<String>> {
+    let mut has_decl = false;
+    let mut out = HashSet::new();
+    for line in lines.iter().skip(1) {
+        let trim = line.trim().trim_start_matches('-').trim();
+        let low = trim.to_ascii_lowercase();
+        if low.starts_with("contract-delta:") {
+            has_decl = true;
+            let body = trim.split_once(':').map(|x| x.1.trim()).unwrap_or("");
+            if !matches!(body.to_ascii_lowercase().as_str(), "" | "none" | "n/a" | "na" | "-" | "empty" | "không") {
+                collect_contract_idents(body, &mut out);
+            }
+        } else if (low.starts_with("giao tiếp:") || low.starts_with("giao tiep:")) && low.contains("produces:") {
+            if let Some(p_idx) = low.find("produces:") {
+                let prod_slice = trim[p_idx + "produces:".len()..].split('|').next().unwrap_or("");
+                has_decl = true;
+                collect_contract_idents(prod_slice, &mut out);
+            }
+        }
+    }
+    if has_decl { Some(out) } else { None }
+}
+
+pub(crate) fn extract_py_imported_symbols_for_modules(file_path: &Path, mod_names: &HashSet<String>) -> HashSet<String> {
+    let mut syms = HashSet::new();
+    if mod_names.is_empty() || !file_path.is_file() || file_path.extension().and_then(|e| e.to_str()) != Some("py") {
+        return syms;
+    }
+    let Ok(raw) = fs::read_to_string(file_path) else {
+        return syms;
+    };
+    let mut aliases: Vec<String> = Vec::new();
+    for line in raw.lines() {
+        let code = line.split('#').next().unwrap_or("").trim();
+        if let Some(rest) = code.strip_prefix("from ") {
+            if let Some((mod_part, imp_part)) = rest.split_once(" import ") {
+                let mod_name = mod_part.trim();
+                let top = mod_name.split('.').next().unwrap_or("");
+                if mod_names.contains(mod_name) || mod_names.contains(top) {
+                    for item in imp_part.trim_matches(&['(', ')'][..]).split(',') {
+                        let clean = item.split(" as ").next().unwrap_or("").trim();
+                        if !clean.is_empty() {
+                            syms.insert(clean.to_string());
+                        }
+                    }
+                }
+            }
+        } else if let Some(rest) = code.strip_prefix("import ") {
+            for item in rest.split(',') {
+                let mut parts = item.trim().split(" as ");
+                let mod_name = parts.next().unwrap_or("").trim();
+                let alias = parts.next().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(mod_name);
+                let top = mod_name.split('.').next().unwrap_or("");
+                if !mod_name.is_empty() && (mod_names.contains(mod_name) || mod_names.contains(top)) {
+                    aliases.push(alias.to_string());
+                }
+            }
+        }
+    }
+    for alias in aliases {
+        let pat = format!(r"\b{}\.([A-Za-z_][A-Za-z0-9_]*)\b", regex::escape(&alias));
+        if let Ok(re) = Regex::new(&pat) {
+            for cap in re.captures_iter(&raw) {
+                if let Some(attr) = cap.get(1) {
+                    syms.insert(attr.as_str().to_string());
+                }
+            }
+        }
+    }
+    syms
+}
+
+fn fmt_py_sorted_list<'a>(items: impl Iterator<Item = &'a str>) -> String {
+    let mut sorted: Vec<&str> = items.collect();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let quoted: Vec<String> = sorted.into_iter().map(|s| format!("'{}'", s)).collect();
+    format!("[{}]", quoted.join(", "))
+}
+
+fn check_symbol_import_hit(
+    importer_files: &[String],
+    peer_mod_names: &HashSet<String>,
+    peer_syms: Option<&HashSet<String>>,
+    project_root: &Path,
+) -> Option<String> {
+    if peer_mod_names.is_empty() {
+        return None;
+    }
+    for f in importer_files {
+        let imp = extract_py_imported_symbols_for_modules(&project_root.join(f), peer_mod_names);
+        if imp.is_empty() {
+            continue;
+        }
+        if imp.contains("*") {
+            return Some(format!("TCAS symbol collision: {} wildcard-imports peer module", f));
+        }
+        match peer_syms {
+            None => {
+                let list = fmt_py_sorted_list(imp.iter().map(String::as_str));
+                return Some(format!("TCAS AST collision: {} imports {}", f, list));
+            }
+            Some(syms) => {
+                let overlap: Vec<&str> = imp.intersection(syms).map(String::as_str).collect();
+                if !overlap.is_empty() {
+                    let list = fmt_py_sorted_list(overlap.into_iter());
+                    return Some(format!("TCAS symbol collision: {} imports mutated symbol {}", f, list));
+                }
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn symbol_tcas_collision(
+    a_files: &[String],
+    b_files: &[String],
+    syms_a: Option<&HashSet<String>>,
+    syms_b: Option<&HashSet<String>>,
+    project_root: &Path,
+    tcas_mode: &str,
+) -> Option<String> {
+    if tcas_mode.eq_ignore_ascii_case("import") {
+        return detect_tcas_collision(a_files, b_files, project_root);
+    }
+    let a_set: HashSet<&str> = a_files.iter().map(String::as_str).collect();
+    let direct: Vec<&str> = b_files.iter().map(String::as_str).filter(|f| a_set.contains(f)).collect();
+    if !direct.is_empty() {
+        return Some(format!("Direct file collision: {:?}", direct));
+    }
+    let mod_a: HashSet<String> = a_files.iter().flat_map(|f| file_to_module_names(f)).collect();
+    let mod_b: HashSet<String> = b_files.iter().flat_map(|f| file_to_module_names(f)).collect();
+    if let Some(hit) = check_symbol_import_hit(b_files, &mod_a, syms_a, project_root) {
+        return Some(hit);
+    }
+    check_symbol_import_hit(a_files, &mod_b, syms_b, project_root)
+}
+
+fn detect_tcas_collision_tasks(a: &Task, b: &Task, project_root: &Path, tcas_mode: &str) -> Option<String> {
+    let syms_a = extract_task_mutated_symbols_from_lines(&a.text);
+    let syms_b = extract_task_mutated_symbols_from_lines(&b.text);
+    symbol_tcas_collision(&a.vung_file, &b.vung_file, syms_a.as_ref(), syms_b.as_ref(), project_root, tcas_mode)
 }
 
 fn file_to_module_names(rel_path: &str) -> HashSet<String> {
@@ -805,12 +1032,13 @@ fn dot_som_nhat<'a>(
     min_wave: usize,
     tasks_by_wave: &mut HashMap<usize, Vec<&'a Task>>,
     project_root: &Path,
+    tcas_mode: &str,
 ) -> usize {
     let mut dot = min_wave;
     loop {
         let collided = tasks_by_wave.get(&dot).and_then(|others| {
             others.iter().find_map(|other| {
-                detect_tcas_collision(&other.vung_file, &task.vung_file, project_root)
+                detect_tcas_collision_tasks(other, task, project_root, tcas_mode)
                     .map(|reason| (other.ma.as_str(), reason))
             })
         });
@@ -831,18 +1059,18 @@ fn phase_sort_key(name: &str) -> (u64, &str) {
     (num, name)
 }
 
-fn chia_dot(tasks: &[Task], project_root: &Path) -> HashMap<String, usize> {
+fn chia_dot(tasks: &[Task], project_root: &Path, tcas_mode: &str) -> HashMap<String, usize> {
     let phu_thuoc = doc_phu_thuoc(tasks);
     let declared = phu_thuoc.values().filter(|s| !s.is_empty()).count();
     if declared == 0 {
         log_team("chia-dot → no task declares a dependency line, falling back to phase-name order");
-        return chia_dot_theo_phase(tasks, project_root);
+        return chia_dot_theo_phase(tasks, project_root, tcas_mode);
     }
     log_team(&format!("chia-dot → {}/{} task(s) declare dependencies, ordering by graph", declared, tasks.len()));
-    chia_dot_theo_phu_thuoc(tasks, &phu_thuoc, project_root)
+    chia_dot_theo_phu_thuoc(tasks, &phu_thuoc, project_root, tcas_mode)
 }
 
-fn chia_dot_theo_phase(tasks: &[Task], project_root: &Path) -> HashMap<String, usize> {
+fn chia_dot_theo_phase(tasks: &[Task], project_root: &Path, tcas_mode: &str) -> HashMap<String, usize> {
     let mut phases: Vec<&str> = tasks.iter().map(|t| t.phase.as_str()).collect();
     phases.sort_by_key(|p| phase_sort_key(p));
     phases.dedup();
@@ -851,7 +1079,7 @@ fn chia_dot_theo_phase(tasks: &[Task], project_root: &Path) -> HashMap<String, u
     for ph in phases {
         let mut by_wave = HashMap::new();
         for t in tasks.iter().filter(|t| t.phase == ph) {
-            let rel = dot_som_nhat(t, 1, &mut by_wave, project_root);
+            let rel = dot_som_nhat(t, 1, &mut by_wave, project_root, tcas_mode);
             out.insert(t.ma.clone(), nen + rel);
         }
         nen += by_wave.keys().copied().max().unwrap_or(0);
@@ -863,6 +1091,7 @@ fn chia_dot_theo_phu_thuoc(
     tasks: &[Task],
     phu_thuoc: &HashMap<String, HashSet<String>>,
     project_root: &Path,
+    tcas_mode: &str,
 ) -> HashMap<String, usize> {
     let mut remaining: Vec<&Task> = tasks.iter().collect();
     let mut dot_map: HashMap<String, usize> = HashMap::new();
@@ -890,7 +1119,7 @@ fn chia_dot_theo_phu_thuoc(
                 .max()
                 .unwrap_or(0)
                 + 1;
-            let wave = dot_som_nhat(t, nen, &mut by_wave, project_root);
+            let wave = dot_som_nhat(t, nen, &mut by_wave, project_root, tcas_mode);
             dot_map.insert(t.ma.clone(), wave);
             done_ids.insert(t.ma.as_str());
         }
@@ -1040,13 +1269,14 @@ fn cmd_assign(project: &Path) -> Result<i32, String> {
     if tasks.is_empty() {
         return Err(format!("The plan holds no readable task: {}", plan.display()));
     }
+    let team_cfg = load_team_config(project, project);
     let any_deps = doc_phu_thuoc(&tasks).values().any(|s| !s.is_empty());
-    let dot = chia_dot(&tasks, project);
+    let dot = chia_dot(&tasks, project, &team_cfg.tcas_mode);
     let (proj_sha, proj_mode) = tinh_sha_projection(&tasks);
     let mut task_map = Map::new();
     let mut giao_count = 0usize;
     for t in &tasks {
-        let (qd, ly_do) = quyet_dinh_task(t, &tasks, any_deps);
+        let (qd, ly_do) = quyet_dinh_task_with(t, &tasks, any_deps, team_cfg.allow_doc_only_file_luat);
         if qd == "giao" {
             giao_count += 1;
         }
@@ -1216,101 +1446,189 @@ fn wave_hold_reason(
     None
 }
 
-fn cmd_wave(project: &Path) -> Result<i32, String> {
+struct WavePlanResult {
+    locked: HashMap<String, String>,
+    phat: Vec<(String, Vec<String>)>,
+    hoan: Vec<(String, String)>,
+    cho_slot: Vec<String>,
+    cap: usize,
+    in_flight: usize,
+}
+
+fn task_vung_from_map(tasks_obj: &Map<String, Value>, ma: &str) -> Vec<String> {
+    tasks_obj
+        .get(ma)
+        .and_then(|v| v.get("vung_file"))
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+fn tcas_peer_reason(
+    ma: &str,
+    vung: &[String],
+    peers: &[String],
+    tasks: &HashMap<String, &Task>,
+    project: &Path,
+    task_syms: &HashMap<String, Option<HashSet<String>>>,
+    tcas_mode: &str,
+) -> Option<String> {
+    let syms_b = task_syms.get(ma).and_then(|o| o.as_ref());
+    for peer_ma in peers {
+        let Some(peer) = tasks.get(peer_ma.as_str()) else { continue; };
+        let syms_a = task_syms.get(peer_ma).and_then(|o| o.as_ref());
+        if let Some(hit) = symbol_tcas_collision(&peer.vung_file, vung, syms_a, syms_b, project, tcas_mode) {
+            return Some(format!("TCAS collision with {}: {}", peer_ma, hit));
+        }
+    }
+    None
+}
+
+struct WaveCtx<'a> {
+    project: &'a Path,
+    tasks: &'a HashMap<String, &'a Task>,
+    prereqs: &'a HashMap<String, HashSet<String>>,
+    task_syms: &'a HashMap<String, Option<HashSet<String>>>,
+    tcas_mode: &'a str,
+}
+
+fn collect_wave_candidates(
+    ctx: &WaveCtx<'_>,
+    sorted: &[String],
+    tasks_obj: &Map<String, Value>,
+    locked: &HashMap<String, String>,
+    dang_bay: &[String],
+) -> (Vec<(String, Vec<String>)>, Vec<(String, String)>) {
+    let (mut ready, mut hoan) = (Vec::new(), Vec::new());
+    for ma in sorted {
+        let vung = task_vung_from_map(tasks_obj, ma);
+        if let Some(r) = wave_hold_reason(ma, ctx.prereqs, ctx.tasks, locked, &vung) {
+            hoan.push((ma.clone(), r));
+        } else if let Some(r) = tcas_peer_reason(ma, &vung, dang_bay, ctx.tasks, ctx.project, ctx.task_syms, ctx.tcas_mode) {
+            hoan.push((ma.clone(), r));
+        } else {
+            ready.push((ma.clone(), vung));
+        }
+    }
+    (ready, hoan)
+}
+
+fn pack_wave_slots(
+    ctx: &WaveCtx<'_>,
+    ready: &[(String, Vec<String>)],
+    avail: usize,
+) -> Vec<(String, Vec<String>)> {
+    let mut phat: Vec<(String, Vec<String>)> = Vec::new();
+    for (ma, vung) in ready {
+        if avail == 0 || phat.len() >= avail {
+            break;
+        }
+        let phat_ids: Vec<String> = phat.iter().map(|(id, _)| id.clone()).collect();
+        if tcas_peer_reason(ma, vung, &phat_ids, ctx.tasks, ctx.project, ctx.task_syms, ctx.tcas_mode).is_none() {
+            phat.push((ma.clone(), vung.clone()));
+        }
+    }
+    phat
+}
+
+fn classify_unlaunched_candidates(
+    ctx: &WaveCtx<'_>,
+    ready: &[(String, Vec<String>)],
+    phat: &[(String, Vec<String>)],
+    locked: &HashMap<String, String>,
+    cap: usize,
+    in_flight: usize,
+) -> (Vec<(String, String)>, Vec<String>) {
+    let phat_ids: Vec<String> = phat.iter().map(|(id, _)| id.clone()).collect();
+    let phat_set: HashSet<&str> = phat_ids.iter().map(String::as_str).collect();
+    let mut da_dat = locked.clone();
+    for (ma, vung) in phat {
+        for f in vung {
+            da_dat.insert(f.clone(), ma.clone());
+        }
+    }
+    let (mut extra_hoan, mut cho_slot) = (Vec::new(), Vec::new());
+    for (ma, vung) in ready {
+        if phat_set.contains(ma.as_str()) {
+            continue;
+        }
+        if let Some(r) = wave_hold_reason(ma, ctx.prereqs, ctx.tasks, &da_dat, vung) {
+            extra_hoan.push((ma.clone(), r));
+        } else if let Some(r) = tcas_peer_reason(ma, vung, &phat_ids, ctx.tasks, ctx.project, ctx.task_syms, ctx.tcas_mode) {
+            extra_hoan.push((ma.clone(), r));
+        } else {
+            log_team(&format!("cum → {} is ready but hits the {}-branch cap ({} in flight), waiting for a slot", ma, cap, in_flight));
+            cho_slot.push(ma.clone());
+        }
+    }
+    (extra_hoan, cho_slot)
+}
+
+fn compute_wave_result(project: &Path) -> Result<Option<WavePlanResult>, String> {
     let (_slug, plan, ban_do) = load_context_map(project)?;
     let list = doc_plan(&plan)?;
     let tasks: HashMap<String, &Task> = list.iter().map(|t| (t.ma.clone(), t)).collect();
     let phu_thuoc = doc_phu_thuoc(&list);
     let critical = b_level(&list, &phu_thuoc);
     let tasks_obj = ban_do.get("tasks").and_then(Value::as_object).ok_or_else(|| "Invalid map".to_string())?;
-    let dot_map: HashMap<String, usize> = tasks_obj
-        .iter()
-        .map(|(k, v)| (k.clone(), v.get("dot").and_then(Value::as_u64).unwrap_or(0) as usize))
-        .collect();
+    let dot_map: HashMap<String, usize> = tasks_obj.iter().map(|(k, v)| (k.clone(), v.get("dot").and_then(Value::as_u64).unwrap_or(0) as usize)).collect();
     let prereqs = build_prereqs(&tasks, &phu_thuoc, &dot_map);
-    let mut locked: HashMap<String, String> = HashMap::new();
-    let mut in_flight = 0usize;
-    for t in &list {
-        if t.da_giao() {
-            in_flight += 1;
-            for f in &t.vung_file {
-                locked.insert(f.clone(), t.ma.clone());
-            }
+    let dang_bay: Vec<String> = list.iter().filter(|t| t.da_giao()).map(|t| t.ma.clone()).collect();
+    let mut locked = HashMap::new();
+    for t in list.iter().filter(|t| t.da_giao()) {
+        for f in &t.vung_file {
+            locked.insert(f.clone(), t.ma.clone());
         }
     }
-    let con_lai: Vec<String> = tasks_obj
-        .iter()
-        .filter(|(ma, rec)| {
-            rec.get("quyet_dinh").and_then(Value::as_str) == Some("giao")
-                && tasks.get(*ma).is_some_and(|t| !t.xong() && !t.da_giao())
-        })
-        .map(|(ma, _)| ma.clone())
-        .collect();
-    if con_lai.is_empty() {
-        log_team("cum → NO assignable task left");
-        println!("DONE: no task left to hand to a sub-agent.");
-        return Ok(0);
+    let mut sorted: Vec<String> = tasks_obj.iter().filter(|(ma, rec)| rec.get("quyet_dinh").and_then(Value::as_str) == Some("giao") && tasks.get(*ma).is_some_and(|t| !t.xong() && !t.da_giao())).map(|(ma, _)| ma.clone()).collect();
+    if sorted.is_empty() {
+        return Ok(None);
     }
-    print_wave_output(&con_lai, &critical, &prereqs, &tasks, tasks_obj, &mut locked, in_flight);
-    Ok(0)
+    sorted.sort_by(|a, b| critical.get(b).copied().unwrap_or(0).cmp(&critical.get(a).copied().unwrap_or(0)).then_with(|| a.cmp(b)));
+    let task_syms: HashMap<String, Option<HashSet<String>>> = list.iter().map(|t| (t.ma.clone(), extract_task_mutated_symbols_from_lines(&t.text))).collect();
+    let cfg = load_team_config(project, project);
+    let cap = cfg.max_parallel_branches.max(1);
+    let ctx = WaveCtx { project, tasks: &tasks, prereqs: &prereqs, task_syms: &task_syms, tcas_mode: &cfg.tcas_mode };
+    let (ready, mut hoan) = collect_wave_candidates(&ctx, &sorted, tasks_obj, &locked, &dang_bay);
+    let phat = pack_wave_slots(&ctx, &ready, cap.saturating_sub(dang_bay.len()));
+    let (extra, mut cho_slot) = classify_unlaunched_candidates(&ctx, &ready, &phat, &locked, cap, dang_bay.len());
+    hoan.extend(extra);
+    cho_slot.sort();
+    Ok(Some(WavePlanResult { locked, phat, hoan, cho_slot, cap, in_flight: dang_bay.len() }))
 }
 
-fn print_wave_output(
-    con_lai: &[String],
-    critical: &HashMap<String, u64>,
-    prereqs: &HashMap<String, HashSet<String>>,
-    tasks: &HashMap<String, &Task>,
-    tasks_obj: &Map<String, Value>,
-    locked: &mut HashMap<String, String>,
-    in_flight: usize,
-) {
-    if !locked.is_empty() {
-        let mut pairs: Vec<(&String, &String)> = locked.iter().collect();
+fn print_wave_report(res: &WavePlanResult) {
+    if !res.locked.is_empty() {
+        let mut pairs: Vec<(&String, &String)> = res.locked.iter().collect();
         pairs.sort_by(|a, b| a.0.cmp(b.0));
         let formatted: Vec<String> = pairs.into_iter().map(|(f, m)| format!("{} ({})", f, m)).collect();
         println!("Locked areas: {}", formatted.join(", "));
     }
-    let mut sorted = con_lai.to_vec();
-    sorted.sort_by(|a, b| {
-        let ba = critical.get(a).copied().unwrap_or(0);
-        let bb = critical.get(b).copied().unwrap_or(0);
-        bb.cmp(&ba).then_with(|| a.cmp(b))
-    });
-    let (mut phat, mut hoan, mut cho_slot) = (Vec::new(), Vec::new(), Vec::new());
-    for ma in sorted {
-        let vung: Vec<String> = tasks_obj
-            .get(&ma)
-            .and_then(|v| v.get("vung_file"))
-            .and_then(Value::as_array)
-            .map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect())
-            .unwrap_or_default();
-        if let Some(reason) = wave_hold_reason(&ma, prereqs, tasks, locked, &vung) {
-            hoan.push((ma, reason));
-        } else if in_flight + phat.len() >= TRAN_SONG_SONG {
-            log_team(&format!("cum → {} is ready but hits the {}-branch cap ({} in flight), waiting for a slot", ma, TRAN_SONG_SONG, in_flight));
-            cho_slot.push(ma);
-        } else {
-            for f in &vung {
-                locked.insert(f.clone(), ma.clone());
-            }
-            phat.push((ma, vung));
-        }
-    }
-    println!("Ready: {} task(s)", phat.len());
-    for (ma, vung) in &phat {
+    println!("Ready: {} task(s)", res.phat.len());
+    for (ma, vung) in &res.phat {
         println!("  {}  {}", ma, vung.join(" "));
     }
-    for (ma, reason) in &hoan {
+    for (ma, reason) in &res.hoan {
         println!("  HELD {} — {}", ma, reason);
     }
-    if !cho_slot.is_empty() {
-        cho_slot.sort();
+    if !res.cho_slot.is_empty() {
         println!(
             "  WAITING FOR A SLOT: {} task(s) (cap {} branches at once, {} in flight): {}",
-            cho_slot.len(), TRAN_SONG_SONG, in_flight, cho_slot.join(", ")
+            res.cho_slot.len(), res.cap, res.in_flight, res.cho_slot.join(", ")
         );
     }
-    log_team(&format!("cum → launch {} · hold {} · waiting for a slot {}", phat.len(), hoan.len(), cho_slot.len()));
+    log_team(&format!("cum → launch {} · hold {} · waiting for a slot {}", res.phat.len(), res.hoan.len(), res.cho_slot.len()));
+}
+
+fn cmd_wave(project: &Path) -> Result<i32, String> {
+    match compute_wave_result(project)? {
+        None => {
+            log_team("cum → NO assignable task left");
+            println!("DONE: no task left to hand to a sub-agent.");
+        }
+        Some(res) => print_wave_report(&res),
+    }
+    Ok(0)
 }
 
 // ---------------------------------------------------------------------------
@@ -1394,6 +1712,37 @@ fn worktree_root_dir(project: &Path) -> Result<PathBuf, String> {
 
 fn worktree_dir_for(project: &Path, slug: &str, name: &str) -> Result<PathBuf, String> {
     Ok(worktree_root_dir(project)?.join(slug).join(name))
+}
+
+fn active_worktree_dir(project: &Path, slug: &str, ma: &str) -> Result<PathBuf, String> {
+    for row in open_rows(project, Some(slug)) {
+        if row.ma_task.eq_ignore_ascii_case(ma) {
+            if let Some(p) = row.duong_dan.as_deref() {
+                let pb = PathBuf::from(p);
+                if pb.is_dir() {
+                    return Ok(pb);
+                }
+            }
+        }
+    }
+    worktree_dir_for(project, slug, &ma.to_lowercase())
+}
+
+fn pool_root_dir(project: &Path) -> Result<PathBuf, String> {
+    Ok(worktree_root_dir(project)?.join("_pool"))
+}
+
+fn is_pooled_path(project: &Path, duong: &Path) -> bool {
+    if fs::symlink_metadata(duong).is_ok_and(|m| m.file_type().is_symlink()) {
+        return false;
+    }
+    let Ok(pool_dir) = pool_root_dir(project) else {
+        return false;
+    };
+    let (Ok(rp), Ok(pp)) = (fs::canonicalize(duong), fs::canonicalize(&pool_dir)) else {
+        return false;
+    };
+    rp != pp && rp.starts_with(&pp)
 }
 
 fn branch_exists(project: &Path, branch: &str) -> bool {
@@ -1648,7 +1997,162 @@ fn create_ntfs_junctions(_project: &Path, _wt_dir: &Path) -> Vec<String> {
     Vec::new()
 }
 
-fn cmd_open(project: &Path, task_arg: &str) -> Result<i32, String> {
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct PoolSlot {
+    slot_id: String,
+    path: String,
+    status: String,
+    slug: String,
+    ma_task: String,
+    nhanh: String,
+    updated_at: String,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct WorktreePool {
+    schema_version: u64,
+    slots: Vec<PoolSlot>,
+}
+
+fn pool_json_path(project: &Path) -> PathBuf {
+    project.join(".tdq-runtime").join("worktree-pool.json")
+}
+
+fn read_pool_unlocked(path: &Path) -> Result<WorktreePool, String> {
+    if !path.exists() {
+        return Ok(WorktreePool { schema_version: 1, slots: Vec::new() });
+    }
+    let raw = fs::read_to_string(path)
+        .map_err(|e| format!("Worktree pool file is unreadable ({}): {}", path.display(), e))?;
+    serde_json::from_str::<WorktreePool>(&raw)
+        .map_err(|e| format!("Worktree pool file is unreadable ({}): {}", path.display(), e))
+}
+
+fn write_pool_unlocked(path: &Path, pool: &WorktreePool) -> Result<(), String> {
+    let mut s = serde_json::to_string_pretty(pool).map_err(|e| e.to_string())?;
+    s.push('\n');
+    atomic_write_file(path, s.as_bytes()).map_err(|e| e.to_string())
+}
+
+fn mark_pool_slot_status(
+    project: &Path, duong: &Path, status: &str, slug: &str, ma_task: &str, nhanh: &str,
+) -> Result<(), String> {
+    let path = pool_json_path(project);
+    if !path.is_file() {
+        return Ok(());
+    }
+    let _g = acquire_sidecar_lock(&path, TEAM_LOCK_TIMEOUT)?;
+    let mut pool = read_pool_unlocked(&path)?;
+    let target = canon_or_abs(duong);
+    if let Some(ex) = pool.slots.iter_mut().find(|s| canon_or_abs(Path::new(&s.path)) == target) {
+        ex.status = status.to_string();
+        ex.slug = slug.to_string();
+        ex.ma_task = ma_task.to_string();
+        ex.nhanh = nhanh.to_string();
+        ex.updated_at = now_iso_naive();
+        write_pool_unlocked(&path, &pool)?;
+    }
+    Ok(())
+}
+
+fn remove_pool_slot_by_path(project: &Path, duong: &Path) -> Result<(), String> {
+    let path = pool_json_path(project);
+    if !path.is_file() {
+        return Ok(());
+    }
+    let _g = acquire_sidecar_lock(&path, TEAM_LOCK_TIMEOUT)?;
+    let mut pool = read_pool_unlocked(&path)?;
+    let target = canon_or_abs(duong);
+    let before = pool.slots.len();
+    pool.slots.retain(|s| canon_or_abs(Path::new(&s.path)) != target);
+    if pool.slots.len() != before {
+        write_pool_unlocked(&path, &pool)?;
+    }
+    Ok(())
+}
+
+fn next_pool_slot_target(pool_root: &Path, slots: &[PoolSlot]) -> (String, PathBuf) {
+    let mut max_idx = 0usize;
+    for s in slots {
+        if let Some(n) = s.slot_id.strip_prefix("slot-").and_then(|v| v.parse::<usize>().ok()) {
+            max_idx = max_idx.max(n);
+        }
+    }
+    let mut idx = max_idx + 1;
+    while fs::symlink_metadata(pool_root.join(format!("slot-{}", idx))).is_ok() {
+        idx += 1;
+    }
+    let id = format!("slot-{}", idx);
+    (id.clone(), pool_root.join(id))
+}
+
+fn try_reuse_free_slot_locked(
+    project: &Path, pool_path: &Path, pool: &mut WorktreePool, slug: &str, ma: &str, nhanh: &str,
+) -> Result<Option<PathBuf>, String> {
+    for idx in 0..pool.slots.len() {
+        if pool.slots[idx].status != "free" {
+            continue;
+        }
+        let sp = PathBuf::from(&pool.slots[idx].path);
+        if !sp.is_dir() {
+            continue;
+        }
+        let sid = pool.slots[idx].slot_id.clone();
+        if !is_pooled_path(project, &sp) || blocking_dir_reason(project, &sid, "", &sp).is_some() {
+            pool.slots[idx].status = "quarantined".into();
+            pool.slots[idx].updated_at = now_iso_naive();
+            write_pool_unlocked(pool_path, pool)?;
+            continue;
+        }
+        run_git_raw(&sp, &["reset", "--hard"], true)?;
+        run_git_raw(&sp, &["clean", "-fd"], true)?;
+        run_git_raw(&sp, &["checkout", nhanh], true)?;
+        pool.slots[idx] = PoolSlot {
+            slot_id: sid, path: pool.slots[idx].path.clone(), status: "in_use".into(),
+            slug: slug.into(), ma_task: ma.into(), nhanh: nhanh.into(), updated_at: now_iso_naive(),
+        };
+        write_pool_unlocked(pool_path, pool)?;
+        return Ok(Some(sp));
+    }
+    Ok(None)
+}
+
+fn acquire_pool_worktree(project: &Path, slug: &str, ma: &str, nhanh: &str) -> Result<PathBuf, String> {
+    let pool_root = pool_root_dir(project)?;
+    fs::create_dir_all(&pool_root).map_err(|e| e.to_string())?;
+    let pool_path = pool_json_path(project);
+    let _g = acquire_sidecar_lock(&pool_path, TEAM_LOCK_TIMEOUT)?;
+    let mut pool = read_pool_unlocked(&pool_path)?;
+    if let Some(reused) = try_reuse_free_slot_locked(project, &pool_path, &mut pool, slug, ma, nhanh)? {
+        return Ok(reused);
+    }
+    let (slot_id, sp) = next_pool_slot_target(&pool_root, &pool.slots);
+    let sp_str = sp.to_string_lossy().into_owned();
+    run_git_raw(project, &["worktree", "add", &sp_str, nhanh], true)?;
+    pool.slots.push(PoolSlot {
+        slot_id, path: sp_str, status: "in_use".into(),
+        slug: slug.into(), ma_task: ma.into(), nhanh: nhanh.into(), updated_at: now_iso_naive(),
+    });
+    write_pool_unlocked(&pool_path, &pool)?;
+    Ok(sp)
+}
+
+fn print_open_summary(project: &Path, task_arg: &str, nhanh: &str, duong: &Path, rec: &Value, tich_hop: &str) {
+    let duong_s = duong.to_string_lossy();
+    let junctions = create_ntfs_junctions(project, duong);
+    log_team(&format!("mo {} → branch {} · worktree {}", task_arg, nhanh, duong_s));
+    println!("{}: branch {}", task_arg, nhanh);
+    println!("  worktree: {}", duong_s);
+    if !junctions.is_empty() {
+        println!("  ntfs junctions: {}", junctions.join(", "));
+        log_team(&format!("mo {} → ntfs junctions: {}", task_arg, junctions.join(", ")));
+    }
+    let area: Vec<&str> = rec.get("vung_file").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    println!("  file area: {}", if area.is_empty() { "(not declared)".to_string() } else { area.join(" ") });
+    println!("  base: {}", tich_hop);
+}
+
+fn cmd_open_with(project: &Path, task_arg: &str, force_reuse: bool) -> Result<i32, String> {
     reject_forbidden_name(task_arg)?;
     let (slug, _plan, ban_do) = load_context_map(project)?;
     let tasks = ban_do.get("tasks").and_then(Value::as_object).ok_or_else(|| "Invalid map".to_string())?;
@@ -1667,33 +2171,34 @@ fn cmd_open(project: &Path, task_arg: &str) -> Result<i32, String> {
     }
     let (tich_hop, _) = ensure_integration_wt(project, &slug)?;
     let nhanh = branch_name_for_task(&slug, task_arg)?;
-    let duong = worktree_dir_for(project, &slug, &task_arg.to_lowercase())?;
-    if duong.is_dir() {
-        return Err(format!("{} already has a worktree: {}", task_arg, duong.display()));
+    let reuse = force_reuse || load_team_config(project, project).worktree_pool_default;
+    let existing = active_worktree_dir(project, &slug, task_arg)?;
+    if existing.is_dir() {
+        return Err(format!("{} already has a worktree: {}", task_arg, existing.display()));
     }
     check_writable(project)?;
     if !branch_exists(project, &nhanh) {
         run_git_raw(project, &["branch", &nhanh, &tich_hop], true)?;
     }
-    if let Some(parent) = duong.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let duong_s = duong.to_string_lossy().into_owned();
-    run_git_raw(project, &["worktree", "add", &duong_s, &nhanh], true)?;
-    open_row(project, &slug, task_arg, &nhanh, &duong_s, None)?;
+    let duong = if reuse {
+        acquire_pool_worktree(project, &slug, task_arg, &nhanh)?
+    } else {
+        let d = worktree_dir_for(project, &slug, &task_arg.to_lowercase())?;
+        if let Some(parent) = d.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        run_git_raw(project, &["worktree", "add", &d.to_string_lossy(), &nhanh], true)?;
+        d
+    };
+    open_row(project, &slug, task_arg, &nhanh, &duong.to_string_lossy(), None)?;
     write_md(project)?;
-    let junctions = create_ntfs_junctions(project, &duong);
-    log_team(&format!("mo {} → branch {} · worktree {}", task_arg, nhanh, duong_s));
-    println!("{}: branch {}", task_arg, nhanh);
-    println!("  worktree: {}", duong_s);
-    if !junctions.is_empty() {
-        println!("  ntfs junctions: {}", junctions.join(", "));
-        log_team(&format!("mo {} → ntfs junctions: {}", task_arg, junctions.join(", ")));
-    }
-    let area: Vec<&str> = rec.get("vung_file").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-    println!("  file area: {}", if area.is_empty() { "(not declared)".to_string() } else { area.join(" ") });
-    println!("  base: {}", tich_hop);
+    print_open_summary(project, task_arg, &nhanh, &duong, rec, &tich_hop);
     Ok(0)
+}
+
+#[allow(dead_code)]
+fn cmd_open(project: &Path, task_arg: &str) -> Result<i32, String> {
+    cmd_open_with(project, task_arg, false)
 }
 
 fn resolve_branch_arg(slug: &str, ban_do: &Value, arg: &str) -> Result<String, String> {
@@ -1748,6 +2253,122 @@ fn normalize_test_cmd(cmd: &str) -> String {
     normalized
 }
 
+fn sha256_hex(text: &str) -> String {
+    let digest = Sha256::digest(text.as_bytes());
+    let mut out = String::with_capacity(digest.len() * 2);
+    for b in digest {
+        out.push_str(&format!("{:02x}", b));
+    }
+    out
+}
+
+fn check_cache_path(project: &Path, slug: &str) -> PathBuf {
+    project.join(".tdq-runtime").join("team-check-cache").join(format!("{}.json", slug))
+}
+
+fn git_rev_parse(project: &Path, rev: &str) -> Option<String> {
+    if is_forbidden_name(rev) {
+        return None;
+    }
+    run_git_raw(project, &["rev-parse", "--verify", "--quiet", rev], false)
+        .ok()
+        .filter(|o| o.code == 0)
+        .map(|o| o.stdout.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+fn task_raw_test_cmd(project: &Path, ma: &str) -> Option<String> {
+    let (_, plan_path, _) = load_context(project, false).ok()?;
+    let tasks = doc_plan(&plan_path).ok()?;
+    let task = tasks.into_iter().find(|t| t.ma.eq_ignore_ascii_case(ma))?;
+    lay_lenh_test(&task).map(|s| s.trim().to_string())
+}
+
+fn now_epoch_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn read_check_cache_entries(path: &Path) -> Result<Map<String, Value>, ()> {
+    if !path.is_file() {
+        return Ok(Map::new());
+    }
+    let raw = fs::read_to_string(path).map_err(|_| ())?;
+    let val: Value = serde_json::from_str(&raw).map_err(|_| ())?;
+    if val.get("schema_version").and_then(Value::as_u64) != Some(1) {
+        return Err(());
+    }
+    val.get("entries").and_then(Value::as_object).cloned().ok_or(())
+}
+
+fn update_check_cache_entry(project: &Path, slug: &str, ma: &str, entry: Option<Value>) {
+    let path = check_cache_path(project, slug);
+    let Ok(_g) = acquire_sidecar_lock(&path, TEAM_LOCK_TIMEOUT) else {
+        return;
+    };
+    let mut entries = match read_check_cache_entries(&path) {
+        Ok(m) => m,
+        Err(()) if entry.is_some() => Map::new(),
+        Err(()) => return,
+    };
+    let key = ma.to_uppercase();
+    match entry {
+        Some(v) => { entries.insert(key, v); }
+        None => {
+            if entries.remove(&key).is_none() && !path.is_file() {
+                return;
+            }
+        }
+    }
+    let payload = json!({ "schema_version": 1, "entries": entries });
+    if let Ok(mut s) = serde_json::to_string_pretty(&payload) {
+        s.push('\n');
+        let _ = atomic_write_file(&path, s.as_bytes());
+    }
+}
+
+fn can_hit_check_cache(
+    project: &Path,
+    slug: &str,
+    ma: &str,
+    nhanh: &str,
+    tich_hop: &str,
+    duong_wt: &Path,
+) -> bool {
+    let path = check_cache_path(project, slug);
+    let Ok(_g) = acquire_sidecar_lock(&path, TEAM_LOCK_TIMEOUT) else {
+        return false;
+    };
+    if duong_wt.is_dir() && !is_wt_clean(duong_wt) {
+        return false;
+    }
+    let Ok(entries) = read_check_cache_entries(&path) else {
+        return false;
+    };
+    let Some(e) = entries.get(&ma.to_uppercase()).and_then(Value::as_object) else {
+        return false;
+    };
+    if e.get("passed").and_then(Value::as_bool) != Some(true)
+        || e.get("branch").and_then(Value::as_str) != Some(nhanh)
+    {
+        return false;
+    }
+    let now = now_epoch_secs();
+    let (Some(vt), Some(ttl)) = (e.get("verified_at").and_then(Value::as_u64), e.get("ttl_sec").and_then(Value::as_u64)) else {
+        return false;
+    };
+    if now < vt || now - vt > ttl {
+        return false;
+    }
+    let Some(raw_cmd) = task_raw_test_cmd(project, ma) else {
+        return false;
+    };
+    let Some(head_sha) = git_rev_parse(project, nhanh) else { return false; };
+    let Some(tip_sha) = git_rev_parse(project, tich_hop) else { return false; };
+    e.get("test_cmd_sha").and_then(Value::as_str) == Some(sha256_hex(&raw_cmd).as_str())
+        && e.get("task_head_sha").and_then(Value::as_str) == Some(head_sha.as_str())
+        && e.get("integration_tip_sha").and_then(Value::as_str) == Some(tip_sha.as_str())
+}
+
 fn run_task_test(project: &Path, slug: &str, ma: &str, nhanh: &str) -> Result<(Option<&'static str>, Option<String>), String> {
     let (_, plan_path, _) = load_context(project, false)?;
     let tasks = doc_plan(&plan_path)?;
@@ -1761,7 +2382,7 @@ fn run_task_test(project: &Path, slug: &str, ma: &str, nhanh: &str) -> Result<(O
         return Ok((Some("plan"), None));
     };
     let cmd_str = normalize_test_cmd(&raw_cmd);
-    let duong = worktree_dir_for(project, slug, &ma.to_lowercase())?;
+    let duong = active_worktree_dir(project, slug, ma)?;
     let out = exec_shell_cmd(&cmd_str, &duong)?;
     let code = out.status.code().unwrap_or(1);
     if code != 0 {
@@ -1795,6 +2416,28 @@ fn exec_shell_cmd(cmd_str: &str, cwd: &Path) -> Result<std::process::Output, Str
     cmd.current_dir(cwd).output().map_err(|e| format!("failed to run test command: {}", e))
 }
 
+fn record_check_cache_on_pass(
+    project: &Path, slug: &str, task_arg: &str, nhanh: &str, tich_hop: &str, ran_cmd: Option<&str>,
+) -> Result<(), String> {
+    let duong_wt = active_worktree_dir(project, slug, task_arg)?;
+    if ran_cmd.is_some() && (!duong_wt.is_dir() || is_wt_clean(&duong_wt)) {
+        if let (Some(raw_cmd), Some(head_sha), Some(tip_sha)) = (
+            task_raw_test_cmd(project, task_arg),
+            git_rev_parse(project, nhanh),
+            git_rev_parse(project, tich_hop),
+        ) {
+            update_check_cache_entry(project, slug, task_arg, Some(json!({
+                "branch": nhanh, "task_head_sha": head_sha, "integration_tip_sha": tip_sha,
+                "test_cmd_sha": sha256_hex(&raw_cmd), "verified_at": now_epoch_secs(),
+                "ttl_sec": CHECK_CACHE_TTL_SEC, "passed": true
+            })));
+            return Ok(());
+        }
+    }
+    update_check_cache_entry(project, slug, task_arg, None);
+    Ok(())
+}
+
 fn cmd_check(project: &Path, task_arg: &str) -> Result<i32, String> {
     reject_forbidden_name(task_arg)?;
     let (slug, _plan, ban_do) = load_context_map(project)?;
@@ -1809,6 +2452,7 @@ fn cmd_check(project: &Path, task_arg: &str) -> Result<i32, String> {
     let (conflict, files) = probe_conflict(project, &tich_hop, &nhanh)?;
     log_team(&format!("check {} → {}", nhanh, if conflict { "CONFLICT" } else { "clean" }));
     if conflict {
+        update_check_cache_entry(project, &slug, task_arg, None);
         println!("CONFLICT: {} does not merge cleanly into {}", nhanh, tich_hop);
         for f in files {
             println!("  {}", f);
@@ -1818,8 +2462,10 @@ fn cmd_check(project: &Path, task_arg: &str) -> Result<i32, String> {
     }
     let (reason, ran_cmd) = run_task_test(project, &slug, task_arg, &nhanh)?;
     if reason.is_some() {
+        update_check_cache_entry(project, &slug, task_arg, None);
         return Ok(1);
     }
+    record_check_cache_on_pass(project, &slug, task_arg, &nhanh, &tich_hop, ran_cmd.as_deref())?;
     if let Some(cmd) = ran_cmd {
         println!("Test of {} passed: `{}`", task_arg, cmd);
     }
@@ -1828,7 +2474,7 @@ fn cmd_check(project: &Path, task_arg: &str) -> Result<i32, String> {
 }
 
 fn rebase_onto_integration(project: &Path, slug: &str, ma: &str, nhanh: &str, tich_hop: &str) -> Result<Option<String>, String> {
-    let duong = worktree_dir_for(project, slug, &ma.to_lowercase())?;
+    let duong = active_worktree_dir(project, slug, ma)?;
     if !duong.is_dir() || is_merged_into(project, tich_hop, nhanh) {
         return Ok(None);
     }
@@ -1842,7 +2488,7 @@ fn rebase_onto_integration(project: &Path, slug: &str, ma: &str, nhanh: &str, ti
     Ok(None)
 }
 
-fn cmd_merge(project: &Path, task_arg: &str) -> Result<i32, String> {
+fn cmd_merge_with(project: &Path, task_arg: &str, force_reuse: bool) -> Result<i32, String> {
     reject_forbidden_name(task_arg)?;
     let (slug, _plan, ban_do) = load_context_map(project)?;
     if !is_git_repo(project) {
@@ -1862,7 +2508,7 @@ fn cmd_merge(project: &Path, task_arg: &str) -> Result<i32, String> {
             ));
         }
     }
-    let duong_wt = worktree_dir_for(project, &slug, &task_arg.to_lowercase())?;
+    let duong_wt = active_worktree_dir(project, &slug, task_arg)?;
     if let Some(err) = rebase_onto_integration(project, &slug, task_arg, &nhanh, &tich_hop)? {
         log_team(&format!("merge {} → BLOCKED by a failed rebase", nhanh));
         eprintln!("BLOCKED: {} does not rebase onto {} — the rebase was aborted, the worktree is back where it was.", nhanh, tich_hop);
@@ -1877,7 +2523,13 @@ fn cmd_merge(project: &Path, task_arg: &str) -> Result<i32, String> {
     if let Some(rc) = check_merge_gates(project, &slug, task_arg, &nhanh, &tich_hop, &duong_wt)? {
         return Ok(rc);
     }
-    finish_merge(project, &slug, task_arg, &nhanh, &tich_hop, &duong_th, &duong_wt)
+    let reuse = force_reuse || load_team_config(project, project).worktree_pool_default;
+    finish_merge(project, &slug, task_arg, &nhanh, &tich_hop, &duong_th, &duong_wt, reuse)
+}
+
+#[allow(dead_code)]
+fn cmd_merge(project: &Path, task_arg: &str) -> Result<i32, String> {
+    cmd_merge_with(project, task_arg, false)
 }
 
 fn check_merge_gates(
@@ -1900,6 +2552,13 @@ fn check_merge_gates(
         }])?;
         return Ok(Some(1));
     }
+    if load_team_config(project, project).reuse_check_cache
+        && can_hit_check_cache(project, slug, task_arg, nhanh, tich_hop, duong_wt)
+    {
+        log_team(&format!("merge {} → check-cache HIT (skipping duplicate Test:)", nhanh));
+        println!("Check-cache HIT for {}: skipped duplicate Test:", task_arg);
+        return Ok(None);
+    }
     let (reason, _) = run_task_test(project, slug, task_arg, nhanh)?;
     if let Some(ly_do) = reason {
         log_team(&format!("merge {} → BLOCKED by a red test ({})", nhanh, ly_do));
@@ -1913,6 +2572,44 @@ fn check_merge_gates(
     Ok(None)
 }
 
+fn release_pooled_worktree(
+    project: &Path,
+    slug: &str,
+    task_arg: &str,
+    nhanh: &str,
+    tich_hop: &str,
+    duong_wt: &Path,
+    reuse: bool,
+) -> Result<(), String> {
+    if let Some(chan) = blocking_full_reason(project, task_arg, nhanh, duong_wt, tich_hop) {
+        mark_pool_slot_status(project, duong_wt, "quarantined", slug, task_arg, nhanh)?;
+        print_suggestions(&[chan])?;
+        return Ok(());
+    }
+    if reuse {
+        run_git_raw(duong_wt, &["checkout", "--detach", tich_hop], true)?;
+        run_git_raw(duong_wt, &["reset", "--hard"], true)?;
+        run_git_raw(duong_wt, &["clean", "-fd"], true)?;
+        if branch_exists(project, nhanh) && nhanh != tich_hop {
+            let _ = run_git_raw(project, &["branch", "-D", nhanh], false);
+        }
+        mark_pool_slot_status(project, duong_wt, "free", "", "", "")?;
+        close_row(project, slug, task_arg, "pooled")?;
+        write_md(project)?;
+        println!("Returned worktree {} to pool (branch {} deleted).", duong_wt.display(), nhanh);
+        return Ok(());
+    }
+    let chan = try_clean_worktree(project, slug, task_arg, nhanh, duong_wt, tich_hop)?;
+    write_md(project)?;
+    if let Some(item) = chan {
+        print_suggestions(&[item])?;
+    } else {
+        remove_pool_slot_by_path(project, duong_wt)?;
+        println!("Cleaned up: worktree removed, branch {} deleted.", nhanh);
+    }
+    Ok(())
+}
+
 fn finish_merge(
     project: &Path,
     slug: &str,
@@ -1921,16 +2618,23 @@ fn finish_merge(
     tich_hop: &str,
     duong_th: &Path,
     duong_wt: &Path,
+    reuse: bool,
 ) -> Result<i32, String> {
     run_git_raw(project, &["config", "rerere.enabled", "true"], true)?;
     let msg = format!("merge {} into {}", nhanh, tich_hop);
     run_git_raw(duong_th, &["merge", "--no-ff", "-m", &msg, nhanh], true)?;
+    update_check_cache_entry(project, slug, task_arg, None);
     log_team(&format!("merge {} → into {}", nhanh, tich_hop));
     println!("Merged {} into {}.", nhanh, tich_hop);
     println!("Gathered on: {} ({})", tich_hop, duong_th.display());
     if !duong_wt.is_dir() {
         close_row(project, slug, task_arg, "bien-mat")?;
+        remove_pool_slot_by_path(project, duong_wt)?;
         write_md(project)?;
+        return Ok(0);
+    }
+    if is_pooled_path(project, duong_wt) {
+        release_pooled_worktree(project, slug, task_arg, nhanh, tich_hop, duong_wt, reuse)?;
         return Ok(0);
     }
     let chan = try_clean_worktree(project, slug, task_arg, nhanh, duong_wt, tich_hop)?;
@@ -1955,7 +2659,7 @@ fn cmd_resolve(project: &Path, task_arg: &str) -> Result<i32, String> {
         return Err(format!("No branch {}. Open it first: python3 scripts/tdq_team.py open {}", nhanh, task_arg));
     }
     let (conflict, files) = probe_conflict(project, &tich_hop, &nhanh)?;
-    let duong_wt = worktree_dir_for(project, &slug, &task_arg.to_lowercase())?;
+    let duong_wt = active_worktree_dir(project, &slug, task_arg)?;
     println!("Branch:      {}", nhanh);
     println!("Integration: {}", tich_hop);
     println!("Worktree:    {}", duong_wt.display());
@@ -2034,10 +2738,16 @@ fn sweep_row(
     }
     if do_clean {
         if let Some(chan) = try_clean_worktree(project, &row.slug, &row.ma_task, &row.nhanh, duong, &tich_hop)? {
+            if is_pooled_path(project, duong) {
+                mark_pool_slot_status(project, duong, "quarantined", &row.slug, &row.ma_task, &row.nhanh)?;
+            }
             suggestions.push(chan);
         } else {
             println!("  cleaned: {}", row.ma_task);
             *total_bytes -= bytes;
+            if is_pooled_path(project, duong) {
+                remove_pool_slot_by_path(project, duong)?;
+            }
         }
     } else if let Some(chan) = blocking_full_reason(project, &row.ma_task, &row.nhanh, duong, &tich_hop) {
         suggestions.push(chan);
@@ -2072,10 +2782,19 @@ fn sweep_untracked_worktrees(
             let p = Path::new(&w.duong_dan);
             let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
             if let Some(chan) = blocking_dir_reason(project, name, &w.nhanh, p) {
+                if is_pooled_path(project, p) {
+                    mark_pool_slot_status(project, p, "quarantined", "", "", &w.nhanh)?;
+                }
                 suggestions.push(chan);
             } else if let Some(err) = remove_wt_dir(project, p) {
+                if is_pooled_path(project, p) {
+                    mark_pool_slot_status(project, p, "quarantined", "", "", &w.nhanh)?;
+                }
                 suggestions.push(refusal_reason(project, name, &w.nhanh, p, err));
             } else {
+                if is_pooled_path(project, p) {
+                    remove_pool_slot_by_path(project, p)?;
+                }
                 println!("  cleaned: {}", w.duong_dan);
             }
         }
@@ -2121,6 +2840,9 @@ fn cmd_sweep(project: &Path, do_clean: bool) -> Result<i32, String> {
     }
     let known: HashSet<PathBuf> = con_lai.iter().filter_map(|r| r.duong_dan.as_deref()).map(|p| canon_or_abs(Path::new(p))).collect();
     sweep_untracked_worktrees(project, &goc_canon, &known, do_clean, &mut suggestions)?;
+    if do_clean {
+        reconcile_pool_after_clean(project)?;
+    }
     let total_mb = (total_bytes as f64) / (1024.0 * 1024.0);
     if total_mb > TRAN_TONG_MB {
         warnings.push(format!("WARNING: worktrees take {:.0} MB (threshold {:.0} MB) — clean them up.", total_mb, TRAN_TONG_MB));
@@ -2134,6 +2856,52 @@ fn cmd_sweep(project: &Path, do_clean: bool) -> Result<i32, String> {
     Ok(if suggestions.iter().any(|s| s.ly_do == "ban" || s.ly_do == "bo-qua") { 1 } else { 0 })
 }
 
+fn reconcile_pool_after_clean(project: &Path) -> Result<(), String> {
+    let path = pool_json_path(project);
+    if !path.is_file() {
+        return Ok(());
+    }
+    let _g = acquire_sidecar_lock(&path, TEAM_LOCK_TIMEOUT)?;
+    let mut pool = read_pool_unlocked(&path)?;
+    let before = pool.slots.len();
+    pool.slots.retain(|s| Path::new(&s.path).is_dir());
+    if pool.slots.len() != before {
+        write_pool_unlocked(&path, &pool)?;
+    }
+    Ok(())
+}
+
+fn clean_idle_pool_slots(project: &Path, slug: &str, removed: &mut usize, kept: &mut Vec<BlockingItem>) -> Result<(), String> {
+    let Ok(pool_dir) = pool_root_dir(project) else {
+        return Ok(());
+    };
+    let pool_canon = canon_or_abs(&pool_dir);
+    let open_paths: HashSet<PathBuf> = open_rows(project, None)
+        .into_iter()
+        .filter_map(|r| r.duong_dan.map(|p| canon_or_abs(Path::new(&p))))
+        .collect();
+    let Ok(all_wt) = list_git_worktrees(project) else {
+        return Ok(());
+    };
+    for w in all_wt {
+        let p = Path::new(&w.duong_dan);
+        let rp = canon_or_abs(p);
+        if rp == pool_canon || !rp.starts_with(&pool_canon) || open_paths.contains(&rp) {
+            continue;
+        }
+        let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if let Some(chan) = blocking_dir_reason(project, name, &w.nhanh, p) {
+            mark_pool_slot_status(project, p, "quarantined", slug, "", &w.nhanh)?;
+            kept.push(chan);
+        } else if let Some(err) = remove_wt_dir(project, p) {
+            kept.push(refusal_reason(project, name, &w.nhanh, p, err));
+        } else {
+            *removed += 1;
+        }
+    }
+    Ok(())
+}
+
 fn cmd_clean(project: &Path, task_opt: Option<&str>) -> Result<i32, String> {
     if let Some(t) = task_opt {
         reject_forbidden_name(t)?;
@@ -2143,11 +2911,12 @@ fn cmd_clean(project: &Path, task_opt: Option<&str>) -> Result<i32, String> {
         return Err("This directory is not a git repo.".to_string());
     }
     if let Some(task) = task_opt {
-        let duong = worktree_dir_for(project, &slug, &task.to_lowercase())?;
+        let duong = active_worktree_dir(project, &slug, task)?;
         let nhanh = branch_name_for_task(&slug, task)?;
         let tich_hop = integration_branch(project, &slug)?;
         if !duong.is_dir() {
             close_row(project, &slug, task, "bien-mat")?;
+            remove_pool_slot_by_path(project, &duong)?;
             write_md(project)?;
             println!("Worktree for {} already cleaned.", task);
             log_team(&format!("clean {} → already cleaned", task));
@@ -2159,10 +2928,15 @@ fn cmd_clean(project: &Path, task_opt: Option<&str>) -> Result<i32, String> {
             print_suggestions(&[item])?;
             return Ok(1);
         }
+        remove_pool_slot_by_path(project, &duong)?;
         println!("Removed worktree of {}, pruned.", task);
         return Ok(0);
     }
-    let goc_that = canon_or_abs(&worktree_root_dir(project)?.join(&slug));
+    clean_all_slug_worktrees(project, &slug)
+}
+
+fn clean_all_slug_worktrees(project: &Path, slug: &str) -> Result<i32, String> {
+    let goc_that = canon_or_abs(&worktree_root_dir(project)?.join(slug));
     let mut removed = 0usize;
     let mut kept = Vec::new();
     for w in list_git_worktrees(project)? {
@@ -2178,7 +2952,9 @@ fn cmd_clean(project: &Path, task_opt: Option<&str>) -> Result<i32, String> {
             }
         }
     }
+    clean_idle_pool_slots(project, slug, &mut removed, &mut kept)?;
     run_git_raw(project, &["worktree", "prune"], true)?;
+    reconcile_pool_after_clean(project)?;
     log_team(&format!("clean → removed {} worktree(s), kept {}", removed, kept.len()));
     println!("Removed {} worktree(s) of {}, pruned.", removed, slug);
     print_suggestions(&kept)?;
@@ -2576,7 +3352,7 @@ fn packet_wave_info(task: &Task, tasks: &[Task], ban_do: Option<&Value>) -> Stri
             return format!("wave {}/{} · {}", my_dot, max_dot, peer_txt);
         }
     }
-    let dots = chia_dot(tasks, Path::new("."));
+    let dots = chia_dot(tasks, Path::new("."), "symbol");
     let my_dot = dots.get(&task.ma).copied().unwrap_or(1);
     let max_dot = dots.values().copied().max().unwrap_or(1);
     let peers: Vec<&str> = tasks.iter().filter(|t| t.ma != task.ma && dots.get(&t.ma).copied() == Some(my_dot)).map(|t| t.ma.as_str()).take(4).collect();
@@ -2696,9 +3472,8 @@ fn build_packet_payload(
     tasks: &[Task],
     ban_do: Option<&Value>,
 ) -> Result<Value, String> {
-    let goc = env::var("TDQ_WORKTREE_DIR").ok().filter(|s| !s.trim().is_empty()).map(PathBuf::from).unwrap_or_else(|| project.join(".tdq-worktrees"));
     let wt_dir = if task.worktree_required {
-        goc.join(slug).join(task.ma.to_lowercase()).to_string_lossy().into_owned()
+        active_worktree_dir(project, slug, &task.ma)?.to_string_lossy().into_owned()
     } else {
         "(no_worktree — root cwd, write ONLY artifact shards)".to_string()
     };
@@ -3158,7 +3933,7 @@ fn parse_flags_and_pos(args: &[String]) -> Result<ParsedCliArgs, String> {
     let mut i = 0usize;
     while i < args.len() {
         let a = &args[i];
-        if matches!(a.as_str(), "--json" | "--clean" | "--don" | "-h" | "--help") {
+        if matches!(a.as_str(), "--json" | "--clean" | "--don" | "--reuse" | "-h" | "--help") {
             bools.insert(a.clone());
             i += 1;
         } else if let Some(rest) = a.strip_prefix("--") {
@@ -3188,6 +3963,7 @@ fn validate_allowed_flags(cmd: &str, vals: &HashMap<String, String>, bools: &Has
     };
     let allowed_bools: &[&str] = match cmd {
         "sweep" => &["--clean", "--don"],
+        "open" | "merge" | "clean" => &["--reuse"],
         "validate-handoff" | "blackboard" | "evidence" => &["--json"],
         _ => &[],
     };
@@ -3205,9 +3981,9 @@ fn dispatch_parsed_cmd(project: &Path, cmd: &str, pos: &[String], vals: &HashMap
         "assign" => cmd_assign(project),
         "audit" => cmd_audit(project),
         "wave" => cmd_wave(project),
-        "open" => cmd_open(project, pos.first().ok_or("missing task")?.as_str()),
+        "open" => cmd_open_with(project, pos.first().ok_or("missing task")?.as_str(), bools.contains("--reuse")),
         "check" => cmd_check(project, pos.first().ok_or("missing task")?.as_str()),
-        "merge" => cmd_merge(project, pos.first().ok_or("missing task")?.as_str()),
+        "merge" => cmd_merge_with(project, pos.first().ok_or("missing task")?.as_str(), bools.contains("--reuse")),
         "resolve" => cmd_resolve(project, pos.first().ok_or("missing task")?.as_str()),
         "clean" => cmd_clean(project, pos.first().map(String::as_str)),
         "sweep" => cmd_sweep(project, bools.contains("--clean") || bools.contains("--don")),
@@ -3292,5 +4068,410 @@ mod tests {
         assert_eq!(run_team_cmd(&["unknown-cmd".to_string()], &tmp), 2);
         assert_eq!(run_team_cmd(&["hop".to_string(), "--help".to_string()], &tmp), 0);
         assert_eq!(run_team_cmd(&["check".to_string(), "gemini/bad".to_string()], &tmp), 1);
+    }
+
+    #[test]
+    fn test_p0_doc_only_filter_cap6_and_symbol_tcas() {
+        assert!(is_doc_only_luat_path("skills/tdq-deep/SKILL.md"));
+        assert!(is_doc_only_luat_path("plugins\\tdq-workflow-agy\\skills\\note.txt"));
+        assert!(!is_doc_only_luat_path("hooks/notes.md"));
+        assert!(!is_doc_only_luat_path("plugins/tdq-workflow-agy/hooks/notes.md"));
+        assert!(!is_doc_only_luat_path("plugins/tdq-workflow-agy/hooks/a.txt"));
+        assert!(!is_doc_only_luat_path("plugins/tdq-workflow-agy/rules/AGENTS.md"));
+        assert!(!is_doc_only_luat_path("docs/../hooks/foo.md"));
+        assert!(!is_doc_only_luat_path("../escape.md"));
+        assert!(!is_doc_only_luat_path(" hooks/foo.md"));
+        assert!(!is_doc_only_luat_path("AGENTS.md"));
+        assert!(!is_doc_only_luat_path("agents.md"));
+        assert!(!is_doc_only_luat_path("claude.md"));
+        assert!(!is_doc_only_luat_path("hooks.json"));
+        assert!(!is_doc_only_luat_path("rules/CLAUDE.md"));
+        assert!(!is_doc_only_luat_path("skills/tdq-deep/script.py"));
+
+        for bypass in [
+            "plugins/tdq-workflow-agy/hooks/a.txt",
+            "plugins/tdq-workflow-agy/hooks/evil.py",
+            "plugins/tdq-workflow-agy/rules/AGENTS.md",
+            "plugins/tdq-workflow-agy/skills/s.py",
+            "docs/../hooks/foo.md",
+            "docs/../AGENTS.md",
+            "../escape.md",
+            "Hooks/foo.md",
+            "agents.md",
+            "claude.md",
+            "hooks.json",
+            "./hooks/foo.md",
+            "hooks\\foo.md",
+            " hooks/foo.md",
+            "skills\\s.py",
+        ] {
+            let mut bad_t = Task::new("T1.9".into(), ' ', "P1".into(), "bypass".into());
+            bad_t.vung_file = vec![bypass.into()];
+            assert_eq!(quyet_dinh_task_with(&bad_t, &[], false, true), ("tu_lam", "file-luat"), "bypass: {}", bypass);
+        }
+
+        let mut doc_task = Task::new("T1.1".into(), ' ', "P1".into(), "edit docs".into());
+        doc_task.vung_file = vec!["skills/a.md".into(), "rules/b.txt".into()];
+        assert_eq!(quyet_dinh_task_with(&doc_task, &[], false, true), ("giao", ""));
+        assert_eq!(quyet_dinh_task_with(&doc_task, &[], false, false), ("tu_lam", "file-luat"));
+
+        let mut mixed_task = doc_task.clone();
+        mixed_task.vung_file.push("hooks/guard.md".into());
+        assert_eq!(quyet_dinh_task_with(&mixed_task, &[], false, true), ("tu_lam", "file-luat"));
+
+        let tmp = env::temp_dir().join(format!("tdq_team_p0_rs_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("producer.py"), "def value():\n    return 1\ndef helper():\n    return 2\n").unwrap();
+        fs::write(tmp.join("consumer.py"), "from producer import value\n\ndef read():\n    return value()\n").unwrap();
+        let mut t_prod = Task::new("T1.1".into(), ' ', "P1".into(), "change helper".into());
+        t_prod.vung_file = vec!["producer.py".into()];
+        t_prod.text.push("  - CONTRACT-DELTA: `helper()` internal change".into());
+        let mut t_cons = Task::new("T1.2".into(), ' ', "P1".into(), "read value".into());
+        t_cons.vung_file = vec!["consumer.py".into()];
+
+        assert!(detect_tcas_collision_tasks(&t_prod, &t_cons, &tmp, "symbol").is_none());
+        assert!(detect_tcas_collision_tasks(&t_prod, &t_cons, &tmp, "import").is_some());
+
+        t_prod.text.push("  - CONTRACT-DELTA: `value()` signature".into());
+        assert!(detect_tcas_collision_tasks(&t_prod, &t_cons, &tmp, "symbol").is_some());
+
+        let mut t_undeclared = Task::new("T1.3".into(), ' ', "P1".into(), "edit producer".into());
+        t_undeclared.vung_file = vec!["producer.py".into()];
+        assert!(detect_tcas_collision_tasks(&t_undeclared, &t_cons, &tmp, "symbol").is_some());
+
+        t_undeclared.text.push("  - CONTRACT-DELTA: None".into());
+        assert!(detect_tcas_collision_tasks(&t_undeclared, &t_cons, &tmp, "symbol").is_none());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_cmd_wave_defaults_cap6_and_honors_env_override() {
+        let prev = env::var_os("TDQ_MAX_PARALLEL_BRANCHES");
+        env::remove_var("TDQ_MAX_PARALLEL_BRANCHES");
+        let tmp = env::temp_dir().join(format!("tdq_wave_cap6_rs_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq/plan")).unwrap();
+        let slug = "2026-12-04-wave-rs";
+        let state_val = json!({
+            "active_request": slug,
+            "lane": "full",
+            "phase": "implement",
+            "plan_file": format!("docs/tdq/plan/{}.md", slug)
+        });
+        fs::write(tmp.join("docs/tdq/state.json"), state_val.to_string()).unwrap();
+        let mut plan = String::from("# PLAN — wave cap6\n\n## P1 — par\n");
+        for i in 1..=8 {
+            plan.push_str(&format!(
+                "- [ ] **T1.{}** (e5m) task {} — Test: `echo ok`\n  - Chạm: `src/f{}.py`\n",
+                i, i, i
+            ));
+        }
+        fs::write(tmp.join(format!("docs/tdq/plan/{}.md", slug)), plan).unwrap();
+        assert_eq!(cmd_assign(&tmp).unwrap(), 0);
+        assert_eq!(cmd_wave(&tmp).unwrap(), 0);
+        let cfg_def = load_team_config(&tmp, &tmp);
+        assert_eq!(cfg_def.max_parallel_branches, 6);
+        env::set_var("TDQ_MAX_PARALLEL_BRANCHES", "4");
+        let cfg_ov = load_team_config(&tmp, &tmp);
+        assert_eq!(cfg_ov.max_parallel_branches, 4);
+
+        // Regression QC1.4: cmd_wave must filter TCAS collisions against in-flight & ready peers
+        let slug_tcas = "2026-12-04-wave-tcas-rs";
+        fs::write(tmp.join("docs/tdq/state.json"), json!({
+            "active_request": slug_tcas, "lane": "full", "phase": "implement",
+            "plan_file": format!("docs/tdq/plan/{}.md", slug_tcas)
+        }).to_string()).unwrap();
+        fs::create_dir_all(tmp.join("src")).unwrap();
+        fs::write(tmp.join("src/prod_a.py"), "def shared_sig():\n    return 1\n").unwrap();
+        fs::write(tmp.join("src/cons_b.py"), "def f():\n    return 0\n").unwrap();
+        fs::write(tmp.join("src/indep_c.py"), "def ok():\n    return 2\n").unwrap();
+        let tcas_plan = "\
+# PLAN — wave tcas\n\n## P1 — par\n\
+- [>] **T1.1** (e5m) Inflight A — Test: `echo ok`\n  - Chạm: `src/prod_a.py`\n  - CONTRACT-DELTA: change `shared_sig()`\n\
+- [ ] **T1.2** (e5m) Ready B — Test: `echo ok`\n  - Chạm: `src/cons_b.py`\n  - Cần: Không\n\
+- [ ] **T1.3** (e5m) Independent C — Test: `echo ok`\n  - Chạm: `src/indep_c.py`\n  - Cần: Không\n";
+        fs::write(tmp.join(format!("docs/tdq/plan/{}.md", slug_tcas)), tcas_plan).unwrap();
+        assert_eq!(cmd_assign(&tmp).unwrap(), 0);
+        // Simulate source import introduced before wave runs (same dot=1 in map)
+        fs::write(tmp.join("src/cons_b.py"), "from src.prod_a import shared_sig\n\ndef f():\n    return shared_sig()\n").unwrap();
+        let plan_res = compute_wave_result(&tmp).unwrap().unwrap();
+        assert_eq!(plan_res.phat.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(), vec!["T1.3"]);
+        assert!(plan_res.hoan.iter().any(|(m, r)| m == "T1.2" && r.contains("TCAS collision with T1.1")));
+
+        // Same-wave TCAS collision (T2.1 and T2.2 both ready, T2.2 reads shared_sig changed by T2.1)
+        let slug_sw = "2026-12-04-wave-same-rs";
+        fs::write(tmp.join("docs/tdq/state.json"), json!({
+            "active_request": slug_sw, "lane": "full", "phase": "implement",
+            "plan_file": format!("docs/tdq/plan/{}.md", slug_sw)
+        }).to_string()).unwrap();
+        fs::write(tmp.join("src/cons_b.py"), "def f():\n    return 0\n").unwrap();
+        let sw_plan = "\
+# PLAN — wave same\n\n## P1 — par\n\
+- [ ] **T2.1** (e5m) Ready A — Test: `echo ok`\n  - Chạm: `src/prod_a.py`\n  - CONTRACT-DELTA: change `shared_sig()`\n\
+- [ ] **T2.2** (e5m) Ready B — Test: `echo ok`\n  - Chạm: `src/cons_b.py`\n  - Cần: Không\n\
+- [ ] **T2.3** (e5m) Ready C — Test: `echo ok`\n  - Chạm: `src/indep_c.py`\n  - Cần: Không\n";
+        fs::write(tmp.join(format!("docs/tdq/plan/{}.md", slug_sw)), sw_plan).unwrap();
+        assert_eq!(cmd_assign(&tmp).unwrap(), 0);
+        fs::write(tmp.join("src/cons_b.py"), "from src.prod_a import shared_sig\n\ndef f():\n    return shared_sig()\n").unwrap();
+        let sw_res = compute_wave_result(&tmp).unwrap().unwrap();
+        let launched: Vec<&str> = sw_res.phat.iter().map(|(m, _)| m.as_str()).collect();
+        assert_eq!(launched, vec!["T2.1", "T2.3"]);
+        assert!(sw_res.hoan.iter().any(|(m, r)| m == "T2.2" && r.contains("TCAS collision with T2.1")));
+
+        match prev {
+            Some(v) => env::set_var("TDQ_MAX_PARALLEL_BRANCHES", v),
+            None => env::remove_var("TDQ_MAX_PARALLEL_BRANCHES"),
+        }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    fn git_ok(dir: &Path, args: &[&str]) {
+        let out = run_git_raw(dir, args, true).unwrap();
+        assert_eq!(out.code, 0, "git {:?} failed: {}", args, out.stderr);
+    }
+
+    fn setup_pool_cache_repo(name: &str, slug: &str, tasks_md: &str, counter_path: &Path) -> PathBuf {
+        let root = env::temp_dir().join(format!("{}_{}", name, std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let repo = root.join("repo");
+        fs::create_dir_all(repo.join("docs/tdq/plan")).unwrap();
+        fs::create_dir_all(repo.join("docs/tdq/team")).unwrap();
+        git_ok(&repo, &["init"]);
+        git_ok(&repo, &["config", "user.name", "Test User"]);
+        git_ok(&repo, &["config", "user.email", "test@example.com"]);
+        git_ok(&repo, &["checkout", "-b", "dev"]);
+        let _ = counter_path;
+        fs::create_dir_all(repo.join("src")).unwrap();
+        fs::write(
+            repo.join("bump.py"),
+            "import pathlib, sys\np = pathlib.Path(sys.argv[1])\np.write_text((p.read_text() if p.exists() else '') + 'hit\\n', encoding='utf-8')\n",
+        )
+        .unwrap();
+        fs::write(repo.join(".gitignore"), ".env\n.tdq-worktrees/\n.tdq-runtime/\n").unwrap();
+        fs::write(repo.join("README.md"), "init\n").unwrap();
+        fs::write(repo.join("src/.keep"), "").unwrap();
+        git_ok(&repo, &["add", "bump.py", ".gitignore", "README.md", "src/.keep"]);
+        git_ok(&repo, &["commit", "-m", "init"]);
+
+        let plan_rel = format!("docs/tdq/plan/{}.md", slug);
+        fs::write(repo.join(&plan_rel), tasks_md).unwrap();
+        let st = json!({
+            "schema_version": 6,
+            "active_request": slug,
+            "lane": "full",
+            "phase": "implement",
+            "spec_approved": true,
+            "plan_approved": true,
+            "implement_mode": "subagent",
+            "plan_file": plan_rel
+        });
+        fs::write(repo.join("docs/tdq/state.json"), st.to_string()).unwrap();
+        assert_eq!(cmd_assign(&repo).unwrap(), 0);
+        repo
+    }
+
+    #[test]
+    fn test_p1_reuse_flag_parsing_and_allowed_commands() {
+        let parsed = parse_flags_and_pos(&["T1.1".to_string(), "--reuse".to_string()]).unwrap();
+        assert_eq!(parsed.pos, vec!["T1.1"]);
+        assert!(parsed.bools.contains("--reuse"));
+        assert!(validate_allowed_flags("open", &parsed.vals, &parsed.bools).is_ok());
+        assert!(validate_allowed_flags("merge", &parsed.vals, &parsed.bools).is_ok());
+        assert!(validate_allowed_flags("clean", &parsed.vals, &parsed.bools).is_ok());
+        assert!(validate_allowed_flags("check", &parsed.vals, &parsed.bools).is_err());
+    }
+
+    #[test]
+    fn test_p1_check_cache_hit_and_miss_conditions() {
+        let base = env::temp_dir().join(format!("tdq_cache_rs_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let counter = base.join("hits.log");
+        let c_fwd = counter.to_string_lossy().replace('\\', "/");
+        let slug = "2026-12-04-cache-rs";
+        let plan = format!(
+            "# PLAN — cache\n\n## P1 — par\n\
+            - [ ] **T1.1** (e5m) task 1 — Test: `python3 bump.py {c}`\n  - Chạm: `src/f1.txt`\n\
+            - [ ] **T1.2** (e5m) task 2 — Test: `python3 bump.py {c}`\n  - Chạm: `src/f2.txt`\n\
+            - [ ] **T1.3** (e5m) task 3 — Test: `python3 bump.py {c}`\n  - Chạm: `src/f3.txt`\n\
+            - [ ] **T1.4** (e5m) task 4 — Test: `python3 bump.py {c}`\n  - Chạm: `src/f4.txt`\n\
+            - [ ] **T1.5** (e5m) task 5 — Test: `python3 bump.py {c}`\n  - Chạm: `src/f5.txt`\n\
+            - [ ] **T1.6** (e5m) task 6 — Test: `python3 bump.py {c}`\n  - Chạm: `src/f6.txt`\n",
+            c = c_fwd
+        );
+        let repo = setup_pool_cache_repo("tdq_cache_repo_rs", slug, &plan, &counter);
+
+        // 1. Clean check + merge -> HIT skips duplicate Test:
+        assert_eq!(cmd_open_with(&repo, "T1.1", false).unwrap(), 0);
+        let wt1 = active_worktree_dir(&repo, slug, "T1.1").unwrap();
+        fs::write(wt1.join("src/f1.txt"), "v1\n").unwrap();
+        git_ok(&wt1, &["add", "src/f1.txt"]);
+        git_ok(&wt1, &["commit", "-m", "t1.1"]);
+        assert_eq!(cmd_check(&repo, "T1.1").unwrap(), 0);
+        assert_eq!(fs::read_to_string(&counter).unwrap().lines().count(), 1);
+        assert_eq!(cmd_merge_with(&repo, "T1.1", false).unwrap(), 0);
+        assert_eq!(fs::read_to_string(&counter).unwrap().lines().count(), 1);
+
+        // 2. Dirty check skips cache write; after committing, merge runs Test:
+        assert_eq!(cmd_open_with(&repo, "T1.2", false).unwrap(), 0);
+        let wt2 = active_worktree_dir(&repo, slug, "T1.2").unwrap();
+        fs::write(wt2.join("src/f2.txt"), "v2\n").unwrap();
+        git_ok(&wt2, &["add", "src/f2.txt"]);
+        git_ok(&wt2, &["commit", "-m", "t1.2"]);
+        fs::write(wt2.join("scratch.tmp"), "dirty\n").unwrap();
+        assert_eq!(cmd_check(&repo, "T1.2").unwrap(), 0);
+        let count_before = fs::read_to_string(&counter).unwrap().lines().count();
+        fs::remove_file(wt2.join("scratch.tmp")).unwrap();
+        assert_eq!(cmd_merge_with(&repo, "T1.2", false).unwrap(), 0);
+        assert_eq!(fs::read_to_string(&counter).unwrap().lines().count(), count_before + 1);
+
+        // 3. Rebase integration tip invalidation -> MISS
+        assert_eq!(cmd_open_with(&repo, "T1.3", false).unwrap(), 0);
+        assert_eq!(cmd_open_with(&repo, "T1.4", false).unwrap(), 0);
+        let wt3 = active_worktree_dir(&repo, slug, "T1.3").unwrap();
+        let wt4 = active_worktree_dir(&repo, slug, "T1.4").unwrap();
+        fs::write(wt3.join("src/f3.txt"), "v3\n").unwrap();
+        git_ok(&wt3, &["add", "src/f3.txt"]);
+        git_ok(&wt3, &["commit", "-m", "t1.3"]);
+        fs::write(wt4.join("src/f4.txt"), "v4\n").unwrap();
+        git_ok(&wt4, &["add", "src/f4.txt"]);
+        git_ok(&wt4, &["commit", "-m", "t1.4"]);
+        assert_eq!(cmd_check(&repo, "T1.3").unwrap(), 0);
+        assert_eq!(cmd_check(&repo, "T1.4").unwrap(), 0);
+        assert_eq!(cmd_merge_with(&repo, "T1.3", false).unwrap(), 0); // cached hit
+        let c_after_3 = fs::read_to_string(&counter).unwrap().lines().count();
+        assert_eq!(cmd_merge_with(&repo, "T1.4", false).unwrap(), 0); // tip changed -> must rerun
+        assert_eq!(fs::read_to_string(&counter).unwrap().lines().count(), c_after_3 + 1);
+
+        // 4. Corrupt JSON fails closed -> reruns Test:
+        assert_eq!(cmd_open_with(&repo, "T1.5", false).unwrap(), 0);
+        let wt5 = active_worktree_dir(&repo, slug, "T1.5").unwrap();
+        fs::write(wt5.join("src/f5.txt"), "v5\n").unwrap();
+        git_ok(&wt5, &["add", "src/f5.txt"]);
+        git_ok(&wt5, &["commit", "-m", "t1.5"]);
+        assert_eq!(cmd_check(&repo, "T1.5").unwrap(), 0);
+        let cache_file = repo.join(format!(".tdq-runtime/team-check-cache/{}.json", slug));
+        assert!(cache_file.is_file());
+        fs::write(&cache_file, "{bad json").unwrap();
+        let c_before_5 = fs::read_to_string(&counter).unwrap().lines().count();
+        assert_eq!(cmd_merge_with(&repo, "T1.5", false).unwrap(), 0);
+        assert_eq!(fs::read_to_string(&counter).unwrap().lines().count(), c_before_5 + 1);
+
+        // 5. Expired TTL fails closed -> reruns Test:
+        assert_eq!(cmd_open_with(&repo, "T1.6", false).unwrap(), 0);
+        let wt6 = active_worktree_dir(&repo, slug, "T1.6").unwrap();
+        fs::write(wt6.join("src/f6.txt"), "v6\n").unwrap();
+        git_ok(&wt6, &["add", "src/f6.txt"]);
+        git_ok(&wt6, &["commit", "-m", "t1.6"]);
+        assert_eq!(cmd_check(&repo, "T1.6").unwrap(), 0);
+        let mut parsed: Value = serde_json::from_str(&fs::read_to_string(&cache_file).unwrap()).unwrap();
+        parsed["entries"]["T1.6"]["verified_at"] = json!(1);
+        fs::write(&cache_file, parsed.to_string()).unwrap();
+        let c_before_6 = fs::read_to_string(&counter).unwrap().lines().count();
+        assert_eq!(cmd_merge_with(&repo, "T1.6", false).unwrap(), 0);
+        assert_eq!(fs::read_to_string(&counter).unwrap().lines().count(), c_before_6 + 1);
+
+        let _ = fs::remove_dir_all(&base);
+        let _ = fs::remove_dir_all(repo.parent().unwrap());
+    }
+
+    #[test]
+    fn test_p1_worktree_pool_reuse_quarantine_and_clean() {
+        let slug = "2026-12-04-pool-rs";
+        let plan = "# PLAN — pool\n\n## P1 — par\n\
+            - [ ] **T1.1** (e5m) task 1 — Test: `echo ok`\n  - Chạm: `src/f1.txt`\n\
+            - [ ] **T1.2** (e5m) task 2 — Test: `echo ok`\n  - Chạm: `src/f2.txt`\n\
+            - [ ] **T1.3** (e5m) task 3 — Test: `echo ok`\n  - Chạm: `src/f3.txt`\n";
+        let dummy = env::temp_dir();
+        let repo = setup_pool_cache_repo("tdq_pool_repo_rs", slug, plan, &dummy);
+
+        assert_eq!(cmd_open_with(&repo, "T1.1", true).unwrap(), 0);
+        let slot1 = active_worktree_dir(&repo, slug, "T1.1").unwrap();
+        assert!(slot1.to_string_lossy().contains("_pool"));
+        assert!(slot1.to_string_lossy().contains("slot-1"));
+        fs::write(slot1.join("src/f1.txt"), "one\n").unwrap();
+        git_ok(&slot1, &["add", "src/f1.txt"]);
+        git_ok(&slot1, &["commit", "-m", "t1.1"]);
+        assert_eq!(cmd_check(&repo, "T1.1").unwrap(), 0);
+        assert_eq!(cmd_merge_with(&repo, "T1.1", true).unwrap(), 0);
+        assert!(slot1.is_dir());
+
+        // Reuse slot-1 for T1.2, then leave ignored .env -> must quarantine on merge --reuse
+        assert_eq!(cmd_open_with(&repo, "T1.2", true).unwrap(), 0);
+        assert_eq!(active_worktree_dir(&repo, slug, "T1.2").unwrap(), slot1);
+        fs::write(slot1.join("src/f2.txt"), "two\n").unwrap();
+        git_ok(&slot1, &["add", "src/f2.txt"]);
+        git_ok(&slot1, &["commit", "-m", "t1.2"]);
+        assert_eq!(cmd_check(&repo, "T1.2").unwrap(), 0);
+        fs::write(slot1.join(".env"), "API_KEY=secret\n").unwrap();
+        assert_eq!(cmd_merge_with(&repo, "T1.2", true).unwrap(), 0);
+        assert!(slot1.join(".env").is_file(), ".env must never be wiped");
+
+        // Opening T1.3 --reuse allocates slot-2 instead of reusing quarantined slot-1
+        assert_eq!(cmd_open_with(&repo, "T1.3", true).unwrap(), 0);
+        let slot2 = active_worktree_dir(&repo, slug, "T1.3").unwrap();
+        assert_ne!(slot2, slot1);
+        assert!(slot2.to_string_lossy().contains("slot-2"));
+
+        // Schema check on docs/tdq/worktrees.json: exact 7 fields per row
+        let wt_raw = fs::read_to_string(repo.join("docs/tdq/worktrees.json")).unwrap();
+        let wt_json: Value = serde_json::from_str(&wt_raw).unwrap();
+        for row in wt_json["dong"].as_array().unwrap() {
+            let obj = row.as_object().unwrap();
+            assert_eq!(obj.len(), 7, "worktrees.json row must remain 7 fields: {:?}", obj);
+        }
+
+        // Merging T1.3 with reuse=true returns slot-2 as free, then sweep --clean keeps slot-1 (.env) & removes slot-2
+        fs::write(slot2.join("src/f3.txt"), "three\n").unwrap();
+        git_ok(&slot2, &["add", "src/f3.txt"]);
+        git_ok(&slot2, &["commit", "-m", "t1.3"]);
+        assert_eq!(cmd_merge_with(&repo, "T1.3", true).unwrap(), 0);
+        assert!(slot2.is_dir());
+        assert_eq!(cmd_sweep(&repo, true).unwrap(), 1); // quarantined slot-1 blocks clean exit
+        assert!(slot1.join(".env").is_file());
+        assert!(!slot2.exists());
+        fs::remove_file(slot1.join(".env")).unwrap();
+        assert_eq!(cmd_sweep(&repo, true).unwrap(), 0);
+        assert!(!slot1.exists());
+
+        // Regression QC1.2: (a) sweep --clean marks blocked pooled slot quarantined in worktree-pool.json
+        assert_eq!(cmd_open_with(&repo, "T1.1", true).unwrap(), 0);
+        let qslot = active_worktree_dir(&repo, slug, "T1.1").unwrap();
+        fs::write(qslot.join(".env"), "KEEP=1\n").unwrap();
+        assert_eq!(cmd_sweep(&repo, true).unwrap(), 1);
+        let qpool: Value = serde_json::from_str(&fs::read_to_string(repo.join(".tdq-runtime/worktree-pool.json")).unwrap()).unwrap();
+        assert_eq!(qpool["slots"][0]["status"], "quarantined");
+        fs::remove_file(qslot.join(".env")).unwrap();
+
+        // Regression QC1.2: (b) free slot outside _pool must never be checked out/reset; instead quarantined
+        let victim = repo.parent().unwrap().join("victim_wt");
+        git_ok(&repo, &["branch", "victim-branch", "dev"]);
+        git_ok(&repo, &["worktree", "add", &victim.to_string_lossy(), "victim-branch"]);
+        let bad_pool = json!({
+            "schema_version": 1,
+            "slots": [{
+                "slot_id": "slot-victim",
+                "path": victim.to_string_lossy().to_string(),
+                "status": "free",
+                "slug": "",
+                "ma_task": "",
+                "nhanh": "",
+                "updated_at": "2026-12-04T00:00:00"
+            }]
+        });
+        fs::write(repo.join(".tdq-runtime/worktree-pool.json"), bad_pool.to_string()).unwrap();
+        assert_eq!(cmd_open_with(&repo, "T1.2", true).unwrap(), 0);
+        let v_branch = run_git_raw(&victim, &["rev-parse", "--abbrev-ref", "HEAD"], true).unwrap().stdout.trim().to_string();
+        assert_eq!(v_branch, "victim-branch");
+        let after_pool: Value = serde_json::from_str(&fs::read_to_string(repo.join(".tdq-runtime/worktree-pool.json")).unwrap()).unwrap();
+        assert_eq!(after_pool["slots"][0]["status"], "quarantined");
+
+        // Regression QC1.2: (c) corrupt worktree-pool.json fails closed & is never overwritten
+        fs::write(repo.join(".tdq-runtime/worktree-pool.json"), "{corrupt-json").unwrap();
+        assert!(cmd_open_with(&repo, "T1.3", true).is_err());
+        assert_eq!(fs::read_to_string(repo.join(".tdq-runtime/worktree-pool.json")).unwrap(), "{corrupt-json");
+
+        let _ = fs::remove_dir_all(repo.parent().unwrap());
     }
 }

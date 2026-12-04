@@ -1,7 +1,7 @@
 {
   "node_id": "life_multi_agent",
   "title": "Điều Phối Đa Agent, Sổ Worktree & Benchmark Team",
-  "subtitle": "Phân công wave song song trên worktree cô lập",
+  "subtitle": "Ready-Queue cap=6, doc-only file-luat, Symbol-TCAS, Check-Cache & Pool --reuse",
   "depth": 2,
   "node_kind": "decision_branch",
   "hydration_tier": "eager_l1_l2",
@@ -11,20 +11,20 @@
     "ast_symbol_sha256": "0c51954729ba09bad15035d9836a8f90a046f71be93f4e24a992ede935c9f7f6",
     "span_binding": {
       "path": "scripts/tdq_team.py",
-      "line": 3267,
-      "end_line": 3299
+      "line": 4274,
+      "end_line": 4306
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
     "hash_mode": "tree_sitter_ast"
   },
   "natural_explanation": {
-    "summary": "Mở worktree nhánh cô lập cho từng task, ghi bảng phân công kèm chữ ký SHA-256 chống giả mạo và cân đo hiệu quả chạy đa agent.",
-    "what_goes_where": "tdq_team.py chiếu bản đồ phân công ra tệp định danh, quản lý mở/kiểm tra/hợp nhất worktree qua tdq_worktree_registry.py và mô phỏng chi phí qua tdq_bench.py.",
-    "why_it_exists": "Cho phép thi công song song an toàn tuyệt đối mà không làm bẩn nhánh làm việc chính của leader.",
+    "summary": "Lập lịch Ready-Queue động tới trần cấu hình (mặc định 6), lọc doc-only file-luat an toàn, phân tách va chạm theo Symbol-TCAS, nhớ đệm check→merge và hỗ trợ Worktree Pool --reuse.",
+    "what_goes_where": "tdq_team.py nạp cấu hình team từ tdq_config.py, điều phối open/check/merge (kèm team-check-cache & worktree-pool.json) trên sổ tdq_worktree_registry.py và mô phỏng qua tdq_bench.py.",
+    "why_it_exists": "Tăng thông lượng song song thực tế mà vẫn giữ cô lập write zone, bảo vệ .env/untracked và tương thích 100% nhị phân Rust.",
     "edge_cases": [
-      "Projection bảng phân công có SHA-256; sửa tay làm hỏng hash khiến Edit Guard chặn subagent.",
-      "Sổ worktree docs/tdq/worktrees.json là nguồn sự thật duy nhất về worktree đang mở."
+      "Chỉ nới file-luat khi 100% đường dẫn Chạm là .md/.txt ngoài hooks/ và không phải AGENTS.md/CLAUDE.md.",
+      "Sổ docs/tdq/worktrees.json giữ nguyên schema v1 7 trường; slot pool bẩn hay chứa .env bị quarantine thay vì xóa."
     ]
   },
   "io_contract": {
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "scripts/tdq_team.py",
-      "line": 3267,
-      "end_line": 3299
+      "line": 4274,
+      "end_line": 4306
     },
     {
       "path": "scripts/tdq_bench.py",

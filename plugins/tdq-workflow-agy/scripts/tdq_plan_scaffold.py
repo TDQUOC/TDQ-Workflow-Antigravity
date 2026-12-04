@@ -24,6 +24,7 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
 import utf8_io  # noqa: E402,F401 — imported for UTF-8 stdout/stderr setup
+import tdq_config  # noqa: E402
 import tdq_team  # noqa: E402
 import tdq_ten_lenh  # noqa: E402
 
@@ -989,24 +990,35 @@ def _parse_delta_line(val: str) -> Optional[Dict[str, Any]]:
     return {"action": action, "sigs": sigs, "paths": tdq_team._extract_paths(val), "names": names, "raw": val}
 
 
-def _parse_giao_tiep(body: str, produces: Dict[str, Tuple[int, str]], csigs: Dict[str, Tuple[int, str]], csyms: Set[str]) -> None:
-    if "Produces:" in body:
-        produces.update(_extract_sigs_from_text(body.split("Produces:", 1)[1]))
-    if "Consumes:" not in body:
-        return
-    cons_part = body.split("Consumes:", 1)[1].split("|", 1)[0]
-    extracted = _extract_sigs_from_text(cons_part)
-    csigs.update(extracted)
-    csyms.update(extracted)
-    for bt in _BACKTICK_RE.findall(cons_part):
+def _extract_contract_part(
+    part: str, sigs: Dict[str, Tuple[int, str]], syms: Set[str]
+) -> None:
+    extracted = _extract_sigs_from_text(part)
+    sigs.update(extracted)
+    syms.update(extracted)
+    for bt in _BACKTICK_RE.findall(part):
         clean = bt.strip().rstrip("()")
-        if _IDENT_RE.match(clean) and clean not in _BUILTIN_TYPES:
-            csyms.add(clean)
+        if _IDENT_RE.match(clean) and clean not in _BUILTIN_TYPES and clean.lower() not in _NONE_VALUES:
+            syms.add(clean.split(".")[-1])
+
+
+def _parse_giao_tiep(
+    body: str,
+    produces: Dict[str, Tuple[int, str]],
+    produces_syms: Set[str],
+    csigs: Dict[str, Tuple[int, str]],
+    csyms: Set[str],
+) -> None:
+    if "Produces:" in body:
+        _extract_contract_part(body.split("Produces:", 1)[1].split("|", 1)[0], produces, produces_syms)
+    if "Consumes:" in body:
+        _extract_contract_part(body.split("Consumes:", 1)[1].split("|", 1)[0], csigs, csyms)
 
 
 def _parse_task_wave_contracts(task: tdq_team.Task) -> Dict[str, Any]:
     deltas: List[Dict[str, Any]] = []
     produces: Dict[str, Tuple[int, str]] = {}
+    produces_syms: Set[str] = set()
     csigs: Dict[str, Tuple[int, str]] = {}
     csyms: Set[str] = set()
     for line in task.text[1:]:
@@ -1017,11 +1029,18 @@ def _parse_task_wave_contracts(task: tdq_team.Task) -> Dict[str, Any]:
                 deltas.append(parsed)
                 if parsed["action"] == "change":
                     produces.update(parsed["sigs"])
+                    produces_syms.update(parsed["names"])
         elif low.startswith("giao tiếp:"):  # i18n-allow
-            _parse_giao_tiep(line.split(":", 1)[1], produces, csigs, csyms)
+            _parse_giao_tiep(line.split(":", 1)[1], produces, produces_syms, csigs, csyms)
     for syms in task._tham_chieu_syms.values():
         csyms.update(s.split(".")[-1] for s in syms)
-    return {"deltas": deltas, "produces": produces, "consumes_sigs": csigs, "consumes_syms": csyms}
+    return {
+        "deltas": deltas,
+        "produces": produces,
+        "produces_syms": produces_syms,
+        "consumes_sigs": csigs,
+        "consumes_syms": csyms,
+    }
 
 
 def _ancestor_map(deps: Dict[str, Set[str]]) -> Dict[str, Set[str]]:
@@ -1038,22 +1057,31 @@ def _ancestor_map(deps: Dict[str, Set[str]]) -> Dict[str, Set[str]]:
     return anc
 
 
+def _delta_terms(contracts: Dict[str, Any]) -> Tuple[Set[str], Set[str]]:
+    names = {n for d in contracts["deltas"] for n in d["names"]}
+    paths = {p for d in contracts["deltas"] for p in d["paths"]}
+    return names, paths
+
+
 def _check_parallel_deltas(
     t1: tdq_team.Task, c1: Dict[str, Any], w1: int,
     tasks: Sequence[tdq_team.Task], info: Dict[str, Dict[str, Any]], waves: Dict[str, int], errs: List[str]
 ) -> None:
-    if not c1["deltas"]:
+    n1, p1 = _delta_terms(c1)
+    prod1 = n1 | set(c1["produces_syms"])
+    if not (prod1 or p1):
         return
-    n1 = {n for d in c1["deltas"] for n in d["names"]}
-    p1 = {p for d in c1["deltas"] for p in d["paths"]}
     for t2 in tasks:
-        if waves.get(t2.ma, 1) != w1 or not info[t2.ma]["deltas"]:
+        if waves.get(t2.ma, 1) != w1:
             continue
-        n2 = {n for d in info[t2.ma]["deltas"] for n in d["names"]}
-        p2 = {p for d in info[t2.ma]["deltas"] for p in d["paths"]}
-        overlap = sorted((n1 & n2) | (p1 & p2))
-        if overlap:
-            errs.append(f"Wave {w1}: parallel CONTRACT-DELTA conflict between {t1.ma} and {t2.ma} on {', '.join(overlap)}")
+        c2 = info[t2.ma]
+        n2, p2 = _delta_terms(c2)
+        delta_overlap = sorted((n1 & n2) | (p1 & p2))
+        if delta_overlap:
+            errs.append(f"Wave {w1}: parallel CONTRACT-DELTA conflict between {t1.ma} and {t2.ma} on {', '.join(delta_overlap)}")
+        prod_overlap = sorted((prod1 & (n2 | set(c2["produces_syms"]))) - set(delta_overlap))
+        if prod_overlap:
+            errs.append(f"Wave {w1}: parallel Produces conflict between {t1.ma} and {t2.ma} on {', '.join(prod_overlap)}")
 
 
 def _check_producer_consumer_pair(
@@ -1083,7 +1111,11 @@ def check_wave(plan_path: str, root_dir: Optional[str] = None) -> Tuple[int, Lis
     tasks = tdq_team.doc_plan(abs_plan)
     if not tasks:
         return 1, [f"Plan contains no tasks: {plan_path}"]
-    waves = tdq_team.chia_dot(tasks, {t.ma: ("giao", "") for t in tasks}, project_root=root)
+    team_cfg = tdq_config.resolve_team_config(root)
+    tcas_mode = team_cfg.get("tcas_mode", "symbol")
+    waves = tdq_team.chia_dot(
+        tasks, {t.ma: ("giao", "") for t in tasks}, project_root=root, tcas_mode=tcas_mode
+    )
     ancestors = _ancestor_map(tdq_team.doc_phu_thuoc(tasks))
     info = {t.ma: _parse_task_wave_contracts(t) for t in tasks}
     errs: List[str] = []

@@ -11,20 +11,20 @@
     "ast_symbol_sha256": "489423c8ded51fe1ff26c1fcedef5ce582c752e04483826dd275a4235f1d2697",
     "span_binding": {
       "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
-      "line": 3235,
-      "end_line": 3271
+      "line": 4011,
+      "end_line": 4047
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
     "hash_mode": "tree_sitter_ast"
   },
   "natural_explanation": {
-    "summary": "Phân công wave đa agent, mở/kiểm tra/hợp nhất worktree (`team_cmd.rs`) và đọc/ghi nguyên tử sổ cái `docs/tdq/worktrees.json` (`worktree_registry.rs`).",
-    "what_goes_where": "team_cmd.rs trích xuất task từ plan, tính SHA-256 projection cho từng worktree và điều phối lệnh git worktree; worktree_registry.rs đồng bộ ledger JSON + Markdown dưới khóa sidecar.",
-    "why_it_exists": "Giúp điều phối hàng loạt subagent nhanh chóng và bảo đảm trạng thái worktree luôn nhất quán giữa JSON và Markdown.",
+    "summary": "Parity Rust cho Ready-Queue cap=6, doc-only file-luat, Symbol-TCAS, Check-Cache, Worktree Pool --reuse (`team_cmd.rs`) và sổ cái nguyên tử `docs/tdq/worktrees.json` (`worktree_registry.rs`).",
+    "what_goes_where": "team_cmd.rs đọc TeamConfig từ config_cmd.rs, tính Symbol-TCAS ba trạng thái, ghi/đọc cache .tdq-runtime/team-check-cache/<slug>.json & worktree-pool.json dưới khóa sidecar, đồng bộ sổ 7 trường qua worktree_registry.rs.",
+    "why_it_exists": "Giữ đồng nhất tuyệt đối giữa CLI Rust và Python khi chạy song song tốc độ cao mà không hỏng sổ worktree hay mất dữ liệu ignored.",
     "edge_cases": [
-      "worktree_registry.rs phân biệt read_fail_open và read_checked để tránh ghi đè sổ hỏng.",
-      "Cơ chế khóa sidecar ngăn nhiều thao tác worktree ghi đè lẫn nhau."
+      "Check-cache chỉ hit sau rebase khi clean worktree, còn hạn TTL và khớp SHA nhánh + integration tip + lệnh Test; hỏng JSON fail-closed.",
+      "Slot _pool/ dính thay đổi chưa commit hoặc .env bị chuyển sang quarantined trước mọi thao tác reset/clean."
     ]
   },
   "io_contract": {
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
-      "line": 3235,
-      "end_line": 3271
+      "line": 4011,
+      "end_line": 4047
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/worktree_registry.rs",
