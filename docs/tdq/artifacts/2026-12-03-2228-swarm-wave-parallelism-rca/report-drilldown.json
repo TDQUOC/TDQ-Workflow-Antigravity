@@ -1,0 +1,568 @@
+{
+  "title": "RCA Độ Song Song Wave/Swarm & Kiến trúc Hybrid Cân Bằng cho TDQ-Workflow",
+  "evidence_kind": "working-tree",
+  "meta": {
+    "locale": "vi",
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Luồng Điều phối Swarm & Hợp tác P2P"
+        },
+        "backend": {
+          "label": "Bộ lập lịch Ready-Queue, TCAS & Worktree Pool"
+        },
+        "security": {
+          "label": "An toàn Merge, Biên TCC & Kiểm định QC"
+        },
+        "database": {
+          "label": "Sổ Chứng cứ (60 EV-S*) & Replay Simulator"
+        }
+      }
+    },
+    "translations": {
+      "viewer.kind.architecture": "Kiến trúc Điều phối Hybrid & Lộ trình P0–P2",
+      "viewer.kind.workflow": "Luồng Pháp y Lịch sử & Thực nghiệm Mô phỏng",
+      "legend.architecture.frontend": "Luồng Điều phối Swarm & Hợp tác P2P",
+      "legend.architecture.backend": "Bộ lập lịch Ready-Queue, TCAS & Worktree Pool",
+      "legend.workflow.security": "An toàn Merge, Biên TCC & Kiểm định QC"
+    }
+  },
+  "root_flows": [
+    "n_after_overview",
+    "n_before_bottleneck"
+  ],
+  "nodes": {
+    "n_after_overview": {
+      "node_id": "n_after_overview",
+      "title": "Sau request: Kiến trúc Hybrid Ready-Queue (cap=6) + Warm Pool + Integrator (1.447x / 2.27x)",
+      "view_group": "after",
+      "depth": 1,
+      "tech_stack": [
+        "Ready-Queue DAG (cap=6)",
+        "Antigravity native_swarm (waiting/fork/#seq)",
+        "run-workflow DAG Offload",
+        "Worktree Pool + Speculative Integrator"
+      ],
+      "algorithm": "Mở khóa nguồn cung (giao file-luat doc-only + TCAS symbol-only + Contract-First) -> lập lịch động dispatch_ready_waves theo Critical Path ở ngưỡng cap=6 -> giữ worker ấm trạng thái waiting + bàn giao P2P @verifier -> @integrator gộp nhánh gối đầu.",
+      "natural_explanation": {
+        "summary": "Hồ sơ điều tra đa máy (Windows + 6 phiên mbair + 280 plan thật) chứng minh điểm nghẽn xuất phát từ thiếu nguồn cung giao việc, hàng rào wave cứng và churn kill 96.7%, đồng thời kiểm chứng kiến trúc lai đạt 1.447x–2.27x ở ngưỡng cân bằng sáu luồng.",
+        "what_goes_where": "Shard 1 khai thác dữ liệu hai máy; Shard 2 giải phẫu H1..H7 trong Python/Rust; Shard 3 đối sánh 8 trục native_swarm vs run-workflow + SOTA; Shard 4 chạy replay_sim.py trên 280 plan để chọn điểm gối cap=6.",
+        "why_it_exists": "Giúp tăng mạnh độ song song thực tế và loại bỏ hơn 2 giờ trễ điều phối ở các phiên dài mà không phá vỡ state schema v6 hay làm bùng nổ xung đột hợp nhất.",
+        "edge_cases": [
+          "Nâng trần lên cap=8..12 đơn lẻ chỉ thêm <0.2% tốc độ nhưng tăng +45.3% phạt xung đột merge.",
+          "replay_sim.py dùng FALLBACK_CONSTANTS 84.0s thay vì 107.5s trong cache nên con số speedup là ước lượng bảo thủ."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "67 team/*.json (779 task), 280 plan/*.md (3,253 task), 222 timing.jsonl, 6 Swarm Windows + 6 Swarm mbair"
+        ],
+        "outputs": [
+          "60 bản ghi evidence.jsonl, hồ sơ research 125 dòng, biên bản QC PASS 6/6 DoD và lộ trình P0/P1/P2"
+        ],
+        "side_effects": [
+          "0 tệp mã sản phẩm bị sửa, 0 .pyc, 0 rò rỉ bí mật, tôn trọng hoàn toàn macOS TCC trên mbair"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/research/2026-12-03-2228-swarm-wave-parallelism-rca.md",
+          "line": 1,
+          "end_line": 125
+        },
+        {
+          "path": "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/evidence.jsonl",
+          "line": 1,
+          "end_line": 60
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_after_pillars",
+        "max_cols": 6,
+        "steps": [
+          {
+            "step_id": "step_s1_forensics",
+            "label": "Shard 1: Pháp y Windows & mbair",
+            "summary": "67 team/*.json, 6 Swarm Windows, 6 Swarm mbair (245 mem, 96.7% kill, 107.5s gap).",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_history_forensics"
+          },
+          {
+            "step_id": "step_s2_code",
+            "label": "Shard 2: Mã nguồn H1..H7",
+            "summary": "dispatch_ready_waves mã chết, file-luat 46.7%, merge test kép, TCAS AST, cap=4.",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "n_code_anatomy"
+          },
+          {
+            "step_id": "step_s3_sota",
+            "label": "Shard 3: Nền tảng & SOTA",
+            "summary": "Ma trận 8 trục native_swarm vs run-workflow vs tdq team và 6 nguồn SOTA.",
+            "col": 2,
+            "lane": "main",
+            "target_node_id": "n_platform_sota"
+          },
+          {
+            "step_id": "step_s4_replay",
+            "label": "Shard 4: Replay Simulator",
+            "summary": "280 plan M0..M4 (cap 2..12): điểm gối cap=6 đạt 1.447x / 1.500x / 2.27x.",
+            "col": 3,
+            "lane": "main",
+            "target_node_id": "n_replay_sim"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_s1_forensics",
+            "to": "step_s4_replay"
+          },
+          {
+            "from": "step_s2_code",
+            "to": "step_s4_replay"
+          },
+          {
+            "from": "step_s3_sota",
+            "to": "step_s4_replay"
+          }
+        ]
+      }
+    },
+    "n_before_bottleneck": {
+      "node_id": "n_before_bottleneck",
+      "title": "Trước request: Wave-Barrier tĩnh + Churn kill 96.7% + Nghẽn nguồn cung 46.7%",
+      "view_group": "before",
+      "depth": 1,
+      "tech_stack": [
+        "TRAN_SONG_SONG = 4",
+        "Wave-Barrier + kill churn",
+        "pre_tool_use.rs inherit lock"
+      ],
+      "algorithm": "chia_dot xếp wave tĩnh -> quyet_dinh_task giữ 46.7% việc về leader -> worker xong 1 task bị coordinator check/merge/test kép tuần tự -> kill ngay sau wave tạo độ trễ [done]->brief 107.5s/nhịp.",
+      "natural_explanation": {
+        "summary": "Trước điều tra, người dùng quan sát phiên Swarm bị chia tới 5 wave nối tiếp trong ảnh chụp Zed2CamDepth nhưng chưa biết nghẽn chính nằm ở tầng chia đợt, luật giữ việc hay cơ chế Swarm.",
+        "what_goes_where": "Hai nút con chỉ rõ độ co cụm một việc mỗi wave trong lịch sử nội bộ và thắt cổ chai vòng lặp điều phối tại chỗ trên mbair.",
+        "why_it_exists": "Thiết lập điểm mốc đối chứng trước cải tiến với số liệu định lượng cụ thể.",
+        "edge_cases": [
+          "Độ song song trên toàn bộ wall-clock bị méo bởi khoảng nghỉ qua đêm nên phải đo riêng trên cửa sổ active burst."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Ảnh chụp phiên ZED 2 + TRON 2A và dữ liệu thô chưa tổng hợp"
+        ],
+        "outputs": [
+          "Danh sách 7 giả thuyết H1..H7 cần chứng minh"
+        ],
+        "side_effects": [
+          "Tái sử dụng ngay 4 explorer ấm trong chính cuộc điều tra này thay vì kill-tạo-mới"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/spec/2026-12-03-2228-swarm-wave-parallelism-rca.md",
+          "line": 121,
+          "end_line": 135
+        }
+      ],
+      "reused_by": [
+        "n_before_bottleneck"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_before_root",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "step_b_supply",
+            "label": "Nghẽn nguồn cung & 1-task wave",
+            "summary": "64.1% wave chỉ 1 task; 46.7% tu_lam; 27.9% TCAS import đọc-only.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_before_supply"
+          },
+          {
+            "step_id": "step_b_churn",
+            "label": "Coordinator tuần tự & Kill 96.7%",
+            "summary": "4b098063 đạt avg_burst=0.866; 135.5m + 159.1m trễ [done]->brief.",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "n_before_churn"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_b_supply",
+            "to": "step_b_churn"
+          }
+        ]
+      }
+    },
+    "n_before_supply": {
+      "node_id": "n_before_supply",
+      "title": "Hiện trạng 1 — Đói nguồn cung & Phân mảnh wave (64.1% wave 1 task)",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "TIEN_TO_FILE_LUAT (9 prefix)",
+        "AST TCAS ImportFrom",
+        "40.9% Cần: nội phase"
+      ],
+      "algorithm": "quyet_dinh_task chặn đồng loạt file-luat (61.3% số giữ lại) + detect_tcas_collision chặn mọi import đọc-only -> wave trống -> trung bình 1.76 task/wave.",
+      "natural_explanation": {
+        "summary": "Do giữ tới 46.7% task cho coordinator và cắt phụ thuộc bảo thủ, phần lớn các đợt chỉ còn đúng một đầu việc chạy thực tế.",
+        "what_goes_where": "Số liệu trích từ 67 hồ sơ team/*.json và 280 bản kế hoạch trong docs/tdq/plan/.",
+        "why_it_exists": "Giải thích vì sao tăng trần cap từ 4 lên 6 đơn độc không mang lại cải thiện tốc độ.",
+        "edge_cases": [
+          "308 trong 642 task file-luat thực chất chỉ sửa tài liệu Markdown, hoàn toàn không chứa mã thực thi."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "67 team/*.json và 280 plan/*.md"
+        ],
+        "outputs": [
+          "Tỷ lệ giao/giữ 53.3%/46.7% và bảng phân rã LY_DO_GIU"
+        ],
+        "side_effects": [
+          "64 trên 67 request bị kéo dài từ 3 đến 14 wave"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/shard-1-history-forensics.md",
+          "line": 7,
+          "end_line": 20
+        }
+      ],
+      "reused_by": [
+        "n_before_bottleneck"
+      ]
+    },
+    "n_before_churn": {
+      "node_id": "n_before_churn",
+      "title": "Hiện trạng 2 — Kill 96.7% Worker & Trễ Coordinator 107.5s/nhịp",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "Swarm mbair (4b098063, 19c6f9c8)",
+        "56+46 worktrees ngắn hạn",
+        "Test kép ở lenh_hop"
+      ],
+      "algorithm": "Đóng barie cuối wave -> chờ straggler 159s (p95 1,296s) -> chạy Test lại lần 2 trong merge -> xóa worktree -> kill worker -> viết lại cold brief từ đầu.",
+      "natural_explanation": {
+        "summary": "Trên phiên ZED 2 + TRON 2A của ảnh chụp, 75.7% cụm sinh chỉ 1 worker và mất hơn 135 phút chỉ cho các khoảng lặng chờ coordinator chuyển nhịp giữa các cụm.",
+        "what_goes_where": "Đo trên 6 phiên mbair (245 thành viên) và đối chứng với 6 phiên Windows (104 thành viên).",
+        "why_it_exists": "Làm rõ sự khác biệt gấp gần 3 lần khi giữ ấm worker (7e4b3946, f98a7088) so với chiến lược giết-rồi-tạo-mới.",
+        "edge_cases": [
+          "Phiên dài kéo qua đêm nên cần lọc khoảng nghỉ >30m ra khỏi active burst."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Nhật ký Swarm board.jsonl và members.json trên mbair và Windows"
+        ],
+        "outputs": [
+          "Hằng số straggler 159.0s và coordinator turnaround 107.5s trên cả hai máy"
+        ],
+        "side_effects": [
+          "Lãng phí hơn 135–159 phút mỗi phiên dài"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/shard-1-history-forensics.md",
+          "line": 51,
+          "end_line": 85
+        }
+      ],
+      "reused_by": [
+        "n_before_bottleneck"
+      ]
+    },
+    "n_history_forensics": {
+      "node_id": "n_history_forensics",
+      "title": "Shard 1 — Pháp y Lịch sử Đa máy (Windows + 6 phiên mbair + ZED2+TRON2A)",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "Tailscale SSH mbair (read-only)",
+        "Active Burst (gap <= 30m)",
+        "326 worker spans"
+      ],
+      "algorithm": "Thu thập 1 lượt mbair-history-cache.json -> cắt cụm hoạt động <=30m -> đối chứng phiên giữ ấm 7e4b3946 (avg 1.835/peak 2) & Windows f98a7088 (avg 2.527) với 4b098063 (avg 0.866).",
+      "natural_explanation": {
+        "summary": "Chứng minh hằng số trễ điều phối 107.5s khớp tuyệt đối giữa MacBook Air (108.0s) và Windows (107.0s), và giữ ấm giúp hiệu suất lấp khe tăng gấp 2.3x–2.9x.",
+        "what_goes_where": "Tệp cache mbair-history-cache.json và shard-1-history-forensics.md chứa đủ 16 chứng cứ EV-S1.",
+        "why_it_exists": "Cung cấp dữ liệu đầu vào thực chứng cho toàn bộ bộ mô phỏng ở Shard 4.",
+        "edge_cases": [
+          "Không chạm /Users/tdq/Documents trên mbair theo đúng biên bảo mật TCC."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "6 phiên mbair, 6 phiên Windows, 67 team/*.json, 222 dòng timing.jsonl"
+        ],
+        "outputs": [
+          "shard-1-history-forensics.md, mbair-history-cache.json, 16 bản ghi EV-S1-*"
+        ],
+        "side_effects": [
+          "Chỉ đọc hoàn toàn"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/shard-1-history-forensics.md",
+          "line": 88,
+          "end_line": 117
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ]
+    },
+    "n_code_anatomy": {
+      "node_id": "n_code_anatomy",
+      "title": "Shard 2 — Giải phẫu Mã nguồn H1..H7 & Đối chiếu Parity Python <-> Rust",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "tdq_team.py & team_cmd.rs",
+        "pre_tool_use.rs & state_cmd.rs",
+        "tdq_bench.py & scaffold"
+      ],
+      "algorithm": "Truy vết 0-caller của dispatch_ready_waves -> chứng minh chuỗi khóa cung (file-luat + TCAS import + Cần:) -> bóc tách overhead merge Test kép & WORKTREE inherit override.",
+      "natural_explanation": {
+        "summary": "Phát hiện hàm Ready-Queue đã được viết sẵn và có unit test đầy đủ trong repo nhưng chưa hề được gọi ở sản xuất, cùng với sự trùng lặp parity ở hai nhánh Python và Rust.",
+        "what_goes_where": "18 bản ghi EV-S2 gắn thẳng tới từng số dòng của 6 mô-đun cốt lõi và tài liệu luật.",
+        "why_it_exists": "Chỉ định chính xác vị trí sửa trong lộ trình P0/P1/P2 tương lai.",
+        "edge_cases": [
+          "State schema v6 chỉ nhận 3 giá trị VALID_MODES nên điều phối Swarm đi qua subagent để giữ 100% tương thích."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Mã nguồn Python CLI, Rust hooks và bộ luật skills/"
+        ],
+        "outputs": [
+          "shard-2-code-bottlenecks.md và 18 bản ghi EV-S2-*"
+        ],
+        "side_effects": [
+          "0 dòng mã nguồn bị chỉnh sửa"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_team.py",
+          "line": 845,
+          "end_line": 941
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
+          "line": 25,
+          "end_line": 50
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_hybrid_design",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "step_hybrid_arch",
+            "label": "Kiến trúc Mục tiêu Hybrid (Tầng 3)",
+            "summary": "5 trụ cột: Supply mở + Ready-Queue cap=6 + Warm Pool + P2P Integrator + Offload.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_hybrid_target"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "n_platform_sota": {
+      "node_id": "n_platform_sota",
+      "title": "Shard 3 — Đối chiếu 8 Trục Antigravity & Kỹ thuật SOTA",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "native_swarm",
+        "run-workflow",
+        "arXiv:2512.08296 / Bors / Cursor"
+      ],
+      "algorithm": "Lập bảng so sánh 8 trục giữa native_swarm, run-workflow và tdq team -> đối chiếu bằng chứng giới hạn mở rộng và hàng đợi gộp suy đoán.",
+      "natural_explanation": {
+        "summary": "Xác định rõ sự bổ trợ giữa hai công cụ sẵn có của Antigravity: dùng run-workflow cho tác vụ đọc trích xuất 0 thuế bảng tin và dùng native_swarm cho implement có phản hồi ngang hàng.",
+        "what_goes_where": "shard-3-platform-sota.md lưu đủ 16 chứng cứ EV-S3 kèm URL tham chiếu.",
+        "why_it_exists": "Ngăn sai lầm mở rộng quá ngưỡng (8–20 agent thiếu hợp đồng gây phình xung đột và khuếch đại lỗi).",
+        "edge_cases": [
+          "Chứng cứ EV-S3-12 về slack/critical-path queue được gán rõ nhãn Single-source."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Tài liệu skill gốc builtin và 6 nguồn SOTA kiểm chứng"
+        ],
+        "outputs": [
+          "shard-3-platform-sota.md và 16 bản ghi EV-S3-*"
+        ],
+        "side_effects": [
+          "Gỡ nhầm lẫn dùng 1 công cụ duy nhất cho mọi pha"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/shard-3-platform-sota.md",
+          "line": 1,
+          "end_line": 77
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ]
+    },
+    "n_replay_sim": {
+      "node_id": "n_replay_sim",
+      "title": "Shard 4 — Mô phỏng Tái lập Rời rạc M0..M4 (280 Plan, cap = 2..12)",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "replay_sim.py (O(V(V+E)))",
+        "280 plans / 3,253 tasks",
+        "cap=6 Knee (1.447x / 2.27x)"
+      ],
+      "algorithm": "Nạp DAG Cần: + vung_file từ 280 plan thật -> chạy bộ mô phỏng sự kiện rời rạc với tham số hiệu chuẩn -> đo tốc độ, độ lấp khe và chi phí phạt trùng thư mục qua từng ngưỡng cap.",
+      "natural_explanation": {
+        "summary": "Chứng minh bằng số liệu định lượng trên 280 kế hoạch rằng cap=6 kết hợp mở khóa nguồn cung và giữ worker ấm là điểm tối ưu cân bằng tốc độ và an toàn.",
+        "what_goes_where": "replay_sim.py chạy trong 4.23s và xuất replay_results.json có thể kiểm chứng lặp lại.",
+        "why_it_exists": "Loại bỏ hoàn toàn phỏng đoán cảm tính khi chọn ngưỡng song song cho bản nâng cấp sắp tới.",
+        "edge_cases": [
+          "Hằng số điều phối 84.0s trong replay_sim.py bảo thủ hơn mức 107.5s đo được từ cache mới nhất."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "280 plan/*.md, timing.jsonl, smoke-test-bench.json, Swarm delays"
+        ],
+        "outputs": [
+          "replay_sim.py, replay_results.json, shard-4-replay-sim.md, 10 bản ghi EV-S4-*"
+        ],
+        "side_effects": [
+          "Thực thi lặp lại hoàn toàn tất định"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/shard-4-replay-sim.md",
+          "line": 25,
+          "end_line": 69
+        }
+      ],
+      "reused_by": [
+        "n_after_overview"
+      ]
+    },
+    "n_hybrid_target": {
+      "node_id": "n_hybrid_target",
+      "title": "Kiến trúc Hybrid 5 Trụ cột & Cổng P0/P1/P2 (Tầng 3)",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "dispatch_ready_waves",
+        "Worktree Pool (--reuse)",
+        "Speculative Integrator"
+      ],
+      "algorithm": "P0 kích hoạt Ready-Queue + cap=6 + doc-only file-luat + warm reuse -> P1 nâng TCAS mức ký hiệu + Worktree Pool + bỏ test kép -> P2 hợp nhất theo lô suy đoán & offload run-workflow.",
+      "natural_explanation": {
+        "summary": "Tổ chức điều phối 5 trụ cột kết hợp ưu điểm của cả Ready-Queue, tái sử dụng tác tử/worktree ấm và pipeline kiểm định ngang hàng mà vẫn bảo toàn lược đồ trạng thái v6.",
+        "what_goes_where": "Mục 6 và 7 của hồ sơ research trình bày chi tiết từng file cần chạm cho Python và Rust.",
+        "why_it_exists": "Tạo bản thiết kế sẵn sàng để người dùng duyệt mở đợt build tiếp theo nếu mong muốn.",
+        "edge_cases": [
+          "Tái sử dụng worktree bắt buộc reset sạch và đóng mọi tiến trình nền trước khi cấp phát lại."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Bằng chứng H1..H7 và đường cong cap=2..12"
+        ],
+        "outputs": [
+          "Lộ trình P0 -> P1 -> P2 đồng bộ Python <-> Rust"
+        ],
+        "side_effects": [
+          "Bảo toàn state schema v6 hiện hành"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/research/2026-12-03-2228-swarm-wave-parallelism-rca.md",
+          "line": 84,
+          "end_line": 117
+        }
+      ],
+      "reused_by": [
+        "n_code_anatomy"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_qc_validation",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "step_qc_gate",
+            "label": "Kiểm định QC-I1..I4 & Q1..Q6",
+            "summary": "60/60 EV-S*, 0 sửa code, 0 .pyc, 0 rò PIN, tái chạy replay_sim 4.23s.",
+            "col": 0,
+            "lane": "branch",
+            "target_node_id": "n_qc_verification"
+          }
+        ],
+        "edges": []
+      }
+    },
+    "n_qc_verification": {
+      "node_id": "n_qc_verification",
+      "title": "Hậu kiểm QC-I1..I4 & An toàn Chỉ-đọc (Tầng 4)",
+      "view_group": "after",
+      "depth": 4,
+      "tech_stack": [
+        "QC-I1..I4 PASS",
+        "doc_lint (Python + Rust)",
+        "0 diff code & 0 .pyc"
+      ],
+      "algorithm": "Đối chiếu 60/60 EV-S* -> kiểm chứng trực tiếp 6 điểm neo mã nguồn -> chạy lại replay_sim.py -> ghi minh bạch 5 giới hạn QC-I3 -> khóa doc_lint & archify verify.",
+      "natural_explanation": {
+        "summary": "Đảm bảo mọi kết luận và con số trong báo cáo đều truy vết được trực tiếp về bằng chứng thật trên hai máy mà không chỉnh sửa bất kỳ mã sản phẩm nào.",
+        "what_goes_where": "Lưu đầy đủ tại docs/tdq/qc/2026-12-03-2228-swarm-wave-parallelism-rca.md.",
+        "why_it_exists": "Ngăn sai lệch số liệu giữa các shard và bảo vệ kỷ luật chất lượng > thời gian chạy.",
+        "edge_cases": [
+          "Báo cáo rõ chênh lệch 3 task biên giữa EV-S4-01 và JSON cùng giới hạn bảo thủ 84.0s vs 107.5s."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Toàn bộ 14 tệp đầu ra của 4 shard, research và report"
+        ],
+        "outputs": [
+          "Biên bản QC PASS 6/6 DoD và Archify manifest current"
+        ],
+        "side_effects": [
+          "Sẵn sàng trình bày cổng commit trên nhánh research"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/qc/2026-12-03-2228-swarm-wave-parallelism-rca.md",
+          "line": 1,
+          "end_line": 46
+        }
+      ],
+      "reused_by": [
+        "n_hybrid_target"
+      ]
+    }
+  }
+}
