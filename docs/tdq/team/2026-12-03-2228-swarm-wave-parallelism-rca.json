@@ -1,0 +1,82 @@
+{
+  "plan_assignment_sha": "09058e924cf65f686b7ab5a0a41fdbf5eeec2a9292db2fc5c63a15a8a94c13aa",
+  "plan_file": "docs/tdq/plan/2026-12-03-2228-swarm-wave-parallelism-rca.md",
+  "plan_sha": "9079d58813a7af973621a63ecfd1b965b7afb88de0cde389e312985b8a316127",
+  "projection_mode": "explicit",
+  "projection_version": "v1",
+  "slug": "2026-12-03-2228-swarm-wave-parallelism-rca",
+  "tasks": {
+    "T1.1": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/shard-1-history-forensics.md",
+        "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/mbair-history-cache.json",
+        "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/shard-1.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T1.2": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/shard-2-code-bottlenecks.md",
+        "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/shard-2.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T1.3": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/shard-3-platform-sota.md",
+        "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/shard-3.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T1.4": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/replay_sim.py",
+        "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/replay_results.json",
+        "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/shard-4-replay-sim.md",
+        "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/shard-4.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T2.1": {
+      "dot": 2,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/evidence.jsonl",
+        "docs/tdq/research/2026-12-03-2228-swarm-wave-parallelism-rca.md"
+      ],
+      "worktree_required": false
+    },
+    "T3.1": {
+      "dot": 3,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/qc/2026-12-03-2228-swarm-wave-parallelism-rca.md"
+      ]
+    },
+    "T3.2": {
+      "dot": 4,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-03-2228-swarm-wave-parallelism-rca/report-drilldown.json",
+        "docs/tdq/reports/2026-12-03-2228-swarm-wave-parallelism-rca.md",
+        "docs/tdq/reports/2026-12-03-2228-swarm-wave-parallelism-rca.html",
+        "docs/tdq/reports/2026-12-03-2228-swarm-wave-parallelism-rca.manifest.json"
+      ]
+    }
+  }
+}

@@ -1,0 +1,756 @@
+{
+  "plans_simulated": 280,
+  "plans_with_team_json": 68,
+  "total_tasks": 3253,
+  "task_classification": {
+    "counts": {
+      "tu_lam:vung-khoa": 1137,
+      "giao:none": 1406,
+      "tu_lam:file-luat": 642,
+      "tu_lam:mcp": 68
+    },
+    "file_luat_doc_only": 308,
+    "file_luat_code": 334
+  },
+  "constants": {
+    "t_task_floor_s": 122.16,
+    "sec_per_est_min": 22.0,
+    "t_spawn_cold_s": 14.0,
+    "t_dispatch_warm_s": 4.5,
+    "t_kill_s": 3.0,
+    "win_coord_gap_med_s": 67.0,
+    "mbair_coord_gap_med_s": 105.0,
+    "blended_coord_gap_med_s": 84.0,
+    "t_route_warm_s": 15.0,
+    "t_merge_serial_s": 45.0,
+    "t_merge_pipelined_s": 25.0,
+    "t_rebase_retry_s": 55.0,
+    "win_worker_churn_rate": 0.7959183673469388,
+    "mbair_worker_churn_rate": 0.9598214285714286,
+    "mbair_cache_loaded": true,
+    "timing_summary": {
+      "total_rows": 222,
+      "impl_med_s": 1321.0
+    }
+  },
+  "scenarios": {
+    "M0": {
+      "total_wall_s": 853873.3,
+      "median_wall_s": 2249.0,
+      "mean_wall_s": 3049.5,
+      "total_speedup_vs_M0": 1.0,
+      "median_plan_speedup_vs_M0": 1.0,
+      "mean_avg_concurrency": 0.39,
+      "median_effective_waves": 8.0,
+      "mean_effective_waves": 10.21,
+      "total_dir_overlap_events": 610,
+      "total_conflict_penalty_s": 2684.0,
+      "total_cold_spawns": 1406,
+      "total_kills": 1406
+    },
+    "M1": {
+      "total_wall_s": 793392.5,
+      "median_wall_s": 2082.5,
+      "mean_wall_s": 2833.5,
+      "total_speedup_vs_M0": 1.076,
+      "median_plan_speedup_vs_M0": 1.07,
+      "mean_avg_concurrency": 0.429,
+      "median_effective_waves": 8.0,
+      "mean_effective_waves": 10.31,
+      "total_dir_overlap_events": 312,
+      "total_conflict_penalty_s": 1372.8,
+      "total_cold_spawns": 1406,
+      "total_kills": 1406
+    },
+    "M2_cap6": {
+      "total_wall_s": 794675.6,
+      "median_wall_s": 2082.5,
+      "mean_wall_s": 2838.1,
+      "total_speedup_vs_M0": 1.074,
+      "median_plan_speedup_vs_M0": 1.07,
+      "mean_avg_concurrency": 0.429,
+      "median_effective_waves": 8.0,
+      "mean_effective_waves": 10.3,
+      "total_dir_overlap_events": 312,
+      "total_conflict_penalty_s": 1372.8,
+      "total_cold_spawns": 1406,
+      "total_kills": 1406
+    },
+    "M2_cap8": {
+      "total_wall_s": 794675.6,
+      "median_wall_s": 2082.5,
+      "mean_wall_s": 2838.1,
+      "total_speedup_vs_M0": 1.074,
+      "median_plan_speedup_vs_M0": 1.07,
+      "mean_avg_concurrency": 0.429,
+      "median_effective_waves": 8.0,
+      "mean_effective_waves": 10.3,
+      "total_dir_overlap_events": 312,
+      "total_conflict_penalty_s": 1378.8,
+      "total_cold_spawns": 1406,
+      "total_kills": 1406
+    },
+    "M3_cap6": {
+      "total_wall_s": 693882.5,
+      "median_wall_s": 1862.0,
+      "mean_wall_s": 2478.2,
+      "total_speedup_vs_M0": 1.231,
+      "median_plan_speedup_vs_M0": 1.259,
+      "mean_avg_concurrency": 0.567,
+      "median_effective_waves": 8.0,
+      "mean_effective_waves": 10.57,
+      "total_dir_overlap_events": 398,
+      "total_conflict_penalty_s": 1225.8,
+      "total_cold_spawns": 515,
+      "total_kills": 0
+    },
+    "M4_cap6": {
+      "total_wall_s": 590019.5,
+      "median_wall_s": 1522.2,
+      "mean_wall_s": 2107.2,
+      "total_speedup_vs_M0": 1.447,
+      "median_plan_speedup_vs_M0": 1.41,
+      "mean_avg_concurrency": 0.91,
+      "median_effective_waves": 7.0,
+      "mean_effective_waves": 9.51,
+      "total_dir_overlap_events": 809,
+      "total_conflict_penalty_s": 1245.9,
+      "total_cold_spawns": 770,
+      "total_kills": 0
+    }
+  },
+  "team_subset_scenarios": {
+    "M0": {
+      "total_wall_s": 247933.8,
+      "median_wall_s": 2964.3,
+      "mean_wall_s": 3646.1,
+      "total_speedup_vs_M0": 1.0,
+      "median_plan_speedup_vs_M0": 1.0,
+      "mean_avg_concurrency": 0.495,
+      "median_effective_waves": 10.0,
+      "mean_effective_waves": 10.07,
+      "total_dir_overlap_events": 304,
+      "total_conflict_penalty_s": 1337.6,
+      "total_cold_spawns": 447,
+      "total_kills": 447
+    },
+    "M1": {
+      "total_wall_s": 227645.5,
+      "median_wall_s": 2670.0,
+      "mean_wall_s": 3347.7,
+      "total_speedup_vs_M0": 1.089,
+      "median_plan_speedup_vs_M0": 1.08,
+      "mean_avg_concurrency": 0.546,
+      "median_effective_waves": 10.0,
+      "mean_effective_waves": 10.1,
+      "total_dir_overlap_events": 159,
+      "total_conflict_penalty_s": 699.6,
+      "total_cold_spawns": 447,
+      "total_kills": 447
+    },
+    "M2_cap6": {
+      "total_wall_s": 227579.7,
+      "median_wall_s": 2670.0,
+      "mean_wall_s": 3346.8,
+      "total_speedup_vs_M0": 1.089,
+      "median_plan_speedup_vs_M0": 1.08,
+      "mean_avg_concurrency": 0.546,
+      "median_effective_waves": 10.0,
+      "mean_effective_waves": 10.07,
+      "total_dir_overlap_events": 160,
+      "total_conflict_penalty_s": 704.0,
+      "total_cold_spawns": 447,
+      "total_kills": 447
+    },
+    "M2_cap8": {
+      "total_wall_s": 227579.7,
+      "median_wall_s": 2670.0,
+      "mean_wall_s": 3346.8,
+      "total_speedup_vs_M0": 1.089,
+      "median_plan_speedup_vs_M0": 1.08,
+      "mean_avg_concurrency": 0.546,
+      "median_effective_waves": 10.0,
+      "mean_effective_waves": 10.07,
+      "total_dir_overlap_events": 160,
+      "total_conflict_penalty_s": 704.0,
+      "total_cold_spawns": 447,
+      "total_kills": 447
+    },
+    "M3_cap6": {
+      "total_wall_s": 195636.7,
+      "median_wall_s": 2124.9,
+      "mean_wall_s": 2877.0,
+      "total_speedup_vs_M0": 1.267,
+      "median_plan_speedup_vs_M0": 1.295,
+      "mean_avg_concurrency": 0.733,
+      "median_effective_waves": 10.0,
+      "mean_effective_waves": 10.41,
+      "total_dir_overlap_events": 213,
+      "total_conflict_penalty_s": 656.0,
+      "total_cold_spawns": 160,
+      "total_kills": 0
+    },
+    "M4_cap6": {
+      "total_wall_s": 165255.0,
+      "median_wall_s": 1705.8,
+      "mean_wall_s": 2430.2,
+      "total_speedup_vs_M0": 1.5,
+      "median_plan_speedup_vs_M0": 1.569,
+      "mean_avg_concurrency": 1.051,
+      "median_effective_waves": 8.0,
+      "mean_effective_waves": 9.31,
+      "total_dir_overlap_events": 346,
+      "total_conflict_penalty_s": 532.8,
+      "total_cold_spawns": 226,
+      "total_kills": 0
+    }
+  },
+  "cap_curve": {
+    "2": {
+      "ready_queue_cold": {
+        "total_wall_s": 808443.9,
+        "median_wall_s": 2143.4,
+        "mean_wall_s": 2887.3,
+        "total_speedup_vs_M0": 1.056,
+        "median_plan_speedup_vs_M0": 1.059,
+        "mean_avg_concurrency": 0.413,
+        "median_effective_waves": 8.0,
+        "mean_effective_waves": 10.61,
+        "total_dir_overlap_events": 206,
+        "total_conflict_penalty_s": 906.4,
+        "total_cold_spawns": 1406,
+        "total_kills": 1406
+      },
+      "M3_warm_pipelined": {
+        "total_wall_s": 706726.5,
+        "median_wall_s": 1872.8,
+        "mean_wall_s": 2524.0,
+        "total_speedup_vs_M0": 1.208,
+        "median_plan_speedup_vs_M0": 1.231,
+        "mean_avg_concurrency": 0.525,
+        "median_effective_waves": 8.0,
+        "mean_effective_waves": 10.86,
+        "total_dir_overlap_events": 246,
+        "total_conflict_penalty_s": 757.7,
+        "total_cold_spawns": 413,
+        "total_kills": 0
+      },
+      "M4_contract_first": {
+        "total_wall_s": 643239.7,
+        "median_wall_s": 1674.5,
+        "mean_wall_s": 2297.3,
+        "total_speedup_vs_M0": 1.327,
+        "median_plan_speedup_vs_M0": 1.328,
+        "mean_avg_concurrency": 0.73,
+        "median_effective_waves": 8.0,
+        "mean_effective_waves": 10.58,
+        "total_dir_overlap_events": 360,
+        "total_conflict_penalty_s": 554.4,
+        "total_cold_spawns": 466,
+        "total_kills": 0
+      }
+    },
+    "4": {
+      "ready_queue_cold": {
+        "total_wall_s": 793392.5,
+        "median_wall_s": 2082.5,
+        "mean_wall_s": 2833.5,
+        "total_speedup_vs_M0": 1.076,
+        "median_plan_speedup_vs_M0": 1.07,
+        "mean_avg_concurrency": 0.429,
+        "median_effective_waves": 8.0,
+        "mean_effective_waves": 10.31,
+        "total_dir_overlap_events": 312,
+        "total_conflict_penalty_s": 1372.8,
+        "total_cold_spawns": 1406,
+        "total_kills": 1406
+      },
+      "M3_warm_pipelined": {
+        "total_wall_s": 693047.8,
+        "median_wall_s": 1862.0,
+        "mean_wall_s": 2475.2,
+        "total_speedup_vs_M0": 1.232,
+        "median_plan_speedup_vs_M0": 1.261,
+        "mean_avg_concurrency": 0.566,
+        "median_effective_waves": 8.0,
+        "mean_effective_waves": 10.59,
+        "total_dir_overlap_events": 394,
+        "total_conflict_penalty_s": 1213.5,
+        "total_cold_spawns": 507,
+        "total_kills": 0
+      },
+      "M4_contract_first": {
+        "total_wall_s": 597924.8,
+        "median_wall_s": 1556.3,
+        "mean_wall_s": 2135.4,
+        "total_speedup_vs_M0": 1.428,
+        "median_plan_speedup_vs_M0": 1.406,
+        "mean_avg_concurrency": 0.889,
+        "median_effective_waves": 7.0,
+        "mean_effective_waves": 9.75,
+        "total_dir_overlap_events": 728,
+        "total_conflict_penalty_s": 1121.1,
+        "total_cold_spawns": 692,
+        "total_kills": 0
+      }
+    },
+    "6": {
+      "ready_queue_cold": {
+        "total_wall_s": 794675.6,
+        "median_wall_s": 2082.5,
+        "mean_wall_s": 2838.1,
+        "total_speedup_vs_M0": 1.074,
+        "median_plan_speedup_vs_M0": 1.07,
+        "mean_avg_concurrency": 0.429,
+        "median_effective_waves": 8.0,
+        "mean_effective_waves": 10.3,
+        "total_dir_overlap_events": 312,
+        "total_conflict_penalty_s": 1372.8,
+        "total_cold_spawns": 1406,
+        "total_kills": 1406
+      },
+      "M3_warm_pipelined": {
+        "total_wall_s": 693882.5,
+        "median_wall_s": 1862.0,
+        "mean_wall_s": 2478.2,
+        "total_speedup_vs_M0": 1.231,
+        "median_plan_speedup_vs_M0": 1.259,
+        "mean_avg_concurrency": 0.567,
+        "median_effective_waves": 8.0,
+        "mean_effective_waves": 10.57,
+        "total_dir_overlap_events": 398,
+        "total_conflict_penalty_s": 1225.8,
+        "total_cold_spawns": 515,
+        "total_kills": 0
+      },
+      "M4_contract_first": {
+        "total_wall_s": 590019.5,
+        "median_wall_s": 1522.2,
+        "mean_wall_s": 2107.2,
+        "total_speedup_vs_M0": 1.447,
+        "median_plan_speedup_vs_M0": 1.41,
+        "mean_avg_concurrency": 0.91,
+        "median_effective_waves": 7.0,
+        "mean_effective_waves": 9.51,
+        "total_dir_overlap_events": 809,
+        "total_conflict_penalty_s": 1245.9,
+        "total_cold_spawns": 770,
+        "total_kills": 0
+      }
+    },
+    "8": {
+      "ready_queue_cold": {
+        "total_wall_s": 794675.6,
+        "median_wall_s": 2082.5,
+        "mean_wall_s": 2838.1,
+        "total_speedup_vs_M0": 1.074,
+        "median_plan_speedup_vs_M0": 1.07,
+        "mean_avg_concurrency": 0.429,
+        "median_effective_waves": 8.0,
+        "mean_effective_waves": 10.3,
+        "total_dir_overlap_events": 312,
+        "total_conflict_penalty_s": 1378.8,
+        "total_cold_spawns": 1406,
+        "total_kills": 1406
+      },
+      "M3_warm_pipelined": {
+        "total_wall_s": 693907.5,
+        "median_wall_s": 1862.0,
+        "mean_wall_s": 2478.2,
+        "total_speedup_vs_M0": 1.231,
+        "median_plan_speedup_vs_M0": 1.259,
+        "mean_avg_concurrency": 0.567,
+        "median_effective_waves": 8.0,
+        "mean_effective_waves": 10.57,
+        "total_dir_overlap_events": 398,
+        "total_conflict_penalty_s": 1231.8,
+        "total_cold_spawns": 516,
+        "total_kills": 0
+      },
+      "M4_contract_first": {
+        "total_wall_s": 589178.5,
+        "median_wall_s": 1522.2,
+        "mean_wall_s": 2104.2,
+        "total_speedup_vs_M0": 1.449,
+        "median_plan_speedup_vs_M0": 1.41,
+        "mean_avg_concurrency": 0.909,
+        "median_effective_waves": 7.0,
+        "mean_effective_waves": 9.46,
+        "total_dir_overlap_events": 831,
+        "total_conflict_penalty_s": 1567.7,
+        "total_cold_spawns": 789,
+        "total_kills": 0
+      }
+    },
+    "10": {
+      "ready_queue_cold": {
+        "total_wall_s": 794675.6,
+        "median_wall_s": 2082.5,
+        "mean_wall_s": 2838.1,
+        "total_speedup_vs_M0": 1.074,
+        "median_plan_speedup_vs_M0": 1.07,
+        "mean_avg_concurrency": 0.429,
+        "median_effective_waves": 8.0,
+        "mean_effective_waves": 10.3,
+        "total_dir_overlap_events": 312,
+        "total_conflict_penalty_s": 1378.8,
+        "total_cold_spawns": 1406,
+        "total_kills": 1406
+      },
+      "M3_warm_pipelined": {
+        "total_wall_s": 693907.5,
+        "median_wall_s": 1862.0,
+        "mean_wall_s": 2478.2,
+        "total_speedup_vs_M0": 1.231,
+        "median_plan_speedup_vs_M0": 1.259,
+        "mean_avg_concurrency": 0.567,
+        "median_effective_waves": 8.0,
+        "mean_effective_waves": 10.57,
+        "total_dir_overlap_events": 398,
+        "total_conflict_penalty_s": 1231.8,
+        "total_cold_spawns": 516,
+        "total_kills": 0
+      },
+      "M4_contract_first": {
+        "total_wall_s": 589036.0,
+        "median_wall_s": 1522.2,
+        "mean_wall_s": 2103.7,
+        "total_speedup_vs_M0": 1.45,
+        "median_plan_speedup_vs_M0": 1.41,
+        "mean_avg_concurrency": 0.908,
+        "median_effective_waves": 7.0,
+        "mean_effective_waves": 9.45,
+        "total_dir_overlap_events": 823,
+        "total_conflict_penalty_s": 1693.4,
+        "total_cold_spawns": 795,
+        "total_kills": 0
+      }
+    },
+    "12": {
+      "ready_queue_cold": {
+        "total_wall_s": 794675.6,
+        "median_wall_s": 2082.5,
+        "mean_wall_s": 2838.1,
+        "total_speedup_vs_M0": 1.074,
+        "median_plan_speedup_vs_M0": 1.07,
+        "mean_avg_concurrency": 0.429,
+        "median_effective_waves": 8.0,
+        "mean_effective_waves": 10.3,
+        "total_dir_overlap_events": 312,
+        "total_conflict_penalty_s": 1378.8,
+        "total_cold_spawns": 1406,
+        "total_kills": 1406
+      },
+      "M3_warm_pipelined": {
+        "total_wall_s": 693907.5,
+        "median_wall_s": 1862.0,
+        "mean_wall_s": 2478.2,
+        "total_speedup_vs_M0": 1.231,
+        "median_plan_speedup_vs_M0": 1.259,
+        "mean_avg_concurrency": 0.567,
+        "median_effective_waves": 8.0,
+        "mean_effective_waves": 10.57,
+        "total_dir_overlap_events": 398,
+        "total_conflict_penalty_s": 1231.8,
+        "total_cold_spawns": 516,
+        "total_kills": 0
+      },
+      "M4_contract_first": {
+        "total_wall_s": 589437.6,
+        "median_wall_s": 1522.2,
+        "mean_wall_s": 2105.1,
+        "total_speedup_vs_M0": 1.449,
+        "median_plan_speedup_vs_M0": 1.41,
+        "mean_avg_concurrency": 0.91,
+        "median_effective_waves": 7.0,
+        "mean_effective_waves": 9.45,
+        "total_dir_overlap_events": 829,
+        "total_conflict_penalty_s": 1810.7,
+        "total_cold_spawns": 797,
+        "total_kills": 0
+      }
+    }
+  },
+  "spot_checks": {
+    "2026-11-28-1257-toi-uu-rust-va-he-thong-tdq": {
+      "M0": {
+        "wall_s": 5361.12,
+        "avg_concurrency": 0.501,
+        "effective_waves": 12,
+        "dir_overlap_events": 4,
+        "conflict_penalty_s": 17.6,
+        "cold_spawns": 8,
+        "kills": 8
+      },
+      "M1": {
+        "wall_s": 5436.72,
+        "avg_concurrency": 0.494,
+        "effective_waves": 13,
+        "dir_overlap_events": 1,
+        "conflict_penalty_s": 4.4,
+        "cold_spawns": 8,
+        "kills": 8
+      },
+      "M2_cap6": {
+        "wall_s": 5436.72,
+        "avg_concurrency": 0.494,
+        "effective_waves": 13,
+        "dir_overlap_events": 1,
+        "conflict_penalty_s": 4.4,
+        "cold_spawns": 8,
+        "kills": 8
+      },
+      "M2_cap8": {
+        "wall_s": 5436.72,
+        "avg_concurrency": 0.494,
+        "effective_waves": 13,
+        "dir_overlap_events": 1,
+        "conflict_penalty_s": 4.4,
+        "cold_spawns": 8,
+        "kills": 8
+      },
+      "M3_cap6": {
+        "wall_s": 4833.4,
+        "avg_concurrency": 0.555,
+        "effective_waves": 13,
+        "dir_overlap_events": 1,
+        "conflict_penalty_s": 3.08,
+        "cold_spawns": 2,
+        "kills": 0
+      },
+      "M4_cap6": {
+        "wall_s": 3397.82,
+        "avg_concurrency": 0.826,
+        "effective_waves": 9,
+        "dir_overlap_events": 7,
+        "conflict_penalty_s": 10.78,
+        "cold_spawns": 5,
+        "kills": 0
+      }
+    },
+    "2026-12-01-0029-chuyen-lenh-sang-rust": {
+      "M0": {
+        "wall_s": 8140.0,
+        "avg_concurrency": 0.176,
+        "effective_waves": 13,
+        "dir_overlap_events": 0,
+        "conflict_penalty_s": 0.0,
+        "cold_spawns": 4,
+        "kills": 4
+      },
+      "M1": {
+        "wall_s": 7916.0,
+        "avg_concurrency": 0.181,
+        "effective_waves": 13,
+        "dir_overlap_events": 0,
+        "conflict_penalty_s": 0.0,
+        "cold_spawns": 4,
+        "kills": 4
+      },
+      "M2_cap6": {
+        "wall_s": 7916.0,
+        "avg_concurrency": 0.181,
+        "effective_waves": 13,
+        "dir_overlap_events": 0,
+        "conflict_penalty_s": 0.0,
+        "cold_spawns": 4,
+        "kills": 4
+      },
+      "M2_cap8": {
+        "wall_s": 7916.0,
+        "avg_concurrency": 0.181,
+        "effective_waves": 13,
+        "dir_overlap_events": 0,
+        "conflict_penalty_s": 0.0,
+        "cold_spawns": 4,
+        "kills": 4
+      },
+      "M3_cap6": {
+        "wall_s": 7702.0,
+        "avg_concurrency": 0.186,
+        "effective_waves": 13,
+        "dir_overlap_events": 0,
+        "conflict_penalty_s": 0.0,
+        "cold_spawns": 2,
+        "kills": 0
+      },
+      "M4_cap6": {
+        "wall_s": 7702.0,
+        "avg_concurrency": 0.186,
+        "effective_waves": 13,
+        "dir_overlap_events": 0,
+        "conflict_penalty_s": 0.0,
+        "cold_spawns": 2,
+        "kills": 0
+      }
+    },
+    "2026-12-01-1546-restore-tdq-core-behavior": {
+      "M0": {
+        "wall_s": 5767.0,
+        "avg_concurrency": 0.458,
+        "effective_waves": 10,
+        "dir_overlap_events": 0,
+        "conflict_penalty_s": 0.0,
+        "cold_spawns": 6,
+        "kills": 6
+      },
+      "M1": {
+        "wall_s": 5472.0,
+        "avg_concurrency": 0.482,
+        "effective_waves": 10,
+        "dir_overlap_events": 0,
+        "conflict_penalty_s": 0.0,
+        "cold_spawns": 6,
+        "kills": 6
+      },
+      "M2_cap6": {
+        "wall_s": 5472.0,
+        "avg_concurrency": 0.482,
+        "effective_waves": 10,
+        "dir_overlap_events": 0,
+        "conflict_penalty_s": 0.0,
+        "cold_spawns": 6,
+        "kills": 6
+      },
+      "M2_cap8": {
+        "wall_s": 5472.0,
+        "avg_concurrency": 0.482,
+        "effective_waves": 10,
+        "dir_overlap_events": 0,
+        "conflict_penalty_s": 0.0,
+        "cold_spawns": 6,
+        "kills": 6
+      },
+      "M3_cap6": {
+        "wall_s": 5019.0,
+        "avg_concurrency": 0.526,
+        "effective_waves": 10,
+        "dir_overlap_events": 0,
+        "conflict_penalty_s": 0.0,
+        "cold_spawns": 2,
+        "kills": 0
+      },
+      "M4_cap6": {
+        "wall_s": 3426.0,
+        "avg_concurrency": 0.931,
+        "effective_waves": 7,
+        "dir_overlap_events": 1,
+        "conflict_penalty_s": 1.54,
+        "cold_spawns": 5,
+        "kills": 0
+      }
+    },
+    "2026-12-02-1329-tdq-desktop-multi-mcp": {
+      "M0": {
+        "wall_s": 2169.2,
+        "avg_concurrency": 0.801,
+        "effective_waves": 6,
+        "dir_overlap_events": 12,
+        "conflict_penalty_s": 52.8,
+        "cold_spawns": 9,
+        "kills": 9
+      },
+      "M1": {
+        "wall_s": 1782.0,
+        "avg_concurrency": 0.975,
+        "effective_waves": 5,
+        "dir_overlap_events": 7,
+        "conflict_penalty_s": 30.8,
+        "cold_spawns": 9,
+        "kills": 9
+      },
+      "M2_cap6": {
+        "wall_s": 1782.0,
+        "avg_concurrency": 0.975,
+        "effective_waves": 5,
+        "dir_overlap_events": 7,
+        "conflict_penalty_s": 30.8,
+        "cold_spawns": 9,
+        "kills": 9
+      },
+      "M2_cap8": {
+        "wall_s": 1782.0,
+        "avg_concurrency": 0.975,
+        "effective_waves": 5,
+        "dir_overlap_events": 7,
+        "conflict_penalty_s": 30.8,
+        "cold_spawns": 9,
+        "kills": 9
+      },
+      "M3_cap6": {
+        "wall_s": 1188.74,
+        "avg_concurrency": 2.073,
+        "effective_waves": 9,
+        "dir_overlap_events": 14,
+        "conflict_penalty_s": 43.12,
+        "cold_spawns": 4,
+        "kills": 0
+      },
+      "M4_cap6": {
+        "wall_s": 956.7,
+        "avg_concurrency": 3.035,
+        "effective_waves": 9,
+        "dir_overlap_events": 26,
+        "conflict_penalty_s": 40.04,
+        "cold_spawns": 5,
+        "kills": 0
+      }
+    },
+    "2026-12-03-1818-tdq-swarm-integration": {
+      "M0": {
+        "wall_s": 2534.32,
+        "avg_concurrency": 0.361,
+        "effective_waves": 10,
+        "dir_overlap_events": 0,
+        "conflict_penalty_s": 0.0,
+        "cold_spawns": 5,
+        "kills": 5
+      },
+      "M1": {
+        "wall_s": 2250.48,
+        "avg_concurrency": 0.406,
+        "effective_waves": 10,
+        "dir_overlap_events": 0,
+        "conflict_penalty_s": 0.0,
+        "cold_spawns": 5,
+        "kills": 5
+      },
+      "M2_cap6": {
+        "wall_s": 2250.48,
+        "avg_concurrency": 0.406,
+        "effective_waves": 10,
+        "dir_overlap_events": 0,
+        "conflict_penalty_s": 0.0,
+        "cold_spawns": 5,
+        "kills": 5
+      },
+      "M2_cap8": {
+        "wall_s": 2250.48,
+        "avg_concurrency": 0.406,
+        "effective_waves": 10,
+        "dir_overlap_events": 0,
+        "conflict_penalty_s": 0.0,
+        "cold_spawns": 5,
+        "kills": 5
+      },
+      "M3_cap6": {
+        "wall_s": 1871.98,
+        "avg_concurrency": 0.488,
+        "effective_waves": 10,
+        "dir_overlap_events": 0,
+        "conflict_penalty_s": 0.0,
+        "cold_spawns": 2,
+        "kills": 0
+      },
+      "M4_cap6": {
+        "wall_s": 1268.4,
+        "avg_concurrency": 1.407,
+        "effective_waves": 7,
+        "dir_overlap_events": 4,
+        "conflict_penalty_s": 6.16,
+        "cold_spawns": 5,
+        "kills": 0
+      }
+    }
+  }
+}

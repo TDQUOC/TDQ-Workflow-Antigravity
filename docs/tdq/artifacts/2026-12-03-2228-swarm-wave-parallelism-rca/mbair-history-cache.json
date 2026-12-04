@@ -1,0 +1,1341 @@
+{
+  "generated_at": "2026-12-04 01:33:19+07:00",
+  "mbair_sessions": [
+    {
+      "conv_id": "4b098063-9517-4d98-a2c9-c19e36a475c6",
+      "title": "ZED 2 + TRON 2A Full-Data Recording Feasibility",
+      "created_at_utc": "2026-12-02T08:41:26Z",
+      "start_local": "2026-12-02 15:41:56",
+      "end_local": "2026-12-03 23:10:40",
+      "wall_span_s": 113324.0,
+      "wall_span_h": 31.48,
+      "active_burst_s": 45443.0,
+      "active_burst_h": 12.62,
+      "burst_count": 7,
+      "bursts": [
+        {
+          "burst_id": 1,
+          "seq_range": [
+            1,
+            16
+          ],
+          "start": "2026-12-02 15:41:56",
+          "end": "2026-12-02 16:31:49",
+          "span_s": 2993.0,
+          "workers": 5,
+          "peak": 2,
+          "avg_active": 1.298
+        },
+        {
+          "burst_id": 2,
+          "seq_range": [
+            17,
+            44
+          ],
+          "start": "2026-12-02 21:32:13",
+          "end": "2026-12-02 22:21:40",
+          "span_s": 2967.0,
+          "workers": 12,
+          "peak": 4,
+          "avg_active": 1.216
+        },
+        {
+          "burst_id": 3,
+          "seq_range": [
+            45,
+            88
+          ],
+          "start": "2026-12-02 23:14:30",
+          "end": "2026-12-03 01:38:35",
+          "span_s": 8645.0,
+          "workers": 16,
+          "peak": 4,
+          "avg_active": 0.885
+        },
+        {
+          "burst_id": 4,
+          "seq_range": [
+            89,
+            137
+          ],
+          "start": "2026-12-03 11:08:51",
+          "end": "2026-12-03 13:38:13",
+          "span_s": 8962.0,
+          "workers": 20,
+          "peak": 5,
+          "avg_active": 0.979
+        },
+        {
+          "burst_id": 5,
+          "seq_range": [
+            138,
+            182
+          ],
+          "start": "2026-12-03 14:17:54",
+          "end": "2026-12-03 16:32:41",
+          "span_s": 8087.0,
+          "workers": 21,
+          "peak": 4,
+          "avg_active": 0.868
+        },
+        {
+          "burst_id": 6,
+          "seq_range": [
+            183,
+            207
+          ],
+          "start": "2026-12-03 18:16:54",
+          "end": "2026-12-03 19:30:52",
+          "span_s": 4438.0,
+          "workers": 10,
+          "peak": 3,
+          "avg_active": 0.689
+        },
+        {
+          "burst_id": 7,
+          "seq_range": [
+            208,
+            248
+          ],
+          "start": "2026-12-03 20:34:49",
+          "end": "2026-12-03 23:10:40",
+          "span_s": 9351.0,
+          "workers": 18,
+          "peak": 3,
+          "avg_active": 0.571
+        }
+      ],
+      "posts_total": 248,
+      "brief_posts": 103,
+      "members_total": 104,
+      "coordinators": 1,
+      "workers": 103,
+      "killed": 102,
+      "alive": 2,
+      "alive_names": [
+        "coordinator",
+        "monitor"
+      ],
+      "models": {
+        "gemini-4-neon-xhigh": 6,
+        "gemini-4-neon-high": 27,
+        "gemini-4-hydrogen-high": 71
+      },
+      "workspace_modes": {
+        "inherit": 104
+      },
+      "manual_tdq_worktree_branches": 56,
+      "peak_active": 5,
+      "avg_active_wall": 0.347,
+      "avg_active_burst": 0.866,
+      "total_worker_hours": 10.93,
+      "spawn_clusters": 70,
+      "single_worker_clusters": 53,
+      "multi_worker_clusters": 17,
+      "max_cluster_size": 5,
+      "worker_duration_s": {
+        "n": 102,
+        "median": 255.0,
+        "mean": 385.7,
+        "p95": 1221.0,
+        "max": 1586.0
+      },
+      "straggler_spread_s": {
+        "n": 17,
+        "median": 168.0,
+        "mean": 235.7,
+        "p95": 392.0,
+        "max": 1296.0
+      },
+      "inter_cluster_gaps_s": {
+        "n": 46,
+        "sum_s": 17633.0,
+        "median": 188.0,
+        "mean": 383.3,
+        "p95": 1163.0,
+        "max": 1553.0
+      },
+      "impl_wave_gaps_s": {
+        "n": 24,
+        "sum_s": 3104.0,
+        "median": 72.5,
+        "mean": 129.3,
+        "p95": 224.0,
+        "max": 1056.0
+      },
+      "done_to_brief_s": {
+        "n": 54,
+        "sum_s": 8132.0,
+        "median": 84.0,
+        "mean": 150.6,
+        "p95": 435.0,
+        "max": 583.0
+      }
+    },
+    {
+      "conv_id": "19c6f9c8-a060-4c3e-a628-25c865af1dcd",
+      "title": "LimX TRON 2 Web Control & 3D Sim",
+      "created_at_utc": "2026-12-02T08:51:37Z",
+      "start_local": "2026-12-02 15:51:38",
+      "end_local": "2026-12-03 23:50:02",
+      "wall_span_s": 115104.0,
+      "wall_span_h": 31.97,
+      "active_burst_s": 52134.0,
+      "active_burst_h": 14.48,
+      "burst_count": 8,
+      "bursts": [
+        {
+          "burst_id": 1,
+          "seq_range": [
+            1,
+            23
+          ],
+          "start": "2026-12-02 15:51:38",
+          "end": "2026-12-02 16:35:43",
+          "span_s": 2645.0,
+          "workers": 3,
+          "peak": 3,
+          "avg_active": 2.651
+        },
+        {
+          "burst_id": 2,
+          "seq_range": [
+            24,
+            24
+          ],
+          "start": "2026-12-02 19:32:22",
+          "end": "2026-12-02 19:32:22",
+          "span_s": 0.0,
+          "workers": 0,
+          "peak": 0,
+          "avg_active": 0.0
+        },
+        {
+          "burst_id": 3,
+          "seq_range": [
+            25,
+            52
+          ],
+          "start": "2026-12-02 21:27:42",
+          "end": "2026-12-02 22:37:27",
+          "span_s": 4185.0,
+          "workers": 11,
+          "peak": 3,
+          "avg_active": 1.249
+        },
+        {
+          "burst_id": 4,
+          "seq_range": [
+            53,
+            57
+          ],
+          "start": "2026-12-03 00:29:36",
+          "end": "2026-12-03 00:39:41",
+          "span_s": 605.0,
+          "workers": 2,
+          "peak": 2,
+          "avg_active": 1.36
+        },
+        {
+          "burst_id": 5,
+          "seq_range": [
+            58,
+            68
+          ],
+          "start": "2026-12-03 01:46:39",
+          "end": "2026-12-03 02:31:07",
+          "span_s": 2668.0,
+          "workers": 2,
+          "peak": 2,
+          "avg_active": 1.68
+        },
+        {
+          "burst_id": 6,
+          "seq_range": [
+            69,
+            124
+          ],
+          "start": "2026-12-03 10:52:10",
+          "end": "2026-12-03 13:43:52",
+          "span_s": 10302.0,
+          "workers": 21,
+          "peak": 3,
+          "avg_active": 1.12
+        },
+        {
+          "burst_id": 7,
+          "seq_range": [
+            125,
+            171
+          ],
+          "start": "2026-12-03 14:26:13",
+          "end": "2026-12-03 16:36:08",
+          "span_s": 7795.0,
+          "workers": 16,
+          "peak": 3,
+          "avg_active": 1.222
+        },
+        {
+          "burst_id": 8,
+          "seq_range": [
+            172,
+            273
+          ],
+          "start": "2026-12-03 17:11:08",
+          "end": "2026-12-03 23:50:02",
+          "span_s": 23934.0,
+          "workers": 48,
+          "peak": 4,
+          "avg_active": 0.772
+        }
+      ],
+      "posts_total": 273,
+      "brief_posts": 104,
+      "members_total": 105,
+      "coordinators": 1,
+      "workers": 104,
+      "killed": 103,
+      "alive": 2,
+      "alive_names": [
+        "coordinator",
+        "monitor"
+      ],
+      "models": {
+        "gemini-4-neon-xhigh": 1,
+        "gemini-4-carbon-low": 1,
+        "gemini-4-hydrogen-xhigh": 103
+      },
+      "workspace_modes": {
+        "inherit": 105
+      },
+      "manual_tdq_worktree_branches": 46,
+      "peak_active": 4,
+      "avg_active_wall": 0.496,
+      "avg_active_burst": 1.095,
+      "total_worker_hours": 15.86,
+      "spawn_clusters": 74,
+      "single_worker_clusters": 50,
+      "multi_worker_clusters": 24,
+      "max_cluster_size": 4,
+      "worker_duration_s": {
+        "n": 103,
+        "median": 417.0,
+        "mean": 1478.1,
+        "p95": 1618.0,
+        "max": 32954.0
+      },
+      "straggler_spread_s": {
+        "n": 24,
+        "median": 113.0,
+        "mean": 939.3,
+        "p95": 901.0,
+        "max": 18756.0
+      },
+      "inter_cluster_gaps_s": {
+        "n": 59,
+        "sum_s": 15272.0,
+        "median": 173.0,
+        "mean": 258.8,
+        "p95": 896.0,
+        "max": 1424.0
+      },
+      "impl_wave_gaps_s": {
+        "n": 0,
+        "sum_s": 0,
+        "median": null,
+        "mean": null,
+        "p95": null,
+        "max": null
+      },
+      "done_to_brief_s": {
+        "n": 59,
+        "sum_s": 9548.0,
+        "median": 130.0,
+        "mean": 161.8,
+        "p95": 429.0,
+        "max": 547.0
+      }
+    },
+    {
+      "conv_id": "19927e69-da1e-46a6-b7b6-42f311656dc6",
+      "title": "TRON 2 Camera, Depth & Head Protocol Research",
+      "created_at_utc": "2026-12-03T13:38:31Z",
+      "start_local": "2026-12-03 20:38:32",
+      "end_local": "2026-12-03 21:48:09",
+      "wall_span_s": 4177.0,
+      "wall_span_h": 1.16,
+      "active_burst_s": 4177.0,
+      "active_burst_h": 1.16,
+      "burst_count": 1,
+      "bursts": [
+        {
+          "burst_id": 1,
+          "seq_range": [
+            1,
+            22
+          ],
+          "start": "2026-12-03 20:38:32",
+          "end": "2026-12-03 21:48:09",
+          "span_s": 4177.0,
+          "workers": 8,
+          "peak": 3,
+          "avg_active": 0.722
+        }
+      ],
+      "posts_total": 22,
+      "brief_posts": 9,
+      "members_total": 10,
+      "coordinators": 1,
+      "workers": 9,
+      "killed": 8,
+      "alive": 2,
+      "alive_names": [
+        "coordinator",
+        "monitor"
+      ],
+      "models": {
+        "gemini-4-hydrogen-xhigh": 9,
+        "gemini-4-carbon-low": 1
+      },
+      "workspace_modes": {
+        "inherit": 10
+      },
+      "manual_tdq_worktree_branches": 0,
+      "peak_active": 3,
+      "avg_active_wall": 0.722,
+      "avg_active_burst": 0.722,
+      "total_worker_hours": 0.84,
+      "spawn_clusters": 5,
+      "single_worker_clusters": 3,
+      "multi_worker_clusters": 2,
+      "max_cluster_size": 3,
+      "worker_duration_s": {
+        "n": 8,
+        "median": 283.0,
+        "mean": 377.0,
+        "p95": 1205.0,
+        "max": 1205.0
+      },
+      "straggler_spread_s": {
+        "n": 2,
+        "median": 668.5,
+        "mean": 668.5,
+        "p95": 1096.0,
+        "max": 1096.0
+      },
+      "inter_cluster_gaps_s": {
+        "n": 4,
+        "sum_s": 1772.0,
+        "median": 309.0,
+        "mean": 443.0,
+        "p95": 1138.0,
+        "max": 1138.0
+      },
+      "impl_wave_gaps_s": {
+        "n": 0,
+        "sum_s": 0,
+        "median": null,
+        "mean": null,
+        "p95": null,
+        "max": null
+      },
+      "done_to_brief_s": {
+        "n": 3,
+        "sum_s": 634.0,
+        "median": 28.0,
+        "mean": 211.3,
+        "p95": 590.0,
+        "max": 590.0
+      }
+    },
+    {
+      "conv_id": "6569c8cd-2e21-4294-bd4c-a1148ebdab4e",
+      "title": "TRON 2 touch and weight sensing research",
+      "created_at_utc": "2026-12-03T06:39:47Z",
+      "start_local": "2026-12-03 13:39:48",
+      "end_local": "2026-12-03 13:54:20",
+      "wall_span_s": 872.0,
+      "wall_span_h": 0.24,
+      "active_burst_s": 872.0,
+      "active_burst_h": 0.24,
+      "burst_count": 1,
+      "bursts": [
+        {
+          "burst_id": 1,
+          "seq_range": [
+            1,
+            8
+          ],
+          "start": "2026-12-03 13:39:48",
+          "end": "2026-12-03 13:54:20",
+          "span_s": 872.0,
+          "workers": 3,
+          "peak": 3,
+          "avg_active": 2.212
+        }
+      ],
+      "posts_total": 8,
+      "brief_posts": 4,
+      "members_total": 5,
+      "coordinators": 1,
+      "workers": 4,
+      "killed": 3,
+      "alive": 2,
+      "alive_names": [
+        "coordinator",
+        "monitor"
+      ],
+      "models": {
+        "gemini-4-hydrogen-xhigh": 4,
+        "gemini-4-carbon-low": 1
+      },
+      "workspace_modes": {
+        "inherit": 5
+      },
+      "manual_tdq_worktree_branches": 0,
+      "peak_active": 3,
+      "avg_active_wall": 2.212,
+      "avg_active_burst": 2.212,
+      "total_worker_hours": 0.54,
+      "spawn_clusters": 1,
+      "single_worker_clusters": 0,
+      "multi_worker_clusters": 1,
+      "max_cluster_size": 3,
+      "worker_duration_s": {
+        "n": 3,
+        "median": 685.0,
+        "mean": 643.0,
+        "p95": 832.0,
+        "max": 832.0
+      },
+      "straggler_spread_s": {
+        "n": 1,
+        "median": 421.0,
+        "mean": 421.0,
+        "p95": 421.0,
+        "max": 421.0
+      },
+      "inter_cluster_gaps_s": {
+        "n": 0,
+        "sum_s": 0,
+        "median": null,
+        "mean": null,
+        "p95": null,
+        "max": null
+      },
+      "impl_wave_gaps_s": {
+        "n": 0,
+        "sum_s": 0,
+        "median": null,
+        "mean": null,
+        "p95": null,
+        "max": null
+      },
+      "done_to_brief_s": {
+        "n": 0,
+        "sum_s": 0,
+        "median": null,
+        "mean": null,
+        "p95": null,
+        "max": null
+      }
+    },
+    {
+      "conv_id": "f01ec7cf-726a-4e80-917a-2fb520b86248",
+      "title": "FreeDisplay virtual display & security audit",
+      "created_at_utc": "2026-12-03T04:01:44Z",
+      "start_local": "2026-12-03 11:01:45",
+      "end_local": "2026-12-03 13:46:45",
+      "wall_span_s": 9900.0,
+      "wall_span_h": 2.75,
+      "active_burst_s": 5208.0,
+      "active_burst_h": 1.45,
+      "burst_count": 2,
+      "bursts": [
+        {
+          "burst_id": 1,
+          "seq_range": [
+            1,
+            33
+          ],
+          "start": "2026-12-03 11:01:45",
+          "end": "2026-12-03 12:13:08",
+          "span_s": 4283.0,
+          "workers": 13,
+          "peak": 3,
+          "avg_active": 1.029
+        },
+        {
+          "burst_id": 2,
+          "seq_range": [
+            34,
+            40
+          ],
+          "start": "2026-12-03 13:31:20",
+          "end": "2026-12-03 13:46:45",
+          "span_s": 925.0,
+          "workers": 2,
+          "peak": 2,
+          "avg_active": 1.813
+        }
+      ],
+      "posts_total": 40,
+      "brief_posts": 16,
+      "members_total": 17,
+      "coordinators": 1,
+      "workers": 16,
+      "killed": 15,
+      "alive": 2,
+      "alive_names": [
+        "coordinator",
+        "monitor"
+      ],
+      "models": {
+        "gemini-4-hydrogen-xhigh": 15,
+        "gemini-4-neon-xhigh": 1,
+        "gemini-4-carbon-low": 1
+      },
+      "workspace_modes": {
+        "inherit": 17
+      },
+      "manual_tdq_worktree_branches": 0,
+      "peak_active": 3,
+      "avg_active_wall": 0.615,
+      "avg_active_burst": 1.169,
+      "total_worker_hours": 1.69,
+      "spawn_clusters": 7,
+      "single_worker_clusters": 0,
+      "multi_worker_clusters": 7,
+      "max_cluster_size": 3,
+      "worker_duration_s": {
+        "n": 15,
+        "median": 326.0,
+        "mean": 405.7,
+        "p95": 776.0,
+        "max": 901.0
+      },
+      "straggler_spread_s": {
+        "n": 7,
+        "median": 163.0,
+        "mean": 185.3,
+        "p95": 316.0,
+        "max": 316.0
+      },
+      "inter_cluster_gaps_s": {
+        "n": 5,
+        "sum_s": 1575.0,
+        "median": 330.0,
+        "mean": 315.0,
+        "p95": 408.0,
+        "max": 408.0
+      },
+      "impl_wave_gaps_s": {
+        "n": 0,
+        "sum_s": 0,
+        "median": null,
+        "mean": null,
+        "p95": null,
+        "max": null
+      },
+      "done_to_brief_s": {
+        "n": 5,
+        "sum_s": 1575.0,
+        "median": 330.0,
+        "mean": 315.0,
+        "p95": 408.0,
+        "max": 408.0
+      }
+    },
+    {
+      "conv_id": "7e4b3946-77ba-44b1-a020-0c30be874864",
+      "title": "OAK-D Lite Session Record & Replay",
+      "created_at_utc": "2026-12-03T04:34:39Z",
+      "start_local": "2026-12-03 11:34:40",
+      "end_local": "2026-12-03 12:35:42",
+      "wall_span_s": 3662.0,
+      "wall_span_h": 1.02,
+      "active_burst_s": 3662.0,
+      "active_burst_h": 1.02,
+      "burst_count": 1,
+      "bursts": [
+        {
+          "burst_id": 1,
+          "seq_range": [
+            1,
+            26
+          ],
+          "start": "2026-12-03 11:34:40",
+          "end": "2026-12-03 12:35:42",
+          "span_s": 3662.0,
+          "workers": 2,
+          "peak": 2,
+          "avg_active": 1.835
+        }
+      ],
+      "posts_total": 26,
+      "brief_posts": 3,
+      "members_total": 4,
+      "coordinators": 1,
+      "workers": 3,
+      "killed": 0,
+      "alive": 4,
+      "alive_names": [
+        "code-analyst",
+        "coordinator",
+        "format-architect",
+        "monitor"
+      ],
+      "models": {
+        "gemini-4-hydrogen-xhigh": 2,
+        "gemini-4-neon-xhigh": 1,
+        "gemini-4-carbon-low": 1
+      },
+      "workspace_modes": {
+        "inherit": 4
+      },
+      "manual_tdq_worktree_branches": 0,
+      "peak_active": 2,
+      "avg_active_wall": 1.835,
+      "avg_active_burst": 1.835,
+      "total_worker_hours": 1.87,
+      "spawn_clusters": 1,
+      "single_worker_clusters": 0,
+      "multi_worker_clusters": 1,
+      "max_cluster_size": 2,
+      "worker_duration_s": {
+        "n": 2,
+        "median": 3360.0,
+        "mean": 3360.0,
+        "p95": 3494.0,
+        "max": 3494.0
+      },
+      "straggler_spread_s": {
+        "n": 1,
+        "median": 268.0,
+        "mean": 268.0,
+        "p95": 268.0,
+        "max": 268.0
+      },
+      "inter_cluster_gaps_s": {
+        "n": 0,
+        "sum_s": 0,
+        "median": null,
+        "mean": null,
+        "p95": null,
+        "max": null
+      },
+      "impl_wave_gaps_s": {
+        "n": 0,
+        "sum_s": 0,
+        "median": null,
+        "mean": null,
+        "p95": null,
+        "max": null
+      },
+      "done_to_brief_s": {
+        "n": 0,
+        "sum_s": 0,
+        "median": null,
+        "mean": null,
+        "p95": null,
+        "max": null
+      }
+    }
+  ],
+  "windows_sessions": [
+    {
+      "conv_id": "04215513-57ad-4a5a-a81d-dbf1cb50df48",
+      "title": "Web AR Sa Bàn Tàu C235",
+      "created_at_utc": "2026-12-02T02:05:20Z",
+      "start_local": "2026-12-02 09:05:20",
+      "end_local": "2026-12-03 14:55:44",
+      "wall_span_s": 107424.0,
+      "wall_span_h": 29.84,
+      "active_burst_s": 19571.0,
+      "active_burst_h": 5.44,
+      "burst_count": 5,
+      "posts_total": 107,
+      "brief_posts": 30,
+      "members_total": 31,
+      "coordinators": 1,
+      "workers": 30,
+      "killed": 28,
+      "alive": 3,
+      "reused_workers": 8,
+      "models": {
+        "gemini-4-hydrogen-xhigh": 23,
+        "gemini-4-neon-xhigh": 8
+      },
+      "workspace_modes": {
+        "inherit": 31
+      },
+      "peak_active": 6,
+      "avg_active_wall": 0.383,
+      "avg_active_burst": 2.102,
+      "spawn_clusters": 14,
+      "single_worker_clusters": 7,
+      "multi_worker_clusters": 7,
+      "straggler_spread_s": {
+        "n": 7,
+        "median": 210.0,
+        "mean": 3260.6,
+        "p95": 19628.0
+      },
+      "inter_cluster_gaps_s": {
+        "n": 5,
+        "sum_s": 1478.0,
+        "median": 140.0,
+        "mean": 295.6,
+        "p95": 847.0
+      },
+      "done_to_brief_s": {
+        "n": 3,
+        "sum_s": 1149.0,
+        "median": 406.0,
+        "mean": 383.0,
+        "p95": 501.0
+      }
+    },
+    {
+      "conv_id": "7ab83ebe-7de4-4ff0-b469-fcac7c6b292a",
+      "title": "Nghiên cứu chuẩn Recap cuộc họp",
+      "created_at_utc": "2026-12-02T02:52:56Z",
+      "start_local": "2026-12-02 09:53:16",
+      "end_local": "2026-12-02 10:24:52",
+      "wall_span_s": 1896.0,
+      "wall_span_h": 0.53,
+      "active_burst_s": 1896.0,
+      "active_burst_h": 0.53,
+      "burst_count": 1,
+      "posts_total": 13,
+      "brief_posts": 6,
+      "members_total": 7,
+      "coordinators": 1,
+      "workers": 6,
+      "killed": 5,
+      "alive": 2,
+      "reused_workers": 1,
+      "models": {
+        "gemini-4-hydrogen-xhigh": 7
+      },
+      "workspace_modes": {
+        "inherit": 7
+      },
+      "peak_active": 3,
+      "avg_active_wall": 1.655,
+      "avg_active_burst": 1.655,
+      "spawn_clusters": 3,
+      "single_worker_clusters": 2,
+      "multi_worker_clusters": 1,
+      "straggler_spread_s": {
+        "n": 1,
+        "median": 159.0,
+        "mean": 159.0,
+        "p95": 159.0
+      },
+      "inter_cluster_gaps_s": {
+        "n": 1,
+        "sum_s": 27.0,
+        "median": 27.0,
+        "mean": 27.0,
+        "p95": 27.0
+      },
+      "done_to_brief_s": {
+        "n": 2,
+        "sum_s": 226.0,
+        "median": 113.0,
+        "mean": 113.0,
+        "p95": 199.0
+      }
+    },
+    {
+      "conv_id": "abe6cf12-94b6-46ba-83f6-eef084b8cc15",
+      "title": "TDQ Swarm Wave Parallelism & Speed RCA",
+      "created_at_utc": "2026-12-01T07:37:42Z",
+      "start_local": "2026-12-01 14:37:46",
+      "end_local": "2026-12-04 01:31:34",
+      "wall_span_s": 212028.0,
+      "wall_span_h": 58.9,
+      "active_burst_s": 23893.0,
+      "active_burst_h": 6.64,
+      "burst_count": 11,
+      "posts_total": 158,
+      "brief_posts": 39,
+      "members_total": 40,
+      "coordinators": 1,
+      "workers": 39,
+      "killed": 31,
+      "alive": 9,
+      "reused_workers": 10,
+      "models": {
+        "gemini-4-hydrogen-high": 20,
+        "gemini-4-neon-xhigh": 7,
+        "gemini-4-hydrogen-xhigh": 11,
+        "gemini-4-carbon-high": 2
+      },
+      "workspace_modes": {
+        "inherit": 25,
+        "branch": 15
+      },
+      "peak_active": 7,
+      "avg_active_wall": 0.29,
+      "avg_active_burst": 2.576,
+      "spawn_clusters": 16,
+      "single_worker_clusters": 4,
+      "multi_worker_clusters": 12,
+      "straggler_spread_s": {
+        "n": 12,
+        "median": 156.0,
+        "mean": 182.2,
+        "p95": 405.0
+      },
+      "inter_cluster_gaps_s": {
+        "n": 3,
+        "sum_s": 947.0,
+        "median": 273.0,
+        "mean": 315.7,
+        "p95": 438.0
+      },
+      "done_to_brief_s": {
+        "n": 7,
+        "sum_s": 1079.0,
+        "median": 106.0,
+        "mean": 154.1,
+        "p95": 438.0
+      }
+    },
+    {
+      "conv_id": "cf30e819-3703-4e13-978a-a4fa27c94760",
+      "title": "DLSS 5 Neural Rendering 30fps",
+      "created_at_utc": "2026-12-01T16:26:12Z",
+      "start_local": "2026-12-01 23:26:18",
+      "end_local": "2026-12-02 01:09:43",
+      "wall_span_s": 6205.0,
+      "wall_span_h": 1.72,
+      "active_burst_s": 6205.0,
+      "active_burst_h": 1.72,
+      "burst_count": 1,
+      "posts_total": 40,
+      "brief_posts": 15,
+      "members_total": 16,
+      "coordinators": 1,
+      "workers": 15,
+      "killed": 14,
+      "alive": 2,
+      "reused_workers": 4,
+      "models": {
+        "gemini-4-hydrogen-high": 14,
+        "gemini-4-hydrogen-xhigh": 2
+      },
+      "workspace_modes": {
+        "branch": 12,
+        "inherit": 4
+      },
+      "peak_active": 4,
+      "avg_active_wall": 1.04,
+      "avg_active_burst": 1.04,
+      "spawn_clusters": 8,
+      "single_worker_clusters": 5,
+      "multi_worker_clusters": 3,
+      "straggler_spread_s": {
+        "n": 3,
+        "median": 365.0,
+        "mean": 451.7,
+        "p95": 901.0
+      },
+      "inter_cluster_gaps_s": {
+        "n": 7,
+        "sum_s": 1853.0,
+        "median": 107.0,
+        "mean": 264.7,
+        "p95": 1206.0
+      },
+      "done_to_brief_s": {
+        "n": 6,
+        "sum_s": 647.0,
+        "median": 103.0,
+        "mean": 107.8,
+        "p95": 241.0
+      }
+    },
+    {
+      "conv_id": "f98a7088-8fce-4281-8c0f-4aeea50f7ac1",
+      "title": "OAK-D Lite stable depth calibration & default preset",
+      "created_at_utc": "2026-12-01T18:26:33Z",
+      "start_local": "2026-12-02 01:26:34",
+      "end_local": "2026-12-02 02:20:57",
+      "wall_span_s": 3263.0,
+      "wall_span_h": 0.91,
+      "active_burst_s": 3263.0,
+      "active_burst_h": 0.91,
+      "burst_count": 1,
+      "posts_total": 26,
+      "brief_posts": 5,
+      "members_total": 6,
+      "coordinators": 1,
+      "workers": 5,
+      "killed": 0,
+      "alive": 6,
+      "reused_workers": 3,
+      "models": {
+        "gemini-4-hydrogen-xhigh": 6
+      },
+      "workspace_modes": {
+        "inherit": 6
+      },
+      "peak_active": 4,
+      "avg_active_wall": 2.527,
+      "avg_active_burst": 2.527,
+      "spawn_clusters": 1,
+      "single_worker_clusters": 0,
+      "multi_worker_clusters": 1,
+      "straggler_spread_s": {
+        "n": 1,
+        "median": 2786.0,
+        "mean": 2786.0,
+        "p95": 2786.0
+      },
+      "inter_cluster_gaps_s": {
+        "n": 0,
+        "sum_s": 0,
+        "median": null,
+        "mean": null,
+        "p95": null
+      },
+      "done_to_brief_s": {
+        "n": 0,
+        "sum_s": 0,
+        "median": null,
+        "mean": null,
+        "p95": null
+      }
+    },
+    {
+      "conv_id": "f9e21752-8c77-42a5-9ada-fc2f53cee68c",
+      "title": "Phân tích trục Web – QR – Onsite (Research & Họp)",
+      "created_at_utc": "2026-12-03T09:28:42Z",
+      "start_local": "2026-12-03 16:28:44",
+      "end_local": "2026-12-03 16:34:49",
+      "wall_span_s": 365.0,
+      "wall_span_h": 0.1,
+      "active_burst_s": 365.0,
+      "active_burst_h": 0.1,
+      "burst_count": 1,
+      "posts_total": 6,
+      "brief_posts": 3,
+      "members_total": 4,
+      "coordinators": 1,
+      "workers": 3,
+      "killed": 0,
+      "alive": 4,
+      "reused_workers": 0,
+      "models": {
+        "gemini-4-neon-xhigh": 2,
+        "gemini-4-hydrogen-xhigh": 2
+      },
+      "workspace_modes": {
+        "inherit": 4
+      },
+      "peak_active": 2,
+      "avg_active_wall": 1.285,
+      "avg_active_burst": 1.285,
+      "spawn_clusters": 2,
+      "single_worker_clusters": 1,
+      "multi_worker_clusters": 1,
+      "straggler_spread_s": {
+        "n": 1,
+        "median": 10.0,
+        "mean": 10.0,
+        "p95": 10.0
+      },
+      "inter_cluster_gaps_s": {
+        "n": 1,
+        "sum_s": 32.0,
+        "median": 32.0,
+        "mean": 32.0,
+        "p95": 32.0
+      },
+      "done_to_brief_s": {
+        "n": 1,
+        "sum_s": 32.0,
+        "median": 32.0,
+        "mean": 32.0,
+        "p95": 32.0
+      }
+    }
+  ],
+  "local_tdq_team": {
+    "historical_67_requests": {
+      "requests": 67,
+      "total_tasks": 779,
+      "giao": 415,
+      "giao_pct": 53.3,
+      "tu_lam": 364,
+      "tu_lam_pct": 46.7,
+      "ly_do_giu": {
+        "file-luat": 223,
+        "vung-khoa": 108,
+        "mcp": 23,
+        "phu-thuoc": 7,
+        "hop-dong": 3
+      },
+      "total_waves": 443,
+      "single_task_waves": 284,
+      "single_task_waves_pct": 64.1,
+      "avg_tasks_per_wave": 1.76,
+      "median_tasks_per_wave": 1,
+      "max_tasks_per_wave": 15,
+      "tasks_w1_w2": 350,
+      "tasks_w1_w2_pct": 44.9,
+      "tasks_w3_plus": 429,
+      "tasks_w3_plus_pct": 55.1,
+      "requests_ge3_waves": 64,
+      "requests_ge3_waves_pct": 95.5
+    },
+    "all_files_including_current": {
+      "requests": 68,
+      "total_tasks": 786,
+      "giao": 422,
+      "giao_pct": 53.7,
+      "tu_lam": 364,
+      "tu_lam_pct": 46.3,
+      "ly_do_giu": {
+        "file-luat": 223,
+        "vung-khoa": 108,
+        "mcp": 23,
+        "phu-thuoc": 7,
+        "hop-dong": 3
+      },
+      "total_waves": 447,
+      "single_task_waves": 287,
+      "single_task_waves_pct": 64.2,
+      "avg_tasks_per_wave": 1.76,
+      "median_tasks_per_wave": 1,
+      "max_tasks_per_wave": 15,
+      "tasks_w1_w2": 355,
+      "tasks_w1_w2_pct": 45.2,
+      "tasks_w3_plus": 431,
+      "tasks_w3_plus_pct": 54.8,
+      "requests_ge3_waves": 65,
+      "requests_ge3_waves_pct": 95.6
+    },
+    "timing_jsonl": {
+      "total_rows": 222,
+      "total_wall_s": {
+        "n": 222,
+        "median_s": 7401.5,
+        "mean_s": 31334.4,
+        "p95_s": 163217
+      },
+      "by_phase": {
+        "qc": {
+          "n": 153,
+          "median_s": 538.0,
+          "mean_s": 3265.5,
+          "p95_s": 5187.0
+        },
+        "report": {
+          "n": 165,
+          "median_s": 973,
+          "mean_s": 6132.3,
+          "p95_s": 24939.0
+        },
+        "idle": {
+          "n": 221,
+          "median_s": 311,
+          "mean_s": 13234.9,
+          "p95_s": 75990
+        },
+        "analyze": {
+          "n": 199,
+          "median_s": 565.0,
+          "mean_s": 1909.8,
+          "p95_s": 4304
+        },
+        "spec": {
+          "n": 159,
+          "median_s": 471,
+          "mean_s": 2330.7,
+          "p95_s": 4960
+        },
+        "plan": {
+          "n": 155,
+          "median_s": 513.0,
+          "mean_s": 4306.9,
+          "p95_s": 11201
+        },
+        "implement": {
+          "n": 177,
+          "median_s": 1321,
+          "mean_s": 5919.2,
+          "p95_s": 20340
+        },
+        "diagram": {
+          "n": 3,
+          "median_s": 301,
+          "mean_s": 251.7,
+          "p95_s": 303
+        },
+        "mode": {
+          "n": 36,
+          "median_s": 181.0,
+          "mean_s": 1404.0,
+          "p95_s": 1649.0
+        }
+      },
+      "swarm_tagged_runs": [
+        {
+          "slug": "2026-12-01-1546-restore-tdq-core-behavior",
+          "total_s": 35214.0,
+          "phases": {
+            "idle": 5828.0,
+            "analyze": 37.0,
+            "spec": 4385.0,
+            "plan": 18216.0,
+            "implement": 3588.0,
+            "qc": 2401.0,
+            "report": 759.0
+          }
+        },
+        {
+          "slug": "2026-12-02-1329-tdq-desktop-multi-mcp",
+          "total_s": 103937.2,
+          "phases": {
+            "idle": 97751.2,
+            "analyze": 421.0,
+            "spec": 291.0,
+            "plan": 592.0,
+            "implement": 1461.0,
+            "qc": 1566.0,
+            "report": 1855.0
+          }
+        },
+        {
+          "slug": "2026-12-03-1818-tdq-swarm-integration",
+          "total_s": 13356.7,
+          "phases": {
+            "idle": 0.0,
+            "analyze": 2057.0,
+            "spec": 760.0,
+            "plan": 1469.0,
+            "implement": 1460.0,
+            "qc": 2029.0,
+            "report": 5581.7
+          }
+        }
+      ]
+    }
+  },
+  "gap_constants": {
+    "mbair": {
+      "worker_duration": {
+        "n": 233,
+        "sum_s": 209337.0,
+        "median_s": 337.0,
+        "mean_s": 898.4,
+        "p95_s": 1315.0,
+        "max_s": 32954.0
+      },
+      "straggler_spread": {
+        "n": 52,
+        "sum_s": 29874.0,
+        "median_s": 155.0,
+        "mean_s": 574.5,
+        "p95_s": 901.0,
+        "max_s": 18756.0
+      },
+      "inter_cluster_gap_le30m": {
+        "n": 114,
+        "sum_s": 36252.0,
+        "median_s": 188.0,
+        "mean_s": 318.0,
+        "p95_s": 1056.0,
+        "max_s": 1553.0
+      },
+      "impl_wave_gap_le30m": {
+        "n": 24,
+        "sum_s": 3104.0,
+        "median_s": 72.5,
+        "mean_s": 129.3,
+        "p95_s": 224.0,
+        "max_s": 1056.0
+      },
+      "done_to_brief_le10m": {
+        "n": 121,
+        "sum_s": 19889.0,
+        "median_s": 108.0,
+        "mean_s": 164.4,
+        "p95_s": 462.0,
+        "max_s": 590.0
+      }
+    },
+    "windows": {
+      "worker_duration": {
+        "n": 93,
+        "sum_s": 313053.0,
+        "median_s": 408.0,
+        "mean_s": 3366.2,
+        "p95_s": 12204.0,
+        "max_s": 60139.0
+      },
+      "straggler_spread": {
+        "n": 25,
+        "sum_s": 29321.0,
+        "median_s": 164.0,
+        "mean_s": 1172.8,
+        "p95_s": 2786.0,
+        "max_s": 19628.0
+      },
+      "inter_cluster_gap_le30m": {
+        "n": 17,
+        "sum_s": 4337.0,
+        "median_s": 134.0,
+        "mean_s": 255.1,
+        "p95_s": 847.0,
+        "max_s": 1206.0
+      },
+      "done_to_brief_le10m": {
+        "n": 19,
+        "sum_s": 3133.0,
+        "median_s": 107.0,
+        "mean_s": 164.9,
+        "p95_s": 438.0,
+        "max_s": 501.0
+      }
+    },
+    "combined": {
+      "worker_duration": {
+        "n": 326,
+        "sum_s": 522390.0,
+        "median_s": 354.5,
+        "mean_s": 1602.4,
+        "p95_s": 2508.0,
+        "max_s": 60139.0
+      },
+      "straggler_spread": {
+        "n": 77,
+        "sum_s": 59195.0,
+        "median_s": 159.0,
+        "mean_s": 768.8,
+        "p95_s": 1296.0,
+        "max_s": 19628.0
+      },
+      "inter_cluster_gap_le30m": {
+        "n": 131,
+        "sum_s": 40589.0,
+        "median_s": 177.0,
+        "mean_s": 309.8,
+        "p95_s": 1138.0,
+        "max_s": 1553.0
+      },
+      "done_to_brief_le10m": {
+        "n": 140,
+        "sum_s": 23022.0,
+        "median_s": 107.5,
+        "mean_s": 164.4,
+        "p95_s": 462.0,
+        "max_s": 590.0
+      }
+    }
+  }
+}
