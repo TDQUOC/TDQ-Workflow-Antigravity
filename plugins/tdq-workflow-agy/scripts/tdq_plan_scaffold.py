@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import os
 import re
 import sys
@@ -67,6 +68,24 @@ _NON_PY_METHOD_RE = re.compile(
     r"([A-Za-z_$][A-Za-z0-9_$]*)\s*\([^)]*\)\s*(?::\s*[^\{;]+)?\{"
 )
 _CTRL_KEYWORDS = frozenset({"if", "for", "while", "switch", "catch", "match", "return", "else"})
+_PROTECTED_OPS_HEADING_RE = re.compile(
+    r"^##\s+(?:Quyền\s+lệnh\s+bảo\s+vệ|Protected\s+Operations)\b", re.I  # i18n-allow
+)
+_PROTECTED_OPS_DELIM_RE = re.compile(r"\s*—\s*|\s*–\s*|\s+-\s+|:\s+")
+_ALLOWED_GIT_PROTECTED_OPS = frozenset({
+    "git:worktree-clean",
+    "git:worktree-reset",
+    "git:repo-clean",
+    "git:repo-reset",
+    "git:push",
+})
+_MCP_PROTECTED_OP_RE = re.compile(
+    r"mcp:([a-z0-9][a-z0-9._-]*)(?:::([a-z0-9][a-z0-9._-]*))?"
+)
+_TIER1_FORBIDDEN_RE = re.compile(
+    r"(?:^|[^a-z0-9])(?:force|co-author|co_author|delete-main|delete-branch|curl)(?:$|[^a-z0-9])"
+)
+_PROTECTED_EMPTY_INDICATORS = frozenset({"không có", "(không có)", "none", "(none)"})  # i18n-allow
 
 
 class ScaffoldError(Exception):
@@ -621,6 +640,117 @@ def _format_file_anchors(
     return "\n".join(out) + "\n"
 
 
+# ------------------------------------------------------------------ protected operations
+
+def validate_protected_op_key(key: str) -> Optional[str]:
+    """Validate a normalized protected operation key against the closed allowlist."""
+    if not isinstance(key, str) or not key:
+        return "Protected operation key must not be empty."
+    if any(ch in key for ch in ("*", "?", "/", "\\")) or any(ch.isspace() for ch in key):
+        return f"Protected operation key contains disallowed characters or whitespace: {key!r}"
+    if _TIER1_FORBIDDEN_RE.search(key.lower()):
+        return f"Tier-1 forbidden term is not allowed in protected operations: {key!r}"
+    if key in _ALLOWED_GIT_PROTECTED_OPS:
+        return None
+    match = _MCP_PROTECTED_OP_RE.fullmatch(key)
+    if match:
+        server, tool = match.group(1), match.group(2)
+        if server in ("all", "any") or tool in ("all", "any"):
+            return f"Wildcard MCP server or tool ('all'/'any') is not allowed: {key!r}"
+        return None
+    return f"Protected operation key is not in the closed allowlist: {key!r}"
+
+
+def _strip_html_comments(line: str, in_comment: bool) -> Tuple[str, bool]:
+    """Remove single-line and multi-line HTML comments from a markdown line."""
+    if in_comment:
+        if "-->" not in line:
+            return "", True
+        line = line.split("-->", 1)[1]
+        in_comment = False
+    cleaned = re.sub(r"<!--.*?-->", "", line)
+    if "<!--" in cleaned:
+        return cleaned.split("<!--", 1)[0], True
+    return cleaned, False
+
+
+def _extract_protected_ops_lines(text: str) -> List[Tuple[int, str]]:
+    """Return (lineno, cleaned_line) pairs inside the Protected Operations section."""
+    collecting = False
+    fence: Optional[str] = None
+    in_comment = False
+    section: List[Tuple[int, str]] = []
+    for lineno, raw_line in enumerate(text.splitlines(), start=1):
+        fence, toggled = tdq_team._update_fence(fence, raw_line)
+        if toggled or fence is not None:
+            continue
+        cleaned, in_comment = _strip_html_comments(raw_line, in_comment)
+        stripped = cleaned.strip()
+        if not collecting:
+            if _PROTECTED_OPS_HEADING_RE.match(stripped):
+                collecting = True
+            continue
+        if re.match(r"^##\s+", stripped):
+            break
+        section.append((lineno, cleaned))
+    return section
+
+
+def _is_empty_ops_indicator(stripped: str) -> bool:
+    low = stripped.lower()
+    if low in _PROTECTED_EMPTY_INDICATORS:
+        return True
+    if low.startswith(("- ", "* ")):
+        return low[2:].strip() in _PROTECTED_EMPTY_INDICATORS
+    return False
+
+
+def _parse_protected_op_item(
+    lineno: int, line: str
+) -> Tuple[Optional[Tuple[str, str]], Optional[str]]:
+    """Parse one bullet item in Protected Operations into (op_key, reason) or an error."""
+    stripped = line.strip()
+    if not stripped.startswith(("- ", "* ")):
+        return None, f"L{lineno}: Protected operation item must start with '- ' or '* ': {stripped}"
+    body = stripped[2:].strip()
+    match = _PROTECTED_OPS_DELIM_RE.search(body)
+    if not match:
+        return None, f"L{lineno}: Missing delimiter ('—', '–', '-', or ': ') in protected op item: {stripped}"
+    raw_key = body[:match.start()].strip()
+    reason = body[match.end():].strip()
+    if len(raw_key) >= 2 and raw_key[0] == "`" and raw_key[-1] == "`":
+        raw_key = raw_key[1:-1].strip()
+    op_key = raw_key.lower()
+    if not reason or len(reason) < 3:
+        return None, f"L{lineno}: Protected operation reason must be at least 3 characters: {stripped}"
+    key_err = validate_protected_op_key(op_key)
+    if key_err:
+        return None, f"L{lineno}: {key_err}"
+    return (op_key, reason), None
+
+
+def parse_protected_ops_section(text: str) -> Tuple[List[str], Optional[str], List[str]]:
+    """Parse Protected Operations section into (ops_keys, ops_section_sha256, errors)."""
+    items: List[Tuple[str, str]] = []
+    errors: List[str] = []
+    seen: Set[str] = set()
+    for lineno, line in _extract_protected_ops_lines(text):
+        stripped = line.strip()
+        if not stripped or _is_empty_ops_indicator(stripped):
+            continue
+        parsed, err = _parse_protected_op_item(lineno, line)
+        if err:
+            errors.append(err)
+        elif parsed and parsed[0] not in seen:
+            seen.add(parsed[0])
+            items.append(parsed)
+    if errors or not items:
+        return [], None, errors
+    canonical = "\n".join(f"{key} | {' '.join(reason.split())}" for key, reason in items)
+    sha = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return [key for key, _reason in items], sha, []
+
+
 # ------------------------------------------------------------------ plan verification
 
 def _step_task_map(lineno: int, line: str, state: Dict[str, Any], task_lines: Dict[str, List[Tuple[int, str, str]]]) -> None:
@@ -954,6 +1084,8 @@ def verify_plan(
     created_map = _build_created_files_by_task(tasks, line_map)
     ancestors = _ancestor_map(tdq_team.doc_phu_thuoc(tasks))
     errs: List[str] = []
+    _ops_keys, _ops_sha, ops_errs = parse_protected_ops_section("\n".join(plan_lines))
+    errs.extend(ops_errs)
     for task in tasks:
         up_files = {f for anc in ancestors.get(task.ma, set()) for f in created_map.get(anc, set())}
         _verify_single_task(task, line_map.get(task.ma, [(1, "", "header")]), up_files, root, spec_syms, errs)
