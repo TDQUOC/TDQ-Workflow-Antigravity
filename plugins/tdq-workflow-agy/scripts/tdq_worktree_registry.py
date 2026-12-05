@@ -52,6 +52,8 @@ LY_DO_CHAN = {
     "bo-qua": {
         "mo_ta": "ignored files here do not regenerate, and cleaning up would delete them",
         "phuong_an": [
+            {"mo_ta": "sweep safely with force-clean (preserves .env and secret files)",
+             "lenh": "python3 scripts/tdq_team.py sweep --clean --force-clean"},
             {"mo_ta": "look at the list first — these are files git hides",
              "lenh": "git -C {duong_dan} status --porcelain --ignored=matching"},
             {"mo_ta": "move what matters somewhere safe, then sweep again",
