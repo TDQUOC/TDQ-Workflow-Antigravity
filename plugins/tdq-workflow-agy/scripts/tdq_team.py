@@ -1809,6 +1809,87 @@ def _file_ban(duong):
 RAC_SINH_LAI = ("__pycache__", ".pytest_cache", ".DS_Store", ".venv", "node_modules",
                 ".mypy_cache", ".ruff_cache")
 
+SECRET_BLOCK_PATTERNS = (
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "*.p12",
+    "*.pfx",
+    "*secret*",
+    "*credential*",
+    "id_rsa*",
+    "id_ed25519*",
+)
+
+
+def _la_file_bi_mat(rel_path: str) -> bool:
+    """Return True when `rel_path` matches the invariant secret-file denylist."""
+    norm = rel_path.strip().strip('"').replace("\\", "/").rstrip("/")
+    base = norm.rsplit("/", 1)[-1].lower()
+    if not base:
+        return False
+    if base == ".env" or base.startswith(".env."):
+        return True
+    if base.endswith((".pem", ".key", ".p12", ".pfx")):
+        return True
+    if "secret" in base or "credential" in base:
+        return True
+    return base.startswith("id_rsa") or base.startswith("id_ed25519")
+
+
+def _quet_thu_muc_bi_mat(duong: str, rel_dir: str, ra: list[str]) -> None:
+    """Scan a collapsed untracked/ignored dir for secrets, skipping regenerable caches."""
+    clean_rel = rel_dir.rstrip("/\\")
+    base = clean_rel.replace("\\", "/").rsplit("/", 1)[-1]
+    if base in RAC_SINH_LAI:
+        return
+    full_dir = os.path.join(duong, clean_rel)
+    if not os.path.isdir(full_dir) or os.path.islink(full_dir):
+        return
+    for root, dirs, files in os.walk(full_dir):
+        dirs[:] = [
+            d for d in dirs
+            if d not in RAC_SINH_LAI and not os.path.islink(os.path.join(root, d))
+        ]
+        for name in [*dirs, *files]:
+            rel_item = os.path.relpath(os.path.join(root, name), duong).replace("\\", "/")
+            if _la_file_bi_mat(rel_item):
+                ra.append(rel_item)
+                if len(ra) >= 5:
+                    return
+
+
+def _tim_file_bi_mat(duong: str) -> tuple[bool, list[str]]:
+    """Inspect `?? ` and `!! ` paths from `git status --porcelain --ignored=matching`."""
+    proc = _git(duong, "status", "--porcelain", "--ignored=matching", check=False)
+    if proc.returncode != 0:
+        return False, ["git status --ignored failed"]
+    ra: list[str] = []
+    for dong in proc.stdout.splitlines():
+        if not (dong.startswith("?? ") or dong.startswith("!! ")):
+            continue
+        rel = dong[3:].strip().strip('"')
+        if _la_file_bi_mat(rel):
+            ra.append(rel)
+        elif rel.endswith("/"):
+            _quet_thu_muc_bi_mat(duong, rel, ra)
+        if len(ra) >= 5:
+            break
+    return True, ra[:5]
+
+
+def _trong_pham_vi_soat(goc: str, duong: str) -> bool:
+    """True when `duong` is not a symlink/junction and resolves strictly inside `goc`."""
+    if not duong or os.path.islink(duong):
+        return False
+    is_junction = getattr(os.path, "isjunction", None)
+    if is_junction is not None and is_junction(duong):
+        return False
+    goc_real = os.path.normcase(os.path.realpath(goc))
+    duong_real = os.path.normcase(os.path.realpath(duong))
+    return duong_real != goc_real and duong_real.startswith(goc_real + os.sep)
+
 
 def _file_bo_qua_dang_ke(duong):
     """Ignored files that do NOT regenerate — `.env`, local keys, scratch data.
@@ -1931,6 +2012,63 @@ def _thu_don(project, slug, ma_task, nhanh, duong, tich_hop):
         _git(project, "branch", "-D", nhanh, check=False)
     so_wt.dong_dong(project, slug, ma_task, "merged")
     _log(f"cleaned {ma_task} → worktree {duong} + branch {nhanh} removed")
+    return None
+
+
+def _ly_do_chan_thu_muc_force(
+    project: str, goc: str, ma_task: str, nhanh: str, duong: str
+) -> dict | None:
+    """Blocking reason for `--force-clean` directory removal (fail-closed)."""
+    chung = {"ma_task": ma_task, "duong_dan": duong, "nhanh": nhanh}
+    if not _trong_pham_vi_soat(goc, duong):
+        return dict(chung, ly_do="git-tu-choi", chi_tiet="outside sweep scope")
+    if _khoa_khong(project, duong):
+        return dict(chung, ly_do="khoa")
+    proc = _git(duong, "status", "--porcelain", check=False)
+    if proc.returncode != 0:
+        return dict(chung, ly_do="ban", chi_tiet="git status failed")
+    tracked = [d for d in proc.stdout.splitlines() if d and not d.startswith("?? ")]
+    if tracked:
+        return dict(chung, ly_do="ban", chi_tiet=", ".join(d[3:].strip() for d in tracked[:5]))
+    ok_status, bi_mat = _tim_file_bi_mat(duong)
+    if not ok_status or bi_mat:
+        return dict(chung, ly_do="bo-qua", chi_tiet=", ".join(bi_mat))
+    return None
+
+
+def _ly_do_chan_force(
+    project: str, goc: str, ma_task: str, nhanh: str, duong: str, tich_hop: str
+) -> dict | None:
+    """Full `--force-clean` gate for a ledger worktree row (must also be merged)."""
+    chan = _ly_do_chan_thu_muc_force(project, goc, ma_task, nhanh, duong)
+    if chan is not None:
+        return chan
+    if _co_nhanh(project, nhanh) and not _da_merge(project, nhanh, tich_hop):
+        return {"ma_task": ma_task, "duong_dan": duong, "nhanh": nhanh, "ly_do": "chua-merge"}
+    return None
+
+
+def _thu_don_force(
+    project: str, goc: str, slug: str, ma_task: str, nhanh: str, duong: str, tich_hop: str
+) -> dict | None:
+    """Force-clean safe ignored/untracked files and remove a merged, in-scope worktree."""
+    chan = _ly_do_chan_force(project, goc, ma_task, nhanh, duong, tich_hop)
+    if chan is not None:
+        _log(f"keep {ma_task} — {chan['ly_do']}")
+        return chan
+    clean_proc = _git(duong, "clean", "-fdx", check=False)
+    if clean_proc.returncode != 0:
+        err = (clean_proc.stderr or clean_proc.stdout).strip().splitlines()[-1:] or ["git clean failed"]
+        return _ly_do_tu_choi(project, ma_task, nhanh, duong, err[0])
+    loi = _go_thu_muc(project, duong)
+    if loi is not None:
+        _log(f"keep {ma_task} — git refused: {loi[0]}")
+        return _ly_do_tu_choi(project, ma_task, nhanh, duong, loi[0])
+    _git(project, "worktree", "prune")
+    if _co_nhanh(project, nhanh) and nhanh != tich_hop:
+        _git(project, "branch", "-D", nhanh, check=False)
+    so_wt.dong_dong(project, slug, ma_task, "cleaned")
+    _log(f"force-cleaned {ma_task} → worktree {duong} + branch {nhanh} removed")
     return None
 
 
@@ -2666,7 +2804,13 @@ def _prune_missing_pool_slots(project: str) -> None:
 
 
 def _sweep_one_open_row(
-    project: str, ban_ghi: dict, do_clean: bool, canh_bao: list[str], goi_y: list[dict]
+    project: str,
+    ban_ghi: dict,
+    do_clean: bool,
+    canh_bao: list[str],
+    goi_y: list[dict],
+    force_clean: bool = False,
+    goc: str = "",
 ) -> int:
     duong, nhanh, slug = ban_ghi["duong_dan"], ban_ghi["nhanh"], ban_ghi["slug"]
     ma = ban_ghi["ma_task"]
@@ -2685,7 +2829,10 @@ def _sweep_one_open_row(
         if chan is not None:
             goi_y.append(chan)
         return byte
-    chan = _thu_don(project, slug, ma, nhanh, duong, tich_hop)
+    if force_clean:
+        chan = _thu_don_force(project, goc or _thu_muc_goc_worktree(project), slug, ma, nhanh, duong, tich_hop)
+    else:
+        chan = _thu_don(project, slug, ma, nhanh, duong, tich_hop)
     if chan is None:
         print(f"  cleaned: {ma}")
         if _is_pooled_worktree(project, duong):
@@ -2697,37 +2844,71 @@ def _sweep_one_open_row(
     return byte
 
 
-def _sweep_open_rows(project: str, con_lai: list[dict], do_clean: bool) -> tuple[list[str], list[dict], int]:
+def _sweep_open_rows(
+    project: str,
+    con_lai: list[dict],
+    do_clean: bool,
+    force_clean: bool = False,
+    goc: str = "",
+) -> tuple[list[str], list[dict], int]:
     canh_bao, goi_y, tong_byte = [], [], 0
     print("| Task | Request | Path | Age (days) | Size (MB) | Clean? | Merged? |")
     print("|---|---|---|---|---|---|---|")
     for ban_ghi in con_lai:
-        tong_byte += _sweep_one_open_row(project, ban_ghi, do_clean, canh_bao, goi_y)
+        tong_byte += _sweep_one_open_row(project, ban_ghi, do_clean, canh_bao, goi_y, force_clean, goc)
     if not con_lai:
         print("(the ledger holds no open worktree)")
     return canh_bao, goi_y, tong_byte
 
 
+def _clean_one_untracked_dir(
+    project: str, w: dict, force_clean: bool, goc: str
+) -> dict | None:
+    """Try to clean one untracked in-scope worktree; return None on success else blocking item."""
+    duong = w["duong_dan"]
+    nhanh = w.get("nhanh", "")
+    ten = os.path.basename(duong)
+    if force_clean:
+        chan = _ly_do_chan_thu_muc_force(project, goc, ten, nhanh, duong)
+        if chan is not None:
+            return chan
+        clean_proc = _git(duong, "clean", "-fdx", check=False)
+        if clean_proc.returncode != 0:
+            err = (clean_proc.stderr or clean_proc.stdout).strip().splitlines()[-1:] or ["git clean failed"]
+            return _ly_do_tu_choi(project, ten, nhanh, duong, err[0])
+    else:
+        chan = _ly_do_chan_thu_muc(project, ten, nhanh, duong)
+        if chan is not None:
+            return chan
+    loi = _go_thu_muc(project, duong)
+    if loi is None:
+        return None
+    return _ly_do_tu_choi(project, ten, nhanh, duong, loi[0])
+
+
 def _sweep_untracked_dirs(
-    project: str, la: list[dict], do_clean: bool, goi_y: list[dict]
+    project: str,
+    la: list[dict],
+    do_clean: bool,
+    goi_y: list[dict],
+    force_clean: bool = False,
+    goc: str = "",
 ) -> None:
     if not la:
         return
     print("\nIn scope, no ledger row:")
+    scope_root = goc or _thu_muc_goc_worktree(project)
     for w in la:
         duong = w["duong_dan"]
         print(f"  {duong}")
         if not do_clean:
             continue
-        chan = _ly_do_chan_thu_muc(project, os.path.basename(duong), w.get("nhanh", ""), duong)
+        chan = _clean_one_untracked_dir(project, w, force_clean, scope_root)
         if chan is None:
-            loi = _go_thu_muc(project, duong)
-            if loi is None:
-                print(f"  cleaned: {duong}")
-                if _is_pooled_worktree(project, duong):
-                    _update_pool_slot(project, duong, "free", remove=True)
-                continue
-            chan = _ly_do_tu_choi(project, os.path.basename(duong), w.get("nhanh", ""), duong, loi[0])
+            print(f"  cleaned: {duong}")
+            if _is_pooled_worktree(project, duong):
+                _update_pool_slot(project, duong, "free", remove=True)
+            continue
         if _is_pooled_worktree(project, duong):
             _update_pool_slot(project, duong, "quarantined")
         goi_y.append(chan)
@@ -2783,12 +2964,16 @@ def lenh_soat(project, args):
     """Sweep every worktree the ledger knows about, across ALL requests."""
     if not _la_repo(project):
         raise LoiLuat("This directory is not a git repo.")
+    do_clean = bool(getattr(args, "don", False))
+    force_clean = bool(getattr(args, "don_manh", False))
+    if force_clean and not do_clean:
+        raise LoiLuat("--force-clean requires --clean.")
     goc = os.path.realpath(_thu_muc_goc_worktree(project))
     con_lai = _collect_open_rows_for_sweep(project)
-    canh_bao, goi_y, tong_byte = _sweep_open_rows(project, con_lai, args.don)
+    canh_bao, goi_y, tong_byte = _sweep_open_rows(project, con_lai, do_clean, force_clean, goc)
     ngoai, la = _partition_untracked_worktrees(project, goc, con_lai)
-    _sweep_untracked_dirs(project, la, args.don, goi_y)
-    if args.don:
+    _sweep_untracked_dirs(project, la, do_clean, goi_y, force_clean, goc)
+    if do_clean:
         _prune_missing_pool_slots(project)
     _print_sweep_tail(project, goc, ngoai, canh_bao, goi_y, tong_byte, len(con_lai))
     for item in goi_y:
@@ -4226,6 +4411,13 @@ def _configure_subparser_args(ten: str, con) -> None:
         con.add_argument("--reuse", action="store_true", default=False, help="reclaim clean reusable pool worktree slots")
     if ten == "sweep":
         con.add_argument("--clean", "--don", dest="don", action="store_true", help="also remove every worktree that passes all 3 conditions")
+        con.add_argument(
+            "--force-clean",
+            "--don-manh",
+            dest="don_manh",
+            action="store_true",
+            help="also clean non-secret untracked/ignored files inside in-scope merged worktrees",
+        )
 
 
 def _configure_runtime_subparser(ten: str, con) -> None:
