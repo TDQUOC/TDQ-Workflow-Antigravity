@@ -26,6 +26,7 @@ Trạng thái plan: CHỜ DUYỆT
 - Cụm song song
 - Luật file nóng
 - Px — Log & test bắt buộc
+- Quyền lệnh bảo vệ
 - Definition of Done
 
 ## Phân bổ Model & Effort
@@ -89,6 +90,12 @@ Trạng thái plan: CHỜ DUYỆT
 - [ ] **Tx.1** (e6m) Log service bật mặc định (`TDQ_LOG=0` tắt được) — Test: `<lệnh>`
 - [ ] **Tx.2** (e8m) Unit test cho từng thành phần — Test: `<lệnh>`
 
+## Quyền lệnh bảo vệ
+(Tuỳ chọn — bỏ mục này nếu không cần; cấm wildcard `*` và lệnh Tier-1. Format: `- <op_key> — <lý do>`, ví dụ:)
+- git:worktree-clean — Dọn sạch worktree cô lập (`.tdq-worktrees/<active_request>/`, `_pool/`) trước pha QC bằng `tdq team sweep --clean --force-clean`
+- git:worktree-reset — Đưa worktree trong phạm vi yêu cầu về trạng thái sạch khi xử lý xung đột
+- mcp:<server> — Cho phép gọi công cụ MCP `<server>` (hoặc `mcp:<server>::<tool>`) đã chốt trong Spec §3b
+
 ## Definition of Done
 Liệt kê từng hạng mục §6 Spec + lệnh kiểm:
 
@@ -101,3 +108,4 @@ Mark `[x]` as each item PASSes with evidence in `docs/tdq/qc/<slug>.md`.
 - **Pass-1 Scaffolder:** Run `tdq plan --files <targets> --from-spec <spec>` and `tdq plan --emit-cards --files <targets> --from-spec <spec>` before Pass-2 details; answer all 5 Semantic Self-Review questions (`Q1..Q5`) as PASS before presenting.
 - **Ready-Queue DAG & Contract-First:** Express true cross-task edges with `Cần:` <!-- i18n-allow --> and extract shared interface/schema changes into Wave 1 (`Contract-First`) so Symbol-TCAS keeps passive readers concurrent up to `team.max_parallel_branches` (default `6`).
 - **Hidden `phase="mode"` & Swarm `plan.json`:** If the user approves the plan without specifying `--mode`, run `tdq state modes --json`, present selectable modes (`chon_duoc: true`) in plain chat, STOP, then record `tdq state approve plan --mode <mode> --by "<choice>"`. In opted-in Swarm runs, keep `.system_generated/swarm/plan.json` updated by outcome thread (`swarm_pane`).
+- **Protected Operations Pre-Approval (`--exclude-op`, `--no-preapprove`):** List needed closed keys (`git:worktree-clean`, `git:worktree-reset`, `git:repo-clean`, `git:repo-reset`, `git:push`, `mcp:<server>`, `mcp:<server>::<tool>`) in `## Quyền lệnh bảo vệ` <!-- i18n-allow --> (`## Protected Operations` for English plans). At the approval gate, the user can trim keys via `tdq state approve plan --exclude-op <k1,k2>` or skip all via `--no-preapprove`.
