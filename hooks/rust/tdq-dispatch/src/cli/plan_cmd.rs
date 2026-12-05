@@ -4,6 +4,7 @@ use crate::cli::config_cmd::load_team_config;
 use crate::cli::team_cmd::{extract_task_mutated_symbols_from_lines, symbol_tcas_collision};
 use crate::cli::{cli_log, DELEGATE_EXIT};
 use regex::Regex;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::env;
 use std::fs;
@@ -108,6 +109,22 @@ fn edit_kw_re() -> &'static Regex {
 fn remove_kw_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     re_cache(&RE, r"(?i)\b(removes?|drops?|deletes?|deprecates?|renames?)\b")
+}
+fn protected_ops_heading_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_cache(&RE, r"(?i)^##\s+(?:quyền\s+lệnh\s+bảo\s+vệ|protected\s+operations)\b")
+}
+fn h2_heading_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_cache(&RE, r"^##(?:\s+|$)")
+}
+fn protected_op_delim_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_cache(&RE, r"\s*—\s*|\s*–\s*|\s+-\s+|:\s+")
+}
+fn mcp_op_key_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_cache(&RE, r"^mcp:([a-z0-9][a-z0-9._-]*)(?:::([a-z0-9][a-z0-9._-]*))?$")
 }
 
 // ------------------------------------------------------------------ path & root helpers
@@ -1864,6 +1881,142 @@ fn verify_single_task(
     verify_task_asserts(&task.ma, t_lines, errs);
 }
 
+// ------------------------------------------------------------------ protected ops parser
+
+const ALLOWED_GIT_PROTECTED_OPS: &[&str] = &[
+    "git:worktree-clean",
+    "git:worktree-reset",
+    "git:repo-clean",
+    "git:repo-reset",
+    "git:push",
+];
+const TIER1_BLOCKED_OP_TERMS: &[&str] = &[
+    "force",
+    "co-author",
+    "co_author",
+    "delete-main",
+    "delete-branch",
+    "curl",
+];
+
+/// Validate a normalized protected-operation key against the closed Git/MCP allowlist.
+pub(crate) fn is_valid_protected_op_key(key: &str) -> bool {
+    if key.is_empty() || key.chars().any(char::is_whitespace) || key.contains(['*', '?', '/', '\\']) {
+        return false;
+    }
+    if TIER1_BLOCKED_OP_TERMS.iter().any(|term| key.contains(term)) {
+        return false;
+    }
+    if ALLOWED_GIT_PROTECTED_OPS.contains(&key) {
+        return true;
+    }
+    let Some(cap) = mcp_op_key_re().captures(key) else {
+        return false;
+    };
+    let server = &cap[1];
+    let tool = cap.get(2).map(|m| m.as_str());
+    !matches!(server, "all" | "any") && !matches!(tool, Some("all" | "any"))
+}
+
+fn is_ignored_protected_op_line(trimmed: &str, in_comment: &mut bool) -> bool {
+    if *in_comment {
+        if trimmed.contains("-->") {
+            *in_comment = false;
+        }
+        return true;
+    }
+    if trimmed.is_empty() {
+        return true;
+    }
+    if trimmed.starts_with("<!--") {
+        if !trimmed.contains("-->") {
+            *in_comment = true;
+            return true;
+        }
+        if trimmed.ends_with("-->") {
+            return true;
+        }
+    }
+    let body = trimmed
+        .strip_prefix("- ")
+        .or_else(|| trimmed.strip_prefix("* "))
+        .unwrap_or(trimmed)
+        .trim()
+        .trim_matches('`')
+        .trim();
+    matches!(body.to_lowercase().as_str(), "không có" | "(không có)" | "none" | "(none)")
+}
+
+fn parse_protected_op_item(lineno: usize, trimmed: &str) -> Result<(String, String), String> {
+    let body = trimmed
+        .strip_prefix("- ")
+        .or_else(|| trimmed.strip_prefix("* "))
+        .ok_or_else(|| format!("L{}: protected operation item must start with `- ` or `* `", lineno))?;
+    let Some(m) = protected_op_delim_re().find(body) else {
+        return Err(format!("L{}: protected operation item missing ` — ` or `: ` delimiter", lineno));
+    };
+    let key = body[..m.start()].trim().trim_matches('`').trim().to_lowercase();
+    let reason = body[m.end()..].trim();
+    if reason.chars().count() < 3 {
+        return Err(format!("L{}: protected operation `{}` requires a reason (>= 3 chars)", lineno, key));
+    }
+    if !is_valid_protected_op_key(&key) {
+        return Err(format!("L{}: disallowed or unknown protected operation key `{}`", lineno, key));
+    }
+    Ok((key, reason.to_string()))
+}
+
+fn compute_ops_sha256(entries: &[(String, String)]) -> (Vec<String>, String) {
+    let mut seen = HashSet::new();
+    let mut keys = Vec::new();
+    let mut lines = Vec::new();
+    for (key, reason) in entries {
+        if seen.insert(key.clone()) {
+            let norm_reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+            lines.push(format!("{} | {}", key, norm_reason));
+            keys.push(key.clone());
+        }
+    }
+    let digest = format!("{:x}", Sha256::digest(lines.join("\n").as_bytes()));
+    (keys, digest)
+}
+
+/// Parse and validate `## Quyền lệnh bảo vệ` / `## Protected Operations` in a Plan document.
+pub(crate) fn parse_protected_ops_section(text: &str) -> Result<(Vec<String>, Option<String>), Vec<String>> {
+    let (mut in_sec, mut fence, mut in_comment) = (false, None::<&'static str>, false);
+    let (mut entries, mut errs) = (Vec::new(), Vec::new());
+    for (idx, raw_line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
+        let (nf, toggled) = update_fence(fence, raw_line);
+        fence = nf;
+        if toggled || fence.is_some() {
+            continue;
+        }
+        let trimmed = raw_line.trim();
+        if !in_sec {
+            in_sec = protected_ops_heading_re().is_match(trimmed);
+            continue;
+        }
+        if h2_heading_re().is_match(trimmed) {
+            break;
+        }
+        if is_ignored_protected_op_line(trimmed, &mut in_comment) {
+            continue;
+        }
+        match parse_protected_op_item(idx + 1, trimmed) {
+            Ok(pair) => entries.push(pair),
+            Err(err) => errs.push(err),
+        }
+    }
+    if !errs.is_empty() {
+        return Err(errs);
+    }
+    if entries.is_empty() {
+        return Ok((Vec::new(), None));
+    }
+    let (keys, sha) = compute_ops_sha256(&entries);
+    Ok((keys, Some(sha)))
+}
+
 fn verify_plan(plan_path: &str, root_dir: Option<&str>, spec_path: Option<&str>, default_root: &Path) -> (i32, Vec<String>) {
     let root = resolve_root_dir(Some(plan_path), spec_path, root_dir, default_root);
     let abs_plan = resolve_path(plan_path, &root);
@@ -1904,6 +2057,9 @@ fn verify_plan(plan_path: &str, root_dir: Option<&str>, spec_path: Option<&str>,
         }
         let tl = line_map.get(&t.ma).map(Vec::as_slice).unwrap_or(&fallback);
         verify_single_task(t, tl, &up_files, &root, &spec_syms, &mut errs);
+    }
+    if let Err(op_errs) = parse_protected_ops_section(&raw) {
+        errs.extend(op_errs);
     }
     cli_log("plan", &format!("verify_plan -> tasks={} errors={}", tasks.len(), errs.len()));
     (if errs.is_empty() { 0 } else { 1 }, errs)
@@ -2466,5 +2622,158 @@ mod tests {
             None => env::remove_var("TDQ_TCAS_MODE"),
         }
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_protected_op_key_closed_allowlist() {
+        for ok in [
+            "git:worktree-clean",
+            "git:worktree-reset",
+            "git:repo-clean",
+            "git:repo-reset",
+            "git:push",
+            "mcp:github",
+            "mcp:github::create_issue",
+            "mcp:srv-1.v2::do_thing-9",
+        ] {
+            assert!(is_valid_protected_op_key(ok), "expected valid key: {}", ok);
+        }
+        for bad in [
+            "",
+            "git:clean",
+            "git:reset",
+            "git:*",
+            "git:force-push",
+            "git:delete-main",
+            "git:delete-branch",
+            "git:co-author",
+            "git:co_author",
+            "shell:curl",
+            "mcp:curl",
+            "mcp:srv::force",
+            "mcp:*",
+            "mcp:github::*",
+            "mcp:all",
+            "mcp:any",
+            "mcp:github::all",
+            "mcp:github::any",
+            "mcp:foo?bar",
+            "mcp:foo/bar",
+            "mcp:foo\\bar",
+            "mcp:foo bar",
+            "mcp:.hidden",
+            "mcp:a::b::c",
+            "GIT:push",
+        ] {
+            assert!(!is_valid_protected_op_key(bad), "expected rejected key: {}", bad);
+        }
+    }
+
+    #[test]
+    fn test_parse_protected_ops_valid_crlf_lf_dedup_and_empty() {
+        let lf = "\
+# PLAN
+## Mục lục
+- Quyền lệnh bảo vệ
+
+```markdown
+## Quyền lệnh bảo vệ
+- git:* — ignored inside fence
+```
+
+## Quyền lệnh bảo vệ
+<!-- leading comment -->
+- `GIT:Worktree-Clean` —   Clean   isolated\tworktree  
+* git:push: Push feature branch
+<!--
+- git:force-push — ignored multi-line comment
+-->
+- `mcp:GitHub::Create_Issue` – Open tracking issue
+- git:worktree-clean - Duplicate with different reason must be skipped
+
+## Definition of Done
+- [ ] Q1
+"; // i18n-allow
+        let crlf = lf.replace('\n', "\r\n");
+        let (ops_lf, sha_lf) = parse_protected_ops_section(lf).expect("valid LF ops");
+        let (ops_crlf, sha_crlf) = parse_protected_ops_section(&crlf).expect("valid CRLF ops");
+        assert_eq!(ops_lf, vec!["git:worktree-clean", "git:push", "mcp:github::create_issue"]);
+        assert_eq!(ops_crlf, ops_lf);
+        assert_eq!(sha_lf.as_deref(), Some("e9a906a1ac428afa237f7fa3fb62bbd0c18de5183d4f2661c73f7455ce92a50c"));
+        assert_eq!(sha_crlf, sha_lf);
+
+        let absent = "# PLAN\n## P1 — core\n- [ ] **T1.1** Work\n";
+        assert_eq!(parse_protected_ops_section(absent), Ok((Vec::new(), None)));
+
+        for empty_body in [
+            "## Quyền lệnh bảo vệ\nKhông có\n## Done\n", // i18n-allow
+            "## Quyền lệnh bảo vệ\n- (không có)\n## Done\n", // i18n-allow
+            "## Protected Operations\nNone\n",
+            "## Protected Operations\n* (none)\n<!-- comment -->\n```\n- git:* — fence\n```\n",
+        ] {
+            assert_eq!(parse_protected_ops_section(empty_body), Ok((Vec::new(), None)), "body={}", empty_body);
+        }
+    }
+
+    #[test]
+    fn test_parse_protected_ops_rejects_invalid_and_wires_verify_plan() {
+        let bad_cases = [
+            "## Quyền lệnh bảo vệ\n- git:* — wildcard\n", // i18n-allow
+            "## Protected Operations\n- mcp:all — all servers\n",
+            "## Protected Operations\n- mcp:github::* — wildcard tool\n",
+            "## Protected Operations\n- git:force-push — tier 1 force\n",
+            "## Protected Operations\n- git:delete-main — tier 1 delete\n",
+            "## Protected Operations\n- git:co-author — tier 1 trailer\n",
+            "## Protected Operations\n- mcp:curl — tier 1 curl\n",
+            "## Protected Operations\n- git:push — ok\n",
+            "## Protected Operations\n- git:push — Ủy\n",
+            "## Protected Operations\n- git:push\n",
+            "## Protected Operations\nplain text line\n",
+        ];
+        for case in bad_cases {
+            let res = parse_protected_ops_section(case);
+            assert!(res.is_err(), "expected error for: {}", case);
+        }
+
+        let tmp = env::temp_dir().join(format!("tdq_plan_ops_verify_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        write_f(&tmp, "src/mod_a.py", "def fn_a(x: int) -> int:\n    return x + 1\n");
+        let valid_plan = write_f(
+            &tmp,
+            "docs/tdq/plan/ops_ok.md",
+            "# PLAN\n## P1 — core\n- [ ] **T1.1** Work — Test: `pytest`\n  - Chạm: `src/mod_a.py`\n  - Ca góc hiểm & Assert:\n    - Tiêu chí: `assert fn_a(1) == 2`\n\n## Protected Operations\n- `git:worktree-clean` — Clean task worktree\n- `mcp:github` — Read and write issues\n", // i18n-allow
+        );
+        assert_eq!(run_plan_cmd(&["--verify-plan".into(), valid_plan.to_string_lossy().into()], &tmp), 0);
+
+        let bad_plan = write_f(
+            &tmp,
+            "docs/tdq/plan/ops_bad.md",
+            "# PLAN\n## P1 — core\n- [ ] **T1.1** Work — Test: `pytest`\n  - Chạm: `src/mod_a.py`\n  - Ca góc hiểm & Assert:\n    - Tiêu chí: `assert fn_a(1) == 2`\n\n## Quyền lệnh bảo vệ\n- `mcp:*` — Allow all MCP tools\n", // i18n-allow
+        );
+        assert_eq!(run_plan_cmd(&["--verify-plan".into(), bad_plan.to_string_lossy().into()], &tmp), 1);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_parse_protected_ops_multi_error_and_tilde_fence() {
+        let multi = "\
+## Quyền lệnh bảo vệ
+~~~text
+- git:* — skipped inside tilde fence
+## Definition of Done
+~~~
+- git:worktree-clean—Clean worktrees cleanly
+- git:bad — first error
+- mcp:all — second error
+## Definition of Done
+- [ ] item
+"; // i18n-allow
+        let errs = parse_protected_ops_section(multi).expect_err("expected multi errors");
+        assert_eq!(errs.len(), 2, "errs={:?}", errs);
+
+        let no_space_em = "## Protected Operations\n- git:worktree-clean—Clean worktrees cleanly\n";
+        let (ops, sha) = parse_protected_ops_section(no_space_em).expect("valid no-space em-dash");
+        assert_eq!(ops, vec!["git:worktree-clean"]);
+        assert_eq!(sha.as_ref().map(String::len), Some(64));
     }
 }
