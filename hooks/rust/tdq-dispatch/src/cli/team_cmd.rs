@@ -1866,49 +1866,144 @@ fn is_merged_into(project: &Path, nhanh: &str, tich_hop: &str) -> bool {
         .is_ok_and(|o| o.code == 0)
 }
 
-fn blocking_dir_reason(project: &Path, ma_task: &str, nhanh: &str, duong: &Path) -> Option<BlockingItem> {
-    let duong_s = duong.to_string_lossy().into_owned();
-    let base = |ly_do: &str, chi_tiet: Option<String>| BlockingItem {
+/// Return `true` when `rel_path` matches the immutable `--force-clean` secret denylist.
+pub(crate) fn is_secret_blocked_path(rel_path: &str) -> bool {
+    let trimmed = rel_path.trim();
+    let unquoted = trimmed.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(trimmed);
+    let normalized = unquoted.trim_end_matches(&['/', '\\'][..]);
+    let base = normalized.rsplit(&['/', '\\'][..]).next().unwrap_or("");
+    if base.is_empty() {
+        return false;
+    }
+    let low = base.to_ascii_lowercase();
+    low == ".env"
+        || low.starts_with(".env.")
+        || low.ends_with(".pem")
+        || low.ends_with(".key")
+        || low.ends_with(".p12")
+        || low.ends_with(".pfx")
+        || low.contains("secret")
+        || low.contains("credential")
+        || low.starts_with("id_rsa")
+        || low.starts_with("id_ed25519")
+}
+
+fn is_in_sweep_scope(goc_canon: &Path, duong: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(duong) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() {
+        return false;
+    }
+    let Ok(real) = fs::canonicalize(duong) else {
+        return false;
+    };
+    real != goc_canon && real.starts_with(goc_canon)
+}
+
+fn make_blocking(ma_task: &str, nhanh: &str, duong: &Path, ly_do: &str, chi_tiet: Option<String>) -> BlockingItem {
+    BlockingItem {
         ma_task: ma_task.to_string(),
-        duong_dan: duong_s.clone(),
+        duong_dan: duong.to_string_lossy().into_owned(),
         nhanh: nhanh.to_string(),
         ly_do: ly_do.to_string(),
         chi_tiet,
-    };
+    }
+}
+
+fn tracked_dirty_sample(stdout: &str) -> Vec<String> {
+    stdout
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with("?? "))
+        .take(5)
+        .filter_map(|l| l.get(3..).or(Some(l)).map(|s| s.trim().to_string()))
+        .collect()
+}
+
+fn secret_blocked_files(duong: &Path) -> Result<Vec<String>, String> {
+    let out = run_git_raw(duong, &["status", "--porcelain", "--ignored=matching"], false)?;
+    if out.code != 0 {
+        return Err(format!("git status --ignored failed ({})", out.code));
+    }
+    let mut found = Vec::new();
+    for line in out.stdout.lines() {
+        let Some(rest) = line.strip_prefix("?? ").or_else(|| line.strip_prefix("!! ")) else {
+            continue;
+        };
+        let raw = rest.trim();
+        let path_str = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(raw);
+        if is_secret_blocked_path(path_str) {
+            found.push(path_str.to_string());
+            if found.len() >= 5 {
+                break;
+            }
+        }
+    }
+    Ok(found)
+}
+
+fn force_clean_dir_reason(
+    project: &Path, ma_task: &str, nhanh: &str, duong: &Path, goc_canon: &Path,
+) -> Option<BlockingItem> {
+    if !is_in_sweep_scope(goc_canon, duong) {
+        return Some(make_blocking(ma_task, nhanh, duong, "git-tu-choi", Some("outside worktree scope or symlink".into())));
+    }
     if is_wt_locked(project, duong) {
-        return Some(base("khoa", None));
+        return Some(make_blocking(ma_task, nhanh, duong, "khoa", None));
+    }
+    let Ok(out) = run_git_raw(duong, &["status", "--porcelain"], false) else {
+        return Some(make_blocking(ma_task, nhanh, duong, "ban", Some("git status failed".into())));
+    };
+    if out.code != 0 {
+        return Some(make_blocking(ma_task, nhanh, duong, "ban", Some(format!("git status exited {}", out.code))));
+    }
+    let dirty = tracked_dirty_sample(&out.stdout);
+    if !dirty.is_empty() {
+        return Some(make_blocking(ma_task, nhanh, duong, "ban", Some(dirty.join(", "))));
+    }
+    match secret_blocked_files(duong) {
+        Err(err) => Some(make_blocking(ma_task, nhanh, duong, "bo-qua", Some(err))),
+        Ok(secrets) if !secrets.is_empty() => Some(make_blocking(ma_task, nhanh, duong, "bo-qua", Some(secrets.join(", ")))),
+        Ok(_) => None,
+    }
+}
+
+fn blocking_dir_reason(project: &Path, ma_task: &str, nhanh: &str, duong: &Path) -> Option<BlockingItem> {
+    if is_wt_locked(project, duong) {
+        return Some(make_blocking(ma_task, nhanh, duong, "khoa", None));
     }
     let st = run_git_raw(duong, &["status", "--porcelain"], false);
     if st.as_ref().is_err() || st.as_ref().is_ok_and(|o| o.code != 0 || !o.stdout.trim().is_empty()) {
-        return Some(base("ban", Some(dirty_files_sample(duong).join(", "))));
+        return Some(make_blocking(ma_task, nhanh, duong, "ban", Some(dirty_files_sample(duong).join(", "))));
     }
     let ignored = notable_ignored_files(duong);
     if !ignored.is_empty() {
-        return Some(base("bo-qua", Some(ignored.join(", "))));
+        return Some(make_blocking(ma_task, nhanh, duong, "bo-qua", Some(ignored.join(", "))));
+    }
+    None
+}
+
+fn blocking_full_reason_with(
+    project: &Path, ma_task: &str, nhanh: &str, duong: &Path, tich_hop: &str, goc_canon: &Path, force_clean: bool,
+) -> Option<BlockingItem> {
+    let dir_block = if force_clean {
+        force_clean_dir_reason(project, ma_task, nhanh, duong, goc_canon)
+    } else {
+        blocking_dir_reason(project, ma_task, nhanh, duong)
+    };
+    if dir_block.is_some() {
+        return dir_block;
+    }
+    if branch_exists(project, nhanh) && !is_merged_into(project, nhanh, tich_hop) {
+        return Some(make_blocking(ma_task, nhanh, duong, "chua-merge", None));
     }
     None
 }
 
 fn blocking_full_reason(
-    project: &Path,
-    ma_task: &str,
-    nhanh: &str,
-    duong: &Path,
-    tich_hop: &str,
+    project: &Path, ma_task: &str, nhanh: &str, duong: &Path, tich_hop: &str,
 ) -> Option<BlockingItem> {
-    if let Some(dir_block) = blocking_dir_reason(project, ma_task, nhanh, duong) {
-        return Some(dir_block);
-    }
-    if branch_exists(project, nhanh) && !is_merged_into(project, nhanh, tich_hop) {
-        return Some(BlockingItem {
-            ma_task: ma_task.to_string(),
-            duong_dan: duong.to_string_lossy().into_owned(),
-            nhanh: nhanh.to_string(),
-            ly_do: "chua-merge".to_string(),
-            chi_tiet: None,
-        });
-    }
-    None
+    blocking_full_reason_with(project, ma_task, nhanh, duong, tich_hop, Path::new(""), false)
 }
 
 fn remove_wt_dir(project: &Path, duong: &Path) -> Option<String> {
@@ -1933,19 +2028,19 @@ fn refusal_reason(project: &Path, ma_task: &str, nhanh: &str, duong: &Path, err:
     }
 }
 
-fn try_clean_worktree(
-    project: &Path,
-    slug: &str,
-    ma_task: &str,
-    nhanh: &str,
-    duong: &Path,
-    tich_hop: &str,
+fn try_clean_worktree_with(
+    project: &Path, slug: &str, ma_task: &str, nhanh: &str, duong: &Path, tich_hop: &str, goc_canon: &Path, force_clean: bool,
 ) -> Result<Option<BlockingItem>, String> {
-    if let Some(chan) = blocking_full_reason(project, ma_task, nhanh, duong, tich_hop) {
+    if let Some(chan) = blocking_full_reason_with(project, ma_task, nhanh, duong, tich_hop, goc_canon, force_clean) {
         log_team(&format!("keep {} — {}", ma_task, chan.ly_do));
         return Ok(Some(chan));
     }
-    if let Some(err) = remove_wt_dir(project, duong) {
+    let err_opt = if force_clean {
+        run_git_raw(duong, &["clean", "-fdx"], true).err().or_else(|| remove_wt_dir(project, duong))
+    } else {
+        remove_wt_dir(project, duong)
+    };
+    if let Some(err) = err_opt {
         log_team(&format!("keep {} — git refused: {}", ma_task, err));
         return Ok(Some(refusal_reason(project, ma_task, nhanh, duong, err)));
     }
@@ -1956,6 +2051,12 @@ fn try_clean_worktree(
     close_row(project, slug, ma_task, "merged")?;
     log_team(&format!("cleaned {} → worktree {} + branch {} removed", ma_task, duong.display(), nhanh));
     Ok(None)
+}
+
+fn try_clean_worktree(
+    project: &Path, slug: &str, ma_task: &str, nhanh: &str, duong: &Path, tich_hop: &str,
+) -> Result<Option<BlockingItem>, String> {
+    try_clean_worktree_with(project, slug, ma_task, nhanh, duong, tich_hop, Path::new(""), false)
 }
 
 fn print_suggestions(items: &[BlockingItem]) -> Result<(), String> {
@@ -2712,10 +2813,41 @@ fn age_days(tao_luc: &str) -> i64 {
     if now <= created { 0 } else { ((now - created) / 86_400) as i64 }
 }
 
+fn clean_one_sweep_row(
+    project: &Path,
+    row: &worktree_registry::WorktreeRow,
+    duong: &Path,
+    tich_hop: &str,
+    goc_canon: &Path,
+    force_clean: bool,
+    bytes: u64,
+    suggestions: &mut Vec<BlockingItem>,
+    total_bytes: &mut u64,
+) -> Result<(), String> {
+    let pooled = is_pooled_path(project, duong);
+    if let Some(chan) = try_clean_worktree_with(
+        project, &row.slug, &row.ma_task, &row.nhanh, duong, tich_hop, goc_canon, force_clean,
+    )? {
+        if pooled {
+            mark_pool_slot_status(project, duong, "quarantined", &row.slug, &row.ma_task, &row.nhanh)?;
+        }
+        suggestions.push(chan);
+        return Ok(());
+    }
+    println!("  cleaned: {}", row.ma_task);
+    *total_bytes -= bytes;
+    if pooled {
+        remove_pool_slot_by_path(project, duong)?;
+    }
+    Ok(())
+}
+
 fn sweep_row(
     project: &Path,
     row: &worktree_registry::WorktreeRow,
+    goc_canon: &Path,
     do_clean: bool,
+    force_clean: bool,
     warnings: &mut Vec<String>,
     suggestions: &mut Vec<BlockingItem>,
     total_bytes: &mut u64,
@@ -2737,21 +2869,51 @@ fn sweep_row(
         warnings.push(format!("WARNING: {} is {} days old (threshold {} days) — clean it up.", row.ma_task, tuoi, TRAN_TUOI_NGAY));
     }
     if do_clean {
-        if let Some(chan) = try_clean_worktree(project, &row.slug, &row.ma_task, &row.nhanh, duong, &tich_hop)? {
-            if is_pooled_path(project, duong) {
-                mark_pool_slot_status(project, duong, "quarantined", &row.slug, &row.ma_task, &row.nhanh)?;
-            }
-            suggestions.push(chan);
-        } else {
-            println!("  cleaned: {}", row.ma_task);
-            *total_bytes -= bytes;
-            if is_pooled_path(project, duong) {
-                remove_pool_slot_by_path(project, duong)?;
-            }
-        }
+        clean_one_sweep_row(project, row, duong, &tich_hop, goc_canon, force_clean, bytes, suggestions, total_bytes)?;
     } else if let Some(chan) = blocking_full_reason(project, &row.ma_task, &row.nhanh, duong, &tich_hop) {
         suggestions.push(chan);
     }
+    Ok(())
+}
+
+fn clean_untracked_worktree(
+    project: &Path,
+    w: &GitWtEntry,
+    goc_canon: &Path,
+    force_clean: bool,
+    suggestions: &mut Vec<BlockingItem>,
+) -> Result<(), String> {
+    let p = Path::new(&w.duong_dan);
+    let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    let pooled = is_pooled_path(project, p);
+    let dir_block = if force_clean {
+        force_clean_dir_reason(project, name, &w.nhanh, p, goc_canon)
+    } else {
+        blocking_dir_reason(project, name, &w.nhanh, p)
+    };
+    if let Some(chan) = dir_block {
+        if pooled {
+            mark_pool_slot_status(project, p, "quarantined", "", "", &w.nhanh)?;
+        }
+        suggestions.push(chan);
+        return Ok(());
+    }
+    let err_opt = if force_clean {
+        run_git_raw(p, &["clean", "-fdx"], true).err().or_else(|| remove_wt_dir(project, p))
+    } else {
+        remove_wt_dir(project, p)
+    };
+    if let Some(err) = err_opt {
+        if pooled {
+            mark_pool_slot_status(project, p, "quarantined", "", "", &w.nhanh)?;
+        }
+        suggestions.push(refusal_reason(project, name, &w.nhanh, p, err));
+        return Ok(());
+    }
+    if pooled {
+        remove_pool_slot_by_path(project, p)?;
+    }
+    println!("  cleaned: {}", w.duong_dan);
     Ok(())
 }
 
@@ -2760,15 +2922,16 @@ fn sweep_untracked_worktrees(
     goc_canon: &Path,
     known: &HashSet<PathBuf>,
     do_clean: bool,
+    force_clean: bool,
     suggestions: &mut Vec<BlockingItem>,
 ) -> Result<(), String> {
     let all = list_git_worktrees(project)?;
     let (mut ngoai, mut la) = (Vec::new(), Vec::new());
     for w in all.into_iter().skip(1) {
-        let real = canon_or_abs(Path::new(&w.duong_dan));
-        if !real.starts_with(goc_canon) {
+        let p = Path::new(&w.duong_dan);
+        if !is_in_sweep_scope(goc_canon, p) {
             ngoai.push(w.duong_dan);
-        } else if !known.contains(&real) {
+        } else if !known.contains(&canon_or_abs(p)) {
             la.push(w);
         }
     }
@@ -2776,29 +2939,13 @@ fn sweep_untracked_worktrees(
         println!("\nIn scope, no ledger row:");
         for w in la {
             println!("  {}", w.duong_dan);
-            if !do_clean {
-                continue;
-            }
-            let p = Path::new(&w.duong_dan);
-            let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-            if let Some(chan) = blocking_dir_reason(project, name, &w.nhanh, p) {
-                if is_pooled_path(project, p) {
-                    mark_pool_slot_status(project, p, "quarantined", "", "", &w.nhanh)?;
-                }
-                suggestions.push(chan);
-            } else if let Some(err) = remove_wt_dir(project, p) {
-                if is_pooled_path(project, p) {
-                    mark_pool_slot_status(project, p, "quarantined", "", "", &w.nhanh)?;
-                }
-                suggestions.push(refusal_reason(project, name, &w.nhanh, p, err));
-            } else {
-                if is_pooled_path(project, p) {
-                    remove_pool_slot_by_path(project, p)?;
-                }
-                println!("  cleaned: {}", w.duong_dan);
+            if do_clean {
+                clean_untracked_worktree(project, &w, goc_canon, force_clean, suggestions)?;
             }
         }
-        run_git_raw(project, &["worktree", "prune"], true)?;
+        if do_clean {
+            run_git_raw(project, &["worktree", "prune"], true)?;
+        }
     }
     if !ngoai.is_empty() {
         println!("\nOut of scope (listed only, never removed — they live outside {}):", goc_canon.display());
@@ -2809,11 +2956,7 @@ fn sweep_untracked_worktrees(
     Ok(())
 }
 
-fn cmd_sweep(project: &Path, do_clean: bool) -> Result<i32, String> {
-    if !is_git_repo(project) {
-        return Err("This directory is not a git repo.".to_string());
-    }
-    let goc_canon = canon_or_abs(&worktree_root_dir(project)?);
+fn collect_open_rows_for_sweep(project: &Path) -> Result<Vec<worktree_registry::WorktreeRow>, String> {
     let mut con_lai = Vec::new();
     let mut da_dong = 0usize;
     for row in open_rows(project, None) {
@@ -2829,17 +2972,29 @@ fn cmd_sweep(project: &Path, do_clean: bool) -> Result<i32, String> {
     if da_dong > 0 {
         run_git_raw(project, &["worktree", "prune"], true)?;
     }
+    Ok(con_lai)
+}
+
+fn cmd_sweep(project: &Path, do_clean: bool, force_clean: bool) -> Result<i32, String> {
+    if force_clean && !do_clean {
+        return Err("--force-clean requires --clean.".to_string());
+    }
+    if !is_git_repo(project) {
+        return Err("This directory is not a git repo.".to_string());
+    }
+    let goc_canon = canon_or_abs(&worktree_root_dir(project)?);
+    let con_lai = collect_open_rows_for_sweep(project)?;
     println!("| Task | Request | Path | Age (days) | Size (MB) | Clean? | Merged? |");
     println!("|---|---|---|---|---|---|---|");
     let (mut warnings, mut suggestions, mut total_bytes) = (Vec::new(), Vec::new(), 0u64);
     for row in &con_lai {
-        sweep_row(project, row, do_clean, &mut warnings, &mut suggestions, &mut total_bytes)?;
+        sweep_row(project, row, &goc_canon, do_clean, force_clean, &mut warnings, &mut suggestions, &mut total_bytes)?;
     }
     if con_lai.is_empty() {
         println!("(the ledger holds no open worktree)");
     }
     let known: HashSet<PathBuf> = con_lai.iter().filter_map(|r| r.duong_dan.as_deref()).map(|p| canon_or_abs(Path::new(p))).collect();
-    sweep_untracked_worktrees(project, &goc_canon, &known, do_clean, &mut suggestions)?;
+    sweep_untracked_worktrees(project, &goc_canon, &known, do_clean, force_clean, &mut suggestions)?;
     if do_clean {
         reconcile_pool_after_clean(project)?;
     }
@@ -3933,7 +4088,10 @@ fn parse_flags_and_pos(args: &[String]) -> Result<ParsedCliArgs, String> {
     let mut i = 0usize;
     while i < args.len() {
         let a = &args[i];
-        if matches!(a.as_str(), "--json" | "--clean" | "--don" | "--reuse" | "-h" | "--help") {
+        if matches!(
+            a.as_str(),
+            "--json" | "--clean" | "--don" | "--force-clean" | "--don-manh" | "--reuse" | "-h" | "--help"
+        ) {
             bools.insert(a.clone());
             i += 1;
         } else if let Some(rest) = a.strip_prefix("--") {
@@ -3962,7 +4120,7 @@ fn validate_allowed_flags(cmd: &str, vals: &HashMap<String, String>, bools: &Has
         _ => &[],
     };
     let allowed_bools: &[&str] = match cmd {
-        "sweep" => &["--clean", "--don"],
+        "sweep" => &["--clean", "--don", "--force-clean", "--don-manh"],
         "open" | "merge" | "clean" => &["--reuse"],
         "validate-handoff" | "blackboard" | "evidence" => &["--json"],
         _ => &[],
@@ -3986,7 +4144,11 @@ fn dispatch_parsed_cmd(project: &Path, cmd: &str, pos: &[String], vals: &HashMap
         "merge" => cmd_merge_with(project, pos.first().ok_or("missing task")?.as_str(), bools.contains("--reuse")),
         "resolve" => cmd_resolve(project, pos.first().ok_or("missing task")?.as_str()),
         "clean" => cmd_clean(project, pos.first().map(String::as_str)),
-        "sweep" => cmd_sweep(project, bools.contains("--clean") || bools.contains("--don")),
+        "sweep" => cmd_sweep(
+            project,
+            bools.contains("--clean") || bools.contains("--don"),
+            bools.contains("--force-clean") || bools.contains("--don-manh"),
+        ),
         "packet" => {
             let fmt = vals.get("format").map(String::as_str).unwrap_or("md");
             if !matches!(fmt, "md" | "json") { return Err(format!("invalid --format '{}'", fmt)); }
@@ -4428,18 +4590,18 @@ mod tests {
         git_ok(&slot2, &["commit", "-m", "t1.3"]);
         assert_eq!(cmd_merge_with(&repo, "T1.3", true).unwrap(), 0);
         assert!(slot2.is_dir());
-        assert_eq!(cmd_sweep(&repo, true).unwrap(), 1); // quarantined slot-1 blocks clean exit
+        assert_eq!(cmd_sweep(&repo, true, false).unwrap(), 1); // quarantined slot-1 blocks clean exit
         assert!(slot1.join(".env").is_file());
         assert!(!slot2.exists());
         fs::remove_file(slot1.join(".env")).unwrap();
-        assert_eq!(cmd_sweep(&repo, true).unwrap(), 0);
+        assert_eq!(cmd_sweep(&repo, true, false).unwrap(), 0);
         assert!(!slot1.exists());
 
         // Regression QC1.2: (a) sweep --clean marks blocked pooled slot quarantined in worktree-pool.json
         assert_eq!(cmd_open_with(&repo, "T1.1", true).unwrap(), 0);
         let qslot = active_worktree_dir(&repo, slug, "T1.1").unwrap();
         fs::write(qslot.join(".env"), "KEEP=1\n").unwrap();
-        assert_eq!(cmd_sweep(&repo, true).unwrap(), 1);
+        assert_eq!(cmd_sweep(&repo, true, false).unwrap(), 1);
         let qpool: Value = serde_json::from_str(&fs::read_to_string(repo.join(".tdq-runtime/worktree-pool.json")).unwrap()).unwrap();
         assert_eq!(qpool["slots"][0]["status"], "quarantined");
         fs::remove_file(qslot.join(".env")).unwrap();
@@ -4471,6 +4633,231 @@ mod tests {
         fs::write(repo.join(".tdq-runtime/worktree-pool.json"), "{corrupt-json").unwrap();
         assert!(cmd_open_with(&repo, "T1.3", true).is_err());
         assert_eq!(fs::read_to_string(repo.join(".tdq-runtime/worktree-pool.json")).unwrap(), "{corrupt-json");
+
+        let _ = fs::remove_dir_all(repo.parent().unwrap());
+    }
+
+    #[test]
+    fn test_is_secret_blocked_path_denylist_parity() {
+        for blocked in [
+            ".env",
+            "config/.ENV",
+            ".env.local",
+            "sub/.env.production",
+            "server.pem",
+            "certs/KEY.PEM",
+            "private.key",
+            "bundle.p12",
+            "cert.PFX",
+            "my_secret.txt",
+            "secrets/",
+            "credentials.json",
+            "api_credential.yaml",
+            "id_rsa",
+            "id_rsa.pub",
+            ".ssh/id_ed25519",
+            "id_ed25519_work",
+        ] {
+            assert!(is_secret_blocked_path(blocked), "expected secret block: {}", blocked);
+        }
+        for safe in [
+            ".venv/",
+            "target/",
+            "node_modules/",
+            "build/out.o",
+            ".envrc",
+            "src/main.rs",
+            "\"target/\"",
+            "",
+        ] {
+            assert!(!is_secret_blocked_path(safe), "unexpected secret block: {}", safe);
+        }
+    }
+
+    #[test]
+    fn test_sweep_force_clean_flag_validation_and_requires_clean() {
+        for flag in ["--force-clean", "--don-manh"] {
+            let parsed = parse_flags_and_pos(&[flag.to_string()]).unwrap();
+            assert!(parsed.bools.contains(flag));
+            assert!(validate_allowed_flags("sweep", &parsed.vals, &parsed.bools).is_ok());
+            assert!(validate_allowed_flags("open", &parsed.vals, &parsed.bools).is_err());
+        }
+        let tmp = env::temp_dir().join(format!("tdq_fc_req_clean_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let err = cmd_sweep(&tmp, false, true).unwrap_err();
+        assert_eq!(err, "--force-clean requires --clean.");
+        assert_eq!(run_team_cmd(&["sweep".into(), "--force-clean".into()], &tmp), 1);
+        assert_eq!(run_team_cmd(&["soat".into(), "--don-manh".into()], &tmp), 1);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    fn setup_force_clean_repo(name: &str, slug: &str, tasks_md: &str) -> PathBuf {
+        let dummy = env::temp_dir();
+        let repo = setup_pool_cache_repo(name, slug, tasks_md, &dummy);
+        fs::write(repo.join(".gitignore"), ".env\n.env.*\n*.pem\n*.key\n.venv/\ntarget/\n.tdq-worktrees/\n.tdq-runtime/\n").unwrap();
+        git_ok(&repo, &["add", ".gitignore"]);
+        git_ok(&repo, &["commit", "-m", "ignore caches and secrets"]);
+        repo
+    }
+
+    #[test]
+    fn test_sweep_force_clean_removes_merged_caches_and_keeps_7_fields() {
+        let slug = "2026-12-05-fc-clean";
+        let plan = "# PLAN — fc clean\n\n## P1 — par\n\
+            - [ ] **T1.1** (e5m) task 1 — Test: `echo ok`\n  - Chạm: `src/f1.txt`\n\
+            - [ ] **T1.2** (e5m) task 2 — Test: `echo ok`\n  - Chạm: `src/f2.txt`\n";
+        let repo = setup_force_clean_repo("tdq_fc_clean_rs", slug, plan);
+
+        assert_eq!(cmd_open_with(&repo, "T1.1", false).unwrap(), 0);
+        let wt1 = active_worktree_dir(&repo, slug, "T1.1").unwrap();
+        fs::write(wt1.join("src/f1.txt"), "done\n").unwrap();
+        git_ok(&wt1, &["add", "src/f1.txt"]);
+        git_ok(&wt1, &["commit", "-m", "t1.1"]);
+        let tich_hop = worktree_dir_for(&repo, slug, "tich-hop").unwrap();
+        git_ok(&tich_hop, &["merge", "--no-ff", "-m", "merge t1.1", &format!("tdq/{}/t1.1", slug)]);
+
+        fs::create_dir_all(wt1.join(".venv/lib")).unwrap();
+        fs::write(wt1.join(".venv/lib/cacert.pem"), "bundled\n").unwrap();
+        fs::create_dir_all(wt1.join("target/debug")).unwrap();
+        fs::write(wt1.join("target/debug/app.bin"), "bin\n").unwrap();
+        fs::write(wt1.join("scratch.tmp"), "untracked-ok\n").unwrap();
+
+        // Without --force-clean, target/ blocks sweep --clean with exit 1
+        assert_eq!(cmd_sweep(&repo, true, false).unwrap(), 1);
+        assert!(wt1.is_dir());
+
+        // With --force-clean, merged worktree with .venv/ + target/ is removed cleanly
+        assert_eq!(cmd_sweep(&repo, true, true).unwrap(), 0);
+        assert!(!wt1.exists());
+        assert!(!tich_hop.exists());
+
+        let wt_json: Value = serde_json::from_str(&fs::read_to_string(repo.join("docs/tdq/worktrees.json")).unwrap()).unwrap();
+        let rows = wt_json["dong"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].as_object().unwrap().len(), 7);
+        assert_eq!(rows[0]["trang_thai"], "dong");
+
+        let _ = fs::remove_dir_all(repo.parent().unwrap());
+    }
+
+    #[test]
+    fn test_sweep_force_clean_blocks_secrets_and_unmerged() {
+        let slug = "2026-12-05-fc-sec";
+        let plan = "# PLAN — fc sec\n\n## P1 — par\n\
+            - [ ] **T1.1** (e5m) task 1 — Test: `echo ok`\n  - Chạm: `src/f1.txt`\n\
+            - [ ] **T1.2** (e5m) task 2 — Test: `echo ok`\n  - Chạm: `src/f2.txt`\n";
+        let repo = setup_force_clean_repo("tdq_fc_sec_rs", slug, plan);
+
+        assert_eq!(cmd_open_with(&repo, "T1.1", true).unwrap(), 0);
+        let wt1 = active_worktree_dir(&repo, slug, "T1.1").unwrap();
+        fs::write(wt1.join("src/f1.txt"), "one\n").unwrap();
+        git_ok(&wt1, &["add", "src/f1.txt"]);
+        git_ok(&wt1, &["commit", "-m", "t1.1"]);
+        let tich_hop = worktree_dir_for(&repo, slug, "tich-hop").unwrap();
+        git_ok(&tich_hop, &["merge", "--no-ff", "-m", "merge t1.1", &format!("tdq/{}/t1.1", slug)]);
+        fs::create_dir_all(wt1.join("nested")).unwrap();
+        fs::write(wt1.join("nested/.env"), "TOKEN=keep\n").unwrap();
+        fs::write(wt1.join("cert.pem"), "CERT\n").unwrap();
+
+        assert_eq!(cmd_open_with(&repo, "T1.2", false).unwrap(), 0);
+        let wt2 = active_worktree_dir(&repo, slug, "T1.2").unwrap();
+        fs::write(wt2.join("src/f2.txt"), "unmerged\n").unwrap();
+        git_ok(&wt2, &["add", "src/f2.txt"]);
+        git_ok(&wt2, &["commit", "-m", "t1.2"]);
+        fs::create_dir_all(wt2.join("target")).unwrap();
+        fs::write(wt2.join("target/keep.o"), "obj\n").unwrap();
+
+        assert_eq!(cmd_sweep(&repo, true, true).unwrap(), 1);
+        assert!(wt1.join("nested/.env").is_file());
+        assert!(wt1.join("cert.pem").is_file());
+        assert!(wt2.join("target/keep.o").is_file());
+        let pool: Value = serde_json::from_str(&fs::read_to_string(repo.join(".tdq-runtime/worktree-pool.json")).unwrap()).unwrap();
+        assert_eq!(pool["slots"][0]["status"], "quarantined");
+
+        fs::remove_file(wt1.join("nested/.env")).unwrap();
+        fs::remove_file(wt1.join("cert.pem")).unwrap();
+        let parsed = parse_flags_and_pos(&["--don".into(), "--don-manh".into()]).unwrap();
+        assert_eq!(dispatch_parsed_cmd(&repo, "sweep", &parsed.pos, &parsed.vals, &parsed.bools).unwrap(), 0);
+        assert!(!wt1.exists());
+        assert!(wt2.is_dir());
+
+        let _ = fs::remove_dir_all(repo.parent().unwrap());
+    }
+
+    #[test]
+    fn test_sweep_force_clean_blocks_tracked_dirty_and_locked() {
+        let slug = "2026-12-05-fc-dirty-lock";
+        let plan = "# PLAN — fc dirty lock\n\n## P1 — par\n\
+            - [ ] **T1.1** (e5m) task 1 — Test: `echo ok`\n  - Chạm: `src/f1.txt`\n";
+        let repo = setup_force_clean_repo("tdq_fc_dirty_lock_rs", slug, plan);
+
+        assert_eq!(cmd_open_with(&repo, "T1.1", false).unwrap(), 0);
+        let wt1 = active_worktree_dir(&repo, slug, "T1.1").unwrap();
+        fs::write(wt1.join("README.md"), "tracked dirty\n").unwrap();
+        assert_eq!(cmd_sweep(&repo, true, true).unwrap(), 1);
+        assert!(wt1.is_dir());
+
+        git_ok(&wt1, &["checkout", "--", "README.md"]);
+        git_ok(&repo, &["worktree", "lock", &wt1.to_string_lossy()]);
+        assert_eq!(cmd_sweep(&repo, true, true).unwrap(), 0);
+        assert!(wt1.is_dir());
+
+        git_ok(&repo, &["worktree", "unlock", &wt1.to_string_lossy()]);
+        assert_eq!(cmd_sweep(&repo, true, true).unwrap(), 0);
+        assert!(!wt1.exists());
+
+        let _ = fs::remove_dir_all(repo.parent().unwrap());
+    }
+
+    #[test]
+    fn test_sweep_force_clean_untracked_dir_caches_and_secret_block() {
+        let slug = "2026-12-05-fc-untracked";
+        let plan = "# PLAN — fc untracked\n\n## P1 — par\n\
+            - [ ] **T1.1** (e5m) task 1 — Test: `echo ok`\n  - Chạm: `src/f1.txt`\n";
+        let repo = setup_force_clean_repo("tdq_fc_untracked_rs", slug, plan);
+
+        let extra_wt = worktree_dir_for(&repo, slug, "extra-untracked").unwrap();
+        git_ok(&repo, &["branch", "tdq/extra-br", "dev"]);
+        git_ok(&repo, &["worktree", "add", &extra_wt.to_string_lossy(), "tdq/extra-br"]);
+        fs::create_dir_all(extra_wt.join("target")).unwrap();
+        fs::write(extra_wt.join("target/cache.o"), "x\n").unwrap();
+        fs::write(extra_wt.join("id_rsa"), "PRIVATE\n").unwrap();
+
+        assert_eq!(cmd_sweep(&repo, true, true).unwrap(), 1);
+        assert!(extra_wt.join("id_rsa").is_file());
+        fs::remove_file(extra_wt.join("id_rsa")).unwrap();
+        assert_eq!(cmd_sweep(&repo, true, true).unwrap(), 0);
+        assert!(!extra_wt.exists());
+
+        let _ = fs::remove_dir_all(repo.parent().unwrap());
+    }
+
+    #[test]
+    fn test_sweep_force_clean_fails_closed_on_bad_git_and_out_of_scope() {
+        let slug = "2026-12-05-fc-failclosed";
+        let plan = "# PLAN — fc failclosed\n\n## P1 — par\n\
+            - [ ] **T1.1** (e5m) task 1 — Test: `echo ok`\n  - Chạm: `src/f1.txt`\n";
+        let repo = setup_force_clean_repo("tdq_fc_failclosed_rs", slug, plan);
+
+        let outside = repo.parent().unwrap().join("outside_wt");
+        git_ok(&repo, &["branch", "outside-br", "dev"]);
+        git_ok(&repo, &["worktree", "add", &outside.to_string_lossy(), "outside-br"]);
+        fs::create_dir_all(outside.join("target")).unwrap();
+        fs::write(outside.join("target/keep.txt"), "keep\n").unwrap();
+        open_row(&repo, slug, "T1.1", "outside-br", &outside.to_string_lossy(), None).unwrap();
+
+        let _ = cmd_sweep(&repo, true, true).unwrap();
+        assert!(outside.join("target/keep.txt").is_file(), "outside scope must never be cleaned");
+
+        // Corrupt .git pointer inside an in-scope worktree -> git status fails closed -> kept & rc=1
+        let in_scope = worktree_dir_for(&repo, slug, "bad-git").unwrap();
+        fs::create_dir_all(&in_scope).unwrap();
+        fs::write(in_scope.join(".git"), "gitdir: /nonexistent/path\n").unwrap();
+        fs::write(in_scope.join("payload.txt"), "must stay\n").unwrap();
+        open_row(&repo, slug, "T1.2", "tdq/s/t1.2", &in_scope.to_string_lossy(), None).unwrap();
+        assert_eq!(cmd_sweep(&repo, true, true).unwrap(), 1);
+        assert!(in_scope.join("payload.txt").is_file());
 
         let _ = fs::remove_dir_all(repo.parent().unwrap());
     }
