@@ -254,6 +254,14 @@ pub enum GitPolicyViolation {
     CoAuthoredTrailer,
 }
 
+/// Git policy violation enriched with extracted target directory or static loop glob.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitPolicyEvent {
+    pub violation: GitPolicyViolation,
+    pub target_dir: Option<String>,
+    pub loop_glob: Option<String>,
+}
+
 impl GitPolicyViolation {
     /// Required per-turn grant key (`None` means unconditionally forbidden).
     pub fn required_grant(self) -> Option<&'static str> {
@@ -328,22 +336,80 @@ pub fn skip_command_wrappers(tokens: &[String]) -> &[String] {
     &tokens[i..]
 }
 
-fn parse_git_subcommand(args: &[String]) -> Option<(&str, &[String])> {
+fn is_git_arg_option(tok: &str) -> bool {
+    matches!(
+        tok,
+        "-C" | "-c"
+            | "--git-dir"
+            | "--work-tree"
+            | "--namespace"
+            | "--super-prefix"
+            | "--config-env"
+    )
+}
+
+fn is_abs_path_like(p: &str) -> bool {
+    let b = p.as_bytes();
+    p.starts_with('/')
+        || p.starts_with('\\')
+        || (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':')
+}
+
+fn resolve_git_target_dir(c_dirs: &[&str], work_trees: &[&str]) -> Option<String> {
+    if c_dirs.is_empty() && work_trees.is_empty() {
+        return None;
+    }
+    if (!c_dirs.is_empty() && !work_trees.is_empty()) || work_trees.len() > 1 {
+        return Some(format!(
+            "__ambiguous_target__:C=[{}];work-tree=[{}]",
+            c_dirs.join(","),
+            work_trees.join(",")
+        ));
+    }
+    if let [wt] = work_trees {
+        return Some((*wt).to_string());
+    }
+    let mut joined = c_dirs[0].to_string();
+    for &step in &c_dirs[1..] {
+        if joined.is_empty() || step.is_empty() || is_abs_path_like(step) {
+            return Some(format!("__ambiguous_c__:{}", c_dirs.join(",")));
+        }
+        let trimmed = joined.trim_end_matches(['/', '\\']);
+        joined = if trimmed.is_empty() {
+            format!("/{}", step)
+        } else {
+            format!("{}/{}", trimmed, step)
+        };
+    }
+    Some(joined)
+}
+
+fn parse_git_subcommand_with_target(args: &[String]) -> Option<(&str, &[String], Option<String>)> {
     let mut i = 0;
+    let mut c_dirs: Vec<&str> = Vec::new();
+    let mut work_trees: Vec<&str> = Vec::new();
     while i < args.len() {
         let tok = args[i].as_str();
         if !tok.starts_with('-') || tok == "--" {
             break;
         }
-        if matches!(
-            tok,
-            "-C" | "-c"
-                | "--git-dir"
-                | "--work-tree"
-                | "--namespace"
-                | "--super-prefix"
-                | "--config-env"
-        ) {
+        if tok == "-C" {
+            if let Some(val) = args.get(i + 1) {
+                c_dirs.push(val.as_str());
+            }
+            i += 2;
+        } else if let Some(val) = tok.strip_prefix("-C") {
+            c_dirs.push(val);
+            i += 1;
+        } else if tok == "--work-tree" {
+            if let Some(val) = args.get(i + 1) {
+                work_trees.push(val.as_str());
+            }
+            i += 2;
+        } else if let Some(val) = tok.strip_prefix("--work-tree=") {
+            work_trees.push(val);
+            i += 1;
+        } else if is_git_arg_option(tok) {
             i += 2;
         } else {
             i += 1;
@@ -353,7 +419,12 @@ fn parse_git_subcommand(args: &[String]) -> Option<(&str, &[String])> {
     if sub.starts_with('-') {
         return None;
     }
-    Some((sub, &args[i + 1..]))
+    Some((sub, &args[i + 1..], resolve_git_target_dir(&c_dirs, &work_trees)))
+}
+
+fn parse_git_subcommand(args: &[String]) -> Option<(&str, &[String])> {
+    let (sub, rest, _) = parse_git_subcommand_with_target(args)?;
+    Some((sub, rest))
 }
 
 fn has_ai_trailer(args: &[String]) -> bool {
@@ -420,8 +491,7 @@ fn is_force_push_args(args: &[String]) -> bool {
     false
 }
 
-fn classify_git_tokens(args: &[String]) -> Option<GitPolicyViolation> {
-    let (subcmd, rest) = parse_git_subcommand(args)?;
+fn classify_git_subcommand(subcmd: &str, rest: &[String]) -> Option<GitPolicyViolation> {
     let sub = subcmd.to_ascii_lowercase();
     if has_ai_trailer(rest) {
         return Some(GitPolicyViolation::CoAuthoredTrailer);
@@ -444,6 +514,159 @@ fn classify_git_tokens(args: &[String]) -> Option<GitPolicyViolation> {
         }
         _ => None,
     }
+}
+
+fn classify_git_tokens(args: &[String]) -> Option<GitPolicyViolation> {
+    let (subcmd, rest) = parse_git_subcommand(args)?;
+    classify_git_subcommand(subcmd, rest)
+}
+
+#[derive(Debug, Clone)]
+struct LoopFrame {
+    var: Option<String>,
+    glob: Option<String>,
+    seen_do: bool,
+}
+
+fn is_valid_shell_var(name: &str) -> bool {
+    let b = name.as_bytes();
+    !b.is_empty()
+        && (b[0].is_ascii_alphabetic() || b[0] == b'_')
+        && b.iter().all(|&c| c.is_ascii_alphanumeric() || c == b'_')
+}
+
+fn is_valid_loop_glob(glob: &str) -> bool {
+    !glob.is_empty()
+        && !glob.chars().any(char::is_whitespace)
+        && !glob.contains("..")
+        && !glob
+            .bytes()
+            .any(|b| matches!(b, b'$' | b'`' | b';' | b'|' | b'&' | b'<' | b'>'))
+}
+
+fn parse_for_frame(toks: &[String]) -> LoopFrame {
+    let var = toks.get(1).filter(|v| is_valid_shell_var(v)).cloned();
+    let glob = if var.is_some()
+        && toks.len() == 4
+        && toks[2] == "in"
+        && is_valid_loop_glob(&toks[3])
+    {
+        Some(toks[3].clone())
+    } else {
+        None
+    };
+    LoopFrame {
+        var,
+        glob,
+        seen_do: false,
+    }
+}
+
+fn match_loop_var(raw: &str, var: &str) -> bool {
+    let stripped = raw.trim_matches(|c| c == '"' || c == '\'');
+    stripped.strip_prefix('$').is_some_and(|rest| {
+        rest == var
+            || rest
+                .strip_prefix('{')
+                .and_then(|s| s.strip_suffix('}'))
+                == Some(var)
+    })
+}
+
+fn resolve_loop_target(
+    target_dir: Option<String>,
+    stack: &[LoopFrame],
+) -> (Option<String>, Option<String>) {
+    let Some(dir) = target_dir else {
+        return (None, None);
+    };
+    for frame in stack.iter().rev() {
+        if let Some(var) = frame.var.as_deref() {
+            if frame.seen_do && match_loop_var(&dir, var) {
+                return match &frame.glob {
+                    Some(glob) => (None, Some(glob.clone())),
+                    None => (Some(dir), None),
+                };
+            }
+        }
+    }
+    (Some(dir), None)
+}
+
+fn classify_git_event_tokens(args: &[String], stack: &[LoopFrame]) -> Option<GitPolicyEvent> {
+    let (subcmd, rest, raw_target) = parse_git_subcommand_with_target(args)?;
+    let violation = classify_git_subcommand(subcmd, rest)?;
+    let (target_dir, loop_glob) = resolve_loop_target(raw_target, stack);
+    Some(GitPolicyEvent {
+        violation,
+        target_dir,
+        loop_glob,
+    })
+}
+
+fn step_loop_segment<'a>(toks: &'a [String], stack: &mut Vec<LoopFrame>) -> &'a [String] {
+    let mut idx = 0;
+    while idx < toks.len() {
+        match toks[idx].as_str() {
+            "do" => {
+                if let Some(top) = stack.last_mut() {
+                    top.seen_do = true;
+                }
+                idx += 1;
+            }
+            "done" => {
+                stack.pop();
+                idx += 1;
+            }
+            "then" | "else" | "!" | "{" => idx += 1,
+            _ => break,
+        }
+    }
+    match toks.get(idx).map(String::as_str) {
+        Some("for") => {
+            stack.push(parse_for_frame(&toks[idx..]));
+            &[]
+        }
+        Some("while" | "until") => {
+            stack.push(LoopFrame {
+                var: None,
+                glob: None,
+                seen_do: false,
+            });
+            &toks[idx + 1..]
+        }
+        Some("if" | "elif") => &toks[idx + 1..],
+        _ => &toks[idx..],
+    }
+}
+
+fn collect_git_events_at_level(cmd: &str, depth: usize, out: &mut Vec<GitPolicyEvent>) {
+    let mut loop_stack: Vec<LoopFrame> = Vec::new();
+    for seg in split_shell_segments(cmd, true) {
+        let toks = tokenize_command(&seg);
+        let eff_toks = step_loop_segment(&toks, &mut loop_stack);
+        let cmd_toks = skip_command_wrappers(eff_toks);
+        if !cmd_toks.is_empty() && cmd_basename_no_exe(&cmd_toks[0]) == "git" {
+            if let Some(ev) = classify_git_event_tokens(&cmd_toks[1..], &loop_stack) {
+                if !out.contains(&ev) {
+                    out.push(ev);
+                }
+            }
+        }
+        if depth < 4 {
+            for sub in extract_shell_subcommands(&seg) {
+                collect_git_events_at_level(&sub, depth + 1, out);
+            }
+        }
+    }
+}
+
+/// Collect all git policy events with target directory or safe loop glob metadata.
+pub fn collect_git_policy_events(raw_cmd: &str) -> Vec<GitPolicyEvent> {
+    let cleaned = strip_powershell_herestrings(raw_cmd);
+    let mut out = Vec::new();
+    collect_git_events_at_level(&cleaned, 0, &mut out);
+    out
 }
 
 fn collect_git_violations_depth(part: &str, depth: usize, out: &mut Vec<GitPolicyViolation>) {
@@ -1363,6 +1586,15 @@ impl ParsedCommand {
         out
     }
 
+    pub fn collect_git_policy_events(&self) -> Vec<GitPolicyEvent> {
+        if !self.has_git_hint {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        collect_git_events_at_level(&self.cleaned, 0, &mut out);
+        out
+    }
+
     pub fn inspect_command_safety(&self, violations: &[GitPolicyViolation]) -> Option<CommandSafetyViolation> {
         if violations.contains(&GitPolicyViolation::CoAuthoredTrailer) {
             return Some(CommandSafetyViolation::CoAuthoredTrailer);
@@ -1921,5 +2153,110 @@ mod tests {
         assert!(!is_rtk_candidate_command("ls -Force 2>&1"));
         assert!(is_rtk_candidate_command("git diff HEAD~1"));
         assert!(is_rtk_candidate_command("cargo test --quiet"));
+    }
+
+    #[test]
+    fn test_t13_git_policy_events_target_dir_and_compound_split() {
+        let events = collect_git_policy_events("git -C wt1 clean -fd && git reset --hard");
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].violation, GitPolicyViolation::CleanForceNeedsApproval);
+        assert_eq!(events[0].target_dir.as_deref(), Some("wt1"));
+        assert_eq!(events[0].loop_glob, None);
+        assert_eq!(events[1].violation, GitPolicyViolation::ResetHardNeedsApproval);
+        assert_eq!(events[1].target_dir, None);
+
+        let wt_eq = collect_git_policy_events("git --work-tree=/tmp/wt clean -fd");
+        assert_eq!(wt_eq[0].target_dir.as_deref(), Some("/tmp/wt"));
+
+        let attached_and_sp = collect_git_policy_events(
+            "git -Cwt1 clean -fd && git --work-tree /tmp/wt2 reset --hard",
+        );
+        assert_eq!(attached_and_sp.len(), 2);
+        assert_eq!(attached_and_sp[0].target_dir.as_deref(), Some("wt1"));
+        assert_eq!(attached_and_sp[1].target_dir.as_deref(), Some("/tmp/wt2"));
+
+        let multi_c = collect_git_policy_events("git -C .tdq-worktrees -C req-1/wt1 clean -fd");
+        assert_eq!(multi_c[0].target_dir.as_deref(), Some(".tdq-worktrees/req-1/wt1"));
+
+        let ambig = collect_git_policy_events("git -C wt1 --work-tree=/tmp/wt2 clean -fd");
+        assert!(ambig[0].target_dir.is_some());
+        assert_ne!(ambig[0].target_dir.as_deref(), Some("wt1"));
+    }
+
+    #[test]
+    fn test_t13_git_policy_events_safe_for_loop() {
+        let sweep_cmd = r#"for d in .tdq-worktrees/req-1/*; do [ -d "$d" ] && git -C "$d" clean -fdx; done && tdq team sweep --clean"#;
+        let evs = collect_git_policy_events(sweep_cmd);
+        assert_eq!(
+            evs,
+            vec![GitPolicyEvent {
+                violation: GitPolicyViolation::CleanForceNeedsApproval,
+                target_dir: None,
+                loop_glob: Some(".tdq-worktrees/req-1/*".to_string()),
+            }]
+        );
+        assert_eq!(ParsedCommand::parse(sweep_cmd).collect_git_policy_events(), evs);
+
+        let nl_loop = "for d in .tdq-worktrees/req-1/*\ndo\n  git -C \"${d}\" clean -fdx\ndone";
+        assert_eq!(collect_git_policy_events(nl_loop), evs);
+    }
+
+    #[test]
+    fn test_t13_git_policy_events_loop_rejections() {
+        let cmd_sub_loop = r#"for d in $(ls .tdq-worktrees); do git -C "$d" clean -fdx; done"#;
+        let sub_evs = collect_git_policy_events(cmd_sub_loop);
+        assert_eq!(sub_evs[0].loop_glob, None);
+        assert_eq!(sub_evs[0].target_dir.as_deref(), Some("$d"));
+
+        let dotdot_loop = r#"for d in .tdq-worktrees/../other/*; do git -C "$d" clean -fdx; done"#;
+        let dd_evs = collect_git_policy_events(dotdot_loop);
+        assert_eq!(dd_evs[0].loop_glob, None);
+        assert_eq!(dd_evs[0].target_dir.as_deref(), Some("$d"));
+
+        let bad_multi = r#"for d in a b; do git -C "$d" clean -fdx; done"#;
+        assert_eq!(collect_git_policy_events(bad_multi)[0].loop_glob, None);
+
+        let other_var = r#"for d in .tdq-worktrees/req-1/*; do git -C "$other" clean -fdx; done"#;
+        assert_eq!(collect_git_policy_events(other_var)[0].loop_glob, None);
+        assert_eq!(collect_git_policy_events(other_var)[0].target_dir.as_deref(), Some("$other"));
+
+        let post_done = r#"for d in .tdq-worktrees/req-1/*; do echo "$d"; done && git -C "$d" clean -fdx"#;
+        assert_eq!(collect_git_policy_events(post_done)[0].loop_glob, None);
+        assert_eq!(collect_git_policy_events(post_done)[0].target_dir.as_deref(), Some("$d"));
+
+        let shadow = r#"for d in .tdq-worktrees/req-1/*; do for d in $(evil); do git -C "$d" clean -fdx; done; done"#;
+        assert_eq!(collect_git_policy_events(shadow)[0].loop_glob, None);
+        assert_eq!(collect_git_policy_events(shadow)[0].target_dir.as_deref(), Some("$d"));
+    }
+
+    #[test]
+    fn test_t13_git_policy_events_subshell_wrappers_and_legacy_preservation() {
+        let wrapped = r#"bash -c 'for d in .tdq-worktrees/req-1/*; do git -C "$d" clean -fdx; done'"#;
+        assert_eq!(
+            collect_git_policy_events(wrapped)[0].loop_glob.as_deref(),
+            Some(".tdq-worktrees/req-1/*")
+        );
+
+        let pwsh_cmd = r#"pwsh -Command "git --work-tree=/tmp/wt reset --hard""#;
+        let pwsh_evs = collect_git_policy_events(pwsh_cmd);
+        assert_eq!(pwsh_evs[0].violation, GitPolicyViolation::ResetHardNeedsApproval);
+        assert_eq!(pwsh_evs[0].target_dir.as_deref(), Some("/tmp/wt"));
+
+        let cmd_c = r#"cmd /c "git -C wt1 clean -fd""#;
+        assert_eq!(collect_git_policy_events(cmd_c)[0].target_dir.as_deref(), Some("wt1"));
+
+        let deep = r#"bash -c "sh -c \"bash -c 'cmd /c \\\"git -C wt1 clean -fd\\\"'\"""#;
+        assert_eq!(collect_git_policy_events(deep).len(), 1);
+        let too_deep = r#"bash -c "sh -c \"bash -c 'cmd /c \\\"sh -c \\\\\\\"git -C wt1 clean -fd\\\\\\\"\\\"'\"""#;
+        assert!(collect_git_policy_events(too_deep).is_empty());
+
+        assert_eq!(
+            collect_git_policy_violations("git -C wt1 clean -fd && git reset --hard"),
+            vec![GitPolicyViolation::CleanForceNeedsApproval, GitPolicyViolation::ResetHardNeedsApproval]
+        );
+        assert_eq!(
+            inspect_git_policy("git -C wt1 clean -fd && git reset --hard"),
+            Some(GitPolicyViolation::CleanForceNeedsApproval)
+        );
     }
 }
