@@ -1,5 +1,5 @@
 {
-  "version": "2.3.0",
+  "version": "2.4.0",
   "qc": {
     "ultra_max_subagents": 5,
     "full_light_qc": true,
@@ -100,5 +100,12 @@
       "concurrent_writers": "branch",
       "readers_verifiers_integrator": "inherit"
     }
+  },
+  "team": {
+    "max_parallel_branches": 6,
+    "allow_doc_only_file_luat": true,
+    "tcas_mode": "symbol",
+    "reuse_check_cache": true,
+    "worktree_pool_default": false
   }
 }

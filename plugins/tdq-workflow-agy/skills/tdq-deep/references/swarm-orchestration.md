@@ -35,14 +35,15 @@ Swarm is **strictly opt-in**. Never call `swarm` tools (`add`, `status`, `models
 
 - `@name` is a **wakeup doorbell**, never a CC. Each `@mention` wakes that agent and spends a turn. Reserve `@all` for swarm-wide rules, shared contracts, or plan changes.
 - Pair **1 read-only verifier** (`workspace:"inherit"`) per **2–4 authors** (`workspace:"branch"`).
-- Route `author <-> verifier` loops peer-to-peer:
-  - Author finishes a slice -> posts `@verifier` with branch/commit/checks (do NOT tag `@coordinator`).
-  - Verifier inspects diff/tests -> posts defects directly to `@author` (author fixes only its own files; **0 file overlap** across concurrent authors).
+- Route `author <-> verifier -> integrator` loops peer-to-peer:
+  - Author finishes a slice -> posts `@verifier` with branch/commit/checks `#seq` (do NOT tag `@coordinator`).
+  - Verifier inspects diff/tests -> posts defects directly to `@author` (author fixes only its own files; **0 file overlap** across concurrent authors) or hands verified branch `#seq` to `@integrator` if one is active.
   - Tag `@coordinator` only when the verified deliverable is ready to land, a blocker requires coordinator action, or no next peer exists.
 
-### Pattern 4 — Warm `fork` & Homogeneous `tasks` / `n` Shards
+### Pattern 4 — Warm `fork`, `waiting` Reuse & Homogeneous `tasks` / `n` Shards
 
 - **Warm `fork`:** Pass `swarm{action:"add", name:"<worker>", fork:"<member>", brief:"..."}` (or `fork:"coordinator"`) when a follow-up or split task benefits from an existing member's warm conversation history instead of starting cold.
+- **Warm `waiting` reuse:** Keep finished workers idle (`waiting` costs 0 tokens) across waves or phases instead of calling `kill` between waves; reuse them via `@worker` `#seq` and call `swarm{action:"kill"}` only after their final track lands.
 - **Sharded groups:**
   - `tasks: ["slice-a", "slice-b", ...]` spawns `<name>-1`..`<name>-<len(tasks)>`, pairing each worker with its slice target and shared brief.
   - `n: <count>` spawns `<name>-1`..`<name>-<n>` homogeneous copies sharing one role and brief when parallel identical capacity is needed.
@@ -78,8 +79,11 @@ Inspect effective settings via `tdq config show --json` (backed by `tdq-config.j
 | Readers, explorers, verifiers, `monitor`, single `integrator` | `"inherit"` | Read-only or single-writer inspection against coordinator workspace |
 
 - **Untracked `docs/tdq/` caveat:** `workspace:"branch"` creates an isolated git clone from tracked repository state, so **untracked files — including `docs/tdq/state.json` and active `docs/tdq/{brief,spec,plan}/` documents — do NOT exist inside branch worktrees**.
+- **Real `WORKTREE:` path guard (`pre_tool_use`):** Hooks block `workspace:"share"` whenever no external `^WORKTREE:` packet path exists, and auto-rewrite `"inherit"` to `"branch"` ONLY when the brief contains a real `^WORKTREE:` path outside the coordinator workspace (plain-text mentions without real packet paths remain `"inherit"`).
+- **Ready-Queue & opt-in `--reuse` pool:** Default `team.max_parallel_branches = 6` (`tdq config show --json`); land finished `[done]` branches as they arrive and backfill ready tasks immediately instead of waiting for global wave barriers. If `open`/`merge --reuse` is enabled, reclaim `_pool/` slots via `tdq team sweep --clean` (add `--force-clean` if ignored caches block removal; prefer it over hand-written `git clean -fdx` shell loops) before `phase=qc`.
+- **Plan pre-approval for uninterrupted Swarm E2E:** Declare `git:worktree-clean`, `git:worktree-reset`, and any needed `mcp:<server>` (`mcp:<server>::<tool>`) keys upfront in Plan `## Quyền lệnh bảo vệ` <!-- i18n-allow --> (`## Protected Operations`). Grants stay bound to `implement|qc` and `ops_section_sha256` on the coordinator, while branch subagents remain blocked from Tier-2 Git ops.
 - **Brief rule:** Every branch worker's brief MUST be self-contained: include exact target file paths, interfaces/contracts, verification commands, or `#seq` board references. Never instruct a `branch` worker to read `docs/tdq/spec/...` or `docs/tdq/plan/...` from disk.
-- **Cleanup rule:** `kill` is permanent and deletes `branch` workspaces. Land and verify every worker's commit before calling `kill`, and kill all helpers before closing the session.
+- **Cleanup rule:** `kill` is permanent and deletes `branch` workspaces. Keep reusable workers `waiting` across waves, land and verify every worker's commit before calling `kill`, and kill all helpers before closing the session.
 
 ## 4. Swarm UI Overview, Quiet Close & Safety Rules (Pattern 8)
 

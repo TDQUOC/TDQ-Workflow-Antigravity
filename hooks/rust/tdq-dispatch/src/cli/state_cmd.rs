@@ -29,7 +29,7 @@ const USAGE: &str = concat!(
     "deep mode] [--kind build|investigate] [--lang <code>] [--bo-qua-lsp \"<user's reason>\"] | ",
     "set k=v ... | approve <spec|plan|quick (aliases: nhanh|express)> ",
     "[--mode main|subagent|codex] ",
-    "[--by \"<user sentence>\"] [--expected-sha <sha256>] [--strict] [--bo-qua-do \"<user's reason>\"] | ",
+    "[--by \"<user sentence>\"] [--expected-sha <sha256>] [--strict] [--bo-qua-do \"<user's reason>\"] [--exclude-op <k1,k2>] [--no-preapprove] | ",
     "escalate-to-build --by \"<user words>\" [--inline-fix] [--json] | ",
     "pause --loai mat-truy-cap|pha-huy|dau-vao-user|tran-qc --ly-do \"<why>\" | resume | ",
     "eval-enable --by \"<user words>\" | ",
@@ -217,14 +217,14 @@ const ROW_QUICK: PhaseRow = PhaseRow {
 
 const ROW_IMPL_SUBAGENT: PhaseRow = PhaseRow {
     entry: "plan_approved = true and implement_mode = subagent",
-    action: "Assign the WHOLE plan first (step 0), then release wave by wave to sub-agents, merging one wave before releasing the next — the leader only does what cannot be split",
+    action: "Assign the WHOLE plan first (step 0), then pipeline ready tasks up to cap (default 6 via team.max_parallel_branches) to sub-agents, merging finished branches and backfilling free slots immediately — the leader only does what cannot be split",
     cmd: "python3 scripts/tdq_state.py set phase=qc",
     checklist: &[
         "Step 0: python3 scripts/tdq_team.py assign — read the whole plan, write the map docs/tdq/team/<slug>.json (per task: dispatched / kept + reason + file zone + wave)",
         "python3 scripts/tdq_team.py audit — a map breaking the rules exits non-zero, fix it and re-run",
-        "python3 scripts/tdq_team.py wave — take the next wave, open a branch with `open <task-id>`, mark [>] on EVERY task just dispatched (many [>] is valid, [~] still only one)",
-        "A sub-agent reports done → `check <branch>` to scan for conflicts → `merge <branch>` → flip [>] to [x] RIGHT AWAY",
-        "Wave finished → `clean` to clean the worktrees, then `wave` for the next wave; repeat until no task is left",
+        "python3 scripts/tdq_team.py wave — fill up to cap slots via `open <task-id>` (`--reuse` optional), mark [>] on EVERY dispatched task (many [>] is valid, [~] still only one)",
+        "Sub-agent done → `check <branch>` (writes check-cache) → `merge <branch>` (`--reuse` optional) → flip [>] to [x] RIGHT AWAY",
+        "Backfill free slots via `wave`; keep reusable Swarm workers `waiting` across waves until landed; run `sweep --clean` before `phase=qc`",
     ],
     done_when: "Every task in the plan is ticked [x] and no leftover worktree remains",
     forbidden: "Doing a task the map marked as dispatched yourself on main; merging before `check` passes; leaving several tasks marked [~]",
@@ -1923,6 +1923,31 @@ struct ApproveArgs {
     bo_qua_archify: Option<String>,
     expected_sha: Option<String>,
     strict: bool,
+    exclude_ops: Vec<String>,
+    no_preapprove: bool,
+}
+
+fn parse_exclude_op_csv(raw: &str, out: &mut Vec<String>) -> Result<(), i32> {
+    if raw.trim().is_empty() {
+        return Err(fail_syntax("--exclude-op requires at least one operation key."));
+    }
+    let tokens: Vec<String> = raw
+        .split(',')
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if tokens.is_empty() {
+        return Err(fail_syntax("--exclude-op requires at least one operation key."));
+    }
+    for tok in tokens {
+        if !crate::cli::plan_cmd::is_valid_protected_op_key(&tok) {
+            return Err(fail_syntax(&format!("Invalid --exclude-op key {:?}: disallowed or unknown protected operation key.", tok)));
+        }
+        if !out.contains(&tok) {
+            out.push(tok);
+        }
+    }
+    Ok(())
 }
 
 fn apply_approve_value_flag(parsed: &mut ApproveArgs, flag: &str, val: &str) -> Result<(), i32> {
@@ -1940,6 +1965,7 @@ fn apply_approve_value_flag(parsed: &mut ApproveArgs, flag: &str, val: &str) -> 
             parsed.bo_qua_archify = Some(val.trim().chars().take(BY_MAX).collect());
         }
         "--expected-sha" => parsed.expected_sha = Some(val.trim().to_ascii_lowercase()),
+        "--exclude-op" => parse_exclude_op_csv(val, &mut parsed.exclude_ops)?,
         "--mode" => {
             parsed.mode = Some(normalize_mode_input(val).ok_or_else(|| fail_syntax("Invalid mode (main | subagent | codex)."))?);
         }
@@ -1962,7 +1988,10 @@ fn parse_approve_args(args: &[String]) -> Result<ApproveArgs, i32> {
     } else {
         return Err(fail_syntax(&format!("Invalid approval target: {} (spec|plan|quick, aliases of quick: nhanh|express)", raw_target)));
     };
-    let mut parsed = ApproveArgs { target, mode: None, by: None, bo_qua_do: None, bo_qua_archify: None, expected_sha: None, strict: false };
+    let mut parsed = ApproveArgs {
+        target, mode: None, by: None, bo_qua_do: None, bo_qua_archify: None,
+        expected_sha: None, strict: false, exclude_ops: Vec::new(), no_preapprove: false,
+    };
     let mut i = 1;
     while i < args.len() {
         let f = args[i].as_str();
@@ -1970,7 +1999,9 @@ fn parse_approve_args(args: &[String]) -> Result<ApproveArgs, i32> {
             return Err(fail_syntax("Flag --no-qc was removed on 2026-09-23 — the QC level is a state key now: run `python3 scripts/tdq_state.py set muc_qc=off` instead (levels: lite|full|ultra|off)."));
         } else if f == "--strict" {
             parsed.strict = true;
-        } else if matches!(f, "--mode" | "--by" | "--bo-qua-do" | "--bo-qua-archify" | "--expected-sha") {
+        } else if f == "--no-preapprove" {
+            parsed.no_preapprove = true;
+        } else if matches!(f, "--mode" | "--by" | "--bo-qua-do" | "--bo-qua-archify" | "--expected-sha" | "--exclude-op") {
             let val = args.get(i + 1).ok_or_else(|| fail_syntax(&format!("Missing value for {}", f)))?;
             apply_approve_value_flag(&mut parsed, f, val)?;
             i += 1;
@@ -2045,6 +2076,114 @@ fn run_approve_archify_gate(cwd: &Path, state: &mut Value, target: &str, bo_qua:
     Err(1)
 }
 
+#[derive(PartialEq, Eq, Clone)]
+struct PreApproveFields {
+    pre_approved_ops: Vec<String>,
+    pre_approved_ops_excluded: Vec<String>,
+    ops_section_sha256: Option<String>,
+    pre_approved_scope: &'static str,
+}
+
+fn resolve_plan_text_for_approve(cwd: &Path, state: &Value, target: &str) -> Option<String> {
+    let rel = if target == "plan" {
+        state.get("plan_file").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string)
+    } else if target == "quick" {
+        state
+            .get("plan_file")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| active_req_str(state).map(|r| format!("docs/tdq/plan/{}.md", r)))
+    } else {
+        None
+    }?;
+    let path = if Path::new(&rel).is_absolute() { PathBuf::from(&rel) } else { cwd.join(&rel) };
+    let (Ok(canon_cwd), Ok(canon_path)) = (fs::canonicalize(cwd), fs::canonicalize(&path)) else {
+        return None;
+    };
+    if canon_path == canon_cwd || !canon_path.starts_with(&canon_cwd) {
+        return None;
+    }
+    if !canon_path.is_file() {
+        return None;
+    }
+    fs::read_to_string(&canon_path).ok()
+}
+
+fn compute_preapprove_fields(
+    cwd: &Path,
+    state: &Value,
+    parsed: &ApproveArgs,
+    fail_on_error: bool,
+) -> Result<Option<PreApproveFields>, i32> {
+    if !matches!(parsed.target.as_str(), "plan" | "quick") {
+        return Ok(None);
+    }
+    let (ops, ops_sha) = match resolve_plan_text_for_approve(cwd, state, &parsed.target) {
+        Some(text) => match crate::cli::plan_cmd::parse_protected_ops_section(&text) {
+            Ok(pair) => pair,
+            Err(errs) => {
+                if fail_on_error {
+                    let msg = format!("Invalid Protected Operations section in plan:\n  - {}", errs.join("\n  - "));
+                    return Err(fail_syntax(&msg));
+                }
+                return Err(EXIT_SYNTAX);
+            }
+        },
+        None => (Vec::new(), None),
+    };
+    if ops.is_empty() && !parsed.no_preapprove && parsed.exclude_ops.is_empty() {
+        return Ok(None);
+    }
+    let (approved, excluded) = if parsed.no_preapprove {
+        (Vec::new(), ops)
+    } else {
+        let kept = ops.iter().filter(|op| !parsed.exclude_ops.contains(*op)).cloned().collect();
+        let excl = ops.iter().filter(|op| parsed.exclude_ops.contains(*op)).cloned().collect();
+        (kept, excl)
+    };
+    Ok(Some(PreApproveFields {
+        pre_approved_ops: approved,
+        pre_approved_ops_excluded: excluded,
+        ops_section_sha256: ops_sha,
+        pre_approved_scope: "implement|qc",
+    }))
+}
+
+fn read_stored_preapprove_fields(state: &Value, target: &str) -> Option<PreApproveFields> {
+    let obj = state.get(format!("{}_descriptor", target))?.as_object()?;
+    if !obj.contains_key("pre_approved_ops") {
+        return None;
+    }
+    let to_vec = |k: &str| -> Vec<String> {
+        obj.get(k)
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+            .unwrap_or_default()
+    };
+    let scope = match obj.get("pre_approved_scope").and_then(|v| v.as_str()) {
+        Some("implement|qc") => "implement|qc",
+        _ => "",
+    };
+    Some(PreApproveFields {
+        pre_approved_ops: to_vec("pre_approved_ops"),
+        pre_approved_ops_excluded: to_vec("pre_approved_ops_excluded"),
+        ops_section_sha256: obj.get("ops_section_sha256").and_then(|v| v.as_str()).map(str::to_string),
+        pre_approved_scope: scope,
+    })
+}
+
+fn preapprove_changed_on_reapprove(root: &Path, state: &Value, parsed: &ApproveArgs) -> bool {
+    if !matches!(parsed.target.as_str(), "plan" | "quick") {
+        return false;
+    }
+    let old_fields = read_stored_preapprove_fields(state, &parsed.target);
+    match compute_preapprove_fields(root, state, parsed, false) {
+        Ok(new_fields) => old_fields != new_fields,
+        Err(_) => true,
+    }
+}
+
 fn handle_already_approved(
     root: &Path,
     default_root: &Path,
@@ -2058,7 +2197,7 @@ fn handle_already_approved(
         let rel = state.get(format!("{}_file", target)).and_then(|v| v.as_str()).unwrap_or("");
         !old.is_empty() && !rel.is_empty() && sha256_noi_dung(&root.join(rel)).is_ok_and(|s| s != old)
     };
-    if !already || file_changed {
+    if !already || file_changed || preapprove_changed_on_reapprove(root, state, parsed) {
         return None;
     }
     let at = state.get(format!("{}_approved_at", target)).and_then(|v| v.as_str()).unwrap_or("");
@@ -2135,16 +2274,23 @@ fn record_approval_fields(
     actual_sha: Option<&str>,
     assurance: &str,
     now: &str,
+    preapprove: Option<&PreApproveFields>,
 ) {
     let target = parsed.target.as_str();
     let lane = effective_lane(state, false);
     let old_ver = state.get(format!("{}_descriptor", target)).and_then(|v| v.get("version")).and_then(|v| v.as_i64()).unwrap_or(0);
-    let desc = json!({
+    let mut desc = json!({
         "target": target, "request": state.get("active_request").cloned().unwrap_or(Value::Null),
         "lane": lane.map(|l| json!(l)).unwrap_or(Value::Null), "file": rel_opt.map(|s| json!(s)).unwrap_or(Value::Null),
         "sha256": actual_sha.map(|s| json!(s)).unwrap_or(Value::Null), "by": parsed.by.as_deref().map(|s| json!(s)).unwrap_or(Value::Null),
         "at": now, "assurance": assurance, "version": old_ver + 1,
     });
+    if let (Some(pre), Some(desc_obj)) = (preapprove, desc.as_object_mut()) {
+        desc_obj.insert("pre_approved_ops".to_string(), json!(pre.pre_approved_ops));
+        desc_obj.insert("pre_approved_ops_excluded".to_string(), json!(pre.pre_approved_ops_excluded));
+        desc_obj.insert("ops_section_sha256".to_string(), pre.ops_section_sha256.as_deref().map(|s| json!(s)).unwrap_or(Value::Null));
+        desc_obj.insert("pre_approved_scope".to_string(), json!(pre.pre_approved_scope));
+    }
     let has_mode = effective_mode(state, false).is_some() || parsed.mode.is_some();
     let obj = state.as_object_mut().unwrap();
     obj.insert(format!("{}_approved", target), json!(true));
@@ -2162,6 +2308,29 @@ fn record_approval_fields(
         obj.insert("phase".to_string(), json!(next_ph));
         ghi_moc_phase(state, next_ph, None);
     }
+}
+
+fn run_approve_gates(
+    root: &Path,
+    state: &mut Value,
+    parsed: &ApproveArgs,
+    rel_opt: Option<&str>,
+) -> Result<Option<PreApproveFields>, i32> {
+    if matches!(parsed.target.as_str(), "plan" | "quick") {
+        let cand_plan = rel_opt.map(str::to_string).or_else(|| active_req_str(state).map(|r| format!("docs/tdq/plan/{}.md", r)));
+        if cand_plan.as_deref().is_some_and(|p| plan_needs_r15_delegate(root, p)) {
+            return Err(DELEGATE_EXIT);
+        }
+    }
+    if parsed.target == "spec" && effective_lane(state, false) == Some("full") {
+        if rel_opt.is_some_and(|sf| spec_needs_r14_delegate(root, sf)) {
+            return Err(DELEGATE_EXIT);
+        }
+        state.as_object_mut().unwrap().insert("spec_bo_qua_do".to_string(), Value::Null);
+    }
+    let _ = parsed.bo_qua_do;
+    run_approve_archify_gate(root, state, &parsed.target, parsed.bo_qua_archify.as_deref())?;
+    compute_preapprove_fields(root, state, parsed, true)
 }
 
 fn cmd_approve(args: &[String], root: &Path, default_root: &Path) -> i32 {
@@ -2185,24 +2354,12 @@ fn cmd_approve(args: &[String], root: &Path, default_root: &Path) -> i32 {
         Ok(res) => res,
         Err(rc) => return rc,
     };
-    if matches!(parsed.target.as_str(), "plan" | "quick") {
-        let cand_plan = rel_opt.clone().or_else(|| active_req_str(&state).map(|r| format!("docs/tdq/plan/{}.md", r)));
-        if cand_plan.as_deref().is_some_and(|p| plan_needs_r15_delegate(root, p)) {
-            return DELEGATE_EXIT;
-        }
-    }
-    if parsed.target == "spec" && effective_lane(&state, false) == Some("full") {
-        if rel_opt.as_deref().is_some_and(|sf| spec_needs_r14_delegate(root, sf)) {
-            return DELEGATE_EXIT;
-        }
-        state.as_object_mut().unwrap().insert("spec_bo_qua_do".to_string(), Value::Null);
-    }
-    let _ = parsed.bo_qua_do;
-    if let Err(rc) = run_approve_archify_gate(root, &mut state, &parsed.target, parsed.bo_qua_archify.as_deref()) {
-        return rc;
-    }
+    let preapprove = match run_approve_gates(root, &mut state, &parsed, rel_opt.as_deref()) {
+        Ok(p) => p,
+        Err(rc) => return rc,
+    };
     let now = now_iso_offset();
-    record_approval_fields(&mut state, &parsed, rel_opt.as_deref(), actual_sha.as_deref(), assurance, &now);
+    record_approval_fields(&mut state, &parsed, rel_opt.as_deref(), actual_sha.as_deref(), assurance, &now, preapprove.as_ref());
     if let Err(rc) = save_state(root, default_root, &mut state) {
         return rc;
     }
@@ -2704,5 +2861,134 @@ mod tests {
         assert_eq!(run_state_next(&["--brief".to_string()], &tmp), DELEGATE_EXIT);
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    fn s_args(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    fn read_json_file(root: &Path) -> Value {
+        let raw = fs::read_to_string(root.join("docs").join("tdq").join("state.json")).unwrap();
+        serde_json::from_str(&raw).unwrap()
+    }
+
+    fn setup_full_plan_dir(tag: &str, slug: &str, plan_body: &str) -> PathBuf {
+        let tmp = std::env::temp_dir().join(format!("tdq_state_{}_{}", tag, std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq").join("spec")).unwrap();
+        fs::create_dir_all(tmp.join("docs").join("tdq").join("plan")).unwrap();
+        let spec_rel = format!("docs/tdq/spec/{}.md", slug);
+        let plan_rel = format!("docs/tdq/plan/{}.md", slug);
+        fs::write(tmp.join(&spec_rel), "# Spec\n\n## 1. Scope\nDemo.\n").unwrap();
+        fs::write(tmp.join(&plan_rel), plan_body).unwrap();
+        assert_eq!(run_state_cmd(&s_args(&["init", slug, "full"]), &tmp), 0);
+        assert_eq!(run_state_cmd(&s_args(&["set", &format!("spec_file={}", spec_rel), "phase=spec"]), &tmp), 0);
+        assert_eq!(run_state_cmd(&s_args(&["approve", "spec", "--by", "ok", "--bo-qua-archify", "test"]), &tmp), 0);
+        assert_eq!(run_state_cmd(&s_args(&["set", &format!("plan_file={}", plan_rel), "phase=plan"]), &tmp), 0);
+        tmp
+    }
+
+    #[test]
+    fn test_approve_parse_exclude_op_and_no_preapprove() {
+        for bad in [
+            &["plan", "--exclude-op"][..],
+            &["plan", "--exclude-op", ""][..],
+            &["plan", "--exclude-op", "   "][..],
+            &["plan", "--exclude-op", ","][..],
+            &["plan", "--exclude-op", " , "][..],
+            &["plan", "--exclude-op", "git:*"][..],
+            &["plan", "--exclude-op", "git:force-push"][..],
+            &["plan", "--exclude-op", "mcp:all"][..],
+            &["plan", "--exclude-op", "git:worktree-clean,bad:key"][..],
+        ] {
+            assert!(parse_approve_args(&s_args(bad)).is_err(), "expected err for {:?}", bad);
+        }
+        let ok = parse_approve_args(&s_args(&[
+            "plan", "--exclude-op", " GIT:Push , mcp:GitHub::Create_Issue ",
+            "--exclude-op", "git:push,git:repo-clean", "--no-preapprove",
+        ])).expect("valid exclude-op args");
+        assert_eq!(ok.exclude_ops, vec!["git:push", "mcp:github::create_issue", "git:repo-clean"]);
+        assert!(ok.no_preapprove);
+    }
+
+    #[test]
+    fn test_approve_plan_preapproved_ops_exclude_no_preapprove_and_reapprove() {
+        let slug = "2026-11-15-0900-ops-plan";
+        let plan_body = "# Plan\n\n## Quyền lệnh bảo vệ\n- git:worktree-clean — Clean worktree\n- git:push — Push branch\n- mcp:github::create_issue — Create issue\n"; // i18n-allow
+        let expected_sha = crate::cli::plan_cmd::parse_protected_ops_section(plan_body).unwrap().1.unwrap();
+        let tmp = setup_full_plan_dir("preapprove_plan", slug, plan_body);
+
+        assert_eq!(run_state_cmd(&s_args(&["approve", "plan", "--mode", "main", "--by", "ok", "--exclude-op", "git:push"]), &tmp), 0);
+        let st1 = read_json_file(&tmp);
+        assert_eq!(st1["schema_version"], json!(6));
+        assert_eq!(st1["plan_descriptor"]["pre_approved_ops"], json!(["git:worktree-clean", "mcp:github::create_issue"]));
+        assert_eq!(st1["plan_descriptor"]["pre_approved_ops_excluded"], json!(["git:push"]));
+        assert_eq!(st1["plan_descriptor"]["ops_section_sha256"], json!(expected_sha));
+        assert_eq!(st1["plan_descriptor"]["pre_approved_scope"], json!("implement|qc"));
+        assert_eq!(st1["plan_descriptor"]["version"], json!(1));
+
+        // Identical --exclude-op on unchanged plan is redundant (version stays 1)
+        assert_eq!(run_state_cmd(&s_args(&["approve", "plan", "--by", "same", "--exclude-op", "git:push"]), &tmp), 0);
+        assert_eq!(read_json_file(&tmp)["plan_descriptor"]["version"], json!(1));
+
+        // Changing --exclude-op updates descriptor (version -> 2)
+        assert_eq!(run_state_cmd(&s_args(&["approve", "plan", "--by", "swap", "--exclude-op", "mcp:github::create_issue"]), &tmp), 0);
+        let st2 = read_json_file(&tmp);
+        assert_eq!(st2["plan_descriptor"]["version"], json!(2));
+        assert_eq!(st2["plan_descriptor"]["pre_approved_ops"], json!(["git:worktree-clean", "git:push"]));
+        assert_eq!(st2["plan_descriptor"]["pre_approved_ops_excluded"], json!(["mcp:github::create_issue"]));
+
+        // Switching to --no-preapprove clears approved ops while keeping all excluded + ops_section_sha256
+        assert_eq!(run_state_cmd(&s_args(&["approve", "plan", "--by", "revoke", "--no-preapprove"]), &tmp), 0);
+        let st3 = read_json_file(&tmp);
+        assert_eq!(st3["plan_descriptor"]["version"], json!(3));
+        assert_eq!(st3["plan_descriptor"]["pre_approved_ops"], json!([]));
+        assert_eq!(st3["plan_descriptor"]["pre_approved_ops_excluded"], json!(["git:worktree-clean", "git:push", "mcp:github::create_issue"]));
+        assert_eq!(st3["plan_descriptor"]["ops_section_sha256"], json!(expected_sha));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_approve_quick_and_invalid_ops_and_empty_backcompat() {
+        // 1. Quick mini-plan without plan_file in state, re-approve --exclude-op, then reject tampered invalid ops
+        let q_slug = "2026-11-01-0900-q-ops";
+        let q_tmp = std::env::temp_dir().join(format!("tdq_state_q_ops_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&q_tmp);
+        fs::create_dir_all(q_tmp.join("docs").join("tdq").join("plan")).unwrap();
+        let q_plan = q_tmp.join("docs").join("tdq").join("plan").join(format!("{}.md", q_slug));
+        fs::write(&q_plan, "# Quick\n\n## Protected Operations\n- git:worktree-clean — Clean worktree\n- git:push — Push branch\n").unwrap();
+        assert_eq!(run_state_cmd(&s_args(&["init", q_slug, "quick"]), &q_tmp), 0);
+        assert_eq!(run_state_cmd(&s_args(&["approve", "quick", "--by", "go"]), &q_tmp), 0);
+        assert_eq!(read_json_file(&q_tmp)["quick_descriptor"]["pre_approved_ops"], json!(["git:worktree-clean", "git:push"]));
+
+        assert_eq!(run_state_cmd(&s_args(&["approve", "quick", "--by", "trim", "--exclude-op", "git:push"]), &q_tmp), 0);
+        assert_eq!(read_json_file(&q_tmp)["quick_descriptor"]["version"], json!(2));
+        assert_eq!(read_json_file(&q_tmp)["quick_descriptor"]["pre_approved_ops"], json!(["git:worktree-clean"]));
+
+        fs::write(&q_plan, "# Quick\n\n## Protected Operations\n- git:* — illegal wildcard\n").unwrap();
+        assert_ne!(run_state_cmd(&s_args(&["approve", "quick", "--by", "bad"]), &q_tmp), 0);
+        assert_eq!(read_json_file(&q_tmp)["quick_descriptor"]["version"], json!(2));
+        let _ = fs::remove_dir_all(&q_tmp);
+
+        // 2. Full plan with invalid protected op must be refused (rc != 0)
+        let bad_tmp = setup_full_plan_dir("bad_ops", "2026-11-15-0901-bad-ops", "# Plan\n\n## Protected Operations\n- mcp:all — bad\n");
+        assert_ne!(run_state_cmd(&s_args(&["approve", "plan", "--mode", "main", "--by", "ok"]), &bad_tmp), 0);
+        assert_eq!(read_json_file(&bad_tmp)["plan_approved"], json!(false));
+        let _ = fs::remove_dir_all(&bad_tmp);
+
+        // 3. Empty legacy plan keeps pre_approved_ops keys omitted; --no-preapprove still records fields
+        let emp_tmp = setup_full_plan_dir("empty_ops", "2026-11-15-0902-empty-ops", "# Plan\n\n## Tasks\n- [ ] **T1** Work\n");
+        assert_eq!(run_state_cmd(&s_args(&["approve", "plan", "--mode", "main", "--by", "ok"]), &emp_tmp), 0);
+        let st_emp = read_json_file(&emp_tmp);
+        assert!(st_emp["plan_descriptor"].get("pre_approved_ops").is_none());
+        assert!(st_emp["plan_descriptor"].get("ops_section_sha256").is_none());
+        assert_eq!(run_state_cmd(&s_args(&["approve", "plan", "--by", "again"]), &emp_tmp), 0);
+        assert_eq!(read_json_file(&emp_tmp)["plan_descriptor"]["version"], json!(1));
+        assert_eq!(run_state_cmd(&s_args(&["approve", "plan", "--by", "no-pre", "--no-preapprove"]), &emp_tmp), 0);
+        let st_np = read_json_file(&emp_tmp);
+        assert_eq!(st_np["plan_descriptor"]["version"], json!(2));
+        assert_eq!(st_np["plan_descriptor"]["pre_approved_ops"], json!([]));
+        assert_eq!(st_np["plan_descriptor"]["ops_section_sha256"], Value::Null);
+        let _ = fs::remove_dir_all(&emp_tmp);
     }
 }

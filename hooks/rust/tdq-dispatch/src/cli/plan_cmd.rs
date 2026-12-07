@@ -1,7 +1,10 @@
 //! Rust CLI implementation for `tdq plan --verify-plan` and `--check-wave` (`tdq_plan_scaffold.py`).
 
+use crate::cli::config_cmd::load_team_config;
+use crate::cli::team_cmd::{extract_task_mutated_symbols_from_lines, symbol_tcas_collision};
 use crate::cli::{cli_log, DELEGATE_EXIT};
 use regex::Regex;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::env;
 use std::fs;
@@ -106,6 +109,30 @@ fn edit_kw_re() -> &'static Regex {
 fn remove_kw_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     re_cache(&RE, r"(?i)\b(removes?|drops?|deletes?|deprecates?|renames?)\b")
+}
+fn protected_ops_heading_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_cache(&RE, r"(?i)^##\s+(?:quyền\s+lệnh\s+bảo\s+vệ|protected\s+operations)\b")
+}
+fn h2_heading_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_cache(&RE, r"^##\s+")
+}
+fn tier1_forbidden_op_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_cache(&RE, r"(?:^|[^a-z0-9])(?:force|co-author|co_author|delete-main|delete-branch|curl)(?:$|[^a-z0-9])")
+}
+fn html_comment_inline_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_cache(&RE, r"<!--.*?-->")
+}
+fn protected_op_delim_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_cache(&RE, r"\s*—\s*|\s*–\s*|\s+-\s+|:\s+")
+}
+fn mcp_op_key_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_cache(&RE, r"^mcp:([a-z0-9][a-z0-9._-]*)(?:::([a-z0-9][a-z0-9._-]*))?$")
 }
 
 // ------------------------------------------------------------------ path & root helpers
@@ -1862,6 +1889,140 @@ fn verify_single_task(
     verify_task_asserts(&task.ma, t_lines, errs);
 }
 
+// ------------------------------------------------------------------ protected ops parser
+
+const ALLOWED_GIT_PROTECTED_OPS: &[&str] = &[
+    "git:worktree-clean",
+    "git:worktree-reset",
+    "git:repo-clean",
+    "git:repo-reset",
+    "git:push",
+];
+
+/// Validate a normalized protected-operation key against the closed Git/MCP allowlist.
+pub(crate) fn is_valid_protected_op_key(key: &str) -> bool {
+    if key.is_empty() || key.chars().any(char::is_whitespace) || key.contains(['*', '?', '/', '\\']) {
+        return false;
+    }
+    if tier1_forbidden_op_re().is_match(key) {
+        return false;
+    }
+    if ALLOWED_GIT_PROTECTED_OPS.contains(&key) {
+        return true;
+    }
+    let Some(cap) = mcp_op_key_re().captures(key) else {
+        return false;
+    };
+    let server = &cap[1];
+    let tool = cap.get(2).map(|m| m.as_str());
+    !matches!(server, "all" | "any") && !matches!(tool, Some("all" | "any"))
+}
+
+fn strip_html_comments_line(raw_line: &str, in_comment: &mut bool) -> String {
+    let mut line = raw_line;
+    if *in_comment {
+        let Some((_before, after)) = line.split_once("-->") else {
+            return String::new();
+        };
+        line = after;
+        *in_comment = false;
+    }
+    let cleaned = html_comment_inline_re().replace_all(line, "");
+    if let Some((before, _after)) = cleaned.split_once("<!--") {
+        *in_comment = true;
+        return before.to_string();
+    }
+    cleaned.into_owned()
+}
+
+fn is_empty_ops_indicator(trimmed: &str) -> bool {
+    let low = trimmed.to_lowercase();
+    let check = low
+        .strip_prefix("- ")
+        .or_else(|| low.strip_prefix("* "))
+        .map(str::trim)
+        .unwrap_or(low.as_str());
+    matches!(check, "không có" | "(không có)" | "none" | "(none)")
+}
+
+fn parse_protected_op_item(lineno: usize, trimmed: &str) -> Result<(String, String), String> {
+    let body = trimmed
+        .strip_prefix("- ")
+        .or_else(|| trimmed.strip_prefix("* "))
+        .ok_or_else(|| format!("L{}: protected operation item must start with `- ` or `* `", lineno))?
+        .trim();
+    let Some(m) = protected_op_delim_re().find(body) else {
+        return Err(format!("L{}: protected operation item missing ` — ` or `: ` delimiter", lineno));
+    };
+    let raw_key = body[..m.start()].trim();
+    let unwrapped = raw_key
+        .strip_prefix('`')
+        .and_then(|s| s.strip_suffix('`'))
+        .map(str::trim)
+        .unwrap_or(raw_key);
+    let key = unwrapped.to_lowercase();
+    let reason = body[m.end()..].trim();
+    if reason.chars().count() < 3 {
+        return Err(format!("L{}: protected operation `{}` requires a reason (>= 3 chars)", lineno, key));
+    }
+    if !is_valid_protected_op_key(&key) {
+        return Err(format!("L{}: disallowed or unknown protected operation key `{}`", lineno, key));
+    }
+    Ok((key, reason.to_string()))
+}
+
+fn compute_ops_sha256(entries: &[(String, String)]) -> (Vec<String>, String) {
+    let mut seen = HashSet::new();
+    let mut keys = Vec::new();
+    let mut lines = Vec::new();
+    for (key, reason) in entries {
+        if seen.insert(key.clone()) {
+            let norm_reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+            lines.push(format!("{} | {}", key, norm_reason));
+            keys.push(key.clone());
+        }
+    }
+    let digest = format!("{:x}", Sha256::digest(lines.join("\n").as_bytes()));
+    (keys, digest)
+}
+
+/// Parse and validate `## Quyền lệnh bảo vệ` / `## Protected Operations` in a Plan document.
+pub(crate) fn parse_protected_ops_section(text: &str) -> Result<(Vec<String>, Option<String>), Vec<String>> {
+    let (mut in_sec, mut fence, mut in_comment) = (false, None::<&'static str>, false);
+    let (mut entries, mut errs) = (Vec::new(), Vec::new());
+    for (idx, raw_line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
+        let (nf, toggled) = update_fence(fence, raw_line);
+        fence = nf;
+        if toggled || fence.is_some() {
+            continue;
+        }
+        let cleaned = strip_html_comments_line(raw_line, &mut in_comment);
+        let trimmed = cleaned.trim();
+        if !in_sec {
+            in_sec = protected_ops_heading_re().is_match(trimmed);
+            continue;
+        }
+        if h2_heading_re().is_match(trimmed) {
+            break;
+        }
+        if trimmed.is_empty() || is_empty_ops_indicator(trimmed) {
+            continue;
+        }
+        match parse_protected_op_item(idx + 1, trimmed) {
+            Ok(pair) => entries.push(pair),
+            Err(err) => errs.push(err),
+        }
+    }
+    if !errs.is_empty() {
+        return Err(errs);
+    }
+    if entries.is_empty() {
+        return Ok((Vec::new(), None));
+    }
+    let (keys, sha) = compute_ops_sha256(&entries);
+    Ok((keys, Some(sha)))
+}
+
 fn verify_plan(plan_path: &str, root_dir: Option<&str>, spec_path: Option<&str>, default_root: &Path) -> (i32, Vec<String>) {
     let root = resolve_root_dir(Some(plan_path), spec_path, root_dir, default_root);
     let abs_plan = resolve_path(plan_path, &root);
@@ -1903,96 +2064,33 @@ fn verify_plan(plan_path: &str, root_dir: Option<&str>, spec_path: Option<&str>,
         let tl = line_map.get(&t.ma).map(Vec::as_slice).unwrap_or(&fallback);
         verify_single_task(t, tl, &up_files, &root, &spec_syms, &mut errs);
     }
+    if let Err(op_errs) = parse_protected_ops_section(&raw) {
+        errs.extend(op_errs);
+    }
     cli_log("plan", &format!("verify_plan -> tasks={} errors={}", tasks.len(), errs.len()));
     (if errs.is_empty() { 0 } else { 1 }, errs)
 }
 
 // ------------------------------------------------------------------ wave checker
 
-fn file_to_module_names(rel_path: &str) -> HashSet<String> {
-    let p = rel_path.replace('\\', "/");
-    let Some(no_ext) = p.strip_suffix(".py") else {
-        return HashSet::new();
-    };
-    let parts: Vec<&str> = no_ext.split('/').collect();
-    let mut out = HashSet::new();
-    if let Some(last) = parts.last() {
-        out.insert((*last).to_string());
-    }
-    for i in 0..parts.len() {
-        out.insert(parts[i..].join("."));
-    }
-    out
-}
-
-fn extract_py_imports(file_path: &Path) -> HashSet<String> {
-    if !file_path.is_file() || file_path.extension().and_then(|s| s.to_str()) != Some("py") {
-        return HashSet::new();
-    }
-    let Ok(raw) = fs::read_to_string(file_path) else {
-        return HashSet::new();
-    };
-    let mut out = HashSet::new();
-    let mut in_triple: Option<&'static str> = None;
-    for line in raw.lines() {
-        let was_t = in_triple.is_some();
-        let still_t = scan_py_triple_quote(line, &mut in_triple);
-        if was_t || still_t {
-            continue;
-        }
-        let s = line.trim();
-        if let Some(rest) = s.strip_prefix("import ") {
-            for item in rest.split('#').next().unwrap_or("").split(',') {
-                let mod_name = item.split_whitespace().next().unwrap_or("");
-                if !mod_name.is_empty() {
-                    out.insert(mod_name.split('.').next().unwrap_or(mod_name).to_string());
-                    out.insert(mod_name.to_string());
-                }
-            }
-        } else if let Some(rest) = s.strip_prefix("from ") {
-            let mod_name = rest.split_whitespace().next().unwrap_or("");
-            if !mod_name.is_empty() && !mod_name.starts_with('.') {
-                out.insert(mod_name.split('.').next().unwrap_or(mod_name).to_string());
-                out.insert(mod_name.to_string());
-            }
-        }
-    }
-    out
-}
-
-fn detect_tcas_collision(a_files: &[String], b_files: &[String], root: &Path) -> bool {
-    let a_set: HashSet<&str> = a_files.iter().map(String::as_str).collect();
-    if b_files.iter().any(|f| a_set.contains(f.as_str())) {
-        return true;
-    }
-    let mod_a: HashSet<String> = a_files.iter().flat_map(|f| file_to_module_names(f)).collect();
-    let mod_b: HashSet<String> = b_files.iter().flat_map(|f| file_to_module_names(f)).collect();
-    for fb in b_files {
-        let imps = extract_py_imports(&root.join(fb));
-        if !imps.is_disjoint(&mod_a) {
-            return true;
-        }
-    }
-    for fa in a_files {
-        let imps = extract_py_imports(&root.join(fa));
-        if !imps.is_disjoint(&mod_b) {
-            return true;
-        }
-    }
-    false
-}
-
 fn dot_som_nhat<'a>(
     task: &'a Task,
     min_dot: usize,
     by_dot: &mut HashMap<usize, Vec<&'a Task>>,
     root: &Path,
+    mutated_syms: &HashMap<&str, Option<HashSet<String>>>,
+    tcas_mode: &str,
 ) -> usize {
+    let syms_t = mutated_syms.get(task.ma.as_str()).and_then(Option::as_ref);
     let mut dot = min_dot;
     loop {
-        let collides = by_dot
-            .get(&dot)
-            .is_some_and(|peers| peers.iter().any(|o| detect_tcas_collision(&o.vung_file, &task.vung_file, root)));
+        let collides = by_dot.get(&dot).is_some_and(|peers| {
+            peers.iter().any(|o| {
+                let syms_o = mutated_syms.get(o.ma.as_str()).and_then(Option::as_ref);
+                symbol_tcas_collision(&o.vung_file, &task.vung_file, syms_o, syms_t, root, tcas_mode)
+                    .is_some()
+            })
+        });
         if !collides {
             break;
         }
@@ -2002,26 +2100,45 @@ fn dot_som_nhat<'a>(
     dot
 }
 
-fn chia_dot(tasks: &[Task], deps: &HashMap<String, HashSet<String>>, root: &Path) -> HashMap<String, usize> {
+fn chia_dot_by_phase(
+    tasks: &[Task],
+    root: &Path,
+    mutated_syms: &HashMap<&str, Option<HashSet<String>>>,
+    tcas_mode: &str,
+) -> HashMap<String, usize> {
     let mut out = HashMap::new();
-    if !deps.values().any(|s| !s.is_empty()) {
-        let mut phases: Vec<String> = tasks.iter().map(|t| t.phase.clone()).collect();
-        phases.sort_by_key(|p| {
-            let num: usize = p.trim_start_matches(|c: char| !c.is_ascii_digit()).parse().unwrap_or(0);
-            (num, p.clone())
-        });
-        phases.dedup();
-        let mut nen = 0usize;
-        for ph in phases {
-            let mut by_dot: HashMap<usize, Vec<&Task>> = HashMap::new();
-            for t in tasks.iter().filter(|t| t.phase == ph) {
-                let rel = dot_som_nhat(t, 1, &mut by_dot, root);
-                out.insert(t.ma.clone(), nen + rel);
-            }
-            nen += by_dot.keys().copied().max().unwrap_or(0);
+    let mut phases: Vec<String> = tasks.iter().map(|t| t.phase.clone()).collect();
+    phases.sort_by_key(|p| {
+        let num: usize = p.trim_start_matches(|c: char| !c.is_ascii_digit()).parse().unwrap_or(0);
+        (num, p.clone())
+    });
+    phases.dedup();
+    let mut nen = 0usize;
+    for ph in phases {
+        let mut by_dot: HashMap<usize, Vec<&Task>> = HashMap::new();
+        for t in tasks.iter().filter(|t| t.phase == ph) {
+            let rel = dot_som_nhat(t, 1, &mut by_dot, root, mutated_syms, tcas_mode);
+            out.insert(t.ma.clone(), nen + rel);
         }
-        return out;
+        nen += by_dot.keys().copied().max().unwrap_or(0);
     }
+    out
+}
+
+fn chia_dot_with_mode(
+    tasks: &[Task],
+    deps: &HashMap<String, HashSet<String>>,
+    root: &Path,
+    tcas_mode: &str,
+) -> HashMap<String, usize> {
+    let mutated_syms: HashMap<&str, Option<HashSet<String>>> = tasks
+        .iter()
+        .map(|t| (t.ma.as_str(), extract_task_mutated_symbols_from_lines(&t.text)))
+        .collect();
+    if !deps.values().any(|s| !s.is_empty()) {
+        return chia_dot_by_phase(tasks, root, &mutated_syms, tcas_mode);
+    }
+    let mut out = HashMap::new();
     let mut remaining: Vec<&Task> = tasks.iter().collect();
     let mut by_dot: HashMap<usize, Vec<&Task>> = HashMap::new();
     while !remaining.is_empty() {
@@ -2040,7 +2157,7 @@ fn chia_dot(tasks: &[Task], deps: &HashMap<String, HashSet<String>>, root: &Path
                 .max()
                 .unwrap_or(0)
                 + 1;
-            let d = dot_som_nhat(t, nen, &mut by_dot, root);
+            let d = dot_som_nhat(t, nen, &mut by_dot, root, &mutated_syms, tcas_mode);
             out.insert(t.ma.clone(), d);
             remaining.retain(|x| x.ma != t.ma);
         }
@@ -2059,6 +2176,7 @@ struct DeltaItem {
 struct WaveContracts {
     deltas: Vec<DeltaItem>,
     produces: BTreeMap<String, (usize, String)>,
+    produces_syms: BTreeSet<String>,
     consumes_sigs: BTreeMap<String, (usize, String)>,
     consumes_syms: BTreeSet<String>,
 }
@@ -2095,32 +2213,44 @@ fn extract_sigs_from_text(text: &str) -> BTreeMap<String, (usize, String)> {
     sigs
 }
 
-fn parse_giao_tiep_line(
-    body: &str,
-    produces: &mut BTreeMap<String, (usize, String)>,
-    consumes_sigs: &mut BTreeMap<String, (usize, String)>,
-    consumes_syms: &mut BTreeSet<String>,
+fn extract_contract_part(
+    part: &str,
+    sigs: &mut BTreeMap<String, (usize, String)>,
+    syms: &mut BTreeSet<String>,
 ) {
-    if let Some((_, prod)) = body.split_once("Produces:") {
-        produces.extend(extract_sigs_from_text(prod));
-    }
-    let Some((_, cons_rest)) = body.split_once("Consumes:") else {
-        return;
-    };
-    let cons_part = cons_rest.split('|').next().unwrap_or("");
-    let ext = extract_sigs_from_text(cons_part);
-    consumes_syms.extend(ext.keys().cloned());
-    consumes_sigs.extend(ext);
-    for cap in backtick_re().captures_iter(cons_part) {
+    let ext = extract_sigs_from_text(part);
+    syms.extend(ext.keys().cloned());
+    sigs.extend(ext);
+    for cap in backtick_re().captures_iter(part) {
         let clean = cap[1].trim().trim_end_matches("()");
-        if ident_re().is_match(clean) && !BUILTIN_TYPES.contains(&clean) {
-            consumes_syms.insert(clean.to_string());
+        if ident_re().is_match(clean)
+            && !BUILTIN_TYPES.contains(&clean)
+            && !NONE_VALUES.contains(&clean.to_lowercase().as_str())
+        {
+            syms.insert(clean.rsplit('.').next().unwrap_or(clean).to_string());
         }
     }
 }
 
+fn parse_giao_tiep_line(
+    body: &str,
+    produces: &mut BTreeMap<String, (usize, String)>,
+    produces_syms: &mut BTreeSet<String>,
+    consumes_sigs: &mut BTreeMap<String, (usize, String)>,
+    consumes_syms: &mut BTreeSet<String>,
+) {
+    if let Some((_, prod_rest)) = body.split_once("Produces:") {
+        let prod_part = prod_rest.split('|').next().unwrap_or("");
+        extract_contract_part(prod_part, produces, produces_syms);
+    }
+    if let Some((_, cons_rest)) = body.split_once("Consumes:") {
+        let cons_part = cons_rest.split('|').next().unwrap_or("");
+        extract_contract_part(cons_part, consumes_sigs, consumes_syms);
+    }
+}
+
 fn parse_task_wave_contracts(task: &Task) -> WaveContracts {
-    let (mut deltas, mut produces) = (Vec::new(), BTreeMap::new());
+    let (mut deltas, mut produces, mut produces_syms) = (Vec::new(), BTreeMap::new(), BTreeSet::new());
     let (mut consumes_sigs, mut consumes_syms) = (BTreeMap::new(), BTreeSet::new());
     for line in task.text.iter().skip(1) {
         let low = line.trim().to_lowercase();
@@ -2140,11 +2270,12 @@ fn parse_task_wave_contracts(task: &Task) -> WaveContracts {
             }
             if !is_remove {
                 produces.extend(sigs);
+                produces_syms.extend(names.iter().cloned());
             }
             deltas.push(DeltaItem { is_remove, paths: extract_paths(val, false), names });
         } else if low.starts_with("giao tiếp:") {
             let body = line.split_once(':').map(|x| x.1).unwrap_or("");
-            parse_giao_tiep_line(body, &mut produces, &mut consumes_sigs, &mut consumes_syms);
+            parse_giao_tiep_line(body, &mut produces, &mut produces_syms, &mut consumes_sigs, &mut consumes_syms);
         }
     }
     for syms in task.tham_chieu_syms.values() {
@@ -2152,7 +2283,7 @@ fn parse_task_wave_contracts(task: &Task) -> WaveContracts {
             consumes_syms.insert(s.rsplit('.').next().unwrap_or(s.as_str()).to_string());
         }
     }
-    WaveContracts { deltas, produces, consumes_sigs, consumes_syms }
+    WaveContracts { deltas, produces, produces_syms, consumes_sigs, consumes_syms }
 }
 
 fn check_parallel_deltas(
@@ -2164,23 +2295,32 @@ fn check_parallel_deltas(
     waves: &HashMap<String, usize>,
     errs: &mut Vec<String>,
 ) {
-    if c1.deltas.is_empty() {
-        return;
-    }
     let n1: BTreeSet<&str> = c1.deltas.iter().flat_map(|d| d.names.iter().map(String::as_str)).collect();
     let p1: BTreeSet<&str> = c1.deltas.iter().flat_map(|d| d.paths.iter().map(String::as_str)).collect();
+    let prod1: BTreeSet<&str> = n1.iter().copied().chain(c1.produces_syms.iter().map(String::as_str)).collect();
+    if prod1.is_empty() && p1.is_empty() {
+        return;
+    }
     for t2 in rest {
         let Some(c2) = info.get(&t2.ma) else { continue; };
-        if waves.get(&t2.ma).copied().unwrap_or(1) != w1 || c2.deltas.is_empty() {
+        if waves.get(&t2.ma).copied().unwrap_or(1) != w1 {
             continue;
         }
         let n2: BTreeSet<&str> = c2.deltas.iter().flat_map(|d| d.names.iter().map(String::as_str)).collect();
         let p2: BTreeSet<&str> = c2.deltas.iter().flat_map(|d| d.paths.iter().map(String::as_str)).collect();
-        let mut overlap: Vec<&str> = n1.intersection(&n2).copied().chain(p1.intersection(&p2).copied()).collect();
-        overlap.sort();
-        overlap.dedup();
-        if !overlap.is_empty() {
-            errs.push(format!("Wave {}: parallel CONTRACT-DELTA conflict between {} and {} on {}", w1, t1.ma, t2.ma, overlap.join(", ")));
+        let mut delta_overlap: Vec<&str> = n1.intersection(&n2).copied().chain(p1.intersection(&p2).copied()).collect();
+        delta_overlap.sort();
+        delta_overlap.dedup();
+        if !delta_overlap.is_empty() {
+            errs.push(format!("Wave {}: parallel CONTRACT-DELTA conflict between {} and {} on {}", w1, t1.ma, t2.ma, delta_overlap.join(", ")));
+        }
+        let prod2: BTreeSet<&str> = n2.iter().copied().chain(c2.produces_syms.iter().map(String::as_str)).collect();
+        let dset: BTreeSet<&str> = delta_overlap.iter().copied().collect();
+        let mut prod_overlap: Vec<&str> = prod1.intersection(&prod2).copied().filter(|s| !dset.contains(s)).collect();
+        prod_overlap.sort();
+        prod_overlap.dedup();
+        if !prod_overlap.is_empty() {
+            errs.push(format!("Wave {}: parallel Produces conflict between {} and {} on {}", w1, t1.ma, t2.ma, prod_overlap.join(", ")));
         }
     }
 }
@@ -2235,7 +2375,8 @@ fn check_wave(plan_path: &str, root_dir: Option<&str>, default_root: &Path) -> (
         return (1, vec![format!("Plan contains no tasks: {}", plan_path)]);
     }
     let deps = doc_phu_thuoc(&tasks);
-    let waves = chia_dot(&tasks, &deps, &root);
+    let team_cfg = load_team_config(&root, &root);
+    let waves = chia_dot_with_mode(&tasks, &deps, &root, &team_cfg.tcas_mode);
     let ancestors = ancestor_map(&deps);
     let info: HashMap<String, WaveContracts> = tasks.iter().map(|t| (t.ma.clone(), parse_task_wave_contracts(t))).collect();
     let mut errs = Vec::new();
@@ -2446,5 +2587,199 @@ mod tests {
         assert_eq!(rc, 0, "errs={:?}", errs);
         assert!(errs.is_empty());
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_check_wave_symbol_tcas_mode_and_import_fallback() {
+        let prev = env::var_os("TDQ_TCAS_MODE");
+        env::remove_var("TDQ_TCAS_MODE");
+        let tmp = env::temp_dir().join(format!("tdq_plan_sym_tcas_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        write_f(&tmp, "src/mod_a.py", "def stable():\n    return 1\ndef internal_fn():\n    return 2\n");
+        write_f(&tmp, "src/mod_b.py", "from mod_a import stable\ndef use_b():\n    return stable()\n");
+        let plan = write_f(
+            &tmp,
+            "docs/tdq/plan/sym.md",
+            "# PLAN\n## P1 — par\n- [ ] **T1.1** Work A — Test: `pytest`\n  - Chạm: `src/mod_a.py`\n  - Cần: Không\n  - CONTRACT-DELTA: update `internal_fn()` body\n- [ ] **T1.2** Work B — Test: `pytest`\n  - Chạm: `src/mod_b.py`\n  - Cần: Không\n  - Giao tiếp: Consumes: `stable()` | Produces: `use_b()`\n",
+        );
+        let tasks = doc_plan(&fs::read_to_string(&plan).unwrap().lines().map(String::from).collect::<Vec<_>>());
+        let deps = doc_phu_thuoc(&tasks);
+        let sym_waves = chia_dot_with_mode(&tasks, &deps, &tmp, "symbol");
+        assert_eq!(sym_waves.get("T1.1"), Some(&1));
+        assert_eq!(sym_waves.get("T1.2"), Some(&1));
+        let imp_waves = chia_dot_with_mode(&tasks, &deps, &tmp, "import");
+        assert_ne!(imp_waves.get("T1.1"), imp_waves.get("T1.2"));
+        let (rc, errs) = check_wave(&plan.to_string_lossy(), None, &tmp);
+        assert_eq!(rc, 0, "errs={:?}", errs);
+
+        // Regression QC1.4: same-wave Produces: conflict caught even when CONTRACT-DELTA is empty
+        let dup_prod = write_f(
+            &tmp,
+            "docs/tdq/plan/dup_prod.md",
+            "# PLAN\n## P1 — dup\n\
+             - [ ] **T1.1** Work A — Test: `pytest`\n  - Chạm: `src/x.py`\n  - Giao tiếp: Consumes: `None` | Produces: `make_tok(id: str)`\n\
+             - [ ] **T1.2** Work B — Test: `pytest`\n  - Chạm: `src/y.py`\n  - Giao tiếp: Consumes: `None` | Produces: `make_tok(id: str)`\n",
+        );
+        let (rc_dup, errs_dup) = check_wave(&dup_prod.to_string_lossy(), None, &tmp);
+        assert_eq!(rc_dup, 1, "expected Produces conflict, got errs={:?}", errs_dup);
+        assert!(errs_dup.iter().any(|e| e.contains("parallel Produces conflict")), "errs={:?}", errs_dup);
+        match prev {
+            Some(v) => env::set_var("TDQ_TCAS_MODE", v),
+            None => env::remove_var("TDQ_TCAS_MODE"),
+        }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_protected_op_key_closed_allowlist() {
+        for ok in [
+            "git:worktree-clean",
+            "git:worktree-reset",
+            "git:repo-clean",
+            "git:repo-reset",
+            "git:push",
+            "mcp:github",
+            "mcp:github::create_issue",
+            "mcp:srv-1.v2::do_thing-9",
+        ] {
+            assert!(is_valid_protected_op_key(ok), "expected valid key: {}", ok);
+        }
+        for bad in [
+            "",
+            "git:clean",
+            "git:reset",
+            "git:*",
+            "git:force-push",
+            "git:delete-main",
+            "git:delete-branch",
+            "git:co-author",
+            "git:co_author",
+            "shell:curl",
+            "mcp:curl",
+            "mcp:srv::force",
+            "mcp:*",
+            "mcp:github::*",
+            "mcp:all",
+            "mcp:any",
+            "mcp:github::all",
+            "mcp:github::any",
+            "mcp:foo?bar",
+            "mcp:foo/bar",
+            "mcp:foo\\bar",
+            "mcp:foo bar",
+            "mcp:.hidden",
+            "mcp:a::b::c",
+            "GIT:push",
+        ] {
+            assert!(!is_valid_protected_op_key(bad), "expected rejected key: {}", bad);
+        }
+    }
+
+    #[test]
+    fn test_parse_protected_ops_valid_crlf_lf_dedup_and_empty() {
+        let lf = "\
+# PLAN
+## Mục lục
+- Quyền lệnh bảo vệ
+
+```markdown
+## Quyền lệnh bảo vệ
+- git:* — ignored inside fence
+```
+
+## Quyền lệnh bảo vệ
+<!-- leading comment -->
+- `GIT:Worktree-Clean` —   Clean   isolated\tworktree  
+* git:push: Push feature branch
+<!--
+- git:force-push — ignored multi-line comment
+-->
+- `mcp:GitHub::Create_Issue` – Open tracking issue
+- git:worktree-clean - Duplicate with different reason must be skipped
+
+## Definition of Done
+- [ ] Q1
+"; // i18n-allow
+        let crlf = lf.replace('\n', "\r\n");
+        let (ops_lf, sha_lf) = parse_protected_ops_section(lf).expect("valid LF ops");
+        let (ops_crlf, sha_crlf) = parse_protected_ops_section(&crlf).expect("valid CRLF ops");
+        assert_eq!(ops_lf, vec!["git:worktree-clean", "git:push", "mcp:github::create_issue"]);
+        assert_eq!(ops_crlf, ops_lf);
+        assert_eq!(sha_lf.as_deref(), Some("e9a906a1ac428afa237f7fa3fb62bbd0c18de5183d4f2661c73f7455ce92a50c"));
+        assert_eq!(sha_crlf, sha_lf);
+
+        let absent = "# PLAN\n## P1 — core\n- [ ] **T1.1** Work\n";
+        assert_eq!(parse_protected_ops_section(absent), Ok((Vec::new(), None)));
+
+        for empty_body in [
+            "## Quyền lệnh bảo vệ\nKhông có\n## Done\n", // i18n-allow
+            "## Quyền lệnh bảo vệ\n- (không có)\n## Done\n", // i18n-allow
+            "## Protected Operations\nNone\n",
+            "## Protected Operations\n* (none)\n<!-- comment -->\n```\n- git:* — fence\n```\n",
+        ] {
+            assert_eq!(parse_protected_ops_section(empty_body), Ok((Vec::new(), None)), "body={}", empty_body);
+        }
+    }
+
+    #[test]
+    fn test_parse_protected_ops_rejects_invalid_and_wires_verify_plan() {
+        let bad_cases = [
+            "## Quyền lệnh bảo vệ\n- git:* — wildcard\n", // i18n-allow
+            "## Protected Operations\n- mcp:all — all servers\n",
+            "## Protected Operations\n- mcp:github::* — wildcard tool\n",
+            "## Protected Operations\n- git:force-push — tier 1 force\n",
+            "## Protected Operations\n- git:delete-main — tier 1 delete\n",
+            "## Protected Operations\n- git:co-author — tier 1 trailer\n",
+            "## Protected Operations\n- mcp:curl — tier 1 curl\n",
+            "## Protected Operations\n- git:push — ok\n",
+            "## Protected Operations\n- git:push — Ủy\n",
+            "## Protected Operations\n- git:push\n",
+            "## Protected Operations\nplain text line\n",
+        ];
+        for case in bad_cases {
+            let res = parse_protected_ops_section(case);
+            assert!(res.is_err(), "expected error for: {}", case);
+        }
+
+        let tmp = env::temp_dir().join(format!("tdq_plan_ops_verify_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        write_f(&tmp, "src/mod_a.py", "def fn_a(x: int) -> int:\n    return x + 1\n");
+        let valid_plan = write_f(
+            &tmp,
+            "docs/tdq/plan/ops_ok.md",
+            "# PLAN\n## P1 — core\n- [ ] **T1.1** Work — Test: `pytest`\n  - Chạm: `src/mod_a.py`\n  - Ca góc hiểm & Assert:\n    - Tiêu chí: `assert fn_a(1) == 2`\n\n## Protected Operations\n- `git:worktree-clean` — Clean task worktree\n- `mcp:github` — Read and write issues\n", // i18n-allow
+        );
+        assert_eq!(run_plan_cmd(&["--verify-plan".into(), valid_plan.to_string_lossy().into()], &tmp), 0);
+
+        let bad_plan = write_f(
+            &tmp,
+            "docs/tdq/plan/ops_bad.md",
+            "# PLAN\n## P1 — core\n- [ ] **T1.1** Work — Test: `pytest`\n  - Chạm: `src/mod_a.py`\n  - Ca góc hiểm & Assert:\n    - Tiêu chí: `assert fn_a(1) == 2`\n\n## Quyền lệnh bảo vệ\n- `mcp:*` — Allow all MCP tools\n", // i18n-allow
+        );
+        assert_eq!(run_plan_cmd(&["--verify-plan".into(), bad_plan.to_string_lossy().into()], &tmp), 1);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_parse_protected_ops_multi_error_and_tilde_fence() {
+        let multi = "\
+## Quyền lệnh bảo vệ
+~~~text
+- git:* — skipped inside tilde fence
+## Definition of Done
+~~~
+- git:worktree-clean—Clean worktrees cleanly
+- git:bad — first error
+- mcp:all — second error
+## Definition of Done
+- [ ] item
+"; // i18n-allow
+        let errs = parse_protected_ops_section(multi).expect_err("expected multi errors");
+        assert_eq!(errs.len(), 2, "errs={:?}", errs);
+
+        let no_space_em = "## Protected Operations\n- git:worktree-clean—Clean worktrees cleanly\n";
+        let (ops, sha) = parse_protected_ops_section(no_space_em).expect("valid no-space em-dash");
+        assert_eq!(ops, vec!["git:worktree-clean"]);
+        assert_eq!(sha.as_ref().map(String::len), Some(64));
     }
 }

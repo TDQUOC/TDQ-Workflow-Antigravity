@@ -12,6 +12,11 @@ Env:
     TDQ_ENFORCEMENT_PROFILE       Override p0.enforcement_profile (guided or strict).
     TDQ_MCP_QUARANTINE_ENABLED    Override p0.mcp_quarantine_enabled (0/false/no/off or 1/true/yes/on).
     TDQ_SWARM_ASK_ON_OPEN         Override swarm.ask_on_open (0/false/no/off or 1/true/yes/on).
+    TDQ_MAX_PARALLEL_BRANCHES     Override team.max_parallel_branches (int clamped to [1, 16]).
+    TDQ_ALLOW_DOC_ONLY_FILE_LUAT  Override team.allow_doc_only_file_luat (0/false/no/off or 1/true/yes/on).
+    TDQ_REUSE_CHECK_CACHE         Override team.reuse_check_cache (0/false/no/off or 1/true/yes/on).
+    TDQ_WORKTREE_POOL_DEFAULT     Override team.worktree_pool_default (0/false/no/off or 1/true/yes/on).
+    TDQ_TCAS_MODE                 Override team.tcas_mode (symbol or import).
     PAPERCLIP_BRIDGE_ENABLED      Override paperclip_bridge.enabled (1/0).
     TDQ_PAPERCLIP_BRIDGE_ENABLED  Override paperclip_bridge.enabled (1/0, takes precedence).
     TDQ_PROJECT_DIR               Fallback project root when --cwd is omitted.
@@ -24,6 +29,7 @@ import argparse
 import copy
 import json
 import os
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -49,17 +55,26 @@ _BOOL_STR_MAP: dict[str, bool] = {
     "off": False,
 }
 _ENFORCEMENT_PROFILES: tuple[str, ...] = ("guided", "strict")
+TEAM_MIN_PARALLEL_BRANCHES = 1
+TEAM_MAX_PARALLEL_BRANCHES = 16
+TEAM_DEFAULT_PARALLEL_BRANCHES = 6
+_TCAS_MODES: tuple[str, ...] = ("symbol", "import")
+_STRICT_INT_RE = re.compile(r"^[+-]?[0-9]+$")
 _SECTION_BOOL_KEYS: dict[str, tuple[str, ...]] = {
     "p0": ("mcp_quarantine_enabled",),
     "p1": ("domain_router_enabled", "zero_downgrade_enabled"),
     "paperclip_bridge": ("enabled",),
     "swarm": ("ask_on_open", "strict_opt_in"),
+    "team": ("allow_doc_only_file_luat", "reuse_check_cache", "worktree_pool_default"),
 }
 _SECTION_BOOL_ENV_OVERRIDES: tuple[tuple[str, str, str], ...] = (
     ("TDQ_MCP_QUARANTINE_ENABLED", "p0", "mcp_quarantine_enabled"),
     ("TDQ_DOMAIN_ROUTER_ENABLED", "p1", "domain_router_enabled"),
     ("TDQ_ZERO_DOWNGRADE_ENABLED", "p1", "zero_downgrade_enabled"),
     ("TDQ_SWARM_ASK_ON_OPEN", "swarm", "ask_on_open"),
+    ("TDQ_ALLOW_DOC_ONLY_FILE_LUAT", "team", "allow_doc_only_file_luat"),
+    ("TDQ_REUSE_CHECK_CACHE", "team", "reuse_check_cache"),
+    ("TDQ_WORKTREE_POOL_DEFAULT", "team", "worktree_pool_default"),
     ("PAPERCLIP_BRIDGE_ENABLED", "paperclip_bridge", "enabled"),
     ("TDQ_PAPERCLIP_BRIDGE_ENABLED", "paperclip_bridge", "enabled"),
 )
@@ -163,6 +178,13 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "concurrent_writers": "branch",
             "readers_verifiers_integrator": "inherit",
         },
+    },
+    "team": {
+        "max_parallel_branches": TEAM_DEFAULT_PARALLEL_BRANCHES,
+        "allow_doc_only_file_luat": True,
+        "tcas_mode": "symbol",
+        "reuse_check_cache": True,
+        "worktree_pool_default": False,
     },
 }
 
@@ -299,20 +321,89 @@ def _apply_flat_p1_fallback(config: dict[str, Any], layer: dict[str, Any]) -> No
         p1_cfg["domain_router_enabled"] = parsed
 
 
-def _normalize_enforcement_profile(
-    config: dict[str, Any], prev_p0: dict[str, Any], layer: dict[str, Any]
+def _parse_choice(raw: Any, valid: tuple[str, ...], label: str) -> str | None:
+    """Parse a case-insensitive string against `valid`, or log WARN and return None."""
+    if isinstance(raw, str):
+        norm = raw.strip().lower()
+        if norm in valid:
+            return norm
+    _log(f"WARN invalid {label}={raw!r}; ignoring override")
+    return None
+
+
+def _parse_enforcement_profile(raw: Any, label: str) -> str | None:
+    return _parse_choice(raw, _ENFORCEMENT_PROFILES, label)
+
+
+def _clamp_team_parallel_branches(value: int, label: str) -> int:
+    """Clamp `value` to [1, 16], logging an ISO-8601 stderr WARN if adjusted."""
+    if value < TEAM_MIN_PARALLEL_BRANCHES:
+        _log(
+            f"WARN {label}={value} below minimum {TEAM_MIN_PARALLEL_BRANCHES}; "
+            f"clamping to {TEAM_MIN_PARALLEL_BRANCHES}"
+        )
+        return TEAM_MIN_PARALLEL_BRANCHES
+    if value > TEAM_MAX_PARALLEL_BRANCHES:
+        _log(
+            f"WARN {label}={value} exceeds maximum {TEAM_MAX_PARALLEL_BRANCHES}; "
+            f"clamping to {TEAM_MAX_PARALLEL_BRANCHES}"
+        )
+        return TEAM_MAX_PARALLEL_BRANCHES
+    return value
+
+
+def _parse_team_parallel_branches(raw: Any, label: str) -> int | None:
+    """Strictly parse team.max_parallel_branches (reject bools/empty/non-ints) and clamp [1, 16]."""
+    if isinstance(raw, bool):
+        _log(f"WARN invalid boolean {label}={raw!r}; ignoring override")
+        return None
+    if isinstance(raw, int):
+        return _clamp_team_parallel_branches(raw, label)
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if _STRICT_INT_RE.match(stripped):
+            return _clamp_team_parallel_branches(int(stripped), label)
+    _log(f"WARN invalid int {label}={raw!r}; ignoring override")
+    return None
+
+
+def _normalize_choice_field(
+    config: dict[str, Any],
+    prev_section: dict[str, Any],
+    layer: dict[str, Any],
+    section: str,
+    key: str,
+    valid: tuple[str, ...],
 ) -> None:
-    layer_p0 = layer.get("p0")
-    if not isinstance(layer_p0, dict) or "enforcement_profile" not in layer_p0:
+    layer_sec = layer.get(section)
+    if not isinstance(layer_sec, dict) or key not in layer_sec:
         return
-    p0_cfg = config.setdefault("p0", {})
-    if not isinstance(p0_cfg, dict):
+    sec_cfg = config.setdefault(section, {})
+    if not isinstance(sec_cfg, dict):
         return
-    parsed = _parse_enforcement_profile(layer_p0["enforcement_profile"], "p0.enforcement_profile")
+    parsed = _parse_choice(layer_sec[key], valid, f"{section}.{key}")
     if parsed is not None:
-        p0_cfg["enforcement_profile"] = parsed
-    elif "enforcement_profile" in prev_p0:
-        p0_cfg["enforcement_profile"] = prev_p0["enforcement_profile"]
+        sec_cfg[key] = parsed
+    elif key in prev_section:
+        sec_cfg[key] = prev_section[key]
+
+
+def _normalize_team_parallel_branches(
+    config: dict[str, Any], prev_team: dict[str, Any], layer: dict[str, Any]
+) -> None:
+    layer_team = layer.get("team")
+    if not isinstance(layer_team, dict) or "max_parallel_branches" not in layer_team:
+        return
+    team_cfg = config.setdefault("team", {})
+    if not isinstance(team_cfg, dict):
+        return
+    parsed = _parse_team_parallel_branches(
+        layer_team["max_parallel_branches"], "team.max_parallel_branches"
+    )
+    if parsed is not None:
+        team_cfg["max_parallel_branches"] = parsed
+    elif "max_parallel_branches" in prev_team:
+        team_cfg["max_parallel_branches"] = prev_team["max_parallel_branches"]
 
 
 def _merge_config_layer(config: dict[str, Any], layer: dict[str, Any]) -> None:
@@ -325,7 +416,13 @@ def _merge_config_layer(config: dict[str, Any], layer: dict[str, Any]) -> None:
         layer_sec = layer.get(sec)
         if isinstance(layer_sec, dict):
             _normalize_section_booleans(config, prev_sections[sec], layer_sec, sec, keys)
-    _normalize_enforcement_profile(config, prev_sections["p0"], layer)
+    _normalize_choice_field(
+        config, prev_sections["p0"], layer, "p0", "enforcement_profile", _ENFORCEMENT_PROFILES
+    )
+    _normalize_choice_field(
+        config, prev_sections["team"], layer, "team", "tcas_mode", _TCAS_MODES
+    )
+    _normalize_team_parallel_branches(config, prev_sections["team"], layer)
     _apply_flat_p1_fallback(config, layer)
 
 
@@ -342,24 +439,32 @@ def _apply_section_bool_env_overrides(config: dict[str, Any]) -> None:
             section_cfg[key] = parsed
 
 
-def _parse_enforcement_profile(raw: Any, label: str) -> str | None:
-    if isinstance(raw, str):
-        norm = raw.strip().lower()
-        if norm in _ENFORCEMENT_PROFILES:
-            return norm
-    _log(f"WARN invalid {label}={raw!r}; ignoring override")
-    return None
-
-
-def _apply_profile_env_override(config: dict[str, Any]) -> None:
-    raw_profile = os.environ.get("TDQ_ENFORCEMENT_PROFILE")
-    if raw_profile is None or not raw_profile.strip():
+def _apply_choice_env_override(
+    config: dict[str, Any],
+    env_name: str,
+    section: str,
+    key: str,
+    valid: tuple[str, ...],
+) -> None:
+    raw_val = os.environ.get(env_name)
+    if raw_val is None or not raw_val.strip():
         return
-    parsed = _parse_enforcement_profile(raw_profile, "TDQ_ENFORCEMENT_PROFILE")
+    parsed = _parse_choice(raw_val, valid, env_name)
     if parsed is not None:
-        p0_cfg = config.setdefault("p0", {})
-        if isinstance(p0_cfg, dict):
-            p0_cfg["enforcement_profile"] = parsed
+        sec_cfg = config.setdefault(section, {})
+        if isinstance(sec_cfg, dict):
+            sec_cfg[key] = parsed
+
+
+def _apply_team_branches_env_override(config: dict[str, Any]) -> None:
+    raw_branches = os.environ.get("TDQ_MAX_PARALLEL_BRANCHES")
+    if raw_branches is None:
+        return
+    parsed = _parse_team_parallel_branches(raw_branches, "TDQ_MAX_PARALLEL_BRANCHES")
+    if parsed is not None:
+        team_cfg = config.setdefault("team", {})
+        if isinstance(team_cfg, dict):
+            team_cfg["max_parallel_branches"] = parsed
 
 
 def _apply_env_override(config: dict[str, Any]) -> None:
@@ -371,7 +476,11 @@ def _apply_env_override(config: dict[str, Any]) -> None:
             if isinstance(qc_cfg, dict):
                 qc_cfg["ultra_max_subagents"] = _parse_env_value(stripped)
     _apply_section_bool_env_overrides(config)
-    _apply_profile_env_override(config)
+    _apply_choice_env_override(
+        config, "TDQ_ENFORCEMENT_PROFILE", "p0", "enforcement_profile", _ENFORCEMENT_PROFILES
+    )
+    _apply_choice_env_override(config, "TDQ_TCAS_MODE", "team", "tcas_mode", _TCAS_MODES)
+    _apply_team_branches_env_override(config)
 
 
 def load_config(cwd: str | Path | None = None) -> dict[str, Any]:
@@ -535,13 +644,20 @@ def resolve_model_for_role(
     }
 
 
-def _normalize_swarm_bool(raw_swarm: dict[str, Any], key: str, default: bool) -> bool:
-    """Return a normalized boolean field from the swarm section."""
-    val = raw_swarm.get(key, default)
+def _normalize_section_bool(
+    raw_section: dict[str, Any], section: str, key: str, default: bool
+) -> bool:
+    """Return a normalized boolean field from a named config section."""
+    val = raw_section.get(key, default)
     if isinstance(val, bool):
         return val
-    parsed = _parse_bool_value(val, f"swarm.{key}")
+    parsed = _parse_bool_value(val, f"{section}.{key}")
     return default if parsed is None else parsed
+
+
+def _normalize_swarm_bool(raw_swarm: dict[str, Any], key: str, default: bool) -> bool:
+    """Return a normalized boolean field from the swarm section."""
+    return _normalize_section_bool(raw_swarm, "swarm", key, default)
 
 
 def _normalize_ask_lanes(raw_lanes: Any, default_lanes: list[str]) -> list[str]:
@@ -646,6 +762,44 @@ def resolve_swarm_role_model(
     default_models = DEFAULT_CONFIG["swarm"]["role_models"]
     model = swarm_cfg["role_models"].get(canonical, default_models[canonical])
     return model.strip() or default_models[canonical]
+
+
+def resolve_team_config(cwd: str | Path | None = None) -> dict[str, Any]:
+    """Load merged config and return a validated, normalized team section."""
+    defaults = copy.deepcopy(DEFAULT_CONFIG["team"])
+    cfg = load_config(cwd=cwd)
+    raw_team = cfg.get("team")
+    if not isinstance(raw_team, dict):
+        _log(f"WARN invalid team={raw_team!r}; falling back to defaults")
+        return defaults
+
+    branches = defaults["max_parallel_branches"]
+    if "max_parallel_branches" in raw_team:
+        parsed_branches = _parse_team_parallel_branches(
+            raw_team["max_parallel_branches"], "team.max_parallel_branches"
+        )
+        if parsed_branches is not None:
+            branches = parsed_branches
+
+    tcas_mode = defaults["tcas_mode"]
+    if "tcas_mode" in raw_team:
+        parsed_mode = _parse_choice(raw_team["tcas_mode"], _TCAS_MODES, "team.tcas_mode")
+        if parsed_mode is not None:
+            tcas_mode = parsed_mode
+
+    return {
+        "max_parallel_branches": branches,
+        "allow_doc_only_file_luat": _normalize_section_bool(
+            raw_team, "team", "allow_doc_only_file_luat", defaults["allow_doc_only_file_luat"]
+        ),
+        "tcas_mode": tcas_mode,
+        "reuse_check_cache": _normalize_section_bool(
+            raw_team, "team", "reuse_check_cache", defaults["reuse_check_cache"]
+        ),
+        "worktree_pool_default": _normalize_section_bool(
+            raw_team, "team", "worktree_pool_default", defaults["worktree_pool_default"]
+        ),
+    }
 
 
 def _print_show_text(cfg: dict[str, Any], max_qc: int | None) -> None:

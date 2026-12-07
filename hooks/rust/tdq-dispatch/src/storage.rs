@@ -34,6 +34,8 @@ pub struct TdqState {
     pub work_kind: Option<String>,
     pub domain_id: Option<String>,
     pub downgrade_locked: Option<bool>,
+    pub plan_descriptor: Option<Value>,
+    pub quick_descriptor: Option<Value>,
     pub updated_at: Option<String>,
 }
 
@@ -1606,5 +1608,48 @@ mod tests {
         assert_eq!(tick.dod_done_count, 1);
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_tdq_state_plan_and_quick_descriptor_deserialization() {
+        let with_descriptors = r#"{
+            "schema_version": 6,
+            "active_request": "2026-12-05-ops-demo",
+            "lane": "full",
+            "phase": "implement",
+            "plan_approved": true,
+            "plan_descriptor": {
+                "request": "2026-12-05-ops-demo",
+                "file": "docs/tdq/plan/2026-12-05-ops-demo.md",
+                "assurance": "cli-verified",
+                "pre_approved_ops": ["git:worktree-clean", "mcp:context7"],
+                "pre_approved_ops_excluded": ["git:push"],
+                "ops_section_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "pre_approved_scope": "implement|qc"
+            },
+            "quick_descriptor": {
+                "request": "2026-12-05-ops-demo",
+                "pre_approved_ops": [],
+                "ops_section_sha256": null
+            }
+        }"#;
+        let parsed: TdqState = serde_json::from_str(with_descriptors).unwrap();
+        let pd = parsed.plan_descriptor.as_ref().expect("plan_descriptor present");
+        let ops = pd
+            .get("pre_approved_ops")
+            .and_then(|v| v.as_array())
+            .expect("pre_approved_ops array");
+        assert_eq!(ops.len(), 2);
+        assert_eq!(ops[0].as_str(), Some("git:worktree-clean"));
+        assert_eq!(ops[1].as_str(), Some("mcp:context7"));
+        assert_eq!(
+            pd.get("ops_section_sha256").and_then(|v| v.as_str()),
+            Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+        );
+        assert!(parsed.quick_descriptor.is_some());
+
+        let legacy: TdqState = serde_json::from_str(r#"{"active_request":"legacy"}"#).unwrap();
+        assert_eq!(legacy.plan_descriptor, None);
+        assert_eq!(legacy.quick_descriptor, None);
     }
 }

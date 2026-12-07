@@ -4,8 +4,8 @@
     "token": 2907
   },
   "skills/tdq-deep/references/build-quality.md": {
-    "sha256": "acac4bea05540db7587f7ca26f53f03a0e769bb4e770022889403fafc362714a",
-    "token": 2421
+    "sha256": "71e5454282e3b59f6b4e3e1d9fe060ef05c2b07dd7a13b314402a47d9008fffc",
+    "token": 2865
   },
   "skills/tdq-deep/references/governance-addons.md": {
     "sha256": "682a347a717414006697204c3a75851e1bc45ef89f87e4cf34b96ea38628b9b2",
@@ -20,12 +20,12 @@
     "token": 2349
   },
   "skills/tdq-deep/references/swarm-orchestration.md": {
-    "sha256": "83842adccccf6bf539d2af6c5e4c74cac05d3c9b1f65d516c6795153e7f60484",
-    "token": 2671
+    "sha256": "6e28313ce8bc81aeeb6a21f75687f60a83f4d0d7df1aab3e58579ae318565892",
+    "token": 3108
   },
   "skills/tdq-plan/references/plan-template.md": {
-    "sha256": "987e4cddb1ebc72c590a51c9bd0ba7f3101450d6817f68d43da5d2a8f747ca5a",
-    "token": 2620
+    "sha256": "7542cb6f6cf1d40e4d0c91d1fff127f6319812bbd2f609141bcb30913b6bdbd8",
+    "token": 3198
   },
   "skills/tdq-qc-report/references/qc.md": {
     "sha256": "527f9867f8453bc94bbfb6cd2f5cb2ea24091a2cbcac21219d9f964f9ad32855",

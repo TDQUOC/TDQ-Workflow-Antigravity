@@ -2,6 +2,14 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 2.4.0 — 2026-12-07
+
+Tăng tốc độ điều phối song song đa tác tử (`Wave/Swarm P0+P1`) và bổ sung cơ chế **Duyệt trước Thao tác Bảo vệ trong Khung Plan (`[TDQ:GIT]` & `[TDQ:MCP-POLICY]`)** giúp pha `implement`/`qc` chạy liền mạch không bị ngắt quãng (`2026-12-03-2228-swarm-wave-parallelism-rca`, `2026-12-04-1041-tdq-wave-parallelism-upgrade`, `2026-12-05-2236-plan-preapprove-protected-ops`).
+
+- **Duyệt trước thao tác bảo vệ gắn SHA-256 trong khung Plan (`plan_cmd.rs`, `state_cmd.rs`, `command_parser.rs`, `pre_tool_use.rs`, `tdq_plan_scaffold.py`, `tdq_state.py`, `skills/`):** Bổ sung mục `## Quyền lệnh bảo vệ` (`## Protected Operations`) với tập khóa đóng `5` lệnh Git cục bộ (`git:worktree-clean`, `git:worktree-reset`, `git:repo-clean`, `git:repo-reset`, `git:push`) và khóa MCP (`mcp:<server>`, `mcp:<server>::<tool>`), băm `ops_section_sha256` vào `plan_descriptor`/`quick_descriptor` (`schema_version=6`) kèm `--exclude-op` và `--no-preapprove`. Cổng `PreToolUse` tự mở trong `implement|qc`, tự hết hạn ở `report|idle` hoặc khi sửa lệch `1` byte, chặn toàn bộ vector lách shell/PowerShell/brace scriptblock (`&{...}`, `.{...}`, `env -C`, biến loop) và giữ nguyên lệnh cấm Tier-1/subagent.
+- **Chuẩn hóa an toàn `tdq team sweep --clean --force-clean` (`team_cmd.rs`, `tdq_team.py`, `worktree_registry.rs`):** Quét UTF-8 phân tách NUL (`-c core.quotepath=false -z`) + đệ quy fail-closed bảo toàn `.env`, `*.pem`, `*.key` cả trong thư mục tiếng Việt, kiểm tra ranh giới sibling prefix, giữ nguyên worktree untracked chưa merge (cả nhánh và detached HEAD), bảo toàn NTFS junction và giữ đủ `7` trường `worktrees.json`.
+- **Nâng cấp Wave/Swarm Parallelism P0+P1 & Kiểm định (`tdq_team.py`, `team_cmd.rs`, `tdq_bench.py`, `hooks/rust/tdq-dispatch/`):** Phân tích nguyên nhân nghẽn qua RCA đa máy và mở rộng ngưỡng song song từ `4` lên `6` luồng với ready-queue backfill, mở giao việc thuần tài liệu, khóa va chạm symbol-TCAS, check-cache khi merge và tái sử dụng worktree pool `--reuse`. Vượt `3` vòng kiểm định Ultra QC & Red-Team (`0 HIGH`, `0 MEDIUM`), `cargo test --locked` (`159 passed`), `cargo clippy --all-targets -- -D warnings` (`0` cảnh báo) và đồng bộ nhị phân `v2.4.0` đa OS (`Windows x64`, `Linux x86_64 musl`, `macOS arm64`).
+
 ## 2.3.0 — 2026-12-03
 
 Tích hợp quy chuẩn **Antigravity Swarm** kèm cổng hỏi bật chủ động (opt-in) trong `TDQ-Workflow`. Đợt phát hành cũng hoàn thiện nghiên cứu `agent-desktop` và đồng bộ `v2.3.0` đa nền tảng (`2026-12-02-1329-tdq-desktop-multi-mcp`, `2026-12-03-1818-tdq-swarm-integration`).
