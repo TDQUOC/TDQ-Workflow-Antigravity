@@ -117,7 +117,8 @@ USAGE = ("Usage: tdq_state.py next [--brief] | get [key] | "
          "deep mode] [--kind build|investigate] [--lang <code>] [--bo-qua-lsp \"<user's reason>\"] | "
          "set k=v ... | approve <spec|plan|quick (aliases: nhanh|express)> "  # i18n-allow
          "[--mode main|subagent|codex] "
-         "[--by \"<user sentence>\"] [--expected-sha <sha256>] [--strict] [--bo-qua-do \"<user's reason>\"] | "
+         "[--by \"<user sentence>\"] [--expected-sha <sha256>] [--strict] "
+         "[--bo-qua-do \"<user's reason>\"] [--exclude-op <k1,k2>] [--no-preapprove] | "
          "escalate-to-build --by \"<user words>\" [--inline-fix] [--json] | "
          "pause --loai mat-truy-cap|pha-huy|dau-vao-user|tran-qc --ly-do \"<why>\" | resume | "
          "eval-enable --by \"<user words>\" | "
@@ -1770,17 +1771,18 @@ PHASE_TABLE = {
 IMPLEMENT_SUBAGENT_ROW = {
 
     "entry": "plan_approved = true and implement_mode = subagent",
-    "action": "Assign the WHOLE plan first (step 0), then release wave by wave to sub-agents, "
-              "merging one wave before releasing the next — the leader only does what cannot be split",
+    "action": "Assign the WHOLE plan first (step 0), then pipeline ready tasks up to cap "
+              "(default 6 via team.max_parallel_branches) to sub-agents, merging finished branches "
+              "and backfilling free slots immediately — the leader only does what cannot be split",
     "cmd": "python3 scripts/tdq_state.py set phase=qc",
     "checklist": [
         "Step 0: python3 scripts/tdq_team.py assign — read the whole plan, write the map "
         "docs/tdq/team/<slug>.json (per task: dispatched / kept + reason + file zone + wave)",
         "python3 scripts/tdq_team.py audit — a map breaking the rules exits non-zero, fix it and re-run",
-        "python3 scripts/tdq_team.py wave — take the next wave, open a branch with `open <task-id>`, "
-        "mark [>] on EVERY task just dispatched (many [>] is valid, [~] still only one)",
-        "A sub-agent reports done → `check <branch>` to scan for conflicts → `merge <branch>` → flip [>] to [x] RIGHT AWAY",
-        "Wave finished → `clean` to clean the worktrees, then `wave` for the next wave; repeat until no task is left",
+        "python3 scripts/tdq_team.py wave — fill up to cap slots via `open <task-id>` (`--reuse` optional), "
+        "mark [>] on EVERY dispatched task (many [>] is valid, [~] still only one)",
+        "Sub-agent done → `check <branch>` (writes check-cache) → `merge <branch>` (`--reuse` optional) → flip [>] to [x] RIGHT AWAY",
+        "Backfill free slots via `wave`; keep reusable Swarm workers `waiting` across waves until landed; run `sweep --clean` before `phase=qc`",
     ],
     "done_when": "Every task in the plan is ticked [x] and no leftover worktree remains",
     "forbidden": "Doing a task the map marked as dispatched yourself on main; merging before `check` passes; "
@@ -2458,69 +2460,90 @@ def _unfinished(state):
     return any(state.get(k) for k in ("spec_approved", "plan_approved", "quick_approved"))
 
 
-def _parse_approve_args(rest):
-    """-> (target, mode, by, bo_qua_do). Fails only on genuinely wrong syntax.
+def _parse_exclude_op_csv(value, existing):
+    """Parse one --exclude-op CSV value, validate keys lazily, and append unique keys."""
+    if not value.strip():
+        _fail("--exclude-op requires at least one operation key.")
+    tokens = [tok.strip().lower() for tok in value.split(",") if tok.strip()]
+    if not tokens:
+        _fail("--exclude-op requires at least one operation key.")
+    import tdq_plan_scaffold
+    for tok in tokens:
+        err = tdq_plan_scaffold.validate_protected_op_key(tok)
+        if err:
+            _fail(f"Invalid --exclude-op key {tok!r}: {err}")
+        if tok not in existing:
+            existing.append(tok)
 
-    bo_qua_do is the user's reason for approving past the R14 gate (None when absent);
-    an empty or blank reason is refused — a bypass must say why."""
+
+def _apply_approve_value_flag(opts, flag, value):
+    """Apply one value-taking flag to parsed approve options."""
+    if flag == "--bo-qua-do":
+        if not value.strip():
+            _fail("--bo-qua-do needs the user's reason — an empty reason is refused.")
+        opts["bo_qua_do"] = value.strip()[:BY_MAX]
+    elif flag == "--bo-qua-archify":
+        if not value.strip():
+            _fail("--bo-qua-archify needs the user's reason — an empty reason is refused.")
+        opts["bo_qua_archify"] = value.strip()[:BY_MAX]
+    elif flag == "--expected-sha":
+        opts["expected_sha"] = value.strip().lower()
+    elif flag == "--exclude-op":
+        _parse_exclude_op_csv(value, opts["exclude_ops"])
+    elif flag == "--mode":
+        # Through normalize_mode: the labels shown at gate mode ("inline",
+        # "sub-agent implement") must land as the machine identifier.
+        mode = normalize_mode(value)
+        if mode is None:
+            _fail("Invalid mode (" + " | ".join(VALID_MODES) + ").")
+        opts["mode"] = mode
+    else:
+        opts["by"] = value[:BY_MAX]
+
+
+def _parse_approve_args(rest):
+    """Parse `approve` CLI arguments. Fails only on genuinely wrong syntax."""
     if not rest:
         _fail("Missing approval target (spec|plan|quick).")
     if rest[0] == "diagram":
         _fail(LOI_SO_DO_DA_GO)
-    target, mode, by, bo_qua_do, expected_sha, strict = rest[0], None, None, None, None, False
-    bo_qua_archify = None
+    target = rest[0]
     # Aliases of lane quick: typing "approve nhanh" also writes the quick_* keys.
     if target not in APPROVE_TARGETS and normalize_lane(target) == "quick":
         target = "quick"
     if target not in APPROVE_TARGETS:
         _fail(f"Invalid approval target: {target} "
               "(spec|plan|quick, aliases of quick: nhanh|express)")  # i18n-allow
+    opts = {
+        "mode": None, "by": None, "bo_qua_do": None, "bo_qua_archify": None,
+        "expected_sha": None, "strict": False, "exclude_ops": [], "no_preapprove": False,
+    }
+    value_flags = ("--mode", "--by", "--bo-qua-do", "--bo-qua-archify", "--expected-sha", "--exclude-op")
     i = 1
     while i < len(rest):
         flag = rest[i]
         if flag == "--no-qc":
-            # Removed on 2026-09-23 — the QC scale replaced it. Dying with a pointer beats both
-            # accepting it silently (the user believes QC is off while it runs) and a bare usage
-            # dump (the user cannot tell what replaced it).
             _fail("Flag --no-qc was removed on 2026-09-23 — the QC level is a state key now: "
                   "run `python3 scripts/tdq_state.py set muc_qc=off` instead "
                   "(levels: lite|full|ultra|off).")
-        if flag in ("--mode", "--by", "--bo-qua-do", "--bo-qua-archify", "--expected-sha"):
+        if flag in value_flags:
             if i + 1 >= len(rest):
                 _fail(f"Missing value for {flag}")
-            value = rest[i + 1]
-            if flag == "--bo-qua-do":
-                if not value.strip():
-                    _fail("--bo-qua-do needs the user's reason — an empty reason is refused.")
-                bo_qua_do = value.strip()[:BY_MAX]
-            elif flag == "--bo-qua-archify":
-                if not value.strip():
-                    _fail("--bo-qua-archify needs the user's reason — an empty reason is refused.")
-                bo_qua_archify = value.strip()[:BY_MAX]
-            elif flag == "--expected-sha":
-                expected_sha = value.strip().lower()
-            elif flag == "--mode":
-                # Through normalize_mode: the labels shown at gate mode ("inline",
-                # "sub-agent implement") must land as the machine identifier.
-                mode = normalize_mode(value)
-                if mode is None:
-                    _fail("Invalid mode (" + " | ".join(VALID_MODES) + ").")
-            else:
-                by = value[:BY_MAX]
+            _apply_approve_value_flag(opts, flag, rest[i + 1])
             i += 2
-            continue
-        if flag == "--strict":
-            strict = True
+        elif flag == "--strict":
+            opts["strict"] = True
             i += 1
-            continue
-        # allow "approve plan main" (shorthand) — the mode sits right after the target.
-        # Aliases accepted too, but only while no mode is set: a stray argument must still blow up.
-        if mode is None and normalize_mode(flag):
-            mode = normalize_mode(flag)
+        elif flag == "--no-preapprove":
+            opts["no_preapprove"] = True
             i += 1
-            continue
-        _fail(f"Invalid argument: {flag}")
-    return target, mode, by, bo_qua_do, bo_qua_archify, expected_sha, strict
+        elif opts["mode"] is None and normalize_mode(flag):
+            opts["mode"] = normalize_mode(flag)
+            i += 1
+        else:
+            _fail(f"Invalid argument: {flag}")
+    return (target, opts["mode"], opts["by"], opts["bo_qua_do"], opts["bo_qua_archify"],
+            opts["expected_sha"], opts["strict"], opts["exclude_ops"], opts["no_preapprove"])
 
 
 def _file_changed_since_approval(cwd, state, target):
@@ -2667,6 +2690,82 @@ def _archify_gate(cwd, state, target, bo_qua):
     sys.exit(1)
 
 
+def _resolve_plan_text_for_approve(cwd, state, target):
+    """Return UTF-8 plan text for target in ('plan', 'quick') when readable, else None."""
+    if target == "plan":
+        rel = state.get("plan_file")
+    elif target == "quick":
+        req = state.get("active_request")
+        rel = state.get("plan_file") or (
+            os.path.join("docs", "tdq", "plan", f"{req}.md") if req else None
+        )
+    else:
+        return None
+    if not rel:
+        return None
+    path = rel if os.path.isabs(rel) else os.path.join(cwd, rel)
+    real_cwd = os.path.normcase(os.path.realpath(cwd))
+    real_path = os.path.normcase(os.path.realpath(path))
+    if real_path == real_cwd or not real_path.startswith(real_cwd + os.sep):
+        return None
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _compute_preapprove_fields(cwd, state, target, exclude_ops, no_preapprove, fail_on_error=True):
+    """Compute the 4 pre-approval descriptor keys for plan/quick, or None when omitted."""
+    if target not in ("plan", "quick"):
+        return None, False
+    plan_text = _resolve_plan_text_for_approve(cwd, state, target)
+    ops, ops_sha, errors = [], None, []
+    if plan_text is not None:
+        import tdq_plan_scaffold
+        ops, ops_sha, errors = tdq_plan_scaffold.parse_protected_ops_section(plan_text)
+    if errors:
+        if fail_on_error:
+            _fail("Invalid Protected Operations section in plan:\n"
+                  + "\n".join(f"  - {e}" for e in errors))
+        return None, True
+    if not ops and not no_preapprove and not exclude_ops:
+        return None, False
+    exclude_set = set(exclude_ops)
+    if no_preapprove:
+        approved_ops, excluded_ops = [], list(ops)
+    else:
+        approved_ops = [op for op in ops if op not in exclude_set]
+        excluded_ops = [op for op in ops if op in exclude_set]
+    return {
+        "pre_approved_ops": approved_ops,
+        "pre_approved_ops_excluded": excluded_ops,
+        "ops_section_sha256": ops_sha,
+        "pre_approved_scope": "implement|qc",
+    }, False
+
+
+def _preapprove_changed_on_reapprove(cwd, state, target, exclude_ops, no_preapprove):
+    """True when plan/quick pre-approval descriptor keys differ from stored state."""
+    if target not in ("plan", "quick"):
+        return False
+    old_desc = state.get(f"{target}_descriptor")
+    old_fields = None
+    if isinstance(old_desc, dict) and "pre_approved_ops" in old_desc:
+        old_fields = {
+            "pre_approved_ops": old_desc.get("pre_approved_ops"),
+            "pre_approved_ops_excluded": old_desc.get("pre_approved_ops_excluded"),
+            "ops_section_sha256": old_desc.get("ops_section_sha256"),
+            "pre_approved_scope": old_desc.get("pre_approved_scope"),
+        }
+    new_fields, has_errors = _compute_preapprove_fields(
+        cwd, state, target, exclude_ops, no_preapprove, fail_on_error=False
+    )
+    return has_errors or old_fields != new_fields
+
+
 def _cli_approve(cwd, rest):
     """Record that the user approved. Mostly not a gate: it warns on a mismatch but
     STILL writes and exits 0 — deadlock-by-gate is what 0.2.0 removed.
@@ -2677,14 +2776,16 @@ def _cli_approve(cwd, rest):
     slug, it fails open when the check cannot run, and the user always holds an escape —
     `--bo-qua-do "<reason>"` approves anyway and records the reason in spec_bo_qua_do.
     An already approved, unchanged spec is not re-checked."""  # i18n-allow
-    target, mode, by, bo_qua_do, bo_qua_archify, expected_sha, strict = _parse_approve_args(rest)
+    target, mode, by, bo_qua_do, bo_qua_archify, expected_sha, strict, exclude_ops, no_preapprove = _parse_approve_args(rest)
     state = load(cwd)
     if state is None:
         _warn("No state yet — building the default state then recording the approval. Run init first.")
         state = default_state()
     stamp = state.get("updated_at")
 
-    if state.get(f"{target}_approved") and not _file_changed_since_approval(cwd, state, target):
+    if (state.get(f"{target}_approved")
+            and not _file_changed_since_approval(cwd, state, target)
+            and not _preapprove_changed_on_reapprove(cwd, state, target, exclude_ops, no_preapprove)):
         print(f"ℹ️ {target} was already approved at {state.get(f'{target}_approved_at')} — not recorded again, move on.")
         if mode and (state.get("implement_mode") != mode
                      or (target == "plan" and effective_phase(state, warn=False) == "mode")):
@@ -2753,13 +2854,16 @@ def _cli_approve(cwd, rest):
     _r15_gate_approve(cwd, state, target, lane)
     _r14_gate(cwd, state, target, bo_qua_do)
     _archify_gate(cwd, state, target, bo_qua_archify)
+    preapprove_fields, _ = _compute_preapprove_fields(
+        cwd, state, target, exclude_ops, no_preapprove, fail_on_error=True
+    )
 
     state[f"{target}_approved"] = True
     state[f"{target}_approved_at"] = now_iso()
     state[f"{target}_approved_by"] = by
     old_desc = state.get(f"{target}_descriptor") or {}
     version = (old_desc.get("version") or 0) + 1 if isinstance(old_desc, dict) else 1
-    state[f"{target}_descriptor"] = {
+    desc = {
         "target": target,
         "request": state.get("active_request"),
         "lane": lane,
@@ -2770,6 +2874,9 @@ def _cli_approve(cwd, rest):
         "assurance": "cli-verified" if (has_active and lane_ok and order_ok and file_registered and file_readable) else "legacy-unverified",
         "version": version,
     }
+    if preapprove_fields is not None:
+        desc.update(preapprove_fields)
+    state[f"{target}_descriptor"] = desc
     if mode:
         state["implement_mode"] = mode
     if target == "quick":
