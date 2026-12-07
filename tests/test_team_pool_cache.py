@@ -483,3 +483,17 @@ def test_pool_fail_closed_out_of_bounds_and_kiem_conflict_evict(
     assert tdq_team.lenh_kiem(str(tmp_path), Namespace(task="T1.2")) == 1
     assert "T1.2" not in _read_json(cache_file)["entries"]
 
+
+def test_sweep_force_clean_parser_flags_and_registry_recommendation() -> None:
+    """sweep exposes --force-clean/--don-manh flags and LY_DO_CHAN suggests safe sweep."""
+    parser = tdq_team.build_parser()
+    ns_off = parser.parse_args(["sweep", "--clean"])
+    ns_fc = parser.parse_args(["sweep", "--clean", "--force-clean"])
+    ns_dm = parser.parse_args(["sweep", "--don", "--don-manh"])
+    assert getattr(ns_off, "don_manh", True) is False
+    assert ns_fc.don_manh is True
+    assert ns_dm.don_manh is True
+    opts = so_wt.LY_DO_CHAN["bo-qua"]["phuong_an"]
+    assert "sweep --clean --force-clean" in opts[0]["lenh"]
+    assert len(opts) >= 2
+

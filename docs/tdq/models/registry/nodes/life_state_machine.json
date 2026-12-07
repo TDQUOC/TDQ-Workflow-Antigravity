@@ -11,20 +11,20 @@
     "ast_symbol_sha256": "c8158e7c07f9ce19f6997d343fad32f1c414a833e12fa66d5886ed98392c8cc3",
     "span_binding": {
       "path": "scripts/tdq_state.py",
-      "line": 3570,
-      "end_line": 3809
+      "line": 3676,
+      "end_line": 3915
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
     "hash_mode": "tree_sitter_ast"
   },
   "natural_explanation": {
-    "summary": "Quản lý máy trạng thái tập trung trong docs/tdq/state.json với các pha analyze -> spec -> plan -> implement -> qc -> report -> idle và cổng duyệt hash.",
-    "what_goes_where": "tdq_state.py thực thi chuyển pha, lưu chữ ký SHA-256 bản spec/plan lúc duyệt, mở khóa implement_pause và hỗ trợ chấm lệch khi tạm dừng.",
-    "why_it_exists": "Ngăn agent sửa code khi spec/plan chưa được người dùng duyệt hoặc khi tài liệu bị sửa đổi sau lúc duyệt.",
+    "summary": "Quản lý máy trạng thái tập trung (`schema_version = 6`) trong docs/tdq/state.json với các pha analyze -> spec -> plan -> implement -> qc -> report -> idle, lưu grant duyệt Plan (`pre_approved_ops`, `ops_section_sha256`) và cổng duyệt hash.",
+    "what_goes_where": "tdq_state.py và bản parity Rust state_cmd.rs thực thi chuyển pha, hỗ trợ `approve plan|quick --exclude-op <csv> --no-preapprove` ghi vào `plan_descriptor`/`quick_descriptor`, mở khóa implement_pause và hỗ trợ chấm lệch.",
+    "why_it_exists": "Ngăn agent sửa code khi spec/plan chưa được duyệt hoặc khi bị sửa chui sau lúc duyệt, đồng thời gắn chặt quyền bảo vệ được duyệt trước theo từng pha thi công và tự hết hạn sau `qc`.",
     "edge_cases": [
-      "Cờ implement_pause cho phép kết thúc lượt hợp lệ giữa chừng để chờ hướng dẫn tiếp.",
-      "Cố tình chỉnh sửa thủ công state.json sẽ bị Edit Guard của Rust hook chặn đứng."
+      "Re-approve thay đổi `--exclude-op` hoặc `--no-preapprove` tăng `version` descriptor nhất quán giữa Python và Rust; truyền khóa lạ/wildcard bị từ chối fail-closed.",
+      "Cờ implement_pause cho phép kết thúc lượt hợp lệ giữa chừng để chờ hướng dẫn tiếp; chỉnh sửa thủ công state.json sẽ bị Edit Guard của Rust hook chặn đứng."
     ]
   },
   "io_contract": {
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "scripts/tdq_state.py",
-      "line": 3570,
-      "end_line": 3809
+      "line": 3676,
+      "end_line": 3915
     },
     {
       "path": "scripts/tdq_checkstatus.py",

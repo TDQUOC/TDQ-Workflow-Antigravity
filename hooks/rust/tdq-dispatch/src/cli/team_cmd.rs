@@ -1820,16 +1820,37 @@ fn dirty_files_sample(duong: &Path) -> Vec<String> {
         .collect()
 }
 
+fn parse_porcelain_z(stdout: &str) -> Vec<(&str, &str)> {
+    let parts: Vec<&str> = stdout.split('\0').collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < parts.len() {
+        let entry = parts[i];
+        i += 1;
+        if entry.len() >= 4 && entry.as_bytes()[2] == b' ' {
+            let code = &entry[..2];
+            out.push((code, &entry[3..]));
+            if matches!(entry.as_bytes()[0], b'R' | b'C') && i < parts.len() {
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
 fn notable_ignored_files(duong: &Path) -> Vec<String> {
-    let Ok(out) = run_git_raw(duong, &["status", "--porcelain", "--ignored=matching"], false) else {
+    let Ok(out) = run_git_raw(
+        duong,
+        &["-c", "core.quotepath=false", "status", "--porcelain=v1", "-z", "--ignored=matching"],
+        false,
+    ) else {
         return Vec::new();
     };
     let mut ra = Vec::new();
-    for line in out.stdout.lines() {
-        let Some(rest) = line.strip_prefix("!! ") else {
+    for (code, ten) in parse_porcelain_z(&out.stdout) {
+        if code != "!!" {
             continue;
-        };
-        let ten = rest.trim();
+        }
         if !RAC_SINH_LAI.iter().any(|r| ten.contains(r)) {
             ra.push(ten.to_string());
             if ra.len() >= 5 {
@@ -1920,23 +1941,77 @@ fn tracked_dirty_sample(stdout: &str) -> Vec<String> {
         .collect()
 }
 
+fn scan_secret_dir(duong: &Path, rel_dir: &str, found: &mut Vec<String>) {
+    let clean = rel_dir.trim_end_matches(&['/', '\\'][..]);
+    let base = clean.rsplit(&['/', '\\'][..]).next().unwrap_or("");
+    if base.is_empty() || RAC_SINH_LAI.contains(&base) {
+        return;
+    }
+    let full = duong.join(clean);
+    let Ok(meta) = fs::symlink_metadata(&full) else {
+        found.push(format!("{} (unreadable)", clean));
+        return;
+    };
+    if meta.file_type().is_symlink() {
+        return;
+    }
+    if !meta.is_dir() {
+        found.push(format!("{} (unreadable)", clean));
+        return;
+    }
+    let (Ok(canon_root), Ok(canon_dir)) = (fs::canonicalize(duong), fs::canonicalize(&full)) else {
+        found.push(format!("{} (unreadable)", clean));
+        return;
+    };
+    if !canon_dir.starts_with(&canon_root) {
+        return;
+    }
+    let mut stack = vec![full];
+    while found.len() < 5 {
+        let Some(cur) = stack.pop() else { break; };
+        let Ok(entries) = fs::read_dir(&cur) else {
+            found.push(format!("{} (unreadable)", clean));
+            return;
+        };
+        for entry in entries.flatten() {
+            if !entry.file_type().is_ok_and(|ft| !ft.is_symlink()) { continue; }
+            let path = entry.path();
+            let fname = entry.file_name().to_string_lossy().into_owned();
+            let rel_item = path.strip_prefix(duong).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| fname.clone());
+            if is_secret_blocked_path(&rel_item) {
+                found.push(rel_item);
+                if found.len() >= 5 { return; }
+            } else if entry.file_type().is_ok_and(|ft| ft.is_dir())
+                && !RAC_SINH_LAI.contains(&fname.as_str())
+                && fs::canonicalize(&path).is_ok_and(|c| c.starts_with(&canon_root))
+            {
+                stack.push(path);
+            }
+        }
+    }
+}
+
 fn secret_blocked_files(duong: &Path) -> Result<Vec<String>, String> {
-    let out = run_git_raw(duong, &["status", "--porcelain", "--ignored=matching"], false)?;
+    let out = run_git_raw(
+        duong,
+        &["-c", "core.quotepath=false", "status", "--porcelain=v1", "-z", "--ignored=matching"],
+        false,
+    )?;
     if out.code != 0 {
         return Err(format!("git status --ignored failed ({})", out.code));
     }
     let mut found = Vec::new();
-    for line in out.stdout.lines() {
-        let Some(rest) = line.strip_prefix("?? ").or_else(|| line.strip_prefix("!! ")) else {
+    for (code, path_str) in parse_porcelain_z(&out.stdout) {
+        if !matches!(code, "??" | "!!") {
             continue;
-        };
-        let raw = rest.trim();
-        let path_str = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(raw);
+        }
         if is_secret_blocked_path(path_str) {
             found.push(path_str.to_string());
-            if found.len() >= 5 {
-                break;
-            }
+        } else if path_str.ends_with('/') {
+            scan_secret_dir(duong, path_str, &mut found);
+        }
+        if found.len() >= 5 {
+            break;
         }
     }
     Ok(found)
@@ -2048,7 +2123,7 @@ fn try_clean_worktree_with(
     if branch_exists(project, nhanh) && nhanh != tich_hop {
         let _ = run_git_raw(project, &["branch", "-D", nhanh], false);
     }
-    close_row(project, slug, ma_task, "merged")?;
+    close_row(project, slug, ma_task, if force_clean { "cleaned" } else { "merged" })?;
     log_team(&format!("cleaned {} → worktree {} + branch {} removed", ma_task, duong.display(), nhanh));
     Ok(None)
 }
@@ -2876,6 +2951,55 @@ fn sweep_row(
     Ok(())
 }
 
+fn untracked_unmerged_reason(
+    project: &Path,
+    goc_canon: &Path,
+    ma_task: &str,
+    nhanh: &str,
+    duong: &Path,
+) -> Option<BlockingItem> {
+    let pooled = is_pooled_path(project, duong);
+    let canon_d = canon_or_abs(duong);
+    let slug_part = canon_d
+        .strip_prefix(goc_canon)
+        .ok()
+        .and_then(|rel| rel.components().next())
+        .and_then(|c| c.as_os_str().to_str())
+        .filter(|s| *s != "_pool")
+        .unwrap_or("");
+    let cand = if !slug_part.is_empty() {
+        integration_branch(project, slug_part).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let tich_hop = if !cand.is_empty() && branch_exists(project, &cand) {
+        cand
+    } else {
+        current_branch(project)
+    };
+    if !nhanh.is_empty() && branch_exists(project, nhanh) {
+        if !tich_hop.is_empty() && nhanh != tich_hop && !is_merged_into(project, nhanh, &tich_hop) {
+            return Some(make_blocking(ma_task, nhanh, duong, "chua-merge", None));
+        }
+        return None;
+    }
+    if !pooled && !tich_hop.is_empty() && branch_exists(project, &tich_hop) {
+        let head_sha = run_git_raw(duong, &["rev-parse", "HEAD"], false)
+            .ok()
+            .filter(|o| o.code == 0)
+            .map(|o| o.stdout.trim().to_string())
+            .unwrap_or_default();
+        let merged = !head_sha.is_empty()
+            && run_git_raw(project, &["merge-base", "--is-ancestor", &head_sha, &tich_hop], false)
+                .is_ok_and(|o| o.code == 0);
+        if !merged {
+            let label = if nhanh.is_empty() { "HEAD" } else { nhanh };
+            return Some(make_blocking(ma_task, label, duong, "chua-merge", None));
+        }
+    }
+    None
+}
+
 fn clean_untracked_worktree(
     project: &Path,
     w: &GitWtEntry,
@@ -2892,6 +3016,13 @@ fn clean_untracked_worktree(
         blocking_dir_reason(project, name, &w.nhanh, p)
     };
     if let Some(chan) = dir_block {
+        if pooled {
+            mark_pool_slot_status(project, p, "quarantined", "", "", &w.nhanh)?;
+        }
+        suggestions.push(chan);
+        return Ok(());
+    }
+    if let Some(chan) = untracked_unmerged_reason(project, goc_canon, name, &w.nhanh, p) {
         if pooled {
             mark_pool_slot_status(project, p, "quarantined", "", "", &w.nhanh)?;
         }
@@ -4758,6 +4889,8 @@ mod tests {
         git_ok(&tich_hop, &["merge", "--no-ff", "-m", "merge t1.1", &format!("tdq/{}/t1.1", slug)]);
         fs::create_dir_all(wt1.join("nested")).unwrap();
         fs::write(wt1.join("nested/.env"), "TOKEN=keep\n").unwrap();
+        fs::create_dir_all(wt1.join("untracked_keys")).unwrap();
+        fs::write(wt1.join("untracked_keys/id_ed25519"), "ED25519_KEEP\n").unwrap();
         fs::write(wt1.join("cert.pem"), "CERT\n").unwrap();
 
         assert_eq!(cmd_open_with(&repo, "T1.2", false).unwrap(), 0);
@@ -4770,12 +4903,14 @@ mod tests {
 
         assert_eq!(cmd_sweep(&repo, true, true).unwrap(), 1);
         assert!(wt1.join("nested/.env").is_file());
+        assert!(wt1.join("untracked_keys/id_ed25519").is_file());
         assert!(wt1.join("cert.pem").is_file());
         assert!(wt2.join("target/keep.o").is_file());
         let pool: Value = serde_json::from_str(&fs::read_to_string(repo.join(".tdq-runtime/worktree-pool.json")).unwrap()).unwrap();
         assert_eq!(pool["slots"][0]["status"], "quarantined");
 
         fs::remove_file(wt1.join("nested/.env")).unwrap();
+        fs::remove_dir_all(wt1.join("untracked_keys")).unwrap();
         fs::remove_file(wt1.join("cert.pem")).unwrap();
         let parsed = parse_flags_and_pos(&["--don".into(), "--don-manh".into()]).unwrap();
         assert_eq!(dispatch_parsed_cmd(&repo, "sweep", &parsed.pos, &parsed.vals, &parsed.bools).unwrap(), 0);

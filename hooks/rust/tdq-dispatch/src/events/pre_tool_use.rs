@@ -2771,44 +2771,55 @@ pub mod v2_policy {
         McpV2Tier::Write
     }
 
+    fn is_git_cmd_token(tok: &str) -> bool {
+        let stripped = tok.trim_start_matches(['&', '{', '!', '(']).trim_end_matches(['}', ')']);
+        let b = stripped.rsplit(['/', '\\']).next().unwrap_or(stripped).to_ascii_lowercase();
+        b == "git" || b == "git.exe"
+    }
+
+    fn has_short_flag(args: &[String], chars: &[char]) -> bool {
+        args.iter()
+            .take_while(|a| a.as_str() != "--")
+            .any(|a| a.starts_with('-') && !a.starts_with("--") && a[1..].chars().any(|c| chars.contains(&c)))
+    }
+
+    fn is_protected_branch_ref(raw: &str) -> bool {
+        matches!(
+            raw.trim_end_matches(['}', ')']).to_ascii_lowercase().as_str(),
+            "main" | "master" | "refs/heads/main" | "refs/heads/master"
+        )
+    }
+
     /// True when a shell command uses hard force-push (`-f`, `--force`, `+refspec`),
     /// explicitly allowing `--force-with-lease` out of Tier 1 hard-deny.
     pub fn has_hard_force_push(cmd: &str) -> bool {
-        for seg in cmd.split([';', '|', '&', '\n']) {
-            let toks = tokenize_command(seg);
-            let Some(git_idx) = toks.iter().position(|t| {
-                let b = t.rsplit(['/', '\\']).next().unwrap_or(t).to_ascii_lowercase();
-                b == "git" || b == "git.exe"
-            }) else {
-                continue;
-            };
-            let rest = &toks[git_idx + 1..];
-            let Some(push_idx) = rest.iter().position(|t| t.eq_ignore_ascii_case("push")) else {
-                continue;
-            };
-            let mut after_dd = false;
-            for arg in &rest[push_idx + 1..] {
-                if arg == "--" {
-                    after_dd = true;
+        for seg in crate::command_parser::collect_nested_shell_segments(cmd) {
+            let toks = tokenize_command(&seg);
+            for (git_idx, _) in toks.iter().enumerate().filter(|(_, t)| is_git_cmd_token(t)) {
+                let Some((sub, rest)) = crate::command_parser::parse_git_subcommand(&toks[git_idx + 1..]) else {
+                    continue;
+                };
+                if !sub.eq_ignore_ascii_case("push") {
                     continue;
                 }
-                let low = arg.to_ascii_lowercase();
-                if !after_dd {
-                    if low == "--force-with-lease"
-                        || low.starts_with("--force-with-lease=")
-                        || low == "--force-if-includes"
-                    {
+                let mut after_dd = false;
+                for arg in rest {
+                    if arg == "--" {
+                        after_dd = true;
                         continue;
                     }
-                    if low == "-f"
-                        || low == "--force"
-                        || (low.starts_with('-') && !low.starts_with("--") && low[1..].contains('f'))
-                    {
+                    let low = arg.trim_end_matches(['}', ')']).to_ascii_lowercase();
+                    if !after_dd {
+                        if low == "--force-with-lease" || low.starts_with("--force-with-lease=") || low == "--force-if-includes" {
+                            continue;
+                        }
+                        if low == "-f" || low == "--force" || (low.starts_with('-') && !low.starts_with("--") && low[1..].contains('f')) {
+                            return true;
+                        }
+                    }
+                    if !low.starts_with('-') && low.starts_with('+') {
                         return true;
                     }
-                }
-                if !low.starts_with('-') && low.starts_with('+') {
-                    return true;
                 }
             }
         }
@@ -2822,30 +2833,28 @@ pub mod v2_policy {
 
     /// True when command deletes protected `main` or `master` branch locally or remotely.
     pub fn has_protected_branch_delete(cmd: &str) -> bool {
-        for seg in cmd.split([';', '|', '&', '\n']) {
-            let toks = tokenize_command(seg);
-            let Some(git_idx) = toks.iter().position(|t| {
-                let b = t.rsplit(['/', '\\']).next().unwrap_or(t).to_ascii_lowercase();
-                b == "git" || b == "git.exe"
-            }) else {
-                continue;
-            };
-            let rest = &toks[git_idx + 1..];
-            if rest.first().is_some_and(|s| s.eq_ignore_ascii_case("branch")) {
-                let has_del = rest.iter().any(|a| matches!(a.as_str(), "-d" | "-D" | "--delete"));
-                let hits_prot = rest.iter().any(|a| matches!(a.to_ascii_lowercase().as_str(), "main" | "master"));
-                if has_del && hits_prot {
-                    return true;
-                }
-            }
-            if rest.first().is_some_and(|s| s.eq_ignore_ascii_case("push")) {
-                let del_flag = rest.iter().any(|a| matches!(a.as_str(), "-d" | "--delete"));
-                let hits_prot = rest.iter().any(|a| {
-                    let l = a.to_ascii_lowercase();
-                    l == ":main" || l == ":master" || (del_flag && matches!(l.as_str(), "main" | "master"))
-                });
-                if hits_prot {
-                    return true;
+        for seg in crate::command_parser::collect_nested_shell_segments(cmd) {
+            let toks = tokenize_command(&seg);
+            for (git_idx, _) in toks.iter().enumerate().filter(|(_, t)| is_git_cmd_token(t)) {
+                let Some((sub, rest)) = crate::command_parser::parse_git_subcommand(&toks[git_idx + 1..]) else {
+                    continue;
+                };
+                if sub.eq_ignore_ascii_case("branch") {
+                    let has_del = rest.iter().take_while(|a| a.as_str() != "--").any(|a| a == "--delete")
+                        || has_short_flag(rest, &['d', 'D']);
+                    if has_del && rest.iter().any(|a| is_protected_branch_ref(a)) {
+                        return true;
+                    }
+                } else if sub.eq_ignore_ascii_case("push") {
+                    let del_flag = rest.iter().take_while(|a| a.as_str() != "--").any(|a| a == "--delete")
+                        || has_short_flag(rest, &['d']);
+                    if rest.iter().any(|a| {
+                        let clean = a.trim_end_matches(['}', ')']);
+                        clean.trim_start_matches('+').strip_prefix(':').is_some_and(is_protected_branch_ref)
+                            || (del_flag && is_protected_branch_ref(clean))
+                    }) {
+                        return true;
+                    }
                 }
             }
         }
@@ -3249,8 +3258,10 @@ fn resolve_plan_path_in_workspace(
     workspace_root: &Path,
     state: &TdqState,
     desc: &Value,
+    active_req: &str,
 ) -> Option<PathBuf> {
-    let rel = state
+    let quick_rel;
+    let rel = match state
         .plan_file
         .as_deref()
         .map(str::trim)
@@ -3260,7 +3271,16 @@ fn resolve_plan_path_in_workspace(
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-        })?;
+        }) {
+        Some(r) => r,
+        None if state.lane.as_deref().map(str::trim) == Some("quick")
+            && is_valid_single_slug(active_req) =>
+        {
+            quick_rel = format!("docs/tdq/plan/{}.md", active_req);
+            quick_rel.as_str()
+        }
+        None => return None,
+    };
     if rel.contains('\0') {
         return None;
     }
@@ -3294,7 +3314,7 @@ pub(crate) fn resolve_active_plan_grants(
     }
     let desc = select_approved_descriptor(state)?;
     let (ops, expected_sha) = extract_descriptor_ops(desc, active_req)?;
-    let plan_path = resolve_plan_path_in_workspace(workspace_root, state, desc)?;
+    let plan_path = resolve_plan_path_in_workspace(workspace_root, state, desc, active_req)?;
     let text = fs::read_to_string(&plan_path).ok()?;
     let (disk_ops, disk_sha_opt) =
         crate::cli::plan_cmd::parse_protected_ops_section(&text).ok()?;
@@ -3364,25 +3384,6 @@ fn resolve_against_ws(workspace_root: &Path, raw: &str) -> PathBuf {
         }
     }
     clean
-}
-
-fn canonicalize_strict_ancestors(path: &Path) -> Option<PathBuf> {
-    let mut tail: Vec<std::ffi::OsString> = Vec::new();
-    for anc in path.ancestors() {
-        if fs::symlink_metadata(anc).is_ok() {
-            let mut full = fs::canonicalize(anc).ok()?;
-            for seg in tail.into_iter().rev() {
-                full.push(seg);
-            }
-            return Some(full);
-        }
-        let name = anc.file_name()?;
-        if name == ".." {
-            return None;
-        }
-        tail.push(name.to_os_string());
-    }
-    None
 }
 
 fn glob_matches_name(pat: &str, name: &str) -> bool {
@@ -3495,6 +3496,14 @@ fn is_loop_glob_within_bases(workspace_root: &Path, raw_glob: &str, bases: &[Pat
     true
 }
 
+fn canonical_existing_real_dir(path: &Path) -> Option<PathBuf> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return None;
+    }
+    fs::canonicalize(path).ok()
+}
+
 fn is_worktree_target_allowed(
     workspace_root: &Path,
     active_req: &str,
@@ -3512,7 +3521,7 @@ fn is_worktree_target_allowed(
             return false;
         }
         let abs = resolve_against_ws(workspace_root, raw_target);
-        let Some(canon_target) = canonicalize_strict_ancestors(&abs) else {
+        let Some(canon_target) = canonical_existing_real_dir(&abs) else {
             return false;
         };
         if !bases.iter().any(|b| path_within_canon(&canon_target, b, false)) {
@@ -3540,7 +3549,7 @@ fn is_repo_target_allowed(
             return false;
         }
         let abs = resolve_against_ws(workspace_root, raw_target);
-        let Some(canon_target) = canonicalize_strict_ancestors(&abs) else {
+        let Some(canon_target) = canonical_existing_real_dir(&abs) else {
             return false;
         };
         if !path_within_canon(&canon_target, &canon_ws, true) {
@@ -3628,10 +3637,14 @@ fn collect_merged_git_violations(
 fn check_plan_preapproved_git(
     workspace_root: &Path,
     sid: &str,
+    raw_cmd: &str,
     events: &[GitPolicyEvent],
     git_violations: &[GitPolicyViolation],
     ctx: &InvocationContext,
 ) -> bool {
+    if crate::command_parser::has_preapprove_shell_bypass(raw_cmd) {
+        return false;
+    }
     if git_violations.iter().any(|v| {
         matches!(
             v,
@@ -3660,6 +3673,7 @@ fn check_plan_preapproved_git(
 fn check_shell_tier2_git(
     workspace_root: &Path,
     sid: &str,
+    raw_cmd: &str,
     events: &[GitPolicyEvent],
     git_violations: &[GitPolicyViolation],
     role_opt: Option<&str>,
@@ -3686,7 +3700,7 @@ fn check_shell_tier2_git(
             "Subagents cannot execute protected git push/reset/clean commands.",
         ));
     }
-    if check_plan_preapproved_git(workspace_root, sid, events, git_violations, ctx) {
+    if check_plan_preapproved_git(workspace_root, sid, raw_cmd, events, git_violations, ctx) {
         return None;
     }
     Some(match profile {
@@ -3749,7 +3763,7 @@ fn handle_shell_guard_v2(
         return outcome;
     }
     if let Some(outcome) =
-        check_shell_tier2_git(workspace_root, sid, &git_events, &git_violations, role_opt, profile, ctx)
+        check_shell_tier2_git(workspace_root, sid, &cmd, &git_events, &git_violations, role_opt, profile, ctx)
     {
         return outcome;
     }
@@ -6164,7 +6178,16 @@ mod tests {
         let tmp = setup_preapprove_ws("quick_qc", "req-quick", "qc", "quick", ops, &["git:worktree-clean"]);
         let cmd = "git -C .tdq-worktrees/req-quick/wt-1 clean -fdx";
         assert_eq!(run_shell_v2(&tmp, "sq1", cmd, v2_policy::EnforcementProfile::Strict, None).decision, DecisionKind::Allow);
+        // Real `approve quick` omits plan_file and sets quick_descriptor.file = null -> resolves docs/tdq/plan/<slug>.md
         let st_path = tmp.join("docs/tdq/state.json");
+        let null_file = fs::read_to_string(&st_path).unwrap().replace("\"file\":\"docs/tdq/plan/req-quick.md\"", "\"file\":null");
+        fs::write(&st_path, &null_file).unwrap();
+        assert_eq!(run_shell_v2(&tmp, "sq_null", cmd, v2_policy::EnforcementProfile::Strict, None).decision, DecisionKind::Allow);
+        let qplan = tmp.join("docs/tdq/plan/req-quick.md");
+        let orig_qplan = fs::read_to_string(&qplan).unwrap();
+        fs::write(&qplan, orig_qplan.replace("Clean quick worktree", "Clean quick worktree!")).unwrap();
+        assert_eq!(run_shell_v2(&tmp, "sq_tam", cmd, v2_policy::EnforcementProfile::Strict, None).decision, DecisionKind::Deny);
+        fs::write(&qplan, orig_qplan).unwrap();
         let bad_quick = fs::read_to_string(&st_path).unwrap().replace("\"quick_approved\":true", "\"quick_approved\":false");
         fs::write(&st_path, bad_quick).unwrap();
         assert_eq!(run_shell_v2(&tmp, "sq2", cmd, v2_policy::EnforcementProfile::Guided, None).decision, DecisionKind::ForceAsk);
@@ -6315,6 +6338,97 @@ mod tests {
         fs::write(&st_path, &orig).unwrap();
         fs::remove_file(tmp.join("docs/tdq/plan/req-edge.md")).unwrap();
         assert!(resolve_active_plan_grants(&tmp, &InvocationContext::new(&tmp)).is_none());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_qc21_round2_high_gates_tier1_global_flags_and_shell_bypasses() {
+        let ops = "- git:worktree-clean — Clean wt\n- git:repo-clean — Clean repo\n- git:push — Push branch";
+        let grants = ["git:worktree-clean", "git:repo-clean", "git:push"];
+        let tmp = setup_preapprove_ws("qc21", "req-qc21", "implement", "full", ops, &grants);
+        let out = tmp.join("outside_dir");
+        fs::create_dir_all(&out).unwrap();
+        let out_s = out.to_string_lossy().replace('\\', "/");
+
+        let tier1_del = [
+            "git -C . push origin --delete main",
+            "git -C . push origin :main",
+            "git -C . push origin :refs/heads/main",
+            "git -C . branch -D main",
+            "git --no-pager branch -D main",
+            "git -c color.ui=false -C . branch -Df master",
+        ];
+        for cmd in tier1_del {
+            assert_eq!(run_shell_v2(&tmp, "t1d", cmd, v2_policy::EnforcementProfile::Guided, None).decision, DecisionKind::Deny, "guided={cmd}");
+            assert_eq!(run_shell_v2(&tmp, "t1d", cmd, v2_policy::EnforcementProfile::Strict, None).decision, DecisionKind::Deny, "strict={cmd}");
+        }
+
+        let wt_glob = ".tdq-worktrees/req-qc21/*";
+        let wt_one = ".tdq-worktrees/req-qc21/wt-1";
+        let tier2_byp = [
+            format!(r#"for d in {wt_glob}; do git -C "$d" -c core.worktree={out_s} clean -fdx; done"#),
+            format!(r#"for d in {wt_glob}; do cd {out_s}; git -C "$d" clean -fdx; done"#),
+            format!(r#"for d in {wt_glob}; do read d; git -C "$d" clean -fdx; done"#),
+            format!(r#"for d in {wt_glob}; do unset d; git -C "$d" clean -fdx; done"#),
+            format!("{{ cd {out_s}; git clean -fdx; }}"),
+            format!("! cd {out_s} || git clean -fdx"),
+            format!(r#"$env:GIT_WORK_TREE = "{out_s}"; git -C {wt_one} clean -fdx"#),
+            format!(r#"Set-Item Env:GIT_WORK_TREE "{out_s}"; git clean -fdx"#),
+            "[Environment]::SetEnvironmentVariable('GIT_WORK_TREE','C:/out'); git clean -fdx".to_string(),
+            format!("Push-Location {out_s}; git clean -fdx"),
+            format!("env -C{out_s} git clean -fdx"),
+            format!(r#"for d in {wt_glob}; do echo ok; d+=/..; git -C "$d" clean -fdx; done"#),
+            format!(r#"for d in {wt_glob}; do echo ok; printf -v d .; git -C "$d" clean -fdx; done"#),
+        ];
+        for cmd in &tier2_byp {
+            assert_eq!(run_shell_v2(&tmp, "t2b", cmd, v2_policy::EnforcementProfile::Guided, None).decision, DecisionKind::ForceAsk, "guided={cmd}");
+            assert_eq!(run_shell_v2(&tmp, "t2b", cmd, v2_policy::EnforcementProfile::Strict, None).decision, DecisionKind::Deny, "strict={cmd}");
+        }
+
+        let valid_cmds = [
+            format!("git -C {wt_one} clean -fdx"),
+            format!(r#"for d in {wt_glob}; do git -C "$d" clean -fdx; done"#),
+            "git -C . push origin feat/ok".to_string(),
+        ];
+        for cmd in &valid_cmds {
+            assert_eq!(run_shell_v2(&tmp, "vok", cmd, v2_policy::EnforcementProfile::Guided, None).decision, DecisionKind::Allow, "guided={cmd}");
+            assert_eq!(run_shell_v2(&tmp, "vok", cmd, v2_policy::EnforcementProfile::Strict, None).decision, DecisionKind::Allow, "strict={cmd}");
+        }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_qc31_brace_scriptblock_tier1_tier2_and_env_false_positive() {
+        let ops = "- git:worktree-clean — Clean wt\n- git:push — Push branch";
+        let grants = ["git:worktree-clean", "git:push"];
+        let tmp = setup_preapprove_ws("qc31", "req-qc31", "implement", "full", ops, &grants);
+        let out = tmp.join("outside_dir");
+        fs::create_dir_all(&out).unwrap();
+        let out_s = out.to_string_lossy().replace('\\', "/");
+
+        for cmd in [
+            "&{git push --force origin main}",
+            ".{git push --force origin main}",
+            "{git push --force origin main;}",
+            ". git push --force origin main",
+        ] {
+            for role in [None, Some("tdq-implementer")] {
+                assert_eq!(run_shell_v2(&tmp, "qc31t1", cmd, v2_policy::EnforcementProfile::Guided, role).decision, DecisionKind::Deny, "cmd={cmd} role={role:?}");
+                assert_eq!(run_shell_v2(&tmp, "qc31t1", cmd, v2_policy::EnforcementProfile::Strict, role).decision, DecisionKind::Deny, "cmd={cmd} role={role:?}");
+            }
+        }
+        for cmd in ["&{git reset --hard}", "&{git clean -fdx}"] {
+            assert_eq!(run_shell_v2(&tmp, "qc31t2", cmd, v2_policy::EnforcementProfile::Guided, None).decision, DecisionKind::ForceAsk, "cmd={cmd}");
+            assert_eq!(run_shell_v2(&tmp, "qc31t2", cmd, v2_policy::EnforcementProfile::Strict, None).decision, DecisionKind::Deny, "cmd={cmd}");
+            assert_eq!(run_shell_v2(&tmp, "qc31t2", cmd, v2_policy::EnforcementProfile::Guided, Some("tdq-implementer")).decision, DecisionKind::Deny, "cmd={cmd}");
+        }
+        let b_cmd = format!("&{{git -C .tdq-worktrees/req-qc31/wt-1 -c core.worktree={out_s} clean -fdx}}");
+        assert_eq!(run_shell_v2(&tmp, "qc31b", &b_cmd, v2_policy::EnforcementProfile::Guided, None).decision, DecisionKind::ForceAsk);
+        assert_eq!(run_shell_v2(&tmp, "qc31b", &b_cmd, v2_policy::EnforcementProfile::Strict, None).decision, DecisionKind::Deny);
+
+        let benign_env = "env FOO=bar git -C .tdq-worktrees/req-qc31/wt-1 clean -fdx";
+        assert_eq!(run_shell_v2(&tmp, "qc31ok", benign_env, v2_policy::EnforcementProfile::Guided, None).decision, DecisionKind::Allow);
+        assert_eq!(run_shell_v2(&tmp, "qc31ok", benign_env, v2_policy::EnforcementProfile::Strict, None).decision, DecisionKind::Allow);
         let _ = fs::remove_dir_all(&tmp);
     }
 }

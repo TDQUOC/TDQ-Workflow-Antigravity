@@ -110,6 +110,8 @@ def test_five_progressive_skills_and_four_clean_agents_with_readonly_reviewer() 
     for banned in ("edit_file", "write_file", "run_command"):
         assert banned not in reviewer_tools, f"tdq-reviewer.md must not declare {banned}"
     assert "read_file" in reviewer_tools
+    assert "## Quyền lệnh bảo vệ" in (PLUGIN / "skills" / "tdq-plan" / "references" / "plan-template.md").read_text(encoding="utf-8")  # i18n-allow
+    assert "--exclude-op" in (PLUGIN / "skills" / "tdq-plan" / "SKILL.md").read_text(encoding="utf-8")
 
 
 def test_manifests_version_2_0_0_and_mcp_policy_guidance() -> None:

@@ -676,6 +676,7 @@ def _strip_html_comments(line: str, in_comment: bool) -> Tuple[str, bool]:
 
 def _extract_protected_ops_lines(text: str) -> List[Tuple[int, str]]:
     """Return (lineno, cleaned_line) pairs inside the Protected Operations section."""
+    text = text.lstrip("\ufeff")
     collecting = False
     fence: Optional[str] = None
     in_comment = False

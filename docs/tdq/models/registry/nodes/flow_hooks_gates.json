@@ -10,20 +10,20 @@
     "ast_symbol_sha256": "485ce44445fa82d3578af2445767351c5571afb51ada96263e97b13a7222c8fb",
     "span_binding": {
       "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-      "line": 3419,
-      "end_line": 3480
+      "line": 3996,
+      "end_line": 4057
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
     "hash_mode": "tree_sitter_ast"
   },
   "natural_explanation": {
-    "summary": "Điều phối toàn bộ vòng đời hook bằng nhị phân Rust tdq-dispatch từ SessionStart, PreToolUse, PostToolUse đến Stop Verify-by-Effect.",
-    "what_goes_where": "Chuẩn hóa payload ở protocol.rs và storage.rs, điều phối qua các handler Rust trong events/*.rs (session_start, pre_tool_use, post_tool_use, stop_streak) rồi chốt kiểm chứng đĩa cuối lượt.",
-    "why_it_exists": "Ngăn agent bỏ qua thứ tự tìm kiếm, sửa code khi chưa duyệt cổng hoặc kết thúc lượt với việc làm dở dang ở độ trễ dưới mili-giây.",
+    "summary": "Điều phối toàn bộ vòng đời hook bằng nhị phân Rust tdq-dispatch từ SessionStart, PreToolUse (gồm cổng Plan Pre-Approval 7 lớp cho [TDQ:GIT] và [TDQ:MCP-POLICY]), PostToolUse đến Stop Verify-by-Effect.",
+    "what_goes_where": "Chuẩn hóa payload ở protocol.rs và storage.rs (TdqState đọc plan_descriptor/quick_descriptor), trích GitPolicyEvent tại command_parser.rs, thực thi resolve_active_plan_grants, check_plan_preapproved_git và check_plan_preapproved_mcp trong events/pre_tool_use.rs cho cả guided lẫn strict rồi chốt kiểm chứng đĩa cuối lượt.",
+    "why_it_exists": "Ngăn agent bỏ qua thứ tự tìm kiếm hoặc sửa code khi chưa duyệt cổng, đồng thời miễn hỏi tay giữa pha implement/qc với các thao tác đã khai báo tường minh theo ops_section_sha256 mà vẫn giữ nguyên chặn Tier-1 và fail-closed.",
     "edge_cases": [
-      "Payload JSON hỏng hoặc thiếu trường vẫn fail-open an toàn để không treo công cụ hợp lệ.",
-      "PreToolUse chặn `workspace:\"share\"` với writer song song và chỉ ép `inherit` → `branch` khi prompt có dòng đường dẫn `WORKTREE:` thực ngoài workspace."
+      "Payload JSON hỏng hoặc thiếu trường vẫn fail-open hợp lệ ở tầng protocol, nhưng mọi cổng Plan Pre-Approval luôn fail-closed khi sai active_request, lệch 1 byte ops_section_sha256, vượt canonical scope/junction, sang phase=report/idle, hay do subagent gọi Tier-2 Git.",
+      "PreToolUse chặn `workspace:\"share\"` với writer song song, chỉ ép `inherit` -> `branch` khi prompt có dòng `WORKTREE:` thực ngoài workspace, giữ nguyên proj_policy.is_denied trước mọi Plan MCP grant và ghi sự kiện audit plan_preapprove_used (tắt stderr khi TDQ_LOG=0)."
     ]
   },
   "io_contract": {
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-      "line": 3419,
-      "end_line": 3480
+      "line": 3996,
+      "end_line": 4057
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",

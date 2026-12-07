@@ -2704,6 +2704,10 @@ def _resolve_plan_text_for_approve(cwd, state, target):
     if not rel:
         return None
     path = rel if os.path.isabs(rel) else os.path.join(cwd, rel)
+    real_cwd = os.path.normcase(os.path.realpath(cwd))
+    real_path = os.path.normcase(os.path.realpath(path))
+    if real_path == real_cwd or not real_path.startswith(real_cwd + os.sep):
+        return None
     if not os.path.isfile(path):
         return None
     try:

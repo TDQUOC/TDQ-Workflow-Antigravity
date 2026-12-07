@@ -291,6 +291,29 @@ pub fn cmd_basename_no_exe(tok: &str) -> String {
     lower.strip_suffix(".exe").unwrap_or(&lower).to_string()
 }
 
+fn env_flag_token_step(t: &str) -> usize {
+    if is_env_assignment(t)
+        || matches!(t, "-i" | "--ignore-environment" | "-0" | "--null" | "-v" | "--debug")
+        || t.starts_with("--unset=")
+        || t.starts_with("--chdir=")
+        || t.starts_with("--split-string=")
+    {
+        return 1;
+    }
+    if matches!(t, "-u" | "--unset" | "-C" | "--chdir" | "-S" | "--split-string") {
+        return 2;
+    }
+    if let Some(flags) = t.strip_prefix('-').filter(|s| !s.is_empty() && !s.starts_with('-')) {
+        if let Some(pos) = flags.find(['u', 'C', 'S']) {
+            return if pos + 1 == flags.len() { 2 } else { 1 };
+        }
+        if flags.chars().all(|c| matches!(c, 'i' | '0' | 'v')) {
+            return 1;
+        }
+    }
+    0
+}
+
 pub fn skip_command_wrappers(tokens: &[String]) -> &[String] {
     let mut i = 0;
     while i < tokens.len() {
@@ -303,27 +326,26 @@ pub fn skip_command_wrappers(tokens: &[String]) -> &[String] {
             "env" => {
                 i += 1;
                 while i < tokens.len() {
-                    let t = tokens[i].as_str();
-                    if is_env_assignment(t)
-                        || matches!(t, "-i" | "--ignore-environment" | "-0" | "--null")
-                    {
-                        i += 1;
-                    } else if matches!(
-                        t,
-                        "-u" | "--unset" | "-C" | "--chdir" | "-S" | "--split-string"
-                    ) {
-                        i = (i + 2).min(tokens.len());
-                    } else if t.starts_with("--unset=")
-                        || t.starts_with("--chdir=")
-                        || t.starts_with("--split-string=")
-                    {
-                        i += 1;
-                    } else {
+                    let step = env_flag_token_step(tokens[i].as_str());
+                    if step == 0 {
                         break;
                     }
+                    i = (i + step).min(tokens.len());
+                }
+                if tokens.get(i).map(String::as_str) == Some("--") {
+                    i += 1;
                 }
             }
-            "command" | "time" | "nohup" | "exec" => i += 1,
+            "command" => {
+                i += 1;
+                while tokens
+                    .get(i)
+                    .is_some_and(|t| matches!(t.as_str(), "-p" | "-v" | "-V" | "--"))
+                {
+                    i += 1;
+                }
+            }
+            "time" | "nohup" | "exec" | "." => i += 1,
             "rtk" => {
                 i += 1;
                 if tokens.get(i).is_some_and(|t| t.eq_ignore_ascii_case("bypass")) {
@@ -345,6 +367,7 @@ fn is_git_arg_option(tok: &str) -> bool {
             | "--namespace"
             | "--super-prefix"
             | "--config-env"
+            | "--attr-source"
     )
 }
 
@@ -422,7 +445,7 @@ fn parse_git_subcommand_with_target(args: &[String]) -> Option<(&str, &[String],
     Some((sub, &args[i + 1..], resolve_git_target_dir(&c_dirs, &work_trees)))
 }
 
-fn parse_git_subcommand(args: &[String]) -> Option<(&str, &[String])> {
+pub fn parse_git_subcommand(args: &[String]) -> Option<(&str, &[String])> {
     let (sub, rest, _) = parse_git_subcommand_with_target(args)?;
     Some((sub, rest))
 }
@@ -665,6 +688,9 @@ fn collect_git_events_at_level(cmd: &str, depth: usize, out: &mut Vec<GitPolicyE
 pub fn collect_git_policy_events(raw_cmd: &str) -> Vec<GitPolicyEvent> {
     let cleaned = strip_powershell_herestrings(raw_cmd);
     let mut out = Vec::new();
+    for sub in extract_grouped_subshells(&cleaned) {
+        collect_git_events_at_level(&sub, 1, &mut out);
+    }
     collect_git_events_at_level(&cleaned, 0, &mut out);
     out
 }
@@ -692,9 +718,36 @@ fn collect_git_violations_depth(part: &str, depth: usize, out: &mut Vec<GitPolic
 pub fn collect_git_policy_violations(raw_cmd: &str) -> Vec<GitPolicyViolation> {
     let cleaned = strip_powershell_herestrings(raw_cmd);
     let mut out = Vec::new();
+    for sub in extract_grouped_subshells(&cleaned) {
+        for seg in split_shell_segments(&sub, true) {
+            collect_git_violations_depth(&seg, 1, &mut out);
+        }
+    }
     for seg in split_shell_segments(&cleaned, true) {
         collect_git_violations_depth(&seg, 0, &mut out);
     }
+    out
+}
+
+fn collect_nested_segments_depth(cmd: &str, depth: usize, out: &mut Vec<String>) {
+    for seg in split_shell_segments(cmd, true) {
+        out.push(seg.clone());
+        if depth < 4 {
+            for sub in extract_shell_subcommands(&seg) {
+                collect_nested_segments_depth(&sub, depth + 1, out);
+            }
+        }
+    }
+}
+
+/// Collect all shell segments across top-level splits, bare subshells, and wrappers.
+pub fn collect_nested_shell_segments(raw_cmd: &str) -> Vec<String> {
+    let cleaned = strip_powershell_herestrings(raw_cmd);
+    let mut out = Vec::new();
+    for sub in extract_grouped_subshells(&cleaned) {
+        collect_nested_segments_depth(&sub, 1, &mut out);
+    }
+    collect_nested_segments_depth(&cleaned, 0, &mut out);
     out
 }
 
@@ -950,7 +1003,7 @@ fn mask_quoted_shell_ops(part: &str) -> String {
     out
 }
 
-fn scan_paren_body(part: &str, start_inner: usize) -> Option<(String, usize)> {
+fn scan_balanced_body(part: &str, start_inner: usize, open: char, close: char) -> Option<(String, usize)> {
     let (mut depth, mut idx) = (1usize, start_inner);
     let (mut in_s, mut in_d, mut esc) = (false, false, false);
     while idx < part.len() {
@@ -965,9 +1018,9 @@ fn scan_paren_body(part: &str, start_inner: usize) -> Option<(String, usize)> {
         } else if ch == '"' && !in_s {
             in_d = !in_d;
         } else if !in_s && !in_d {
-            if ch == '(' {
+            if ch == open {
                 depth += 1;
-            } else if ch == ')' {
+            } else if ch == close {
                 depth -= 1;
                 if depth == 0 {
                     return Some((part[start_inner..idx].to_string(), next));
@@ -977,6 +1030,10 @@ fn scan_paren_body(part: &str, start_inner: usize) -> Option<(String, usize)> {
         idx = next;
     }
     None
+}
+
+fn scan_paren_body(part: &str, start_inner: usize) -> Option<(String, usize)> {
+    scan_balanced_body(part, start_inner, '(', ')')
 }
 
 fn extract_command_substitutions(part: &str) -> Vec<String> {
@@ -1104,6 +1161,328 @@ fn extract_wrapper_body_arg(raw_rest: &str) -> Option<String> {
     None
 }
 
+fn unwrap_nested_delims(mut body: String, open: char, close: char) -> String {
+    while let Some((inner, tail)) = body.trim().strip_prefix(open).and_then(|r| {
+        scan_balanced_body(r, 0, open, close).map(|(b, e)| (b, r[e..].trim()))
+    }) {
+        if tail.is_empty() { body = inner; } else { break; }
+    }
+    body
+}
+
+fn extract_bare_subshells(part: &str) -> Vec<String> {
+    let cleaned = neutralize_comment_quotes(part);
+    let s = cleaned.as_str();
+    let mut out = Vec::new();
+    let (mut idx, mut in_s, mut in_d, mut esc) = (0usize, false, false, false);
+    while idx < s.len() {
+        let ch = s[idx..].chars().next().unwrap_or('\0');
+        let next = idx + ch.len_utf8();
+        if esc {
+            esc = false;
+        } else if ch == '\\' && !in_s {
+            esc = true;
+        } else if ch == '\'' && !in_d {
+            in_s = !in_s;
+        } else if ch == '"' && !in_s {
+            in_d = !in_d;
+        } else if !in_s && !in_d && ch == '$' && s.get(idx..idx + 2) == Some("$(") {
+            if let Some((_, end_idx)) = scan_paren_body(s, idx + 2) {
+                idx = end_idx;
+                continue;
+            }
+        } else if !in_s && !in_d && ch == '(' {
+            let prev_is_id = s[..idx]
+                .chars()
+                .next_back()
+                .is_some_and(|p| p.is_ascii_alphanumeric() || p == '_');
+            if !prev_is_id {
+                if let Some((body, end_idx)) = scan_paren_body(s, idx + 1) {
+                    let unwrapped = unwrap_nested_delims(body, '(', ')');
+                    if !unwrapped.trim().is_empty() {
+                        out.push(unwrapped);
+                    }
+                    idx = end_idx;
+                    continue;
+                }
+                if !s[idx + 1..].trim().is_empty() {
+                    out.push(s[idx + 1..].to_string());
+                }
+                break;
+            }
+        }
+        idx = next;
+    }
+    out
+}
+
+fn extract_brace_groups(part: &str) -> Vec<String> {
+    let cleaned = neutralize_comment_quotes(part);
+    let s = cleaned.as_str();
+    let mut out = Vec::new();
+    let (mut idx, mut in_s, mut in_d, mut esc) = (0usize, false, false, false);
+    while idx < s.len() {
+        let ch = s[idx..].chars().next().unwrap_or('\0');
+        let next = idx + ch.len_utf8();
+        if esc {
+            esc = false;
+        } else if ch == '\\' && !in_s {
+            esc = true;
+        } else if ch == '\'' && !in_d {
+            in_s = !in_s;
+        } else if ch == '"' && !in_s {
+            in_d = !in_d;
+        } else if !in_s && !in_d && ch == '$' && s.get(idx..idx + 2) == Some("${") {
+            if let Some((_, end_idx)) = scan_balanced_body(s, idx + 2, '{', '}') {
+                idx = end_idx;
+                continue;
+            }
+        } else if !in_s && !in_d && ch == '{' {
+            let prev = s[..idx].chars().next_back();
+            let prev_allows = prev.is_none()
+                || prev.is_some_and(|p| {
+                    p.is_whitespace() || matches!(p, ';' | '|' | '&' | '.' | '!' | '(' | '{' | ')' | '=' | ',')
+                });
+            if prev_allows {
+                if let Some((body, end_idx)) = scan_balanced_body(s, idx + 1, '{', '}') {
+                    let unwrapped = unwrap_nested_delims(body, '{', '}');
+                    if !unwrapped.trim().is_empty() {
+                        out.push(unwrapped);
+                    }
+                    idx = end_idx;
+                    continue;
+                }
+                if !s[idx + 1..].trim().is_empty() {
+                    out.push(s[idx + 1..].to_string());
+                }
+                break;
+            }
+        }
+        idx = next;
+    }
+    out
+}
+
+fn extract_grouped_subshells(part: &str) -> Vec<String> {
+    let mut out = extract_bare_subshells(part);
+    out.extend(extract_brace_groups(part));
+    out
+}
+
+fn has_ident_token_ci(up: &str, needle: &str, prefix_match: bool) -> bool {
+    let bytes = up.as_bytes();
+    let mut start = 0;
+    while let Some(rel) = up[start..].find(needle) {
+        let idx = start + rel;
+        let end = idx + needle.len();
+        let left_ok = idx == 0 || !(bytes[idx - 1].is_ascii_alphanumeric() || bytes[idx - 1] == b'_');
+        let right_ok = prefix_match
+            || end == bytes.len()
+            || !(bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_');
+        if left_ok && right_ok {
+            return true;
+        }
+        start = idx + 1;
+    }
+    false
+}
+
+fn contains_disallowed_git_env_or_ps(seg: &str) -> bool {
+    const EXACT_NAMES: &[&str] = &[
+        "GIT_WORK_TREE", "GIT_DIR", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_COUNT", "GIT_EXEC_PATH",
+        "SETENVIRONMENTVARIABLE", "SETCURRENTDIRECTORY",
+        "CURRENTDIRECTORY", "CREATESYMBOLICLINK",
+    ];
+    let up = seg.to_ascii_uppercase();
+    EXACT_NAMES.iter().any(|n| has_ident_token_ci(&up, n, false))
+        || has_ident_token_ci(&up, "GIT_CONFIG_KEY_", true)
+        || has_ident_token_ci(&up, "GIT_CONFIG_VALUE_", true)
+}
+
+fn git_args_have_override_flag(git_args: &[String]) -> bool {
+    let mut i = 0;
+    while i < git_args.len() {
+        let a = git_args[i].as_str();
+        if a == "--" {
+            break;
+        }
+        if a == "-C" {
+            i += 2;
+            continue;
+        }
+        if a.starts_with("-C") {
+            i += 1;
+            continue;
+        }
+        if (!a.starts_with("--") && a.starts_with("-c"))
+            || matches!(
+                a,
+                "--config-env" | "--git-dir" | "--work-tree" | "--namespace"
+                    | "--exec-path" | "--super-prefix" | "--attr-source" | "--bare"
+            )
+            || a.starts_with("--config-env=")
+            || a.starts_with("--git-dir=")
+            || a.starts_with("--work-tree=")
+            || a.starts_with("--namespace=")
+            || a.starts_with("--exec-path=")
+            || a.starts_with("--super-prefix=")
+            || a.starts_with("--attr-source=")
+        {
+            return true;
+        }
+        if a.starts_with('-') {
+            i += 1;
+            continue;
+        }
+        break;
+    }
+    false
+}
+
+fn env_args_have_bypass(args: &[String]) -> bool {
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        let step = env_flag_token_step(a);
+        if step == 0 {
+            break;
+        }
+        if matches!(a, "--chdir" | "--split-string")
+            || a.starts_with("--chdir=")
+            || a.starts_with("--split-string=")
+            || (a.starts_with('-')
+                && !a.starts_with("--")
+                && (a[1..].contains('C') || a[1..].contains('S')))
+        {
+            return true;
+        }
+        i += step;
+    }
+    false
+}
+
+fn is_loop_var_mutation_tok(tok: &str, loop_vars: &[String]) -> bool {
+    loop_vars.iter().any(|v| {
+        tok.starts_with(&format!("{v}="))
+            || tok.starts_with(&format!("{v}+="))
+            || tok.starts_with(&format!("{v}["))
+    })
+}
+
+fn is_loop_var_builtin_arg(base: &str, arg: &str, loop_vars: &[String]) -> bool {
+    let clean = arg.trim_end_matches(['}', ')']);
+    loop_vars.iter().any(|v| {
+        clean == v
+            || (base == "printf" && clean.strip_prefix("-v").is_some_and(|r| r == v))
+    }) || is_loop_var_mutation_tok(clean, loop_vars)
+}
+
+fn strip_preapprove_control_prefix(toks: &[String]) -> Vec<String> {
+    let mut out = toks.to_vec();
+    for _ in 0..2 {
+        let mut idx = 0;
+        while idx < out.len()
+            && matches!(
+                out[idx].as_str(),
+                "do" | "done" | "then" | "else" | "if" | "elif" | "while" | "until" | "!" | "{" | "}" | "&"
+            )
+        {
+            idx += 1;
+        }
+        out.drain(..idx);
+        if let Some(first) = out.first_mut() {
+            let trimmed = first.trim_start_matches(['&', '{', '!']).to_string();
+            if trimmed.is_empty() {
+                out.remove(0);
+            } else {
+                *first = trimmed;
+            }
+        }
+    }
+    out
+}
+
+fn segment_has_preapprove_bypass(eff: &[String], loop_vars: &[String]) -> bool {
+    for (idx, tok) in eff.iter().enumerate() {
+        if cmd_basename_no_exe(tok) == "env" && env_args_have_bypass(&eff[idx + 1..]) {
+            return true;
+        }
+        if is_loop_var_mutation_tok(tok, loop_vars) {
+            return true;
+        }
+    }
+    if eff.first().map(String::as_str) == Some(".") {
+        return true;
+    }
+    let cmd_toks = skip_command_wrappers(eff);
+    let Some(head) = cmd_toks.first() else {
+        return false;
+    };
+    let base = cmd_basename_no_exe(head);
+    if matches!(
+        base.as_str(),
+        "cd" | "chdir" | "pushd" | "popd" | "set-location" | "sl" | "push-location"
+            | "pop-location" | "mklink" | "ln" | "new-item" | "ni" | "set-item" | "si"
+            | "set-variable" | "sv" | "set-alias" | "sal" | "invoke-expression" | "iex"
+            | "fsutil" | "eval" | "source" | "."
+    ) {
+        return true;
+    }
+    if !loop_vars.is_empty()
+        && matches!(
+            base.as_str(),
+            "unset" | "local" | "declare" | "typeset" | "readonly" | "read" | "export"
+                | "printf" | "mapfile" | "readarray" | "getopts" | "let"
+        )
+        && cmd_toks[1..]
+            .iter()
+            .any(|a| is_loop_var_builtin_arg(&base, a, loop_vars))
+    {
+        return true;
+    }
+    base == "git" && git_args_have_override_flag(&cmd_toks[1..])
+}
+
+fn scan_preapprove_bypass_depth(cmd: &str, depth: usize, loop_vars: &mut Vec<String>) -> bool {
+    for seg in split_shell_segments(cmd, true) {
+        if contains_disallowed_git_env_or_ps(&seg) {
+            return true;
+        }
+        let toks = tokenize_command(&seg);
+        let eff = strip_preapprove_control_prefix(&toks);
+        if eff.first().map(String::as_str) == Some("for") {
+            if let Some(v) = eff.get(1) {
+                loop_vars.push(v.clone());
+            }
+        } else if segment_has_preapprove_bypass(&eff, loop_vars) {
+            return true;
+        }
+        if depth < 8 {
+            for sub in extract_shell_subcommands(&seg) {
+                if scan_preapprove_bypass_depth(&sub, depth + 1, loop_vars) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Detect shell constructs that alter git targets, CWD, links, or loop variables before execution.
+pub fn has_preapprove_shell_bypass(raw_cmd: &str) -> bool {
+    let cleaned = strip_powershell_herestrings(raw_cmd);
+    let mut loop_vars = Vec::new();
+    for sub in extract_grouped_subshells(&cleaned) {
+        if scan_preapprove_bypass_depth(&sub, 1, &mut loop_vars) {
+            return true;
+        }
+    }
+    scan_preapprove_bypass_depth(&cleaned, 0, &mut loop_vars)
+}
+
 fn extract_shell_subcommands(part: &str) -> Vec<String> {
     static RE_SH: OnceLock<Regex> = OnceLock::new();
     static RE_CMD: OnceLock<Regex> = OnceLock::new();
@@ -1111,6 +1490,7 @@ fn extract_shell_subcommands(part: &str) -> Vec<String> {
     static RE_ENC: OnceLock<Regex> = OnceLock::new();
 
     let mut subs = extract_command_substitutions(part);
+    subs.extend(extract_grouped_subshells(part));
     if contains_ascii_ci(part, b"sh") {
         let sh_w = compiled_regex(&RE_SH, r#"(?i)(?:^|[\s;|&])(?:[^\s;|&"'`]*[/\\])?(?:bash|sh|zsh|dash|ksh)\b[^\n;|&]*?\s-(?:[a-z]*c[a-z]*)\b\s*"#);
         for m in sh_w.find_iter(part) {
@@ -2258,5 +2638,95 @@ mod tests {
             inspect_git_policy("git -C wt1 clean -fd && git reset --hard"),
             Some(GitPolicyViolation::CleanForceNeedsApproval)
         );
+    }
+
+    #[test]
+    fn test_qc12_bare_subshell_and_bypass_detection() {
+        for cmd in [
+            "(git push --force origin main)",
+            "((git push --force origin main))",
+            "(echo ok && git reset --hard)",
+        ] {
+            assert!(!collect_git_policy_violations(cmd).is_empty(), "cmd={cmd}");
+            assert!(!collect_git_policy_events(cmd).is_empty(), "cmd={cmd}");
+        }
+        assert!(has_preapprove_shell_bypass("GIT_WORK_TREE=. git -C .tdq-worktrees/r/wt clean -fdx"));
+        assert!(has_preapprove_shell_bypass("git -C .tdq-worktrees/r/wt -c core.worktree=. clean -fdx"));
+        assert!(has_preapprove_shell_bypass("for d in .tdq-worktrees/r/*; do d=.; git -C \"$d\" clean -fdx; done"));
+        assert!(has_preapprove_shell_bypass("cd .. && git clean -fdx"));
+        assert!(has_preapprove_shell_bypass("cmd /c \"mklink /J .tdq-worktrees\\r\\j ..\" && git -C .tdq-worktrees/r/j clean -fdx"));
+        assert!(!has_preapprove_shell_bypass("for d in .tdq-worktrees/r/*; do [ -d \"$d\" ] && git -C \"$d\" clean -fdx; done && tdq team sweep --clean"));
+    }
+
+    #[test]
+    fn test_qc21_round2_bypass_vectors_and_positive_controls() {
+        let bypasses = [
+            r#"for d in .tdq-worktrees/r/*; do git -C "$d" -c core.worktree=/out clean -fdx; done"#,
+            r#"for d in .tdq-worktrees/r/*; do git -C "$d" --git-dir=/out/.git clean -fdx; done"#,
+            r#"for d in .tdq-worktrees/r/*; do cd /out; git -C "$d" clean -fdx; done"#,
+            r#"for d in .tdq-worktrees/r/*; do read d; git -C "$d" clean -fdx; done"#,
+            r#"for d in .tdq-worktrees/r/*; do unset d; git -C "$d" clean -fdx; done"#,
+            r#"if true; then git -C .tdq-worktrees/r/wt1 -c core.worktree=/out clean -fdx; fi"#,
+            r#"{ git -C .tdq-worktrees/r/wt1 -c core.worktree=/out clean -fdx; }"#,
+            "{ cd /out; git clean -fdx; }",
+            "! cd /out || git clean -fdx",
+            "&{cd /out; git clean -fdx}",
+            "if cd /out; then git clean -fdx; fi",
+            r#"$env:GIT_WORK_TREE = "/out"; git -C .tdq-worktrees/r/wt1 clean -fdx"#,
+            r#"Set-Item Env:GIT_WORK_TREE "/out"; git clean -fdx"#,
+            "[Environment]::SetEnvironmentVariable('GIT_WORK_TREE','C:/out'); git clean -fdx",
+            "[IO.Directory]::SetCurrentDirectory('C:/out'); git clean -fdx",
+            "Push-Location /out; git clean -fdx",
+            "Pop-Location; git clean -fdx",
+            "env -C/out git clean -fdx",
+            "env -S'cd /out' git clean -fdx",
+            r#"for d in .tdq-worktrees/r/*; do echo ok; d+=/../../..; git -C "$d" clean -fdx; done"#,
+            r#"for d in .tdq-worktrees/r/*; do echo ok; printf -v d .; git -C "$d" clean -fdx; done"#,
+            r#"for d in .tdq-worktrees/r/*; do echo ok; printf -vd .; git -C "$d" clean -fdx; done"#,
+            "git --super-prefix foo -c core.worktree=/out clean -fdx",
+            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.worktree GIT_CONFIG_VALUE_0=/out git clean -fdx",
+        ];
+        for cmd in bypasses {
+            assert!(has_preapprove_shell_bypass(cmd), "expected bypass for: {cmd}");
+        }
+        let valid = [
+            r#"for d in .tdq-worktrees/r/*; do [ -d "$d" ] && git -C "$d" clean -fdx; done && tdq team sweep --clean"#,
+            r#"for d in .tdq-worktrees/r/*; do git -C "$d" clean -fdx; done"#,
+            r#"for d in .tdq-worktrees/r/*; do printf '%s\n' "$d"; git -C "$d" clean -fdx; done"#,
+        ];
+        for cmd in valid {
+            assert!(!has_preapprove_shell_bypass(cmd), "unexpected bypass for valid cmd: {cmd}");
+        }
+    }
+
+    #[test]
+    fn test_qc31_brace_scriptblocks_and_env_boundary() {
+        for fp_cmd in [
+            "&{git push --force origin main}",
+            ".{git push --force origin main}",
+            "{git push --force origin main;}",
+            "{{git push --force origin main}}",
+            "(&{git push --force origin main})",
+            "&{(git push --force origin main)}",
+            ". git push --force origin main",
+            "env -- git push --force origin main",
+            "command -p -- git push --force origin main",
+        ] {
+            assert!(
+                collect_git_policy_violations(fp_cmd).contains(&GitPolicyViolation::ForcePushForbidden),
+                "expected ForcePushForbidden for: {fp_cmd}"
+            );
+        }
+        assert!(has_preapprove_shell_bypass("&{git -C .tdq-worktrees/r/wt1 -c core.worktree=/out clean -fdx}"));
+        assert!(has_preapprove_shell_bypass("env -u FOO -C /out git clean -fdx"));
+        assert!(has_preapprove_shell_bypass(". git -C .tdq-worktrees/r/wt1 clean -fdx"));
+        for safe in [
+            "env FOO=bar git -C .tdq-worktrees/r/wt1 clean -fdx",
+            "env -- git -C .tdq-worktrees/r/wt1 clean -fdx",
+            "echo foo{a,b} && git -C .tdq-worktrees/r/wt1 clean -fdx",
+            r#"for d in .tdq-worktrees/r/*; do git -C "${d}" clean -fdx; done"#,
+        ] {
+            assert!(!has_preapprove_shell_bypass(safe), "false positive bypass for: {safe}");
+        }
     }
 }

@@ -1839,18 +1839,23 @@ def _la_file_bi_mat(rel_path: str) -> bool:
 
 
 def _quet_thu_muc_bi_mat(duong: str, rel_dir: str, ra: list[str]) -> None:
-    """Scan a collapsed untracked/ignored dir for secrets, skipping regenerable caches."""
+    """Scan a collapsed untracked/ignored dir for secrets, failing closed if unreadable."""
     clean_rel = rel_dir.rstrip("/\\")
     base = clean_rel.replace("\\", "/").rsplit("/", 1)[-1]
     if base in RAC_SINH_LAI:
         return
     full_dir = os.path.join(duong, clean_rel)
-    if not os.path.isdir(full_dir) or os.path.islink(full_dir):
+    if os.path.islink(full_dir) or (getattr(os.path, "isjunction", None) and os.path.isjunction(full_dir)):
         return
-    for root, dirs, files in os.walk(full_dir):
+    if not os.path.isdir(full_dir):
+        ra.append(f"{clean_rel} (unreadable)")
+        return
+    for root, dirs, files in os.walk(full_dir, onerror=lambda _e: ra.append(f"{clean_rel} (unreadable)")):
         dirs[:] = [
             d for d in dirs
-            if d not in RAC_SINH_LAI and not os.path.islink(os.path.join(root, d))
+            if d not in RAC_SINH_LAI
+            and not os.path.islink(os.path.join(root, d))
+            and not (getattr(os.path, "isjunction", None) and os.path.isjunction(os.path.join(root, d)))
         ]
         for name in [*dirs, *files]:
             rel_item = os.path.relpath(os.path.join(root, name), duong).replace("\\", "/")
@@ -1860,16 +1865,28 @@ def _quet_thu_muc_bi_mat(duong: str, rel_dir: str, ra: list[str]) -> None:
                     return
 
 
+def _duyet_status_z(stdout: str):
+    """Yield `(code_xy, rel_path)` pairs from `git status --porcelain=v1 -z`."""
+    parts = stdout.split("\0")
+    idx = 0
+    while idx < len(parts):
+        entry = parts[idx]
+        idx += 1
+        if len(entry) >= 4 and entry[2] == " ":
+            yield entry[:2], entry[3:]
+            if entry[0] in ("R", "C") and idx < len(parts):
+                idx += 1
+
+
 def _tim_file_bi_mat(duong: str) -> tuple[bool, list[str]]:
-    """Inspect `?? ` and `!! ` paths from `git status --porcelain --ignored=matching`."""
-    proc = _git(duong, "status", "--porcelain", "--ignored=matching", check=False)
+    """Inspect NUL-delimited unescaped `?? ` and `!! ` paths from `git status`."""
+    proc = _git(duong, "-c", "core.quotepath=false", "status", "--porcelain=v1", "-z", "--ignored=matching", check=False)
     if proc.returncode != 0:
         return False, ["git status --ignored failed"]
     ra: list[str] = []
-    for dong in proc.stdout.splitlines():
-        if not (dong.startswith("?? ") or dong.startswith("!! ")):
+    for code, rel in _duyet_status_z(proc.stdout):
+        if code not in ("??", "!!"):
             continue
-        rel = dong[3:].strip().strip('"')
         if _la_file_bi_mat(rel):
             ra.append(rel)
         elif rel.endswith("/"):
@@ -1897,12 +1914,11 @@ def _file_bo_qua_dang_ke(duong):
     `git worktree remove` deletes them silently, with or without --force, so they have to
     be caught here or they are gone for good.
     """
-    proc = _git(duong, "status", "--porcelain", "--ignored=matching", check=False)
+    proc = _git(duong, "-c", "core.quotepath=false", "status", "--porcelain=v1", "-z", "--ignored=matching", check=False)
     ra = []
-    for dong in proc.stdout.splitlines():
-        if not dong.startswith("!! "):
+    for code, ten in _duyet_status_z(proc.stdout):
+        if code != "!!":
             continue
-        ten = dong[3:].strip()
         if not any(phan in ten for phan in RAC_SINH_LAI):
             ra.append(ten)
     return ra[:5]
@@ -2861,6 +2877,28 @@ def _sweep_open_rows(
     return canh_bao, goi_y, tong_byte
 
 
+def _chan_chua_merge_untracked(project: str, goc: str, ten: str, nhanh: str, duong: str) -> dict | None:
+    """Block removing an untracked non-pool worktree when its branch or HEAD is unmerged."""
+    pooled = _is_pooled_worktree(project, duong)
+    rel_parts = os.path.relpath(os.path.realpath(duong), os.path.realpath(goc)).split(os.sep)
+    slug_part = rel_parts[0] if rel_parts and rel_parts[0] not in (".", "..", "_pool") else ""
+    cand = _nhanh_tich_hop(project, slug_part) if slug_part else ""
+    tich_hop = cand if cand and _co_nhanh(project, cand) else _nhanh_hien_tai(project)
+    if nhanh and _co_nhanh(project, nhanh):
+        if nhanh != tich_hop and not _da_merge(project, nhanh, tich_hop):
+            return {"ma_task": ten, "duong_dan": duong, "nhanh": nhanh, "ly_do": "chua-merge"}
+        return None
+    if not pooled and tich_hop and _co_nhanh(project, tich_hop):
+        head_p = _git(duong, "rev-parse", "HEAD", check=False)
+        sha = head_p.stdout.strip()
+        if head_p.returncode != 0 or not sha:
+            return {"ma_task": ten, "duong_dan": duong, "nhanh": nhanh or "HEAD", "ly_do": "chua-merge"}
+        anc = _git(project, "merge-base", "--is-ancestor", sha, tich_hop, check=False)
+        if anc.returncode != 0:
+            return {"ma_task": ten, "duong_dan": duong, "nhanh": nhanh or "HEAD", "ly_do": "chua-merge"}
+    return None
+
+
 def _clean_one_untracked_dir(
     project: str, w: dict, force_clean: bool, goc: str
 ) -> dict | None:
@@ -2868,18 +2906,17 @@ def _clean_one_untracked_dir(
     duong = w["duong_dan"]
     nhanh = w.get("nhanh", "")
     ten = os.path.basename(duong)
+    chan = _ly_do_chan_thu_muc_force(project, goc, ten, nhanh, duong) if force_clean else _ly_do_chan_thu_muc(project, ten, nhanh, duong)
+    if chan is not None:
+        return chan
+    merge_chan = _chan_chua_merge_untracked(project, goc, ten, nhanh, duong)
+    if merge_chan is not None:
+        return merge_chan
     if force_clean:
-        chan = _ly_do_chan_thu_muc_force(project, goc, ten, nhanh, duong)
-        if chan is not None:
-            return chan
         clean_proc = _git(duong, "clean", "-fdx", check=False)
         if clean_proc.returncode != 0:
             err = (clean_proc.stderr or clean_proc.stdout).strip().splitlines()[-1:] or ["git clean failed"]
             return _ly_do_tu_choi(project, ten, nhanh, duong, err[0])
-    else:
-        chan = _ly_do_chan_thu_muc(project, ten, nhanh, duong)
-        if chan is not None:
-            return chan
     loi = _go_thu_muc(project, duong)
     if loi is None:
         return None
@@ -2937,7 +2974,7 @@ def _partition_untracked_worktrees(project: str, goc: str, con_lai: list[dict]) 
     ngoai, la = [], []
     for w in _liet_ke_worktree(project)[1:]:
         that = os.path.realpath(w["duong_dan"])
-        if not that.startswith(goc):
+        if not _trong_pham_vi_soat(goc, w["duong_dan"]):
             ngoai.append(w["duong_dan"])
         elif that not in biet:
             la.append(w)

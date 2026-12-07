@@ -2098,10 +2098,16 @@ fn resolve_plan_text_for_approve(cwd: &Path, state: &Value, target: &str) -> Opt
         None
     }?;
     let path = if Path::new(&rel).is_absolute() { PathBuf::from(&rel) } else { cwd.join(&rel) };
-    if !path.is_file() {
+    let (Ok(canon_cwd), Ok(canon_path)) = (fs::canonicalize(cwd), fs::canonicalize(&path)) else {
+        return None;
+    };
+    if canon_path == canon_cwd || !canon_path.starts_with(&canon_cwd) {
         return None;
     }
-    fs::read_to_string(&path).ok()
+    if !canon_path.is_file() {
+        return None;
+    }
+    fs::read_to_string(&canon_path).ok()
 }
 
 fn compute_preapprove_fields(

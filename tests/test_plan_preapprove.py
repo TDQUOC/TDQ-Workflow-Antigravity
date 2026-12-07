@@ -245,6 +245,31 @@ class TestVerifyPlanProtectedOps(unittest.TestCase):
         with open(ROOT_SCRIPT, "rb") as fh_root, open(PLUGIN_SCRIPT, "rb") as fh_plugin:
             self.assertEqual(fh_root.read(), fh_plugin.read())
 
+    def test_preapprove_skill_docs_synced_and_template_has_protected_ops(self):
+        """Pre-approval template & swarm/deep docs match 1-to-1 between plugin and root skills."""
+        from pathlib import Path
+
+        repo_root = Path(__file__).resolve().parent.parent
+        plugin_skills = repo_root / "plugins" / "tdq-workflow-agy" / "skills"
+        root_skills = repo_root / "skills"
+        tpl = (plugin_skills / "tdq-plan" / "references" / "plan-template.md").read_text(encoding="utf-8")
+        self.assertIn("## Quyền lệnh bảo vệ", tpl)  # i18n-allow
+        skill_doc = (plugin_skills / "tdq-plan" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("--exclude-op", skill_doc)
+        doc_pairs = (
+            "tdq-plan/SKILL.md",
+            "tdq-plan/references/plan-template.md",
+            "tdq-deep/SKILL.md",
+            "tdq-deep/references/build-quality.md",
+            "tdq-deep/references/swarm-orchestration.md",
+        )
+        for rel in doc_pairs:
+            self.assertEqual(
+                (plugin_skills / rel).read_bytes(),
+                (root_skills / rel).read_bytes(),
+                f"Skill doc drift detected in {rel}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

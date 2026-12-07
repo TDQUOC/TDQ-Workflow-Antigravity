@@ -116,7 +116,15 @@ fn protected_ops_heading_re() -> &'static Regex {
 }
 fn h2_heading_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    re_cache(&RE, r"^##(?:\s+|$)")
+    re_cache(&RE, r"^##\s+")
+}
+fn tier1_forbidden_op_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_cache(&RE, r"(?:^|[^a-z0-9])(?:force|co-author|co_author|delete-main|delete-branch|curl)(?:$|[^a-z0-9])")
+}
+fn html_comment_inline_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_cache(&RE, r"<!--.*?-->")
 }
 fn protected_op_delim_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -1890,21 +1898,13 @@ const ALLOWED_GIT_PROTECTED_OPS: &[&str] = &[
     "git:repo-reset",
     "git:push",
 ];
-const TIER1_BLOCKED_OP_TERMS: &[&str] = &[
-    "force",
-    "co-author",
-    "co_author",
-    "delete-main",
-    "delete-branch",
-    "curl",
-];
 
 /// Validate a normalized protected-operation key against the closed Git/MCP allowlist.
 pub(crate) fn is_valid_protected_op_key(key: &str) -> bool {
     if key.is_empty() || key.chars().any(char::is_whitespace) || key.contains(['*', '?', '/', '\\']) {
         return false;
     }
-    if TIER1_BLOCKED_OP_TERMS.iter().any(|term| key.contains(term)) {
+    if tier1_forbidden_op_re().is_match(key) {
         return false;
     }
     if ALLOWED_GIT_PROTECTED_OPS.contains(&key) {
@@ -1918,44 +1918,49 @@ pub(crate) fn is_valid_protected_op_key(key: &str) -> bool {
     !matches!(server, "all" | "any") && !matches!(tool, Some("all" | "any"))
 }
 
-fn is_ignored_protected_op_line(trimmed: &str, in_comment: &mut bool) -> bool {
+fn strip_html_comments_line(raw_line: &str, in_comment: &mut bool) -> String {
+    let mut line = raw_line;
     if *in_comment {
-        if trimmed.contains("-->") {
-            *in_comment = false;
-        }
-        return true;
+        let Some((_before, after)) = line.split_once("-->") else {
+            return String::new();
+        };
+        line = after;
+        *in_comment = false;
     }
-    if trimmed.is_empty() {
-        return true;
+    let cleaned = html_comment_inline_re().replace_all(line, "");
+    if let Some((before, _after)) = cleaned.split_once("<!--") {
+        *in_comment = true;
+        return before.to_string();
     }
-    if trimmed.starts_with("<!--") {
-        if !trimmed.contains("-->") {
-            *in_comment = true;
-            return true;
-        }
-        if trimmed.ends_with("-->") {
-            return true;
-        }
-    }
-    let body = trimmed
+    cleaned.into_owned()
+}
+
+fn is_empty_ops_indicator(trimmed: &str) -> bool {
+    let low = trimmed.to_lowercase();
+    let check = low
         .strip_prefix("- ")
-        .or_else(|| trimmed.strip_prefix("* "))
-        .unwrap_or(trimmed)
-        .trim()
-        .trim_matches('`')
-        .trim();
-    matches!(body.to_lowercase().as_str(), "không có" | "(không có)" | "none" | "(none)")
+        .or_else(|| low.strip_prefix("* "))
+        .map(str::trim)
+        .unwrap_or(low.as_str());
+    matches!(check, "không có" | "(không có)" | "none" | "(none)")
 }
 
 fn parse_protected_op_item(lineno: usize, trimmed: &str) -> Result<(String, String), String> {
     let body = trimmed
         .strip_prefix("- ")
         .or_else(|| trimmed.strip_prefix("* "))
-        .ok_or_else(|| format!("L{}: protected operation item must start with `- ` or `* `", lineno))?;
+        .ok_or_else(|| format!("L{}: protected operation item must start with `- ` or `* `", lineno))?
+        .trim();
     let Some(m) = protected_op_delim_re().find(body) else {
         return Err(format!("L{}: protected operation item missing ` — ` or `: ` delimiter", lineno));
     };
-    let key = body[..m.start()].trim().trim_matches('`').trim().to_lowercase();
+    let raw_key = body[..m.start()].trim();
+    let unwrapped = raw_key
+        .strip_prefix('`')
+        .and_then(|s| s.strip_suffix('`'))
+        .map(str::trim)
+        .unwrap_or(raw_key);
+    let key = unwrapped.to_lowercase();
     let reason = body[m.end()..].trim();
     if reason.chars().count() < 3 {
         return Err(format!("L{}: protected operation `{}` requires a reason (>= 3 chars)", lineno, key));
@@ -1991,7 +1996,8 @@ pub(crate) fn parse_protected_ops_section(text: &str) -> Result<(Vec<String>, Op
         if toggled || fence.is_some() {
             continue;
         }
-        let trimmed = raw_line.trim();
+        let cleaned = strip_html_comments_line(raw_line, &mut in_comment);
+        let trimmed = cleaned.trim();
         if !in_sec {
             in_sec = protected_ops_heading_re().is_match(trimmed);
             continue;
@@ -1999,7 +2005,7 @@ pub(crate) fn parse_protected_ops_section(text: &str) -> Result<(Vec<String>, Op
         if h2_heading_re().is_match(trimmed) {
             break;
         }
-        if is_ignored_protected_op_line(trimmed, &mut in_comment) {
+        if trimmed.is_empty() || is_empty_ops_indicator(trimmed) {
             continue;
         }
         match parse_protected_op_item(idx + 1, trimmed) {

@@ -1,0 +1,134 @@
+{
+  "plan_assignment_sha": "ab6f96ef759e52f79463293047c365653b91090319cc07ee2ad7757a88d72840",
+  "plan_file": "docs/tdq/plan/2026-12-05-2236-plan-preapprove-protected-ops.md",
+  "plan_sha": "5af541ca842672f9991b5a707d472b4dd8f8e86ff503e8465899716f59d5178a",
+  "projection_mode": "explicit",
+  "projection_version": "v1",
+  "slug": "2026-12-05-2236-plan-preapprove-protected-ops",
+  "tasks": {
+    "T1.1": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/scripts/tdq_plan_scaffold.py",
+        "scripts/tdq_plan_scaffold.py",
+        "tests/test_plan_preapprove.py"
+      ]
+    },
+    "T1.2": {
+      "dot": 1,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs"
+      ]
+    },
+    "T1.3": {
+      "dot": 1,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/command_parser.rs",
+        "hooks/rust/tdq-dispatch/src/storage.rs"
+      ]
+    },
+    "T1.4": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md",
+        "plugins/tdq-workflow-agy/skills/tdq-plan/SKILL.md",
+        "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
+        "plugins/tdq-workflow-agy/skills/tdq-deep/references/build-quality.md",
+        "plugins/tdq-workflow-agy/skills/tdq-deep/references/swarm-orchestration.md",
+        "skills/tdq-plan/references/plan-template.md",
+        "skills/tdq-plan/SKILL.md",
+        "skills/tdq-deep/SKILL.md",
+        "skills/tdq-deep/references/build-quality.md",
+        "skills/tdq-deep/references/swarm-orchestration.md"
+      ]
+    },
+    "T2.1": {
+      "dot": 2,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/scripts/tdq_state.py",
+        "scripts/tdq_state.py"
+      ]
+    },
+    "T2.2": {
+      "dot": 2,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs"
+      ]
+    },
+    "T2.3": {
+      "dot": 2,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs"
+      ]
+    },
+    "T2.4": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/scripts/tdq_team.py",
+        "scripts/tdq_team.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_worktree_registry.py",
+        "scripts/tdq_worktree_registry.py"
+      ]
+    },
+    "T2.5": {
+      "dot": 1,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
+        "hooks/rust/tdq-dispatch/src/cli/worktree_registry.rs"
+      ]
+    },
+    "T3.1": {
+      "dot": 3,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "bin/tdq-dispatch.exe",
+        "plugins/tdq-workflow-agy/bin/tdq-dispatch.exe"
+      ]
+    },
+    "T4.1": {
+      "dot": 4,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "tests/test_rust_parity_plan_preapprove.py",
+        "tests/test_team_pool_cache.py",
+        "tests/test_rust_parity_state.py",
+        "tests/test_rust_parity_team.py",
+        "tests/test_agy_v2_budget.py"
+      ]
+    },
+    "T5.1": {
+      "dot": 5,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/models/registry/index.json",
+        "docs/tdq/models/registry/nodes/flow_hooks_gates.json",
+        "docs/tdq/models/registry/nodes/life_plan_scaffold_detail.json",
+        "docs/tdq/models/registry/nodes/life_state_machine.json",
+        "docs/tdq/models/registry/nodes/rust_cli_team_ledger.json",
+        "docs/architecture/index.html",
+        "docs/architecture/manifest.json"
+      ]
+    }
+  }
+}
