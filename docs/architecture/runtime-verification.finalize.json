@@ -5,14 +5,14 @@
   "status": "pass",
   "type": "architecture",
   "quality": "showcase",
-  "startedAt": "2026-12-07T16:54:05.405Z",
+  "startedAt": "2026-12-07T16:57:34.498Z",
   "specification": {
     "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\models\\runtime-verification.json",
     "sha256": "6cdfbc0286fe2098905d2ca3fc35f267482d34a17e2148faed1971d93cd0e90e",
     "bytes": 4891
   },
   "artifact": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f658ed7512a14cc6b806bca793b3b067\\runtime-verification.html",
+    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.html",
     "sha256": "1baa8767763441c77436fba4151fe3ec992831404dceae7643a23b0548bc679a",
     "bytes": 822816
   },
@@ -23,12 +23,12 @@
       "durationMs": null,
       "execution": "embedded-in-deliver",
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\10920_1796662431636\\node.EXE",
+        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\25328_1796662640494\\node.EXE",
         "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
         "deliver",
         "architecture",
         "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\models\\runtime-verification.json",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f658ed7512a14cc6b806bca793b3b067\\runtime-verification.html",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.html",
         "--quality",
         "showcase",
         "--repo-root",
@@ -56,14 +56,14 @@
     "deliver": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 507,
+      "durationMs": 510,
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\10920_1796662431636\\node.EXE",
+        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\25328_1796662640494\\node.EXE",
         "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
         "deliver",
         "architecture",
         "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\models\\runtime-verification.json",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f658ed7512a14cc6b806bca793b3b067\\runtime-verification.html",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.html",
         "--quality",
         "showcase",
         "--repo-root",
@@ -72,12 +72,12 @@
       ],
       "receipt": {
         "schemaVersion": 1,
-        "receiptId": "7d2db86f-acd7-42de-b2c5-f38f8be95859",
+        "receiptId": "a9db1459-4e99-4f01-adbf-978dc1fffa67",
         "ok": true,
         "command": "deliver",
         "type": "architecture",
         "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\models\\runtime-verification.json",
-        "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f658ed7512a14cc6b806bca793b3b067\\runtime-verification.html",
+        "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.html",
         "specification": {
           "sha256": "6cdfbc0286fe2098905d2ca3fc35f267482d34a17e2148faed1971d93cd0e90e",
           "bytes": 4891
@@ -137,17 +137,17 @@
     "check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 219,
+      "durationMs": 216,
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\10920_1796662431636\\node.EXE",
+        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\25328_1796662640494\\node.EXE",
         "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
         "check",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f658ed7512a14cc6b806bca793b3b067\\runtime-verification.html",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.html",
         "--require-provenance"
       ],
       "receipt": {
         "ok": true,
-        "file": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f658ed7512a14cc6b806bca793b3b067\\runtime-verification.html",
+        "file": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.html",
         "artifact": {
           "sha256": "1baa8767763441c77436fba4151fe3ec992831404dceae7643a23b0548bc679a",
           "bytes": 822816
@@ -291,18 +291,18 @@
           "issues": []
         },
         "provenance": "current",
-        "deliveryReceiptId": "7d2db86f-acd7-42de-b2c5-f38f8be95859"
+        "deliveryReceiptId": "a9db1459-4e99-4f01-adbf-978dc1fffa67"
       }
     },
     "browser-check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 1677,
+      "durationMs": 1688,
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\10920_1796662431636\\node.EXE",
+        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\25328_1796662640494\\node.EXE",
         "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
         "browser-check",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f658ed7512a14cc6b806bca793b3b067\\runtime-verification.html",
+        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.html",
         "--json",
         "--require-provenance"
       ],
@@ -315,9 +315,9 @@
         "status": "pass",
         "visualReview": "not-requested",
         "provenance": "current",
-        "deliveryReceiptId": "7d2db86f-acd7-42de-b2c5-f38f8be95859",
+        "deliveryReceiptId": "a9db1459-4e99-4f01-adbf-978dc1fffa67",
         "artifact": {
-          "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f658ed7512a14cc6b806bca793b3b067\\runtime-verification.html",
+          "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.html",
           "sha256": "1baa8767763441c77436fba4151fe3ec992831404dceae7643a23b0548bc679a",
           "bytes": 822816
         },
@@ -1061,13 +1061,13 @@
     }
   ],
   "evidence": {
-    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f658ed7512a14cc6b806bca793b3b067\\runtime-verification.finalize.json",
-    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f658ed7512a14cc6b806bca793b3b067\\runtime-verification.finalize-summary.json",
-    "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.f658ed7512a14cc6b806bca793b3b067\\runtime-verification.browser-check.json"
+    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.finalize.json",
+    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.finalize-summary.json",
+    "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.browser-check.json"
   },
   "visualReview": "not-requested",
-  "finishedAt": "2026-12-07T16:54:08.377Z",
-  "durationMs": 2972,
+  "finishedAt": "2026-12-07T16:57:37.470Z",
+  "durationMs": 2971,
   "update": {
     "status": "unavailable",
     "installedVersion": null,

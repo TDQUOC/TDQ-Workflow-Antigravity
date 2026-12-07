@@ -1492,6 +1492,7 @@ struct WaveCtx<'a> {
     tcas_mode: &'a str,
 }
 
+#[allow(clippy::type_complexity)]
 fn collect_wave_candidates(
     ctx: &WaveCtx<'_>,
     sorted: &[String],
@@ -2103,6 +2104,7 @@ fn refusal_reason(project: &Path, ma_task: &str, nhanh: &str, duong: &Path, err:
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn try_clean_worktree_with(
     project: &Path, slug: &str, ma_task: &str, nhanh: &str, duong: &Path, tich_hop: &str, goc_canon: &Path, force_clean: bool,
 ) -> Result<Option<BlockingItem>, String> {
@@ -2786,6 +2788,7 @@ fn release_pooled_worktree(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn finish_merge(
     project: &Path,
     slug: &str,
@@ -2888,6 +2891,7 @@ fn age_days(tao_luc: &str) -> i64 {
     if now <= created { 0 } else { ((now - created) / 86_400) as i64 }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn clean_one_sweep_row(
     project: &Path,
     row: &worktree_registry::WorktreeRow,
@@ -2917,6 +2921,7 @@ fn clean_one_sweep_row(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn sweep_row(
     project: &Path,
     row: &worktree_registry::WorktreeRow,

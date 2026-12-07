@@ -1,6 +1,6 @@
 {
   "name": "tdq-workflow-agy",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "host": "antigravity",
   "upstream_commit": "442da74e",
   "scripts": [

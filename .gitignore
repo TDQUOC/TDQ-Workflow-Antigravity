@@ -91,3 +91,4 @@ docs/architecture/status.json
 hooks/rust/*/target/
 **/target/
 Cargo.lock
+!hooks/rust/tdq-dispatch/Cargo.lock

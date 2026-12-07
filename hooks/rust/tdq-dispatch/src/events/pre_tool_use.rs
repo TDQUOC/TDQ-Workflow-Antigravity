@@ -3670,6 +3670,7 @@ fn check_plan_preapproved_git(
     true
 }
 
+#[allow(clippy::too_many_arguments)]
 fn check_shell_tier2_git(
     workspace_root: &Path,
     sid: &str,
