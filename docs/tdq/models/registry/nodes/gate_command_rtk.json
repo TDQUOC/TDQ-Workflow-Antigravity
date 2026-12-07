@@ -7,11 +7,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs:handle_shell_guard_v2",
-    "ast_symbol_sha256": "a92780f0da58b684c9c5270cd93b25bb1c8bfbaae265bbbf201192068f4bf441",
+    "ast_symbol_sha256": "e585ecda853a5a9f88c30485294fe04aea2ac0dd8b2df5e31fc77b5a39a6fa80",
     "span_binding": {
       "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-      "line": 3213,
-      "end_line": 3253
+      "line": 3746,
+      "end_line": 3788
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,13 +40,13 @@
   "sources": [
     {
       "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-      "line": 3213,
-      "end_line": 3253
+      "line": 3746,
+      "end_line": 3788
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/command_parser.rs",
       "line": 1,
-      "end_line": 1925
+      "end_line": 2079
     },
     {
       "path": "scripts/rtk_integration.py",

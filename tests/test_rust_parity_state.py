@@ -404,3 +404,84 @@ def test_escalate_eval_hotfix_reset_and_legacy_delegate(tmp_path: Path, rust_bin
     tdq_leg = _run_rust(rust_bin, proj_leg, ["get", "phase"])
     assert tdq_leg.returncode == 0
     assert tdq_leg.stdout.strip() == "spec"
+
+
+def _seed_preapprove_plan(proj: Path, slug: str, ops_lines: list[str], *, lane: str = "full") -> Path:
+    plan_rel = f"docs/tdq/plan/{slug}.md"
+    plan_p = proj / plan_rel
+    plan_p.parent.mkdir(parents=True, exist_ok=True)
+    ops_md = "\n".join(["## Quyền lệnh bảo vệ", *ops_lines])
+    plan_p.write_text(
+        f"# PLAN — {slug}\n\n"
+        "## Phân bổ Model & Effort\n- implement: model A\n- qc: model B\n- report: model C\n\n"
+        f"{ops_md}\n\n## P1 — core\n"
+        "- [ ] **T1.1** (e5m) Update note — Test: `py -3 -m pytest`\n"
+        "  - Req: §2 #1 · Ngoài phạm vi: GIỮ NGUYÊN phần khác\n"
+        "  - Chạm: `docs/tdq/note.md`\n"
+        "  - Trước → Sau: Cũ → Mới\n"
+        "  - Tiêu chí chấp nhận (EARS): KHI chạy test, HỆ THỐNG PHẢI trả về 0\n"
+        "  - Logic cốt lõi: Cập nhật ghi chú\n",
+        encoding="utf-8",
+    )
+    if lane == "full":
+        _setup_valid_spec_and_manifest(proj, slug)
+    return plan_p
+
+
+def test_approve_protected_ops_exclude_no_preapprove_and_quick_parity(
+    tmp_path: Path, rust_bin: Path
+) -> None:
+    """Compare Python and Rust approve --exclude-op, --no-preapprove, invalid key error, and quick lane."""
+    slug_f = "2026-12-05-2206-approve-full"
+    ops_lines = [
+        "- `git:worktree-clean` — Clean worktrees",
+        "- `git:push` — Push branch",
+        "- `mcp:demo::delete_item` — Clean staging",
+    ]
+    pr_f, pp_f = tmp_path / "ap_r", tmp_path / "ap_p"
+    for proj, runner in ((pr_f, lambda args: _run_rust(rust_bin, pr_f, args)), (pp_f, lambda args: _run_py(pp_f, args))):
+        _seed_preapprove_plan(proj, slug_f, ops_lines, lane="full")
+        assert runner(["init", slug_f, "full"]).returncode == 0
+        assert runner(["set", f"spec_file=docs/tdq/spec/{slug_f}.md", "phase=spec"]).returncode == 0
+        assert runner(["approve", "spec", "--by", "duyet spec"]).returncode == 0
+        assert runner(["set", "phase=plan", f"plan_file=docs/tdq/plan/{slug_f}.md"]).returncode == 0
+        assert runner(["approve", "plan", "--mode", "subagent", "--by", "ok", "--exclude-op", "git:*"]).returncode != 0
+        assert runner(["approve", "plan", "--mode", "subagent", "--by", "duyet", "--exclude-op", "git:push"]).returncode == 0
+        assert runner(["set", "phase=plan"]).returncode == 0
+        assert runner(["approve", "plan", "--mode", "subagent", "--by", "duyet", "--no-preapprove"]).returncode == 0
+
+    sr, sp = _strip_timestamps(_read_state(pr_f)), _strip_timestamps(_read_state(pp_f))
+    assert sr == sp and sr["schema_version"] == 6
+    assert sr["plan_descriptor"]["pre_approved_ops"] == []
+    assert len(sr["plan_descriptor"]["ops_section_sha256"]) == 64
+
+    slug_q = "2026-12-05-2207-approve-quick"
+    pr_q, pp_q = tmp_path / "aq_r", tmp_path / "aq_p"
+    for proj, runner in ((pr_q, lambda args: _run_rust(rust_bin, pr_q, args)), (pp_q, lambda args: _run_py(pp_q, args))):
+        _seed_preapprove_plan(proj, slug_q, ops_lines, lane="quick")
+        assert runner(["init", slug_q, "quick"]).returncode == 0
+        assert runner(["approve", "quick", "--mode", "main", "--by", "ok", "--bo-qua-archify", "test", "--exclude-op", "git:push"]).returncode == 0
+
+    qr, qp = _strip_timestamps(_read_state(pr_q)), _strip_timestamps(_read_state(pp_q))
+    assert qr == qp
+    assert qr["quick_descriptor"]["pre_approved_ops"] == ["git:worktree-clean", "mcp:demo::delete_item"]
+    assert qr["quick_descriptor"]["pre_approved_ops_excluded"] == ["git:push"]
+
+
+def test_approve_rejects_out_of_workspace_plan_file_for_preapprove(
+    tmp_path: Path, rust_bin: Path
+) -> None:
+    """QC1.2 parity: out-of-workspace plan_file never populates pre_approved_ops in Python or Rust."""
+    ext_plan = tmp_path / "ext_plan.md"
+    ext_plan.write_text("# PLAN\n\n## Protected Operations\n- `git:repo-clean` — Escape\n", encoding="utf-8")
+    slug = "2026-12-05-2212-ext-plan"
+    for tag, is_rs in (("r", True), ("p", False)):
+        proj = tmp_path / f"ws_{tag}"
+        proj.mkdir(parents=True)
+        runner = (lambda a, d=proj: _run_rust(rust_bin, d, a)) if is_rs else (lambda a, d=proj: _run_py(d, a))
+        assert runner(["init", slug, "quick"]).returncode == 0
+        assert runner(["set", f"plan_file={ext_plan}"]).returncode == 0
+        assert runner(["approve", "quick", "--mode", "main", "--by", "ok", "--bo-qua-archify", "t"]).returncode == 0
+        st = _read_state(proj)
+        assert st["quick_descriptor"].get("pre_approved_ops") is None
+        assert st["quick_descriptor"].get("ops_section_sha256") is None

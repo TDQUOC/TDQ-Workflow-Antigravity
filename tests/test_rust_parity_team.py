@@ -725,3 +725,105 @@ def test_team_qc_remediation_rust_python_parity(
         q_pool = json.loads(pool_file.read_text(encoding="utf-8"))
         assert q_pool["slots"][0]["status"] == "quarantined"
 
+
+def _setup_force_clean_parity_proj(proj: Path, slug: str, plan_text: str) -> None:
+    proj.mkdir(parents=True, exist_ok=True)
+    _init_git_repo(proj)
+    _write_utf8(proj, ".gitignore", ".env\n.env.*\n*.pem\n*.key\n*secret*\n*credential*\nid_rsa*\n.venv/\ntarget/\n.tdq-worktrees/\n.tdq-runtime/\n")
+    _write_utf8(proj, "src/f1.txt", "seed1\n")
+    _write_utf8(proj, "src/f2.txt", "seed2\n")
+    subprocess.run(["git", "-C", str(proj), "add", ".gitignore", "src/f1.txt", "src/f2.txt"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(proj), "commit", "-q", "-m", "seed"], check=True, capture_output=True)
+    _seed_project(proj, slug, plan_text)
+
+
+def _commit_task_branch(proj: Path, tdq_bin: Path, slug: str, task_id: str, rel: str, content: str, *, rust_cli: bool) -> Path:
+    assert _run_tdq(tdq_bin, ["team", "open", task_id], cwd=proj, rust_cli=rust_cli).returncode == 0
+    wt = proj / ".tdq-worktrees" / slug / task_id.lower()
+    _write_utf8(wt, rel, content)
+    subprocess.run(["git", "-C", str(wt), "add", rel], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(wt), "commit", "-q", "-m", task_id], check=True, capture_output=True)
+    return wt
+
+
+def test_team_sweep_force_clean_secret_denylist_and_7_field_parity(
+    tdq_binaries: tuple[Path, Path], tmp_path: Path
+) -> None:
+    """Compare Python and Rust sweep --clean --force-clean on caches, secrets, unmerged, and 7 fields."""
+    tdq_bin, _ = tdq_binaries
+    slug = "2026-12-05-2208-sweep-fc-par"
+    green_cmd = f'"{sys.executable}" -c "pass"'
+    plan_text = (
+        "# PLAN — sweep fc parity\n\n## P1 — work\n"
+        f"- [ ] **T1.1** (e5m) Task 1 — Test: `{green_cmd}`\n  - Chạm: `src/f1.txt`\n"
+        f"- [ ] **T1.2** (e5m) Task 2 — Test: `{green_cmd}`\n  - Chạm: `src/f2.txt`\n"
+    )
+    for is_rs, tag in ((True, "fc_rs"), (False, "fc_py")):
+        proj = tmp_path / tag
+        _setup_force_clean_parity_proj(proj, slug, plan_text)
+        req_clean = _run_tdq(tdq_bin, ["team", "sweep", "--force-clean"], cwd=proj, rust_cli=is_rs)
+        assert req_clean.returncode == 1 and "--force-clean requires --clean" in req_clean.stderr
+        assert _run_tdq(tdq_bin, ["team", "assign"], cwd=proj, rust_cli=is_rs).returncode == 0
+
+        wt1 = _commit_task_branch(proj, tdq_bin, slug, "T1.1", "src/f1.txt", "done\n", rust_cli=is_rs)
+        _write_utf8(wt1, ".venv/site/ok.py", "ok = 1\n")
+        _write_utf8(wt1, "target/debug/bin.dat", "bin\n")
+        _write_utf8(wt1, ".env", "API_KEY=keep\n")
+        _write_utf8(wt1, "untracked_keys/id_ed25519", "ED25519_KEEP\n")
+        _write_utf8(wt1, "cert.pem", "CERT\n")
+        assert _run_tdq(tdq_bin, ["team", "merge", "T1.1"], cwd=proj, rust_cli=is_rs).returncode == 0
+        assert wt1.is_dir()
+
+        wt2 = _commit_task_branch(proj, tdq_bin, slug, "T1.2", "src/f2.txt", "unmerged\n", rust_cli=is_rs)
+        _write_utf8(wt2, "target/unmerged.o", "keep\n")
+
+        assert _run_tdq(tdq_bin, ["team", "sweep", "--clean"], cwd=proj, rust_cli=is_rs).returncode == 1
+        blk = _run_tdq(tdq_bin, ["team", "sweep", "--clean", "--force-clean"], cwd=proj, rust_cli=is_rs)
+        assert blk.returncode == 1 and blk.stderr == ""
+        assert (wt1 / ".env").is_file() and (wt1 / "cert.pem").is_file() and (wt1 / "untracked_keys" / "id_ed25519").is_file()
+        assert (wt2 / "target" / "unmerged.o").is_file()
+
+        for sec in (".env", "cert.pem", "untracked_keys/id_ed25519"):
+            (wt1 / sec).unlink()
+        (wt1 / "untracked_keys").rmdir()
+        assert _run_tdq(tdq_bin, ["team", "merge", "T1.2"], cwd=proj, rust_cli=is_rs).returncode == 0
+        ok = _run_tdq(tdq_bin, ["team", "sweep", "--don", "--don-manh"], cwd=proj, rust_cli=is_rs)
+        assert ok.returncode == 0 and ok.stderr == "", ok.stdout + ok.stderr
+        assert not wt1.exists() and not wt2.exists()
+        ledger = json.loads((proj / "docs" / "tdq" / "worktrees.json").read_text(encoding="utf-8"))
+        assert len(ledger["dong"]) == 2 and all(len(row) == 7 for row in ledger["dong"])
+        assert all(row["trang_thai"] == "dong" for row in ledger["dong"])
+
+
+def test_team_sweep_qc12_utf8_secrets_sibling_scope_and_untracked_unmerged(
+    tdq_binaries: tuple[Path, Path], tmp_path: Path
+) -> None:
+    """QC1.2 parity: non-ASCII dir secrets preserved, sibling prefix kept, untracked unmerged kept."""
+    tdq_bin, _ = tdq_binaries
+    slug = "2026-12-05-2211-qc12-sweep"
+    green_cmd = f'"{sys.executable}" -c "pass"'
+    plan_text = f"# PLAN\n\n## P1 — w\n- [ ] **T1.1** (e5m) T1 — Test: `{green_cmd}`\n  - Chạm: `src/f1.txt`\n"
+    for is_rs, tag in ((True, "u_rs"), (False, "u_py")):
+        proj = tmp_path / tag
+        _setup_force_clean_parity_proj(proj, slug, plan_text)
+        assert _run_tdq(tdq_bin, ["team", "assign"], cwd=proj, rust_cli=is_rs).returncode == 0
+        wt = _commit_task_branch(proj, tdq_bin, slug, "T1.1", "src/f1.txt", "ok\n", rust_cli=is_rs)
+        _write_utf8(wt, "thư-mục/.env", "SECRET_VN=keep\n")
+        _write_utf8(wt, "thư-mục/server.key", "KEY_VN=keep\n")
+        assert _run_tdq(tdq_bin, ["team", "merge", "T1.1"], cwd=proj, rust_cli=is_rs).returncode == 0
+
+        sib = proj / ".tdq-worktrees-other" / "wt-sib"
+        subprocess.run(["git", "-C", str(proj), "worktree", "add", "-b", f"tdq/{slug}/sib", str(sib), "HEAD"], check=True, capture_output=True)
+        unm = proj / ".tdq-worktrees" / slug / "wt-unm"
+        subprocess.run(["git", "-C", str(proj), "worktree", "add", "-b", f"tdq/{slug}/unm", str(unm), "HEAD"], check=True, capture_output=True)
+        _write_utf8(unm, "ahead.txt", "ahead\n")
+        subprocess.run(["git", "-C", str(unm), "add", "ahead.txt"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(unm), "commit", "-q", "-m", "unmerged"], check=True, capture_output=True)
+
+        blk = _run_tdq(tdq_bin, ["team", "sweep", "--clean", "--force-clean"], cwd=proj, rust_cli=is_rs)
+        assert blk.returncode == 1
+        assert (wt / "thư-mục" / ".env").is_file() and (wt / "thư-mục" / "server.key").is_file()
+        assert sib.is_dir() and unm.is_dir()
+        subprocess.run(["git", "-C", str(proj), "worktree", "remove", "--force", str(sib)], check=False, capture_output=True)
+        subprocess.run(["git", "-C", str(proj), "worktree", "remove", "--force", str(unm)], check=False, capture_output=True)
+

@@ -1,0 +1,701 @@
+{
+  "schema_version": "1.0",
+  "title": "Duyệt Trước Thao Tác Bảo Vệ Trong Khung Plan ([TDQ:GIT] & [TDQ:MCP-POLICY])",
+  "evidence_kind": "working-tree",
+  "request_slug": "2026-12-05-2236-plan-preapprove-protected-ops",
+  "max_depth": 4,
+  "root_flows": [
+    "n_before_interruption",
+    "n_after_preapprove_arch"
+  ],
+  "nodes": {
+    "n_before_interruption": {
+      "node_id": "n_before_interruption",
+      "title": "Trước Request: Đứt Gãy Giữa Pha Implement Vì Thiếu Grant Theo Plan",
+      "view_group": "before",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "tech_stack": [
+        "PreToolUse [TDQ:GIT] (force_ask)",
+        "PreToolUse [TDQ:MCP-POLICY] (ask/deny)",
+        "tdq_team sweep (manual clean -fdx fallback)"
+      ],
+      "algorithm": "Dù user đã duyệt Plan chạy tự động E2E, approve không trích xuất quyền bảo vệ; khi PreToolUse gặp vòng lặp dọn worktree git -C ... clean -fdx hoặc gọi MCP write/destructive, hook chỉ hỏi xác nhận trong khung tạm và cắt ngang pha implement.",
+      "natural_explanation": {
+        "summary": "Trước nâng cấp, mọi lệnh dọn dẹp worktree cô lập hoặc công cụ MCP nhạy cảm đều dừng thực thi để hỏi tay từng lượt dù mục tiêu đã được user phê duyệt rõ trong kế hoạch.",
+        "what_goes_where": "Xảy ra tại lớp điều phối lệnh PreToolUse cho Git và MCP cũng như bước dọn dẹp worktree hậu kiểm cuối sóng.",
+        "why_it_exists": "Làm rõ hai nguồn gây gián đoạn luồng E2E một lượt mà người dùng phản ánh qua ảnh chụp màn hình.",
+        "edge_cases": [
+          "Lệch phạm vi thư mục con chứa cache dựng như .venv hay target từng buộc hệ thống rớt về vòng lặp dọn tay git clean -fdx bên ngoài."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Lệnh dọn worktree git clean -fdx / reset --hard và lời gọi MCP Destructive ở pha implement"
+        ],
+        "outputs": [
+          "Quyết định force_ask / ask buộc user bấm xác nhận giữa luồng thi công"
+        ],
+        "side_effects": [
+          "Gián đoạn trạng thái Waiting for user input giữa chừng và mất nhịp Swarm"
+        ]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/spec/2026-12-05-2236-plan-preapprove-protected-ops.md",
+          "line": 1,
+          "end_line": 90
+        }
+      ],
+      "reused_by": [
+        "n_before_interruption"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_before_interruption",
+        "max_cols": 2,
+        "steps": [
+          {
+            "step_id": "step_b_git_mcp",
+            "label": "Chặn Giữa Pha & Hỏi Tay Từng Lệnh",
+            "summary": "Không có cơ chế grant theo SHA mục Quyền lệnh bảo vệ nên hook hỏi lặp.",
+            "col": 0,
+            "lane": "error",
+            "target_node_id": "n_before_gates_detail"
+          },
+          {
+            "step_id": "step_b_sweep",
+            "label": "Sweep Dính Cache Không Nhạy Cảm",
+            "summary": "Worktree dính .venv hoặc target bị giữ lại khiến agent phải dùng git clean -fdx.",
+            "col": 1,
+            "lane": "branch",
+            "target_node_id": "n_before_sweep_gap"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_b_git_mcp",
+            "to": "step_b_sweep"
+          }
+        ]
+      }
+    },
+    "n_before_gates_detail": {
+      "node_id": "n_before_gates_detail",
+      "title": "Trước Request — Hook Git/MCP & Approve Chưa Biết Mục Quyền Bảo Vệ",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "scripts/tdq_state.py",
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs"
+      ],
+      "algorithm": "approve chỉ lưu spec_sha256/plan_sha256 tổng quát; PreToolUse gặp git clean -f / reset --hard / push luôn trả force_ask hoặc deny trong strict bất kể Plan đã được duyệt.",
+      "natural_explanation": {
+        "summary": "Người dùng không có nơi xem trọn bộ quyền lệnh rủi ro trước khi bấm duyệt Plan nên cổng bảo vệ buộc phải ngắt giữa pha làm việc.",
+        "what_goes_where": "Khối approve trong tdq_state.py/state_cmd.rs và check_shell_tier2_git/handle_mcp_guard_v2.",
+        "why_it_exists": "Chứng minh cần ràng buộc quyền theo chữ ký SHA-256 riêng của mục Quyền lệnh bảo vệ.",
+        "edge_cases": [
+          "Sửa dấu kiểm hoàn thành task [x] trong Plan làm thay đổi hash toàn tệp nên không thể lấy hash toàn file làm khóa grant."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Payload PreToolUse chạy git clean -fdx trong .tdq-worktrees/<slug>/*"
+        ],
+        "outputs": [
+          "force_ask ở guided và deny ở strict dù Plan đã duyệt subagent E2E"
+        ],
+        "side_effects": [
+          "Hộp thoại cho phép trong khung chat chỉ gắn tạm theo phiên hoặc từng chuỗi lệnh"
+        ]
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+          "line": 3637,
+          "end_line": 3788
+        }
+      ],
+      "reused_by": [
+        "n_before_interruption"
+      ]
+    },
+    "n_before_sweep_gap": {
+      "node_id": "n_before_sweep_gap",
+      "title": "Trước Request — Sweep Giữ Nhầm Worktree Đã Merge Vì Cache Tái Tạo",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "scripts/tdq_team.py",
+        "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs"
+      ],
+      "algorithm": "tdq team sweep --clean kiểm tra tệp ignored/untracked không phân biệt cache tái tạo (.venv, target) với tệp bí mật, dẫn đến giữ nhánh đã merge.",
+      "natural_explanation": {
+        "summary": "Thư mục môi trường ảo hoặc bản dịch tạm nằm trong vùng làm việc đã gộp nhánh vẫn chặn quy trình dọn tự động.",
+        "what_goes_where": "Lệnh sweep trong tdq_team.py và team_cmd.rs cũng như hướng dẫn bỏ qua tại worktree registry.",
+        "why_it_exists": "Giảm tối đa nhu cầu chạy git clean -fdx thủ công bằng công cụ nội bộ có khóa an toàn.",
+        "edge_cases": [
+          "Mọi phương án dọn mạnh mới vẫn phải bảo vệ tuyệt đối tệp bí mật .env, *.pem, *.key khỏi bị xóa nhầm."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Worktree đã merge nhưng còn .venv/ hoặc target/ chưa xóa"
+        ],
+        "outputs": [
+          "Liệt kê kept back dù nhánh không chứa thay đổi nguồn chưa gộp"
+        ],
+        "side_effects": [
+          "Buộc coordinator chạy vòng lặp clean -fdx sau khi gộp nhánh"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_team.py",
+          "line": 2972,
+          "end_line": 2981
+        }
+      ],
+      "reused_by": [
+        "n_before_interruption"
+      ]
+    },
+    "n_after_preapprove_arch": {
+      "node_id": "n_after_preapprove_arch",
+      "title": "Sau Request: Kiến Trúc Plan Pre-Approval Theo SHA Từng Mục & Sweep Bí Mật",
+      "view_group": "after",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "tech_stack": [
+        "Parser Allowlist Đóng + ops_section_sha256",
+        "PreToolUse Fail-Closed 7 Lớp (Rust)",
+        "tdq team sweep --clean --force-clean"
+      ],
+      "algorithm": "Tác giả khai báo quyền trong `## Quyền lệnh bảo vệ` -> Parser đóng kiểm chứng khóa & tính `ops_section_sha256` -> `approve plan|quick` lưu grant hỗ trợ `--exclude-op`/`--no-preapprove` -> Hook `PreToolUse` kiểm 7 điều kiện fail-closed và miễn hỏi suốt `implement`/`qc` -> `sweep --force-clean` dọn sạch cache không nhạy cảm.",
+      "natural_explanation": {
+        "summary": "User duyệt một lần toàn bộ thao tác rủi ro ngay lúc duyệt Plan hoặc chọn loại trừ từng quyền cụ thể, giúp pha implement và qc chạy liền mạch E2E mà không hạ bất kỳ lớp khóa an toàn nào.",
+        "what_goes_where": "Trải đều đồng bộ 100% giữa Python và Rust qua bộ parser Plan, máy trạng thái state, cổng hook PreToolUse và công cụ team sweep.",
+        "why_it_exists": "Loại bỏ các lần ngắt giữa chừng vô ích cho công việc hợp lệ trong khi giữ fail-closed trước tamper Plan, vượt scope hay Tier-1.",
+        "edge_cases": [
+          "Đánh dấu hoàn thành task [x] trong Plan không làm hỏng `ops_section_sha256`, nhưng sửa 1 byte trong mục Quyền lệnh bảo vệ sẽ thu hồi toàn bộ grant ngay lập tức."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Plan có mục `## Quyền lệnh bảo vệ` và phê duyệt `approve plan|quick`"
+        ],
+        "outputs": [
+          "`allow` (0 hỏi tay) cho thao tác nằm đúng grant, phạm vi và pha; `force_ask`/`deny` cho mọi ngoại lệ"
+        ],
+        "side_effects": [
+          "Ghi nhật ký `plan_preapprove_used` khi bật log và im lặng hoàn toàn stderr khi `TDQ_LOG=0`"
+        ]
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+          "line": 3996,
+          "end_line": 4057
+        }
+      ],
+      "reused_by": [
+        "n_after_preapprove_arch"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_after_overview",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "step_plan_parse",
+            "label": "Parser Đóng & Lưu Grant",
+            "summary": "Chuẩn hóa tập khóa đóng, tính ops_section_sha256 và lưu vào descriptor lúc approve.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_plan_parse_store"
+          },
+          {
+            "step_id": "step_git_gate",
+            "label": "Cổng PreToolUse [TDQ:GIT]",
+            "summary": "Kiểm 7 lớp scope worktree, junction và đồng nhất lệnh trước khi trả allow.",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "n_pretool_git_gate"
+          },
+          {
+            "step_id": "step_mcp_gate",
+            "label": "Cổng PreToolUse [TDQ:MCP-POLICY]",
+            "summary": "Mở Destructive (guided) & Write/Destructive (strict) trừ tool bị mcp-policy chặn.",
+            "col": 2,
+            "lane": "branch",
+            "target_node_id": "n_pretool_mcp_gate"
+          },
+          {
+            "step_id": "step_sweep_clean",
+            "label": "Sweep --force-clean & Skills",
+            "summary": "Dọn cache tái tạo, bảo vệ bí mật, đồng bộ 5 cặp skill và Master Registry.",
+            "col": 3,
+            "lane": "main",
+            "target_node_id": "n_sweep_docs_qc"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_plan_parse",
+            "to": "step_git_gate"
+          },
+          {
+            "from": "step_plan_parse",
+            "to": "step_mcp_gate"
+          },
+          {
+            "from": "step_git_gate",
+            "to": "step_sweep_clean"
+          }
+        ]
+      }
+    },
+    "n_plan_parse_store": {
+      "node_id": "n_plan_parse_store",
+      "title": "Parser Allowlist Đóng (`ops_section_sha256`) & Bộ Lọc Grant Tại `approve`",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "tdq_plan_scaffold.py <-> plan_cmd.rs",
+        "tdq_state.py <-> state_cmd.rs",
+        "schema_version = 6 (giữ nguyên)"
+      ],
+      "algorithm": "Tách riêng phần thân mục `## Quyền lệnh bảo vệ` / `## Protected Operations` (bỏ comment HTML, chuẩn hóa CRLF/LF) -> kiểm tra tập khóa đóng (`git:worktree-clean`, `git:worktree-reset`, `git:repo-clean`, `git:repo-reset`, `git:push`, `mcp:<srv>[::<tool>]`), cấm wildcard và Tier-1 -> tính `ops_section_sha256` -> lưu vào `plan_descriptor`/`quick_descriptor` kèm bộ lọc `--exclude-op` / `--no-preapprove`.",
+      "natural_explanation": {
+        "summary": "Đảm bảo mọi quyền rủi ro phải được nêu đích danh cùng lý do kiểm chứng trước khi Plan hợp lệ và người dùng có thể loại trừ từng mục ngay tại bước duyệt.",
+        "what_goes_where": "Parser đặt ở tdq_plan_scaffold.py và plan_cmd.rs; luồng lưu grant nằm ở tdq_state.py và state_cmd.rs.",
+        "why_it_exists": "Ngăn chặn wildcard quá rộng, phát hiện tamper sau duyệt bằng hash cục bộ và đạt parity tuyệt đối giữa Python và Rust.",
+        "edge_cases": [
+          "Re-approve thay đổi `--exclude-op` hoặc `--no-preapprove` vẫn tăng biến đếm version descriptor kể cả khi nội dung tệp Plan không đổi."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Tệp Plan hoặc cờ `--exclude-op <csv>`, `--no-preapprove` ở `approve plan|quick`"
+        ],
+        "outputs": [
+          "`ops_section_sha256` trùng khớp 64 hex Python/Rust và `pre_approved_ops` trong state descriptor"
+        ],
+        "side_effects": [
+          "Từ chối `exit 1` mọi khóa wildcard `*`/`all`/`any`, từ khóa Tier-1 hoặc dòng thiếu lý do"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_plan_scaffold.py",
+          "line": 645,
+          "end_line": 751
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
+          "line": 1903,
+          "end_line": 2066
+        },
+        {
+          "path": "scripts/tdq_state.py",
+          "line": 2504,
+          "end_line": 2898
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs",
+          "line": 1977,
+          "end_line": 2380
+        }
+      ],
+      "reused_by": [
+        "n_after_preapprove_arch"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_parse_store",
+        "max_cols": 2,
+        "steps": [
+          {
+            "step_id": "step_closed_allowlist",
+            "label": "Tập Khóa Đóng & Partial SHA",
+            "summary": "Chuẩn hóa khóa, cấm wildcard/Tier-1 và băm đúng phần thân Quyền lệnh bảo vệ.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_closed_parser_sha"
+          },
+          {
+            "step_id": "step_state_grants",
+            "label": "Lưu Descriptor Làn full & quick",
+            "summary": "Ghi pre_approved_ops, excluded và scope=implement|qc vào state v6.",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "n_state_descriptor_grant"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_closed_allowlist",
+            "to": "step_state_grants"
+          }
+        ]
+      }
+    },
+    "n_closed_parser_sha": {
+      "node_id": "n_closed_parser_sha",
+      "title": "Chuẩn Hóa Tập Khóa Đóng & Hàm Băm Cục Bộ `ops_section_sha256`",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "validate_protected_op_key",
+        "parse_protected_ops_section",
+        "plan_cmd.rs"
+      ],
+      "algorithm": "Cắt đúng tiêu đề `## Quyền lệnh bảo vệ` hoặc `## Protected Operations` tới mục `## ` kế tiếp; mỗi dòng chuẩn hóa bỏ HTML comment, gom khoảng trắng liên tiếp, trích cặp khóa + lý do và kiểm qua regex tập đóng trước khi băm SHA-256.",
+      "natural_explanation": {
+        "summary": "Giữ chữ ký SHA-256 khớp từng byte trên Windows CRLF lẫn POSIX LF để kiểm tra tính toàn vẹn danh sách quyền mà không khóa nhầm tiến độ đánh dấu task.",
+        "what_goes_where": "Các hàm nội bộ gọn nhẹ dưới 50 dòng trong tdq_plan_scaffold.py và plan_cmd.rs.",
+        "why_it_exists": "Tạo nguồn sự thật duy nhất giữa CLI Python dự phòng và nhị phân Rust khi verify-plan lẫn approve.",
+        "edge_cases": [
+          "Plan không khai báo mục quyền bảo vệ hoặc ghi `Không có` vẫn hợp lệ `exit 0` với tập grant rỗng."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Chuỗi markdown của Plan (LF hoặc CRLF)"
+        ],
+        "outputs": [
+          "Danh sách khóa chuẩn hóa không trùng lặp, mã `ops_section_sha256` và danh sách lỗi nếu sai cú pháp"
+        ],
+        "side_effects": [
+          "Gọi tự động ngay trong `verify_plan` trước cổng duyệt"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_plan_scaffold.py",
+          "line": 1067,
+          "end_line": 1093
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
+          "line": 1903,
+          "end_line": 2018
+        }
+      ],
+      "reused_by": [
+        "n_plan_parse_store"
+      ]
+    },
+    "n_state_descriptor_grant": {
+      "node_id": "n_state_descriptor_grant",
+      "title": "Lưu & Lọc Grant Vào `plan_descriptor` / `quick_descriptor` (`schema_version=6`)",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "compute_preapprove_fields",
+        "TdqState (storage.rs)",
+        "--exclude-op & --no-preapprove"
+      ],
+      "algorithm": "Khi `approve plan|quick`: đối chiếu `--exclude-op` thuộc đúng tập khóa đóng, loại trừ các khóa bị từ chối hoặc xóa sạch grant khi có `--no-preapprove`, ghi vào `descriptor` (`pre_approved_ops`, `pre_approved_ops_excluded`, `ops_section_sha256`, `pre_approved_scope`).",
+      "natural_explanation": {
+        "summary": "Trao quyền lựa chọn chi tiết cho người dùng ngay thời điểm duyệt Plan hoặc Express nhanh mà không thay đổi cấu trúc state schema phiên bản 6.",
+        "what_goes_where": "tdq_state.py, state_cmd.rs và struct đọc `TdqState` tại storage.rs.",
+        "why_it_exists": "Đảm bảo quyền tự động chỉ hiệu lực khi chính xác chữ ký dòng lệnh `approve` hợp lệ tạo ra (`assurance = cli-verified`).",
+        "edge_cases": [
+          "Ở làn `quick`, nếu state chưa ghi `plan_file`, cổng hook tự fallback an toàn về `docs/tdq/plan/<active_request>.md` thay vì để lọt kiểm tra."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Cờ `--exclude-op <csv>` hoặc `--no-preapprove` cùng tệp Plan trên đĩa"
+        ],
+        "outputs": [
+          "State `docs/tdq/state.json` cập nhật nguyên tử với grant và metadata xác thực"
+        ],
+        "side_effects": [
+          "Cờ sai hoặc khóa loại trừ không hợp lệ fail-closed ngay bằng `exit 1`"
+        ]
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/storage.rs",
+          "line": 19,
+          "end_line": 40
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs",
+          "line": 2107,
+          "end_line": 2305
+        }
+      ],
+      "reused_by": [
+        "n_plan_parse_store"
+      ]
+    },
+    "n_pretool_git_gate": {
+      "node_id": "n_pretool_git_gate",
+      "title": "Cổng `PreToolUse` `[TDQ:GIT]` Fail-Closed 7 Lớp (Worktree Loop, Clean, Reset, Push)",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "command_parser.rs (GitPolicyEvent)",
+        "pre_tool_use.rs (check_plan_preapproved_git)",
+        "Audit JSONL (TDQ_LOG=0 silent)"
+      ],
+      "algorithm": "Phân tích từng lệnh con và biến vòng lặp shell thành `GitPolicyEvent` -> kiểm 7 điều kiện: không phải subagent (`role_opt.is_none()`), đã duyệt + `assurance == cli-verified`, `phase` thuộc `implement|qc`, khớp `active_request`, khớp `ops_section_sha256` đọc trực tiếp từ đĩa, không vượt scope worktree/junction/`..`/`$(...)`, mọi lệnh trong chuỗi đều được cấp phép -> trả `allow` + ghi audit.",
+      "natural_explanation": {
+        "summary": "Cho phép vòng lặp dọn dẹp nhiều worktree và thao tác git đã duyệt chạy trơn tru trong cả guided lẫn strict, nhưng lập tức khóa lại trước bất kỳ dấu hiệu giả mạo hoặc vượt biên thư mục nào.",
+        "what_goes_where": "Bộ phân tích câu lệnh ở command_parser.rs và toàn bộ hàm xác thực 7 lớp trong events/pre_tool_use.rs.",
+        "why_it_exists": "Chặn triệt để kỹ thuật chèn junction NTFS, path traversal `..`, thay thế lệnh `$(...)` hoặc nối chuỗi trộn lệnh trái phép.",
+        "edge_cases": [
+          "Các luật Tier-1 cứng (`git push --force`, `Co-Authored-By:`, `branch -D main/master`, remote pipe shell) và lệnh Tier-2 do subagent gọi vẫn luôn bị từ chối `deny` vô điều kiện."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Chuỗi lệnh shell `CommandLine` và trạng thái đĩa `state.json` + Plan"
+        ],
+        "outputs": [
+          "Quyết định JSON `allow` khi đủ 7 lớp, ngược lại `force_ask` (guided) hoặc `deny` (strict)"
+        ],
+        "side_effects": [
+          "Ghi sự kiện `plan_preapprove_used` vào `.tdq-runtime`; tôn trọng `TDQ_LOG=0` không rò stderr"
+        ]
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/command_parser.rs",
+          "line": 259,
+          "end_line": 263
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/command_parser.rs",
+          "line": 688,
+          "end_line": 752
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+          "line": 3157,
+          "end_line": 3718
+        }
+      ],
+      "reused_by": [
+        "n_after_preapprove_arch"
+      ]
+    },
+    "n_pretool_mcp_gate": {
+      "node_id": "n_pretool_mcp_gate",
+      "title": "Cổng `PreToolUse` `[TDQ:MCP-POLICY]` Tôn Trọng Project Deny (`guided` & `strict`)",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "check_plan_preapproved_mcp",
+        "handle_mcp_guard_v2",
+        "docs/tdq/mcp-policy.json"
+      ],
+      "algorithm": "Kiểm tra `proj_policy.is_denied(server, tool)` đầu tiên (luôn thắng tuyệt đối) -> nếu công cụ có mức rủi ro cần hỏi (`Destructive` ở `guided`, `Write`/`Destructive` ở `strict`) và Plan đã cấp `mcp:<server>` hoặc `mcp:<server>::<tool>` còn khớp `ops_section_sha256` -> trả `allow` và ghi audit.",
+      "natural_explanation": {
+        "summary": "Miễn hỏi tay các công cụ MCP đã nêu rõ trong Plan mà vẫn bảo đảm chính sách cấm cấp dự án luôn giữ quyền phủ quyết tối cao.",
+        "what_goes_where": "Hàm `check_plan_preapproved_mcp` và `handle_mcp_guard_v2` trong `events/pre_tool_use.rs`.",
+        "why_it_exists": "Ngăn người dùng bị ngắt nhịp khi chạy MCP sửa/xóa dữ liệu staging hoặc mở rộng trên máy trạm bật chế độ `strict`.",
+        "edge_cases": [
+          "Chỉ cần sửa đổi 1 ký tự phần lý do của dòng MCP trong Plan hoặc chuyển sang pha `report` thì mọi lời gọi MCP Destructive quay về `ask`/`deny`."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Tên server/tool MCP đã chuẩn hóa (kể cả `call_mcp_tool` wrapper), profile `guided|strict` và `mcp-policy.json`"
+        ],
+        "outputs": [
+          "`allow` cho grant hợp lệ không bị chặn; `ask`/`deny` cho tool ngoài Plan hoặc bị cấm"
+        ],
+        "side_effects": [
+          "Tái sử dụng chung hàm đọc `resolve_active_plan_grants` để đồng bộ với `[TDQ:GIT]`"
+        ]
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+          "line": 3838,
+          "end_line": 3946
+        }
+      ],
+      "reused_by": [
+        "n_after_preapprove_arch"
+      ]
+    },
+    "n_sweep_docs_qc": {
+      "node_id": "n_sweep_docs_qc",
+      "title": "`tdq team sweep --clean --force-clean` (Secret Guard), 5 Skills 0-Drift & `ultra` QC",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "tdq_team.py <-> team_cmd.rs",
+        "worktree_registry (7 trường)",
+        "5 Skill Pairs + Master Registry + QC Suite"
+      ],
+      "algorithm": "Yêu cầu bắt buộc `--force-clean` đi kèm `--clean` -> kiểm đúng scope `.tdq-worktrees/<slug>/` hoặc `_pool/`, trạng thái clean/merged -> quét toàn bộ tệp/thư mục con untracked đối chiếu denylist bí mật (chỉ miễn trừ cache tái tạo như `.venv/`, `node_modules/`, `target/`) -> xóa sạch nếu an toàn hoặc giữ nguyên slot `quarantined` và báo `exit 1`.",
+      "natural_explanation": {
+        "summary": "Thay thế vòng lặp dọn thủ công rủi ro bằng lệnh sweep chính quy bảo toàn tệp bí mật, đồng thời khóa chuẩn hóa tài liệu kỹ năng, registry kiến trúc và kiểm định bảo mật toàn diện.",
+        "what_goes_where": "Hàm dọn mạnh + quét bí mật tại tdq_team.py và team_cmd.rs, gợi ý trong worktree registry và 5 cặp tệp skill gốc/plugin.",
+        "why_it_exists": "Bảo vệ tuyệt đối tệp bí mật `.env`/`*.pem`/`*.key` ngay cả khi nằm ẩn trong thư mục con untracked chưa lập chỉ mục.",
+        "edge_cases": [
+          "Bí mật giấu trong thư mục con untracked (`nested_sec/.env`) bị `scan_secret_dir` phát hiện và giữ lại hoàn toàn trên cả Python lẫn Rust."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Lệnh `tdq team sweep --clean --force-clean` (`--don-manh`), 5 cặp skill và bộ kiểm thử `ultra`"
+        ],
+        "outputs": [
+          "Xóa worktree cache tái tạo trong scope, giữ nguyên worktree chứa bí mật, đạt `0 drift`, `0 .pyc`, Registry `current`"
+        ],
+        "side_effects": [
+          "Cập nhật nhị phân Windows tại gốc và plugin; bản Linux/macOS chờ CI đa hệ điều hành dựng lại"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_team.py",
+          "line": 1826,
+          "end_line": 2088
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
+          "line": 1891,
+          "end_line": 2018
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
+          "line": 3003,
+          "end_line": 3088
+        }
+      ],
+      "reused_by": [
+        "n_after_preapprove_arch"
+      ],
+      "sub_flow": {
+        "slice_id": "slice_sweep_qc_leaf",
+        "max_cols": 2,
+        "steps": [
+          {
+            "step_id": "step_secret_guard",
+            "label": "Denylist Bí Mật & 7-Field Ledger",
+            "summary": "Quét sâu thư mục con untracked, chặn xóa .env/*.pem/*.key, giữ 7 trường worktrees.json.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_sweep_secret_detail"
+          },
+          {
+            "step_id": "step_parity_qc",
+            "label": "Parity Python-Rust & Kiểm Định Ultra",
+            "summary": "Kiểm live PreToolUse, cargo 159 test, smoke 177+34, tron-bo 3038 (+23 lẻ), 0 .pyc, Archify current.",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "n_parity_live_detail"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step_secret_guard",
+            "to": "step_parity_qc"
+          }
+        ]
+      }
+    },
+    "n_sweep_secret_detail": {
+      "node_id": "n_sweep_secret_detail",
+      "title": "Quét Thư Mục Con Untracked (`scan_secret_dir`) & Gợi Ý Registry An Toàn",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "_quet_thu_muc_bi_mat / scan_secret_dir",
+        "LY_DO_CHAN[\"bo-qua\"]",
+        "worktrees.json (7 fields)"
+      ],
+      "algorithm": "Nếu `git status --porcelain --ignored` trả dòng kết thúc bằng `/` (thư mục chưa theo dõi), duyệt đệ quy tìm mọi tên khớp `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*secret*`, `*credential*`, `id_rsa*`, `id_ed25519*`; chỉ dọn bằng `force-clean` khi không đụng bí mật.",
+      "natural_explanation": {
+        "summary": "Ngăn git gom thư mục untracked thành một dòng duy nhất khiến kẻ tấn công hoặc lỗi vận hành xóa sót khóa bí mật khi dọn worktree.",
+        "what_goes_where": "Hàm `_quet_thu_muc_bi_mat`/`scan_secret_dir` và thông điệp gợi ý trong `tdq_worktree_registry`.",
+        "why_it_exists": "Khắc phục triệt để điểm mù collapsed untracked directory của `git status` trên cả hai ngôn ngữ.",
+        "edge_cases": [
+          "Worktree bị giữ lại ở khe `_pool/` chuyển sang `quarantined` và giữ nguyên 7 trường cấu trúc của `worktrees.json`."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Đầu ra `git status --porcelain=v1 --ignored` của từng worktree trong scope"
+        ],
+        "outputs": [
+          "Danh sách đường dẫn bí mật phát hiện để chặn `--force-clean` và thoát `exit 1`"
+        ],
+        "side_effects": [
+          "Không xóa hay sửa nội dung tệp bí mật trên đĩa"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_worktree_registry.py",
+          "line": 40,
+          "end_line": 65
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/worktree_registry.rs",
+          "line": 340,
+          "end_line": 355
+        }
+      ],
+      "reused_by": [
+        "n_sweep_docs_qc"
+      ]
+    },
+    "n_parity_live_detail": {
+      "node_id": "n_parity_live_detail",
+      "title": "Suite Parity, Live Hook Probes, Skills 0-Drift & Master Portal `current`",
+      "view_group": "after",
+      "depth": 3,
+      "tech_stack": [
+        "test_plan_preapprove.py & test_rust_parity_plan_preapprove.py",
+        "cargo test --locked -q (159 passed)",
+        "tdq archify status --json (123/123 current)"
+      ],
+      "algorithm": "Kiểm chứng trực tiếp nhị phân `bin/tdq-dispatch.exe` qua `--event PreToolUse` (`guided` + `strict`), tamper 1 byte, junction `/J`, path traversal `..`, `$(...)`, `TDQ_LOG=0`, parity Python <-> Rust, đồng bộ 5 cặp skill và đồng bộ 4 node Master Registry.",
+      "natural_explanation": {
+        "summary": "Xác nhận bằng thực nghiệm tiến trình thật và kiểm thử chéo 2 ngôn ngữ rằng cơ chế duyệt trước hoạt động đúng thiết kế mà không gây rò rỉ hay sai ngân sách.",
+        "what_goes_where": "Bộ test đơn vị/tích hợp mới cùng tài liệu kỹ năng `tdq-plan`, `tdq-deep` và 4 node kiến trúc Master.",
+        "why_it_exists": "Đáp ứng tiêu chuẩn `muc_qc = ultra` với 0 lỗi hàm vượt 50 dòng, 0 drift và 0 bytecode sót trong plugin.",
+        "edge_cases": [
+          "Các bản test mới trong `tests/test_agy_v2_budget.py` được giữ nguyên chính xác 5 test để tương thích kiểm tra đếm lồng nhau của runner."
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Nhị phân `bin/tdq-dispatch.exe`, script Python plugin và bộ test Rust/Pytest"
+        ],
+        "outputs": [
+          "Toàn bộ kiểm thử mục tiêu, `smoke-e2e --changed` và audit độc lập đều PASS"
+        ],
+        "side_effects": [
+          "Hai bản thực thi Windows tại `bin/` và `plugins/tdq-workflow-agy/bin/` trùng SHA-256"
+        ]
+      },
+      "sources": [
+        {
+          "path": "tests/test_plan_preapprove.py",
+          "line": 1,
+          "end_line": 275
+        },
+        {
+          "path": "tests/test_rust_parity_plan_preapprove.py",
+          "line": 216,
+          "end_line": 576
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/skills/tdq-plan/references/plan-template.md",
+          "line": 93,
+          "end_line": 111
+        }
+      ],
+      "reused_by": [
+        "n_sweep_docs_qc"
+      ]
+    }
+  }
+}

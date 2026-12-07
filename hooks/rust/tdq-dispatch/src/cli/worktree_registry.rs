@@ -342,9 +342,10 @@ const BLOCKING_RULES: &[(&str, RuleSpec)] = &[
         ("keep it for now and look at it yourself", "git -C {duong_dan} status"),
     ])),
     ("bo-qua", ("ignored files here do not regenerate, and cleaning up would delete them", &[
+        ("clean non-secret ignored caches safely (blocks .env/keys automatically)", "python3 scripts/tdq_team.py sweep --clean --force-clean"),
         ("look at the list first — these are files git hides", "git -C {duong_dan} status --porcelain --ignored=matching"),
         ("move what matters somewhere safe, then sweep again", "mv {duong_dan}/<file> <a folder you keep> && python3 scripts/tdq_team.py sweep --clean"),
-        ("delete them for good — this frees the worktree in one step", "git -C {duong_dan} clean -fdx && python3 scripts/tdq_team.py sweep --clean"),
+        ("delete them manually — fallback if non-secret files still block", "git -C {duong_dan} clean -fdx && python3 scripts/tdq_team.py sweep --clean"),
     ])),
     ("rebase-hong", ("the branch does not rebase onto the integration branch", &[
         ("rebase it by hand inside the worktree and settle the conflict", "git -C {duong_dan} rebase tdq/<slug>/tich-hop"),
@@ -462,5 +463,24 @@ mod tests {
         assert!(read_fail_open(&tmp).dong.is_empty());
         assert!(read_checked(&tmp).is_err());
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_bo_qua_suggestion_prefers_force_clean_before_manual_clean() {
+        let block = suggestion_block(&[BlockingItem {
+            ma_task: "T1.1".to_string(),
+            duong_dan: "/tmp/wt/t1.1".to_string(),
+            nhanh: "tdq/s/t1.1".to_string(),
+            ly_do: "bo-qua".to_string(),
+            chi_tiet: Some(".env".to_string()),
+        }])
+        .unwrap();
+        let fc_idx = block
+            .find("python3 scripts/tdq_team.py sweep --clean --force-clean")
+            .expect("missing --force-clean suggestion");
+        let manual_idx = block
+            .find("git -C /tmp/wt/t1.1 clean -fdx")
+            .expect("missing manual clean fallback");
+        assert!(fc_idx < manual_idx);
     }
 }

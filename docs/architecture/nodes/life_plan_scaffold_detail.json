@@ -8,23 +8,23 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "scripts/tdq_plan_scaffold.py:verify_plan",
-    "ast_symbol_sha256": "efc0739c509d16b29e819d344055d6eb8704b68839ce8def4a3f3928a29bcac2",
+    "ast_symbol_sha256": "66b8841d8c8c66a526bcb5bbf44e4f1bec9c6b057975fb5baa82794699810711",
     "span_binding": {
       "path": "scripts/tdq_plan_scaffold.py",
-      "line": 937,
-      "end_line": 961
+      "line": 1068,
+      "end_line": 1094
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
     "hash_mode": "tree_sitter_ast"
   },
   "natural_explanation": {
-    "summary": "Kiểm tra kế hoạch Contract-First, xếp wave song song theo Symbol-TCAS (`team.tcas_mode`), trích hợp đồng từ spec và quản lý hàng rào vùng file.",
-    "what_goes_where": "tdq_plan_scaffold.py nạp `team.tcas_mode` từ tdq_config.py để chạy check_wave đồng bộ Rust plan_cmd.rs; tdq_vungfile.py chụp mốc và hậu kiểm vùng khóa.",
-    "why_it_exists": "Cho phép các task chỉ đọc thụ động chạy song song tối đa trong wave nhưng vẫn chặn ngay xung đột `CONTRACT-DELTA:` hoặc lệch số tham số Produces/Consumes.",
+    "summary": "Kiểm tra kế hoạch Contract-First, parser mục `## Quyền lệnh bảo vệ` (`parse_protected_ops_section` + `ops_section_sha256` đồng bộ `tdq_plan_scaffold.py` ↔ `plan_cmd.rs`), xếp wave song song theo Symbol-TCAS (`team.tcas_mode`), và quản lý hàng rào vùng file.",
+    "what_goes_where": "tdq_plan_scaffold.py nạp `team.tcas_mode` từ tdq_config.py để chạy verify_plan/check_wave đồng bộ Rust plan_cmd.rs với tập khóa đóng `git:worktree-*`/`repo-*`/`push` và `mcp:<server>[::<tool>]`; tdq_vungfile.py chụp mốc và hậu kiểm vùng khóa.",
+    "why_it_exists": "Cho phép các task chỉ đọc thụ động chạy song song tối đa trong wave mà vẫn chặn xung đột `CONTRACT-DELTA:`, đồng thời kiểm soát chặt chẽ danh sách quyền bảo vệ ngay trước cổng duyệt Plan (cấm wildcard `*` và Tier-1).",
     "edge_cases": [
-      "Task legacy không khai `CONTRACT-DELTA:`/`Produces:` tự lùi về kiểm tra import bảo thủ tránh lọt xung đột.",
-      "tdq_vungfile.py phát hiện mọi ghi chạm vào vùng khóa để hoàn tác chính xác."
+      "Plan không có mục Quyền lệnh bảo vệ vẫn hợp lệ (rỗng); mọi sai lệch khoảng trắng CRLF/LF hoặc HTML comment đều chuẩn hóa để `ops_section_sha256` khớp từng byte giữa Python và Rust.",
+      "Task legacy không khai `CONTRACT-DELTA:`/`Produces:` tự lùi về kiểm tra import bảo thủ tránh lọt xung đột; tdq_vungfile.py phát hiện mọi ghi chạm vùng khóa."
     ]
   },
   "io_contract": {
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "scripts/tdq_plan_scaffold.py",
-      "line": 937,
-      "end_line": 961
+      "line": 1068,
+      "end_line": 1094
     },
     {
       "path": "scripts/tdq_vungfile.py",

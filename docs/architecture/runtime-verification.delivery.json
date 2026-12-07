@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "receiptId": "d9d691d9-7204-489e-8c22-31f7aa83ed3d",
+  "receiptId": "b781ed69-7e00-4e3b-8a91-b2821d8ece92",
   "status": "current",
   "command": "deliver",
   "type": "architecture",
   "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\models\\runtime-verification.json",
-  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.14c2237508a3466a870e6546fd119c42\\runtime-verification.html",
+  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.b827c2b056214206a3375480b5bd4982\\runtime-verification.html",
   "specification": {
     "sha256": "6cdfbc0286fe2098905d2ca3fc35f267482d34a17e2148faed1971d93cd0e90e",
     "bytes": 4891

@@ -11,20 +11,20 @@
     "ast_symbol_sha256": "489423c8ded51fe1ff26c1fcedef5ce582c752e04483826dd275a4235f1d2697",
     "span_binding": {
       "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
-      "line": 4011,
-      "end_line": 4047
+      "line": 4304,
+      "end_line": 4340
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
     "hash_mode": "tree_sitter_ast"
   },
   "natural_explanation": {
-    "summary": "Parity Rust cho Ready-Queue cap=6, doc-only file-luat, Symbol-TCAS, Check-Cache, Worktree Pool --reuse (`team_cmd.rs`) và sổ cái nguyên tử `docs/tdq/worktrees.json` (`worktree_registry.rs`).",
-    "what_goes_where": "team_cmd.rs đọc TeamConfig từ config_cmd.rs, tính Symbol-TCAS ba trạng thái, ghi/đọc cache .tdq-runtime/team-check-cache/<slug>.json & worktree-pool.json dưới khóa sidecar, đồng bộ sổ 7 trường qua worktree_registry.rs.",
-    "why_it_exists": "Giữ đồng nhất tuyệt đối giữa CLI Rust và Python khi chạy song song tốc độ cao mà không hỏng sổ worktree hay mất dữ liệu ignored.",
+    "summary": "Parity Rust cho Ready-Queue cap=6, doc-only file-luat, Symbol-TCAS, Check-Cache, Worktree Pool --reuse, `sweep --clean --force-clean` (`--don-manh`) kèm secret denylist (`team_cmd.rs` ↔ `tdq_team.py`) và sổ cái `worktrees.json` (`7` trường).",
+    "what_goes_where": "team_cmd.rs đọc TeamConfig, tính Symbol-TCAS, quản lý cache/pool dưới khóa sidecar, thực thi `cmd_sweep --force-clean` + `scan_secret_dir` bảo toàn `.env`/`*.pem`/`*.key` và đồng bộ sổ 7 trường qua worktree_registry.rs (gợi ý an toàn ở `bo-qua`).",
+    "why_it_exists": "Giữ đồng nhất tuyệt đối giữa CLI Rust và Python khi chạy song song hoặc dọn worktree chứa ignored build cache mà không làm hỏng sổ hay xóa nhầm tệp bí mật của người dùng.",
     "edge_cases": [
-      "Check-cache chỉ hit sau rebase khi clean worktree, còn hạn TTL và khớp SHA nhánh + integration tip + lệnh Test; hỏng JSON fail-closed.",
-      "Slot _pool/ dính thay đổi chưa commit hoặc .env bị chuyển sang quarantined trước mọi thao tác reset/clean."
+      "`--force-clean` không có `--clean` bị từ chối; luôn kiểm scope worktree gốc, khóa/dirty/chưa merge và quét cả thư mục con untracked trừ cache tái tạo (`.venv/`, `node_modules/`, `target/`), giữ nguyên slot `quarantined` khi vướng bí mật.",
+      "Check-cache chỉ hit sau rebase khi clean worktree, còn hạn TTL và khớp SHA; hỏng JSON fail-closed."
     ]
   },
   "io_contract": {
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
-      "line": 4011,
-      "end_line": 4047
+      "line": 4304,
+      "end_line": 4340
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/worktree_registry.rs",

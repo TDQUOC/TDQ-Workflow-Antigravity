@@ -10,8 +10,8 @@
     "ast_symbol_sha256": "e213b9143ea0c4dba2e4aabc29167d168eebc7c66fb64a034e86d8cf44275600",
     "span_binding": {
       "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-      "line": 3022,
-      "end_line": 3065
+      "line": 3031,
+      "end_line": 3074
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-      "line": 3022,
-      "end_line": 3065
+      "line": 3031,
+      "end_line": 3074
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/storage.rs",
