@@ -1521,7 +1521,9 @@ def _validate_standalone_header(candidate: dict[str, Any], *, strict: bool) -> s
     if default_evidence not in archify_registry._VALID_EVIDENCE:
         raise ValueError(f"Invalid candidate evidence_kind: {default_evidence!r}")
     if strict:
-        rich_errors = archify_registry.validate_node_richness(candidate, strict=True)
+        rich_errors = archify_registry.validate_node_richness(
+            candidate, strict=True, evidence_kind=default_evidence
+        )
         if rich_errors:
             raise ValueError("Richness Gate failed: " + "; ".join(rich_errors))
     return default_evidence

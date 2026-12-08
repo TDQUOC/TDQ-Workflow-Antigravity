@@ -962,24 +962,49 @@ def _has_technical_metadata(node: dict[str, Any]) -> bool:
     return False
 
 
+def _is_compact_planned_l1_l2(
+    payload: dict[str, Any],
+    nodes_map: dict[str, dict[str, Any]],
+    evidence_kind: str | None,
+) -> bool:
+    """Return True when strict gate uses compact L1-L2 BA preview rules."""
+    if evidence_kind != "planned" or not isinstance(payload, dict) or not nodes_map:
+        return False
+    if payload.get("schema_profile") == "ba-preview":
+        return True
+    if len(nodes_map) > 6:
+        return False
+    raw_max = payload.get("max_depth")
+    if _is_int(raw_max) and raw_max > 2:
+        return False
+    return all(
+        (_is_int(node.get("depth")) and node["depth"] <= 2) or ("depth" not in node)
+        for node in nodes_map.values()
+    )
+
+
 def _check_node_structure_richness(
     nid: str,
     node: dict[str, Any],
     *,
     is_multi_node: bool,
     root_flow_ids: set[str],
+    compact_planned: bool = False,
 ) -> list[str]:
     """Check multi-node sub_flow completeness and technical depth on composite nodes."""
     errors: list[str] = []
     has_steps = _has_subflow_steps(node)
+    depth = node.get("depth")
+    is_depth2_or_more = _is_int(depth) and depth >= 2
     is_root = nid in root_flow_ids or node.get("node_kind") == "flow_root"
     needs_subflow = is_multi_node and (is_root or node.get("requires_subflow") is True)
+    if compact_planned and is_depth2_or_more:
+        needs_subflow = False
     if needs_subflow and not has_steps:
         errors.append(f"Node '{nid}' must define a non-empty sub_flow.steps list for drill-down")
 
-    depth = node.get("depth")
     is_high_level = is_multi_node and (nid in root_flow_ids or (_is_int(depth) and depth <= 2))
-    if (has_steps or is_high_level) and not _has_technical_metadata(node):
+    if (has_steps or is_high_level or compact_planned) and not _has_technical_metadata(node):
         errors.append(
             f"Node '{nid}' must provide technical metadata "
             "(tech_stack, algorithm, or io_contract inputs/outputs)"
@@ -1007,23 +1032,31 @@ def _check_leaf_steps_richness(nid: str, node: dict[str, Any]) -> list[str]:
     return errors
 
 
-def validate_node_richness(payload: dict[str, Any], strict: bool = True) -> list[str]:
+def validate_node_richness(
+    payload: dict[str, Any],
+    strict: bool = True,
+    evidence_kind: str | None = None,
+) -> list[str]:
     """Validate Logic Node prose richness, drill-down completeness, and link integrity."""
     nodes_map, root_flow_ids, errors = _extract_richness_graph(payload)
     is_multi_node = len(nodes_map) > 1
+    compact_planned = _is_compact_planned_l1_l2(payload, nodes_map, evidence_kind) if strict else False
     for nid in sorted(nodes_map):
         node = nodes_map[nid]
         errors.extend(_check_step_links(nid, node, nodes_map))
         if not strict:
             continue
         errors.extend(_check_node_prose_richness(nid, node))
-        errors.extend(_check_leaf_steps_richness(nid, node))
+        depth = node.get("depth")
+        if not (compact_planned and _is_int(depth) and depth >= 2):
+            errors.extend(_check_leaf_steps_richness(nid, node))
         errors.extend(
             _check_node_structure_richness(
                 nid,
                 node,
                 is_multi_node=is_multi_node,
                 root_flow_ids=root_flow_ids,
+                compact_planned=compact_planned,
             )
         )
     _log(f"validate_node_richness strict={strict} nodes={len(nodes_map)} errors={len(errors)}")

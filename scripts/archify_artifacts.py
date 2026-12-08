@@ -46,6 +46,7 @@ EXCLUDED_DIR_NAMES = {
     "graphify-out",
     "logs",
     ".tdq-worktrees",
+    ".tdq-runtime",
     ".claude",
     "target",
     ".pytest_cache",
@@ -114,7 +115,7 @@ def _is_within(path: Path, parent: Path) -> bool:
 def _is_excluded_dir(parts: Tuple[str, ...]) -> bool:
     """Checks if directory path parts match excluded directory rules."""
     for part in parts:
-        if part in EXCLUDED_DIR_NAMES:
+        if part in EXCLUDED_DIR_NAMES or part.startswith(".venv"):
             return True
     if len(parts) >= 2 and parts[:2] in EXCLUDED_PREFIXES:
         return True
@@ -145,13 +146,22 @@ def _is_excluded(rel_path: Path) -> bool:
     return _is_excluded_filename(rel_path.name)
 
 
+def _normalize_hash_bytes(raw: bytes) -> bytes:
+    """Normalize CRLF/CR to LF for valid UTF-8 text files without NUL bytes."""
+    if b"\r" not in raw or b"\x00" in raw:
+        return raw
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw
+    return raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+
+
 def _hash_file(file_path: Path) -> str:
-    """Computes SHA-256 hex digest of file content in chunks."""
-    hasher = hashlib.sha256()
+    """Computes SHA-256 hex digest with CRLF-to-LF normalization for UTF-8 text."""
     with open(file_path, "rb") as f:
-        while chunk := f.read(65536):
-            hasher.update(chunk)
-    return hasher.hexdigest()
+        raw = f.read()
+    return hashlib.sha256(_normalize_hash_bytes(raw)).hexdigest()
 
 
 def _sanitize_secrets(obj: Any) -> Any:

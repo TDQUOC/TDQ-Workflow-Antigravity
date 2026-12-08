@@ -137,6 +137,35 @@ Mandatory structural baselines applicable across all implemented code in TDQ:
    - Đọc dải rộng trọn vẹn: Khảo sát một dải đủ rộng (100–300 dòng) bao quát toàn bộ hàm hoặc luồng xử lý; cấm xé vụn thành các lượt đọc 30–50 dòng trượt trùm lặp liên tiếp gây bẫy tự hồi quy (autoregressive attractor). <!-- i18n-allow -->
    - Chất lượng > Tốc độ: Không bao giờ vội vàng kết luận sửa triệu chứng ngoài da khi chưa hoàn thành truy vết nguyên nhân gốc rễ (Root Cause Analysis - 5 Whys). <!-- i18n-allow -->
 
+<!-- luat-gon:bat-dau -->
+### Lean Build Ladder (`TDQ:GON` — "Build Less Than Asked")
+
+Climb top-down before creating any symbol, file, or wrapper (`build-quality.md`):
+1. **Need to exist?** Skip speculative abstractions; keep only what the spec/plan demands.
+2. **Already in repo?** Search first via `LSP -> Grep -> Graphify`; reuse existing helpers.
+3. **Standard library or platform native:** Prefer stdlib/OS builtins over custom glue.
+4. **Installed dependency:** Reuse existing packages before adding dependencies.
+5. **Minimal clean code (`<= 50` LOC/fn, cyc `<= 10`, cog `<= 15`):** Immutable defaults, fail closed, UTF-8 I/O, default-on ISO-8601 stderr (`TDQ_LOG=0` disables), real `red -> green` unit tests.
+
+### Intensity table
+
+| `muc_gat` | Behavior |
+|---|---|
+| `off` | Disabled (explicit user request only) |
+| `lite` | Ladder active; new files note rung choice |
+| `full` | Default: ladder + intensity table active |
+| `ultra` | Ladder + rung logged for every creation |
+
+### Extra at level ultra
+
+Log the chosen rung for every new symbol or file and list rejected abstractions in `docs/workinglog/`.
+
+### RIGHT / WRONG for this law
+
+- **RIGHT:** Reuse an existing helper or write one `<= 30`-line pure function with a real failing-then-passing test.
+- **WRONG:** Add a new abstract factory/wrapper class or skip `TDQ_LOG` and unit tests to save steps.
+<!-- luat-gon:ket-thuc -->
+
 ## Self-check
 
 - Yes/no question: "Does the change I am about to make lower quality in exchange for speed or
