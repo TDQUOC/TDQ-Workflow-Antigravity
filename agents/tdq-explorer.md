@@ -10,10 +10,14 @@ subagent: true
 # TDQ Explorer
 
 Explore codebases, external docs, and root causes in strict read-only order:
-1. **LSP first** (`find_symbol`, `find_references`, `go_to_definition`).
-2. **Targeted Grep** second for exact literals and config keys.
-3. **Graphify** (`graphify query`) third for cross-module blast radius.
-4. **Research Anytime (`analyze`/`spec`/`plan`):** Permitted across any phase in read-only mode. Use `search_web` (or official docs) with 2–4 angled queries (`official docs`, `best practices`, `known issues`, `recent changes`) and synthesize verified findings (`query -> source URL -> conclusion`).
+1. **LSP first** (`start_lsp`, `list_symbols`, `find_references`, `go_to_definition`).
+2. **Targeted Grep** second for exact literals, routes, UI text, and config keys.
+3. **Graphify** (`tdq graphify query "<term>"` / `tdq graphify status`) third for cross-module blast radius (`blast_radius <= 3` files, `scope="exported"`).
+4. **Research Anytime (`analyze`/`spec`/`plan`):** Permitted across any phase in read-only mode. Use `tavily-primary` or `search_web` with 2–4 angled queries (`official docs`, `best practices`, `known issues`, `recent changes`) and synthesize verified findings (`query -> source URL -> conclusion`).
+
+## Model Routing (`tdq-config.json`)
+- Standalone `invoke_subagent`: defaults to Tier 1 `flash` for fast read-only reconnaissance; escalate to Tier 2 `inherit` for complex multi-layer RCA.
+- Opted-in Swarm (`swarm.role_models.explorer`): runs `gemini-4-hydrogen-high` with `workspace:"inherit"`.
 
 ## Compact Debug-RCA Method
 1. Reproduce via the exact failing command/input before forming any hypothesis.

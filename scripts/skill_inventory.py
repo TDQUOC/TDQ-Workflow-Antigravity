@@ -21,6 +21,7 @@ import re
 import shutil
 import sys
 import unicodedata
+import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tdq_state
@@ -345,15 +346,79 @@ def _scan_skill_dir(root):
     return [(m["name"], m["description"]) for m in _scan_skill_dir_records(root)]
 
 
-def _query_agy_plugins(home, use_agy_cli=True):
-    """Return `{plugin_id: enabled}` from `agy plugin list --json`, or `{}` if unavailable."""
-    if not use_agy_cli:
-        return {}
-    if os.environ.get("TDQ_KHONG_CHAM_MAY") == "1" or os.environ.get("TDQ_NO_AGY_CLI") == "1":
-        return {}
-    agy_bin = shutil.which("agy")
-    if not agy_bin:
-        return {}
+def _env_path_override(key):
+    """Return stripped non-empty path override from environment, or None."""
+    val = os.environ.get(key, "").strip()
+    return val if val else None
+
+
+def _mtime_ns(path):
+    """Return modification timestamp in nanoseconds, or 0 when missing."""
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return 0
+
+
+def _plugin_config_signature(cfg_dir, plugins_root):
+    """Compute plugin config mtime signature matching Rust `plugin_config_signature`."""
+    parts = [
+        f"pr:{_mtime_ns(plugins_root)}",
+        f"st:{_mtime_ns(os.path.join(plugins_root, 'state.json'))}",
+        f"pj:{_mtime_ns(os.path.join(cfg_dir, 'plugins.json'))}",
+        f"cj:{_mtime_ns(os.path.join(cfg_dir, 'config.json'))}",
+    ]
+    try:
+        names = sorted(os.listdir(plugins_root))
+    except OSError:
+        names = []
+    for pid in names:
+        pjson = os.path.join(plugins_root, pid, "plugin.json")
+        parts.append(f"{pid}:{_mtime_ns(pjson)}")
+    return "|".join(parts)
+
+
+def _read_agy_cache(cache_path, home_real, agy_str, sig):
+    """Read `.tdq-runtime/agy-plugins-cache.json` when home, binary, and sig match."""
+    if not cache_path:
+        return None
+    try:
+        with open(cache_path, encoding="utf-8") as fh:
+            obj = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(obj, dict):
+        return None
+    if obj.get("home") != home_real or obj.get("agy_bin") != agy_str or obj.get("sig") != sig:
+        return None
+    raw_status = obj.get("status")
+    if not isinstance(raw_status, dict):
+        return None
+    return {str(k): bool(v) for k, v in raw_status.items() if isinstance(v, bool)}
+
+
+def _write_agy_cache(cache_path, home_real, agy_str, sig, status):
+    """Atomically write `.tdq-runtime/agy-plugins-cache.json`."""
+    if not cache_path:
+        return
+    parent = os.path.dirname(cache_path)
+    tmp = os.path.join(parent, f".agy-cache-{uuid.uuid4().hex}.tmp")
+    payload = {"home": home_real, "agy_bin": agy_str, "sig": sig, "status": status}
+    try:
+        os.makedirs(parent, exist_ok=True)
+        with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+        os.replace(tmp, cache_path)
+    except OSError:
+        if os.path.exists(tmp):
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
+def _run_agy_plugin_list(agy_bin):
+    """Invoke `agy plugin list --json` and return parsed list, or None on error."""
     try:
         res = tdq_ten_lenh.chay_subprocess(
             [agy_bin, "plugin", "list", "--json"],
@@ -361,14 +426,37 @@ def _query_agy_plugins(home, use_agy_cli=True):
         )
     except (OSError, ValueError) as exc:
         tdq_state._warn(f"skill_inventory: agy plugin list failed ({type(exc).__name__})")
-        return {}
+        return None
     if res.returncode != 0 or not res.stdout.strip():
-        return {}
+        return None
     try:
         items = json.loads(res.stdout)
     except ValueError:
+        return None
+    return items if isinstance(items, list) else None
+
+
+def _query_agy_plugins(home, use_agy_cli=True, *, cfg_dir=None, plugins_root=None, project=None):
+    """Return `{plugin_id: enabled}` from cache or `agy plugin list --json`."""
+    if not use_agy_cli or os.environ.get("TDQ_KHONG_CHAM_MAY") == "1" or os.environ.get("TDQ_NO_AGY_CLI") == "1":
         return {}
-    return _filter_agy_entries(items, home)
+    agy_bin = shutil.which("agy")
+    if not agy_bin:
+        return {}
+    cfg_root = cfg_dir or os.path.join(home, ".gemini", "config")
+    plug_root = plugins_root or os.path.join(cfg_root, "plugins")
+    home_real = os.path.realpath(home)
+    sig = _plugin_config_signature(cfg_root, plug_root)
+    cache_path = os.path.join(project, ".tdq-runtime", "agy-plugins-cache.json") if project else None
+    cached = _read_agy_cache(cache_path, home_real, agy_bin, sig)
+    if cached is not None:
+        return cached
+    items = _run_agy_plugin_list(agy_bin)
+    if items is None:
+        return {}
+    status = _filter_agy_entries(items, home)
+    _write_agy_cache(cache_path, home_real, agy_bin, sig, status)
+    return status
 
 
 def _filter_agy_entries(items, home):
@@ -405,13 +493,15 @@ def _extract_plugin_map(raw_map):
     return out
 
 
-def _config_plugin_overrides(home):
-    """Read plugin enable/disable overrides from `~/.gemini/config/` JSON files."""
+def _config_plugin_overrides(home, cfg_dir=None, plugins_root=None):
+    """Read plugin enable/disable overrides from Antigravity config JSON files."""
+    cfg_root = cfg_dir or os.path.join(home, ".gemini", "config")
+    plug_root = plugins_root or os.path.join(cfg_root, "plugins")
     overrides = {}
     candidates = (
-        os.path.join(home, ".gemini", "config", "plugins", "state.json"),
-        os.path.join(home, ".gemini", "config", "plugins.json"),
-        os.path.join(home, ".gemini", "config", "config.json"),
+        os.path.join(plug_root, "state.json"),
+        os.path.join(cfg_root, "plugins.json"),
+        os.path.join(cfg_root, "config.json"),
     )
     for path in candidates:
         data = _load_json(path, missing_ok=True)
@@ -439,16 +529,17 @@ def _plugin_manifest_enabled(plugin_dir):
     return True
 
 
-def _agy_plugin_skill_dirs(home, use_agy_cli=True, plugin_state=None):
+def _agy_plugin_skill_dirs(home, use_agy_cli=True, plugin_state=None, *, cfg_dir=None, plugins_root=None, project=None):
     """Return `[(plugin_id, skills_dir)]` for enabled Antigravity plugins."""
-    plugins_root = os.path.join(home, ".gemini", "config", "plugins")
-    if not os.path.isdir(plugins_root):
+    cfg_root = cfg_dir or os.path.join(home, ".gemini", "config")
+    plug_root = plugins_root or os.path.join(cfg_root, "plugins")
+    if not os.path.isdir(plug_root):
         return []
-    overrides = _config_plugin_overrides(home)
-    agy_status = _query_agy_plugins(home, use_agy_cli=use_agy_cli)
+    overrides = _config_plugin_overrides(home, cfg_dir=cfg_root, plugins_root=plug_root)
+    agy_status = _query_agy_plugins(home, use_agy_cli=use_agy_cli, cfg_dir=cfg_root, plugins_root=plug_root, project=project)
     dirs = []
-    for pid in sorted(os.listdir(plugins_root)):
-        pdir = os.path.join(plugins_root, pid)
+    for pid in sorted(os.listdir(plug_root)):
+        pdir = os.path.join(plug_root, pid)
         sdir = os.path.join(pdir, "skills")
         if not os.path.isdir(sdir):
             continue
@@ -535,6 +626,24 @@ def tokenize_text(text, *, drop_stopwords=False):
     return tokens
 
 
+def _append_skill_record(records, seen, meta, source):
+    key = (meta["name"], source)
+    if key in seen:
+        return
+    seen.add(key)
+    desc = meta.get("description", "") or ""
+    records.append({
+        "name": meta["name"],
+        "desc": desc,
+        "condensed": _condense(desc),
+        "source": source,
+        "path": meta.get("path", ""),
+        "enabled": True,
+        "trigger": meta.get("trigger", ""),
+        "globs": list(meta.get("globs", []) or []),
+    })
+
+
 def inventory_records(
     project,
     *,
@@ -547,39 +656,27 @@ def inventory_records(
     """Discover active skills across the 4 Antigravity roots and return record dicts."""
     home_dir = home or os.path.expanduser("~")
     records, seen = [], set()
-
-    def add(meta, source):
-        key = (meta["name"], source)
-        if key in seen:
-            return
-        seen.add(key)
-        desc = meta.get("description", "") or ""
-        records.append({
-            "name": meta["name"],
-            "desc": desc,
-            "condensed": _condense(desc),
-            "source": source,
-            "path": meta.get("path", ""),
-            "enabled": True,
-            "trigger": meta.get("trigger", ""),
-            "globs": list(meta.get("globs", []) or []),
-        })
-
+    cfg_dir = _env_path_override("TDQ_AGY_CONFIG_DIR") or os.path.join(home_dir, ".gemini", "config")
+    user_skills = _env_path_override("TDQ_AGY_USER_SKILLS") or os.path.join(cfg_dir, "skills")
+    plugins_root = _env_path_override("TDQ_AGY_PLUGINS_DIR") or os.path.join(cfg_dir, "plugins")
+    builtin_root = _env_path_override("TDQ_AGY_BUILTIN_SKILLS") or os.path.join(
+        home_dir, ".gemini", "antigravity", "builtin", "skills"
+    )
     for ws_dir in WORKSPACE_DIRS:
         for meta in _scan_skill_dir_records(os.path.join(project, ws_dir, "skills")):
-            add(meta, "workspace")
-    for meta in _scan_skill_dir_records(os.path.join(home_dir, ".gemini", "config", "skills")):
-        add(meta, "user")
+            _append_skill_record(records, seen, meta, "workspace")
+    for meta in _scan_skill_dir_records(user_skills):
+        _append_skill_record(records, seen, meta, "user")
     for pid, sdir in _agy_plugin_skill_dirs(
-        home_dir, use_agy_cli=use_agy_cli, plugin_state=plugin_state
+        home_dir, use_agy_cli=use_agy_cli, plugin_state=plugin_state,
+        cfg_dir=cfg_dir, plugins_root=plugins_root, project=project,
     ):
         for meta in _scan_skill_dir_records(sdir):
-            add(meta, f"plugin:{pid}")
-    builtin_root = os.path.join(home_dir, ".gemini", "antigravity", "builtin", "skills")
+            _append_skill_record(records, seen, meta, f"plugin:{pid}")
     for meta in _scan_skill_dir_records(builtin_root):
-        add(meta, "builtin")
+        _append_skill_record(records, seen, meta, "builtin")
     if include_claude or claude_dir:
-        _legacy_claude_records(home_dir, project, claude_dir, add)
+        _legacy_claude_records(home_dir, project, claude_dir, lambda m, s: _append_skill_record(records, seen, m, s))
     return records
 
 
@@ -671,8 +768,8 @@ def _score_record(record, q_tokens, norm_query, files):
 def match_skills(records, query, *, files=None, top=5, include_framework=False):
     """Rank active skills for `query` and optional `files` using weighted scoring."""
     file_list = [f.strip() for f in (files or []) if f and f.strip()]
-    norm_query = normalize_text(f"{query} {' '.join(file_list)}")
-    q_tokens = set(tokenize_text(f"{query} {' '.join(file_list)}"))
+    norm_query = normalize_text(query)
+    q_tokens = set(tokenize_text(query))
     matches = []
     for rec in records:
         if not rec.get("enabled", True):

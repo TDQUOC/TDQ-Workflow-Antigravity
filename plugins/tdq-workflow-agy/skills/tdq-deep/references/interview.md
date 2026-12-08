@@ -27,7 +27,7 @@ Run Tier 1 before Tier 2 on both `full` and `quick` lanes whenever **at least on
 - **Infer investment level:** Derive `core`, `medium`, or `full` from those answers (money, user data, or public API always forces `full` security DoD). State 1 inference line (`Tôi hiểu là: <mức đầu tư> vì <bối cảnh>` <!-- i18n-allow -->) so the user can correct it immediately.
 - **If skipped (0 triggers met):** Record 1 explicit line in Brief `### Phạm vi đã chốt` <!-- i18n-allow --> or quick `## Phạm vi` <!-- i18n-allow -->:
   `Vòng scope: BỎ — <reason explaining how code determines all aspects>` <!-- i18n-allow -->.
-- **If executed:** Record the 4 settled scope lines (`Mặt CHỌN`, `Mặt LOẠI`, `Bối cảnh`, `Mức đầu tư suy ra` <!-- i18n-allow -->) and **copy `Mặt LOẠI` verbatim into Spec `§1` (`NGOÀI phạm vi` <!-- i18n-allow -->)**.
+- **If executed:** Record the 4 settled scope lines (`Mặt CHỌN`, `Mặt LOẠI`, `Bối cảnh`, `Mức đầu tư suy ra` <!-- i18n-allow -->) and **summarize `Mặt LOẠI` in Spec `§1` (`NGOÀI phạm vi` <!-- i18n-allow -->) in natural jargon-free prose (`R18`), moving technical paths/flags into Zone 2 (`§3`)**.
 
 ## 2. Tier 2 — 7-Axis Detail Round
 
@@ -54,16 +54,16 @@ Walk the **7 axes** and ask only questions whose answers change the resulting be
 
 ### Opt-In Antigravity Swarm Trigger
 
-- **Config check:** Inspect `tdq config show --json` (`swarm.ask_on_open` default `true`, `swarm.ask_lanes` `["full", "quick"]`).
-- **Trigger condition:** Ask during the first `ask_question` clarifying interview on `full` (`analyze`) or `quick` (`quick_analyze`). ZERO trigger on Fast Path (`<= 2` files / `<= 30` LOC), and skip the duplicate prompt if `/swarm` was already invoked or a Swarm session is already active.
+- **Config check:** Inspect `tdq config show --json` (`swarm.ask_on_open` default `true`, `swarm.ask_lanes` `["full"]` — no Swarm prompt on `quick`).
+- **Trigger condition:** Ask during the first `ask_question` clarifying interview on `full` (`analyze`) only. ZERO trigger on Fast Path (`<= 2` files / `<= 30` LOC) or `quick`, and skip the duplicate prompt if `/swarm` was already invoked or a Swarm session is already active.
 - **Concrete `ask_question` options:**
   - **Option A `(Recommended for multi-module/complex builds)`:** Enable Antigravity Swarm end-to-end (`analyze -> implement -> qc -> report`), following `references/swarm-orchestration.md` with `swarm.role_models` and recording `implement_mode = "subagent"` at the Plan gate.
   - **Option B:** Standard TDQ workflow without `swarm` tools (NEVER call any `swarm` action unprompted).
 - **Record response:** Log the verbatim user choice in Brief `## Hỏi đáp` <!-- i18n-allow -->.
 
-## 4. `muc_qc` User Selection
+## 4. Single-Round Collapse & `muc_qc` User Selection
 
-On `full`, call `ask_question` at the end of `analyze` (before Spec `§6`) to select `muc_qc`. On `quick`, include `muc_qc` options inside the single plain-chat invitation (never call `ask_question` for that gate).
+On `full`, prefer collapsing **Tier-1 scope + `muc_qc` (`lite|full|ultra`) + Swarm opt-in** into a single `ask_question` round when ambiguities are bounded (run extra Tier-2 rounds only if open questions remain). On `quick`, include `muc_qc` options inside the single plain-chat invitation (never call `ask_question` for that gate).
 
 | Option | Level | What runs in `phase=qc` |
 |---|---|---|
@@ -84,7 +84,7 @@ Keep tool boundaries strict across the lifecycle:
 
 ### Hidden `phase="mode"` & Hook-Enforced Transitions
 
-- **Hidden `phase="mode"`:** Running `tdq state approve plan --by "<choice>"` without `--mode` lands state in `phase="mode"`, where `edit_guard_v2` blocks every code edit. Run `tdq state modes --json` immediately, present offerable modes (`chon_duoc: true`, listing `ly_do` for unavailable ones) grounded in `tdq bench simulate`, STOP for the user's mode choice, then record `tdq state approve plan --mode <main|subagent> --by "<choice>"`. Never call `set phase=implement` while `implement_mode` is unset.
+- **Hidden `phase="mode"` fallback:** `tdq state approve plan --by "<choice>"` settles `implement_mode` from `--mode`, existing state, or Plan `Mode thực thi:`. Only when all three omit a mode does state enter `phase="mode"`, where `edit_guard_v2` blocks every code edit. Run `tdq state modes --json`, present offerable modes (`chon_duoc: true`, listing `ly_do` for unavailable ones) grounded in `tdq bench simulate`, STOP, then record `tdq state approve plan --mode <main|subagent> --by "<choice>"` (never call `set phase=implement` while `implement_mode` is unset). <!-- i18n-allow -->
 - **`tdq state escalate-to-build --by "<user words>" [--inline-fix]`:** Required by the Rust P1 Zero-Downgrade Lock before editing source outside `docs/` on `work_kind=investigate` or non-code `domain_id` (`escalate_on_code_edit: true`). On `full` lane without `--inline-fix`, it resets `phase=plan` so edits are planned properly.
 - **`tdq state reset-breaker [--json]`:** Required by the Rust P0 Circuit Breaker after consecutive execution failures or budget `hard_stopped`, only after fixing the root failure or adjusting `docs/tdq/config.json`.
 

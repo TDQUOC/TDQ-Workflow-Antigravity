@@ -1,12 +1,16 @@
 """Run TDQ's full Graphify transaction and verify its provenance (stdlib only)."""
+import argparse
 import hashlib
 import json
 import os
+import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 MANIFEST = Path("graphify-out") / "tdq-full-manifest.json"
+GRAPH_FILE = Path("graphify-out") / "graph.json"
+WIKI_INDEX = Path("graphify-out") / "wiki" / "index.md"
 OUTPUT_DIRS = {".git", ".venv", "__pycache__", "graphify-out", "node_modules"}
 INPUT_SUFFIXES = {".adoc", ".c", ".cc", ".cpp", ".cs", ".go", ".h", ".html",
                   ".java", ".js", ".json", ".jsx", ".kt", ".md", ".mdx", ".org",
@@ -107,3 +111,206 @@ def freshness(project):
     if not (Path(project) / saved.get("wiki", "")).is_file():
         return Outcome(False, True, "Graphify wiki is missing. Use LSP + grep until it is fresh.")
     return Outcome(True, False, "Graphify full graph and wiki are fresh.")
+
+
+def _log(message):
+    """Emit one ISO-8601 line on stderr unless TDQ_LOG=0."""
+    if os.environ.get("TDQ_LOG", "1") != "0":
+        stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        print(f"[{stamp}] tdq_graphify: {message}", file=sys.stderr)
+
+
+def _read_json_safe(path):
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return None
+
+
+def _graph_stats(project):
+    graph_path = Path(project) / GRAPH_FILE
+    data = _read_json_safe(graph_path)
+    if data is None:
+        return {"exists": graph_path.is_file(), "nodes": 0, "edges": 0, "built_at_commit": None}
+    nodes = data.get("nodes") if isinstance(data.get("nodes"), list) else []
+    edges = data.get("links") if isinstance(data.get("links"), list) else data.get("edges")
+    edge_list = edges if isinstance(edges, list) else []
+    return {
+        "exists": True,
+        "nodes": len(nodes),
+        "edges": len(edge_list),
+        "built_at_commit": data.get("built_at_commit"),
+    }
+
+
+def _status_payload(project):
+    root = Path(project)
+    out = freshness(root)
+    manifest_path = root / MANIFEST
+    saved = _read_json_safe(manifest_path) or {}
+    graph = _graph_stats(root)
+    wiki_rel = saved.get("wiki") or str(WIKI_INDEX).replace("\\", "/")
+    wiki_exists = (root / wiki_rel).is_file()
+    state = "fresh" if out.ok else ("stale" if manifest_path.is_file() else ("graph-only" if graph["exists"] else "missing"))
+    return {
+        "ok": out.ok,
+        "stale": out.stale,
+        "status": state,
+        "message": out.message,
+        "project": str(root),
+        "manifest": str(MANIFEST).replace("\\", "/"),
+        "manifest_exists": manifest_path.is_file(),
+        "generated_at": saved.get("generated_at"),
+        "graph": graph,
+        "wiki_exists": wiki_exists,
+    }
+
+
+def _score_node(node, term_low):
+    label = str(node.get("label") or "")
+    norm_label = str(node.get("norm_label") or "")
+    node_id = str(node.get("id") or "")
+    src = str(node.get("source_file") or "")
+    comm = str(node.get("community_name") or "")
+    exact_fields = (label.lower(), norm_label.lower(), node_id.lower())
+    if term_low in exact_fields:
+        return (3, label or node_id)
+    if any(f.startswith(term_low) for f in exact_fields if f):
+        return (2, label or node_id)
+    if any(term_low in f.lower() for f in (label, norm_label, node_id, src, comm) if f):
+        return (1, label or node_id)
+    return None
+
+
+def _query_graph(project, term, limit=20):
+    graph_path = Path(project) / GRAPH_FILE
+    data = _read_json_safe(graph_path)
+    if data is None:
+        return {
+            "ok": False,
+            "query": term,
+            "matches": [],
+            "edges": [],
+            "error": f"Graph file missing or unreadable: {GRAPH_FILE}",
+        }
+    term_low = term.lower()
+    nodes = [n for n in (data.get("nodes") or []) if isinstance(n, dict)]
+    scored = []
+    for node in nodes:
+        rank = _score_node(node, term_low)
+        if rank is not None:
+            scored.append((rank, node))
+    scored.sort(key=lambda item: (-item[0][0], item[0][1].lower(), str(item[1].get("id") or "")))
+    top_nodes = [
+        {
+            "id": n.get("id"),
+            "label": n.get("label"),
+            "source_file": n.get("source_file"),
+            "source_location": n.get("source_location"),
+            "community_name": n.get("community_name"),
+        }
+        for _, n in scored[:limit]
+    ]
+    matched_ids = {n["id"] for n in top_nodes if n.get("id")}
+    raw_edges = data.get("links") if isinstance(data.get("links"), list) else data.get("edges") or []
+    edges = [
+        {"source": e.get("source"), "target": e.get("target"), "relation": e.get("relation")}
+        for e in raw_edges
+        if isinstance(e, dict) and (e.get("source") in matched_ids or e.get("target") in matched_ids)
+    ][: limit * 2]
+    return {"ok": True, "query": term, "total_matches": len(scored), "matches": top_nodes, "edges": edges}
+
+
+def _cmd_freshness(project, as_json):
+    out = freshness(project)
+    payload = {
+        "ok": out.ok,
+        "stale": out.stale,
+        "message": out.message,
+        "project": str(project),
+        "manifest": str(MANIFEST).replace("\\", "/"),
+    }
+    print(json.dumps(payload, ensure_ascii=False, indent=2) if as_json else out.message)
+    return 0 if out.ok else 1
+
+
+def _cmd_status(project, as_json):
+    payload = _status_payload(project)
+    if as_json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        g = payload["graph"]
+        print(
+            f"status={payload['status']} stale={payload['stale']} "
+            f"nodes={g['nodes']} edges={g['edges']} wiki={payload['wiki_exists']}"
+        )
+        print(payload["message"])
+    return 0
+
+
+def _cmd_query(project, term, limit, as_json):
+    payload = _query_graph(project, term, limit=limit)
+    if as_json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0 if payload["ok"] else 1
+    if not payload["ok"]:
+        print(payload["error"], file=sys.stderr)
+        return 1
+    if not payload["matches"]:
+        print(f"No matches for {term!r}.")
+        return 0
+    print(f"Matches for {term!r}: {payload['total_matches']} (showing {len(payload['matches'])})")
+    for m in payload["matches"]:
+        loc = f"{m.get('source_file')}:{m.get('source_location')}" if m.get("source_file") else "-"
+        print(f"  {m.get('label') or m.get('id')} [{m.get('id')}] ({loc})")
+    return 0
+
+
+def _build_parser():
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--project", default=argparse.SUPPRESS, help="Project root directory.")
+    common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Emit JSON output.")
+    parser = argparse.ArgumentParser(
+        prog="tdq_graphify.py",
+        description="Verify TDQ Graphify provenance, inspect graph status, and query graph.json.",
+        parents=[common],
+    )
+    parser.set_defaults(project=None, json=False)
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("freshness", parents=[common], help="Check full-extract provenance freshness.")
+    sub.add_parser("status", parents=[common], help="Inspect manifest, graph.json, and wiki status.")
+    qp = sub.add_parser("query", parents=[common], help="Query nodes and edges in graphify-out/graph.json.")
+    qp.add_argument("term", nargs="+", help="Search term or symbol fragment.")
+    qp.add_argument("--limit", type=int, default=20, help="Maximum matched nodes to return.")
+    return parser
+
+
+def main(argv=None) -> int:
+    """Run tdq_graphify CLI subcommands."""
+    parser = _build_parser()
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code == 0 else 2
+    if not args.command:
+        parser.print_usage(sys.stderr)
+        print("Missing sub-command. Available: freshness, status, query", file=sys.stderr)
+        return 2
+    project = Path(args.project or os.environ.get("TDQ_PROJECT_DIR") or ".").resolve()
+    _log(f"command={args.command} project={project}")
+    if args.command == "freshness":
+        return _cmd_freshness(project, args.json)
+    if args.command == "status":
+        return _cmd_status(project, args.json)
+    term = " ".join(args.term).strip()
+    if not term:
+        print("Query term must be non-empty.", file=sys.stderr)
+        return 2
+    return _cmd_query(project, term, max(1, args.limit), args.json)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -307,9 +307,7 @@ def cai_thieu(bac_list, chay_lenh=None, cai_agent=None):
 
 # Language servers that need `--stdio` to speak LSP on stdin/stdout; the rest (gopls,
 # rust-analyzer, clangd…) do it by default.
-CAN_STDIO = ("typescript-language-server", "pyright-langserver", "vscode-html-language-server",
-             "vscode-css-language-server", "vscode-json-language-server", "intelephense",
-             "yaml-language-server", "prisma-language-server")
+CAN_STDIO = tdq_lsp.STDIO_SERVERS
 
 
 def _ghi_json_nguyen_tu(duong, du_lieu):
@@ -514,8 +512,11 @@ def _smoke(cmd, project, doi_ket_qua=False):
 
 
 def smoke_lsp(project):
-    """Tầng quan hệ: `agent-lsp doctor` khởi động thật từng language server đã cấu hình."""
-    return _smoke(["agent-lsp", "doctor"], project)
+    """Relation layer: start project-scoped language servers via `agent-lsp doctor`."""
+    rc, ra = tdq_lsp.run_doctor_probe(project, timeout=TIMEOUT_SMOKE)
+    if rc != 0:
+        return False, (ra.splitlines()[0][:80] if ra else f"exit {rc}")
+    return True, "ok"
 
 
 def smoke_graphify(project):

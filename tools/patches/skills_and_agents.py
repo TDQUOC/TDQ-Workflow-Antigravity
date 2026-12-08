@@ -1,4 +1,4 @@
-"""Translate all 12 skills (M01-M20), 8 subagents, and relock token budgets."""
+"""Transform the 5 AGY-Native skills, 4 clean subagents (strictly read-only reviewer), and relock token budgets."""
 import os
 import subprocess
 import sys
@@ -17,18 +17,18 @@ M01_M20_REPLACEMENTS: Tuple[Tuple[str, str], ...] = (
     ("EnterPlanMode", "enter_plan_mode"),
     ("ExitPlanMode", "exit_plan_mode"),
     ("AskUserQuestion", "ask_question"),
-    ("UserPromptSubmit", "PreInvocation"),
-    ("SubagentStart", "PreInvocation"),
     ("mcp__lsp__", "mcp_tdq-workflow-agy_lsp_"),
     ("mcp__plugin_tdq-workflow_lsp__", "mcp_tdq-workflow-agy_lsp_"),
     ("mcp__chrome-devtools__", "mcp_tdq-workflow-agy_chrome-devtools_"),
     ("mcp__tavily-primary__", "mcp_tdq-workflow-agy_tavily-primary_"),
 )
 
-_READONLY_TOOLS: List[str] = [
+_EXPLORER_TOOLS: List[str] = [
     "read_file",
+    "write_file",
     "run_command",
     "manage_task",
+    "search_web",
     "send_message",
 ]
 _WRITER_TOOLS: List[str] = [
@@ -40,64 +40,39 @@ _WRITER_TOOLS: List[str] = [
     "search_web",
     "send_message",
 ]
+_REVIEWER_TOOLS: List[str] = [
+    "read_file",
+    "search_web",
+    "send_message",
+]
 _STRICT_READONLY_AGENTS = frozenset({
-    "tdq-security-reviewer.md",
-})
-_SCOPED_INVESTIGATION_AGENTS = frozenset({
     "tdq-reviewer.md",
-    "tdq-explorer.md",
-    "tdq-debugger.md",
 })
 
-# Strictly verified Antigravity 2.0 subagent specs (model in {inherit, flash_lite, flash, pro},
-# tools as YAML array of real Antigravity tool names). All 8 inherit session model dynamically.
+# Strictly verified AGY-Native v2 subagent specs (4 clean agents; tdq-reviewer strictly read-only).
 AGENT_FRONTMATTERS: Dict[str, Dict[str, object]] = {
+    "tdq-explorer.md": {
+        "name": "tdq-explorer",
+        "description": "3-tier explorer, read-only web researcher, and RCA agent returning <= 1,500-char digests and scoped shards.",
+        "tools": _EXPLORER_TOOLS,
+        "model": "flash",
+    },
     "tdq-implementer.md": {
         "name": "tdq-implementer",
-        "description": "Implements one assigned task of an approved TDQ plan in an isolated git worktree, red-green, and reports structured handoff data.",
+        "description": "Implements an assigned plan task with red-green tests, clean code invariants, and Workspace branch isolation.",
         "tools": _WRITER_TOOLS,
         "model": "inherit",
     },
     "tdq-qc-tester.md": {
         "name": "tdq-qc-tester",
-        "description": "Independently verifies an implemented TDQ plan against its Definition of Done - reruns tests, probes edge cases and logging, reports PASS/FAIL with evidence.",
+        "description": "Independently verifies an implemented plan against its Definition of Done and writes evidence to docs/tdq/qc/.",
         "tools": _WRITER_TOOLS,
         "model": "inherit",
     },
     "tdq-reviewer.md": {
         "name": "tdq-reviewer",
-        "description": "Reviews a TDQ spec or plan file for gaps, contradictions, missing tests, and over-engineering; scoped-write to investigation artifact shards only.",
-        "tools": _WRITER_TOOLS,
-        "model": "inherit",
-    },
-    "tdq-security-reviewer.md": {
-        "name": "tdq-security-reviewer",
-        "description": "Independent security auditor checking code changes for OWASP Top 10, hardcoded secrets, injection vulnerabilities, and least-privilege compliance. Read-only.",
-        "tools": _READONLY_TOOLS,
-        "model": "inherit",
-    },
-    "tdq-build-resolver.md": {
-        "name": "tdq-build-resolver",
-        "description": "Rapid-response subagent fixing compiler errors, build failures, syntax faults, and type check breaks with surgical, minimal diffs.",
-        "tools": _WRITER_TOOLS,
-        "model": "inherit",
-    },
-    "tdq-refactor-cleaner.md": {
-        "name": "tdq-refactor-cleaner",
-        "description": "Code cleaner eliminating dead code, removing duplicates, and enforcing clean code invariants with zero functional regression and deletion audit logs.",
-        "tools": _WRITER_TOOLS,
-        "model": "inherit",
-    },
-    "tdq-explorer.md": {
-        "name": "tdq-explorer",
-        "description": "3-tier codebase explorer mapping callers, symbol definitions, and blast radius across LSP, Graphify, and Grep into compact path:line digests and scoped artifact shards.",
-        "tools": _WRITER_TOOLS,
-        "model": "inherit",
-    },
-    "tdq-debugger.md": {
-        "name": "tdq-debugger",
-        "description": "Adversarial root-cause debugger isolating Point-of-Commitment vs Manifestation with counterfactual falsification tests and scoped artifact shards.",
-        "tools": _WRITER_TOOLS,
+        "description": "Read-only adversarial reviewer auditing specs (R19), plans, diffs, RCA, reports, and security risks.",
+        "tools": _REVIEWER_TOOLS,
         "model": "inherit",
     },
 }
@@ -108,7 +83,6 @@ def _rewrite_skill_text(text: str) -> str:
     out = text
     for old, new in M01_M20_REPLACEMENTS:
         out = out.replace(old, new)
-    # Tool names inside backticks only, avoiding prose corruptions
     tool_subs = (
         ("`Bash`", "`run_command`"),
         ("`Read`", "`read_file`"),
@@ -124,7 +98,7 @@ def _rewrite_skill_text(text: str) -> str:
 
 
 def transform_skills(plugin_root: Path) -> int:
-    """Transform all markdown files across the 12 skills cleanly (preserve handoff-schema.json)."""
+    """Transform all markdown files across the 5 AGY-Native skills cleanly."""
     skills_dir = plugin_root / "skills"
     changed = 0
     for md in sorted(skills_dir.rglob("*.md")):
@@ -136,50 +110,44 @@ def transform_skills(plugin_root: Path) -> int:
     return changed
 
 
+def _format_agent_frontmatter(meta: Dict[str, object]) -> str:
+    """Render Antigravity YAML frontmatter block for one v2 subagent."""
+    tools_yaml = ", ".join(meta["tools"])  # type: ignore[arg-type]
+    return (
+        "---\n"
+        f"name: {meta['name']}\n"
+        f"description: {meta['description']}\n"
+        f"tools: [{tools_yaml}]\n"
+        f"model: {meta['model']}\n"
+        "mainAgent: false\n"
+        "subagent: true\n"
+        "---\n\n"
+    )
+
+
+def _strip_frontmatter(raw: str) -> str:
+    """Return markdown body without leading YAML frontmatter."""
+    if raw.startswith("---\n"):
+        end = raw.find("\n---\n", 4)
+        if end > 0:
+            return raw[end + 5:]
+    return raw
+
+
 def transform_agents(plugin_root: Path) -> int:
-    """Rewrite all 8 agents/tdq-*.md to valid Antigravity 2.0 frontmatter & tool names."""
+    """Rewrite all 4 AGY-Native agents/tdq-*.md with valid frontmatter and read-only reviewer."""
     agents_dir = plugin_root / "agents"
     converted = 0
     for md in sorted(agents_dir.glob("tdq-*.md")):
         meta = AGENT_FRONTMATTERS.get(md.name)
         if not meta:
             continue
-        raw = read_utf8(md)
-        body = raw
-        if raw.startswith("---\n"):
-            end = raw.find("\n---\n", 4)
-            if end > 0:
-                body = raw[end + 5:]
-        body = _rewrite_skill_text(body)
-        tools_yaml = ", ".join(meta["tools"])  # type: ignore[arg-type]
-        fm = (
-            "---\n"
-            f"name: {meta['name']}\n"
-            f"description: {meta['description']}\n"
-            f"tools: [{tools_yaml}]\n"
-            f"model: {meta['model']}\n"
-            "---\n\n"
-        )
-        # Explicit host enforcement notice matching bash_gate/edit_gate guards.
-        if md.name in _STRICT_READONLY_AGENTS:
+        body = _rewrite_skill_text(_strip_frontmatter(read_utf8(md))).lstrip()
+        if md.name in _STRICT_READONLY_AGENTS and "NO edit_file|write_file|run_command" not in body:
             body += (
-                "\n> **Host Enforcement:** Write tools are omitted and shell mutations "
-                "are blocked by TDQ `bash_gate.py` (`[TDQ:READONLY]`).\n"
+                "\n> **Host Enforcement:** Strictly read-only (`NO edit_file|write_file|run_command`).\n"
             )
-        elif md.name in _SCOPED_INVESTIGATION_AGENTS:
-            body += (
-                "\n> **Host Enforcement (`[TDQ:SCOPED-WRITE]`):** Writes are strictly scoped "
-                "to assigned shards under `docs/tdq/artifacts/<active_slug>/` (`.md`/`.json`/`.jsonl`, "
-                "excluding `evidence*`, `trial_*.json`, `rec_*.json`) and flat `docs/tdq/research/<slug>*.md`. "
-                "Source/test/plan/spec/state edits and shell mutations are blocked (`[TDQ:READONLY]`).\n"
-            )
-        elif md.name == "tdq-qc-tester.md":
-            body += (
-                "\n> **Host Enforcement:** Writes are strictly scoped to `docs/tdq/qc/*.md` "
-                "and source/test/plan/spec/state edits or shell mutations are blocked by TDQ "
-                "`edit_gate.py` / `bash_gate.py` (`[TDQ:QC-SCOPED]`).\n"
-            )
-        write_utf8(md, fm + body.lstrip())
+        write_utf8(md, _format_agent_frontmatter(meta) + body)
         converted += 1
     return converted
 
