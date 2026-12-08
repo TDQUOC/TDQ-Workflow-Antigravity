@@ -79,7 +79,7 @@ def generate_hooks_json(plugin_root: Path, bin_cmd: str | None = None) -> None:
     resolved_bin = bin_cmd if bin_cmd else _default_dispatch_bin()
     pre_tool_entries = (
         (
-            "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|ask_question",
+            "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|ask_question|swarm|invoke_subagent|define_subagent",
             "PreToolUse --profile guided --edit-guard",
         ),
         (
@@ -87,7 +87,7 @@ def generate_hooks_json(plugin_root: Path, bin_cmd: str | None = None) -> None:
             "PreToolUse --profile guided --shell-guard",
         ),
         (
-            "mcp_.*(delete|remove|drop|destroy|purge|truncate|wipe|reset|deploy|push|exec|execute|run|start_lsp|blast_radius)|call_mcp_tool",
+            "mcp_.*|call_mcp_tool",
             "PreToolUse --profile guided --mcp-guard",
         ),
     )
@@ -143,89 +143,124 @@ def generate_mcp_config(plugin_root: Path) -> None:
     write_utf8(plugin_root / "mcp_config.json", json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
 
 
+_AGENTS_MD_V2 = """# TDQ Workflow — AGY-Native v2.4.1
+
+> Soul: **chất lượng > runtime > context cost** <!-- i18n-allow: canonical Soul line --> · Source of Truth: `skills/tdq-deep/references/soul.md`
+
+## 1. Three Lanes (Pick Fast, Escalate Safely)
+- **Zero-Ceremony Fast Path** (NO `tdq state init`, NO spec/plan):
+  - Clear prompt needing zero user decisions AND `<= 2` files, `<= 30` LOC diff (or pure Q&A/read/status).
+  - **Exclusions & Escape:** Ambiguity/user choices, auth/security, billing, DB schema, public API, multi-module refactor, or `investigate` MUST open Express/Deep; if ambiguity or scope breaks mid-edit, stop and escalate.
+- **Express Lane** (`tdq state init <slug> quick`): > 2 files or > 30 LOC -> `set phase=analyze` -> brief + mini-plan -> `[chat approve]` -> implement -> QC -> report.
+- **Deep Path** (`tdq state init <slug> full` via `tdq-deep`): features, refactors, investigations, or excluded domains -> `analyze -> spec -> [chat approve] -> plan -> [chat approve] -> implement -> qc -> report`.
+
+**Routing Examples**
+- **RIGHT:** "Rename `cnt` to `count` in `util.py` (1 file, 6 LOC)" -> clear prompt, Fast Path edit + test.
+- **WRONG:** "Improve auth UX" (ambiguous) or "Add OAuth JWT + DB migration" -> Fast Path (MUST open Deep Path).
+
+## 2. Six Core Invariants
+1. Never enter `/plan` mode. Use `ask_question` for 1+ clarifying interview rounds in `analyze` or when ambiguity appears. At `quick`/`spec`/`plan`/`commit` approval gates, post summary + links in plain chat and STOP (never call `ask_question` for approval). Run `implement`/`qc` E2E 1-turn; never call `ask_question` except 4 `pause --loai` kinds.
+2. Mutate state ONLY via `tdq state` (fallback: `scripts/tdq_state.py`); never hand-edit `state.json`, `STATE.md`, or `.tdq-runtime/**`.
+3. Never force-push (`--force`), use AI branch prefixes (`claude`/`gemini`/`antigravity`/`codex`), or add `Co-Authored-By:` trailers.
+4. Keep code clean (`<= 50` LOC/fn, no swallowed errors, `TDQ_LOG=0` disables stderr log, real `red->green` tests); preserve Clean Architecture.
+5. **Research anytime (`analyze`/`spec`/`plan`):** 3-tier code search (`LSP -> Grep -> Graphify`) + web/docs MCP (`tdq mcp approve --server <name>`). Run `tdq skill --match` before acting.
+6. Concurrent writers MUST use `Workspace: branch` (never `share`). Keep chat & Zone-1 plain-language (BLUF, Before->After, Mermaid, 3-5 numbered expand topics, Tailscale/LAN URL beside `.html`/`.md`; `➤ · — → – …` only, no emojis).
+"""
+
+_DOMAIN_DEEP_WORKFLOW_BODY = """# Domain Rule: TDQ Deep Path Lifecycle & Quality
+
+## 1. Phase Sequence, Research, Interview & E2E Execution
+- **Init & Analyze:** After `tdq state init <slug> <full|quick>` and opening the branch, run `tdq state set phase=analyze` (`quick_analyze` on `quick`); never remain `phase=idle`.
+- **Lanes:** Full runs `analyze -> spec -> [chat approve spec] -> plan -> [chat approve plan] -> implement -> qc -> report -> [chat commit]`. Express (`quick`) uses brief + `<= 60`-line `# QUICK` mini-plan (`quick_analyze -> [chat approve quick] -> implement -> qc -> report`); `approve quick` runs lightweight `R14` and skips `--type flow`.
+- **Research (`analyze`/`spec`/`plan`):** Run `tdq skill --match "<task>" --files ... --json` first (`tdq-deep/references/analyze-research.md`). Search `LSP -> Grep -> Graphify`, launch read-only `tdq-explorer` or use `tavily-primary` / `search_web` / `chrome-devtools`, saving notes to `docs/tdq/research/<slug>.md` (`<= 1,500`-char digest).
+- **Interview vs Plain-Chat Gates (`tdq-deep/references/interview.md`):** Use `ask_question` in `analyze` (collapsing Tier-1, `muc_qc`, Swarm) or on new ambiguity. NEVER call `ask_question` at approval gates (`quick`, `spec`, `plan`, `commit`); post summary + links in plain chat, STOP, then run `tdq state approve <target> --by "<reply>"`.
+- **Opt-In Antigravity Swarm Prompt:** At `analyze` (`full`) start, if `swarm.ask_on_open` is `true` (`swarm.ask_lanes` excludes `quick`) and no Swarm is active (NEVER ask on Fast Path `<= 2` files / `<= 30` LOC; skip if `/swarm` was already invoked), offer opt-in in `ask_question`; if declined, NEVER call any `swarm` tool; if accepted, follow `tdq-deep/references/swarm-orchestration.md`.
+- **Plan Mode Default:** `approve plan --by "<reply>"` settles `implement_mode` from `--mode`, state, or Plan `Mode thực thi:` (`main|subagent`). Only if unset everywhere does state enter `phase="mode"`: run `tdq state modes --json`, ask in plain chat, STOP, then re-run `approve plan --mode <mode> --by "<reply>"`. <!-- i18n-allow -->
+- **One-Turn E2E & Recovery (`tdq-deep/references/build-quality.md`):** Run `implement -> qc (<= 3` rounds) `-> report` continuously. Pause ONLY via `tdq state pause --loai <kind>` (`mat-truy-cap`, `pha-huy`, `dau-vao-user`, `tran-qc`). Run `tdq state lech add` on metric slips, `tdq state escalate-to-build` before code edits from `investigate`, and `tdq state reset-breaker` after fixing root causes.
+- **Master Lock & Finish:** Update `docs/tdq/models/registry/` and run `tdq archify sync-master` (`0` gaps/errors) before QC PASS when altering core modules, CLI, hooks, rules, or skills. Run `tdq finish` and verify a clean git tree before Done.
+
+## 2. Clean Code & Two-Zone Presentation
+- **`TDQ:GON` (`tdq-deep/references/soul.md`):** Read targeted ranges, reuse helpers, keep functions `<= 50` LOC (`cyc <= 10`, `cog <= 15`), fail closed, toggle logs via `TDQ_LOG=0`, write real `red -> green` tests, and cap digests at `<= 1,500` chars.
+- **Zone 1 & `presentation-standards.md` (`TDQ-PRES-1..6`):** Auto-transform `quick`, `spec`, `plan`, `report`, and `investigate` into plain `doc_lang` prose (BLUF, Before -> After + Mermaid, `0` raw paths/flags/rules in Layer 1, explicit risks). End with **3–5 numbered expansion topics** (`Muốn hiểu sâu thêm?` / `Want to dive deeper?`), expanding `Layer 2a` before `Layer 2b`. <!-- i18n-allow: canonical Vietnamese footer heading -->
+- **Archify, Side-by-Side URLs & Reports:** Default builds/reports to `--type drilldown` (Master Portal uses `master_pipeline_flow` at `root_flows[0]`, `0` orphans). Run `tdq doc url <files>` for every `.md`/`.html` reference to place Tailscale/LAN URLs beside `file:///`. Reports require 4 sections (**Trước request / Before Request**, **Sau request / After Request**, **Đã test gì / What Was Tested**, **Kết quả test / Test Result**) plus paired Archify HTML. <!-- i18n-allow: canonical 4-section report headings -->"""
+
+_LANG_RULE_SPECS = (
+    ("lang-python.md", "**/*.py",
+     "Python coding conventions for UTF-8 I/O, Windows subprocess hygiene, type annotations, and atomic writes.",
+     "Python Rules (PEP 8 / UTF-8 / Stdlib & Logging)",
+     "- Import `utf8_io` or pass `encoding='utf-8'` on every file open.\n"
+     "- Set `creationflags=subprocess.CREATE_NO_WINDOW` on Windows subprocess calls; never use `shell=True` with untrusted inputs.\n"
+     "- Annotate boundary functions, keep functions <= 50 lines, wrap atomic writes cleanly with retry on Windows `PermissionError`."),
+    ("lang-typescript.md", "**/*.ts, **/*.tsx, **/*.js, **/*.jsx",
+     "TypeScript and JavaScript rules for LSP symbol queries, strict boundary typing, and resource disposal.",
+     "TypeScript & JS Rules",
+     "- Call `open_document` via LSP before symbol queries on TS/JS projects.\n"
+     "- Keep strict types (`no any` in new contracts), validate runtime JSON schemas at module boundaries, dispose listeners cleanly."),
+    ("lang-go.md", "**/*.go",
+     "Go engineering rules requiring explicit error handling and cohesive race-tested packages.",
+     "Go Rules",
+     "- Handle all returned errors explicitly (`if err != nil`); never discard errors silently with `_`.\n"
+     "- Run `go test ./...` per task; keep packages cohesive and race-clean (`-race` in QC)."),
+    ("lang-rust.md", "**/*.rs",
+     "Rust production safety rules enforcing Result error propagation and cargo check/test verification.",
+     "Rust Rules",
+     "- Avoid `.unwrap()` / `.expect()` in library or production paths; propagate `Result<T, E>` with clear context.\n"
+     "- Run `cargo check` and targeted `cargo test` on every task transition."),
+    ("lang-csharp.md", "**/*.cs",
+     "C#/.NET safety conventions (nullable types, CancellationToken async patterns, IDisposable cleanup).",
+     "C# / .NET Rules",
+     "- Respect nullable reference types, `async`/`await` with `CancellationToken` propagation, and `using` disposal for unmanaged handles."),
+    ("lang-sql-migration.md", "**/*.sql",
+     "SQL and database migration guardrails preventing unconfirmed destructive DDL operations.",
+     "SQL & Migration Safety",
+     "- Wrap DDL/data migrations cleanly; never emit destructive `DROP`/`TRUNCATE` without explicit `pha-huy` pause confirmation."),
+    ("lang-shell-powershell.md", "**/*.ps1, **/*.sh",
+     "Windows PowerShell 5.1 and POSIX shell compatibility rules preferring UTF-8 and Python CLIs.",
+     "Windows PowerShell 5.1 & Shell Rules",
+     "- Prefer PowerShell 5.1 compatible syntax (`;` separators, `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`, no `&&` assumptions in PS 5.1) or Python stdlib CLIs (`py -3`)."),
+)
+
+_DOMAIN_RULE_SPECS = (
+    ("domain-deep-workflow.md",
+     "When opening, specifying, planning, implementing, or reporting any TDQ Express or Deep Path request in Antigravity.",
+     _DOMAIN_DEEP_WORKFLOW_BODY),
+    ("domain-mcp-first.md",
+     "Activate when choosing MCP tools (LSP, Chrome DevTools, Tavily), web research, browser UI checks, Archify diagrams, or companion add-ons.",
+     "# Domain Rule: MCP-First & Antigravity Companion Extensions\n\n"
+     "- Prioritize MCP tools over shell workarounds: `lsp` (agent-lsp semantic navigation), `chrome-devtools` (E2E browser inspection), `tavily-primary` (external web search).\n"
+     "- **Research Anytime (`analyze`, `spec`, `plan`):** Combine 3-tier codebase search (`LSP -> Grep -> Graphify`), external web/docs research (`tavily-primary` / `search_web` / official docs), and `chrome-devtools` MCP (`take_snapshot` / network / console) for dynamic SPAs. Offload heavy findings into `docs/tdq/research/<slug>.md` with a concise digest (`<= 1,500` chars).\n"
+     "- Check real MCP tool inventory and connectivity before falling back to scripts; trust external write/destructive MCP servers per user via `tdq mcp approve --server <name>` (`~/.tdq/mcp-policy.json`).\n"
+     "- Companion add-ons via `tdq` / `scripts/`: Archify (`tdq archify`) for Spec/Report HTML, Graphify (`tdq graphify`) for blast-radius graphs, Caveman CCR (`tdq ccr`) for >32 KB data/DOM offload, Vision Diff (`tdq_vision_diff.py`) for pixel comparisons, and RTK auto-compression (`rtk recall <hash>` / `rtk bypass <cmd>`)."),
+    ("domain-git-safety.md",
+     "Always check when creating git branches, worktrees, commits, merges, or cleanup commands in TDQ Workflow.",
+     "# Domain Rule: Git Isolation & Forbidden Prefixes\n\n"
+     "- NEVER start branch or worktree names with `claude`, `antigravity`, `gemini`, or `codex`.\n"
+     "- NEVER include `Co-Authored-By:` or AI attribution trailers in commit messages.\n"
+     "- On Windows, pass `-c core.longpaths=true` when creating deep worktrees under `.tdq-worktrees/`. Only auto-carry clean docs (`docs/**`, `*.md`, `logs/**`, `graphify-out/**`)."),
+)
+
+
+def _write_lang_rules(rules_dir: Path) -> None:
+    """Write the 7 glob-triggered language rules with YAML descriptions."""
+    for fname, globs, desc, title, body in _LANG_RULE_SPECS:
+        content = make_rule_markdown(fname, {"trigger": "glob", "globs": globs, "description": desc}, f"# {title}\n\n{body}")
+        write_utf8(rules_dir / fname, content)
+
+
+def _write_domain_rules(rules_dir: Path) -> None:
+    """Write model-decision domain rules including slimmed domain-deep-workflow.md."""
+    for fname, desc, body in _DOMAIN_RULE_SPECS:
+        content = make_rule_markdown(fname, {"trigger": "model_decision", "description": desc}, body)
+        write_utf8(rules_dir / fname, content)
+
+
 def generate_two_tier_rules(plugin_root: Path) -> None:
-    """Generate Tier-1 AGENTS.md (< 24KB) and Tier-2 glob/model_decision rules/."""
+    """Generate Tier-1 AGENTS.md (<= 2,500 B) and Tier-2 glob/model_decision rules/."""
     rules_dir = plugin_root / "rules"
     rules_dir.mkdir(parents=True, exist_ok=True)
-
-    agents_md = """# TDQ Workflow — Google Antigravity Core Rules (Soul & Constitution)
-
-> Soul: **chất lượng > runtime > context cost** <!-- i18n-allow: canonical Soul line --> · Source of Truth: `skills/tdq-conventions/references/soul.md`
-
-## 1. Mandatory Entry & Phase Sequence
-- **Every user request MUST begin with `tdq-intake`** (`skills/tdq-intake/SKILL.md`). NEVER switch into harness `EnterPlanMode` on your own (`[TDQ:NO-PLAN-MODE]`).
-- Full pipeline: `analyze -> spec -> [approve spec] -> plan -> [approve plan] -> mode -> implement (red -> green per task) -> qc -> report -> [set phase=idle]`.
-- Express lane (`quick`): `analyze -> quick_analyze -> mini-plan -> [approve quick] -> implement -> report -> [set phase=idle]`.
-- Native Question UI First: Prefer `ask_question` for all questions and approval gates (print concise summary + link in chat first on document gates); fall back to numbered chat options (`1a 2b 3c`) on CLI hosts without popup UI. Use `--by "<exact user choice/words>"` when recording approvals via CLI; `[TDQ:ASK]` soft-reminds (never blocks) if called mid-implement/qc without `pause --loai`.
-- All Python helpers use `python3 -X utf8 "<plugin_dir>/scripts/<script>.py"` on macOS/Linux or `py -3 -X utf8 "<plugin_dir>/scripts/<script>.py"` on Windows.
-
-## 2. Clean Code Invariants & 7-Rung `TDQ:GON` Ladder
-Before creating any symbol, file, or test: climb the 7-rung ladder (`skills/tdq-build/references/rules/chung.md`):
-1. Read exact line ranges (`read_file` with `StartLine`/`EndLine`); never invent signatures or read whole huge files unnecessarily.
-2. Delete dead code instead of commenting it out; reuse existing helpers before adding new ones.
-3. Keep functions <= 50 lines, shallow nesting with early returns, zero duplicated blocks.
-4. No silent fallbacks or swallowed errors — fail closed on invariant checks; surface real diagnostics.
-5. **Triage Before Touch** (Clean Architecture Refactor Exemption): understand design intent before editing; do NOT flatten structured layers just to minimize diff lines.
-6. Every built artifact MUST include default-on timestamped stderr/file logging (`TDQ_LOG=0` toggles off) and real behavior tests (`red -> green`).
-7. Digest cap `<= 1,500 chars` in subagent reports & chat updates; detailed evidence goes to `docs/tdq/reports/<slug>.md` or `docs/tdq/qc/<slug>.md`.
-
-## 3. 3-Tier Search & MCP-First Autonomy
-- Start code sessions with `start_lsp` (and `open_document` for TS/JS) to unlock `Grep`/`run_command` search quotas.
-- Order: **LSP** (`find_symbol`, `find_references`, `go_to_definition`) -> **Grep/ripgrep** (exact literals) -> **Graphify** (`graphify query`, blast radius).
-- **MCP-First**: Check real tool inventory & connectivity before falling back to scripts.
-- **LSP-Autonomy**: Decide `--bo-qua-lsp "<reason>"` autonomously for pure doc/research requests; never interrupt the user for LSP permission prompts when diagnostics suffice.
-- Never claim `Done` before working log (`docs/workinglog/YYYY-MM-DD.md`), plan ticks (`- [x] **T...**`), real tests, and clean git working tree (only whitelisted docs auto-carry).
-
-## 4. User-Facing Presentation & 6-Symbol Whitelist
-- Whitelisted symbols in user-facing blocks: `➤`, `·`, `—`, `→`, `–`, `…` (emojis and box-drawing characters are strictly banned per `user-facing-block-vi-du.md`).
-- Default plain-language narrative across `spec`, `plan`, and `report` (chat + top markdown summary): lead with a concise Before -> After -> Result arc anyone grasps in 10-15s without middle-dot packed lines (`user-facing-block.md`).
-- Reports require 4 sections: **Before Request**, **After Request**, **What Was Tested**, **Test Result** + Archify HTML (`docs/tdq/reports/<slug>.html`).
-- RTK CLI compression: when `rtk` rewrites noisy command output, recover lossless lines via `rtk recall <hash>`; need an explicit unfiltered pass → use `rtk bypass <cmd>`.
-- Caveman CCR & Compact Handoff: offload >32 KB data/DOM via `tdq_ccr.py summarize` (lossless `retrieve <id>`); keep subagent notes to `path:line — symbol — note`.
-"""
-    write_utf8(rules_dir / "AGENTS.md", agents_md)
-
-    lang_specs = [
-        ("lang-python.md", "**/*.py", "Python Rules (PEP 8 / UTF-8 / Stdlib & Logging)",
-         ("- Import `utf8_io` or pass `encoding='utf-8'` on every file open.\n"
-          "- Set `creationflags=subprocess.CREATE_NO_WINDOW` on Windows subprocess calls; never use `shell=True` with untrusted inputs.\n"
-          "- Annotate boundary functions, keep functions <= 50 lines, wrap atomic writes cleanly with retry on Windows `PermissionError`.")),
-        ("lang-typescript.md", "**/*.ts, **/*.tsx, **/*.js, **/*.jsx", "TypeScript & JS Rules",
-         ("- Call `open_document` via LSP before symbol queries on TS/JS projects.\n"
-          "- Keep strict types (`no any` in new contracts), validate runtime JSON schemas at module boundaries, dispose listeners cleanly.")),
-        ("lang-go.md", "**/*.go", "Go Rules",
-         ("- Handle all returned errors explicitly (`if err != nil`); never discard errors silently with `_`.\n"
-          "- Run `go test ./...` per task; keep packages cohesive and race-clean (`-race` in QC).")),
-        ("lang-rust.md", "**/*.rs", "Rust Rules",
-         ("- Avoid `.unwrap()` / `.expect()` in library or production paths; propagate `Result<T, E>` with clear context.\n"
-          "- Run `cargo check` and targeted `cargo test` on every task transition.")),
-        ("lang-csharp.md", "**/*.cs", "C# / .NET Rules",
-         "- Respect nullable reference types, `async`/`await` with `CancellationToken` propagation, and `using` disposal for unmanaged handles."),
-        ("lang-sql-migration.md", "**/*.sql", "SQL & Migration Safety",
-         "- Wrap DDL/data migrations cleanly; never emit destructive `DROP`/`TRUNCATE` without explicit `pha-huy` pause confirmation."),
-        ("lang-shell-powershell.md", "**/*.ps1, **/*.sh", "Windows PowerShell 5.1 & Shell Rules",
-         "- Prefer PowerShell 5.1 compatible syntax (`;` separators, `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`, no `&&` assumptions in PS 5.1) or Python stdlib CLIs (`py -3`)."),
-    ]
-    for fname, globs, title, body in lang_specs:
-        content = make_rule_markdown(fname, {"trigger": "glob", "globs": globs}, f"# {title}\n\n{body}")
-        write_utf8(rules_dir / fname, content)
-
-    domain_specs = [
-        ("domain-mcp-first.md",
-         "When choosing tools for web research, browser testing, code navigation, AST architecture diagrams, or external integrations.",
-         "Domain Rule: MCP-First & Companion Extensions",
-         ("- Prioritize MCP tools over shell workarounds: `lsp` (65 tools via agent-lsp), `chrome-devtools` (E2E browser inspection), `tavily-primary` (external web search).\n"
-          "- Use Archify (`tdq_archify.py`) for Spec preview & Report HTML manifests, Graphify (`tdq_graphify.py`) for blast-radius graphs, Vision Diff (`tdq_vision_diff.py`) for pixel comparisons, and Codex CLI (`tdq_codex.py`) when `--mode codex` is active.")),
-        ("domain-git-safety.md",
-         "When creating branches, worktrees, commits, merges, or running git cleanup operations in TDQ Workflow.",
-         "Domain Rule: Git Isolation & Forbidden Prefixes",
-         ("- NEVER start branch or worktree names with `claude`, `antigravity`, `gemini`, or `codex`.\n"
-          "- NEVER include `Co-Authored-By:` or AI attribution trailers in commit messages.\n"
-          "- On Windows, pass `-c core.longpaths=true` when creating deep worktrees under `.tdq-worktrees/`. Only auto-carry clean docs (`docs/**`, `*.md`, `logs/**`, `graphify-out/**`).")),
-    ]
-    for fname, desc, title, body in domain_specs:
-        content = make_rule_markdown(fname, {"trigger": "model_decision", "description": desc}, f"# {title}\n\n{body}")
-        write_utf8(rules_dir / fname, content)
+    write_utf8(rules_dir / "AGENTS.md", _AGENTS_MD_V2)
+    _write_lang_rules(rules_dir)
+    _write_domain_rules(rules_dir)
 
 
 def generate_manifest_and_readme(plugin_root: Path, upstream_sha: str) -> None:
@@ -249,10 +284,10 @@ def generate_manifest_and_readme(plugin_root: Path, upstream_sha: str) -> None:
     write_utf8(plugin_root / "manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
     readme = (
         f"# TDQ Workflow (`tdq-workflow-agy`) — Google Antigravity Native Plugin (`v{PLUGIN_VERSION}`)\n\n"
-        "Spec-driven engineering workflow compiled for Google Antigravity (`agy`).\n"
-        "Forked and improved from upstream [TDQ-Workflow](https://github.com/TDQUOC/TDQ-Workflow.git) (`v0.97.0` @ `b423ee06`). Details: `UPSTREAM-TRACE.md`.\n\n"
-        "- **Hooks:** `hooks.json` at plugin root (`SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, `PostInvocation`, `Stop`).\n"
-        "- **Rules:** 2-tier `rules/AGENTS.md` + `rules/lang-*.md` (`glob`) + `rules/domain-*.md` (`model_decision`).\n"
+        "Spec-driven engineering workflow compiled exclusively for Google Antigravity (`agy`).\n"
+        "Forked and improved from upstream [TDQ-Workflow](https://github.com/TDQUOC/TDQ-Workflow.git). Details: `UPSTREAM-TRACE.md`.\n\n"
+        "- **Hooks (`O(1)` Rust `tdq-dispatch`):** `hooks.json` at plugin root (`SessionStart`, `PreToolUse`, `Stop`).\n"
+        "- **Rules:** 2-tier `rules/AGENTS.md` (`<= 2,500 B`) + `rules/lang-*.md` (`glob`) + `rules/domain-*.md` (`model_decision`).\n"
         f"- **Skills ({len(skills)}):** {', '.join(skills)}.\n"
         f"- **Subagents ({len(agents)}):** {', '.join(agents)}.\n"
         "- **MCP:** `lsp` (`agent-lsp`), `chrome-devtools`, `tavily-primary`.\n"

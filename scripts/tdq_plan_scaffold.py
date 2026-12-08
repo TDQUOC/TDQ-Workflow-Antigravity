@@ -2,10 +2,11 @@
 """Static AST/spec scaffolder, card emitter, plan verifier, and wave checker (stdlib only).
 
 Sub-modes (CLI):
-    --files <path...> [--refs <path...>] [--from-spec <spec.md>]
-    --emit-cards [<plan.md>] [--files ...] [--refs ...] [--from-spec <spec.md>]
+    --files <path...> [--refs <path...>] [--from-spec <spec.md>] [--summary] [--allow-empty-3c]
+    --emit-cards [<plan.md>] [--files ...] [--refs ...] [--from-spec <spec.md>] [--summary] [--allow-empty-3c]
     --verify-plan <plan.md> [--from-spec <spec.md>] [--root <dir>]
     --check-wave <plan.md> [--root <dir>]
+    --check-all <plan.md> [--from-spec <spec.md>] [--root <dir>]
 
 Env: TDQ_LOG=0 disables ISO-timestamped stderr logs (enabled by default).
 """
@@ -13,7 +14,10 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
 import hashlib
+import io
+import json
 import os
 import re
 import sys
@@ -86,6 +90,16 @@ _TIER1_FORBIDDEN_RE = re.compile(
     r"(?:^|[^a-z0-9])(?:force|co-author|co_author|delete-main|delete-branch|curl)(?:$|[^a-z0-9])"
 )
 _PROTECTED_EMPTY_INDICATORS = frozenset({"không có", "(không có)", "none", "(none)"})  # i18n-allow
+OPT_V242_MOC = "2026-12-08-2113"
+SUMMARY_MAX_SYMS = 8
+SUMMARY_MAX_SIG_LEN = 100
+_H2_3B_RE = re.compile(r"^##\s+3\s*b\b", re.IGNORECASE)
+_SHELL_ENV_PREFIX_RE = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|\"[^\"]*\"|\S*)\s+)+")
+_SHELL_C_RE = re.compile(r"^(?:(?:ba|z)?sh)\s+-c\s+(['\"])(.*)\1$", re.DOTALL)
+_PY_NOOP_RE = re.compile(r"^(?:python3?|py\s+-3)\s+-c\s+(['\"])\s*(?:pass|exit\(0\))?\s*\1$")
+_OWN_TASK_ID_RE = re.compile(r"(?:T|QC)\d+(?:\.\d+[A-Za-z]?|[A-Za-z])?")
+_PRODUCES_CI_RE = re.compile(r"\bproduces\s*:", re.IGNORECASE)
+_CONSUMES_CI_RE = re.compile(r"\bconsumes\s*:", re.IGNORECASE)
 
 
 class ScaffoldError(Exception):
@@ -109,7 +123,10 @@ def _err(message: str) -> None:
 
 
 def _norm(path: str) -> str:
-    return path.replace("\\", "/").lstrip("./")
+    s = path.replace("\\", "/")
+    while s.startswith("./"):
+        s = s[2:]
+    return s
 
 
 def _is_file_like(token: str) -> bool:
@@ -168,6 +185,45 @@ def _resolve_path(path_str: str, root_dir: str) -> str:
         return candidate
     cwd_candidate = os.path.abspath(path_str)
     return cwd_candidate if os.path.exists(cwd_candidate) else candidate
+
+
+def _slug_at_least_v242(path: str) -> bool:
+    """Return True when the document basename starts with YYYY-MM-DD-HHMM >= OPT_V242_MOC."""
+    ten = os.path.basename(path)
+    return bool(re.match(r"^\d{4}-\d{2}-\d{2}-\d{4}", ten)) and ten[:15] >= OPT_V242_MOC
+
+
+def _read_doc_lang(root: str) -> str:
+    """Read `doc_lang` from enclosing `docs/tdq/state.json`, defaulting to 'vi'."""
+    cur = os.path.abspath(os.environ.get("TDQ_PROJECT_DIR") or root or ".")
+    while True:
+        state_path = os.path.join(cur, "docs", "tdq", "state.json")
+        if os.path.isfile(state_path):
+            try:
+                with open(state_path, encoding="utf-8") as fh:
+                    lang = (json.load(fh).get("doc_lang") or "vi").strip().lower()
+                return lang or "vi"
+            except (OSError, ValueError, AttributeError):
+                return "vi"
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            return "vi"
+        cur = parent
+
+
+def _resolve_plan_spec_path(
+    plan_lines: Sequence[str], abs_plan: str, root: str, spec_path: Optional[str]
+) -> Optional[str]:
+    """Resolve spec path from explicit `--from-spec` or plan header `Spec:` link."""
+    if spec_path:
+        return _resolve_path(spec_path, root)
+    for line in plan_lines[:15]:
+        m_spec = re.search(r"Spec:\s*([^\s·]+)", line)
+        if m_spec:
+            cand = os.path.normpath(os.path.join(os.path.dirname(abs_plan), m_spec.group(1)))
+            if os.path.isfile(cand):
+                return cand
+    return None
 
 
 # ------------------------------------------------------------------ symbol extraction
@@ -452,16 +508,83 @@ def _match_contracts_for_file(rel_path: str, contracts: Sequence[Dict[str, Any]]
     return by_base or [c for c in contracts if not c["file"]]
 
 
-def _load_contracts_or_fail(spec_path: Optional[str], root: str) -> List[Dict[str, Any]]:
-    if not spec_path:
+def _parse_3b_table_row(line: str) -> Optional[Dict[str, Any]]:
+    cells = [c.strip() for c in line.strip().strip("|").split("|")]
+    if len(cells) < 4 or set(cells[0]) <= {"-", ":", " "}:
+        return None
+    vhdr = cells[2].replace("*", "").strip().lower()
+    if vhdr in ("phán quyết", "verdict"):  # i18n-allow
+        return None
+    verdict = cells[2].replace("*", "").strip().upper()
+    if verdict not in ("DÙNG", "USE"):  # i18n-allow
+        return None
+    skill = cells[0].replace("*", "").strip().strip("`")
+    if not skill:
+        return None
+    source = cells[1].strip()
+    where = " ".join(cells[3].strip().split())
+    is_mcp = "mcp" in source.lower() or "(mcp)" in cells[0].lower()
+    return {"skill": skill, "source": source, "where": where, "is_mcp": is_mcp}
+
+
+def parse_spec_3b_use_rows(spec_path: str) -> List[Dict[str, Any]]:
+    """Extract §3b DÙNG/USE capability rows from a spec markdown file."""  # i18n-allow
+    if not os.path.isfile(spec_path):
         return []
+    with open(spec_path, encoding="utf-8", errors="replace") as fh:
+        lines = fh.read().splitlines()
+    collecting, fence = False, None
+    rows: List[Dict[str, Any]] = []
+    seen: Set[str] = set()
+    for line in lines:
+        fence, toggled = tdq_team._update_fence(fence, line)
+        if toggled or fence is not None:
+            continue
+        stripped = line.strip()
+        if not collecting:
+            collecting = bool(_H2_3B_RE.match(stripped))
+            continue
+        if re.match(r"^##\s+", stripped):
+            break
+        if stripped.startswith("|"):
+            parsed = _parse_3b_table_row(stripped)
+            if parsed and parsed["skill"] not in seen:
+                seen.add(parsed["skill"])
+                rows.append(parsed)
+    return rows
+
+
+def _all_targets_existing_or_test(target_files: Sequence[str], root: str) -> bool:
+    if not target_files:
+        return True
+    return all(os.path.isfile(_resolve_path(f, root)) or _is_test_path(f) for f in target_files)
+
+
+def _load_contracts_or_fail(
+    spec_path: Optional[str],
+    root: str,
+    target_files: Sequence[str] = (),
+    allow_empty_3c: bool = False,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    if not spec_path:
+        return [], []
     abs_spec = _resolve_path(spec_path, root)
     if not os.path.isfile(abs_spec):
         raise ScaffoldError(f"Spec file not found for --from-spec (§3c): {spec_path}")
     contracts = parse_spec_contracts(abs_spec)
+    use_skills = parse_spec_3b_use_rows(abs_spec)
     if not contracts:
-        raise ScaffoldError(f"Spec §3c has no interface/signature contracts in --from-spec: {spec_path}")
-    return contracts
+        post_cutoff = _slug_at_least_v242(abs_spec)
+        if allow_empty_3c or (post_cutoff and _all_targets_existing_or_test(target_files, root)):
+            _log(f"WARN: Spec §3c has 0 parsed AST/interface contracts in {spec_path}; continuing")
+        elif post_cutoff:
+            raise ScaffoldError(
+                f"Spec §3c has no interface/signature contracts for missing Greenfield file(s) "
+                f"in --from-spec: {spec_path} (pass --allow-empty-3c to override)"
+            )
+        else:
+            raise ScaffoldError(f"Spec §3c has no interface/signature contracts in --from-spec: {spec_path}")
+    return contracts, use_skills
 
 
 def _inspect_target_file(
@@ -491,11 +614,99 @@ def _inspect_ref_file(rel: str, root: str, contracts: Sequence[Dict[str, Any]]) 
     return {"path": _norm(rel), "confidence": "HIGH", "sigs": [c["sig"] for c in matched[:3]]}
 
 
-def _extract_dep_text(task: tdq_team.Task) -> str:
+def _extract_dep_text(task: tdq_team.Task, doc_lang: str = "vi") -> str:
+    default_none = "Không" if doc_lang.startswith("vi") else "None"  # i18n-allow
     for line in task.text[1:]:
         if line.strip().startswith(tdq_team.NHAN_CAN):
-            return line.split(":", 1)[1].strip() or "Không"  # i18n-allow
-    return "Không"  # i18n-allow
+            return line.split(":", 1)[1].strip() or default_none
+    return default_none
+
+
+def _truncate_sig(sig: str, max_len: int = SUMMARY_MAX_SIG_LEN) -> str:
+    clean = " ".join(sig.split())
+    return clean if len(clean) <= max_len else clean[: max_len - 3].rstrip() + "..."
+
+
+def _select_summary_symbols(syms: Sequence[Dict[str, Any]], cap: int = SUMMARY_MAX_SYMS) -> List[Dict[str, Any]]:
+    if len(syms) <= cap:
+        return list(syms)
+    pub_idx = [i for i, s in enumerate(syms) if not s["name"].startswith("_")]
+    priv_idx = [i for i, s in enumerate(syms) if s["name"].startswith("_")]
+    chosen = sorted((pub_idx + priv_idx)[:cap])
+    return [syms[i] for i in chosen]
+
+
+def _skills_for_task(
+    task: tdq_team.Task, idx: int, use_skills: Sequence[Dict[str, Any]], all_tasks: Sequence[tdq_team.Task]
+) -> List[Dict[str, Any]]:
+    if not use_skills:
+        return []
+    targets = [_norm(p) for p in task.vung_file]
+    bases = [os.path.basename(p) for p in targets]
+    matched: List[Dict[str, Any]] = []
+    for sk in use_skills:
+        w = sk["where"].lower()
+        hits_this = task.ma.lower() in w or any(p.lower() in w or b.lower() in w for p, b in zip(targets, bases))
+        hits_any = any(
+            t.ma.lower() in w or any(_norm(f).lower() in w or os.path.basename(f).lower() in w for f in t.vung_file)
+            for t in all_tasks
+        )
+        if hits_this or (not hits_any and idx == 0):
+            matched.append(sk)
+    return matched
+
+
+def _append_skill_stubs(lines: List[str], task_skills: Sequence[Dict[str, Any]], summary: bool) -> None:
+    for sk in task_skills:
+        mcp_sfx = " (mcp)" if sk.get("is_mcp") else ""
+        where_txt = _truncate_sig(sk["where"], 90) if sk.get("where") else "<purpose from §3b>"
+        if summary:
+            lines.append(f"  - Dùng: `{sk['skill']}`{mcp_sfx} — {where_txt}")  # i18n-allow
+            continue
+        lines.extend([
+            f"  - Dùng: `{sk['skill']}`{mcp_sfx}",  # i18n-allow
+            f"    - Để: {where_txt}",  # i18n-allow
+            "    - Ra: <artifact output>",  # i18n-allow
+            "    - Kiểm: <verification command>",  # i18n-allow
+            "    - Không dùng cho: <out-of-scope boundary>",  # i18n-allow
+        ])
+
+
+def _render_card_body(
+    lines: List[str], doc_lang: str, anchor_line: str, detail_line: str, conf: str, summary: bool
+) -> None:
+    is_vi = doc_lang.startswith("vi")
+    iface = "Giao tiếp" if is_vi else "Interface"  # i18n-allow
+    lines.extend([
+        f"  - {iface}: Consumes: <input type/contract> | Produces: <output signature>",
+        f"  - Neo & Công cụ: {anchor_line} · ANCHOR_CONFIDENCE: {conf}",  # i18n-allow
+    ])
+    if summary:
+        return
+    if detail_line:
+        lines.append(f"    - {detail_line}")
+    if is_vi:
+        lines.extend([
+            "  - Trước → Sau: <current behavior> -> <target behavior>",  # i18n-allow
+            "  - Tiêu chí chấp nhận (EARS): WHEN <condition>, SYSTEM MUST <measurable outcome>",  # i18n-allow
+            "  - Logic cốt lõi:",  # i18n-allow
+            "    1. <step one>",
+            "    2. <step two>",
+            "  - Ca góc hiểm & Assert:",  # i18n-allow
+            "    - Ca hiểm: <edge case and defensive guard>",  # i18n-allow
+            "    - Tiêu chí: `<concrete assertion or command>`",  # i18n-allow
+        ])
+    else:
+        lines.extend([
+            "  - Before -> After: <current behavior> -> <target behavior>",
+            "  - Acceptance (EARS): WHEN <condition>, SYSTEM MUST <measurable outcome>",
+            "  - Logic:",
+            "    1. <step one>",
+            "    2. <step two>",
+            "  - Edge cases & Assert:",
+            "    - Edge case: <edge case and defensive guard>",
+            "    - Assert: `<concrete assertion or command>`",
+        ])
 
 
 def _format_anchor_summary(inspected: Sequence[Dict[str, Any]]) -> Tuple[str, str]:
@@ -520,6 +731,9 @@ def _render_task_card(
     root: str,
     spec_path: Optional[str],
     contracts: Sequence[Dict[str, Any]],
+    doc_lang: str = "vi",
+    summary: bool = False,
+    task_skills: Sequence[Dict[str, Any]] = (),
 ) -> str:
     targets = list(task.vung_file)
     if not targets:
@@ -532,32 +746,19 @@ def _render_task_card(
     anchor_line, detail_line = _format_anchor_summary(inspected)
     header_rest = task.text[0] if task.text else f"(e10m) Scaffold {task.ma} — Test: `{tdq_ten_lenh.ten_lenh_python()} -m unittest -v`"
     cham_str = ", ".join(f"`{_norm(p)}`" for p in targets)
+    oos_label = "Ngoài phạm vi" if doc_lang.startswith("vi") else "Out of scope"  # i18n-allow
     lines = [
         f"- [{task.trang_thai}] **{task.ma}** {header_rest}",
         "  - Req: <spec §req>",
-        "  - Ngoài phạm vi: <keep existing behavior unchanged>",  # i18n-allow
+        f"  - {oos_label}: <keep existing behavior unchanged>",
         f"  - Chạm: {cham_str}",  # i18n-allow
     ]
     if ref_info:
         ref_str = ", ".join(f"`{r['path']}` (`{r['sigs'][0]}`)" if r["sigs"] else f"`{r['path']}`" for r in ref_info)
         lines.append(f"  - Tham chiếu: {ref_str}")  # i18n-allow
-    lines.extend([
-        f"  - Cần: {_extract_dep_text(task)}",  # i18n-allow
-        "  - Giao tiếp: Consumes: <input type/contract> | Produces: <output signature>",  # i18n-allow
-        f"  - Neo & Công cụ: {anchor_line} · ANCHOR_CONFIDENCE: {conf}",  # i18n-allow
-    ])
-    if detail_line:
-        lines.append(f"    - {detail_line}")
-    lines.extend([
-        "  - Trước → Sau: <current behavior> -> <target behavior>",  # i18n-allow
-        "  - Tiêu chí chấp nhận (EARS): WHEN <condition>, SYSTEM MUST <measurable outcome>",  # i18n-allow
-        "  - Logic cốt lõi:",  # i18n-allow
-        "    1. <step one>",
-        "    2. <step two>",
-        "  - Ca góc hiểm & Assert:",  # i18n-allow
-        "    - Ca hiểm: <edge case and defensive guard>",  # i18n-allow
-        "    - Tiêu chí: `<concrete assertion or command>`",  # i18n-allow
-    ])
+    lines.append(f"  - Cần: {_extract_dep_text(task, doc_lang)}")  # i18n-allow
+    _render_card_body(lines, doc_lang, anchor_line, detail_line, conf, summary)
+    _append_skill_stubs(lines, task_skills, summary)
     return "\n".join(lines)
 
 
@@ -581,10 +782,11 @@ def _apply_extra_files(tasks: List[tdq_team.Task], files: Sequence[str]) -> None
             t.vung_file = list(files)
 
 
-def _make_synthetic_task(files: Sequence[str]) -> tdq_team.Task:
-    t = tdq_team.Task("T1.1", " ", "P1")
-    t.vung_file = [_norm(f) for f in files]
-    t.text = [f"(e10m) Implement {', '.join(t.vung_file)} — Test: `{tdq_ten_lenh.ten_lenh_python()} -m unittest -v`"]
+def _make_synthetic_task(file_path: str, idx: int = 1) -> tdq_team.Task:
+    norm_f = _norm(file_path)
+    t = tdq_team.Task(f"T1.{idx}", " ", "P1")
+    t.vung_file = [norm_f]
+    t.text = [f"(e10m) Implement {norm_f} — Test: `{tdq_ten_lenh.ten_lenh_python()} -m unittest -v`"]
     return t
 
 
@@ -600,7 +802,7 @@ def _collect_cards_tasks(plan_path: Optional[str], files: Sequence[str], root: s
         if not files:
             raise ScaffoldError(f"Plan contains no tasks: {plan_path}")
     if files:
-        return [_make_synthetic_task(files)]
+        return [_make_synthetic_task(f, idx) for idx, f in enumerate(files, start=1)]
     raise ScaffoldError("Provide a plan path or --files to emit cards.")
 
 
@@ -610,32 +812,64 @@ def emit_cards(
     spec_path: Optional[str] = None,
     files: Sequence[str] = (),
     root_dir: Optional[str] = None,
+    summary: bool = False,
+    allow_empty_3c: bool = False,
 ) -> str:
-    """Emit Per-Task Mini-Spec cards with verified anchors and §3c Greenfield contracts."""
+    """Emit Per-Task Mini-Spec cards with verified anchors, §3b stubs, and §3c contracts."""
     root = _resolve_root_dir(plan_path, spec_path, root_dir)
-    contracts = _load_contracts_or_fail(spec_path, root)
     tasks = _collect_cards_tasks(plan_path, files, root)
-    cards = [_render_task_card(t, _merge_unique(t.tham_chieu, refs), root, spec_path, contracts) for t in tasks]
+    target_files = [f for t in tasks for f in t.vung_file]
+    contracts, use_skills = _load_contracts_or_fail(spec_path, root, target_files, allow_empty_3c)
+    doc_lang = _read_doc_lang(root)
+    cards = [
+        _render_task_card(
+            t,
+            _merge_unique(t.tham_chieu, refs),
+            root,
+            spec_path,
+            contracts,
+            doc_lang=doc_lang,
+            summary=summary,
+            task_skills=_skills_for_task(t, idx, use_skills, tasks),
+        )
+        for idx, t in enumerate(tasks)
+    ]
     _log(f"emit_cards -> {len(cards)} card(s), contracts={len(contracts)}")
     return "\n\n".join(cards) + "\n"
 
 
 def _format_file_anchors(
-    files: Sequence[str], refs: Sequence[str], spec_path: Optional[str], root: str
+    files: Sequence[str],
+    refs: Sequence[str],
+    spec_path: Optional[str],
+    root: str,
+    summary: bool = False,
+    allow_empty_3c: bool = False,
 ) -> str:
-    contracts = _load_contracts_or_fail(spec_path, root)
     if not files and not refs:
         raise ScaffoldError("Pass --files or --refs when not using --emit-cards.")
+    contracts, _ = _load_contracts_or_fail(spec_path, root, files, allow_empty_3c)
     out: List[str] = []
     for rel in files:
         info = _inspect_target_file(rel, root, spec_path, contracts)
         out.append(f"## `{info['path']}` (ANCHOR_CONFIDENCE: {info['confidence']})")
-        out.extend(f"- `{s['qual']}` L{s['start']}-{s['end']}: `{s['sig']}`" for s in info["symbols"])
-        out.extend(f"- [§3c] `{c['symbol']}`: `{c['sig']}`" for c in info["contracts"])
+        syms = _select_summary_symbols(info["symbols"]) if summary else info["symbols"]
+        for s in syms:
+            sig = _truncate_sig(s["sig"]) if summary else s["sig"]
+            out.append(f"- `{s['qual']}` L{s['start']}-{s['end']}: `{sig}`")
+        if summary and len(info["symbols"]) > len(syms):
+            out.append(f"- ... (+{len(info['symbols']) - len(syms)} more; total={len(info['symbols'])})")
+        cs = info["contracts"][:SUMMARY_MAX_SYMS] if summary else info["contracts"]
+        for c in cs:
+            sig = _truncate_sig(c["sig"]) if summary else c["sig"]
+            out.append(f"- [§3c] `{c['symbol']}`: `{sig}`")
+        if summary and len(info["contracts"]) > len(cs):
+            out.append(f"- ... (+{len(info['contracts']) - len(cs)} more §3c contracts)")
     for rel in refs:
         r_info = _inspect_ref_file(rel, root, contracts)
         out.append(f"## REF `{r_info['path']}` (ANCHOR_CONFIDENCE: {r_info['confidence']})")
-        out.extend(f"- `{sig}`" for sig in r_info["sigs"])
+        for sig in r_info["sigs"]:
+            out.append(f"- `{_truncate_sig(sig) if summary else sig}`")
     _log(f"files_anchors -> files={len(files)} refs={len(refs)}")
     return "\n".join(out) + "\n"
 
@@ -1001,25 +1235,173 @@ def _verify_task_asserts(task_id: str, t_lines: Sequence[Tuple[int, str, str]], 
 def _load_plan_spec_syms(
     plan_lines: Sequence[str], abs_plan: str, root: str, spec_path: Optional[str]
 ) -> Tuple[Optional[str], Dict[str, Set[str]]]:
-    target_spec = spec_path
-    if not target_spec:
-        for line in plan_lines[:15]:
-            m_spec = re.search(r"Spec:\s*([^\s·]+)", line)
-            if m_spec:
-                cand = os.path.normpath(os.path.join(os.path.dirname(abs_plan), m_spec.group(1)))
-                if os.path.isfile(cand):
-                    target_spec = cand
-                    break
-    if not target_spec:
+    abs_spec = _resolve_plan_spec_path(plan_lines, abs_plan, root, spec_path)
+    if not abs_spec:
         return None, {}
-    abs_spec = _resolve_path(target_spec, root)
     if not os.path.isfile(abs_spec):
-        return f"Spec file not found: {target_spec}", {}
+        return f"Spec file not found: {spec_path or abs_spec}", {}
     by_file: Dict[str, Set[str]] = {}
     for c in parse_spec_contracts(abs_spec):
         if c["file"]:
             by_file.setdefault(_norm(c["file"]), set()).add(c["symbol"])
     return None, by_file
+
+
+def _unwrap_outer_backticks(text: str) -> str:
+    s = text.strip()
+    if len(s) >= 2 and s.startswith("`") and s.endswith("`") and "`" not in s[1:-1]:
+        return s[1:-1].strip()
+    return s
+
+
+def _split_shell_segments(cmd: str) -> List[str]:
+    parts, start, quote, esc, i, n = [], 0, None, False, 0, len(cmd)
+    while i < n:
+        ch = cmd[i]
+        if esc:
+            esc = False
+        elif ch == "\\" and quote != "'":
+            esc = True
+        elif quote is not None:
+            if ch == quote:
+                quote = None
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch == ";" or (ch in ("&", "|") and i + 1 < n and cmd[i + 1] == ch) or ch == "|":
+            seg = cmd[start:i].strip()
+            if seg:
+                parts.append(seg)
+            step = 2 if ch in ("&", "|") and i + 1 < n and cmd[i + 1] == ch else 1
+            i += step
+            start = i
+            continue
+        i += 1
+    tail = cmd[start:].strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def _classify_trivial_segment(seg: str) -> Optional[str]:
+    cur = _unwrap_outer_backticks(seg)
+    for _ in range(2):
+        if len(cur) >= 2 and cur.startswith("(") and cur.endswith(")"):
+            cur = cur[1:-1].strip()
+        cur = _unwrap_outer_backticks(cur)
+    cur = _SHELL_ENV_PREFIX_RE.sub("", cur).strip()
+    if not cur:
+        return "empty command"
+    if cur == ":" or cur.startswith(": "):
+        return ":"
+    if re.fullmatch(r"(?:/usr/bin/|/bin/)?true", cur):
+        return "true"
+    if re.fullmatch(r"exit\s+0", cur, re.IGNORECASE):
+        return "exit 0"
+    if re.match(r"^(?:echo|printf)(?:\s|$)", cur, re.IGNORECASE):
+        return "bare echo"
+    if _PY_NOOP_RE.fullmatch(cur):
+        return "no-op python"
+    return None
+
+
+def _dummy_test_clause(raw_clause: str) -> Optional[str]:
+    cmd = _unwrap_outer_backticks(raw_clause)
+    sh_m = _SHELL_C_RE.match(cmd)
+    if sh_m:
+        cmd = sh_m.group(2).strip()
+    parts = _split_shell_segments(cmd)
+    if not parts:
+        return "empty command"
+    labels = [_classify_trivial_segment(p) for p in parts]
+    return labels[0] if all(lbl is not None for lbl in labels) else None
+
+
+def _verify_dummy_test_header(
+    task: tdq_team.Task, head_ln: int, head_line: str, errs: List[str]
+) -> None:
+    m = re.search(r"\bTest:\s*(.+)$", head_line)
+    if not m:
+        return
+    dummy = _dummy_test_clause(m.group(1))
+    if dummy:
+        errs.append(
+            f"L{head_ln} [{task.ma}]: trivial dummy Test command ({dummy}) — replace with a real test runner or assertion"
+        )
+
+
+def _extract_owner_task_ids(cell: str) -> List[str]:
+    ids: List[str] = []
+    for m in _OWN_TASK_ID_RE.finditer(cell):
+        st, en = m.start(), m.end()
+        if st > 0 and (cell[st - 1].isalnum() or cell[st - 1] == "_"):
+            continue
+        if en < len(cell) and (cell[en].isalnum() or cell[en] in ("_", "/")):
+            continue
+        if en + 1 < len(cell) and cell[en] == "." and cell[en + 1].isalpha():
+            continue
+        ids.append(m.group(0))
+    return ids
+
+
+def _ownership_map_rows(plan_lines: Sequence[str]) -> Optional[Tuple[int, List[Tuple[int, str]]]]:
+    start_idx, h_level, fence = None, None, None
+    for i, raw in enumerate(plan_lines):
+        fence, toggled = tdq_team._update_fence(fence, raw)
+        if toggled or fence is not None:
+            continue
+        s = raw.strip()
+        low = s.lower()
+        m = re.match(r"^(#{1,6})\s+", s)
+        if (m or s.startswith(("|", "**"))) and ("sở hữu hợp đồng" in low or "ownership map" in low):  # i18n-allow
+            start_idx, h_level = i, (len(m.group(1)) if m else None)
+            break
+    if start_idx is None:
+        return None
+    end_idx, fence = len(plan_lines), None
+    for i in range(start_idx + 1, len(plan_lines)):
+        fence, toggled = tdq_team._update_fence(fence, plan_lines[i])
+        if toggled or fence is not None:
+            continue
+        m = re.match(r"^(#{1,6})\s+", plan_lines[i].strip())
+        if m and (h_level is None or len(m.group(1)) <= h_level):
+            end_idx = i
+            break
+    rows = [(i + 1, plan_lines[i]) for i in range(start_idx, end_idx) if plan_lines[i].strip().startswith("|")]
+    return start_idx + 1, rows
+
+
+def _verify_ownership_map_v242(
+    plan_lines: Sequence[str], tasks: Sequence[tdq_team.Task], errs: List[str]
+) -> None:
+    found = _ownership_map_rows(plan_lines)
+    if found is None:
+        return
+    anchor_ln, raw_rows = found
+    sep_idx = next((pos for pos, (_, ln) in enumerate(raw_rows) if re.match(r"^\s*\|?\s*:?-{3,}", ln)), None)
+    data_start = sep_idx + 1 if sep_idx is not None else 0
+    data_rows = [(ln_no, [c.strip() for c in ln.strip().strip("|").split("|")]) for ln_no, ln in raw_rows[data_start:]]
+    if sep_idx is None and data_rows:
+        hdr = " ".join(data_rows[0][1]).lower()
+        if any(k in hdr for k in ("hợp đồng", "contract", "sở hữu", "owner")):  # i18n-allow
+            data_rows = data_rows[1:]
+    if not data_rows:
+        errs.append(f"L{anchor_ln}: Ownership Map section has no table data rows")
+        return
+    actual_ids = {t.ma for t in tasks}
+    empty_vals = {"", "tbd", "todo", "n/a", "..."}
+    for ln_no, cells in data_rows:
+        c0 = cells[0].strip("`* -—–").strip() if len(cells) >= 1 else ""
+        c1 = cells[1].strip("`* -—–").strip() if len(cells) >= 2 else ""
+        if c0.lower() in empty_vals or c1.lower() in empty_vals:
+            errs.append(f"L{ln_no}: Ownership Map row has empty contract or owner cell")
+            continue
+        owner_ids = _extract_owner_task_ids(cells[1])
+        if not owner_ids:
+            errs.append(f"L{ln_no}: Ownership Map row is missing an owner task ID")
+            continue
+        for tid in owner_ids:
+            if tid not in actual_ids:
+                errs.append(f"L{ln_no}: Ownership Map references unknown owner task `{tid}` not in plan")
 
 
 def _build_created_files_by_task(
@@ -1068,7 +1450,7 @@ def _verify_single_task(
 def verify_plan(
     plan_path: str, root_dir: Optional[str] = None, spec_path: Optional[str] = None
 ) -> Tuple[int, List[str]]:
-    """Verify Chạm: files, Neo/Tham chiếu: symbols, and Python assert AST/ANTI-2."""  # i18n-allow
+    """Verify Chạm: files, Neo/Tham chiếu: symbols, Python assert AST/ANTI-2, and post-v242 gates."""  # i18n-allow
     root = _resolve_root_dir(plan_path, spec_path, root_dir)
     abs_plan = _resolve_path(plan_path, root)
     if not os.path.isfile(abs_plan):
@@ -1087,9 +1469,15 @@ def verify_plan(
     errs: List[str] = []
     _ops_keys, _ops_sha, ops_errs = parse_protected_ops_section("\n".join(plan_lines))
     errs.extend(ops_errs)
+    is_v242 = _slug_at_least_v242(abs_plan)
     for task in tasks:
+        t_lines = line_map.get(task.ma, [(1, "", "header")])
         up_files = {f for anc in ancestors.get(task.ma, set()) for f in created_map.get(anc, set())}
-        _verify_single_task(task, line_map.get(task.ma, [(1, "", "header")]), up_files, root, spec_syms, errs)
+        _verify_single_task(task, t_lines, up_files, root, spec_syms, errs)
+        if is_v242:
+            _verify_dummy_test_header(task, t_lines[0][0], t_lines[0][1], errs)
+    if is_v242:
+        _verify_ownership_map_v242(plan_lines, tasks, errs)
     _log(f"verify_plan -> tasks={len(tasks)} errors={len(errs)}")
     return (0 if not errs else 1), errs
 
@@ -1135,6 +1523,16 @@ def _extract_contract_part(
             syms.add(clean.split(".")[-1])
 
 
+def _slice_until_pipe_outside_bt(text: str) -> str:
+    in_bt = False
+    for idx, ch in enumerate(text):
+        if ch == "`":
+            in_bt = not in_bt
+        elif ch == "|" and not in_bt:
+            return text[:idx]
+    return text
+
+
 def _parse_giao_tiep(
     body: str,
     produces: Dict[str, Tuple[int, str]],
@@ -1142,10 +1540,20 @@ def _parse_giao_tiep(
     csigs: Dict[str, Tuple[int, str]],
     csyms: Set[str],
 ) -> None:
-    if "Produces:" in body:
-        _extract_contract_part(body.split("Produces:", 1)[1].split("|", 1)[0], produces, produces_syms)
-    if "Consumes:" in body:
-        _extract_contract_part(body.split("Consumes:", 1)[1].split("|", 1)[0], csigs, csyms)
+    m_prod = _PRODUCES_CI_RE.search(body)
+    if m_prod:
+        part = _slice_until_pipe_outside_bt(body[m_prod.end():])
+        m_other = _CONSUMES_CI_RE.search(part)
+        if m_other:
+            part = part[:m_other.start()]
+        _extract_contract_part(part, produces, produces_syms)
+    m_cons = _CONSUMES_CI_RE.search(body)
+    if m_cons:
+        part = _slice_until_pipe_outside_bt(body[m_cons.end():])
+        m_other = _PRODUCES_CI_RE.search(part)
+        if m_other:
+            part = part[:m_other.start()]
+        _extract_contract_part(part, csigs, csyms)
 
 
 def _parse_task_wave_contracts(task: tdq_team.Task) -> Dict[str, Any]:
@@ -1163,7 +1571,7 @@ def _parse_task_wave_contracts(task: tdq_team.Task) -> Dict[str, Any]:
                 if parsed["action"] == "change":
                     produces.update(parsed["sigs"])
                     produces_syms.update(parsed["names"])
-        elif low.startswith("giao tiếp:"):  # i18n-allow
+        elif low.startswith(("giao tiếp:", "giao tiep:", "interface:")):  # i18n-allow
             _parse_giao_tiep(line.split(":", 1)[1], produces, produces_syms, csigs, csyms)
     for syms in task._tham_chieu_syms.values():
         csyms.update(s.split(".")[-1] for s in syms)
@@ -1235,8 +1643,44 @@ def _check_producer_consumer_pair(
             errs.append(f"Signature mismatch for `{sym}`: {prod_id} produces `{p_sig}` while {cons.ma} consumes `{c_sig}`")
 
 
+def _detect_dep_cycles(tasks: Sequence[tdq_team.Task], deps: Dict[str, Set[str]]) -> List[str]:
+    """Detect Cần: dependency cycles via 3-color DFS (and self-loops) without mutating chia_dot."""  # i18n-allow
+    errs: List[str] = []
+    for t in tasks:
+        for dong in t.text:
+            if dong.strip().startswith(tdq_team.NHAN_CAN):
+                part = dong.split(":", 1)[1] if ":" in dong else ""
+                if t.ma in tdq_team._TASK_REF.findall(part):
+                    errs.append(f"Dependency cycle detected in Cần: {t.ma} -> {t.ma}")  # i18n-allow
+                    break
+    color: Dict[str, int] = {}
+    stack: List[str] = []
+    seen_msgs: Set[str] = set()
+
+    def _dfs(node: str) -> None:
+        color[node] = 1
+        stack.append(node)
+        for nxt in sorted(deps.get(node, ())):
+            st = color.get(nxt, 0)
+            if st == 1:
+                chain = stack[stack.index(nxt):] + [nxt]
+                msg = f"Dependency cycle detected in Cần: {' -> '.join(chain)}"  # i18n-allow
+                if msg not in seen_msgs:
+                    seen_msgs.add(msg)
+                    errs.append(msg)
+            elif st == 0:
+                _dfs(nxt)
+        stack.pop()
+        color[node] = 2
+
+    for t in tasks:
+        if color.get(t.ma, 0) == 0:
+            _dfs(t.ma)
+    return errs
+
+
 def check_wave(plan_path: str, root_dir: Optional[str] = None) -> Tuple[int, List[str]]:
-    """Verify CONTRACT-DELTA and producer/consumer symbol consistency across waves."""
+    """Verify DAG acyclicity, CONTRACT-DELTA, and producer/consumer symbol consistency across waves."""
     root = _resolve_root_dir(plan_path, None, root_dir)
     abs_plan = _resolve_path(plan_path, root)
     if not os.path.isfile(abs_plan):
@@ -1244,12 +1688,17 @@ def check_wave(plan_path: str, root_dir: Optional[str] = None) -> Tuple[int, Lis
     tasks = tdq_team.doc_plan(abs_plan)
     if not tasks:
         return 1, [f"Plan contains no tasks: {plan_path}"]
+    deps = tdq_team.doc_phu_thuoc(tasks)
+    cycle_errs = _detect_dep_cycles(tasks, deps)
+    if cycle_errs:
+        _log(f"check_wave -> tasks={len(tasks)} errors={len(cycle_errs)} (cycle)")
+        return 1, cycle_errs
     team_cfg = tdq_config.resolve_team_config(root)
     tcas_mode = team_cfg.get("tcas_mode", "symbol")
     waves = tdq_team.chia_dot(
         tasks, {t.ma: ("giao", "") for t in tasks}, project_root=root, tcas_mode=tcas_mode
     )
-    ancestors = _ancestor_map(tdq_team.doc_phu_thuoc(tasks))
+    ancestors = _ancestor_map(deps)
     info = {t.ma: _parse_task_wave_contracts(t) for t in tasks}
     errs: List[str] = []
     for idx, t1 in enumerate(tasks):
@@ -1260,6 +1709,36 @@ def check_wave(plan_path: str, root_dir: Optional[str] = None) -> Tuple[int, Lis
                 _check_producer_consumer_pair(t1, c1, w1, prod_id, cp, waves.get(prod_id, 1), ancestors.get(t1.ma, set()), errs)
     _log(f"check_wave -> tasks={len(tasks)} errors={len(errs)}")
     return (0 if not errs else 1), errs
+
+
+def _run_pair_for_check_all(abs_spec: str, abs_plan: str) -> List[str]:
+    import doc_lint
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = doc_lint.pair(abs_spec, abs_plan)
+    return [ln for ln in buf.getvalue().splitlines() if ln.strip()] if rc != 0 else []
+
+
+def check_all(
+    plan_path: str, root_dir: Optional[str] = None, spec_path: Optional[str] = None
+) -> Tuple[int, List[str]]:
+    """Run --verify-plan, --check-wave, and lint --pair in one pass."""
+    root = _resolve_root_dir(plan_path, spec_path, root_dir)
+    abs_plan = _resolve_path(plan_path, root)
+    if not os.path.isfile(abs_plan):
+        return 1, [f"Plan file not found: {plan_path}"]
+    with open(abs_plan, encoding="utf-8") as fh:
+        plan_lines = fh.read().splitlines()
+    v_rc, v_errs = verify_plan(plan_path, root_dir=root_dir, spec_path=spec_path)
+    w_rc, w_errs = check_wave(plan_path, root_dir=root_dir)
+    errs = list(v_errs) + list(w_errs)
+    abs_spec = _resolve_plan_spec_path(plan_lines, abs_plan, root, spec_path)
+    if not abs_spec:
+        errs.append("--check-all requires --from-spec <spec> (or a Spec: link in plan) for lint --pair.")
+    elif os.path.isfile(abs_spec):
+        errs.extend(_run_pair_for_check_all(abs_spec, abs_plan))
+    _log(f"check_all -> errors={len(errs)}")
+    return (0 if not errs and v_rc == 0 and w_rc == 0 else 1), errs
 
 
 # ------------------------------------------------------------------ CLI
@@ -1289,6 +1768,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--emit-cards", nargs="?", const="__FLAG__", default=None, help="emit Per-Task Mini-Spec cards")
     parser.add_argument("--verify-plan", nargs="?", const="__FLAG__", default=None, help="verify symbols and asserts in plan")
     parser.add_argument("--check-wave", nargs="?", const="__FLAG__", default=None, help="verify CONTRACT-DELTA across waves")
+    parser.add_argument("--check-all", nargs="?", const="__FLAG__", default=None, help="run --verify-plan, --check-wave, and lint --pair")
+    parser.add_argument("--summary", action="store_true", help="emit compact symbol/signature summary")
+    parser.add_argument("--allow-empty-3c", action="store_true", help="allow empty §3c with soft warning")
     return parser
 
 
@@ -1296,18 +1778,23 @@ def _pick_plan(flag_val: Optional[str], args: argparse.Namespace) -> Optional[st
     return flag_val if (flag_val and flag_val != "__FLAG__") else (args.plan or args.plan_pos)
 
 
-def _run_verify_or_wave(is_verify: bool, plan: Optional[str], args: argparse.Namespace) -> int:
+def _run_check_cmd(mode: str, plan: Optional[str], args: argparse.Namespace) -> int:
     if not plan:
-        flag = "--verify-plan" if is_verify else "--check-wave"
-        _err(f"Usage error: {flag} requires a plan file path.")
+        _err(f"Usage error: --{mode} requires a plan file path.")
         return 2
-    rc, errs = (verify_plan(plan, root_dir=args.root_dir, spec_path=args.from_spec)
-                if is_verify else check_wave(plan, root_dir=args.root_dir))
+    if mode == "check-all":
+        rc, errs = check_all(plan, root_dir=args.root_dir, spec_path=args.from_spec)
+        ok_msg = f"OK: check-all passed for `{plan}`."
+    elif mode == "verify-plan":
+        rc, errs = verify_plan(plan, root_dir=args.root_dir, spec_path=args.from_spec)
+        ok_msg = f"OK: verified `{plan}` with 0 errors."
+    else:
+        rc, errs = check_wave(plan, root_dir=args.root_dir)
+        ok_msg = f"OK: wave check passed for `{plan}`."
     for msg in errs:
         _err(msg)
     if rc == 0:
-        msg = f"OK: verified `{plan}` with 0 errors." if is_verify else f"OK: wave check passed for `{plan}`."
-        print(msg)
+        print(ok_msg)
     return rc
 
 
@@ -1322,17 +1809,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
     files, refs = _flatten_list_args(args.files), _flatten_list_args(args.refs)
     try:
+        if args.check_all is not None:
+            return _run_check_cmd("check-all", _pick_plan(args.check_all, args), args)
         if args.verify_plan is not None:
-            return _run_verify_or_wave(True, _pick_plan(args.verify_plan, args), args)
+            return _run_check_cmd("verify-plan", _pick_plan(args.verify_plan, args), args)
         if args.check_wave is not None:
-            return _run_verify_or_wave(False, _pick_plan(args.check_wave, args), args)
+            return _run_check_cmd("check-wave", _pick_plan(args.check_wave, args), args)
         if args.emit_cards is not None:
             plan = _pick_plan(args.emit_cards, args)
-            print(emit_cards(plan, refs=refs, spec_path=args.from_spec, files=files, root_dir=args.root_dir), end="")
+            out = emit_cards(
+                plan, refs=refs, spec_path=args.from_spec, files=files,
+                root_dir=args.root_dir, summary=args.summary, allow_empty_3c=args.allow_empty_3c,
+            )
+            print(out, end="")
             return 0
         if files or refs:
             root = _resolve_root_dir(args.plan or args.plan_pos, args.from_spec, args.root_dir)
-            print(_format_file_anchors(files, refs, args.from_spec, root), end="")
+            out = _format_file_anchors(
+                files, refs, args.from_spec, root, summary=args.summary, allow_empty_3c=args.allow_empty_3c
+            )
+            print(out, end="")
             return 0
         parser.print_usage(sys.stderr)
         return 2

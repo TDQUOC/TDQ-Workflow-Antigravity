@@ -149,7 +149,7 @@ fn default_config_value() -> Value {
         "paperclip_bridge": {"enabled": false},
         "swarm": {
             "ask_on_open": true,
-            "ask_lanes": ["full", "quick"],
+            "ask_lanes": ["full"],
             "strict_opt_in": true,
             "role_models": {
                 "worker": "gemini-4-hydrogen-high", "worker_complex": "gemini-4-hydrogen-xhigh",
@@ -976,13 +976,28 @@ fn is_agy_host() -> bool {
     false
 }
 
+fn has_gemini_home() -> bool {
+    if let Some(h) = home_dir() {
+        let gem = h.join(".gemini");
+        return gem.join("config").is_dir() || gem.join("antigravity").is_dir();
+    }
+    false
+}
+
 fn read_mcp_args(default_root: &Path) -> Vec<String> {
     let mut cands = Vec::new();
+    let force_claude = env::var("TDQ_HOST")
+        .map(|h| h.trim().eq_ignore_ascii_case("claude"))
+        .unwrap_or(false);
     if is_agy_host() {
         cands.push(expand_user("~/.gemini/config/mcp_config.json"));
         cands.push(expand_user("~/.gemini/config/plugins/tdq-workflow-agy/mcp_config.json"));
     } else {
         cands.push(expand_user("~/.claude.json"));
+        if !force_claude && has_gemini_home() {
+            cands.push(expand_user("~/.gemini/config/mcp_config.json"));
+            cands.push(expand_user("~/.gemini/config/plugins/tdq-workflow-agy/mcp_config.json"));
+        }
     }
     if let Ok(pr) = env::var("TDQ_PLUGIN_ROOT") {
         cands.push(PathBuf::from(pr).join("mcp_config.json"));
@@ -1103,6 +1118,25 @@ fn run_git_cmd(project: &Path, git_args: &[&str]) -> Option<Vec<u8>> {
     if out.status.success() { Some(out.stdout) } else { None }
 }
 
+const SKIP_REL_PREFIXES: &[&str] = &[
+    "plugins",
+    "docs/architecture",
+    "docs/tdq/artifacts",
+    "docs/tdq/cache",
+];
+
+fn is_skipped_rel_path(rel_path: &str) -> bool {
+    let norm = rel_path.replace('\\', "/");
+    let trimmed = norm.trim_matches('/');
+    if trimmed.is_empty() || trimmed == "." {
+        return false;
+    }
+    SKIP_REL_PREFIXES.iter().any(|pref| {
+        trimmed == *pref
+            || (trimmed.starts_with(pref) && trimmed.as_bytes().get(pref.len()) == Some(&b'/'))
+    })
+}
+
 fn collect_project_files(project: &Path) -> BTreeMap<String, Vec<String>> {
     let mut by_dir: BTreeMap<String, Vec<String>> = BTreeMap::new();
     if project.join(".git").exists() {
@@ -1116,7 +1150,9 @@ fn collect_project_files(project: &Path) -> BTreeMap<String, Vec<String>> {
                     Some((d, f)) => (d, f),
                     None => ("", s.as_str()),
                 };
-                if dir.split('/').filter(|p| !p.is_empty()).any(skip_dir_name) {
+                if dir.split('/').filter(|p| !p.is_empty()).any(skip_dir_name)
+                    || is_skipped_rel_path(dir)
+                {
                     continue;
                 }
                 let key = if dir.is_empty() { ".".to_string() } else { dir.to_string() };
@@ -1133,8 +1169,8 @@ fn collect_project_files(project: &Path) -> BTreeMap<String, Vec<String>> {
             let p = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
             if p.is_dir() {
-                if !skip_dir_name(&name) {
-                    let sub_rel = if rel == "." { name.clone() } else { format!("{}/{}", rel, name) };
+                let sub_rel = if rel == "." { name.clone() } else { format!("{}/{}", rel, name) };
+                if !skip_dir_name(&name) && !is_skipped_rel_path(&sub_rel) {
                     stack.push((p, sub_rel));
                 }
             } else if p.is_file() {
@@ -1682,7 +1718,7 @@ mod tests {
         let def = default_config_value();
         assert_eq!(def["swarm"]["ask_on_open"], true);
         assert_eq!(def["swarm"]["strict_opt_in"], true);
-        assert_eq!(def["swarm"]["ask_lanes"], json!(["full", "quick"]));
+        assert_eq!(def["swarm"]["ask_lanes"], json!(["full"]));
         assert_eq!(def["swarm"]["role_models"]["worker"], "gemini-4-hydrogen-high");
         assert_eq!(def["swarm"]["role_models"]["worker_complex"], "gemini-4-hydrogen-xhigh");
         assert_eq!(def["swarm"]["role_models"]["explorer"], "gemini-4-hydrogen-high");
@@ -1760,6 +1796,29 @@ mod tests {
         assert!(!by_env.allow_doc_only_file_luat);
         assert_eq!(by_env.tcas_mode, "import");
         assert!(!by_env.reuse_check_cache);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_collect_project_files_excludes_plugin_and_doc_artifacts() {
+        let tmp = env::temp_dir().join(format!("tdq_lsp_skip_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        for rel in [
+            "plugins/tdq-workflow-agy/scripts/a.mjs",
+            "docs/architecture/bundle.js",
+            "docs/tdq/artifacts/demo/c.js",
+            "docs/tdq/cache/req/d.ts",
+            "src/app.py",
+        ] {
+            let p = tmp.join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, "x\n").unwrap();
+        }
+        let files = collect_project_files(&tmp);
+        assert!(files.contains_key("src"));
+        assert!(!files.keys().any(|k| k.starts_with("plugins") || k.starts_with("docs/architecture") || k.starts_with("docs/tdq/artifacts") || k.starts_with("docs/tdq/cache")));
+        assert!(is_skipped_rel_path("plugins/tdq-workflow-agy"));
+        assert!(!is_skipped_rel_path("plugins_extra/foo"));
         let _ = fs::remove_dir_all(&tmp);
     }
 }

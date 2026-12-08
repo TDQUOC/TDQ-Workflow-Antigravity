@@ -12,7 +12,7 @@
     "enabled": true,
     "PreToolUse": [
       {
-        "matcher": "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|ask_question",
+        "matcher": "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|ask_question|swarm|invoke_subagent|define_subagent",
         "hooks": [
           {
             "type": "command",

@@ -261,7 +261,7 @@ class R17ApprovalUxTest(_ApprovalUxBase):
         for skill_name, tmpl in (
             ("tdq-spec", "references/spec-template.md"),
             ("tdq-plan", "references/plan-template.md"),
-            ("tdq-qc-report", None),
+            ("tdq-qc-report", "references/report-template.md"),
         ):
             clean = self.write(
                 os.path.join("skills", skill_name, "SKILL.md"),

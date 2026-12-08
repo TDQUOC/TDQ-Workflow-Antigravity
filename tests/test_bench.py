@@ -245,26 +245,26 @@ class CongThucTest(unittest.TestCase):
         van_ban, _cap = tdq_bench.sinh_plan(4, chong=0.5)
         kq = tdq_bench.mo_phong_van_ban(van_ban, HS_KIEM_TAY)
         # Tính tay: T1.1 và T1.2 cùng `src/chung.py` nên phải nằm hai đợt khác nhau.
-        # Đợt 1 = {T1.1, T1.3, T1.4}, đợt 2 = {T1.2}.
+        # Đợt 1 = {T1.1, T1.3, T1.4}, đợt 2 = {T1.2}; mỗi task (e10m = 600s), phí setup t_phat trả 1 lần.
         self.assertEqual((kq.so_task, kq.so_giao, kq.so_tu_lam, kq.so_dot), (4, 4, 0, 2))
-        # T_main = 4×100 + 4×10 = 440
-        self.assertAlmostEqual(kq.t_main, 440.0)
-        # T_đội = 2×(20+5+5) + 2×100 + 15 + max(0, 0−200) = 60 + 200 + 15 = 275
-        self.assertAlmostEqual(kq.t_doi, 275.0)
+        # T_main = 4×600 + 4×10 = 2440
+        self.assertAlmostEqual(kq.t_main, 2440.0)
+        # T_đội = 20 + 2×(5+5) + 2×600 + 15 + max(0, 0−1200) = 40 + 1200 + 15 = 1255
+        self.assertAlmostEqual(kq.t_doi, 1255.0)
         self.assertEqual(kq.thang, "đội")
-        # Biến thể kèm tick: 275 + 4×10 = 315
-        self.assertAlmostEqual(kq.t_doi_kem_tick, 315.0)
+        # Biến thể kèm tick: 1255 + 4×10 = 1295
+        self.assertAlmostEqual(kq.t_doi_kem_tick, 1295.0)
 
     def test_leader_lam_chen_duoc_cong_dung_phan_vuot(self):
-        # 4 task, 2 task cuối phụ thuộc → leader giữ 2, giao 2 (rời nhau → 1 đợt).
+        # 4 task (e10m = 600s), 2 task cuối phụ thuộc → leader giữ 2, giao 2 (rời nhau → 1 đợt).
         van_ban, _cap = tdq_bench.sinh_plan(4, chong=0.0, phu_thuoc=2)
         kq = tdq_bench.mo_phong_van_ban(van_ban, HS_KIEM_TAY)
         self.assertEqual((kq.so_giao, kq.so_tu_lam, kq.so_dot), (2, 2, 1))
-        # chen = max(0, 2×100 − 1×100) = 100
-        self.assertAlmostEqual(kq.chen, 100.0)
-        # T_đội = 1×30 + 100 + 15 + 100 = 245 ; T_main = 4×100 + 4×10 = 440
-        self.assertAlmostEqual(kq.t_doi, 245.0)
-        self.assertAlmostEqual(kq.t_main, 440.0)
+        # chen = max(0, 2×600 − 1×600) = 600
+        self.assertAlmostEqual(kq.chen, 600.0)
+        # T_đội = (20+5+5) + 600 + 15 + 600 = 1245 ; T_main = 4×600 + 4×10 = 2440
+        self.assertAlmostEqual(kq.t_doi, 1245.0)
+        self.assertAlmostEqual(kq.t_main, 2440.0)
 
     def test_bang_in_ra_co_du_dong_va_cau_ket_luan_thang(self):
         import tempfile
@@ -311,9 +311,9 @@ class BienTest(unittest.TestCase):
         self.assertEqual(so_cap, 15)             # C(6,2)
         kq = tdq_bench.mo_phong_van_ban(van_ban, HS_KIEM_TAY)
         self.assertEqual(kq.so_dot, 6)           # mỗi task một đợt
-        # T_main = 6×100 + 6×10 = 660 ; T_đội = 6×30 + 6×100 + 15 = 795
-        self.assertAlmostEqual(kq.t_main, 660.0)
-        self.assertAlmostEqual(kq.t_doi, 795.0)
+        # T_main = 6×600 + 6×10 = 3660 ; T_đội = 20 + 6×(5+5) + 6×600 + 15 = 3695
+        self.assertAlmostEqual(kq.t_main, 3660.0)
+        self.assertAlmostEqual(kq.t_doi, 3695.0)
         self.assertGreaterEqual(kq.t_doi, kq.t_main)
         self.assertEqual(kq.thang, "main")
 
@@ -778,3 +778,129 @@ class EarlyValidationTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertNotIn("Traceback", error)
             self.assertFalse(os.path.exists(output))
+
+
+class UpgradeP21Test(unittest.TestCase):
+    """P2-1 upgrade: (eNm), Ready-Queue cap=6, 1x setup fee, tcas_mode, --swarm-hooks, --mac-dinh."""
+
+    def test_enm_durations_and_fallback_to_t_task_when_absent(self):
+        plan_with_est = (
+            "# PLAN — Mixed estimates\n\n## P1 — Tasks\n\n"
+            "- [ ] **T1.1** (e5m) First — Test: `pytest`\n  - Chạm: `src/a.py`\n"
+            "- [ ] **T1.2** (e10m) Second — Test: `pytest`\n  - Chạm: `src/b.py`\n"
+            "- [ ] **T1.3** (e15m) Third — Test: `pytest`\n  - Chạm: `src/c.py`\n"
+        )
+        kq_est = tdq_bench.mo_phong_van_ban(plan_with_est, HS_KIEM_TAY)
+        self.assertAlmostEqual(kq_est.t_main, 300.0 + 600.0 + 900.0 + 3 * 10.0)
+        self.assertAlmostEqual(kq_est.tong_max, 900.0)
+        self.assertAlmostEqual(kq_est.phi_dot, 30.0)
+        self.assertAlmostEqual(kq_est.t_doi, 30.0 + 900.0 + 15.0)
+
+        plan_no_est = (
+            "# PLAN — No estimate labels\n\n## P1 — Tasks\n\n"
+            "- [ ] **T1.1** First — Test: `pytest`\n  - Chạm: `src/a.py`\n"
+            "- [ ] **T1.2** Second — Test: `pytest`\n  - Chạm: `src/b.py`\n"
+            "- [ ] **T1.3** Third — Test: `pytest`\n  - Chạm: `src/c.py`\n"
+        )
+        kq_fb = tdq_bench.mo_phong_van_ban(plan_no_est, HS_KIEM_TAY)
+        self.assertAlmostEqual(kq_fb.t_main, 3 * 100.0 + 3 * 10.0)
+        self.assertAlmostEqual(kq_fb.tong_max, 100.0)
+        self.assertAlmostEqual(kq_fb.t_doi, 30.0 + 100.0 + 15.0)
+
+    def test_ready_queue_cap_backfill_and_single_setup_fee(self):
+        # 8 disjoint (e10m) tasks with cap=6 → 2 batches, 1x t_phat (20) + 2*(5+5) = 40
+        plan_8, _ = tdq_bench.sinh_plan(8, chong=0.0)
+        kq_8 = tdq_bench.mo_phong_van_ban(plan_8, HS_KIEM_TAY)
+        self.assertEqual(kq_8.cap, 6)
+        self.assertEqual(kq_8.so_dot, 2)
+        self.assertAlmostEqual(kq_8.phi_dot, 40.0)
+        self.assertAlmostEqual(kq_8.tong_max, 1200.0)
+
+        # Backfill: T1.1 (e5m) finishes at 300s, freeing slot for T1.7 (e5m) to finish at 600s!
+        lines = ["# PLAN — Backfill\n", "## P1 — Tasks\n"]
+        durs = [5, 10, 10, 10, 10, 10, 5]
+        for idx, mins in enumerate(durs, start=1):
+            lines.append(f"- [ ] **T1.{idx}** (e{mins}m) Task {idx} — Test: `pytest`\n  - Chạm: `src/f{idx}.py`\n")
+        kq_bf = tdq_bench.mo_phong_van_ban("\n".join(lines), HS_KIEM_TAY)
+        self.assertEqual(kq_bf.so_dot, 2)
+        self.assertAlmostEqual(kq_bf.tong_max, 600.0)
+
+        # Config cap override via env TDQ_MAX_PARALLEL_BRANCHES=4
+        with mock.patch.dict(os.environ, {"TDQ_MAX_PARALLEL_BRANCHES": "4"}):
+            kq_cap4 = tdq_bench.mo_phong_van_ban(plan_8, HS_KIEM_TAY)
+        self.assertEqual(kq_cap4.cap, 4)
+        self.assertEqual(kq_cap4.so_dot, 2)
+
+    def test_tcas_mode_and_project_root_passed_to_chia_dot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "docs", "tdq"), exist_ok=True)
+            os.makedirs(os.path.join(tmp, "src"), exist_ok=True)
+            with open(os.path.join(tmp, "src", "__init__.py"), "w", encoding="utf-8") as fh:
+                fh.write("")
+            with open(os.path.join(tmp, "src", "producer.py"), "w", encoding="utf-8") as fh:
+                fh.write("def value():\n    return 1\ndef helper():\n    return 2\n")
+            with open(os.path.join(tmp, "src", "consumer.py"), "w", encoding="utf-8") as fh:
+                fh.write("from src.producer import value\n\ndef read():\n    return value()\n")
+            with open(os.path.join(tmp, "docs", "tdq", "config.json"), "w", encoding="utf-8") as fh:
+                json.dump({"team": {"tcas_mode": "import", "max_parallel_branches": 6}}, fh)
+            plan_txt = (
+                "# PLAN — TCAS\n\n## P1 — Tasks\n\n"
+                "- [ ] **T1.1** (e5m) Update helper — Test: `pytest`\n"
+                "  - Chạm: `src/producer.py`\n"
+                "  - Contract-Delta: `helper`\n"
+                "- [ ] **T1.2** (e5m) Read value — Test: `pytest`\n"
+                "  - Chạm: `src/consumer.py`\n"
+            )
+            plan_file = os.path.join(tmp, "plan.md")
+            with open(plan_file, "w", encoding="utf-8") as fh:
+                fh.write(plan_txt)
+            with mock.patch.object(tdq_bench.tdq_team, "chia_dot", wraps=tdq_bench.tdq_team.chia_dot) as spy:
+                kq_import = tdq_bench.mo_phong_van_ban(plan_txt, HS_KIEM_TAY, project_root=tmp)
+            self.assertEqual(kq_import.tcas_mode, "import")
+            self.assertEqual(kq_import.so_dot, 2)
+            self.assertEqual(spy.call_args.kwargs["project_root"], tmp)
+            self.assertEqual(spy.call_args.kwargs["tcas_mode"], "import")
+
+            with open(os.path.join(tmp, "docs", "tdq", "config.json"), "w", encoding="utf-8") as fh:
+                json.dump({"team": {"tcas_mode": "symbol", "max_parallel_branches": 6}}, fh)
+            kq_symbol = tdq_bench.mo_phong_van_ban(plan_txt, HS_KIEM_TAY, project_root=tmp)
+            self.assertEqual(kq_symbol.tcas_mode, "symbol")
+            self.assertEqual(kq_symbol.so_dot, 1)
+
+    def test_swarm_hooks_flag_assigns_hooks_tasks_only(self):
+        plan_hooks = (
+            "# PLAN — Hooks\n\n## P1 — Tasks\n\n"
+            "- [ ] **T1.1** (e10m) Edit hook A — Test: `cargo test`\n  - Chạm: `hooks/rust/a.rs`\n"
+            "- [ ] **T1.2** (e10m) Edit hook B — Test: `cargo test`\n  - Chạm: `hooks/rust/b.rs`\n"
+            "- [ ] **T1.3** (e5m) Edit root rule — Test: `pytest`\n  - Chạm: `AGENTS.md`\n"
+        )
+        kq_default = tdq_bench.mo_phong_van_ban(plan_hooks, HS_KIEM_TAY)
+        self.assertEqual((kq_default.so_giao, kq_default.so_tu_lam), (0, 3))
+
+        kq_swarm = tdq_bench.mo_phong_van_ban(plan_hooks, HS_KIEM_TAY, swarm_hooks=True)
+        self.assertEqual((kq_swarm.so_giao, kq_swarm.so_tu_lam, kq_swarm.so_dot), (2, 1, 1))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            plan_path = os.path.join(tmp, "plan.md")
+            with open(plan_path, "w", encoding="utf-8") as fh:
+                fh.write(plan_hooks)
+            rc, out, err = chay("simulate", "--mac-dinh", "--swarm-hooks", "--plan", plan_path)
+            self.assertEqual(rc, 0, err)
+            self.assertIn("assigned 2 · leader keeps 1", out)
+            self.assertEqual(err, "")
+
+    def test_mac_dinh_flag_calibrated_defaults_and_fail_closed_default(self):
+        rc_fail, _out_fail, err_fail = chay("simulate", "--task", "4")
+        self.assertEqual(rc_fail, 1)
+        self.assertIn("--thuc-do", err_fail)
+
+        rc_sim, out_sim, err_sim = chay("simulate", "--mac-dinh", "--task", "4")
+        self.assertEqual(rc_sim, 0, err_sim)
+        self.assertEqual(err_sim, "")
+        self.assertIn("--mac-dinh", out_sim)
+        self.assertIn("| Metric | main | team |", out_sim)
+
+        rc_scan, out_scan, err_scan = chay("scan", "--mac-dinh", "--task", "8", "--buoc", "50")
+        self.assertEqual(rc_scan, 0, err_scan)
+        self.assertEqual(err_scan, "")
+        self.assertIn("| Splittable | Waves |", out_scan)

@@ -122,7 +122,9 @@ class Step:
         return f"{self.name} {self.status}" + (f" ({self.detail})" if self.detail else "")
 
 
-def step_lint(project, files):
+def step_lint(project, files, skip=False):
+    if skip:
+        return Step("lint", "skip", "--skip-lint")
     docs = [f for f in files if f.endswith(".md") and os.path.exists(f)]
     if not docs:
         return Step("lint", "skip", "no .md file")
@@ -237,14 +239,31 @@ def step_graphify(project, files):
     return Step("graphify", "ok")
 
 
-def step_archify(project, phase=None):
-    """Archify freshness check: reads docs/architecture/manifest.json, updates status.json.
+def _has_code_or_master_file(project, files):
+    """Return True when any changed file is a code file or under Master architecture."""
+    root_abs = os.path.abspath(project)
+    for raw in files:
+        if os.path.splitext(raw)[1].lower() in CODE_EXT:
+            return True
+        abs_f = os.path.abspath(raw)
+        try:
+            rel = os.path.relpath(abs_f, root_abs).replace("\\", "/")
+        except ValueError:
+            rel = raw.replace("\\", "/")
+        if rel.startswith("docs/architecture/") or "/docs/architecture/" in rel:
+            return True
+        if rel == "docs/tdq/models/master.model.json" or os.path.basename(rel) in (
+            "master.model.json",
+            "master.candidate.json",
+        ):
+            return True
+    return False
 
-    Absent manifest -> skip.
-    Current -> ok.
-    Stale -> stale (refresh needed: ...).
-    Invalid or error -> fail.
-    """
+
+def step_archify(project, phase=None, files=None):
+    """Archify freshness check: skips spec/plan without code/master edits; checks manifest otherwise."""
+    if phase in ("spec", "plan") and not _has_code_or_master_file(project, files or ()):
+        return Step("archify", "skip", f"phase {phase} without code/master changes")
     manifest_path = os.path.join(project, "docs", "architecture", "manifest.json")
     if not os.path.isfile(manifest_path):
         return Step("archify", "skip", "no manifest")
@@ -269,16 +288,15 @@ def step_archify(project, phase=None):
     if not isinstance(raw_reasons, (list, tuple)):
         return Step("archify", "fail", f"invalid reasons type in mark_stale: {type(raw_reasons).__name__}")
     reasons = [str(r) for r in raw_reasons]
+    return _archify_step_from_result(res.get("status"), reasons, phase)
 
-    status_val = res.get("status")
 
+def _archify_step_from_result(status_val, reasons, phase):
     if status_val == "skip":
         return Step("archify", "skip", "no manifest")
-
     if status_val == "invalid":
         detail = reasons[0] if reasons else "manifest invalid"
         return Step("archify", "fail", detail[:120])
-
     if status_val == "stale":
         reason_txt = reasons[0] if reasons else "source or revision changed"
         prefix = (
@@ -287,10 +305,8 @@ def step_archify(project, phase=None):
             else "refresh needed"
         )
         return Step("archify", "stale", f"{prefix}: {reason_txt}"[:120])
-
     if status_val == "current":
         return Step("archify", "ok", "current")
-
     return Step("archify", "fail", f"unknown status: {status_val}")
 
 
@@ -336,8 +352,12 @@ def _bound_archify_html(root, md_path):
     return resolved if resolved and resolved.suffix.lower() in (".html", ".htm") else None
 
 
-def _collect_doc_urls(project, files):
-    """Resolve paired file:/// and Tailscale/LAN URLs for changed .html/.md docs without spawning."""
+def _doc_no_start_env():
+    return os.environ.get("TDQ_DOC_NO_START", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _collect_doc_urls(project, files, ensure=False):
+    """Resolve paired file:/// and Tailscale/LAN URLs for changed .html/.md docs."""
     root = Path(project).resolve()
     doc_files, seen = [], set()
     for raw in files:
@@ -358,17 +378,18 @@ def _collect_doc_urls(project, files):
         _log(f"doc-urls skipped: tdq_doc_server unavailable ({exc})")
         return []
     try:
-        return tdq_doc_server.build_doc_urls(root, doc_files, ensure=False)
+        return tdq_doc_server.build_doc_urls(root, doc_files, ensure=ensure)
     except (OSError, ValueError, RuntimeError) as exc:
         _log(f"doc-urls error: {exc}")
         return []
 
 
-def _emit_doc_urls(project, files, *, print_stdout):
+def _emit_doc_urls(project, files, *, print_stdout, no_start=False):
     """Emit paired doc URLs to stderr log and optionally print URLs block to stdout."""
     if not print_stdout and not _log_enabled():
         return
-    urls = _collect_doc_urls(project, files)
+    should_ensure = bool(print_stdout and not no_start and not _doc_no_start_env())
+    urls = _collect_doc_urls(project, files, ensure=should_ensure)
     if not urls:
         return
     for item in urls:
@@ -396,8 +417,11 @@ def parse_args(argv):
                     help="the files just edited; left out, they come from `git status --porcelain`")
     ap.add_argument("--dry-run", action="store_true", help="print the 1-line intention, write nothing")
     ap.add_argument("--verbose", action="store_true", help="print the detail of every step")
+    ap.add_argument("--skip-lint", action="store_true", help="skip doc_lint step when already verified")
     ap.add_argument("--urls", "--print-urls", dest="print_urls", action="store_true",
                     help="print paired file:/// and Tailscale/LAN URLs for changed .html/.md docs")
+    ap.add_argument("--no-start", action="store_true",
+                    help="do not start doc preview server when generating --urls")
     return ap.parse_args(argv)
 
 
@@ -424,11 +448,11 @@ def main(argv):
     # against the lock, so linting before the lock is regenerated reddens every turn that edited a
     # rule file — red over a number that this same turn is about to update.
     for run_step in (lambda: step_khoa_token(project, files),
-                     lambda: step_lint(project, files),
+                     lambda: step_lint(project, files, skip=args.skip_lint),
                      lambda: step_worklog(project, args.summary),
                      lambda: step_dong_so(project, args.phase),
                      lambda: step_phase(project, args.phase),
-                     lambda: step_archify(project, args.phase),
+                     lambda: step_archify(project, args.phase, files),
                      lambda: step_graphify(project, files)):
         step = run_step()
         steps.append(step)
@@ -440,7 +464,7 @@ def main(argv):
     if args.verbose or failed or stale:
         for s in (steps if args.verbose else (failed + stale)):
             print(f"  - {s.line()}")
-    _emit_doc_urls(project, files, print_stdout=args.print_urls)
+    _emit_doc_urls(project, files, print_stdout=args.print_urls, no_start=args.no_start)
     _log(f"done · {len(failed)} step(s) failed")
     return 1 if failed else 0
 

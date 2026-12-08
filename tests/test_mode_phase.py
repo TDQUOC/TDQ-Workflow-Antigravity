@@ -46,6 +46,9 @@ class ModePhaseTableTest(unittest.TestCase):
     def test_plan_row_no_longer_demands_mode(self):
         plan = tdq_state.PHASE_TABLE["plan"]
         self.assertNotIn("--mode", plan["cmd"], "cổng plan vẫn bắt nói mode")
+        self.assertNotIn("do not ask about the mode here", " ".join(plan["checklist"]))
+        self.assertNotIn("at most 50 lines", " ".join(tdq_state.PHASE_TABLE["spec"]["checklist"]))
+        self.assertNotIn("at most 10 lines", " ".join(tdq_state.PHASE_TABLE["quick"]["checklist"]))
         self.assertIn("--mode", tdq_state.PHASE_TABLE["mode"]["cmd"])
 
     def test_mode_row_explains_both_modes(self):
@@ -164,6 +167,55 @@ class ApproveFlowTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("phase mode", out)
         self.assertIn("mode", out.lower())
+
+    def test_approve_plan_reads_declared_mode_and_allows_override(self):
+        plan_rel = "docs/tdq/plan/2026-08-13-0900-thu-mode.md"
+        plan_abs = os.path.join(self.cwd, plan_rel)
+        os.makedirs(os.path.dirname(plan_abs), exist_ok=True)
+        with open(plan_abs, "w", encoding="utf-8") as f:
+            f.write("# PLAN\n\nMode thực thi: subagent — parallel tasks\n")
+        run(self.cwd, "set", f"plan_file={plan_rel}")
+        rc, _ = run(self.cwd, "approve", "plan", "--by", "duyệt plan")
+        self.assertEqual(rc, 0)
+        state = read_state(self.cwd)
+        self.assertEqual(state["implement_mode"], "subagent")
+        self.assertEqual(state["phase"], "implement")
+
+        # Placeholder `<main|subagent>` must not auto-settle and still stops at mode phase
+        with open(plan_abs, "w", encoding="utf-8") as f:
+            f.write("# PLAN\n\nMode thực thi: <main|subagent> — choose later\n")
+        run(self.cwd, "init", "2026-08-13-0900-thu-mode", "full")
+        run(self.cwd, "approve", "spec", "--by", "duyệt spec")
+        run(self.cwd, "set", f"plan_file={plan_rel}")
+        rc, _ = run(self.cwd, "approve", "plan", "--by", "duyệt plan")
+        self.assertEqual(rc, 0)
+        state_ph = read_state(self.cwd)
+        self.assertIsNone(state_ph["implement_mode"])
+        self.assertEqual(state_ph["phase"], "mode")
+
+        # --mode overrides declared plan mode
+        with open(plan_abs, "w", encoding="utf-8") as f:
+            f.write("# PLAN\n\nMode thực thi: subagent — parallel tasks\n")
+        run(self.cwd, "init", "2026-08-13-0900-thu-mode", "full")
+        run(self.cwd, "approve", "spec", "--by", "duyệt spec")
+        run(self.cwd, "set", f"plan_file={plan_rel}")
+        rc, _ = run(self.cwd, "approve", "plan", "--mode", "main", "--by", "main please")
+        self.assertEqual(rc, 0)
+        self.assertEqual(read_state(self.cwd)["implement_mode"], "main")
+        self.assertEqual(read_state(self.cwd)["phase"], "implement")
+
+    def test_approve_quick_settles_mode_from_plan(self):
+        slug = "2026-08-13-0901-thu-quick"
+        run(self.cwd, "init", slug, "quick")
+        plan_abs = os.path.join(self.cwd, "docs", "tdq", "plan", f"{slug}.md")
+        os.makedirs(os.path.dirname(plan_abs), exist_ok=True)
+        with open(plan_abs, "w", encoding="utf-8") as f:
+            f.write("# QUICK\n\nExecution mode: subagent — 2 workers\n")
+        rc, _ = run(self.cwd, "approve", "quick", "--by", "go")
+        self.assertEqual(rc, 0)
+        state = read_state(self.cwd)
+        self.assertEqual(state["implement_mode"], "subagent")
+        self.assertEqual(state["phase"], "implement")
 
 
 if __name__ == "__main__":

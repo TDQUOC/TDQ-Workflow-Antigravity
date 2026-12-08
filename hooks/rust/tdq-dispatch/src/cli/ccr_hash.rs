@@ -323,8 +323,25 @@ pub fn run_ccr(args: &[String], default_root: &Path) -> i32 {
 
 const ARCHIFY_EX_DIRS: &[&str] = &[
     ".git", "node_modules", ".venv", "__pycache__", "graphify-out", "logs",
-    ".tdq-worktrees", ".claude", "target", ".pytest_cache", ".ruff_cache",
+    ".tdq-worktrees", ".tdq-runtime", ".claude", "target", ".pytest_cache", ".ruff_cache",
 ];
+
+fn is_archify_excluded_dir(name: &str) -> bool {
+    ARCHIFY_EX_DIRS.contains(&name) || name.starts_with(".venv")
+}
+
+fn sha256_archify_bytes(bytes: &[u8]) -> String {
+    if !bytes.contains(&b'\r') || bytes.contains(&0) {
+        return format!("{:x}", Sha256::digest(bytes));
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(text) => {
+            let norm = text.replace("\r\n", "\n").replace('\r', "\n");
+            format!("{:x}", Sha256::digest(norm.as_bytes()))
+        }
+        Err(_) => format!("{:x}", Sha256::digest(bytes)),
+    }
+}
 
 fn is_archify_excluded(rel_posix: &str) -> bool {
     const EX_SUFFIXES: &[&str] = &[".pem", ".key", ".candidate.json", ".receipt.json", "-candidate.json", "-receipt.json"];
@@ -336,7 +353,7 @@ fn is_archify_excluded(rel_posix: &str) -> bool {
         return true;
     }
     let parts: Vec<&str> = rel_posix.split('/').collect();
-    if parts.iter().any(|p| ARCHIFY_EX_DIRS.contains(p)) {
+    if parts.iter().any(|p| is_archify_excluded_dir(p)) {
         return true;
     }
     let fname = parts.last().copied().unwrap_or("");
@@ -356,7 +373,7 @@ fn should_walk_archify_entry(entry: &ignore::DirEntry, canon_root: &Path) -> boo
         return false;
     }
     if let Some(name) = entry.file_name().to_str() {
-        if ARCHIFY_EX_DIRS.contains(&name) {
+        if is_archify_excluded_dir(name) {
             return false;
         }
     }
@@ -413,7 +430,7 @@ fn hash_walk_dir(scan: &Path, canon_root: &Path, map: &mut BTreeMap<String, Stri
             continue;
         }
         if let Ok(bytes) = fs::read(p) {
-            map.insert(posix, format!("{:x}", Sha256::digest(&bytes)));
+            map.insert(posix, sha256_archify_bytes(&bytes));
         }
     }
 }
@@ -458,7 +475,7 @@ fn process_explicit_archify_path(
     if canon_f.is_file() {
         let bytes = fs::read(&canon_f).map_err(|_| ())?;
         let posix = rel.to_string_lossy().replace('\\', "/");
-        map.insert(posix, format!("{:x}", Sha256::digest(&bytes)));
+        map.insert(posix, sha256_archify_bytes(&bytes));
     } else if canon_f.is_dir() {
         hash_walk_dir(&canon_f, canon_root, map);
     }
@@ -564,6 +581,28 @@ mod tests {
         fs::write(&bad_pf, "../escape.rs\n").unwrap();
         assert_eq!(run_archify_hash(&["--project".into(), tmp.to_string_lossy().into_owned(), "--paths-file".into(), bad_pf.to_string_lossy().into_owned(), "--json".into()], &tmp), 1);
 
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_archify_hash_excludes_runtime_venv_and_normalizes_crlf() {
+        let tmp = std::env::temp_dir().join(format!("tdq_ccr_crlf_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("src")).unwrap();
+        fs::create_dir_all(tmp.join(".tdq-runtime")).unwrap();
+        fs::create_dir_all(tmp.join(".venv_custom/lib")).unwrap();
+        fs::write(tmp.join(".tdq-runtime/c.py"), b"x = 1\n").unwrap();
+        fs::write(tmp.join(".venv_custom/lib/v.py"), b"x = 2\n").unwrap();
+        fs::write(tmp.join("src/lf.py"), b"x = 1\ny = 2\n").unwrap();
+        fs::write(tmp.join("src/crlf.py"), b"x = 1\r\ny = 2\r\n").unwrap();
+        fs::write(tmp.join("src/bin.dat"), b"\x00\r\n\xff").unwrap();
+
+        let mut map = BTreeMap::new();
+        hash_walk_dir(&tmp, &tmp, &mut map);
+        assert_eq!(map["src/crlf.py"], map["src/lf.py"]);
+        assert!(!map.contains_key(".tdq-runtime/c.py"));
+        assert!(!map.contains_key(".venv_custom/lib/v.py"));
+        assert_eq!(map["src/bin.dat"], format!("{:x}", Sha256::digest(b"\x00\r\n\xff")));
         let _ = fs::remove_dir_all(&tmp);
     }
 }

@@ -37,9 +37,9 @@ Select the first search layer by query type instead of blind sequential scanning
 
 | Dimension & Layer | When to use first | Exact tools & guardrails |
 |---|---|---|
-| **1. Broad Sweep (`Grep`)** | Exact tokens, literals, UI text, routes, config keys, `tests/`, `docs/` | Unlimited Grep quota in `analyze` and `quick_analyze` to collect all candidate files |
-| **2. Structural Depth (`LSP`)** | Callers, safe renames, definitions, types, file AST outlines | `start_lsp` (explicit `root_dir` + `language_id`; open 1 file first for TS/JS), `list_symbols`, `find_references`, `go_to_definition` |
-| **3. Blast Radius (`Graphify`)** | Cross-module impact, vague concepts, 2-hop dependents | Query Graphify knowledge graph or `scripts/tdq_graphify.py` helpers (`graphify-out/graph.json`; note `tdq graphify` passthrough has no standalone CLI subcommands and `.graphifyignore` skips `tests/` and docs) |
+| **1. Structural Depth (`LSP`)** | Callers, safe renames, definitions, types, file AST outlines | `start_lsp` (explicit `root_dir` + `language_id`; open 1 file first for TS/JS), `list_symbols`, `find_references`, `go_to_definition` |
+| **2. Targeted Sweep (`Grep`)** | Exact tokens, literals, UI text, routes, config keys, `tests/`, `docs/` | Targeted `grep_search` / `rg` on candidate directories or after `LSP` symbol lookup |
+| **3. Blast Radius (`Graphify`)** | Cross-module impact, vague concepts, 2-hop dependents | Run `tdq graphify query "<term>"` or `tdq graphify status` (`.graphifyignore` skips `tests/` and `docs/`) |
 
 Guardrail on `blast_radius`: prefer `find_references` or targeted `Grep` / Graphify graph queries. Call `blast_radius` only on `<= 3` files with `scope="exported"` and `include_transitive=false`.
 
@@ -49,7 +49,7 @@ Record discovered files in the brief touch table:
 ```markdown
 | Vùng file chạm | Phát hiện qua lớp nào (Grep/LSP/Graphify) | Tác động & quan hệ |
 |---|---|---|
-| `path/to/file` | LSP `find_references` + Graphify `affected` | Caller/contract impact summary |
+| `path/to/file` | `LSP` `find_references` + `Grep` + `Graphify` | Caller/contract impact summary |
 ```
 
 ## 3. Research Anytime (`analyze`, `spec`, `plan`)
@@ -57,7 +57,7 @@ Record discovered files in the brief touch table:
 Research is valid across `analyze`, `spec`, and `plan`. Whenever an unknown library, API, spec detail, or multi-module question appears, investigate immediately before guessing.
 
 - **Codebase 3-tier + read-only `tdq-explorer` in any phase:** Launch read-only `tdq-explorer` subagents (`analyze`, `spec`, `plan`) for parallel reconnaissance. Workers never edit source, tests, specs, plans, or state. They write detailed findings to `docs/tdq/artifacts/<slug>/` or `docs/tdq/research/<slug>.md` and return a `<= 1,500`-char digest (`path:line — symbol — note`).
-- **Multi-route external web search:** Use `tavily-primary` (`tavily_search` -> `tavily_extract` -> `tavily_map`/`crawl`) first. Fail over once to `tavily-backup` only on connection, auth, timeout, or quota error. If Tavily MCP is unavailable, use `search_web` or official documentation fetches.
+- **Multi-route external web search:** Use `tavily-primary` (`tavily_search` -> `tavily_extract` -> `tavily_map`/`crawl`) first. If Tavily MCP is unavailable or fails, fall back directly to `search_web` or official documentation fetches.
 - **Query discipline:** Fire 2–4 angled queries (`official docs`, `best practices`, `known issues`, `recent changes`) with `search_depth: "advanced"`. Extract top hits instead of trusting snippets.
 - **Dynamic SPAs via Chrome DevTools MCP:** For JS-rendered docs, client apps, or visual DOM inspection, use `chrome-devtools` (`take_snapshot`, console, network; check readiness with `tdq devtool-mcp`).
 - **Output contract:** Save synthesized notes (`query -> source URL -> actionable conclusion`) to `docs/tdq/research/<slug>.md` and return a `<= 1,500`-char digest to main context.
@@ -74,12 +74,12 @@ Apply when the request reports broken behavior, hangs, or unexpected output:
 
 ## 5. Express `quick_analyze` Contract
 
-Express (`tdq state init <slug> quick`) merges documents (`docs/tdq/plan/<slug>.md`, `<= 40` lines) and gates (`1` chat approval gate), never cutting thinking steps.
-Keep `phase=analyze` during `quick_analyze`; `tdq state approve quick --by "<choice>"` advances to `implement`. Never run `set phase=implement` prematurely.
+Express (`tdq state init <slug> quick`) merges brief + `# QUICK` mini-plan into `docs/tdq/plan/<slug>.md` (`<= 60` lines) and `1` plain-chat approval gate, never cutting thinking steps.
+Keep `phase=analyze` during `quick_analyze`; `tdq state approve quick --by "<choice>"` checks lightweight `R14` (skipping `--type flow` render) and advances to `implement`. Never run `set phase=implement` prematurely.
 
 | Step | Express rule | Skip condition & required trace |
 |---|---|---|
-| **B1 (Read code)** | **ALWAYS runs** (3-Dimension Survey Triangle, wide reads) | Never skipped; missing B1 fails QC |
+| **B1 (Read code)** | **ALWAYS runs** (`LSP -> Grep -> Graphify`, wide reads) | Never skipped; missing B1 fails QC |
 | **B0 (Capability inventory)** | Run when touching a directory with no prior report | Skip -> write 1 reason line under `## Phạm vi` (`Bỏ B0: <reason>`) <!-- i18n-allow -->; add `Ước tính sẽ dùng skill: <...>` <!-- i18n-allow --> |
 | **B2 (External research)** | Run when external API/library/version unknowns exist | Skip -> write 1 reason line under `## Phạm vi` (`Bỏ B2: <reason>`) <!-- i18n-allow -->; digest `<= 1,500` chars |
 
@@ -108,7 +108,7 @@ Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/
 
 ### Phạm vi đã chốt
 - Mặt CHỌN: <picked quality/scope areas>
-- Mặt LOẠI: <excluded areas — copy verbatim to Spec §1 NGOÀI phạm vi>
+- Mặt LOẠI: <excluded areas — summarize naturally in Spec §1 NGOÀI phạm vi; move raw paths/flags to §3>
 - Bối cảnh: <concrete numbers, target runtime, scale, stage>
 - Mức đầu tư suy ra: <lõi|vừa|đầy đủ> — vì <context reason>
 (Or: `Vòng scope: BỎ — <reason>` when all 4 Tier-1 triggers are absent)

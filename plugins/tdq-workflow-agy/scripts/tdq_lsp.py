@@ -39,6 +39,8 @@ Principles:
 Env: TDQ_PROJECT_DIR anchors the project; TDQ_LOG=0 silences the log.
 """
 import argparse
+from contextlib import contextmanager
+from contextvars import ContextVar
 import functools
 import glob
 import json
@@ -80,6 +82,18 @@ TOOL_TIM_KIEM = ("Grep", "Glob", "Bash")
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build",
              "graphify-out", ".pytest_cache", ".mypy_cache", "target", "vendor"}
 SKIP_PREFIX = ("portable_",)
+SKIP_REL_PREFIXES = ("plugins", "docs/architecture", "docs/tdq/artifacts", "docs/tdq/cache")
+STDIO_SERVERS = (
+    "typescript-language-server",
+    "pyright-langserver",
+    "vscode-html-language-server",
+    "vscode-css-language-server",
+    "vscode-json-language-server",
+    "intelephense",
+    "yaml-language-server",
+    "prisma-language-server",
+)
+_DOCTOR_RUN_CACHE: ContextVar[dict | None] = ContextVar("tdq_lsp_doctor_run", default=None)
 
 # extension → language key. Only languages agent-lsp actually supports appear here.
 EXT_LANG = {
@@ -284,7 +298,7 @@ def bac1_binary():
     if not duong_dan:
         return Bac(1, "binary agent-lsp", False,
                    "không thấy trên PATH", INSTALL_AGENT_LSP)
-    cfg_inputs = _agy_mcp_configs() if _is_antigravity_host() else [os.path.expanduser("~/.claude.json")]
+    cfg_inputs = [os.path.expanduser(c) for c in _all_mcp_configs()]
     rc, out = tdq_readiness.static_probe(
         "binary-version", lambda: _run(["agent-lsp", "--version"]),
         [duong_dan, __file__, *cfg_inputs],
@@ -355,15 +369,18 @@ def _agy_mcp_configs():
 
 
 def _all_mcp_configs(duong="~/.claude.json"):
+    """Return ordered MCP config candidates for active or coexisting AGY/Claude hosts."""
     if _is_antigravity_host():
         cands = _agy_mcp_configs()
         if duong != "~/.claude.json" and duong not in cands:
             return [duong] + cands
         return cands
+    host_env = os.environ.get("TDQ_HOST", "").strip().lower()
     plugin_cfg = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mcp_config.json")
-    if os.path.isfile(plugin_cfg):
-        return [duong] + _agy_mcp_configs()
-    return [duong]
+    if host_env == "claude":
+        return [duong] + _agy_mcp_configs() if os.path.isfile(plugin_cfg) else [duong]
+    # Include AGY configs as fallback even when ~/.claude* coexists (matching bac4_quyen_tool).
+    return [duong] + _agy_mcp_configs()
 
 
 def _uses_node_lsp_launcher(args):
@@ -446,11 +463,11 @@ def do_ngon_ngu(project):
 
 
 def _readiness_inputs(project):
+    mcp_cfgs = [os.path.expanduser(c) for c in _all_mcp_configs()]
     if _is_antigravity_host():
-        inputs = [__file__, *_agy_mcp_configs(), os.path.join(project, "graphify-out", "graph.json")]
+        inputs = [__file__, *mcp_cfgs, os.path.join(project, "graphify-out", "graph.json")]
     else:
-        inputs = [__file__, os.path.expanduser("~/.claude.json"),
-                  os.path.expanduser("~/.claude/settings.json"),
+        inputs = [__file__, *mcp_cfgs, os.path.expanduser("~/.claude/settings.json"),
                   os.path.join(project, "graphify-out", "graph.json")]
     for goc, files in _language_files(project):
         inputs.extend(os.path.join(goc, name) for name in files
@@ -458,13 +475,30 @@ def _readiness_inputs(project):
     return inputs
 
 
+def _is_skipped_rel_path(rel_path: str) -> bool:
+    """Return True when a relative POSIX path falls under an excluded plugin or artifact tree."""
+    norm = rel_path.replace("\\", "/").strip("/")
+    if not norm or norm == ".":
+        return False
+    return any(norm == pref or norm.startswith(pref + "/") for pref in SKIP_REL_PREFIXES)
+
+
 def _language_files(project):
+    """Yield `(dir_path, files)` for project sources, excluding skipped and artifact trees."""
     for goc, thu_muc, files in os.walk(project):
-        thu_muc[:] = [d for d in thu_muc
-                      if d not in SKIP_DIRS and not d.startswith(SKIP_PREFIX) and not d.startswith(".")]
-        if os.path.normcase(os.path.abspath(goc)) == os.path.normcase(
-                os.path.abspath(os.path.join(project, "docs", "tdq"))):
-            thu_muc[:] = [d for d in thu_muc if d != "cache"]
+        rel_dir = os.path.relpath(goc, project).replace(os.sep, "/")
+        if _is_skipped_rel_path(rel_dir):
+            thu_muc[:] = []
+            continue
+        base = "" if rel_dir == "." else rel_dir
+        kept = []
+        for d in thu_muc:
+            if d in SKIP_DIRS or d.startswith(SKIP_PREFIX) or d.startswith("."):
+                continue
+            sub_rel = f"{base}/{d}" if base else d
+            if not _is_skipped_rel_path(sub_rel):
+                kept.append(d)
+        thu_muc[:] = kept
         yield goc, files
 
 
@@ -500,24 +534,64 @@ def doc_doctor(text):
     return {k: v for k, v in ket_qua.items() if v[0]}
 
 
-def _chay_doctor(project):
-    """Start the language servers for real via `agent-lsp doctor` in the project.
+def _doctor_args_for_project(project):
+    """Map `do_ngon_ngu(project)` languages to `<lang>:<bin>[,--stdio]` args for `doctor`."""
+    langs = do_ngon_ngu(project)
+    if not langs:
+        return []
+    configured = _filter_doctor_args(mcp_args() or [])
+    by_lang = {tok.split(":", 1)[0]: tok for tok in configured}
+    out = []
+    for lang in sorted(langs):
+        if lang in by_lang:
+            entry = by_lang[lang]
+        elif TUONG_DUONG_MCP.get(lang) in by_lang:
+            alias_spec = by_lang[TUONG_DUONG_MCP[lang]]
+            entry = f"{lang}:{alias_spec.split(':', 1)[1]}"
+        elif lang in LANG_SERVER:
+            binary = LANG_SERVER[lang][1]
+            entry = f"{lang}:{binary},--stdio" if binary in STDIO_SERVERS else f"{lang}:{binary}"
+        else:
+            continue
+        if entry not in out:
+            out.append(entry)
+    return out
 
-    Returns (parsed, reason): `parsed` is doc_doctor's dict, or None with a reason when the
-    probe could not run or printed nothing parseable. Node launcher tokens are stripped so
-    `agent-lsp doctor` receives only valid `<lang>:<bin>` declarations (or empty args).
-    """
+
+@contextmanager
+def _doctor_run_scope():
+    """Memoize `agent-lsp doctor` output within a single `kiem_mot_lenh` run."""
+    token = _DOCTOR_RUN_CACHE.set({})
+    try:
+        yield
+    finally:
+        _DOCTOR_RUN_CACHE.reset(token)
+
+
+def run_doctor_probe(project, binary=None, timeout=TIMEOUT_DOCTOR):
+    """Run or reuse run-scoped `agent-lsp doctor` for `project` -> `(rc, output)`."""
+    cache = _DOCTOR_RUN_CACHE.get()
+    key = os.path.abspath(project)
+    if cache is not None and key in cache:
+        return cache[key]
+    args = _doctor_args_for_project(project)
+    res = _run([binary or "agent-lsp", "doctor", *args], cwd=project, timeout=timeout)
+    if cache is not None:
+        cache[key] = res
+    return res
+
+
+def _chay_doctor(project):
+    """Start the project's language servers via `agent-lsp doctor` -> `(parsed, reason)`."""
     agent_lsp = shutil.which("agent-lsp")
     if not agent_lsp:
-        return None, "không thấy agent-lsp trên PATH"
-    server = next(((_doc_json(c).get("mcpServers") or {}).get(MCP_SERVER_NAME) for c in _all_mcp_configs() if (_doc_json(c).get("mcpServers") or {}).get(MCP_SERVER_NAME)), {})
-    args = _filter_doctor_args(server.get("args") or [])
-    rc, out = _run([agent_lsp, "doctor"] + args, cwd=project, timeout=TIMEOUT_DOCTOR)
+        return None, "agent-lsp not found on PATH"
+    rc, out = run_doctor_probe(project, binary=agent_lsp, timeout=TIMEOUT_DOCTOR)
     parsed = doc_doctor(out)
     if parsed:
         return parsed, ""
-    ly_do = (out.splitlines()[0].strip() if out else f"mã thoát {rc}, không in gì")
-    return None, ly_do[:DAI_LOI_DOCTOR]
+    reason = out.splitlines()[0].strip() if out else f"exit {rc}, empty output"
+    return None, reason[:DAI_LOI_DOCTOR]
 
 
 def bac3_language_server(project):
@@ -738,45 +812,61 @@ def bac5_hook_xung_dot(project):
                chi_canh_bao=True)
 
 
+def _co_moc_trong_dir(entries, moc):
+    """Return True when directory entries satisfy any marker pattern in `moc`."""
+    for m in moc:
+        if m.startswith("*."):
+            if any(f.endswith(m[1:]) for f in entries):
+                return True
+        elif m in entries:
+            return True
+    return False
+
+
+def _module_roots_have_marker(project, khoa, moc, modules):
+    """Return True when every detected module for `khoa`'s family has a valid marker."""
+    import lsp_module
+    family = lsp_module.HO.get(khoa, khoa)
+    matched = [m for m in modules if lsp_module.HO.get(m["lang"], m["lang"]) == family]
+    if not matched:
+        return False
+    for m in matched:
+        mod_dir = project if m["goc"] == "." else os.path.join(project, m["goc"])
+        if not os.path.isdir(mod_dir) or not _co_moc_trong_dir(set(os.listdir(mod_dir)), moc):
+            return False
+    return True
+
+
 def bac6_cau_hinh_goc_import(project):
     """Rung 6 — the import-root config each language of THIS project needs.
 
-    Rungs 1–5 all check that something EXISTS. None of them notices a language server that starts
-    fine and then answers every cross-file question from a one-file scope, which is what happens
-    when the root marker is missing. That gap is invisible: the project runs and the tests pass.
-    Group B blocks because there the config is optional and the failure is silent; group A only
-    warns because a missing build manifest breaks the build and reports itself.
+    Checks repo root first, then falls back to detected module roots (`lsp_module.do_module`)
+    so nested workspace manifests like `hooks/rust/tdq-dispatch/Cargo.toml` satisfy Rung 6.
     """
     ten_bac = "cấu hình gốc import theo ngôn ngữ"
     ngon_ngu = do_ngon_ngu(project)
     if not ngon_ngu:
         return Bac(6, ten_bac, True, "không ngôn ngữ nào vượt ngưỡng file")
     co_san = set(os.listdir(project)) if os.path.isdir(project) else set()
-
-    def co_moc(moc):
-        for m in moc:
-            if m.startswith("*."):
-                if any(f.endswith(m[1:]) for f in co_san):
-                    return True
-            elif m in co_san:
-                return True
-        return False
-
+    modules = None
     thieu_b, thieu_a = [], []
     for khoa in ngon_ngu:
         cau_hinh = LANG_CONFIG.get(khoa)
         if not cau_hinh:
             continue
         moc, nhom = cau_hinh
-        if not moc or co_moc(moc):
+        if not moc or _co_moc_trong_dir(co_san, moc):
+            continue
+        if modules is None:
+            import lsp_module
+            modules = lsp_module.do_module(project)
+        if _module_roots_have_marker(project, khoa, moc, modules):
             continue
         ten = LANG_SERVER[khoa][0]
         (thieu_b if nhom == "B" else thieu_a).append((khoa, ten, moc))
     if not thieu_b and not thieu_a:
         return Bac(6, ten_bac, True, f"{len(ngon_ngu)} ngôn ngữ đều có file mốc ở gốc dự án")
 
-    # Chi tiết luôn liệt kê CẢ hai nhóm — thiếu nhóm A vẫn phải hiện dù nhóm B cũng thiếu.
-    # Mức nghiêm trọng thì do nhóm B quyết định: có B là CHẶN, chỉ có A là cảnh báo.
     chi_tiet = "; ".join(f"{ten} thiếu {' hoặc '.join(moc)}" for _, ten, moc in thieu_b + thieu_a)
     if thieu_b:
         goi_y = " | ".join(GOI_Y_CAU_HINH[k] for k, _, _ in thieu_b if k in GOI_Y_CAU_HINH)
@@ -854,14 +944,15 @@ def kiem_mot_lenh(project, *, cache_mode="off", request=None, handoff=None, stat
     options = {"cache_mode": cache_mode, "request": request, "handoff": handoff}
     if stats is not None:
         options["stats"] = stats
-    bac = chay_kiem(project, **options) if cache_mode != "off" or stats is not None else chay_kiem(project)
-    for b in bac:
-        b.in_ra()
-    thieu = [b for b in bac if not b.dat and not b.chi_canh_bao]
-    canh_bao = [b for b in bac if not b.dat and b.chi_canh_bao]
+    with _doctor_run_scope():
+        bac = chay_kiem(project, **options) if cache_mode != "off" or stats is not None else chay_kiem(project)
+        for b in bac:
+            b.in_ra()
+        thieu = [b for b in bac if not b.dat and not b.chi_canh_bao]
+        canh_bao = [b for b in bac if not b.dat and b.chi_canh_bao]
 
-    print("\nSmoke test ba tầng:")
-    smoke = chay_smoke(project)
+        print("\nSmoke test ba tầng:")
+        smoke = chay_smoke(project)
     for ten, dat, chi_tiet in smoke:
         print(f"  {ten:<9} {'ĐẠT ' if dat else 'TRƯỢT'} · {chi_tiet}")
     truot = [ten for ten, dat, _ in smoke if not dat]

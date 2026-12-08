@@ -687,6 +687,10 @@ class MultiHostAuditDiscoveryTest(unittest.TestCase):
         self.assertIn(3.0, durations)
         self.assertNotIn(3600.0, durations)
         self.assertEqual(sum(durations), 3.0)
+        self.assertEqual(result["user_gate_seconds"], 7200.0)
+        api_spans = [s for s in result["spans"] if s["kind"] == "api"]
+        self.assertEqual(len(api_spans), 1)
+        self.assertEqual((api_spans[0]["end"] - api_spans[0]["start"]).total_seconds(), 1.0)
 
         # turns-<sid>.jsonl and sessions.json also attribute project AGY sessions.
         for sid, expected_dur in (("conv-rt-2", 4.0), ("conv-rt-sub", 5.0)):
@@ -720,6 +724,34 @@ class MultiHostAuditDiscoveryTest(unittest.TestCase):
         self.assertEqual(len(api_spans), 1)
         self.assertEqual((api_spans[0]["end"] - api_spans[0]["start"]).total_seconds(), 3.0)
         self.assertEqual(result["quality"]["api"]["quality"], "complete", result["sources"])
+
+    def test_agy_sequential_turn_pairing_and_ask_question_barrier(self):
+        proj_dir = self.home / "proj_seq"
+        agy_log = (
+            self.home / ".gemini" / "antigravity" / "brain" / "conv-seq"
+            / ".system_generated" / "logs" / "transcript.jsonl"
+        )
+        self._write_jsonl(agy_log, [
+            {"type": "USER_INPUT", "step_index": 0, "created_at": timestamp(0),
+             "workspace_root": str(proj_dir), "conversation_id": "conv-seq"},
+            {"type": "PLANNER_RESPONSE", "step_index": 2, "created_at": timestamp(2),
+             "workspace_root": str(proj_dir), "conversation_id": "conv-seq"},
+            {"type": "PLANNER_RESPONSE", "step_index": 4, "created_at": timestamp(5),
+             "workspace_root": str(proj_dir), "conversation_id": "conv-seq"},
+            {"type": "GENERIC", "step_index": 5, "created_at": timestamp(6),
+             "content": f"Created At: {timestamp(6)}\nCompleted At: {timestamp(16)}\nA1: Confirm",
+             "workspace_root": str(proj_dir), "conversation_id": "conv-seq"},
+            {"type": "PLANNER_RESPONSE", "step_index": 6, "created_at": timestamp(18),
+             "workspace_root": str(proj_dir), "conversation_id": "conv-seq"},
+        ])
+        for mode in ("off", "auto", "incremental"):
+            res = transcript.read_transcripts(
+                proj_dir, host="antigravity", home=self.home, cache=mode, request_id="seq-req",
+            )
+            api_spans = [s for s in res["spans"] if s["kind"] == "api"]
+            self.assertEqual(len(api_spans), 1, mode)
+            self.assertEqual((api_spans[0]["end"] - api_spans[0]["start"]).total_seconds(), 5.0)
+            self.assertEqual(res["user_gate_seconds"], 10.0)
 
 
 if __name__ == "__main__":

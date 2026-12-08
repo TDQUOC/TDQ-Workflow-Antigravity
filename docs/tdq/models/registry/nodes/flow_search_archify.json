@@ -7,11 +7,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "scripts/tdq_archify.py:main",
-    "ast_symbol_sha256": "c6dcfed4ae9b9fde79df951122f22981f943591869ba3a0d1c712b4792a4c427",
+    "ast_symbol_sha256": "9e31ad8efe0dd9b8c34f9a769566076413b9fa01f4fbb5aeabecb64b5f4a1797",
     "span_binding": {
       "path": "scripts/tdq_archify.py",
-      "line": 2187,
-      "end_line": 2210
+      "line": 2641,
+      "end_line": 2665
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "scripts/tdq_archify.py",
-      "line": 2187,
-      "end_line": 2210
+      "line": 2641,
+      "end_line": 2665
     }
   ],
   "reused_by": [

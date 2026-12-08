@@ -416,3 +416,28 @@ def test_plugin_tdq_bench_runs_standalone_in_tmp_path(tmp_path: Path) -> None:
     assert proc_logged.returncode == 0, proc_logged.stderr
     assert re.search(r"\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\]", proc_logged.stderr), proc_logged.stderr
     assert "| Metric | main | team |" in proc_logged.stdout
+
+
+def test_r19_inline_backtick_waiver_zero_space_and_en_statuses(tmp_path: Path) -> None:
+    """Backticked waivers never self-waive; zero-space skip and EN YES/SKIP work cleanly."""
+    broken = _spec_text(sec_1b=None, sec_7=_default_7("- Still unresolved?"))
+    backticked = broken.replace(
+        "- Kiểm tra rõ hai mục bắt buộc trong tài liệu đặc tả mới.",
+        "- Examples `<!-- spec-skip-r19 -->` and `` `<!-- doc-lint: allow R19 -->` `` stay inert.",
+    )
+    findings = doc_lint.r19_loi(backticked, f"docs/tdq/spec/{MOC_SLUG}")
+    assert len(findings) == 2, findings
+
+    zero_space = f"<!--spec-skip-r19-->\n{broken}"
+    assert doc_lint.r19_loi(zero_space, f"docs/tdq/spec/{MOC_SLUG}") == []
+
+    en_spec = _spec_text(
+        sec_1b=_default_1b(
+            "| Research | YES | Checked codebase |",
+            "| Interview | SKIP | User locked scope upfront |",
+        ),
+        sec_7=_default_7("No open questions."),
+    )
+    assert doc_lint.r19_loi(en_spec, f"docs/tdq/spec/{MOC_SLUG}") == []
+    p_en = _write_spec(tmp_path, f"docs/tdq/spec/{MOC_SLUG}", en_spec)
+    assert _run_py_lint(p_en).returncode == 0

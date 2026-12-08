@@ -1,0 +1,342 @@
+{
+  "schema_version": "1.0",
+  "title": "Tối ưu hóa 3 pha Analyze / Spec / Plan của TDQ Workflow (Đợt 1–3: P0–P2)",
+  "evidence_kind": "planned",
+  "request_slug": "2026-12-08-2113-optimize-analyze-spec-plan-p0-p2",
+  "max_depth": 4,
+  "meta": {
+    "legend": {
+      "entries": [
+        { "key": "before", "label": "Hiện trạng v2.4.1 (Nghẽn tốc độ, lặp tài liệu và lỗi ngầm)" },
+        { "key": "after", "label": "Thiết kế mới (3 đợt tối ưu P0–P2 đồng bộ Rust + Python + Swarm)" }
+      ]
+    }
+  },
+  "root_flows": [
+    "n_before_asp_bottlenecks",
+    "n_after_asp_opt"
+  ],
+  "nodes": {
+    "n_before_asp_bottlenecks": {
+      "node_id": "n_before_asp_bottlenecks",
+      "title": "Trước Nâng cấp: 3 Nhóm Điểm Nghẽn Ở Pha Analyze / Spec / Plan",
+      "view_group": "before",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "tech_stack": [
+        "Python CLI shim (tdq_rust_cli.py, tdq_lsp.py)",
+        "Rust CLI & Hooks (state_cmd.rs, pre_tool_use.rs)",
+        "Archify & Linter (tdq_archify.py, doc_lint*, plan_cmd.rs)"
+      ],
+      "algorithm": "Ba pha đầu tốn trung vị ~30 phút (~22–29% thời gian làm việc) và ~1.079–1.625 dòng tài liệu vì: (1) lỗi fallthrough DELEGATE_EXIT=20, dừng thừa phase=mode, gọi doctor 2 lần (5.17s) và băm toàn repo CRLF (149 KB stdout); (2) viết lặp Brief/Spec/Plan/Preview (avg 715L) cùng 6–8 lệnh kiểm tra kế hoạch và lỗ hổng DAG/Oracle/AGY telemetry; (3) hook chặn Swarm plan.json và tdq_bench bỏ qua (eNm) + Ready-Queue.",
+      "natural_explanation": {
+        "summary": "Ba pha đầu hiện đang tốn nhiều thời gian chờ, lặp nội dung giữa các tài liệu và còn một số lỗi ngầm khi kiểm tra mã nguồn, đo thời gian và chạy nhóm.",
+        "what_goes_where": "Trải đều trên tầng CLI Rust và Python, bộ kiểm duyệt tài liệu, công cụ bản vẽ Archify và cổng bảo vệ hook của TDQ Workflow.",
+        "why_it_exists": "Giúp nhìn rõ ba nhóm nguyên nhân gốc trước khi triển khai cả ba đợt nâng cấp.",
+        "edge_cases": [
+          "Lỗi gọi nhầm bản build cũ trả {} với mã thoát 0 khiến thao tác chuyển trạng thái thất bại trong im lặng."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Yêu cầu phát triển mới mở trên nhánh tính năng ở chế độ sâu hoặc làm nhanh"],
+        "outputs": ["Trễ thêm một lượt dừng chọn chế độ, chẩn đoán ngôn ngữ 5 giây, tệp manifest gần 300 KB và thông số chờ AI bị trống"],
+        "side_effects": ["Phải dùng cờ bỏ qua kiểm tra ngôn ngữ thường xuyên và viết lại sơ đồ hai lần giữa đặc tả và báo cáo"]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/artifacts/2026-12-08-1137-audit-analyze-spec-plan-opt/w5-critic.md",
+          "line": 1,
+          "end_line": 124
+        }
+      ],
+      "reused_by": ["n_before_asp_bottlenecks"],
+      "sub_flow": {
+        "slice_id": "slice_before_waves",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "sb_wave1",
+            "label": "Lỗi Lõi & Độ Trễ P0",
+            "summary": "Trượt bản build cũ, dừng thừa pha chọn chế độ, doctor chạy 2 lần và manifest quét cả nghìn tệp.",
+            "col": 0,
+            "lane": "error",
+            "target_node_id": "n_before_w1_runtime"
+          },
+          {
+            "step_id": "sb_wave2",
+            "label": "Lặp Tài Liệu & Kẽ Hở P1",
+            "summary": "Sơ đồ nháp nặng 715 dòng viết lại 2 lần, kiểm tra Plan rời rạc, cắt vòng lặp im lặng và mất API timing AGY.",
+            "col": 1,
+            "lane": "branch",
+            "target_node_id": "n_before_w2_duplication"
+          },
+          {
+            "step_id": "sb_wave3",
+            "label": "Cản Trở Swarm & Bench P2",
+            "summary": "Hook chặn ghi tệp tổng quan Swarm plan.json, bỏ qua kiểm tra subagent và mô phỏng chưa đọc ước lượng thời gian.",
+            "col": 2,
+            "lane": "error",
+            "target_node_id": "n_before_w3_swarm"
+          }
+        ],
+        "edges": [
+          { "from": "sb_wave1", "to": "sb_wave2", "label": "Kéo dài thời gian soạn & duyệt" },
+          { "from": "sb_wave2", "to": "sb_wave3", "label": "Giảm hiệu quả chia việc nhóm" }
+        ]
+      }
+    },
+    "n_before_w1_runtime": {
+      "node_id": "n_before_w1_runtime",
+      "title": "Hiện trạng Đợt 1 (P0): Lỗi Fallthrough, Pha Mode Thừa, LSP 5s & Manifest Toàn Repo",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "plugins/tdq-workflow-agy/scripts/tdq_rust_cli.py",
+        "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs",
+        "plugins/tdq-workflow-agy/scripts/tdq_archify.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_lsp.py"
+      ],
+      "algorithm": "tdq_rust_cli.py lặp tiếp sang target/release/ khi gặp rc=20; state_cmd.rs trả exit 20 ở set plan_file và approve spec/plan/quick dù Rust đã có R14/R15/Archify; approve plan thiếu --mode nhảy vào phase=mode (trung vị 458.5s); approve quick đòi --type flow ngầm; tdq_archify.py băm toàn repo CRLF gây 149 KB lỗi stale; tdq_lsp.py gọi agent-lsp doctor 2 lần (4.74s) và fail oan Rung 2/6.",
+      "natural_explanation": {
+        "summary": "Tầng thực thi lõi vừa mất thời gian khởi động lại Python nhiều lần, vừa dễ báo lỗi sai ở kiểm tra ngôn ngữ và bản vẽ nháp giữa Windows với Mac.",
+        "what_goes_where": "Nằm trong bộ chuyển tiếp Rust-Python, lệnh quản lý trạng thái, công cụ xuất bản vẽ và lệnh kiểm tra máy chủ ngôn ngữ.",
+        "why_it_exists": "Xác định các điểm vá ưu tiên cao nhất để giảm ngay độ trễ và loại bỏ lỗi trượt im lặng.",
+        "edge_cases": [
+          "Máy cài song song cả thư mục cấu hình cũ và Antigravity bị báo thiếu đăng ký máy chủ ngôn ngữ ở bước kiểm tra thứ hai."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Lệnh chuyển trạng thái, duyệt đặc tả hoặc kế hoạch, xuất bản vẽ nháp và kiểm tra ngôn ngữ"],
+        "outputs": ["Độ trễ 5.17 giây ở kiểm tra ngôn ngữ, 149 KB log lỗi và một lượt dừng chờ người dùng không cần thiết"],
+        "side_effects": ["Người vận hành phải dùng cờ bỏ qua kiểm tra ngôn ngữ khi mở yêu cầu mới"]
+      },
+      "sources": [
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_rust_cli.py", "line": 237, "end_line": 266 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs", "line": 2303, "end_line": 2334 },
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_lsp.py", "line": 427, "end_line": 787 }
+      ],
+      "reused_by": ["n_before_asp_bottlenecks"]
+    },
+    "n_before_w2_duplication": {
+      "node_id": "n_before_w2_duplication",
+      "title": "Hiện trạng Đợt 2 (P1): Lặp Tài Liệu, Lỗ Hổng DAG/Test & Mất API Timing AGY",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "plugins/tdq-workflow-agy/scripts/doc_lint.py",
+        "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
+        "plugins/tdq-workflow-agy/scripts/tdq_transcript.py",
+        "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md"
+      ],
+      "algorithm": "preview-drilldown.json nặng trung bình 715 dòng và 4/6 lần viết lại hoàn toàn ở Report; Brief/Spec/Plan lặp §1b, §3b (68.1% NỀN/KHÔNG), §2b, Trước/Sau; R19/R11/R16/EN có 5 lỗi parity; Plan Step 3–5 chạy 6–8 lệnh và --emit-cards mất 688ms; check_wave cắt vòng lặp Cần: im lặng và bỏ qua Test: true; --files rò tên skill vào norm_query; AGY USER_INPUT/PLANNER_RESPONSE lệch step_index làm api_request_seconds=null 17/17 lượt; domain-deep-workflow.md dài 7,558 B.",
+      "natural_explanation": {
+        "summary": "Tài liệu bị chép lại nhiều chỗ gây tốn ngữ cảnh, công cụ kiểm tra kế hoạch còn khe hở với vòng lặp và bài kiểm thử đối phó, còn số liệu thời gian chờ AI trên Antigravity bị trống.",
+        "what_goes_where": "Ảnh hưởng trực tiếp đến bộ kiểm tra tài liệu, bộ sinh và soát kế hoạch, bộ gom thống kê thời gian và các tệp hướng dẫn quy trình.",
+        "why_it_exists": "Chứng minh lợi ích kép khi vừa cắt giảm tài liệu thừa vừa nâng độ chính xác kiểm tra chất lượng.",
+        "edge_cases": [
+          "Dòng telemetry cũ không có mã yêu cầu lọt vào mọi báo cáo mới làm sai lệch thống kê vai trò."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Tệp tóm tắt, đặc tả, kế hoạch, bản ghi hội thoại Antigravity và tệp hướng dẫn quy trình"],
+        "outputs": ["Tốn 24k–35k token đầu ra trước khi viết code, bỏ lọt vòng lặp phụ thuộc và báo trống thời gian chờ AI"],
+        "side_effects": ["Tăng nguy cơ lệch thông tin giữa các tài liệu và kéo dài bước soạn kế hoạch"]
+      },
+      "sources": [
+        { "path": "plugins/tdq-workflow-agy/scripts/doc_lint.py", "line": 2198, "end_line": 2258 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs", "line": 2145, "end_line": 2505 },
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_transcript.py", "line": 853, "end_line": 893 }
+      ],
+      "reused_by": ["n_before_asp_bottlenecks"]
+    },
+    "n_before_w3_swarm": {
+      "node_id": "n_before_w3_swarm",
+      "title": "Hiện trạng Đợt 3 (P2): Chặn Swarm plan.json, Hook Chưa Nối & Bench Lạc Hậu",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+        "plugins/tdq-workflow-agy/hooks.json",
+        "plugins/tdq-workflow-agy/scripts/tdq_graphify.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_bench.py"
+      ],
+      "algorithm": "handle_edit_guard_v2 coi tệp ngoài repo .system_generated/swarm/plan.json là mã nguồn nên chặn [TDQ:APPROVE] trong analyze/plan; handle_subagent_dispatch bị bỏ qua dưới --edit-guard và hooks.json không có matcher swarm|invoke_subagent; session_start.rs tìm mốc luat-gon bị mất trong soul.md; tdq_graphify.py thiếu main(); tdq_bench.py bỏ qua (eNm), tcas_mode và tính phí t_phat lặp mỗi đợt.",
+      "natural_explanation": {
+        "summary": "Giao diện theo dõi Swarm chưa ghi được tệp kế hoạch tổng quan ở pha đầu, kiểm tra điều phối phụ chưa được kích hoạt và bộ mô phỏng chạy nhóm chưa phản ánh đúng cơ chế hàng đợi mới.",
+        "what_goes_where": "Tập trung ở tầng hook bảo vệ công cụ trong Rust, cấu hình hooks, tiện ích đồ thị mã nguồn và bộ mô phỏng hiệu năng nhóm.",
+        "why_it_exists": "Loại bỏ các rào cản thực tế khi vận hành Swarm song song ở quy mô lớn.",
+        "edge_cases": [
+          "Cần giữ tổng số mục trong cấu hình hook không vượt quá năm mục và chặn tuyệt đối lỗi trỏ đường dẫn thoát thư mục."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Lời gọi ghi tệp tổng quan Swarm, lệnh điều phối worker, lệnh tra cứu đồ thị và lệnh mô phỏng kế hoạch"],
+        "outputs": ["Ghi tệp tổng quan bị chặn, lệnh đồ thị thoát rỗng và kết quả mô phỏng sai lệch thực tế hàng đợi"],
+        "side_effects": ["Mất hiển thị tổng quan nhóm trên giao diện Swarm và lệch gợi ý chọn chế độ chạy"]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs", "line": 3031, "end_line": 3074 },
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_bench.py", "line": 264, "end_line": 313 }
+      ],
+      "reused_by": ["n_before_asp_bottlenecks"]
+    },
+    "n_after_asp_opt": {
+      "node_id": "n_after_asp_opt",
+      "title": "Sau Nâng cấp: Quy Trình Analyze / Spec / Plan Gọn Nhẹ, Chuẩn Rust & Sẵn Sàng Swarm",
+      "view_group": "after",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "tech_stack": [
+        "Rust Native CLI & Hooks (tdq-dispatch darwin-arm64)",
+        "Synced Python Scripts (plugins/tdq-workflow-agy/scripts <-> scripts)",
+        "Mốc tương thích OPT_V242_MOC = 2026-12-08-2113"
+      ],
+      "algorithm": "Triển khai đồng bộ 3 đợt: Đợt 1 vá tdq_rust_cli, gộp mode vào Plan Gate + làm gọn quick, nối R14/R15/Archify vào state_cmd.rs, khoanh vùng manifest planned + chuẩn hóa LF + giới hạn verify, và chạy agent-lsp doctor 1 lần đúng ngôn ngữ; Đợt 2 gọn hóa BA preview + scaffold tái dùng node_id, giảm lặp Brief/Spec/Plan, rút gọn luật/docs/patches, gộp Plan --check-all + Rust --emit-cards + báo lỗi vòng lặp/Test giả, và sửa AGY API timing/skill match; Đợt 3 mở ngoại lệ an toàn Swarm plan.json, nối handle_subagent_dispatch, hoàn thiện tdq_graphify CLI và nâng cấp tdq_bench theo (eNm) + Ready-Queue cap=6.",
+      "natural_explanation": {
+        "summary": "Hệ thống mới xử lý bước duyệt trực tiếp bằng lõi Rust, chẩn đoán ngôn ngữ một lần, vẽ bản nháp gọn kế thừa sang báo cáo, chặn phụ thuộc vòng tròn và hỗ trợ trọn vẹn giao diện Swarm.",
+        "what_goes_where": "Đồng bộ xuyên suốt 6 bề mặt từ lõi Rust, script Python, bộ kỹ năng và luật, ngân sách token cho tới sổ đăng ký kiến trúc tổng thể.",
+        "why_it_exists": "Đạt cân bằng tối ưu giữa chất lượng kiểm chứng, tốc độ thực thi và mức tiêu thụ ngữ cảnh theo đúng triết lý của TDQ Workflow.",
+        "edge_cases": [
+          "Toàn bộ quy tắc siết chặt ở Đợt 2 đều đi sau mốc ngày 2026-12-08-2113 nên các tài liệu và bài kiểm thử lịch sử giữ nguyên trạng thái xanh."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Yêu cầu mới trên luồng làm nhanh hoặc luồng sâu với tùy chọn Swarm và kiểm thử nâng cao"],
+        "outputs": ["Duyệt kế hoạch một nhịp, kiểm tra ngôn ngữ dưới 2.8 giây, sinh thẻ dưới 50 mili-giây, đo đủ thời gian chờ AI và bảo toàn 100% dữ liệu cũ"],
+        "side_effects": ["Biên dịch mới bản chạy macOS arm64 trong kho mã và đồng bộ 0 độ lệch trên toàn bộ 6 bề mặt"]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/spec/2026-12-08-2113-optimize-analyze-spec-plan-p0-p2.md",
+          "line": 1,
+          "end_line": 225
+        }
+      ],
+      "reused_by": ["n_after_asp_opt"],
+      "sub_flow": {
+        "slice_id": "slice_after_waves",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "sa_wave1",
+            "label": "Đợt 1: Lõi Rust, Duyệt 1 Nhịp & LSP Nhanh",
+            "summary": "Chặn fallthrough bản cũ, mặc định mode theo Plan, nối R14/R15/Archify Rust, LF manifest gọn và doctor 1 lần.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_after_w1_p0"
+          },
+          {
+            "step_id": "sa_wave2",
+            "label": "Đợt 2: Giảm Lặp, Siết DAG & Telemetry Chuẩn",
+            "summary": "BA preview gọn L1-L2 kế thừa sang Report, --check-all + Rust --emit-cards, bắt vòng lặp/Test giả và ghép cặp AGY.",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "n_after_w2_p1"
+          },
+          {
+            "step_id": "sa_wave3",
+            "label": "Đợt 3: Swarm An Toàn & Bench Hàng Đợi",
+            "summary": "Ngoại lệ 4 phân đoạn cho Swarm plan.json, nối subagent hook trong 5 mục, CLI graphify và bench theo (eNm).",
+            "col": 2,
+            "lane": "main",
+            "target_node_id": "n_after_w3_p2"
+          }
+        ],
+        "edges": [
+          { "from": "sa_wave1", "to": "sa_wave2", "label": "Nền tảng Rust nhanh & ổn định" },
+          { "from": "sa_wave2", "to": "sa_wave3", "label": "Kế hoạch chuẩn & đo lường đúng" }
+        ]
+      }
+    },
+    "n_after_w1_p0": {
+      "node_id": "n_after_w1_p0",
+      "title": "Thiết kế Đợt 1 (P0-1..P0-5): Tin Cậy Lõi, Rust Trực Tiếp & Cắt Độ Trễ",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "tdq_rust_cli.py (stop-on-verified-delegate)",
+        "state_cmd.rs + doc_lint_cmd.rs + archify_status.rs",
+        "tdq_archify.py + archify_artifacts.py + ccr_hash.rs",
+        "tdq_lsp.py + lsp_module.py + tdq_setup.py + config_cmd.rs"
+      ],
+      "algorithm": "1) _run_candidate_binary phân biệt delegate vs skip và loại target/release khi có binary đóng gói; 2) approve plan đọc Mode thực thi: từ Plan và approve quick miễn --type flow + chạy R14 nhẹ + swarm.ask_lanes=[\"full\"]; 3) state_cmd.rs gọi trực tiếp doc_lint_cmd::r14/r15 và archify_status::verify_document_and_manifest kèm local timezone offset; 4) planned manifest chỉ băm sources tham chiếu, chuẩn hóa CRLF->LF cho tệp text, loại .venv*/.tdq-runtime, giới hạn verify <=20 lý do + --full; 5) tdq_lsp chạy doctor 1 lần lọc đúng ngôn ngữ và kiểm Rung 2/6 chính xác.",
+      "natural_explanation": {
+        "summary": "Mọi thao tác duyệt và chuyển pha chạy trực tiếp bằng lõi Rust, không trượt bản cũ, bản vẽ nháp gọn xuyên nền tảng và kiểm tra ngôn ngữ hoàn tất chỉ trong một nhịp chẩn đoán.",
+        "what_goes_where": "Thực thi đồng bộ tại bộ chuyển tiếp CLI, mô-đun trạng thái Rust và Python, lõi xuất bản vẽ Archify và bộ kiểm tra LSP.",
+        "why_it_exists": "Xử lý dứt điểm toàn bộ lỗi nghiêm trọng và độ trễ chờ rõ rệt nhất ngay từ đợt đầu tiên.",
+        "edge_cases": [
+          "Dự án rỗng không có tệp mã nguồn vẫn rơi về chẩn đoán chuẩn để không phá bộ kiểm thử cài đặt hiện hữu."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Lệnh mở yêu cầu, duyệt đặc tả/kế hoạch/luồng nhanh, xuất bản vẽ planned và kiểm tra ngôn ngữ"],
+        "outputs": ["0 lần rơi xuống Python ở state approve, 1 lần chạy doctor <= 2.8s, manifest gọn và stdout verify <= 8 KB"],
+        "side_effects": ["Loại bỏ hoàn toàn lỗi stale giả do khác biệt xuống dòng giữa Windows và macOS"]
+      },
+      "sources": [
+        { "path": "docs/tdq/spec/2026-12-08-2113-optimize-analyze-spec-plan-p0-p2.md", "line": 108, "end_line": 144 }
+      ],
+      "reused_by": ["n_after_asp_opt"]
+    },
+    "n_after_w2_p1": {
+      "node_id": "n_after_w2_p1",
+      "title": "Thiết kế Đợt 2 (P1-1..P1-5): Gọn Hóa Tài Liệu, Siết Kiểm Tra & Telemetry Chính Xác",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "archify_registry.py + archify-ba.md (L1-L2 planned & scaffold)",
+        "doc_lint.py + doc_lint_cmd.rs (OPT_V242_MOC)",
+        "plan_cmd.rs + finish_cmd.rs + tdq_plan_scaffold.py",
+        "skill_cmd.rs + timing_cmd.rs + tdq_transcript.py + domain-deep-workflow.md"
+      ],
+      "algorithm": "1) Profile planned L1-L2 + tdq archify scaffold sinh node_id tái dùng sang Report; 2) vá 5 lỗi parity R8/R10/R11/R16/R18/R19/EN và giảm lặp §3b/§1/§3d theo mốc 2026-12-08-2113; 3) rút gọn domain-deep-workflow.md và tdq-deep/SKILL.md <= 4,200 B, cập nhật docs/kien-truc.md, tools/patches và skill_tokens.py; 4) thêm tdq plan --check-all, port --files/--emit-cards (--summary) sang Rust, báo exit 1 khi Cần: tạo vòng lặp, chặn Test giả và phase-aware finish --urls; 5) tách --files khỏi norm_query, ghép cặp USER_INPUT->PLANNER_RESPONSE + user_gate_seconds và khóa _matches_slug.",
+      "natural_explanation": {
+        "summary": "Cắt mạnh phần viết lặp giữa đặc tả, kế hoạch và bản vẽ, rút quy trình kiểm tra kế hoạch xuống vài lệnh nhanh bằng Rust, bịt lỗ hổng chất lượng và phục hồi số liệu đo thời gian trên Antigravity.",
+        "what_goes_where": "Triển khai trên bộ kiểm tra tài liệu, bộ sinh kế hoạch, lệnh kết phiên, bộ gom số liệu và toàn bộ tệp luật cùng công cụ dựng gói.",
+        "why_it_exists": "Giảm tiêu tốn ngữ cảnh trên mỗi yêu cầu đồng thời ngăn lỗi kế hoạch lọt sang pha lập trình.",
+        "edge_cases": [
+          "Bảo toàn trọn vẹn chuẩn trình bày tự nhiên v2.4.1 và giữ nguyên trạng thái xanh cho toàn bộ tài liệu mở trước mốc 2026-12-08-2113."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Tóm tắt, đặc tả, bản vẽ nháp, kế hoạch và nhật ký hội thoại Antigravity"],
+        "outputs": ["Kiểm tra kế hoạch gộp một lệnh, sinh thẻ dưới 50ms, báo lỗi vòng lặp/Test giả tức thì và số liệu chờ AI đầy đủ"],
+        "side_effects": ["Cập nhật lại ngân sách token đã khóa và đồng bộ toàn bộ thư mục kỹ năng song song"]
+      },
+      "sources": [
+        { "path": "docs/tdq/spec/2026-12-08-2113-optimize-analyze-spec-plan-p0-p2.md", "line": 146, "end_line": 173 }
+      ],
+      "reused_by": ["n_after_asp_opt"]
+    },
+    "n_after_w3_p2": {
+      "node_id": "n_after_w3_p2",
+      "title": "Thiết kế Đợt 3 (P2-1): Bảo Mật Hook Swarm, CLI Graphify & Mô Phỏng Hàng Đợi",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "hooks/rust/tdq-dispatch/src/events/{pre_tool_use,session_start}.rs",
+        "plugins/tdq-workflow-agy/hooks.json",
+        "plugins/tdq-workflow-agy/scripts/{tdq_graphify,tdq_bench}.py",
+        "agents/tdq-explorer.md + skills/tdq-deep/references/soul.md"
+      ],
+      "algorithm": "1) handle_edit_guard_v2 mở ngoại lệ duy nhất cho coordinator ghi <brain_root>/<conv_id>/.system_generated/swarm/plan.json sau canonical_or_ancestor kiểm chặt 4 đoạn chống symlink/..; 2) nối swarm|invoke_subagent|define_subagent vào PreToolUse #1 giữ đúng 5 mục trong hooks.json để chạy handle_subagent_dispatch; 3) phục hồi mốc luat-gon trong soul.md cho session_start.rs; 4) bổ sung main() CLI cho tdq_graphify.py; 5) nâng cấp tdq_bench.py dùng (eNm), tcas_mode, Ready-Queue cap=6, phí setup 1 lần và đồng bộ tdq-explorer.md.",
+      "natural_explanation": {
+        "summary": "Giao diện tổng quan Swarm hoạt động trơn tru ngay từ pha phân tích trong hàng rào bảo mật chặt, công cụ đồ thị chạy trực tiếp từ dòng lệnh và bộ mô phỏng ước lượng sát thực tế chạy song song.",
+        "what_goes_where": "Nằm trong hook bảo vệ công cụ và khởi tạo phiên bằng Rust, cấu hình hooks, tiện ích đồ thị, công cụ mô phỏng và hồ sơ trợ lý nghiên cứu.",
+        "why_it_exists": "Khép kín vòng tối ưu từ vận hành đơn luồng đến điều phối đa luồng Swarm an toàn.",
+        "edge_cases": [
+          "Mọi đường dẫn chứa ký tự nhảy thư mục hoặc liên kết tượng trưng trỏ ra ngoài thư mục hội thoại đều bị từ chối tuyệt đối."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Yêu cầu ghi plan.json từ điều phối viên, lời gọi điều phối worker, lệnh đồ thị và bảng kế hoạch có ước lượng thời gian"],
+        "outputs": ["Ghi plan.json thành công, hook điều phối hoạt động trong giới hạn 5 mục và kết quả mô phỏng bám sát hàng đợi song song"],
+        "side_effects": ["Cập nhật Master Architecture Registry về 0 khoảng trống và biên dịch mới binary macOS arm64"]
+      },
+      "sources": [
+        { "path": "docs/tdq/spec/2026-12-08-2113-optimize-analyze-spec-plan-p0-p2.md", "line": 175, "end_line": 184 }
+      ],
+      "reused_by": ["n_after_asp_opt"]
+    }
+  }
+}

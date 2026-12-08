@@ -8,11 +8,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "scripts/doc_lint.py:main",
-    "ast_symbol_sha256": "521d6d825c87f55eb741fb4195f3f14766b52015cac7f3764f16b1b75d884b6a",
+    "ast_symbol_sha256": "78fc72c829c9fd7e801fff7ff00d567532db29605ea77a92391b3e95636fd86a",
     "span_binding": {
       "path": "scripts/doc_lint.py",
-      "line": 2418,
-      "end_line": 2450
+      "line": 2654,
+      "end_line": 2689
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "scripts/doc_lint.py",
-      "line": 2418,
-      "end_line": 2450
+      "line": 2654,
+      "end_line": 2689
     },
     {
       "path": "scripts/tdq_plan_scaffold.py",

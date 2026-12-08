@@ -12,6 +12,7 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -93,7 +94,15 @@ def _write_fake_binary(
 @pytest.fixture(autouse=True)
 def _clean_env_and_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep each test isolated from inherited env vars and module cache."""
-    for key in ("TDQ_RUST_CLI", "TDQ_HOOK_ENGINE", "TDQ_RUST_BIN", "TDQ_LOG"):
+    for key in (
+        "TDQ_RUST_CLI",
+        "TDQ_HOOK_ENGINE",
+        "TDQ_RUST_BIN",
+        "TDQ_LOG",
+        "TDQ_RUST_DEV",
+        "TDQ_RUST_SINGLE_SPAWN",
+        "TDQ_RUST_CLI_DEBUG",
+    ):
         monkeypatch.delenv(key, raising=False)
     import tdq_rust_cli
 
@@ -120,6 +129,8 @@ def test_resolve_binary_names_by_platform(
 
     monkeypatch.setattr(sys, "platform", plat)
     monkeypatch.setattr(platform, "machine", lambda: arch)
+    if hasattr(os, "uname"):
+        monkeypatch.setattr(os, "uname", lambda: SimpleNamespace(machine=arch))
 
     for idx, name in enumerate(names):
         repo = tmp_path / f"case_{idx}"
@@ -159,6 +170,33 @@ def test_resolve_binary_priority_order(
     assert tdq_rust_cli.resolve_rust_cli_binary(tmp_path) == env_bin
 
 
+def test_candidate_binaries_excludes_target_release_unless_dev_or_no_packaged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tdq_rust_cli
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(platform, "machine", lambda: "AMD64")
+
+    release_bin = tmp_path / "hooks" / "rust" / "tdq-dispatch" / "target" / "release" / "tdq-dispatch.exe"
+    release_bin.parent.mkdir(parents=True)
+    release_bin.write_bytes(b"release")
+    assert tdq_rust_cli._candidate_binaries(tmp_path) == [release_bin]
+
+    root_bin = tmp_path / "bin" / "tdq-dispatch.exe"
+    root_bin.parent.mkdir(parents=True)
+    root_bin.write_bytes(b"root")
+    assert tdq_rust_cli._candidate_binaries(tmp_path) == [root_bin]
+
+    plugin_bin = tmp_path / "plugins" / "tdq-workflow-agy" / "bin" / "tdq-dispatch.exe"
+    plugin_bin.parent.mkdir(parents=True)
+    plugin_bin.write_bytes(b"plugin")
+    assert tdq_rust_cli._candidate_binaries(tmp_path) == [plugin_bin, root_bin]
+
+    monkeypatch.setenv("TDQ_RUST_DEV", "1")
+    assert tdq_rust_cli._candidate_binaries(tmp_path) == [plugin_bin, root_bin, release_bin]
+
+
 def test_disabled_by_env_returns_none(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -192,6 +230,115 @@ def test_rc_20_delegates_to_python(
 
     res = tdq_rust_cli.try_run_rust_cli("state-get", ["phase"], repo_root=tmp_path)
     assert res is None
+
+
+@pytest.mark.parametrize("single_spawn", [False, True])
+def test_rc_20_verified_binary_stops_loop_never_falls_through(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    single_spawn: bool,
+) -> None:
+    import tdq_rust_cli
+
+    ver = tdq_rust_cli.DEFAULT_PLUGIN_VERSION
+    d1, d2 = tmp_path / "cand1", tmp_path / "cand2"
+    d1.mkdir()
+    d2.mkdir()
+    log1, log2 = tmp_path / "cand1.jsonl", tmp_path / "cand2.jsonl"
+    cand1 = _write_fake_binary(
+        d1,
+        version_out=f"tdq-dispatch {ver} (ok)\n",
+        cli_rc=20,
+        record_log=log1,
+    )
+    cand2 = _write_fake_binary(
+        d2,
+        version_out="tdq-dispatch 0.100.0 (stale)\n",
+        cli_rc=0,
+        cli_stdout="{}\n",
+        record_log=log2,
+    )
+    monkeypatch.setattr(tdq_rust_cli, "_candidate_binaries", lambda _root=None: [cand1, cand2])
+    monkeypatch.setenv("TDQ_LOG", "0")
+
+    res1 = tdq_rust_cli.try_run_rust_cli(
+        "doc-lint",
+        ["file.md"],
+        expected_version=ver,
+        repo_root=tmp_path,
+        single_spawn=single_spawn,
+    )
+    assert res1 is None
+    assert capsys.readouterr().err == ""
+    assert not log2.exists()
+
+    res2 = tdq_rust_cli.try_run_rust_cli(
+        "doc-lint",
+        ["file.md"],
+        expected_version=ver,
+        repo_root=tmp_path,
+        single_spawn=single_spawn,
+    )
+    assert res2 is None
+    assert capsys.readouterr().err == ""
+    assert not log2.exists()
+
+    calls1 = [json.loads(line) for line in log1.read_text(encoding="utf-8").splitlines()]
+    if single_spawn:
+        assert calls1 == [
+            ["cli", "--expect-version", ver, "doc-lint", "file.md"],
+            ["--version"],
+            ["cli", "--expect-version", ver, "doc-lint", "file.md"],
+        ]
+    else:
+        assert calls1 == [
+            ["--version"],
+            ["cli", "doc-lint", "file.md"],
+            ["cli", "doc-lint", "file.md"],
+        ]
+
+
+def test_single_spawn_version_mismatch_rc_20_skips_to_fresh_binary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tdq_rust_cli
+
+    ver = tdq_rust_cli.DEFAULT_PLUGIN_VERSION
+    stale_dir, fresh_dir = tmp_path / "stale", tmp_path / "fresh"
+    stale_dir.mkdir()
+    fresh_dir.mkdir()
+    stale_log, fresh_log = tmp_path / "stale.jsonl", tmp_path / "fresh.jsonl"
+    stale_bin = _write_fake_binary(
+        stale_dir,
+        version_out="tdq-dispatch 2.4.0 (old)\n",
+        cli_rc=20,
+        record_log=stale_log,
+    )
+    fresh_bin = _write_fake_binary(
+        fresh_dir,
+        version_out=f"tdq-dispatch {ver} (new)\n",
+        cli_rc=0,
+        cli_stdout="ok\n",
+        record_log=fresh_log,
+    )
+    monkeypatch.setattr(tdq_rust_cli, "_candidate_binaries", lambda _root=None: [stale_bin, fresh_bin])
+
+    res = tdq_rust_cli.try_run_rust_cli(
+        "state-get",
+        ["phase"],
+        expected_version=ver,
+        repo_root=tmp_path,
+        single_spawn=True,
+    )
+    assert res == (0, "ok\n", "")
+    assert [json.loads(line) for line in stale_log.read_text(encoding="utf-8").splitlines()] == [
+        ["cli", "--expect-version", ver, "state-get", "phase"],
+        ["--version"],
+    ]
+    assert [json.loads(line) for line in fresh_log.read_text(encoding="utf-8").splitlines()] == [
+        ["cli", "--expect-version", ver, "state-get", "phase"],
+    ]
 
 
 def test_version_mismatch_and_legacy_json_return_none(

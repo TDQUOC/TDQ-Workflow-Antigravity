@@ -11,8 +11,8 @@
     "ast_symbol_sha256": "92016c1125eae656b15d063ebdbc0598dff704d755c0cf85e905b32328ca1d1f",
     "span_binding": {
       "path": "hooks/rust/tdq-dispatch/src/cli/skill_cmd.rs",
-      "line": 1070,
-      "end_line": 1089
+      "line": 1069,
+      "end_line": 1088
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/skill_cmd.rs",
-      "line": 1070,
-      "end_line": 1089
+      "line": 1069,
+      "end_line": 1088
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/doc_cmd.rs",

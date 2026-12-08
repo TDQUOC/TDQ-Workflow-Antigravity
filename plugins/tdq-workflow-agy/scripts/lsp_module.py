@@ -123,9 +123,7 @@ def _thu_muc_bo(phan):
 def _file_cua_git(project):
     """-> {dir: [file]} of tracked + untracked-not-ignored files, or None outside a git work tree.
 
-    `.gitignore` is the project's own word on what is build output: claudecodeui ignores
-    `dist-server/`, which no fixed skip-list knew, and a script picked its symbol from that
-    compiled copy (measured 2026-10-08). `git ls-files` took 0.05–0.08 s on 1,127 files.
+    Excludes `SKIP_DIRS`, hidden dirs, and `tdq_lsp.SKIP_REL_PREFIXES` artifact/plugin trees.
     """
     rc, ra = tdq_lsp._run(["git", "-C", project, "ls-files", "-co", "--exclude-standard", "-z"], timeout=30)
     if rc != 0:
@@ -138,16 +136,26 @@ def _file_cua_git(project):
         thu_muc, _, ten = duong.rpartition("/")
         if any(_thu_muc_bo(p) for p in thu_muc.split("/") if p):
             continue
+        if tdq_lsp._is_skipped_rel_path(thu_muc):
+            continue
         theo_thu_muc.setdefault(thu_muc or ".", []).append(ten)
     return theo_thu_muc
 
 
 def _file_cua_cay(project):
-    """-> {dir: [file]} by walking the tree, for a project that is not a git work tree."""
+    """-> {dir: [file]} by walking the tree, pruning skipped and artifact directories."""
     theo_thu_muc = {}
     for thu_muc, con, files in os.walk(project):
-        con[:] = [d for d in con if not _thu_muc_bo(d)]
         rel = os.path.relpath(thu_muc, project).replace(os.sep, "/")
+        if tdq_lsp._is_skipped_rel_path(rel):
+            con[:] = []
+            continue
+        base = "" if rel == "." else rel
+        con[:] = [
+            d for d in con
+            if not _thu_muc_bo(d)
+            and not tdq_lsp._is_skipped_rel_path(f"{base}/{d}" if base else d)
+        ]
         theo_thu_muc[rel] = list(files)
     return theo_thu_muc
 

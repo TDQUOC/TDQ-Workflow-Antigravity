@@ -1,8 +1,8 @@
 //! Rust CLI implementation for unified end-of-turn `tdq finish` (`tdq_finish.py`).
 
 use crate::cli::{
-    archify_status, doc_cmd, doc_lint_cmd, resolve_cli_cwd, scanners, state_cmd, timing_cmd,
-    DELEGATE_EXIT,
+    archify_status, doc_cmd, doc_lint_cmd, passthrough, resolve_cli_cwd, scanners, state_cmd,
+    timing_cmd, DELEGATE_EXIT,
 };
 use crate::lock::atomic_write_file;
 use crate::storage::now_iso_utc;
@@ -203,13 +203,16 @@ struct FinishArgs {
     files: Option<Vec<String>>,
     dry_run: bool,
     verbose: bool,
+    skip_lint: bool,
     print_urls: bool,
+    no_start: bool,
     cwd: Option<String>,
 }
 
 fn help_text() -> &'static str {
     "usage: tdq finish [-h] [--phase PHASE] [--log SUMMARY]\n\
-     \x20                 [--files [FILES ...]] [--dry-run] [--verbose] [--urls] [--no-urls]\n\n\
+     \x20                 [--files [FILES ...]] [--dry-run] [--verbose] [--skip-lint]\n\
+     \x20                 [--urls] [--no-urls] [--no-start]\n\n\
      End-of-turn bookkeeping: token lock -> lint -> working log -> timing -> phase -> archify -> graphify."
 }
 
@@ -231,48 +234,46 @@ fn take_opt_val(args: &[String], idx: &mut usize, flag: &str) -> Result<Option<S
     Ok(None)
 }
 
+fn take_finish_files(args: &[String], i: &mut usize, files: &mut Option<Vec<String>>) -> bool {
+    let cur = args[*i].as_str();
+    if cur == "--files" {
+        *i += 1;
+        let list = files.get_or_insert_with(Vec::new);
+        while *i < args.len() && !args[*i].starts_with('-') {
+            list.push(args[*i].clone());
+            *i += 1;
+        }
+        return true;
+    }
+    if let Some(rest) = cur.strip_prefix("--files=") {
+        let list = files.get_or_insert_with(Vec::new);
+        if !rest.is_empty() {
+            list.push(rest.to_string());
+        }
+        *i += 1;
+        return true;
+    }
+    false
+}
+
 fn parse_finish_args(args: &[String]) -> Result<Option<FinishArgs>, i32> {
     let mut parsed = FinishArgs::default();
     let mut i = 0usize;
     while i < args.len() {
         let cur = args[i].as_str();
-        if cur == "-h" || cur == "--help" {
-            return Ok(None);
-        }
-        if cur == "--dry-run" {
-            parsed.dry_run = true;
-            i += 1;
-        } else if cur == "--verbose" || cur == "-v" {
-            parsed.verbose = true;
-            i += 1;
-        } else if cur == "--urls" || cur == "--print-urls" {
-            parsed.print_urls = true;
-            i += 1;
-        } else if cur == "--no-urls" {
-            parsed.print_urls = false;
-            i += 1;
-        } else if let Some(v) = take_opt_val(args, &mut i, "--phase")? {
-            parsed.phase = Some(v);
-        } else if let Some(v) = take_opt_val(args, &mut i, "--log")? {
-            parsed.summary = Some(v);
-        } else if let Some(v) = take_opt_val(args, &mut i, "--cwd")? {
-            parsed.cwd = Some(v);
-        } else if let Some(v) = take_opt_val(args, &mut i, "--project")? {
-            parsed.cwd = Some(v);
-        } else if cur == "--files" {
-            i += 1;
-            let list = parsed.files.get_or_insert_with(Vec::new);
-            while i < args.len() && !args[i].starts_with('-') {
-                list.push(args[i].clone());
-                i += 1;
-            }
-        } else if let Some(rest) = cur.strip_prefix("--files=") {
-            let list = parsed.files.get_or_insert_with(Vec::new);
-            if !rest.is_empty() {
-                list.push(rest.to_string());
-            }
-            i += 1;
-        } else {
+        if cur == "-h" || cur == "--help" { return Ok(None); }
+        if cur == "--dry-run" { parsed.dry_run = true; i += 1; }
+        else if cur == "--verbose" || cur == "-v" { parsed.verbose = true; i += 1; }
+        else if cur == "--skip-lint" { parsed.skip_lint = true; i += 1; }
+        else if cur == "--urls" || cur == "--print-urls" { parsed.print_urls = true; i += 1; }
+        else if cur == "--no-urls" { parsed.print_urls = false; i += 1; }
+        else if cur == "--no-start" { parsed.no_start = true; i += 1; }
+        else if take_finish_files(args, &mut i, &mut parsed.files) {}
+        else if let Some(v) = take_opt_val(args, &mut i, "--phase")? { parsed.phase = Some(v); }
+        else if let Some(v) = take_opt_val(args, &mut i, "--log")? { parsed.summary = Some(v); }
+        else if let Some(v) = take_opt_val(args, &mut i, "--cwd")? { parsed.cwd = Some(v); }
+        else if let Some(v) = take_opt_val(args, &mut i, "--project")? { parsed.cwd = Some(v); }
+        else {
             eprintln!("error: unrecognized arguments: {}", cur);
             return Err(EXIT_SYNTAX);
         }
@@ -588,7 +589,10 @@ fn step_khoa_token(project: &Path, files: &[PathBuf]) -> Step {
     )
 }
 
-fn step_lint(project: &Path, files: &[PathBuf]) -> Step {
+fn step_lint(project: &Path, files: &[PathBuf], skip: bool) -> Step {
+    if skip {
+        return Step::new("lint", "skip", "--skip-lint");
+    }
     let docs: Vec<PathBuf> = files
         .iter()
         .filter(|p| p.to_string_lossy().ends_with(".md") && p.exists())
@@ -719,7 +723,35 @@ fn step_archify_from_obj(project: &Path, obj: &Map<String, Value>, phase: Option
     }
 }
 
-fn step_archify(project: &Path, phase: Option<&str>) -> Step {
+fn has_code_or_master_file(project: &Path, files: &[PathBuf]) -> bool {
+    let abs_root = fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
+    for raw in files {
+        if raw.extension().and_then(|e| e.to_str()).is_some_and(|e| CODE_EXTS.contains(&e.to_ascii_lowercase().as_str())) {
+            return true;
+        }
+        let abs_f = fs::canonicalize(raw).unwrap_or_else(|_| raw.to_path_buf());
+        let rel = abs_f
+            .strip_prefix(&abs_root)
+            .unwrap_or(raw.as_path())
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel.starts_with("docs/architecture/") || rel.contains("/docs/architecture/") {
+            return true;
+        }
+        let fname = raw.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if rel == "docs/tdq/models/master.model.json" || matches!(fname, "master.model.json" | "master.candidate.json") {
+            return true;
+        }
+    }
+    false
+}
+
+fn step_archify(project: &Path, phase: Option<&str>, files: &[PathBuf]) -> Step {
+    if let Some(ph @ ("spec" | "plan")) = phase {
+        if !has_code_or_master_file(project, files) {
+            return Step::new("archify", "skip", format!("phase {} without code/master changes", ph));
+        }
+    }
     if !project.join("docs").join("architecture").join("manifest.json").is_file() {
         return Step::new("archify", "skip", "no manifest");
     }
@@ -905,7 +937,69 @@ fn collect_doc_url_targets(project: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
     doc_files
 }
 
-fn emit_doc_urls(project: &Path, files: &[PathBuf], print_stdout: bool) {
+fn doc_no_start_env() -> bool {
+    env::var("TDQ_DOC_NO_START")
+        .ok()
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false)
+}
+
+fn spawn_doc_url_script(project: &Path, doc_files: &[PathBuf]) -> Option<(i32, String, String)> {
+    let script_path = passthrough::resolve_script_path("tdq_doc_server.py", project)?;
+    let candidates: &[(&str, &[&str])] = if cfg!(windows) {
+        &[("py", &["-3", "-B", "-X", "utf8"]), ("python", &["-B", "-X", "utf8"])]
+    } else {
+        &[("python3", &["-B", "-X", "utf8"]), ("python", &["-B", "-X", "utf8"])]
+    };
+    for (prog, prefix) in candidates {
+        let mut cmd = Command::new(prog);
+        cmd.args(*prefix)
+            .arg(&script_path)
+            .args(["url", "--json", "--root"])
+            .arg(project)
+            .args(doc_files)
+            .current_dir(project)
+            .env("TDQ_RUST_CLI", "0")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        match cmd.output() {
+            Ok(o) => {
+                return Some((
+                    o.status.code().unwrap_or(1),
+                    String::from_utf8_lossy(&o.stdout).into_owned(),
+                    String::from_utf8_lossy(&o.stderr).into_owned(),
+                ));
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Some((1, String::new(), e.to_string())),
+        }
+    }
+    Some((1, String::new(), "python not found".to_string()))
+}
+
+fn resolve_doc_urls_json(project: &Path, doc_files: &[PathBuf], should_ensure: bool) -> (i32, String, String) {
+    let mut cmd_args = vec!["url".into()];
+    if !should_ensure {
+        cmd_args.push("--no-start".into());
+    }
+    cmd_args.extend(["--json".into(), "--root".into(), project.to_string_lossy().into_owned()]);
+    cmd_args.extend(doc_files.iter().map(|p| p.to_string_lossy().into_owned()));
+    let (rc, out, err) = capture_stdio(|| doc_cmd::run_doc_cmd(&cmd_args, project));
+    if rc == DELEGATE_EXIT && should_ensure {
+        if let Some(res) = spawn_doc_url_script(project, doc_files) {
+            return res;
+        }
+        let mut fallback_args = vec!["url".into(), "--no-start".into(), "--json".into(), "--root".into(), project.to_string_lossy().into_owned()];
+        fallback_args.extend(doc_files.iter().map(|p| p.to_string_lossy().into_owned()));
+        return capture_stdio(|| doc_cmd::run_doc_cmd(&fallback_args, project));
+    }
+    (rc, out, err)
+}
+
+fn emit_doc_urls(project: &Path, files: &[PathBuf], print_stdout: bool, no_start: bool) {
     if !print_stdout && !log_enabled() {
         return;
     }
@@ -913,9 +1007,8 @@ fn emit_doc_urls(project: &Path, files: &[PathBuf], print_stdout: bool) {
     if doc_files.is_empty() {
         return;
     }
-    let mut cmd_args = vec!["url".into(), "--no-start".into(), "--json".into(), "--root".into(), project.to_string_lossy().into_owned()];
-    cmd_args.extend(doc_files.iter().map(|p| p.to_string_lossy().into_owned()));
-    let (rc, out, err) = capture_stdio(|| doc_cmd::run_doc_cmd(&cmd_args, project));
+    let should_ensure = print_stdout && !no_start && !doc_no_start_env();
+    let (rc, out, err) = resolve_doc_urls_json(project, &doc_files, should_ensure);
     if rc != 0 {
         finish_log(&format!("doc-urls error: {}", first_nonempty_line(&err, &out, &format!("exit {}", rc))));
         return;
@@ -959,20 +1052,19 @@ fn summarize(steps: &[Step]) -> String {
 fn execute_finish_pipeline(
     project: &Path,
     files: &[PathBuf],
+    parsed: &FinishArgs,
     summary_opt: Option<&str>,
     phase_opt: Option<&str>,
-    verbose: bool,
-    print_urls: bool,
 ) -> i32 {
     finish_log(&format!("start · project={} · {} file(s) changed", project.display(), files.len()));
     let stamp = local_timestamp();
     let steps = vec![
         step_khoa_token(project, files),
-        step_lint(project, files),
+        step_lint(project, files, parsed.skip_lint),
         step_worklog(project, summary_opt, &stamp),
         step_timing(project, phase_opt),
         step_phase(project, phase_opt),
-        step_archify(project, phase_opt),
+        step_archify(project, phase_opt, files),
         step_graphify(project, files),
     ];
     for s in &steps {
@@ -982,11 +1074,11 @@ fn execute_finish_pipeline(
     let failed: Vec<&Step> = steps.iter().filter(|s| s.status == "fail").collect();
     let stale: Vec<&Step> = steps.iter().filter(|s| s.status == "stale").collect();
     println!("{}", summarize(&steps));
-    if verbose || !failed.is_empty() || !stale.is_empty() {
-        let to_print: Vec<&Step> = if verbose { steps.iter().collect() } else { failed.iter().chain(stale.iter()).copied().collect() };
+    if parsed.verbose || !failed.is_empty() || !stale.is_empty() {
+        let to_print: Vec<&Step> = if parsed.verbose { steps.iter().collect() } else { failed.iter().chain(stale.iter()).copied().collect() };
         for s in to_print { println!("  - {}", s.line()); }
     }
-    emit_doc_urls(project, files, print_urls);
+    emit_doc_urls(project, files, parsed.print_urls, parsed.no_start);
     finish_log(&format!("done · {} step(s) failed", failed.len()));
     if failed.is_empty() { 0 } else { 1 }
 }
@@ -999,21 +1091,21 @@ pub fn run_finish_cmd(args: &[String], default_root: &Path) -> i32 {
         Err(rc) => return rc,
     };
     let project = resolve_project_root(parsed.cwd.as_deref(), default_root);
-    let files: Vec<PathBuf> = match parsed.files {
+    let files: Vec<PathBuf> = match &parsed.files {
         Some(raw_list) => raw_list.iter().map(|f| lexical_abs(&project, f)).collect(),
         None => changed_files_from_git(&project),
     };
-    let summary_opt = parsed.summary.as_deref().map(str::trim).filter(|s| !s.is_empty());
-    let phase_opt = parsed.phase.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let summary_opt = parsed.summary.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let phase_opt = parsed.phase.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     if parsed.dry_run {
         let docs = files.iter().filter(|f| f.to_string_lossy().ends_with(".md")).count();
         println!(
             "dry-run: lint {} .md file(s) · worklog {} · phase {} · archify mark-stale if manifest · graphify if code changed",
-            docs, if summary_opt.is_some() { "yes" } else { "no" }, phase_opt.unwrap_or("unchanged")
+            docs, if summary_opt.is_some() { "yes" } else { "no" }, phase_opt.as_deref().unwrap_or("unchanged")
         );
         return 0;
     }
-    execute_finish_pipeline(&project, &files, summary_opt, phase_opt, parsed.verbose, parsed.print_urls)
+    execute_finish_pipeline(&project, &files, &parsed, summary_opt.as_deref(), phase_opt.as_deref())
 }
 
 #[cfg(test)]
@@ -1131,5 +1223,58 @@ mod tests {
         assert_eq!(parsed.files.unwrap(), vec!["a.md", "b.py"]);
         assert_eq!(parsed.summary.as_deref(), Some("note"));
         assert!(!parsed.print_urls);
+    }
+
+    #[test]
+    fn test_phase_aware_archify_skip_and_skip_lint() {
+        let tmp = mk_tmp("phase_aware");
+        init_state(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("architecture")).unwrap();
+        fs::create_dir_all(tmp.join("src")).unwrap();
+        let code = tmp.join("src").join("app.py");
+        fs::write(&code, "def f():\n    return 1\n").unwrap();
+        fs::write(tmp.join("docs").join("architecture").join("master.candidate.json"), "{}\n").unwrap();
+        fs::write(tmp.join("docs").join("architecture").join("index.html"), "<html></html>\n").unwrap();
+        let bad_md = tmp.join("docs").join("bad.md");
+        fs::write(&bad_md, "# Bad\n\nRun python3 scripts/tdq_state.py next now.\n").unwrap();
+        fs::write(
+            tmp.join("docs").join("architecture").join("manifest.json"),
+            serde_json::json!({
+                "schema_version": 1,
+                "evidence_kind": "working-tree",
+                "document_path": "docs/bad.md",
+                "document_digest": "0".repeat(64),
+                "candidate_path": "docs/architecture/master.candidate.json",
+                "candidate_digest": "0".repeat(64),
+                "artifact_path": "docs/architecture/index.html",
+                "artifact_digest": "0".repeat(64),
+                "source_files": {"src/app.py": "d".repeat(64)}
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let skip_plan = step_archify(&tmp, Some("plan"), std::slice::from_ref(&bad_md));
+        assert_eq!(skip_plan.status, "skip");
+        let skip_spec = step_archify(&tmp, Some("spec"), std::slice::from_ref(&bad_md));
+        assert_eq!(skip_spec.status, "skip");
+        let stale_code = step_archify(&tmp, Some("plan"), std::slice::from_ref(&code));
+        assert_eq!(stale_code.status, "stale");
+        let stale_report = step_archify(&tmp, Some("report"), std::slice::from_ref(&bad_md));
+        assert_eq!(stale_report.status, "stale");
+
+        let rc = run_finish_cmd(
+            &[
+                "--files".into(),
+                bad_md.to_string_lossy().into_owned(),
+                "--phase".into(),
+                "spec".into(),
+                "--skip-lint".into(),
+                "--no-start".into(),
+            ],
+            &tmp,
+        );
+        assert_eq!(rc, 0);
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

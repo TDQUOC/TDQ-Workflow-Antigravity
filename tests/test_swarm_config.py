@@ -29,7 +29,7 @@ ISO_LOG_RE = re.compile(r"^\[20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[^\]]*\]\s+tdq
 
 EXPECTED_SWARM_CONFIG: dict[str, Any] = {
     "ask_on_open": True,
-    "ask_lanes": ["full", "quick"],
+    "ask_lanes": ["full"],
     "strict_opt_in": True,
     "role_models": {
         "worker": "gemini-4-hydrogen-high",
@@ -264,7 +264,7 @@ def test_project_override_and_invalid_fallbacks(
     assert "WARN" in err
     assert fallback_cfg["ask_on_open"] is True
     assert fallback_cfg["strict_opt_in"] is True
-    assert fallback_cfg["ask_lanes"] == ["full", "quick"]
+    assert fallback_cfg["ask_lanes"] == ["full"]
     assert fallback_cfg["role_models"]["worker"] == "gemini-4-hydrogen-high"
     assert fallback_cfg["role_models"]["qc_tester"] == "inherit"
     assert fallback_cfg["role_models"]["planner"] == "gemini-4-neon-xhigh"
@@ -274,7 +274,7 @@ def test_project_override_and_invalid_fallbacks(
 
     for bad_lanes in ("full", ["full", "   "], ["full", 123]):
         _write_project_config(tmp_path, {"swarm": {"ask_lanes": bad_lanes}})
-        assert tdq_config.resolve_swarm_config(cwd=tmp_path)["ask_lanes"] == ["full", "quick"]
+        assert tdq_config.resolve_swarm_config(cwd=tmp_path)["ask_lanes"] == ["full"]
         assert "WARN" in capsys.readouterr().err
 
     monkeypatch.setattr(

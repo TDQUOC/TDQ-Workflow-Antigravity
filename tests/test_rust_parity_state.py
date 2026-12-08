@@ -264,7 +264,12 @@ def test_state_mutations_parity_init_set_pause_resume_lech(tmp_path: Path, rust_
     md_r_bytes = (proj_r / "docs" / "tdq" / "STATE.md").read_bytes()
     md_p_bytes = (proj_p / "docs" / "tdq" / "STATE.md").read_bytes()
     assert b"\r\n" not in md_r_bytes, "Rust STATE.md must use LF endings"
-    assert _normalize_md(md_r_bytes.decode("utf-8"), proj_r) == _normalize_md(
+    md_r_txt = md_r_bytes.decode("utf-8")
+    assert "schema 6" in md_r_txt and "tdq state" in md_r_txt and "tdq_state.py" in md_r_txt
+    ts_r = _read_state(proj_r)["updated_at"]
+    ts_p = _read_state(proj_p)["updated_at"]
+    assert re.search(r"[+-]\d{2}:\d{2}$", ts_r) and ts_r[-6:] == ts_p[-6:]
+    assert _normalize_md(md_r_txt, proj_r) == _normalize_md(
         md_p_bytes.decode("utf-8").replace("\r\n", "\n"), proj_p
     )
     # Confirm native Rust execution (no rc=20 fallback) on core cli state subcommands
@@ -485,3 +490,100 @@ def test_approve_rejects_out_of_workspace_plan_file_for_preapprove(
         st = _read_state(proj)
         assert st["quick_descriptor"].get("pre_approved_ops") is None
         assert st["quick_descriptor"].get("ops_section_sha256") is None
+
+
+def _valid_v242_plan(slug: str, mode_line: str) -> str:
+    return (
+        f"# PLAN — {slug}\n\n"
+        f"{mode_line}\n\n"
+        "## Phân bổ Model & Effort\n- implement: model A\n- qc: model B\n- report: model C\n\n"
+        "## P1 — core\n"
+        "- [ ] **T1.1** (e5m) Update note — Test: `uv run pytest tests/test_state_file.py -q`\n"
+        "  - Req: §2 #1 · Ngoài phạm vi: GIỮ NGUYÊN phần khác\n"
+        "  - Chạm: `docs/tdq/note.md`\n"
+        "  - Neo & Công cụ: `Edit` on `docs/tdq/note.md`\n"
+        "  - Trước → Sau: Cũ → Mới\n"
+        "  - Tiêu chí chấp nhận (EARS): KHI chạy test, HỆ THỐNG PHẢI trả về 0\n"
+        "  - Logic cốt lõi: Cập nhật ghi chú\n"
+        "  - Ca góc hiểm & Assert:\n"
+        "    - Tiêu chí: `assert ok`\n"
+    )
+
+
+def test_direct_cli_state_gates_no_delegate_and_auto_mode(tmp_path: Path, rust_bin: Path) -> None:
+    """Direct `cli state` runs R14, R15, Archify, auto-mode, and quick exemption without rc=20."""
+    slug = "2026-12-08-2130-direct-gate"
+    pr_r, pr_p = tmp_path / "dir_r", tmp_path / "dir_p"
+    for proj, is_rs in ((pr_r, True), (pr_p, False)):
+        proj.mkdir()
+        run = (lambda a, d=proj: _run_rust_cli(rust_bin, d, "state", [*a, "--cwd", str(d)])) if is_rs else (lambda a, d=proj: _run_py(d, a))
+        assert run(["init", slug, "full"]).returncode == 0
+        _setup_valid_spec_and_manifest(proj, slug)
+        spec_p = proj / "docs" / "tdq" / "spec" / f"{slug}.md"
+        # Unmeasured numeric threshold in ## 6. blocks approve spec natively (rc=1, not 20)
+        unmeasured_body = (
+            "# Spec\n\n## 1. Scope\nDemo.\n\n## 6. Định nghĩa xong\n"
+            "| ID | Mục | Điều kiện PASS | Đo trước | Dự phòng nếu trượt |\n"
+            "|---|---|---|---|---|\n"
+            "| Q1 | Speed | <= 50ms | — | — |\n"
+        )
+        spec_p.write_text(unmeasured_body, encoding="utf-8")
+        assert run(["set", f"spec_file=docs/tdq/spec/{slug}.md", "phase=spec"]).returncode == 0
+        r_bad = run(["approve", "spec", "--by", "ok", "--bo-qua-archify", "test"])
+        assert r_bad.returncode == 1
+        assert "[R14]" in r_bad.stderr
+        r_bq = run(["approve", "spec", "--by", "ok", "--bo-qua-do", "measured later", "--bo-qua-archify", "test"])
+        assert r_bq.returncode == 0, r_bq.stderr
+        assert _read_state(proj)["spec_bo_qua_do"]["ly_do"] == "measured later"
+
+        # Valid plan with R15 and declared mode `subagent` sets phase=implement without --mode
+        plan_rel = f"docs/tdq/plan/{slug}.md"
+        plan_p = proj / plan_rel
+        plan_p.parent.mkdir(parents=True, exist_ok=True)
+        plan_p.write_text("# Plan\n\n- [ ] **T1** Bad — Test: `true`\n", encoding="utf-8")
+        r_set_bad = run(["set", f"plan_file={plan_rel}"])
+        assert r_set_bad.returncode == 1
+
+        plan_p.write_text(_valid_v242_plan(slug, "Mode thực thi: subagent — parallel"), encoding="utf-8")
+        r_set_ok = run(["set", "phase=plan", f"plan_file={plan_rel}"])
+        assert r_set_ok.returncode == 0, r_set_ok.stderr
+        r_app_auto = run(["approve", "plan", "--by", "duyet plan"])
+        assert r_app_auto.returncode == 0, r_app_auto.stderr
+        st = _read_state(proj)
+        assert st["phase"] == "implement" and st["implement_mode"] == "subagent"
+
+        # --mode main overrides declared subagent
+        assert run(["set", "phase=plan"]).returncode == 0
+        plan_p.write_text(_valid_v242_plan(slug, "Mode thực thi: subagent — parallel #2"), encoding="utf-8")
+        r_app_ovr = run(["approve", "plan", "--mode", "main", "--by", "override"])
+        assert r_app_ovr.returncode == 0, r_app_ovr.stderr
+        assert _read_state(proj)["implement_mode"] == "main"
+
+    assert _strip_timestamps(_read_state(pr_r)) == _strip_timestamps(_read_state(pr_p))
+
+    # Quick lane without flow manifest + lightweight R14 + auto-mode
+    q_slug = "2026-12-08-2131-quick-direct"
+    qr_d, qp_d = tmp_path / "qd_r", tmp_path / "qd_p"
+    for proj, is_rs in ((qr_d, True), (qp_d, False)):
+        proj.mkdir()
+        run = (lambda a, d=proj: _run_rust_cli(rust_bin, d, "state", [*a, "--cwd", str(d)])) if is_rs else (lambda a, d=proj: _run_py(d, a))
+        assert run(["init", q_slug, "quick"]).returncode == 0
+        qp = proj / "docs" / "tdq" / "plan" / f"{q_slug}.md"
+        qp.parent.mkdir(parents=True, exist_ok=True)
+        qp.write_text(
+            "# QUICK — test\nMode thực thi: subagent\n\n## DoD\n"
+            "| ID | Mục | Điều kiện PASS | Đo trước | Dự phòng nếu trượt |\n"
+            "|---|---|---|---|---|\n"
+            "| Q1 | Latency | <= 50ms | — | — |\n",
+            encoding="utf-8",
+        )
+        r_q_bad = run(["approve", "quick", "--by", "ok"])
+        assert r_q_bad.returncode == 1 and "[R14]" in r_q_bad.stderr
+        r_q_ok = run(["approve", "quick", "--by", "ok", "--bo-qua-do", "measured offline"])
+        assert r_q_ok.returncode == 0, r_q_ok.stderr
+        st_q = _read_state(proj)
+        assert st_q["quick_approved"] is True
+        assert st_q["implement_mode"] == "subagent"
+        assert st_q["archify_bo_qua"] is None
+
+    assert _strip_timestamps(_read_state(qr_d)) == _strip_timestamps(_read_state(qp_d))

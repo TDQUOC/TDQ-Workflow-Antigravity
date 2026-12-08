@@ -915,15 +915,20 @@ class RoleTelemetry(TempRepo):
         self._write_telemetry([
             {"slug": "req-a", "role": "tdq-implementer", "status": "done", "elapsed_s": 5.0},
             {"slug": "req-b", "role": "tdq-reviewer", "status": "done", "elapsed_s": 8.0},
+            {"role": "tdq-legacy", "status": "done", "elapsed_s": 9.0},
+            {"slug": "", "role": "tdq-empty-slug", "status": "done", "elapsed_s": 4.0},
         ])
         only_a = tdq_timing.role_summary(self.cwd, slug="req-a")
         self.assertEqual([row["role"] for row in only_a], ["tdq-implementer"])
         self.assertEqual(tdq_timing.role_summary(self.cwd, slug="req-missing"), [])
+        self.assertFalse(tdq_timing._matches_slug({"role": "self"}, "2026-12-08-2113-opt"))
+        self.assertFalse(tdq_timing._matches_slug({"slug": "   ", "role": "self"}, "2026-12-08-2113-opt"))
+        self.assertTrue(tdq_timing._matches_slug({"role": "self"}, None))
 
     def test_timing_show_and_roles_cli_render_agent_role_telemetry(self):
         self._write_telemetry([
-            {"role": "tdq-implementer", "task_id": "T1", "status": "done", "elapsed_s": 12.5, "model": "gemini-4-hydrogen-high"},
-            {"role": "tdq-qc-tester", "task_id": "Q1", "status": "failed", "first_pass": False, "elapsed_s": 7.5},
+            {"slug": "2026-11-20-1230-role-cli", "role": "tdq-implementer", "task_id": "T1", "status": "done", "elapsed_s": 12.5, "model": "gemini-4-hydrogen-high"},
+            {"slug": "2026-11-20-1230-role-cli", "role": "tdq-qc-tester", "task_id": "Q1", "status": "failed", "first_pass": False, "elapsed_s": 7.5},
         ])
         helper.write_state(
             self.cwd,
@@ -1119,10 +1124,13 @@ class AntigravityTiming(TimingV2):
         self.assertEqual(len(data["sources"]), 1)
         self.assertEqual(data["sources"][0]["status"], "accepted")
         self.assertEqual(data["sources"][0]["reason"], "metadata_matched")
+        self.assertEqual(self.number(data, "api_request_seconds"), 2.0)
         self.assertEqual(self.number(data, "tool_call_seconds"), 10.0)
         self.assertGreater(self.number(data, "observed_union_seconds"), 0.0)
-        self.assertEqual(self.number(data, "observed_union_seconds"), 10.0)
-        self.assertEqual(self.number(data, "unattributed_seconds"), 7210.0)
+        self.assertEqual(self.number(data, "observed_union_seconds"), 12.0)
+        self.assertEqual(self.number(data, "unattributed_seconds"), 7208.0)
+        self.assertEqual(data["user_gate_seconds"], 7200.0)
+        self.assertEqual(set(data["metrics"]), set(tdq_timing.METRIC_KEYS))
 
         self.init_cli_state()
         rc, out, err = helper.run_timing_cli(
@@ -1137,7 +1145,60 @@ class AntigravityTiming(TimingV2):
         )
         self.assertEqual(rc, 0, err)
         cli_data = json.loads(out)
-        self.assertEqual(self.number(cli_data, "observed_union_seconds"), 10.0)
+        self.assertEqual(self.number(cli_data, "api_request_seconds"), 2.0)
+        self.assertEqual(self.number(cli_data, "observed_union_seconds"), 12.0)
+        self.assertEqual(self.number(cli_data, "unattributed_seconds"), 7208.0)
+        self.assertEqual(cli_data["user_gate_seconds"], 7200.0)
+        self.assertEqual(set(cli_data["metrics"]), set(tdq_timing.METRIC_KEYS))
+
+    def test_agy_step_gap_pairing_and_foreign_brain_snap_cache_stability(self):
+        rt_dir = Path(self.cwd) / "docs" / "tdq" / ".tdq-runtime"
+        rt_dir.mkdir(parents=True, exist_ok=True)
+        sid = "conv-agy-gap"
+        (rt_dir / f"turn-meta-{sid}.json").write_text('{"turn_closed": false}', encoding="utf-8")
+
+        agy_log = (
+            Path(self.cwd) / ".gemini" / "antigravity" / "brain" / sid
+            / ".system_generated" / "logs" / "transcript.jsonl"
+        )
+        agy_log.parent.mkdir(parents=True, exist_ok=True)
+        agy_log.write_text(
+            "".join(
+                json.dumps(r) + "\n"
+                for r in [
+                    {"type": "USER_INPUT", "step_index": 0, "created_at": at_second(0)},
+                    {"type": "PLANNER_RESPONSE", "step_index": 2, "created_at": at_second(4)},
+                ]
+            ),
+            encoding="utf-8",
+        )
+        foreign_log = (
+            Path(self.cwd) / ".gemini" / "antigravity" / "brain" / "conv-other-proj"
+            / ".system_generated" / "logs" / "transcript.jsonl"
+        )
+        foreign_log.parent.mkdir(parents=True, exist_ok=True)
+        foreign_log.write_text(
+            json.dumps({"type": "USER_INPUT", "step_index": 0, "created_at": at_second(0), "workspace_root": "/other/repo"}) + "\n",
+            encoding="utf-8",
+        )
+        self.state["phase_history"] = [{"phase": "implement", "at": at_second(0)}]
+        with patch.dict(os.environ, {"HOME": self.cwd, "USERPROFILE": self.cwd}):
+            stats1, stats2 = {}, {}
+            first = tdq_timing.tong_hop(
+                self.state, BASE + datetime.timedelta(seconds=20),
+                project_dir=self.cwd, host="antigravity", cache="incremental", cache_stats=stats1,
+            )
+            self.assertEqual(self.number(first, "api_request_seconds"), 4.0)
+            self.assertEqual(first["user_gate_seconds"], 0.0)
+            # Mutate unrelated foreign project brain log: snapshot cache MUST still hit!
+            with foreign_log.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"type": "PLANNER_RESPONSE", "step_index": 2, "created_at": at_second(5)}) + "\n")
+            second = tdq_timing.tong_hop(
+                self.state, BASE + datetime.timedelta(seconds=20),
+                project_dir=self.cwd, host="antigravity", cache="incremental", cache_stats=stats2,
+            )
+            self.assertEqual(stats2.get("hits"), 1)
+            self.assertEqual(self.number(second, "api_request_seconds"), 4.0)
 
 
 if __name__ == "__main__":

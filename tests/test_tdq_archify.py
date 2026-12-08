@@ -658,5 +658,249 @@ class TestServeAndSyncCliFlags(unittest.TestCase):
             self.assertEqual(buf.getvalue(), "")
 
 
+class TestPlannedManifestScopingCapsAndScaffold(unittest.TestCase):
+    """Tests for P0-4 planned manifest scoping, reason capping/parity, and P1-1 scaffold."""
+
+    def setUp(self):
+        self._env_patcher = mock.patch.dict(os.environ, {"TDQ_RUST_CLI": "0"})
+        self._env_patcher.start()
+        self.addCleanup(self._env_patcher.stop)
+        self.temp_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.temp_dir, True)
+        self.repo = Path(self.temp_dir)
+        (self.repo / "src").mkdir(parents=True)
+        (self.repo / "src" / "cited.py").write_text("def cited():\n    return 1\n", encoding="utf-8")
+        (self.repo / "src" / "unrelated.py").write_text("def other():\n    return 2\n", encoding="utf-8")
+        (self.repo / "docs" / "tdq" / "spec").mkdir(parents=True)
+        (self.repo / "docs" / "tdq" / "artifacts" / "2026-12-08-demo").mkdir(parents=True)
+
+    def test_render_planned_scopes_manifest_to_candidate_and_cited_sources(self):
+        spec = self.repo / "docs" / "tdq" / "spec" / "demo.md"
+        spec.write_text("# SPEC — Demo\n\nBody\n", encoding="utf-8")
+        cand_path = self.repo / "docs" / "tdq" / "artifacts" / "2026-12-08-demo" / "preview-drilldown.json"
+        out_html = self.repo / "docs" / "tdq" / "spec" / "demo-preview.html"
+        cand = {
+            "schema_profile": "ba-preview",
+            "title": "Demo Preview",
+            "evidence_kind": "planned",
+            "root_flows": ["flow-root"],
+            "nodes": {
+                "flow-root": {
+                    "node_id": "flow-root",
+                    "title": "Root Overview",
+                    "depth": 1,
+                    "node_kind": "flow_root",
+                    "tech_stack": ["Python 3"],
+                    "natural_explanation": {
+                        "summary": "Planned overview coordinating cited module flow.",
+                        "what_goes_where": "Tracks cited module and ignores unrelated code.",
+                        "why_it_exists": "Avoids hashing entire repository on planned drafts.",
+                        "edge_cases": [],
+                    },
+                    "io_contract": {"inputs": ["spec"], "outputs": ["preview"], "side_effects": []},
+                    "sources": [
+                        {"path": "src/cited.py", "line": 1, "end_line": 2},
+                        {"path": "src/future_missing.py", "line": 1, "end_line": 1},
+                    ],
+                }
+            },
+        }
+        cand_path.write_text(json.dumps(cand), encoding="utf-8")
+
+        with mock.patch.object(
+            sys,
+            "argv",
+            [
+                "tdq_archify.py",
+                "render",
+                "--type",
+                "drilldown",
+                "--candidate",
+                str(cand_path),
+                "--out",
+                str(out_html),
+                "--document",
+                str(spec),
+                "--repo-root",
+                str(self.repo),
+                "--evidence-kind",
+                "planned",
+            ],
+        ):
+            self.assertEqual(tdq_archify.main(), 0)
+
+        manifest = json.loads(out_html.with_suffix(".manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            manifest["source_paths"],
+            ["docs/tdq/artifacts/2026-12-08-demo/preview-drilldown.json", "src/cited.py"],
+        )
+        self.assertNotIn("src/unrelated.py", manifest["source_files"])
+        self.assertNotIn("src/future_missing.py", manifest["source_files"])
+
+        # Editing unrelated file keeps planned manifest current; editing cited file turns stale.
+        (self.repo / "src" / "unrelated.py").write_text("def other():\n    return 99\n", encoding="utf-8")
+        with mock.patch.object(
+            sys,
+            "argv",
+            [
+                "tdq_archify.py",
+                "verify",
+                "--document",
+                str(spec),
+                "--manifest",
+                str(out_html.with_suffix(".manifest.json")),
+                "--project",
+                str(self.repo),
+            ],
+        ):
+            self.assertEqual(tdq_archify.main(), 0)
+
+        (self.repo / "src" / "cited.py").write_text("def cited():\n    return 42\n", encoding="utf-8")
+        with mock.patch.object(
+            sys,
+            "argv",
+            [
+                "tdq_archify.py",
+                "verify",
+                "--document",
+                str(spec),
+                "--manifest",
+                str(out_html.with_suffix(".manifest.json")),
+                "--project",
+                str(self.repo),
+            ],
+        ):
+            self.assertEqual(tdq_archify.main(), 1)
+
+    def test_status_and_verify_cap_reasons_at_20_and_support_json_manifest_full(self):
+        doc = self.repo / "docs" / "tdq" / "spec" / "cap.md"
+        doc.write_text("# Spec\n", encoding="utf-8")
+        cand = self.repo / "cand.json"
+        cand.write_text("{}", encoding="utf-8")
+        art = self.repo / "docs" / "architecture" / "index.html"
+        art.parent.mkdir(parents=True, exist_ok=True)
+        art.write_text("<html>ok</html>", encoding="utf-8")
+        man = art.parent / "manifest.json"
+        for i in range(25):
+            (self.repo / "src" / f"f_{i:02d}.py").write_text(f"X = {i}\n", encoding="utf-8")
+        manifest_data = tdq_archify.build_manifest(self.repo, doc, cand, art, {}, evidence_kind="working-tree")
+        man.write_text(json.dumps(manifest_data), encoding="utf-8")
+        tdq_archify.bind_document(doc, man)
+        for i in range(25):
+            (self.repo / "src" / f"f_{i:02d}.py").write_text(f"X = {i + 100}\n", encoding="utf-8")
+
+        for sub_argv in (
+            ["status", "--project", str(self.repo), "--manifest", str(man), "--json"],
+            ["verify", "--document", str(doc), "--manifest", str(man), "--project", str(self.repo), "--json"],
+        ):
+            buf = io.StringIO()
+            with mock.patch("sys.stdout", buf), mock.patch.object(sys, "argv", ["tdq_archify.py", *sub_argv]):
+                rc = tdq_archify.main()
+            self.assertEqual(rc, 1)
+            parsed = json.loads(buf.getvalue())
+            self.assertEqual(len(parsed["reasons"]), 20)
+            self.assertTrue(parsed["reasons_truncated"])
+            self.assertGreaterEqual(parsed["total_reasons"], 25)
+
+            full_buf = io.StringIO()
+            with mock.patch("sys.stdout", full_buf), mock.patch.object(sys, "argv", ["tdq_archify.py", *sub_argv, "--full"]):
+                rc_full = tdq_archify.main()
+            self.assertEqual(rc_full, 1)
+            parsed_full = json.loads(full_buf.getvalue())
+            self.assertGreaterEqual(len(parsed_full["reasons"]), 25)
+            self.assertNotIn("reasons_truncated", parsed_full)
+
+    def test_scaffold_from_spec_generates_deterministic_l1_l2_renderable_preview(self):
+        spec = self.repo / "docs" / "tdq" / "spec" / "2026-12-08-2200-sample.md"
+        spec.write_text(
+            "\n".join([
+                "# SPEC — Sample Feature",
+                "",
+                "> **Plain summary:** Coordinates core parser and storage gate boundaries before rollout.",
+                "",
+                "## 2b. Module boundaries",
+                "| Module | Files | Dependencies | Deliverables |",
+                "|---|---|---|---|",
+                "| `parser-core` | `src/{cited,unrelated}.py` | none | 1 |",
+                "| `gate-store` | `src/cited.py` | `parser-core` | 2 |",
+                "",
+                "## 3c. Core Contracts",
+                "- `parse_item(raw: str) -> dict`",
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        out_json = self.repo / "docs" / "tdq" / "artifacts" / "2026-12-08-2200-sample" / "preview-drilldown.json"
+        out_html = self.repo / "docs" / "tdq" / "spec" / "2026-12-08-2200-sample-preview.html"
+        buf = io.StringIO()
+        err_buf = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"TDQ_LOG": "0"}),
+            mock.patch("sys.stdout", buf),
+            mock.patch("sys.stderr", err_buf),
+            mock.patch.object(
+                sys,
+                "argv",
+                ["tdq_archify.py", "scaffold", "--from-spec", str(spec), "--out", str(out_json), "--request", "2026-12-08-2200-sample"],
+            ),
+        ):
+            self.assertEqual(tdq_archify.main(), 0)
+        self.assertEqual(err_buf.getvalue(), "")
+        summary = json.loads(buf.getvalue())
+        self.assertTrue(summary["ok"])
+        self.assertEqual(summary["nodes"], 3)
+
+        cand1 = json.loads(out_json.read_text(encoding="utf-8"))
+        cand2 = tdq_archify.scaffold_from_spec(spec, request="2026-12-08-2200-sample")
+        self.assertEqual(list(cand1["nodes"].keys()), list(cand2["nodes"].keys()))
+        self.assertEqual(cand1["schema_profile"], "ba-preview")
+        self.assertEqual(cand1["max_depth"], 2)
+
+        with mock.patch.object(
+            sys,
+            "argv",
+            [
+                "tdq_archify.py", "render", "--type", "drilldown",
+                "--candidate", str(out_json), "--out", str(out_html),
+                "--document", str(spec), "--repo-root", str(self.repo),
+                "--evidence-kind", "planned",
+            ],
+        ):
+            self.assertEqual(tdq_archify.main(), 0)
+        with mock.patch.object(
+            sys,
+            "argv",
+            [
+                "tdq_archify.py", "verify",
+                "--document", str(spec),
+                "--manifest", str(out_html.with_suffix(".manifest.json")),
+                "--project", str(self.repo),
+            ],
+        ):
+            self.assertEqual(tdq_archify.main(), 0)
+
+        # Missing spec exits 1 cleanly.
+        with mock.patch("sys.stderr", new_callable=io.StringIO), mock.patch.object(
+            sys,
+            "argv",
+            ["tdq_archify.py", "scaffold", "--from-spec", str(self.repo / "missing.md"), "--out", str(out_json)],
+        ):
+            self.assertEqual(tdq_archify.main(), 1)
+
+        # Specs with >5 modules compact cleanly to <=6 L1-L2 nodes; minimal spec without §2b passes.
+        many_spec = self.repo / "docs" / "tdq" / "spec" / "many.md"
+        rows = [f"| `mod-{i}` | `src/cited.py` | none | {i} |" for i in range(1, 8)]
+        many_spec.write_text(
+            "\n".join(["# SPEC — Many", "## 2b. Module boundaries", "| M | F | D | O |", "|---|---|---|---|", *rows]) + "\n",
+            encoding="utf-8",
+        )
+        many_cand = tdq_archify.scaffold_from_spec(many_spec)
+        self.assertEqual(len(many_cand["nodes"]), 6)
+
+        min_spec = self.repo / "docs" / "tdq" / "spec" / "minimal.md"
+        min_spec.write_text("# SPEC — Minimal\n\nJust prose.\n", encoding="utf-8")
+        min_cand = tdq_archify.scaffold_from_spec(min_spec)
+        self.assertEqual(len(min_cand["nodes"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

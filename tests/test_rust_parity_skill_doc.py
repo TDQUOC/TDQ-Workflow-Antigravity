@@ -302,16 +302,58 @@ def test_skill_env_overrides_and_agy_plugin_cache(
     assert (proj / ".tdq-runtime" / "agy-plugins-cache.json").is_file()
     assert len(counter.read_text(encoding="utf-8").splitlines()) == 1
 
-    second = _run_tdq(tdq_bin, ["skill", "--project", str(proj), "--json"], cwd=proj, rust_cli=True, extra_env=env_agy)
-    assert second.returncode == 0
-    assert len(counter.read_text(encoding="utf-8").splitlines()) == 1
+    for use_rust in (True, False):
+        second = _run_tdq(tdq_bin, ["skill", "--project", str(proj), "--json"], cwd=proj, rust_cli=use_rust, extra_env=env_agy)
+        assert second.returncode == 0
+        assert len(counter.read_text(encoding="utf-8").splitlines()) == 1
+
+    # Delete cache and verify Python populates and hits `.tdq-runtime/agy-plugins-cache.json`.
+    (proj / ".tdq-runtime" / "agy-plugins-cache.json").unlink()
+    py_first = _run_tdq(tdq_bin, ["skill", "--project", str(proj), "--json"], cwd=proj, rust_cli=False, extra_env=env_agy)
+    assert py_first.returncode == 0
+    assert "debug-optimize-lcp" not in {s["name"] for s in json.loads(py_first.stdout)["skills"]}
+    assert (proj / ".tdq-runtime" / "agy-plugins-cache.json").is_file()
+    assert len(counter.read_text(encoding="utf-8").splitlines()) == 2
+    py_second = _run_tdq(tdq_bin, ["skill", "--project", str(proj), "--json"], cwd=proj, rust_cli=False, extra_env=env_agy)
+    assert py_second.returncode == 0
+    assert len(counter.read_text(encoding="utf-8").splitlines()) == 2
 
     time.sleep(0.02)
     cfg = home / ".gemini" / "config" / "config.json"
     cfg.write_text(cfg.read_text(encoding="utf-8"), encoding="utf-8")
     third = _run_tdq(tdq_bin, ["skill", "--project", str(proj), "--json"], cwd=proj, rust_cli=True, extra_env=env_agy)
     assert third.returncode == 0
-    assert len(counter.read_text(encoding="utf-8").splitlines()) == 2
+    assert len(counter.read_text(encoding="utf-8").splitlines()) == 3
+
+
+def test_skill_files_do_not_leak_framework_skill_parity(
+    tdq_binaries: tuple[Path, Path], tmp_path: Path
+) -> None:
+    tdq_bin, _ = tdq_binaries
+    home, proj = _build_4root_fixture(tmp_path)
+    _write_skill(
+        home / ".gemini" / "config" / "plugins" / "tdq-workflow-agy" / "skills",
+        "tdq-deep",
+        "name: tdq-deep\ndescription: Orchestrate TDQ Express/Deep Path tasks.\n",
+    )
+    _write_skill(
+        proj / ".agents" / "skills",
+        "md-helper",
+        'name: md-helper\ndescription: Helper for markdown documents.\nglobs: ["*.md"]\n',
+    )
+    env = {"HOME": str(home), "USERPROFILE": str(home), "TDQ_KHONG_CHAM_MAY": "1"}
+    args = [
+        "skill", "--project", str(proj), "--no-agy-cli",
+        "--match", "edit markdown guide", "--files", "skills/tdq-deep/SKILL.md", "--json",
+    ]
+    r_res = _run_tdq(tdq_bin, args, cwd=proj, rust_cli=True, extra_env=env)
+    p_res = _run_tdq(tdq_bin, args, cwd=proj, rust_cli=False, extra_env=env)
+    assert r_res.returncode == p_res.returncode == 0
+    r_data = json.loads(r_res.stdout)
+    p_data = json.loads(p_res.stdout)
+    assert r_data == p_data
+    assert all(m["name"] != "tdq-deep" for m in r_data["matches"])
+    assert r_data["matches"][0]["name"] == "md-helper"
 
 
 def test_doc_status_and_url_no_start_parity(tdq_binaries: tuple[Path, Path], tmp_path: Path) -> None:

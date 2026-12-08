@@ -1596,7 +1596,7 @@ PHASE_TABLE = {
         "checklist": [
             "Write docs/tdq/spec/<slug>.md (scope in/out, outputs, roadmap, QC + DoD)",
             "Run: python3 scripts/tdq_state.py set spec_file=docs/tdq/spec/<slug>.md",
-            "Present a spec summary of at most 50 lines in chat",
+            "Present a spec summary in chat",
             "Print the approval invite line, then STOP",
             "The user approves → run the approve command above RIGHT AWAY, then write the "
             "plan in the SAME turn (never make the user send another message)",
@@ -1609,13 +1609,12 @@ PHASE_TABLE = {
         "action": "Write the plan with a PROPOSED mode, register plan_file, present it and STOP for approval",
         "cmd": "python3 scripts/tdq_state.py approve plan --by \"<verbatim>\"",
         "checklist": [
-            "PROPOSE the run mode inside the plan itself (main|subagent) + the reason — "
-            "do not ask about the mode here; the mode gate is its own phase right after",
+            "PROPOSE the run mode inside the plan itself (main|subagent) + the reason",
             "Write docs/tdq/plan/<slug>.md: one task = one job + one test, with a [ ] checkbox",
             "Run: python3 scripts/tdq_state.py set plan_file=docs/tdq/plan/<slug>.md",
             "Present the plan summary, invite the user to approve, then STOP",
-            "The user approves → run the approve command above RIGHT AWAY, then ask about the "
-            "mode in the SAME turn (if the user already named a mode, add --mode and build)",
+            "The user approves → run the approve command above RIGHT AWAY (add --mode if the "
+            "user overrode the plan's proposed mode), then build in the SAME turn",
         ],
         "done_when": "plan_approved = true",
         "forbidden": "Editing code before the plan is approved; withholding the approval record until the user names a mode",
@@ -1738,7 +1737,7 @@ PHASE_TABLE = {
             "close the round with the 'anything to add?' question only when that round holds "
             "at least one question, otherwise go straight on",
             "Write the mini spec/plan MERGED into docs/tdq/plan/<slug>.md (<=40 lines: scope in/out, "
-            "tasks with tests, DoD) then present a summary of at most 10 lines in chat, "
+            "tasks with tests, DoD) then present a summary in chat, "
             "with one line naming the capabilities that will be used",
             "Ask the QC level in the SAME block as the approval invite (lite|full|ultra, "
             "default full), record it with `set muc_qc=<level>`, then STOP",
@@ -2288,9 +2287,10 @@ def render_state_md(cwd, state):
     if state.get("plan_file"):
         plan += " — " + ("✔ approved" if state.get("plan_approved") else "⏳ awaiting approval")
     quick = "✔ approved" if state.get("quick_approved") else "⏳ awaiting approval"
+    next_cmd = row["cmd"].replace("python3 scripts/tdq_state.py ", "tdq state ")
     lines = [
         "# TDQ STATE (generated — do not hand-edit)",
-        f"Updated: {state.get('updated_at') or now_iso()} · Project: {os.path.abspath(cwd)} · schema 3",
+        f"Updated: {state.get('updated_at') or now_iso()} · Project: {os.path.abspath(cwd)} · schema 6",
         "",
         "| Field | Value |",
         "|---|---|",
@@ -2312,11 +2312,11 @@ def render_state_md(cwd, state):
         "## What comes next",
         row["action"] + ".",
         "```",
-        row["cmd"],
+        next_cmd,
         "```",
         f"Done when: {row['done_when']}",
         "",
-        "> Write state only through `python3 scripts/tdq_state.py …`. Unsure where you stand → run `tdq_state.py next`.",
+        "> Write state only through `tdq state` (fallback: `python3 scripts/tdq_state.py …`). Unsure where you stand → run `tdq state next`.",
         "",
     ]
     return lenh_cho_project("\n".join(lines), cwd)
@@ -2563,39 +2563,79 @@ def _file_changed_since_approval(cwd, state, target):
         return False
 
 
-def _r14_findings(cwd, rel):
-    """-> [(line, msg)] from doc_lint R14 on the spec file; [] whenever the check cannot run.
+def _slug_prefix_at_least_v242(text):
+    """Return True when `text` starts with YYYY-MM-DD-HHMM >= OPT_V242_MOC."""
+    return bool(text and re.match(r"^\d{4}-\d{2}-\d{2}-\d{4}", text)) and text[:15] >= OPT_V242_MOC
 
-    Fail open: an unreadable file, a missing/broken doc_lint or a crash inside it only warns —
-    a broken linter must never block an approval. doc_lint is imported here, not at module
-    top, so every other command keeps working even when doc_lint does not import."""
-    path = rel if os.path.isabs(rel) else os.path.join(cwd, rel)
-    try:
-        with open(path, encoding="utf-8-sig") as f:
-            text = f.read()
-    except (OSError, UnicodeDecodeError):
-        return []  # the sha256 step already warns about an unreadable spec_file
+
+def _quick_r14_text(text):
+    """Map non-fenced `## DoD`/`## Definition of Done` headings to `## 6. DoD` for R14."""
+    dod_re = re.compile(r"(?i)^##\s+(?:dod|definition of done|định nghĩa xong)\b.*")  # i18n-allow
+    fence_re = re.compile(r"^\s*```")
+    fenced = False
+    out = []
+    for line in text.splitlines():
+        if fence_re.match(line):
+            fenced = not fenced
+            out.append(line)
+        elif not fenced and dod_re.match(line):
+            out.append("## 6. DoD")
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
+def _r14_target_doc(cwd, state, target):
+    """Resolve (rel_path, lint_file_name, text) for R14 checking, or None if exempted."""
+    if target == "spec":
+        if effective_lane(state) != "full" or not state.get("spec_file"):
+            return None
+        rel = state["spec_file"]
+        path = rel if os.path.isabs(rel) else os.path.join(cwd, rel)
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                return rel, os.path.basename(path), f.read()
+        except (OSError, UnicodeDecodeError):
+            return None
+    if target != "quick" or effective_lane(state) != "quick" or work_kind_hieu_luc(state) == "investigate":
+        return None
+    req = state.get("active_request")
+    rel = state.get("plan_file") or (os.path.join("docs", "tdq", "plan", f"{req}.md") if req else None)
+    if not rel:
+        return None
+    base = os.path.basename(rel)
+    if re.match(r"^\d{4}-\d{2}-\d{2}-\d{4}", base):
+        if not _slug_prefix_at_least_v242(base):
+            return None
+        lint_name = base
+    elif _slug_prefix_at_least_v242(req):
+        lint_name = f"{req}.md"
+    else:
+        return None
+    text = _resolve_plan_text_for_approve(cwd, state, "quick")
+    return (rel, lint_name, _quick_r14_text(text)) if text is not None else None
+
+
+def _r14_findings(text, lint_name):
+    """-> [(line, msg)] from doc_lint R14 on prepared text; [] whenever the check cannot run."""
     try:
         import doc_lint
-        return list(doc_lint.r14_loi(text, os.path.basename(path)))
+        return list(doc_lint.r14_loi(text, lint_name))
     except Exception as exc:  # noqa: BLE001 — fail open on purpose
         _warn(f"R14 check skipped — doc_lint failed ({type(exc).__name__}); approving without it.")
         return []
 
 
 def _r14_gate(cwd, state, target, bo_qua_do):
-    """The one measured gate of `approve`: spec, lane full, spec_file set and readable.
-
-    -> None to go on recording; on a refusal it prints every finding and exits 1 without
-    touching state. With bo_qua_do (the user's reason) it records the bypass instead."""
-    if target != "spec":
+    """Measured R14 gate on `approve spec` (full) and `approve quick` (>= OPT_V242_MOC)."""
+    if target not in ("spec", "quick"):
         return
-    # A fresh spec approval drops any bypass left by an earlier version of the spec.
     state["spec_bo_qua_do"] = None
-    if effective_lane(state) != "full" or not state.get("spec_file"):
+    doc = _r14_target_doc(cwd, state, target)
+    if doc is None:
         return
-    rel = state["spec_file"]
-    loi = _r14_findings(cwd, rel)
+    rel, lint_name, text = doc
+    loi = _r14_findings(text, lint_name)
     if not loi:
         return
     if bo_qua_do:
@@ -2607,11 +2647,12 @@ def _r14_gate(cwd, state, target, bo_qua_do):
         print(f"{rel}:{line}: [R14] {msg}", file=sys.stderr)
     print("Measure each threshold (Đo trước) and pick a fallback (Dự phòng nếu trượt), "  # i18n-allow
           "or the user may pass --bo-qua-do \"<reason>\".", file=sys.stderr)
-    _warn(f"approve spec refused by R14: {len(loi)} finding(s) in {rel} — spec_approved unchanged.")
+    _warn(f"approve {target} refused by R14: {len(loi)} finding(s) in {rel} — {target}_approved unchanged.")
     sys.exit(1)
 
 
 ARCHIFY_MOC = "2026-11-09-0143"
+OPT_V242_MOC = "2026-12-08-2113"
 
 
 def _archify_bat_buoc(state):
@@ -2634,7 +2675,7 @@ def _archify_paths_and_hint(cwd, state, target):
         man_rel = os.path.join("docs", "tdq", "spec", f"{slug}-preview.manifest.json")
         cmd = (
             f"Render preview command: python3 scripts/tdq_archify.py render --candidate <cand> "
-            f"--out docs/tdq/spec/{slug}-preview.html --document {doc_rel} --type architecture"
+            f"--out docs/tdq/spec/{slug}-preview.html --document {doc_rel} --type drilldown"
         )
     else:
         doc_rel = os.path.join("docs", "tdq", "plan", f"{slug}.md")
@@ -2649,15 +2690,12 @@ def _archify_paths_and_hint(cwd, state, target):
 
 
 def _archify_gate(cwd, state, target, bo_qua):
-    """Gate Archify cho approve spec (lane full) và approve quick.
-
-    Fail-open khi module tdq_archify hỏng hoặc quăng ngoại lệ (như R14).
-    """
-    if target == "plan" or not _archify_bat_buoc(state):
+    """Archify gate for approve spec (full lane); quick lane is exempt from flow preview."""
+    if target in ("plan", "quick") or not _archify_bat_buoc(state):
         return
     if target == "spec" and effective_lane(state) != "full":
         return
-    if work_kind_hieu_luc(state) == "investigate" and target in ("spec", "quick"):
+    if work_kind_hieu_luc(state) == "investigate":
         _info(
             f"Archify pre-approval preview waived for work_kind=investigate (target={target}); "
             "final report Archify gate remains active."
@@ -2766,139 +2804,155 @@ def _preapprove_changed_on_reapprove(cwd, state, target, exclude_ops, no_preappr
     return has_errors or old_fields != new_fields
 
 
-def _cli_approve(cwd, rest):
-    """Record that the user approved. Mostly not a gate: it warns on a mismatch but
-    STILL writes and exits 0 — deadlock-by-gate is what 0.2.0 removed.
+def _doc_mode_tu_plan(plan_text):
+    """Extract proposed 'main' or 'subagent' mode from the first 60 lines of a plan."""
+    if not plan_text:
+        return None
+    line_re = re.compile(
+        r"(?i)\b(?:mode thực thi|chế độ thực thi|execution mode|mode)\s*:\s*([^\n]+)"  # i18n-allow
+    )
+    val_re = re.compile(
+        r"(?i)\b(sub[-\s]?agent(?:\s+implement)?|inline(?:\s+implement)?|main)\b"
+    )
+    for line in plan_text.splitlines()[:60]:
+        m = line_re.search(line)
+        if not m:
+            continue
+        raw = m.group(1).strip()
+        head = re.split(r"[—·(,;]", raw, maxsplit=1)[0].split(" - ", 1)[0].strip()
+        cleaned = head.strip("`*_ '\"")
+        low = cleaned.lower()
+        if low.startswith("<") or "<main|subagent" in low or raw.lower().startswith("<main|subagent"):
+            continue
+        vm = val_re.search(cleaned)
+        if vm:
+            return "subagent" if vm.group(1).lower().startswith("sub") else "main"
+    return None
 
-    The single exception is a measured gate on new specs: `approve spec` (lane full) refuses
-    while doc_lint R14 finds a numeric DoD threshold without `Đo trước` / `Dự phòng nếu trượt`.
-    This does not bring the 0.2.0 deadlock back: R14 is silent on specs older than its cutoff
-    slug, it fails open when the check cannot run, and the user always holds an escape —
-    `--bo-qua-do "<reason>"` approves anyway and records the reason in spec_bo_qua_do.
-    An already approved, unchanged spec is not re-checked."""  # i18n-allow
-    target, mode, by, bo_qua_do, bo_qua_archify, expected_sha, strict, exclude_ops, no_preapprove = _parse_approve_args(rest)
-    state = load(cwd)
-    if state is None:
-        _warn("No state yet — building the default state then recording the approval. Run init first.")
-        state = default_state()
-    stamp = state.get("updated_at")
 
-    if (state.get(f"{target}_approved")
+def _resolve_approve_mode(cwd, state, target, explicit_mode):
+    """Settle implement_mode from explicit flag -> existing state -> plan header."""
+    if explicit_mode:
+        return explicit_mode
+    if target in ("plan", "quick") and not effective_mode(state, warn=False):
+        return _doc_mode_tu_plan(_resolve_plan_text_for_approve(cwd, state, target))
+    return None
+
+
+def _handle_already_approved(cwd, state, stamp, target, mode, exclude_ops, no_preapprove):
+    """Handle idempotent re-approval when files and pre-approve fields are unchanged."""
+    if not (state.get(f"{target}_approved")
             and not _file_changed_since_approval(cwd, state, target)
             and not _preapprove_changed_on_reapprove(cwd, state, target, exclude_ops, no_preapprove)):
-        print(f"ℹ️ {target} was already approved at {state.get(f'{target}_approved_at')} — not recorded again, move on.")
-        if mode and (state.get("implement_mode") != mode
-                     or (target == "plan" and effective_phase(state, warn=False) == "mode")):
-            state["implement_mode"] = mode
-            # This is exactly the path where the user answers gate `mode`: the plan was
-            # approved earlier, this call only settles the mode → open the way to implement.
-            if target == "plan" and effective_phase(state, warn=False) == "mode":
-                state["phase"] = "implement"
-                ghi_moc_phase(state, "implement")
-            save(cwd, state, expect_updated_at=stamp)
-            print(f"ℹ️ implement_mode updated to {mode}.")
-        return
-    reapproved = bool(state.get(f"{target}_approved"))
+        return False
+    print(f"ℹ️ {target} was already approved at {state.get(f'{target}_approved_at')} — not recorded again, move on.")
+    if mode and (state.get("implement_mode") != mode
+                 or (target == "plan" and effective_phase(state, warn=False) == "mode")):
+        state["implement_mode"] = mode
+        if target == "plan" and effective_phase(state, warn=False) == "mode":
+            state["phase"] = "implement"
+            ghi_moc_phase(state, "implement")
+        save(cwd, state, expect_updated_at=stamp)
+        print(f"ℹ️ implement_mode updated to {mode}.")
+    return True
 
+
+def _emit_precondition_outcome(strict, target, lane, rel, has_active, lane_ok, order_ok, file_reg, file_ok):
+    """Fail (--strict) or warn on missing approval preconditions."""
+    emit = _fail if strict else _warn
+    sfx = " (--strict)." if strict else "."
+    if not has_active:
+        msg = ("No TDQ request is open — run init first (--strict)."
+               if strict else "No TDQ request is open — recording anyway, but you should run init first.")
+        emit(msg)
+    if not lane_ok:
+        emit(f"Approving {target} while the request sits in lane {lane}{sfx}")
+    if not order_ok:
+        emit(f"Approving the plan while no spec approval is recorded — check the order{sfx}")
+    if not file_reg:
+        emit(f"{target}_file is not registered in state — cannot compute the sha256{sfx}")
+    elif not file_ok:
+        emit(f"Cannot read {rel} — skipping the sha256{sfx}")
+
+
+def _check_approve_preconditions(cwd, state, target, expected_sha, strict):
+    """Validate lane, order, file hash -> (lane, rel, actual_sha, assurance)."""
     lane = effective_lane(state)
     has_active = bool(state.get("active_request"))
     lane_ok = (lane == "quick") if target == "quick" else (lane == "full")
     order_ok = True if target != "plan" else bool(state.get("spec_approved"))
-    file_registered = True
-    file_readable = True
-    actual_sha = None
-    rel = None
+    file_reg, file_ok, actual_sha, rel = True, True, None, None
     if target in ("spec", "plan"):
         rel = state.get(f"{target}_file")
         if not rel:
-            file_registered = False
+            file_reg = False
         else:
             path = rel if os.path.isabs(rel) else os.path.join(cwd, rel)
             try:
                 actual_sha = sha256_noi_dung(path)
                 state[f"{target}_sha256"] = actual_sha
             except OSError:
-                file_readable = False
-
-    hash_match = True
-    if expected_sha:
-        if actual_sha is None or actual_sha != expected_sha:
-            hash_match = False
-
-    if strict:
-        if not has_active:
-            _fail("No TDQ request is open — run init first (--strict).")
-        if not lane_ok:
-            _fail(f"Approving {target} while the request sits in lane {lane} (--strict).")
-        if not order_ok:
-            _fail("Approving the plan while no spec approval is recorded — check the order (--strict).")
-        if not file_registered:
-            _fail(f"{target}_file is not registered in state — cannot compute the sha256 (--strict).")
-        elif not file_readable:
-            _fail(f"Cannot read {rel} — skipping the sha256 (--strict).")
-    else:
-        if not has_active:
-            _warn("No TDQ request is open — recording anyway, but you should run init first.")
-        if not lane_ok:
-            _warn(f"Approving {target} while the request sits in lane {lane}.")
-        if not order_ok:
-            _warn("Approving the plan while no spec approval is recorded — check the order.")
-        if not file_registered:
-            _warn(f"{target}_file is not registered in state — cannot compute the sha256.")
-        elif not file_readable:
-            _warn(f"Cannot read {rel} — skipping the sha256.")
-
-    if not hash_match:
+                file_ok = False
+    _emit_precondition_outcome(strict, target, lane, rel, has_active, lane_ok, order_ok, file_reg, file_ok)
+    if expected_sha and (actual_sha is None or actual_sha != expected_sha):
         _fail(f"Approval hash mismatch: expected {expected_sha}, computed {actual_sha}.")
+    assurance = "cli-verified" if (has_active and lane_ok and order_ok and file_reg and file_ok) else "legacy-unverified"
+    return lane, rel, actual_sha, assurance
 
-    _r15_gate_approve(cwd, state, target, lane)
-    _r14_gate(cwd, state, target, bo_qua_do)
-    _archify_gate(cwd, state, target, bo_qua_archify)
-    preapprove_fields, _ = _compute_preapprove_fields(
-        cwd, state, target, exclude_ops, no_preapprove, fail_on_error=True
-    )
 
-    state[f"{target}_approved"] = True
-    state[f"{target}_approved_at"] = now_iso()
-    state[f"{target}_approved_by"] = by
+def _record_approval_fields(state, target, lane, rel, actual_sha, by, assurance, settled_mode, preapprove_fields):
+    """Persist approval timestamp, descriptor, implement_mode, and next phase."""
+    now = now_iso()
     old_desc = state.get(f"{target}_descriptor") or {}
     version = (old_desc.get("version") or 0) + 1 if isinstance(old_desc, dict) else 1
     desc = {
-        "target": target,
-        "request": state.get("active_request"),
-        "lane": lane,
-        "file": rel,
-        "sha256": actual_sha,
-        "by": by,
-        "at": state[f"{target}_approved_at"],
-        "assurance": "cli-verified" if (has_active and lane_ok and order_ok and file_registered and file_readable) else "legacy-unverified",
-        "version": version,
+        "target": target, "request": state.get("active_request"), "lane": lane,
+        "file": rel, "sha256": actual_sha, "by": by, "at": now,
+        "assurance": assurance, "version": version,
     }
     if preapprove_fields is not None:
         desc.update(preapprove_fields)
+    state[f"{target}_approved"] = True
+    state[f"{target}_approved_at"] = now
+    state[f"{target}_approved_by"] = by
     state[f"{target}_descriptor"] = desc
-    if mode:
-        state["implement_mode"] = mode
+    if settled_mode:
+        state["implement_mode"] = settled_mode
     if target == "quick":
-        # A6: quick never walks the phase table — push implement so that `set phase=idle`
-        # at closing time becomes a terminal distinguishable from the idle before approval.
         state["phase"] = "implement"
         ghi_moc_phase(state, "implement")
-    if target == "plan":
-        # The mode gate is split from the plan gate: approving the plan without settling the
-        # mode stops at phase `mode` (explain + ask). A user who named the mode inside the
-        # approval sentence skips that gate and goes straight to implement — never re-ask.
-        state["phase"] = "implement" if state.get("implement_mode") else "mode"
+    elif target == "plan":
+        state["phase"] = "implement" if effective_mode(state, warn=False) else "mode"
         ghi_moc_phase(state, state["phase"])
+    return now
+
+
+def _cli_approve(cwd, rest):
+    """Record user approval after running R15, R14, Archify, and pre-approve gates."""
+    target, mode, by, bo_qua_do, bo_qua_archify, expected_sha, strict, exclude_ops, no_preapprove = _parse_approve_args(rest)
+    state = load(cwd)
+    if state is None:
+        _warn("No state yet — building the default state then recording the approval. Run init first.")
+        state = default_state()
+    stamp = state.get("updated_at")
+    if _handle_already_approved(cwd, state, stamp, target, mode, exclude_ops, no_preapprove):
+        return
+    reapproved = bool(state.get(f"{target}_approved"))
+    lane, rel, actual_sha, assurance = _check_approve_preconditions(cwd, state, target, expected_sha, strict)
+    _r15_gate_approve(cwd, state, target, lane)
+    _r14_gate(cwd, state, target, bo_qua_do)
+    _archify_gate(cwd, state, target, bo_qua_archify)
+    preapprove_fields, _ = _compute_preapprove_fields(cwd, state, target, exclude_ops, no_preapprove, fail_on_error=True)
+    settled_mode = _resolve_approve_mode(cwd, state, target, mode)
+    now = _record_approval_fields(state, target, lane, rel, actual_sha, by, assurance, settled_mode, preapprove_fields)
     save(cwd, state, expect_updated_at=stamp)
     if not by:
         _warn("Missing --by \"<the user's exact words>\" — record it so who approved what stays checkable.")
-    extra = f", mode {mode}" if mode else ""
+    extra = f", mode {settled_mode}" if settled_mode else ""
     if reapproved:
-        print(f"✅ {target} changed since the previous approval — recorded the user's re-approval "
-              f"at {state[f'{target}_approved_at']}{extra}, sha256 updated.")
+        print(f"✅ {target} changed since the previous approval — recorded the user's re-approval at {now}{extra}, sha256 updated.")
     else:
-        print(f"✅ Recorded the user's approval of {target} at {state[f'{target}_approved_at']}{extra}.")
+        print(f"✅ Recorded the user's approval of {target} at {now}{extra}.")
 
 
 def _chan_spec_chua_duyet(state):
@@ -3193,7 +3247,7 @@ def _chan_report_thieu(cwd, state):
         if reasons:
             for r in reasons:
                 print(f"  - {r}", file=sys.stderr)
-        print(f"Render report command: python3 scripts/tdq_archify.py render --candidate <cand> --out docs/tdq/reports/{slug}.html --document {rep_rel} --type architecture", file=sys.stderr)
+        print(f"Render report command: python3 scripts/tdq_archify.py render --candidate <cand> --out docs/tdq/reports/{slug}.html --document {rep_rel} --type drilldown", file=sys.stderr)
         _warn(f"set phase=idle refused by Archify report gate ({status}): {man_rel}")
         sys.exit(1)
 

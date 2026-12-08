@@ -8,11 +8,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md:tdq-deep",
-    "ast_symbol_sha256": "c8e2b3ed5d486c401dabad7815665b40fe3d0f6d2e4e199476886c44886d6dfb",
+    "ast_symbol_sha256": "bc370881a14f18bdd238fdcd206e0f05b47d91afa25c9e597fb2c0c129b18368",
     "span_binding": {
       "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
       "line": 1,
-      "end_line": 44
+      "end_line": 30
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -42,7 +42,7 @@
     {
       "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
       "line": 1,
-      "end_line": 44
+      "end_line": 30
     },
     {
       "path": "plugins/tdq-workflow-agy/skills/tdq-spec/SKILL.md",

@@ -406,3 +406,121 @@ def test_parity_pair_and_cli_errors(tmp_path: Path) -> None:
     assert _run_rust_tdq_lint([str(spec_p)], tmp_path, tdq_log="0").stderr == ""
     err_on = _run_rust_tdq_lint([str(spec_p)], tmp_path, tdq_log="1").stderr
     assert re.search(r"\[\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", err_on), err_on
+
+
+def test_parity_p1_bugfixes_and_help(tmp_path: Path) -> None:
+    """Parity for --help, R19 inline backtick/zero-space, R11 fence/allow, and NEEDS_TEMPLATE."""
+    rs_help, py_help = _assert_parity(["--help"], tmp_path)
+    assert rs_help.returncode == 0
+    assert rs_help.stderr == "" and py_help.stderr == ""
+    assert "-h, --help" in rs_help.stdout
+
+    _write(
+        tmp_path,
+        "docs/tdq/spec/2026-12-08-2113-r19-bt.md",
+        _clean_spec_text().replace(
+            "- Giúp người dùng xem tài liệu sạch đẹp và nhận phản hồi nhanh hơn đáng kể.",
+            "- Avoid `<!-- spec-skip-r19 -->` in backticks.",
+        ),
+    )
+    rs_bt, _ = _assert_parity(["docs/tdq/spec/2026-12-08-2113-r19-bt.md"], tmp_path)
+    assert rs_bt.returncode == 1 and "[R19]" in rs_bt.stdout
+
+    _write(tmp_path, "docs/tdq/spec/2026-12-08-2113-r19-zs.md", "<!--spec-skip-r19-->\n" + _clean_spec_text())
+    rs_zs, _ = _assert_parity(["docs/tdq/spec/2026-12-08-2113-r19-zs.md"], tmp_path)
+    assert rs_zs.returncode == 0
+
+    _write(
+        tmp_path,
+        "docs/tdq/spec/2026-12-08-2113-r11.md",
+        "<!--spec-skip-r19-->\n"
+        + _clean_spec_text()
+        + "\n```bash\npython3 -m pytest tests/test_ok_fenced.py -k foo\n```\n"
+        + "<!-- doc-lint: allow R4 -->\n- Bad: `tests/test_bad_leak.py`\n"
+        + "<!-- doc-lint: allow R11 -->\n- Waived: `tests/test_ok_waived.py`\n",
+    )
+    rs_r11, _ = _assert_parity(["docs/tdq/spec/2026-12-08-2113-r11.md"], tmp_path)
+    assert rs_r11.returncode == 1 and len(rs_r11.stdout.splitlines()) == 1 and "[R11]" in rs_r11.stdout
+
+    qc_no_tmpl = _write(
+        tmp_path,
+        "skills/tdq-qc-report/SKILL.md",
+        "---\nname: tdq-qc-report\n---\n\n# QC\n\n## Steps\n1. Present summary in plain chat.\n\nDone when: ok.\nNext step: stop.\n",
+    )
+    rs_qc, _ = _assert_parity([str(qc_no_tmpl)], tmp_path)
+    assert rs_qc.returncode == 1 and "[R7]" in rs_qc.stdout
+
+
+def test_parity_p1_en_i18n_and_v242_plan_checks(tmp_path: Path) -> None:
+    """Parity for EN R8/R10/R16/R19, --pair USE, and >= OPT_V242_MOC dummy Test:/Ownership Map."""
+    en_spec = _write(
+        tmp_path,
+        "docs/tdq/spec/2026-12-08-2113-en-ok.md",
+        "# SPEC — English Spec\n\nDate: 2026-12-08 · Lane: full · Work kind: build\n\n"
+        "> **Plain summary:** Short English summary describing the architectural design cleanly.\n\n"
+        "## 1. Goal\n- Clear goal.\n\n"
+        "## 1b. Roadmap\n| Step | Run? | Why |\n|---|---|---|\n"
+        "| Research | YES | Checked codebase |\n| Interview | SKIP | Scope locked |\n\n"
+        "## 2b. Module Boundaries\n| Mod | Files | Deps | Out |\n|---|---|---|---|\n| core | `a.py` | none | 1 |\n\n"
+        "## 3b. Capabilities\n| Skill | Source | Verdict | Reason |\n|---|---|---|---|\n"
+        "| `dataviz` | user | USE | charts |\n| `bg` | plugin | BACKGROUND | active |\n"
+        "| `other` | user | NO | different domain |\n"
+        "| Remaining | Brief | BACKGROUND/NO | see Brief capability table |\n\n"
+        "## 6. QC\n| # | Item | Pass condition | Measured before | Fallback |\n|---|---|---|---|---|\n"
+        "| Q1 | Speed | <= 10 ms | 20 ms | cache |\n\n## 7. Open Questions\nNo open questions.\n",
+    )
+    assert _assert_parity([str(en_spec)], tmp_path)[0].returncode == 0
+
+    bad_plan_body = (
+        "# PLAN — Post-Cutoff\n\nNgày: 2026-12-08 · Lane: full\n\n"
+        "> **Tóm tắt dễ hiểu:** Kế hoạch kiểm thử các quy tắc mới rõ ràng và ngắn gọn.\n\n"
+        "## Phân bổ Model & Effort\n| Pha |\n|---|\n| implement / qc / report |\n\n"
+        "## Cụm song song\nMột cụm.\n\n"
+        "## Ownership Map\n| Contract | Owner | Users |\n|---|---|---|\n"
+        "| `c1` | `src/a.py` | `T1.2` |\n| `c2` | `src/b.py` (`T9.9`) | `T1.1` |\n\n"
+        "- [ ] **T1.1** A — Test: `:`\n  - Req: `§1` · Ngoài phạm vi: `GIỮ NGUYÊN` x\n"
+        "  - Chạm: `src/a.py`\n  - Giao tiếp: Produces: `c1`\n  - Neo & Công cụ: `Edit` `src/a.py`\n"
+        "  - Trước → Sau: a -> b\n  - Tiêu chí chấp nhận (EARS): KHI x, HỆ THỐNG PHẢI y\n"
+        "  - Logic: run\n  - Ca góc hiểm & Assert: `assert x == 1`\n"
+        "- [ ] **T1.2** B — Test: `echo ok && exit 0`\n  - Req: `§2` · Ngoài phạm vi: `GIỮ NGUYÊN` x\n"
+        "  - Chạm: `src/b.py`\n  - Giao tiếp: Consumes: `c1` | Produces: `c2`\n  - Neo & Công cụ: `Edit` `src/b.py`\n"
+        "  - Trước → Sau: a -> b\n  - Tiêu chí chấp nhận (EARS): KHI x, HỆ THỐNG PHẢI y\n"
+        "  - Logic: run\n  - Ca góc hiểm & Assert: `assert y == 1`\n"
+    )
+    _write(tmp_path, "docs/tdq/plan/2026-12-08-2113-bad-p.md", bad_plan_body)
+    rs_bad_p, _ = _assert_parity(["docs/tdq/plan/2026-12-08-2113-bad-p.md"], tmp_path)
+    assert rs_bad_p.returncode == 1 and len([l for l in rs_bad_p.stdout.splitlines() if "[R15]" in l]) == 4
+
+    _write(tmp_path, "docs/tdq/plan/2026-12-08-1231-pre-p.md", bad_plan_body)
+    assert _assert_parity(["docs/tdq/plan/2026-12-08-1231-pre-p.md"], tmp_path)[0].returncode == 0
+
+
+def test_parity_p1_en_pair_use_verdict(tmp_path: Path) -> None:
+    """Parity for `--pair` on English §3b `USE` / `BACKGROUND` / `NO` verdicts."""
+    pair_spec = _write(
+        tmp_path,
+        "docs/tdq/spec/2026-12-08-2113-pair-en.md",
+        "# SPEC\n\nDate: 2026-12-08 · Lane: full\n\n"
+        "> **Plain summary:** Short English summary describing the architectural design cleanly.\n\n"
+        "## 3b. Capabilities\n| Skill | Source | Verdict | Reason |\n|---|---|---|---|\n"
+        "| `dataviz` | user | USE | charts |\n| `bg` | plugin | BACKGROUND | active |\n",
+    )
+    plan_text = (
+        "# PLAN — Pair EN\n\nNgày: 2026-12-08 · Lane: full\n\n"
+        "> **Tóm tắt dễ hiểu:** Kế hoạch đối khớp hợp đồng tiếng Anh ngắn gọn.\n\n"
+        "## Phân bổ Model & Effort\n| Pha |\n|---|\n| implement / qc / report |\n\n"
+        "## Cụm song song\nMột cụm.\n\n"
+        "- [ ] **T1.1** Chart — Test: `pytest -q`\n"
+        "  - Dùng: `dataviz`\n  - Để: chart\n  - Ra: `a.svg`\n  - Kiểm: `test -f a.svg`\n  - Không dùng cho: text\n"
+        "  - Req: `§1` · Ngoài phạm vi: `GIỮ NGUYÊN` x\n  - Chạm: `src/a.py`\n  - Neo & Công cụ: `Edit` `src/a.py`\n"
+        "  - Trước → Sau: a -> b\n  - Tiêu chí chấp nhận (EARS): KHI x, HỆ THỐNG PHẢI y\n"
+        "  - Logic: run\n  - Ca góc hiểm & Assert: `assert x == 1`\n"
+    )
+    ok_pair_plan = _write(tmp_path, "docs/tdq/plan/2026-12-08-2113-pair-ok.md", plan_text)
+    assert _assert_parity(["--pair", str(pair_spec), str(ok_pair_plan)], tmp_path)[0].returncode == 0
+    bad_pair_plan = _write(
+        tmp_path,
+        "docs/tdq/plan/2026-12-08-2113-pair-bad.md",
+        plan_text.replace("  - Dùng: `dataviz`\n", ""),
+    )
+    assert _assert_parity(["--pair", str(pair_spec), str(bad_pair_plan)], tmp_path)[0].returncode == 1

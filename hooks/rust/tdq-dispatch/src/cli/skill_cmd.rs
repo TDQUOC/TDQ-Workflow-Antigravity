@@ -911,9 +911,8 @@ fn source_priority(source: &str) -> i32 {
 }
 
 fn match_skills<'a>(records: &[SkillRecord], query: &'a str, files: &[String], top: i64, include_framework: bool) -> MatchPayload<'a> {
-    let combined = format!("{} {}", query, files.join(" "));
-    let norm_query = normalize_text(&combined);
-    let q_tokens: HashSet<String> = tokenize_text(&combined, false).into_iter().collect();
+    let norm_query = normalize_text(query);
+    let q_tokens: HashSet<String> = tokenize_text(query, false).into_iter().collect();
     let mut matches = Vec::new();
     for rec in records {
         if !rec.enabled {
@@ -1123,5 +1122,36 @@ mod tests {
         assert!(!exact_name_requested("tdq-spec", "run tdq-spec-extra"));
         assert!(glob_match("*.py", "app/main.py"));
         assert!(!glob_match("*.rs", "app/main.py"));
+    }
+
+    #[test]
+    fn test_files_do_not_leak_into_query_or_trigger_framework_skill() {
+        let records = vec![
+            SkillRecord {
+                name: "tdq-deep".to_string(),
+                desc: "Orchestrate TDQ Express/Deep Path tasks.".to_string(),
+                condensed: "Orchestrate TDQ".to_string(),
+                source: "plugin:tdq-workflow-agy".to_string(),
+                path: "skills/tdq-deep/SKILL.md".to_string(),
+                enabled: true,
+                trigger: String::new(),
+                globs: Vec::new(),
+            },
+            SkillRecord {
+                name: "ws-checker".to_string(),
+                desc: "Workspace markdown checker.".to_string(),
+                condensed: "Workspace markdown checker.".to_string(),
+                source: "workspace".to_string(),
+                path: ".agents/skills/ws-checker/SKILL.md".to_string(),
+                enabled: true,
+                trigger: String::new(),
+                globs: vec!["*.md".to_string()],
+            },
+        ];
+        let files = vec!["skills/tdq-deep/SKILL.md".to_string()];
+        let res = match_skills(&records, "check markdown docs", &files, 5, false);
+        assert!(res.matches.iter().all(|m| m.name != "tdq-deep"));
+        assert_eq!(res.matches[0].name, "ws-checker");
+        assert!(res.matches[0].matched_terms.contains(&"glob:*.md".to_string()));
     }
 }

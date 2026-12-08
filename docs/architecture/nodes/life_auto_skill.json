@@ -8,11 +8,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "scripts/skill_inventory.py:match_skills",
-    "ast_symbol_sha256": "2f6a4486a916f1b2e456f0802326ea431f761d6ca9f8d0d9fa9b69cc50542c04",
+    "ast_symbol_sha256": "ba690991e14db936176151e04e114a8f0346ba2a6dc69404e91e7791976577d4",
     "span_binding": {
       "path": "scripts/skill_inventory.py",
-      "line": 671,
-      "end_line": 697
+      "line": 768,
+      "end_line": 794
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "scripts/skill_inventory.py",
-      "line": 671,
-      "end_line": 697
+      "line": 768,
+      "end_line": 794
     },
     {
       "path": "scripts/skill_router.py",
