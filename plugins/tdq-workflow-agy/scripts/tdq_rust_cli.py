@@ -11,6 +11,7 @@ Env:
     TDQ_RUST_CLI=0          Disable Rust CLI delegation and return None.
     TDQ_HOOK_ENGINE=python  Disable Rust execution globally and return None.
     TDQ_RUST_BIN            Explicit path override for the `tdq-dispatch` binary.
+    TDQ_RUST_DEV=1          Include `target/release` fallback even when packaged binaries exist.
     TDQ_LOG=0               Mute ISO-8601 diagnostic logs on stderr.
 """
 
@@ -91,11 +92,18 @@ def _candidate_binaries(repo_root: Path | None = None) -> list[Path]:
     root = Path(repo_root) if repo_root is not None else PLUGIN_ROOT
     names, native_exe = _platform_binary_names()
     candidates = [
-        *(root / "plugins" / "tdq-workflow-agy" / "bin" / name for name in names),
-        *(root / "bin" / name for name in names),
-        root / "hooks" / "rust" / "tdq-dispatch" / "target" / "release" / native_exe,
+        cand
+        for cand in (
+            *(root / "plugins" / "tdq-workflow-agy" / "bin" / name for name in names),
+            *(root / "bin" / name for name in names),
+        )
+        if cand.is_file()
     ]
-    return [cand for cand in candidates if cand.is_file()]
+    if not candidates or os.environ.get("TDQ_RUST_DEV") == "1":
+        release_bin = root / "hooks" / "rust" / "tdq-dispatch" / "target" / "release" / native_exe
+        if release_bin.is_file():
+            candidates.append(release_bin)
+    return candidates
 
 
 def resolve_rust_cli_binary(repo_root: Path | None = None) -> Path | None:
@@ -195,25 +203,8 @@ def _verify_binary(
     return True
 
 
-def _run_candidate_binary(
-    bin_path: Path,
-    subcmd: str,
-    args: list[str],
-    stdin_text: str | None,
-    expected_version: str | None,
-    repo_root: Path | None,
-    single_spawn: bool,
-) -> tuple[int, str, str] | None:
-    """Execute one candidate binary via `--expect-version` or `--version` probe."""
-    use_single = single_spawn or os.environ.get("TDQ_RUST_SINGLE_SPAWN", "0") == "1"
-    if use_single:
-        target = expected_version if expected_version is not None else _read_expected_version(repo_root)
-        cmd = [str(bin_path), "cli", "--expect-version", target, subcmd, *args]
-    else:
-        if not _verify_binary(bin_path, expected_version, repo_root):
-            return None
-        cmd = [str(bin_path), "cli", subcmd, *args]
-
+def _build_run_kwargs(stdin_text: str | None, repo_root: Path | None) -> dict[str, Any]:
+    """Build subprocess keyword arguments for executing `tdq-dispatch cli`."""
     run_kwargs: dict[str, Any] = {
         "capture_output": True,
         "text": True,
@@ -227,18 +218,41 @@ def _run_candidate_binary(
         run_kwargs["stdin"] = subprocess.DEVNULL
     else:
         run_kwargs["input"] = stdin_text
+    return run_kwargs
+
+
+def _run_candidate_binary(
+    bin_path: Path,
+    subcmd: str,
+    args: list[str],
+    stdin_text: str | None,
+    expected_version: str | None,
+    repo_root: Path | None,
+    single_spawn: bool,
+) -> tuple[str, tuple[int, str, str] | None]:
+    """Execute one candidate binary and return status (`ok`, `delegate`, or `skip`)."""
+    use_single = single_spawn or os.environ.get("TDQ_RUST_SINGLE_SPAWN", "0") == "1"
+    if use_single:
+        target = expected_version if expected_version is not None else _read_expected_version(repo_root)
+        cmd = [str(bin_path), "cli", "--expect-version", target, subcmd, *args]
+    else:
+        if not _verify_binary(bin_path, expected_version, repo_root):
+            return "skip", None
+        cmd = [str(bin_path), "cli", subcmd, *args]
 
     try:
-        proc = subprocess.run(cmd, **run_kwargs)
+        proc = subprocess.run(cmd, **_build_run_kwargs(stdin_text, repo_root))
     except (OSError, subprocess.SubprocessError) as exc:
         _log(f"rust cli error on {subcmd}: {exc}")
-        return None
+        return "skip", None
 
     if proc.returncode == DELEGATE_EXIT_CODE:
-        if not single_spawn or os.environ.get("TDQ_RUST_CLI_DEBUG") == "1":
+        if use_single and not _verify_binary(bin_path, expected_version, repo_root):
+            return "skip", None
+        if not use_single or os.environ.get("TDQ_RUST_CLI_DEBUG") == "1":
             _log(f"rust cli delegated subcmd={subcmd} (rc={DELEGATE_EXIT_CODE})")
-        return None
-    return proc.returncode, proc.stdout, proc.stderr
+        return "delegate", None
+    return "ok", (proc.returncode, proc.stdout, proc.stderr)
 
 
 def try_run_rust_cli(
@@ -258,11 +272,13 @@ def try_run_rust_cli(
         _log(f"binary missing for subcmd={subcmd}; falling back to python")
         return None
     for bin_path in candidates:
-        res = _run_candidate_binary(
+        status, res = _run_candidate_binary(
             bin_path, subcmd, args, stdin_text, expected_version, repo_root, single_spawn
         )
-        if res is not None:
+        if status == "ok":
             return res
+        if status == "delegate":
+            return None
     return None
 
 
