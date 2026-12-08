@@ -134,7 +134,8 @@ SKILL_LINE_LIMITS = {
 MAX_LINES_ANY = 500
 MAX_SENTENCE_WORDS = 40
 # a skill must point at at least one output-template file
-NEEDS_TEMPLATE = ("tdq-spec", "tdq-plan", "tdq-build")
+NEEDS_TEMPLATE = ("tdq-spec", "tdq-plan", "tdq-qc-report")
+OPT_V242_MOC = "2026-12-08-2113"
 
 HEADING = re.compile(r"^(#+)\s+(.*)$")
 STEP = re.compile(r"^(\d+)\.\s+\S")
@@ -336,10 +337,20 @@ def rule_r7(doc, out):
 # --------------------------------------------- R8: a spec must inventory its capabilities
 
 # The verdicts allowed in the §3b table — a closed set, no invented values.
-DECISIONS = ("DÙNG", "KHÔNG", "NỀN")  # i18n-allow
+DECISIONS = ("DÙNG", "KHÔNG", "NỀN", "USE", "NO", "BACKGROUND")  # i18n-allow
+_R8_COMBO_VERDICTS = ("NỀN/KHÔNG", "KHÔNG/NỀN", "BACKGROUND/NO", "NO/BACKGROUND")  # i18n-allow
+_R8_BRIEF_RE = re.compile(r"\bbrief\b", re.IGNORECASE)
 # The 4 closed rejection reasons (matched as a PREFIX — detail may follow the reason).
-CLOSED_REASONS = ("khác lĩnh vực", "spec §3 đã chọn cách khác tốt hơn",  # i18n-allow
-                  "thiếu quyền/công cụ", "user đã cấm")  # i18n-allow
+CLOSED_REASONS = (
+    "khác lĩnh vực",  # i18n-allow
+    "spec §3 đã chọn cách khác tốt hơn",  # i18n-allow
+    "thiếu quyền/công cụ",  # i18n-allow
+    "user đã cấm",  # i18n-allow
+    "different domain",
+    "duplicate capability",
+    "too heavy",
+    "not installed",
+)
 # The 4 mandatory fields of a contract block in the plan (the 5th is the `Dùng:` line itself).  # i18n-allow
 # `Nạp` was dropped on 2026-08-09: the path sentence for sub-agents moved into `Để`.  # i18n-allow
 CONTRACT_FIELDS = ("Để", "Ra", "Kiểm", "Không dùng cho")  # i18n-allow
@@ -361,10 +372,19 @@ def _spec3b_rows(doc):
         if doc.in_fence[i] or not line.startswith("|"):
             continue
         cells = [c.strip() for c in line.strip("|").split("|")]
-        if len(cells) < 4 or set(cells[0]) <= set("-: ") or cells[2].lower() == "phán quyết":  # i18n-allow
+        verdict_hdr = cells[2].replace("*", "").strip().lower() if len(cells) >= 3 else ""
+        if len(cells) < 4 or set(cells[0]) <= set("-: ") or verdict_hdr in ("phán quyết", "verdict"):  # i18n-allow
             continue
         rows.append((i, cells))
     return rows
+
+
+def _r8_is_brief_summary(decision, cells):
+    """Return True when a §3b row summarizes NỀN/KHÔNG or BACKGROUND/NO by referencing Brief."""  # i18n-allow
+    if not _R8_BRIEF_RE.search(" ".join(cells)):
+        return False
+    compact = re.sub(r"\s+", "", decision).upper()
+    return compact in _R8_COMBO_VERDICTS or compact in ("KHÔNG", "NO")  # i18n-allow
 
 
 def rule_r8(doc, out):
@@ -382,13 +402,26 @@ def rule_r8(doc, out):
     if not rows:
         out.append(f"{doc.path}:1: [R8] the §3b table holds no data row")
         return
+    summary_used = False
     for i, cells in rows:
         decision = cells[2].replace("*", "").strip()
-        if decision not in DECISIONS:
+        compact = re.sub(r"\s+", "", decision).upper()
+        if compact in _R8_COMBO_VERDICTS:
+            if _r8_is_brief_summary(decision, cells) and not summary_used:
+                summary_used = True
+            else:
+                _report(out, doc, i, "R8",
+                        f"verdict \"{decision}\" — only DÙNG / KHÔNG / NỀN / USE / NO / BACKGROUND are accepted")  # i18n-allow
+        elif decision not in DECISIONS:
             _report(out, doc, i, "R8",
-                    f"verdict \"{decision}\" — only DÙNG / KHÔNG / NỀN are accepted")  # i18n-allow
-        elif decision == "KHÔNG" and not cells[3].strip().strip("`").startswith(CLOSED_REASONS):  # i18n-allow
-            _report(out, doc, i, "R8", "the rejection reason is not one of the 4 closed reasons")
+                    f"verdict \"{decision}\" — only DÙNG / KHÔNG / NỀN / USE / NO / BACKGROUND are accepted")  # i18n-allow
+        elif decision in ("KHÔNG", "NO"):  # i18n-allow
+            reason = cells[3].strip().strip("`").lower()
+            if not reason.startswith(CLOSED_REASONS):
+                if _r8_is_brief_summary(decision, cells) and not summary_used:
+                    summary_used = True
+                else:
+                    _report(out, doc, i, "R8", "the rejection reason is not one of the 4 closed reasons")
 
 
 # ------------------------------------- R9: a rule file must carry the full 3-section shape (soul §3)
@@ -438,6 +471,7 @@ WORK_KIND_RE = re.compile(
     r"\bWork\s+kind\*{0,2}\s*:\s*\*{0,2}`?(build|investigate)\b", re.IGNORECASE
 )
 R10_HEADING = "2b. ranh giới module"  # i18n-allow
+R10_HEADINGS = (R10_HEADING, "2b. module boundaries")  # i18n-allow
 
 
 def _first_15_with_fences(doc_or_lines):
@@ -492,7 +526,7 @@ def rule_r10(doc, out):
         if doc.in_fence[i]:
             continue
         m = HEADING.match(line)
-        if m and m.group(2).strip().lower().startswith(R10_HEADING):
+        if m and m.group(2).strip().lower().startswith(R10_HEADINGS):
             return
     out.append(f"{doc.path}:1: [R10] lane-full spec is missing the section "
                "`## 2b. Ranh giới module` — the plan has no cut line to split tasks")  # i18n-allow
@@ -527,7 +561,7 @@ def rule_r11(doc, out):
     if _slug_truoc_moc(doc.path):
         return
     for i, line in enumerate(doc.lines):
-        if ALLOW.search(doc.lines[i - 1]) if i else False:
+        if doc.in_fence[i] or doc.allowed(i, "R11"):
             continue
         for mau, ten in R11_DAU_HIEU:
             if mau.search(line):
@@ -821,12 +855,103 @@ def _oracle_lines(body_items):
             in_oracle = False
 
 
+_SHELL_ENV_PREFIX_RE = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|\"[^\"]*\"|\S*)\s+)+")
+_SHELL_C_RE = re.compile(r"^(?:(?:ba|z)?sh)\s+-c\s+(['\"])(.*)\1$", re.DOTALL)
+_PY_NOOP_RE = re.compile(r"^(?:python3?|py\s+-3)\s+-c\s+(['\"])\s*(?:pass|exit\(0\))?\s*\1$")
+_OWN_TASK_ID_RE = re.compile(r"(?:T|QC)\d+(?:\.\d+[A-Za-z]?|[A-Za-z])?")
+
+
+def _split_shell_segments(cmd):
+    """Split shell text on top-level &&, ||, ;, | outside single/double quotes."""
+    parts, start, quote, esc, i, n = [], 0, None, False, 0, len(cmd)
+    while i < n:
+        ch = cmd[i]
+        if esc:
+            esc = False
+        elif ch == "\\" and quote != "'":
+            esc = True
+        elif quote is not None:
+            if ch == quote:
+                quote = None
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch == ";" or (ch in ("&", "|") and i + 1 < n and cmd[i + 1] == ch) or ch == "|":
+            seg = cmd[start:i].strip()
+            if seg:
+                parts.append(seg)
+            step = 2 if ch in ("&", "|") and i + 1 < n and cmd[i + 1] == ch else 1
+            i += step
+            start = i
+            continue
+        i += 1
+    tail = cmd[start:].strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def _slug_at_least_v242(path):
+    """Return True when the document basename starts with YYYY-MM-DD-HHMM >= OPT_V242_MOC."""
+    ten = os.path.basename(path)
+    return bool(re.match(r"^\d{4}-\d{2}-\d{2}-\d{4}", ten)) and ten[:15] >= OPT_V242_MOC
+
+
+def _unwrap_outer_backticks(text):
+    s = text.strip()
+    if len(s) >= 2 and s.startswith("`") and s.endswith("`") and "`" not in s[1:-1]:
+        return s[1:-1].strip()
+    return s
+
+
+def _classify_trivial_segment(seg):
+    """Return a dummy label when `seg` is a no-op shell check, else None."""
+    cur = _unwrap_outer_backticks(seg)
+    for _ in range(2):
+        if len(cur) >= 2 and cur.startswith("(") and cur.endswith(")"):
+            cur = cur[1:-1].strip()
+        cur = _unwrap_outer_backticks(cur)
+    cur = _SHELL_ENV_PREFIX_RE.sub("", cur).strip()
+    if not cur:
+        return "empty command"
+    if cur == ":" or cur.startswith(": "):
+        return ":"
+    if re.fullmatch(r"(?:/usr/bin/|/bin/)?true", cur):
+        return "true"
+    if re.fullmatch(r"exit\s+0", cur, re.IGNORECASE):
+        return "exit 0"
+    if re.match(r"^(?:echo|printf)(?:\s|$)", cur, re.IGNORECASE):
+        return "bare echo"
+    if _PY_NOOP_RE.fullmatch(cur):
+        return "no-op python"
+    return None
+
+
+def _dummy_test_clause(raw_clause):
+    """Return a dummy label if all shell segments in `raw_clause` are trivial no-ops."""
+    cmd = _unwrap_outer_backticks(raw_clause)
+    sh_m = _SHELL_C_RE.match(cmd)
+    if sh_m:
+        cmd = sh_m.group(2).strip()
+    parts = _split_shell_segments(cmd)
+    if not parts:
+        return "empty command"
+    labels = [_classify_trivial_segment(p) for p in parts]
+    if all(lbl is not None for lbl in labels):
+        return labels[0]
+    return None
+
+
 def _check_anti2_task(doc, task_idx, header_line, body_items, out):
     m = re.search(r"\bTest:\s*(.+)$", header_line)
     if m:
         hit = _match_anti2(m.group(1))
         if hit:
             _report(out, doc, task_idx, "R15", f"ANTI-2 blind assertion/check ({hit}) in Test clause")
+        elif _slug_at_least_v242(doc.path):
+            dummy = _dummy_test_clause(m.group(1))
+            if dummy:
+                _report(out, doc, task_idx, "R15",
+                        f"trivial dummy Test command ({dummy}) — replace with a real test runner or assertion")
     for idx, line in _oracle_lines(body_items):
         hit = _match_anti2(line)
         if hit:
@@ -970,6 +1095,97 @@ def _check_model_effort_section(doc, out):
                 f"'## Phân bổ Model & Effort' missing phase allocation(s): {', '.join(missing)}")  # i18n-allow
 
 
+def _extract_owner_task_ids(cell):
+    """Extract task IDs (T1.1, QC1.1, ...) from an Ownership Map owner cell."""
+    ids = []
+    for m in _OWN_TASK_ID_RE.finditer(cell):
+        st, en = m.start(), m.end()
+        if st > 0 and (cell[st - 1].isalnum() or cell[st - 1] == "_"):
+            continue
+        if en < len(cell) and (cell[en].isalnum() or cell[en] in ("_", "/")):
+            continue
+        if en + 1 < len(cell) and cell[en] == "." and cell[en + 1].isalpha():
+            continue
+        ids.append(m.group(0))
+    return ids
+
+
+def _ownership_map_slice(doc):
+    """Return (anchor_idx, table_rows) for the Ownership Map section, or None when absent."""
+    start_idx, h_level = None, None
+    for i, line in enumerate(doc.lines):
+        if doc.in_fence[i]:
+            continue
+        s = line.strip()
+        m = HEADING.match(s)
+        low = s.lower()
+        if m and ("sở hữu hợp đồng" in low or "ownership map" in low):  # i18n-allow
+            start_idx, h_level = i, len(m.group(1))
+            break
+    if start_idx is None:
+        for i, line in enumerate(doc.lines):
+            if doc.in_fence[i]:
+                continue
+            s = line.strip()
+            low = s.lower()
+            if s.startswith(("|", "**")) and ("sở hữu hợp đồng" in low or "ownership map" in low):  # i18n-allow
+                start_idx = i
+                break
+    if start_idx is None:
+        return None
+    end_idx = len(doc.lines)
+    for i in range(start_idx + 1, len(doc.lines)):
+        if doc.in_fence[i]:
+            continue
+        m = HEADING.match(doc.lines[i].strip())
+        if m and (h_level is None or len(m.group(1)) <= h_level):
+            end_idx = i
+            break
+    raw_rows = [
+        (i, doc.lines[i])
+        for i in range(start_idx, end_idx)
+        if not doc.in_fence[i] and doc.lines[i].strip().startswith("|")
+    ]
+    return start_idx, raw_rows
+
+
+def _check_ownership_map_v242(doc, tasks, out):
+    """Validate Ownership Map table rows and owner task IDs for plans >= OPT_V242_MOC."""
+    found = _ownership_map_slice(doc)
+    if found is None:
+        return
+    anchor_idx, raw_rows = found
+    sep_idx = next(
+        (pos for pos, (_, line) in enumerate(raw_rows) if re.match(r"^\s*\|?\s*:?-{3,}", line)),
+        None,
+    )
+    data_start = sep_idx + 1 if sep_idx is not None else 0
+    data_rows = [(idx, _r14_o(line)) for idx, line in raw_rows[data_start:]]
+    if sep_idx is None and data_rows:
+        hdr = " ".join(data_rows[0][1]).lower()
+        if any(k in hdr for k in ("hợp đồng", "contract", "sở hữu", "owner")):  # i18n-allow
+            data_rows = data_rows[1:]
+    if not data_rows:
+        _report(out, doc, anchor_idx, "R15", "Ownership Map section has no table data rows")
+        return
+    actual_ids = {t[1] for t in tasks}
+    empty_vals = {"", "tbd", "todo", "n/a", "..."}
+    for row_idx, cells in data_rows:
+        c0 = cells[0].strip("`* -—–").strip() if len(cells) >= 1 else ""
+        c1 = cells[1].strip("`* -—–").strip() if len(cells) >= 2 else ""
+        if c0.lower() in empty_vals or c1.lower() in empty_vals:
+            _report(out, doc, row_idx, "R15", "Ownership Map row has empty contract or owner cell")
+            continue
+        owner_ids = _extract_owner_task_ids(cells[1])
+        if not owner_ids:
+            _report(out, doc, row_idx, "R15", "Ownership Map row is missing an owner task ID")
+            continue
+        for tid in owner_ids:
+            if tid not in actual_ids:
+                _report(out, doc, row_idx, "R15",
+                        f"Ownership Map references unknown owner task `{tid}` not in plan")
+
+
 def r15_loi(doc: Doc, check_dir: bool = True) -> list[str]:
     """Validate plan task blocks for R15 (legacy before R15_MOC, full V2+ from R15_MOC onward)."""
     if check_dir and os.path.basename(os.path.dirname(os.path.abspath(doc.path))) != "plan":
@@ -978,14 +1194,18 @@ def r15_loi(doc: Doc, check_dir: bool = True) -> list[str]:
         return _legacy_r15(doc)
     out = []
     is_quick = _is_quick_plan(doc)
+    tasks = _extract_plan_tasks(doc)
     contract_tasks = 0
-    for task in _extract_plan_tasks(doc):
+    for task in tasks:
         if _check_task_v2(doc, task, is_quick, out):
             contract_tasks += 1
     _check_dod_v2(doc, out)
-    if contract_tasks >= 2 and not _has_ownership_map(doc):
-        _report(out, doc, 0, "R15",
-                "plan has >= 2 contract code tasks without an Ownership Map section")
+    if contract_tasks >= 2:
+        if not _has_ownership_map(doc):
+            _report(out, doc, 0, "R15",
+                    "plan has >= 2 contract code tasks without an Ownership Map section")
+        elif _slug_at_least_v242(doc.path):
+            _check_ownership_map_v242(doc, tasks, out)
     if not is_quick and _plan_yeu_cau_model_effort(doc.path):
         _check_model_effort_section(doc, out)
     return out
@@ -1406,7 +1626,7 @@ def pair(spec_path, plan_path):
         problems.append(f"{plan_path}:1: [R8] plan missing the section `## Cụm song song` "  # i18n-allow
                         "— mandatory in every plan; \"một cụm vì <lý do>\" is still valid")  # i18n-allow
     for i, cells in rows:
-        if cells[2].replace("*", "").strip() != "DÙNG":  # i18n-allow
+        if cells[2].replace("*", "").strip() not in ("DÙNG", "USE"):  # i18n-allow
             continue
         skill = cells[0].replace("*", "").strip().strip("`")
         if skill not in blocks:
@@ -1658,7 +1878,10 @@ _R16_LAYER2_RE = re.compile(
     r"^##\s+(?:1(?:\.|\s|$)|mục\s+lục\b|table\s+of\s+contents\b|p1\b|phân\s+bổ\b|thời\s+gian\b)",  # i18n-allow
     re.IGNORECASE,
 )
-_R16_CALLOUT_RE = re.compile(r"^\s*>\s*\*\*Tóm tắt dễ hiểu:\*\*\s*(.*)$")  # i18n-allow
+_R16_CALLOUT_RE = re.compile(
+    r"^\s*>\s*\*\*(?:Tóm tắt dễ hiểu|Plain summary):\*\*\s*(.*)$",  # i18n-allow
+    re.IGNORECASE,
+)
 _R16_BOLD_LABEL_RE = re.compile(r"^\*\*[^*]+:\*\*")
 _R16_PATH_RE = re.compile(
     r"(?<![A-Za-z0-9_:/.-])[A-Za-z0-9_.-]+(?:[/\\][A-Za-z0-9_.-]+)+\.[A-Za-z][A-Za-z0-9]{0,7}(?![A-Za-z0-9_/.-])"
@@ -2196,14 +2419,15 @@ def rule_r18(doc, out):
 R19_MOC = "2026-12-01-1546"
 _R19_SCOPE_RE = re.compile(r"(?:^|/)docs/tdq/spec/[^/]+$")
 _R19_ALLOW_RE = re.compile(
-    r"<!--\s*(?:(?:doc-lint:\s*)?allow\s+R19(?![0-9])|spec-skip-r19(?![A-Za-z0-9_-]))[^>]*-->"
+    r"<!--\s*(?:(?:doc-lint:\s*)?allow\s+R19(?![0-9])|spec-skip-r19(?:(?=-->)|(?![A-Za-z0-9_-])))[^>]*-->"
 )
-_R19_SKIP_RE = re.compile(r"<!--\s*spec-skip-r19(?![A-Za-z0-9_-])[^>]*-->")
+_R19_SKIP_RE = re.compile(r"<!--\s*spec-skip-r19(?:(?=-->)|(?![A-Za-z0-9_-]))[^>]*-->")
 _R19_H2_1B_RE = re.compile(r"^##\s+1b(?:\.|\s|$)", re.IGNORECASE)
 _R19_H2_7_RE = re.compile(r"^##\s+7(?:\.|\s|$)")
 _R19_RESEARCH_RE = re.compile(r"^research(?:\s+web)?$", re.IGNORECASE)
 _R19_INTERVIEW_RE = re.compile(r"^interview$", re.IGNORECASE)
-_R19_VALID_STATUSES = frozenset({"c\u00f3", "b\u1ecf"})
+_R19_VALID_STATUSES = frozenset({"c\u00f3", "b\u1ecf", "yes", "skip"})
+_R19_BACKTICK_RE = re.compile(r"``(?:[^`]|`[^`])*``|`[^`]*`")
 _R19_PLACEHOLDER_REASONS = frozenset({
     "", "-", "\u2014", "\u2013", "...", "\u2026", "tbd", "todo", "n/a", "none",
 })
@@ -2246,12 +2470,13 @@ def _r19_has_file_waiver(lines, fenced):
     for idx, line in enumerate(lines):
         if fenced[idx]:
             continue
-        if _R19_SKIP_RE.search(line):
+        clean = _R19_BACKTICK_RE.sub(" ", line)
+        if _R19_SKIP_RE.search(clean):
             return True
         m = HEADING.match(line)
         if m and len(m.group(1)) == 2:
             before_h2 = False
-        if before_h2 and _R19_ALLOW_RE.search(line):
+        if before_h2 and _R19_ALLOW_RE.search(clean):
             nxt = lines[idx + 1].strip() if idx + 1 < len(lines) else ""
             if idx == 0 or not (_R19_H2_1B_RE.match(nxt) or _R19_H2_7_RE.match(nxt)):
                 return True
@@ -2260,7 +2485,9 @@ def _r19_has_file_waiver(lines, fenced):
 
 def _r19_line_allowed(lines, fenced, idx):
     """Return True when line `idx - 1` (non-fenced) carries an R19 allow comment."""
-    return idx > 0 and not fenced[idx - 1] and bool(_R19_ALLOW_RE.search(lines[idx - 1]))
+    if idx == 0 or fenced[idx - 1]:
+        return False
+    return bool(_R19_ALLOW_RE.search(_R19_BACKTICK_RE.sub(" ", lines[idx - 1])))
 
 
 def _r19_find_h2_section(clean_lines, fenced, h2_re):
@@ -2289,7 +2516,7 @@ def _r19_validate_1b_row(label, row_idx, cells, lines, fenced, loi):
     if status.lower() not in _R19_VALID_STATUSES:
         loi.append((
             row_idx + 1,
-            f"\u00a71b row `{label}` has status {status!r} \u2014 expected C\u00d3 or B\u1ece",
+            f"\u00a71b row `{label}` has status {status!r} \u2014 expected C\u00d3/B\u1ece or YES/SKIP",
         ))
     reason = cells[2].strip() if len(cells) >= 3 else ""
     clean = reason.strip("`* ").strip()
@@ -2415,11 +2642,23 @@ def collect(paths):
     return sorted(set(files))
 
 
+def _help_text():
+    return (
+        "Usage: doc_lint.py <file.md or directory> | --pair <spec.md> <plan.md>\n\n"
+        "Options:\n"
+        "  --pair <spec.md> <plan.md>  Check capability contracts and R15 across a spec/plan pair\n"
+        "  -h, --help                  Show this help message and exit"
+    )
+
+
 def main(argv):
     import tdq_rust_cli
     rust_rc = tdq_rust_cli.try_forward_to_rust_cli("lint", argv)
     if rust_rc is not None:
         return rust_rc
+    if any(a in ("-h", "--help") for a in argv):
+        print(_help_text())
+        return 0
     if argv and argv[0] == "--pair":
         if len(argv) != 3:
             print("Usage: doc_lint.py --pair <spec.md> <plan.md>", file=sys.stderr)

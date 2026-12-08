@@ -339,6 +339,24 @@ class TestR16CleanAndAllow(unittest.TestCase, _TmpDocMixin):
             doc_lint.lint_file(path)
         self.assertEqual(buf_off.getvalue(), "")
 
+    def test_plain_summary_english_callout_accepted_and_validated(self):
+        clean_en = _doc_text(
+            title="# SPEC — English Readability",
+            callout="> **Plain summary:** The old flow mixed raw paths into opening lines. The new flow keeps layer one concise.",
+            layer2_heading="## 1. Goal & Scope",
+        )
+        self.assertEqual(doc_lint.r16_loi(clean_en, f"docs/tdq/spec/{MOC_SLUG}"), [])
+
+        empty_en = _doc_text(callout="> **Plain summary:**   ")
+        self.assertTrue(doc_lint.r16_loi(empty_en, f"docs/tdq/spec/{MOC_SLUG}"))
+
+        bad_path_en = _doc_text(
+            callout="> **Plain summary:** Updated scripts/doc_lint.py with cleaner logic for English docs.",
+        )
+        findings = doc_lint.r16_loi(bad_path_en, f"docs/tdq/reports/{MOC_SLUG}")
+        self.assertEqual(len(findings), 1)
+        self.assertIn("path", findings[0][1])
+
 
 if __name__ == "__main__":
     unittest.main()

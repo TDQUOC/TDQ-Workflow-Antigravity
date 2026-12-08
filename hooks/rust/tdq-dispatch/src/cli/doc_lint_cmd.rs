@@ -22,6 +22,7 @@ const R15_MOC: &str = "2026-11-20";
 const R16_MOC: &str = "2026-11-21-1819";
 const R18_MOC: &str = "2026-11-30-1607";
 const R19_MOC: &str = "2026-12-01-1546";
+const OPT_V242_MOC: &str = "2026-12-08-2113";
 const R19_PLACEHOLDER_REASONS: &[&str] = &[
     "", "-", "\u{2014}", "\u{2013}", "...", "\u{2026}", "tbd", "todo", "n/a", "none",
 ];
@@ -49,8 +50,12 @@ const CLOSED_REASONS: &[&str] = &[
     "spec §3 đã chọn cách khác tốt hơn",
     "thiếu quyền/công cụ",
     "user đã cấm",
+    "different domain",
+    "duplicate capability",
+    "too heavy",
+    "not installed",
 ];
-const NEEDS_TEMPLATE: &[&str] = &["tdq-spec", "tdq-plan", "tdq-build"];
+const NEEDS_TEMPLATE: &[&str] = &["tdq-spec", "tdq-plan", "tdq-qc-report"];
 const VAGUE_R4: &[&str] = &[
     "nếu cần",
     "tùy ý",
@@ -542,15 +547,73 @@ fn spec3b_rows(doc: &Doc) -> Option<Vec<(usize, Vec<String>)>> {
             .split('|')
             .map(|c| c.trim().to_string())
             .collect();
+        let vhdr = cells[2].replace('*', "").trim().to_lowercase();
         if cells.len() < 4
             || cells[0].chars().all(|c| matches!(c, '-' | ':' | ' '))
-            || cells[2].to_lowercase() == "phán quyết"
+            || matches!(vhdr.as_str(), "phán quyết" | "verdict")
         {
             continue;
         }
         rows.push((i, cells));
     }
     Some(rows)
+}
+
+fn r8_compact_upper(decision: &str) -> String {
+    decision
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_uppercase()
+}
+
+fn r8_is_brief_summary(decision: &str, cells: &[String]) -> bool {
+    static RE_BRIEF: OnceLock<Regex> = OnceLock::new();
+    let row_text = cells.join(" ");
+    if !re_slot(&RE_BRIEF, r"(?i)\bbrief\b").is_match(&row_text) {
+        return false;
+    }
+    matches!(
+        r8_compact_upper(decision).as_str(),
+        "NỀN/KHÔNG" | "KHÔNG/NỀN" | "BACKGROUND/NO" | "NO/BACKGROUND" | "KHÔNG" | "NO"
+    )
+}
+
+fn check_r8_row(doc: &Doc, idx: usize, cells: &[String], summary_used: &mut bool, out: &mut Vec<String>) {
+    let decision = cells[2].replace('*', "");
+    let dec = decision.trim();
+    let mut bad_verdict = || {
+        let msg = format!(
+            "verdict \"{}\" — only DÙNG / KHÔNG / NỀN / USE / NO / BACKGROUND are accepted",
+            dec
+        );
+        report(out, doc, idx, "R8", &msg);
+    };
+    if matches!(
+        r8_compact_upper(dec).as_str(),
+        "NỀN/KHÔNG" | "KHÔNG/NỀN" | "BACKGROUND/NO" | "NO/BACKGROUND"
+    ) {
+        if r8_is_brief_summary(dec, cells) && !*summary_used {
+            *summary_used = true;
+        } else {
+            bad_verdict();
+        }
+        return;
+    }
+    if !matches!(dec, "DÙNG" | "KHÔNG" | "NỀN" | "USE" | "NO" | "BACKGROUND") {
+        bad_verdict();
+        return;
+    }
+    if matches!(dec, "KHÔNG" | "NO") {
+        let reason = cells[3].trim().trim_matches('`').to_lowercase();
+        if !CLOSED_REASONS.iter().any(|r| reason.starts_with(r)) {
+            if r8_is_brief_summary(dec, cells) && !*summary_used {
+                *summary_used = true;
+            } else {
+                report(out, doc, idx, "R8", "the rejection reason is not one of the 4 closed reasons");
+            }
+        }
+    }
 }
 
 fn rule_r8(doc: &Doc, out: &mut Vec<String>) {
@@ -573,33 +636,12 @@ fn rule_r8(doc: &Doc, out: &mut Vec<String>) {
         return;
     };
     if rows.is_empty() {
-        out.push(format!(
-            "{}:1: [R8] the §3b table holds no data row",
-            doc.path
-        ));
+        out.push(format!("{}:1: [R8] the §3b table holds no data row", doc.path));
         return;
     }
+    let mut summary_used = false;
     for (i, cells) in rows {
-        let decision = cells[2].replace('*', "");
-        let dec = decision.trim();
-        if !matches!(dec, "DÙNG" | "KHÔNG" | "NỀN") {
-            let msg = format!(
-                "verdict \"{}\" — only DÙNG / KHÔNG / NỀN are accepted",
-                dec
-            );
-            report(out, doc, i, "R8", &msg);
-        } else if dec == "KHÔNG" {
-            let reason = cells[3].trim().trim_matches('`');
-            if !CLOSED_REASONS.iter().any(|r| reason.starts_with(r)) {
-                report(
-                    out,
-                    doc,
-                    i,
-                    "R8",
-                    "the rejection reason is not one of the 4 closed reasons",
-                );
-            }
-        }
+        check_r8_row(doc, i, &cells, &mut summary_used, out);
     }
 }
 
@@ -700,7 +742,8 @@ fn rule_r10(doc: &Doc, out: &mut Vec<String>) {
             continue;
         }
         if let Some(cap) = hd_re.captures(line) {
-            if cap[2].trim().to_lowercase().starts_with("2b. ranh giới module") {
+            let h = cap[2].trim().to_lowercase();
+            if h.starts_with("2b. ranh giới module") || h.starts_with("2b. module boundaries") {
                 return;
             }
         }
@@ -732,9 +775,8 @@ fn rule_r11(doc: &Doc, out: &mut Vec<String>) {
     }
     let tp_re = re_slot(&RE_TEST_PATH, r"tests?/[\w./-]*test_[\w.-]+\.py");
     let kf_re = re_slot(&RE_K_FLAG, r"-k\s+\S");
-    let allow_re = re_allow();
     for (i, line) in doc.lines.iter().enumerate() {
-        if i > 0 && allow_re.is_match(&doc.lines[i - 1]) {
+        if doc.in_fence[i] || doc.allowed(i, "R11") {
             continue;
         }
         if tp_re.is_match(line) {
@@ -1158,6 +1200,13 @@ fn r14_loi(lines: &[String], file_name: &str) -> Vec<(usize, String)> {
     loi
 }
 
+/// Check R14 numeric thresholds on in-memory spec text (`[(1-based line, message)]`).
+#[allow(dead_code)]
+pub(crate) fn r14_check_text(text: &str, file_name: &str) -> Vec<(usize, String)> {
+    let lines: Vec<String> = text.lines().map(str::to_string).collect();
+    r14_loi(&lines, file_name)
+}
+
 fn rule_r14(doc: &Doc, out: &mut Vec<String>) {
     if parent_dir_name(&lexical_abs_path(Path::new(&doc.path))) != "spec" {
         return;
@@ -1466,16 +1515,144 @@ fn match_anti2(text: &str) -> Option<&'static str> {
     None
 }
 
-fn check_anti2_task(doc: &Doc, task: &PlanTask<'_>, out: &mut Vec<String>) {
+fn slug_at_least_v242(path: &str) -> bool {
+    static RE_SLUG: OnceLock<Regex> = OnceLock::new();
+    let ten = file_name_str(Path::new(path));
+    re_slot(&RE_SLUG, r"^\d{4}-\d{2}-\d{2}-\d{4}").is_match(&ten)
+        && ten.is_char_boundary(15)
+        && &ten[..15] >= OPT_V242_MOC
+}
+
+fn unwrap_outer_backticks(text: &str) -> &str {
+    let s = text.trim();
+    if s.len() >= 2 && s.starts_with('`') && s.ends_with('`') && !s[1..s.len() - 1].contains('`') {
+        s[1..s.len() - 1].trim()
+    } else {
+        s
+    }
+}
+
+fn classify_trivial_segment(seg: &str) -> Option<&'static str> {
+    static RE_ENV: OnceLock<Regex> = OnceLock::new();
+    static RE_TRUE: OnceLock<Regex> = OnceLock::new();
+    static RE_EXIT0: OnceLock<Regex> = OnceLock::new();
+    static RE_ECHO: OnceLock<Regex> = OnceLock::new();
+    static RE_PY_SQ: OnceLock<Regex> = OnceLock::new();
+    static RE_PY_DQ: OnceLock<Regex> = OnceLock::new();
+    let mut cur = unwrap_outer_backticks(seg);
+    for _ in 0..2 {
+        if cur.len() >= 2 && cur.starts_with('(') && cur.ends_with(')') {
+            cur = cur[1..cur.len() - 1].trim();
+        }
+        cur = unwrap_outer_backticks(cur);
+    }
+    let env_re = re_slot(&RE_ENV, r#"^(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S*)\s+)+"#);
+    let owned = env_re.replace(cur, "").trim().to_string();
+    let s = owned.as_str();
+    if s.is_empty() {
+        return Some("empty command");
+    }
+    if s == ":" || s.starts_with(": ") {
+        return Some(":");
+    }
+    if re_slot(&RE_TRUE, r"^(?:/usr/bin/|/bin/)?true$").is_match(s) {
+        return Some("true");
+    }
+    if re_slot(&RE_EXIT0, r"(?i)^exit\s+0$").is_match(s) {
+        return Some("exit 0");
+    }
+    if re_slot(&RE_ECHO, r"(?i)^(?:echo|printf)(?:\s|$)").is_match(s) {
+        return Some("bare echo");
+    }
+    if re_slot(&RE_PY_SQ, r"^(?:python3?|py\s+-3)\s+-c\s+'\s*(?:pass|exit\(0\))?\s*'$").is_match(s)
+        || re_slot(&RE_PY_DQ, r#"^(?:python3?|py\s+-3)\s+-c\s+"\s*(?:pass|exit\(0\))?\s*"$"#).is_match(s)
+    {
+        return Some("no-op python");
+    }
+    None
+}
+
+fn split_shell_segments(cmd: &str) -> Vec<&str> {
+    let (mut parts, mut start, mut quote, mut esc) = (Vec::new(), 0usize, None::<char>, false);
+    let bytes = cmd.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let ch = cmd[i..].chars().next().unwrap();
+        let clen = ch.len_utf8();
+        if esc {
+            esc = false;
+        } else if ch == '\\' && quote != Some('\'') {
+            esc = true;
+        } else if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            }
+        } else if ch == '\'' || ch == '"' {
+            quote = Some(ch);
+        } else if ch == ';' || ch == '|' || (ch == '&' && bytes.get(i + 1) == Some(&b'&')) {
+            let seg = cmd[start..i].trim();
+            if !seg.is_empty() {
+                parts.push(seg);
+            }
+            let step = if (ch == '&' || ch == '|') && bytes.get(i + 1) == Some(&(ch as u8)) { 2 } else { 1 };
+            i += step;
+            start = i;
+            continue;
+        }
+        i += clen;
+    }
+    let tail = cmd[start..].trim();
+    if !tail.is_empty() {
+        parts.push(tail);
+    }
+    parts
+}
+
+fn dummy_test_clause(raw_clause: &str) -> Option<&'static str> {
+    static RE_SH_SQ: OnceLock<Regex> = OnceLock::new();
+    static RE_SH_DQ: OnceLock<Regex> = OnceLock::new();
+    let mut cmd = unwrap_outer_backticks(raw_clause).to_string();
+    if let Some(cap) = re_slot(&RE_SH_SQ, r"(?s)^(?:(?:ba|z)?sh)\s+-c\s+'(.*)'$").captures(&cmd) {
+        cmd = cap[1].trim().to_string();
+    } else if let Some(cap) = re_slot(&RE_SH_DQ, r#"(?s)^(?:(?:ba|z)?sh)\s+-c\s+"(.*)"$"#).captures(&cmd) {
+        cmd = cap[1].trim().to_string();
+    }
+    let parts = split_shell_segments(&cmd);
+    if parts.is_empty() {
+        return Some("empty command");
+    }
+    let mut first = None;
+    for part in parts {
+        let lbl = classify_trivial_segment(part)?;
+        if first.is_none() {
+            first = Some(lbl);
+        }
+    }
+    first
+}
+
+fn check_test_header_clause(doc: &Doc, task: &PlanTask<'_>, out: &mut Vec<String>) {
     static RE_TEST_CLAUSE: OnceLock<Regex> = OnceLock::new();
-    static RE_LIST: OnceLock<Regex> = OnceLock::new();
-    let tc_re = re_slot(&RE_TEST_CLAUSE, r"\bTest:\s*(.+)$");
-    if let Some(cap) = tc_re.captures(task.head) {
-        if let Some(hit) = match_anti2(&cap[1]) {
-            let msg = format!("ANTI-2 blind assertion/check ({}) in Test clause", hit);
+    let Some(cap) = re_slot(&RE_TEST_CLAUSE, r"\bTest:\s*(.+)$").captures(task.head) else {
+        return;
+    };
+    if let Some(hit) = match_anti2(&cap[1]) {
+        let msg = format!("ANTI-2 blind assertion/check ({}) in Test clause", hit);
+        report(out, doc, task.idx, "R15", &msg);
+    } else if slug_at_least_v242(&doc.path) {
+        if let Some(dummy) = dummy_test_clause(&cap[1]) {
+            let msg = format!(
+                "trivial dummy Test command ({}) — replace with a real test runner or assertion",
+                dummy
+            );
             report(out, doc, task.idx, "R15", &msg);
         }
     }
+}
+
+fn check_anti2_task(doc: &Doc, task: &PlanTask<'_>, out: &mut Vec<String>) {
+    static RE_LIST: OnceLock<Regex> = OnceLock::new();
+    check_test_header_clause(doc, task, out);
     let list_re = re_slot(&RE_LIST, r"^\s*[-*]\s*");
     let oracle_pfx = [
         "tiêu chí:",
@@ -1648,7 +1825,121 @@ fn check_model_effort_r15(doc: &Doc, is_quick: bool, out: &mut Vec<String>) {
     }
 }
 
-fn check_dod_and_sections_r15(doc: &Doc, is_quick: bool, contract_tasks: usize, out: &mut Vec<String>) {
+fn extract_owner_task_ids(cell: &str) -> Vec<String> {
+    static RE_TID: OnceLock<Regex> = OnceLock::new();
+    let tid_re = re_slot(&RE_TID, r"(?:T|QC)\d+(?:\.\d+[A-Za-z]?|[A-Za-z])?");
+    let mut ids = Vec::new();
+    for m in tid_re.find_iter(cell) {
+        let (st, en) = (m.start(), m.end());
+        if prev_char(cell, st).is_some_and(|c| c.is_alphanumeric() || c == '_') {
+            continue;
+        }
+        if next_char(cell, en).is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '/')) {
+            continue;
+        }
+        if cell[en..].starts_with('.')
+            && cell[en + 1..].chars().next().is_some_and(|c| c.is_alphabetic())
+        {
+            continue;
+        }
+        ids.push(m.as_str().to_string());
+    }
+    ids
+}
+
+fn ownership_map_slice(doc: &Doc) -> Option<(usize, Vec<(usize, &str)>)> {
+    let hd_re = re_heading();
+    let mut found: Option<(usize, Option<usize>)> = None;
+    for (i, line) in doc.lines.iter().enumerate() {
+        if doc.in_fence[i] { continue; }
+        let s = line.trim();
+        let low = s.to_lowercase();
+        if let Some(cap) = hd_re.captures(s) {
+            if low.contains("sở hữu hợp đồng") || low.contains("ownership map") {
+                found = Some((i, Some(cap[1].len())));
+                break;
+            }
+        }
+    }
+    if found.is_none() {
+        for (i, line) in doc.lines.iter().enumerate() {
+            if doc.in_fence[i] { continue; }
+            let s = line.trim();
+            let low = s.to_lowercase();
+            if (s.starts_with('|') || s.starts_with("**"))
+                && (low.contains("sở hữu hợp đồng") || low.contains("ownership map"))
+            {
+                found = Some((i, None));
+                break;
+            }
+        }
+    }
+    let (start_idx, h_level) = found?;
+    let mut end_idx = doc.lines.len();
+    for i in (start_idx + 1)..doc.lines.len() {
+        if doc.in_fence[i] { continue; }
+        if let Some(cap) = hd_re.captures(doc.lines[i].trim()) {
+            if h_level.is_none_or(|hl| cap[1].len() <= hl) {
+                end_idx = i;
+                break;
+            }
+        }
+    }
+    let rows = (start_idx..end_idx)
+        .filter(|&i| !doc.in_fence[i] && doc.lines[i].trim().starts_with('|'))
+        .map(|i| (i, doc.lines[i].as_str()))
+        .collect();
+    Some((start_idx, rows))
+}
+
+fn clean_own_cell(raw: &str) -> String {
+    raw.trim_matches(|c: char| matches!(c, '`' | '*' | ' ' | '-' | '\u{2014}' | '\u{2013}')).trim().to_string()
+}
+
+fn check_ownership_map_v242(doc: &Doc, tasks: &[PlanTask<'_>], out: &mut Vec<String>) {
+    static RE_SEP: OnceLock<Regex> = OnceLock::new();
+    let Some((anchor_idx, raw_rows)) = ownership_map_slice(doc) else { return; };
+    let sep_re = re_slot(&RE_SEP, r"^\s*\|?\s*:?-{3,}");
+    let sep_idx = raw_rows.iter().position(|(_, l)| sep_re.is_match(l));
+    let start = sep_idx.map_or(0, |p| p + 1);
+    let mut data_rows: Vec<(usize, Vec<String>)> = raw_rows[start..]
+        .iter()
+        .map(|&(idx, l)| (idx, r14_split_row(l)))
+        .collect();
+    if sep_idx.is_none() && !data_rows.is_empty() {
+        let hdr = data_rows[0].1.join(" ").to_lowercase();
+        if ["hợp đồng", "contract", "sở hữu", "owner"].iter().any(|k| hdr.contains(k)) {
+            data_rows.remove(0);
+        }
+    }
+    if data_rows.is_empty() {
+        report(out, doc, anchor_idx, "R15", "Ownership Map section has no table data rows");
+        return;
+    }
+    let actual_ids: HashSet<&str> = tasks.iter().map(|t| t.id.as_str()).collect();
+    let is_empty_val = |v: &str| matches!(v.to_lowercase().as_str(), "" | "tbd" | "todo" | "n/a" | "...");
+    for (row_idx, cells) in data_rows {
+        let c0 = cells.first().map(|s| clean_own_cell(s)).unwrap_or_default();
+        let c1 = cells.get(1).map(|s| clean_own_cell(s)).unwrap_or_default();
+        if is_empty_val(&c0) || is_empty_val(&c1) {
+            report(out, doc, row_idx, "R15", "Ownership Map row has empty contract or owner cell");
+            continue;
+        }
+        let owner_ids = extract_owner_task_ids(&cells[1]);
+        if owner_ids.is_empty() {
+            report(out, doc, row_idx, "R15", "Ownership Map row is missing an owner task ID");
+            continue;
+        }
+        for tid in owner_ids {
+            if !actual_ids.contains(tid.as_str()) {
+                let msg = format!("Ownership Map references unknown owner task `{}` not in plan", tid);
+                report(out, doc, row_idx, "R15", &msg);
+            }
+        }
+    }
+}
+
+fn check_dod_and_sections_r15(doc: &Doc, is_quick: bool, tasks: &[PlanTask<'_>], contract_tasks: usize, out: &mut Vec<String>) {
     static RE_BUL: OnceLock<Regex> = OnceLock::new();
     let (bul_re, hd_re) = (re_slot(&RE_BUL, r"^\s*[-*]\s+"), re_heading());
     let (mut in_dod, mut has_own) = (false, false);
@@ -1671,8 +1962,12 @@ fn check_dod_and_sections_r15(doc: &Doc, is_quick: bool, contract_tasks: usize, 
             has_own = true;
         }
     }
-    if contract_tasks >= 2 && !has_own {
-        report(out, doc, 0, "R15", "plan has >= 2 contract code tasks without an Ownership Map section");
+    if contract_tasks >= 2 {
+        if !has_own {
+            report(out, doc, 0, "R15", "plan has >= 2 contract code tasks without an Ownership Map section");
+        } else if slug_at_least_v242(&doc.path) {
+            check_ownership_map_v242(doc, tasks, out);
+        }
     }
     check_model_effort_r15(doc, is_quick, out);
 }
@@ -1689,14 +1984,31 @@ fn r15_loi(doc: &Doc, check_dir: bool) -> Vec<String> {
     let is_quick = doc.lines.iter().take(15).enumerate().any(|(i, l)| {
         !doc.in_fence[i] && l.trim_start().starts_with("# QUICK")
     }) || lane_of_spec(doc).as_deref() == Some("quick");
+    let tasks = extract_plan_tasks(doc);
     let mut contract_tasks = 0usize;
-    for task in extract_plan_tasks(doc) {
-        if check_task_v2(doc, &task, is_quick, &mut out) {
+    for task in &tasks {
+        if check_task_v2(doc, task, is_quick, &mut out) {
             contract_tasks += 1;
         }
     }
-    check_dod_and_sections_r15(doc, is_quick, contract_tasks, &mut out);
+    check_dod_and_sections_r15(doc, is_quick, &tasks, contract_tasks, &mut out);
     out
+}
+
+/// Run R15 pre-approval validation on a plan file from `R15_MOC` onward.
+#[allow(dead_code)]
+pub(crate) fn r15_check_plan_file(path: &Path) -> Result<(), Vec<String>> {
+    let path_str = path.to_string_lossy();
+    if !plan_sau_moc(&path_str) {
+        return Ok(());
+    }
+    let doc = Doc::load(&path_str).map_err(|e| vec![e])?;
+    let errs = r15_loi(&doc, false);
+    if errs.is_empty() {
+        Ok(())
+    } else {
+        Err(errs)
+    }
 }
 
 fn rule_r15(doc: &Doc, out: &mut Vec<String>) {
@@ -1797,7 +2109,7 @@ fn r16_opening_lines(lines: &[String]) -> Vec<(usize, &str, bool)> {
 fn r16_extract_callout(opening: &[(usize, &str, bool)]) -> Option<(usize, String)> {
     static RE_CALL: OnceLock<Regex> = OnceLock::new();
     static RE_BOLD: OnceLock<Regex> = OnceLock::new();
-    let call_re = re_slot(&RE_CALL, r"^\s*>\s*\*\*Tóm tắt dễ hiểu:\*\*\s*(.*)$");
+    let call_re = re_slot(&RE_CALL, r"(?i)^\s*>\s*\*\*(?:Tóm tắt dễ hiểu|Plain summary):\*\*\s*(.*)$");
     let bold_re = re_slot(&RE_BOLD, r"^\*\*[^*]+:\*\*");
     for (pos, &(idx, line, is_f)) in opening.iter().enumerate() {
         if is_f { continue; }
@@ -2554,8 +2866,13 @@ fn r19_has_skip(line: &str) -> bool {
         .any(|cap| {
             cap.get(1)
                 .and_then(|m| m.as_str().chars().next())
-                .is_some_and(|c| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
+                .is_none_or(|c| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
         })
+}
+
+fn r19_strip_inline_code(line: &str) -> std::borrow::Cow<'_, str> {
+    static RE_BT: OnceLock<Regex> = OnceLock::new();
+    re_slot(&RE_BT, r"``(?:[^`]|`[^`])*``|`[^`]*`").replace_all(line, " ")
 }
 
 fn r19_has_allow(line: &str) -> bool {
@@ -2613,13 +2930,14 @@ fn r19_has_file_waiver(lines: &[String], fenced: &[bool]) -> bool {
         if fenced[idx] {
             continue;
         }
-        if r19_has_skip(line) {
+        let clean = r19_strip_inline_code(line);
+        if r19_has_skip(&clean) {
             return true;
         }
         if hd_re.captures(line).is_some_and(|c| c[1].len() == 2) {
             before_h2 = false;
         }
-        if before_h2 && r19_has_allow(line) {
+        if before_h2 && r19_has_allow(&clean) {
             let nxt = lines.get(idx + 1).map(|s| s.trim()).unwrap_or("");
             if idx == 0 || !(h2_1b.is_match(nxt) || h2_7.is_match(nxt)) {
                 return true;
@@ -2630,7 +2948,7 @@ fn r19_has_file_waiver(lines: &[String], fenced: &[bool]) -> bool {
 }
 
 fn r19_line_allowed(lines: &[String], fenced: &[bool], idx: usize) -> bool {
-    idx > 0 && !fenced[idx - 1] && r19_has_allow(&lines[idx - 1])
+    idx > 0 && !fenced[idx - 1] && r19_has_allow(&r19_strip_inline_code(&lines[idx - 1]))
 }
 
 fn r19_find_h2_section(clean_lines: &[String], fenced: &[bool], h2_re: &Regex) -> Option<(usize, usize)> {
@@ -2691,10 +3009,10 @@ fn r19_validate_1b_row(
     }
     let st_owned = cells.get(1).map(|s| s.replace('*', "")).unwrap_or_default();
     let status = st_owned.trim_matches(|c: char| c == '`' || c == ' ').trim();
-    if !matches!(status.to_lowercase().as_str(), "c\u{00f3}" | "b\u{1ecf}") {
+    if !matches!(status.to_lowercase().as_str(), "c\u{00f3}" | "b\u{1ecf}" | "yes" | "skip") {
         loi.push((
             row_idx + 1,
-            format!("\u{00a7}1b row `{}` has status {} \u{2014} expected C\u{00d3} or B\u{1ece}", label, py_repr(status)),
+            format!("\u{00a7}1b row `{}` has status {} \u{2014} expected C\u{00d3}/B\u{1ece} or YES/SKIP", label, py_repr(status)),
         ));
     }
     let reason = cells.get(2).map(String::as_str).unwrap_or("").trim();
@@ -2890,7 +3208,7 @@ fn check_pair_contracts(spec: &Doc, plan_doc: &Doc, plan_path: &str, rows: &[(us
         ));
     }
     for (_, cells) in rows {
-        if cells[2].replace('*', "").trim() != "DÙNG" { continue; }
+        if !matches!(cells[2].replace('*', "").trim(), "DÙNG" | "USE") { continue; }
         let skill = cells[0].replace('*', "").trim().trim_matches('`').to_string();
         let Some((line_no, fields)) = blocks.get(&skill) else {
             problems.push(format!("{}:1: [R8] skill {} has no contract block in the plan", plan_path, skill));
@@ -2905,6 +3223,24 @@ fn check_pair_contracts(spec: &Doc, plan_doc: &Doc, plan_path: &str, rows: &[(us
     let _ = spec;
     problems.extend(r15_loi(plan_doc, false));
     problems
+}
+
+/// Lint a spec/plan pair for §3b capability contracts and R15 compliance in-crate.
+#[allow(dead_code)]
+pub(crate) fn lint_pair_paths(spec_path: &Path, plan_path: &Path) -> Result<(), Vec<String>> {
+    let spec_str = spec_path.to_string_lossy();
+    let plan_str = plan_path.to_string_lossy();
+    let spec = Doc::load(&spec_str).map_err(|e| vec![format!("--pair: cannot read the file ({})", e)])?;
+    let plan_doc = Doc::load(&plan_str).map_err(|e| vec![format!("--pair: cannot read the file ({})", e)])?;
+    let Some(rows) = spec3b_rows(&spec).filter(|r| !r.is_empty()) else {
+        return Err(vec![format!("{}:1: [R8] the spec has no §3b table to pair against", spec_str)]);
+    };
+    let problems = check_pair_contracts(&spec, &plan_doc, &plan_str, &rows);
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems)
+    }
 }
 
 fn run_pair(spec_path: &str, plan_path: &str) -> i32 {
@@ -2995,8 +3331,19 @@ fn lint_collected_paths(paths: &[String], default_root: &Path) -> i32 {
     rc
 }
 
+fn help_text() -> &'static str {
+    "Usage: doc_lint.py <file.md or directory> | --pair <spec.md> <plan.md>\n\n\
+Options:\n  \
+  --pair <spec.md> <plan.md>  Check capability contracts and R15 across a spec/plan pair\n  \
+  -h, --help                  Show this help message and exit"
+}
+
 /// Dispatch `tdq lint ...` CLI subcommands with full R1-R19 parity.
 pub fn run_doc_lint_cmd(args: &[String], default_root: &Path) -> i32 {
+    if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
+        println!("{}", help_text());
+        return 0;
+    }
     if args.first().map(String::as_str) == Some("--pair") {
         if args.len() != 3 {
             eprintln!("Usage: doc_lint.py --pair <spec.md> <plan.md>");
@@ -3147,6 +3494,112 @@ mod tests {
         fs::write(&ok_spec, ok_txt).unwrap();
         let (rc, diags) = lint_files_in_memory(&[ok_spec], &tmp);
         assert_eq!(rc, 0, "unexpected diags: {:?}", diags);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_p1_r19_backtick_zero_space_r11_fence_and_r16_plain_summary() {
+        assert_eq!(OPT_V242_MOC, "2026-12-08-2113");
+        assert!(r19_has_skip("<!--spec-skip-r19-->"));
+        assert!(!r19_has_skip("<!--spec-skip-r19-extra-->"));
+        let bad_txt = build_r19_fixture(None, Some("## 7. Open\n- Unresolved?"));
+        let inline_bt = bad_txt.replace(
+            "- Kiểm tra cấu trúc đặc tả mới.",
+            "- Mentions `<!-- spec-skip-r19 -->` and `` `<!-- doc-lint: allow R19 -->` ``.",
+        );
+        let bt_lines: Vec<String> = inline_bt.lines().map(str::to_string).collect();
+        assert_eq!(r19_loi(&bt_lines, "docs/tdq/spec/2026-12-08-2113-bt.md").len(), 2);
+        let zspace: Vec<String> = format!("<!--spec-skip-r19-->\n{}", bad_txt).lines().map(str::to_string).collect();
+        assert!(r19_loi(&zspace, "docs/tdq/spec/2026-12-08-2113-zs.md").is_empty());
+
+        let r11_doc = Doc::from_text(
+            "docs/tdq/spec/2026-12-08-2113-r11.md".into(),
+            "```\npython3 -m pytest tests/test_foo.py -k bar\n```\n<!-- doc-lint: allow R4 -->\n- Run `tests/test_bad.py`.\n<!-- doc-lint: allow R11 -->\n- Waived `tests/test_waived.py`.\n",
+        );
+        let mut r11_out = Vec::new();
+        rule_r11(&r11_doc, &mut r11_out);
+        assert_eq!(r11_out.len(), 1);
+        assert!(r11_out[0].contains(":5: [R11]"));
+
+        let r16_lines: Vec<String> = "# SPEC\n\n> **Plain summary:** Clear summary with plain English words.\n\n## 1. Goal\n"
+            .lines().map(str::to_string).collect();
+        assert!(r16_loi(&r16_lines, "docs/tdq/spec/2026-12-08-2113-en.md").is_empty());
+    }
+
+    #[test]
+    fn test_p1_en_i18n_needs_template_and_help() {
+        let tmp = env::temp_dir().join(format!("tdq_doc_lint_en_unit_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq").join("spec")).unwrap();
+        fs::create_dir_all(tmp.join("skills").join("tdq-qc-report")).unwrap();
+        fs::create_dir_all(tmp.join("skills").join("tdq-build")).unwrap();
+        let en_spec = tmp.join("docs").join("tdq").join("spec").join("2026-12-08-2113-en.md");
+        fs::write(&en_spec, concat!(
+            "# SPEC — English\n\nDate: 2026-12-08 · Lane: full · Work kind: build\n\n",
+            "> **Plain summary:** Short English summary describing the architectural plan clearly.\n\n",
+            "## 1b. Roadmap\n| Step | Run? | Why |\n|---|---|---|\n",
+            "| Research | YES | Checked code |\n| Interview | SKIP | Scope locked |\n\n",
+            "## 2b. Module Boundaries\n| Mod | Files | Deps | Out |\n|---|---|---|---|\n| core | `a.rs` | none | 1 |\n\n",
+            "## 3b. Capabilities\n| Skill | Source | Verdict | Reason |\n|---|---|---|---|\n",
+            "| `dataviz` | user | USE | charts |\n| `bg` | plugin | BACKGROUND | active |\n",
+            "| `x` | user | NO | different domain |\n| `y` | user | NO | not installed |\n",
+            "| Rest | Brief | BACKGROUND/NO | see Brief capability table |\n\n",
+            "## 6. QC\n| # | Check | Pass condition | Measured before | Fallback |\n|---|---|---|---|---|\n",
+            "| Q1 | Speed | <= 10 ms | 20 ms | cache |\n\n## 7. Open Questions\nNo open questions.\n",
+        )).unwrap();
+        let (rc, diags) = lint_files_in_memory(&[en_spec], &tmp);
+        assert_eq!(rc, 0, "unexpected diags: {:?}", diags);
+
+        let qc_skill = tmp.join("skills").join("tdq-qc-report").join("SKILL.md");
+        fs::write(&qc_skill, "---\nname: tdq-qc-report\n---\n\n# QC\n\n## Steps\n1. Present summary in plain chat.\n\nDone when: ok.\nNext step: stop.\n").unwrap();
+        let (rc_qc, d_qc) = lint_files_in_memory(&[qc_skill], &tmp);
+        assert_eq!(rc_qc, 1);
+        assert!(d_qc.iter().any(|d| d.contains("[R7]")));
+        assert_eq!(run_doc_lint_cmd(&["--help".into()], &tmp), 0);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_p1_r14_r15_pair_exports_and_v242_plan_oracle_ownership() {
+        let tmp = env::temp_dir().join(format!("tdq_doc_lint_p14_unit_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq").join("spec")).unwrap();
+        fs::create_dir_all(tmp.join("docs").join("tdq").join("plan")).unwrap();
+        let r14 = r14_check_text("## 6. QC\n| # | Item | Điều kiện PASS |\n|---|---|---|\n| Q1 | Size | <= 50 MB |\n", "2026-12-08-2113-s.md");
+        assert_eq!(r14.len(), 1);
+
+        let bad_plan = tmp.join("docs").join("tdq").join("plan").join("2026-12-08-2113-bad.md");
+        fs::write(&bad_plan, concat!(
+            "# PLAN\n\nNgày: 2026-12-08 · Lane: full\n\n## Phân bổ Model & Effort\n| Pha |\n|---|\n| implement / qc / report |\n\n",
+            "## Ownership Map\n| Contract | Owner | Users |\n|---|---|---|\n",
+            "| `c1` | `src/a.py` (`T1.1`) | `T1.2` |\n| `c2` | `src/b.py` (`T9.9`) | `T1.1` |\n\n",
+            "- [ ] **T1.1** One — Test: `true`\n  - Req: `§1` · Ngoài phạm vi: `GIỮ NGUYÊN` x\n  - Chạm: `src/a.py`\n  - Giao tiếp: Produces: `c1`\n",
+            "  - Neo & Công cụ: `Edit` `src/a.py`\n  - Trước → Sau: a -> b\n  - Tiêu chí chấp nhận (EARS): KHI run, HỆ THỐNG PHẢI ok\n  - Logic: do a\n  - Ca góc hiểm & Assert: `assert x == 1`\n",
+            "- [ ] **T1.2** Two — Test: `echo ok && exit 0`\n  - Req: `§2` · Ngoài phạm vi: `GIỮ NGUYÊN` x\n  - Chạm: `src/b.py`\n  - Giao tiếp: Consumes: `c1` | Produces: `c2`\n",
+            "  - Neo & Công cụ: `Edit` `src/b.py`\n  - Trước → Sau: a -> b\n  - Tiêu chí chấp nhận (EARS): KHI run, HỆ THỐNG PHẢI ok\n  - Logic: do b\n  - Ca góc hiểm & Assert: `assert y == 1`\n",
+        )).unwrap();
+        let errs = r15_check_plan_file(&bad_plan).unwrap_err();
+        assert!(errs.iter().any(|e| e.contains("trivial dummy Test command (true)")));
+        assert!(errs.iter().any(|e| e.contains("trivial dummy Test command (bare echo)")));
+        assert!(errs.iter().any(|e| e.contains("phantom") || e.contains("unknown owner task `T9.9`")));
+
+        let pre_plan = tmp.join("docs").join("tdq").join("plan").join("2026-12-08-1231-pre.md");
+        fs::write(&pre_plan, fs::read_to_string(&bad_plan).unwrap()).unwrap();
+        assert!(r15_check_plan_file(&pre_plan).is_ok());
+
+        let spec_p = tmp.join("docs").join("tdq").join("spec").join("2026-12-08-2113-s.md");
+        fs::write(&spec_p, "# SPEC\n## 3b. Năng lực\n| S | N | Verdict | R |\n|---|---|---|---|\n| `x` | u | BACKGROUND | active |\n").unwrap();
+        let ok_plan = tmp.join("docs").join("tdq").join("plan").join("2026-12-08-2113-ok.md");
+        fs::write(&ok_plan, concat!(
+            "# PLAN\n\nNgày: 2026-12-08 · Lane: full\n\n## Phân bổ Model & Effort\n| Pha |\n|---|\n| implement / qc / report |\n\n",
+            "## Cụm song song\nMột cụm.\n\n## Ownership Map\n| Contract | Owner | Users |\n|---|---|---|\n",
+            "| `c1` | `src/a.py` (`T1.1`) | `T1.2` |\n| `c2` | `src/b.py` (`T1.2`) | `T1.1` |\n\n",
+            "- [ ] **T1.1** One — Test: `pytest -q && echo PASS`\n  - Req: `§1` · Ngoài phạm vi: `GIỮ NGUYÊN` x\n  - Chạm: `src/a.py`\n  - Giao tiếp: Produces: `c1`\n",
+            "  - Neo & Công cụ: `Edit` `src/a.py`\n  - Trước → Sau: a -> b\n  - Tiêu chí chấp nhận (EARS): KHI run, HỆ THỐNG PHẢI ok\n  - Logic: do a\n  - Ca góc hiểm & Assert: `assert x == 1`\n",
+            "- [ ] **T1.2** Two — Test: `cargo test --locked doc_lint -q`\n  - Req: `§2` · Ngoài phạm vi: `GIỮ NGUYÊN` x\n  - Chạm: `src/b.py`\n  - Giao tiếp: Consumes: `c1` | Produces: `c2`\n",
+            "  - Neo & Công cụ: `Edit` `src/b.py`\n  - Trước → Sau: a -> b\n  - Tiêu chí chấp nhận (EARS): KHI run, HỆ THỐNG PHẢI ok\n  - Logic: do b\n  - Ca góc hiểm & Assert: `assert y == 1`\n",
+        )).unwrap();
+        assert!(lint_pair_paths(&spec_p, &ok_plan).is_ok());
         let _ = fs::remove_dir_all(&tmp);
     }
 }
