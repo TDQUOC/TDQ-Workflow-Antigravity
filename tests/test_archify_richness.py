@@ -478,6 +478,72 @@ class TestValidateNodeRichness(unittest.TestCase):
         )
         self.assertEqual(archify_registry.validate_node_richness(graph, strict=True), [])
 
+    def test_compact_planned_l1_l2_relaxes_depth2_leaf_bloat_keeps_strict_default(self) -> None:
+        import archify_portal
+        import archify_registry
+
+        compact = {
+            "schema_profile": "ba-preview",
+            "evidence_kind": "planned",
+            "max_depth": 2,
+            "root_flows": ["flow-root"],
+            "nodes": {
+                "flow-root": _make_logic_node(
+                    "flow-root",
+                    title="BA Flow Root",
+                    depth=1,
+                    steps=[
+                        {
+                            "step_id": "st-1",
+                            "label": "Check Auth",
+                            "col": 0,
+                            "lane": "main",
+                            "target_node_id": "mod-auth",
+                        }
+                    ],
+                    extra={"tech_stack": ["Python 3"]},
+                ),
+                "mod-auth": _make_logic_node(
+                    "mod-auth",
+                    title="Auth Boundary",
+                    depth=2,
+                    node_kind="flow_root",
+                    steps=[{"step_id": "leaf-1", "label": "Validate", "col": 0, "lane": "main"}],
+                    extra={"tech_stack": ["Python 3"], "requires_subflow": True},
+                ),
+            },
+        }
+        # Strict default / committed / working-tree rejects depth-2 leaf step missing summary.
+        self.assertTrue(archify_registry.validate_node_richness(compact, strict=True))
+        self.assertTrue(archify_registry.validate_node_richness(compact, strict=True, evidence_kind="working-tree"))
+        self.assertTrue(archify_registry.validate_node_richness(compact, strict=True, evidence_kind="committed"))
+        # Compact planned L1-L2 accepts depth-2 relaxed sub_flow/leaf steps and renders standalone HTML.
+        self.assertEqual(archify_registry.validate_node_richness(compact, strict=True, evidence_kind="planned"), [])
+        html_out = archify_portal.render_drilldown_standalone(compact, strict=True)
+        self.assertIn("Auth Boundary", html_out)
+
+        # Even without schema_profile, <= 6 nodes and depth <= 2 on planned activates compact mode.
+        no_profile = copy.deepcopy(compact)
+        no_profile.pop("schema_profile")
+        del no_profile["nodes"]["mod-auth"]["sub_flow"]
+        self.assertEqual(archify_registry.validate_node_richness(no_profile, strict=True, evidence_kind="planned"), [])
+        self.assertTrue(archify_registry.validate_node_richness(no_profile, strict=True))
+
+        # Core richness invariants still enforced in compact planned mode.
+        bad_summary = copy.deepcopy(compact)
+        bad_summary["nodes"]["mod-auth"]["natural_explanation"]["summary"] = "Auth Boundary"
+        self.assertTrue(archify_registry.validate_node_richness(bad_summary, strict=True, evidence_kind="planned"))
+
+        bad_tech = copy.deepcopy(compact)
+        bad_tech["nodes"]["mod-auth"].pop("tech_stack", None)
+        bad_tech["nodes"]["mod-auth"].pop("algorithm", None)
+        bad_tech["nodes"]["mod-auth"]["io_contract"] = {"inputs": [], "outputs": [], "side_effects": []}
+        self.assertTrue(archify_registry.validate_node_richness(bad_tech, strict=True, evidence_kind="planned"))
+
+        bad_link = copy.deepcopy(compact)
+        bad_link["nodes"]["flow-root"]["sub_flow"]["steps"][0]["target_node_id"] = "ghost-node"
+        self.assertTrue(archify_registry.validate_node_richness(bad_link, strict=True, evidence_kind="planned"))
+
 
 if __name__ == "__main__":
     unittest.main()

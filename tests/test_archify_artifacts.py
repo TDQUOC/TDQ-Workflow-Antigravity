@@ -1479,4 +1479,50 @@ def test_source_fingerprint_excludes_ruff_cache_and_large_paths_parity(tmp_path,
         source_fingerprint(tmp_path, paths=paths + ["../outside.py"])
 
 
+def test_source_fingerprint_excludes_tdq_runtime_and_venv_prefixes(tmp_path, monkeypatch):
+    assert ".tdq-runtime" in EXCLUDED_DIR_NAMES
+    monkeypatch.setenv("TDQ_RUST_CLI", "0")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.py").write_text("print('ok')\n", encoding="utf-8")
+    for rel in (
+        ".tdq-runtime/state.json",
+        ".venv/lib/a.py",
+        ".venv-312/lib/b.py",
+        "pkg/.venv_win/c.py",
+    ):
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("ignored", encoding="utf-8")
+
+    fp = source_fingerprint(tmp_path)
+    assert list(fp.keys()) == ["src/main.py"]
+
+
+def test_hash_file_normalizes_crlf_utf8_and_preserves_binary_bytes(tmp_path, monkeypatch):
+    from archify_artifacts import _hash_file
+
+    monkeypatch.setenv("TDQ_RUST_CLI", "0")
+    lf_f = tmp_path / "lf.txt"
+    crlf_f = tmp_path / "crlf.txt"
+    cr_f = tmp_path / "cr.txt"
+    lf_f.write_bytes(b"line1\nline2\nline3\n")
+    crlf_f.write_bytes(b"line1\r\nline2\r\nline3\r\n")
+    cr_f.write_bytes(b"line1\rline2\rline3\r")
+
+    assert _hash_file(crlf_f) == _hash_file(lf_f)
+    assert _hash_file(cr_f) == _hash_file(lf_f)
+
+    bin_nul = tmp_path / "nul.bin"
+    bin_nul_lf = tmp_path / "nul_lf.bin"
+    bin_nul.write_bytes(b"hdr\r\n\x00body\n")
+    bin_nul_lf.write_bytes(b"hdr\n\x00body\n")
+    assert _hash_file(bin_nul) == hashlib.sha256(b"hdr\r\n\x00body\n").hexdigest()
+    assert _hash_file(bin_nul) != _hash_file(bin_nul_lf)
+
+    bin_bad = tmp_path / "bad_utf8.bin"
+    bin_bad.write_bytes(b"\xff\xfe\r\n")
+    assert _hash_file(bin_bad) == hashlib.sha256(b"\xff\xfe\r\n").hexdigest()
+
+
+
 

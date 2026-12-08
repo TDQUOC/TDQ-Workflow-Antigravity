@@ -24,23 +24,31 @@ const EXCLUDED_DIRS: &[&str] = &[
     "graphify-out",
     "logs",
     ".tdq-worktrees",
+    ".tdq-runtime",
     ".claude",
     "target",
     ".pytest_cache",
     ".ruff_cache",
 ];
 const VALID_EVIDENCE_KINDS: &[&str] = &["planned", "working-tree", "committed", "partial"];
+const MAX_STDOUT_REASONS: usize = 20;
+
+fn is_excluded_dir_name(name: &str) -> bool {
+    EXCLUDED_DIRS.contains(&name) || name.starts_with(".venv")
+}
 
 #[derive(Debug)]
 enum ArchifyArgs {
     Status {
         project: Option<String>,
         manifest: Option<String>,
+        full: bool,
     },
     Verify {
         document: String,
         manifest: String,
         project: Option<String>,
+        full: bool,
     },
 }
 
@@ -152,9 +160,19 @@ fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+fn sha256_normalized_hex(bytes: &[u8]) -> String {
+    if !bytes.contains(&b'\r') || bytes.contains(&0) {
+        return sha256_hex(bytes);
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(text) => sha256_hex(text.replace("\r\n", "\n").replace('\r', "\n").as_bytes()),
+        Err(_) => sha256_hex(bytes),
+    }
+}
+
 fn hash_file(path: &Path) -> Result<String, String> {
     let bytes = fs::read(path).map_err(|e| format!("{}: {}", path.display(), e))?;
-    Ok(sha256_hex(&bytes))
+    Ok(sha256_normalized_hex(&bytes))
 }
 
 fn document_digest(path: &Path) -> Result<String, String> {
@@ -213,7 +231,7 @@ fn is_excluded_rel(rel_posix_str: &str) -> bool {
         return true;
     }
     let parts: Vec<&str> = rel_posix_str.split('/').collect();
-    if parts.iter().any(|p| EXCLUDED_DIRS.contains(p)) {
+    if parts.iter().any(|p| is_excluded_dir_name(p)) {
         return true;
     }
     let fname = parts.last().copied().unwrap_or("");
@@ -238,7 +256,7 @@ fn archify_cache_path(canon_root: &Path) -> PathBuf {
     let key = sha256_hex(norm_cmp_path(canon_root).as_bytes());
     env::temp_dir()
         .join("tdq-rust-cache")
-        .join(format!("archify-{}.json", &key[..16]))
+        .join(format!("archify-v2-{}.json", &key[..16]))
 }
 
 fn load_hash_cache(canon_root: &Path) -> HashCache {
@@ -325,7 +343,7 @@ fn should_walk_dir_entry(entry: &ignore::DirEntry, canon_root: &Path, root_cmp: 
         return false;
     }
     if let Some(name) = entry.file_name().to_str() {
-        if EXCLUDED_DIRS.contains(&name) {
+        if is_excluded_dir_name(name) {
             return false;
         }
     }
@@ -1386,7 +1404,7 @@ fn is_coverage_walk_entry(entry: &ignore::DirEntry) -> bool {
     }
     if entry.file_type().is_some_and(|ft| ft.is_dir()) {
         if let Some(name) = entry.file_name().to_str() {
-            return !EXCLUDED_DIRS.contains(&name);
+            return !is_excluded_dir_name(name);
         }
     }
     true
@@ -1455,7 +1473,7 @@ fn collect_scoped_target(
     root_cmp: &str,
     rels: &mut Vec<String>,
 ) {
-    if rel_target.split('/').any(|s| EXCLUDED_DIRS.contains(&s)) || has_symlink_segment(canon_root, rel_target) {
+    if rel_target.split('/').any(is_excluded_dir_name) || has_symlink_segment(canon_root, rel_target) {
         return;
     }
     let joined = canon_root.join(rel_target);
@@ -1671,7 +1689,7 @@ fn check_master_status(project_root: &Path, manifest_override: Option<&str>) -> 
     out
 }
 
-fn verify_document_and_manifest(doc_arg: &str, man_arg: &str, project_root: &Path) -> Value {
+pub(crate) fn verify_document_and_manifest(doc_arg: &str, man_arg: &str, project_root: &Path) -> Value {
     let doc_path = resolve_under(project_root, doc_arg);
     let man_path = resolve_under(project_root, man_arg);
     if !doc_path.is_file() {
@@ -1730,6 +1748,35 @@ fn take_flag_val<'a>(args: &'a [String], idx: &mut usize, flag: &str) -> Option<
     None
 }
 
+fn cap_reasons_obj(obj: &mut Map<String, Value>, limit: usize) {
+    let Some(arr) = obj.get("reasons").and_then(Value::as_array) else {
+        return;
+    };
+    let total = arr.len();
+    if total <= limit {
+        return;
+    }
+    let capped: Vec<Value> = arr.iter().take(limit).cloned().collect();
+    obj.insert("reasons".to_string(), Value::Array(capped));
+    obj.insert("reasons_truncated".to_string(), Value::Bool(true));
+    obj.insert("total_reasons".to_string(), json!(total));
+}
+
+fn cap_reasons_value(val: &mut Value, full: bool) {
+    if full {
+        return;
+    }
+    let Some(obj) = val.as_object_mut() else {
+        return;
+    };
+    cap_reasons_obj(obj, MAX_STDOUT_REASONS);
+    for nested_key in ["binding", "manifest"] {
+        if let Some(nested) = obj.get_mut(nested_key).and_then(Value::as_object_mut) {
+            cap_reasons_obj(nested, MAX_STDOUT_REASONS);
+        }
+    }
+}
+
 fn parse_archify_args(args: &[String]) -> Option<ArchifyArgs> {
     if args.is_empty() || args.iter().any(|a| a == "-h" || a == "--help") {
         return None;
@@ -1738,10 +1785,13 @@ fn parse_archify_args(args: &[String]) -> Option<ArchifyArgs> {
     if sub != "status" && sub != "verify" {
         return None;
     }
-    let (mut project, mut manifest, mut document) = (None, None, None);
+    let (mut project, mut manifest, mut document, mut full) = (None, None, None, false);
     let mut i = 1usize;
     while i < args.len() {
         if args[i] == "--json" {
+            i += 1;
+        } else if args[i] == "--full" {
+            full = true;
             i += 1;
         } else if let Some(v) = take_flag_val(args, &mut i, "--project") {
             project = Some(v.to_string());
@@ -1755,40 +1805,43 @@ fn parse_archify_args(args: &[String]) -> Option<ArchifyArgs> {
         }
     }
     if sub == "status" {
-        return Some(ArchifyArgs::Status { project, manifest });
+        return Some(ArchifyArgs::Status { project, manifest, full });
     }
     Some(ArchifyArgs::Verify {
         document: document?,
         manifest: manifest?,
         project,
+        full,
     })
 }
 
-/// Execute `tdq archify verify|status`, delegating HTML render/sync-master with exit `20`.
+/// Execute `tdq archify verify|status`, delegating scaffold/render/sync-master with exit `20`.
 pub fn verify_archify_docs(default_root: &Path, args: &[String]) -> i32 {
     let Some(parsed) = parse_archify_args(args) else {
         return DELEGATE_EXIT;
     };
-    let res = match parsed {
-        ArchifyArgs::Status { project, manifest } => {
+    let (mut res, full) = match parsed {
+        ArchifyArgs::Status { project, manifest, full } => {
             let root = project
                 .as_deref()
                 .map(|p| resolve_clean(Path::new(p)))
                 .unwrap_or_else(|| resolve_clean(default_root));
-            check_master_status(&root, manifest.as_deref())
+            (check_master_status(&root, manifest.as_deref()), full)
         }
         ArchifyArgs::Verify {
             document,
             manifest,
             project,
+            full,
         } => {
             let root = project
                 .as_deref()
                 .map(|p| resolve_clean(Path::new(p)))
                 .unwrap_or_else(|| resolve_clean(default_root));
-            verify_document_and_manifest(&document, &manifest, &root)
+            (verify_document_and_manifest(&document, &manifest, &root), full)
         }
     };
+    cap_reasons_value(&mut res, full);
     println!(
         "{}",
         serde_json::to_string_pretty(&res).unwrap_or_else(|_| "{}".to_string())
@@ -2243,6 +2296,67 @@ mod tests {
         assert!(had_err);
         assert!(tamper.iter().any(|r| r.contains("non-canonical segment")), "{:?}", tamper);
         assert_eq!(check_master_status(&tmp, None)["status"], "invalid");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_excludes_tdq_runtime_venv_prefix_and_normalizes_crlf_text_vs_binary() {
+        let tmp = fresh_temp_dir("excl_crlf");
+        write_file(&tmp.join("src").join("lf.py"), "a = 1\nb = 2\n");
+        fs::write(tmp.join("src").join("crlf.py"), b"a = 1\r\nb = 2\r\n").unwrap();
+        write_file(&tmp.join(".tdq-runtime").join("cache.py"), "x = 1\n");
+        write_file(&tmp.join(".venv-312").join("lib.py"), "x = 2\n");
+        write_file(&tmp.join("sub").join(".venv_win").join("k.py"), "x = 3\n");
+        fs::write(tmp.join("src").join("bin_nul.bin"), b"a\r\n\x00b\n").unwrap();
+        fs::write(tmp.join("src").join("bin_bad_utf8.bin"), b"\xff\xfe\r\n").unwrap();
+
+        let fp = source_fingerprint(&tmp, None).unwrap();
+        assert_eq!(fp["src/crlf.py"], fp["src/lf.py"]);
+        assert!(!fp.contains_key(".tdq-runtime/cache.py"));
+        assert!(!fp.contains_key(".venv-312/lib.py"));
+        assert!(!fp.contains_key("sub/.venv_win/k.py"));
+        assert_eq!(hash_file(&tmp.join("src").join("bin_nul.bin")).unwrap(), sha256_hex(b"a\r\n\x00b\n"));
+        assert_eq!(hash_file(&tmp.join("src").join("bin_bad_utf8.bin")).unwrap(), sha256_hex(b"\xff\xfe\r\n"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_cap_reasons_20_full_flag_and_scaffold_delegates() {
+        let tmp = fresh_temp_dir("cap_scaffold");
+        let mut raw_reasons = Vec::new();
+        for i in 0..25 {
+            raw_reasons.push(json!(format!("Source file added: src/f_{:02}.py", i)));
+        }
+        let mut val = json!({
+            "status": "stale",
+            "reasons": raw_reasons.clone(),
+            "manifest": { "status": "stale", "reasons": raw_reasons }
+        });
+        let mut full_val = val.clone();
+        cap_reasons_value(&mut val, false);
+        assert_eq!(val["reasons"].as_array().unwrap().len(), 20);
+        assert_eq!(val["reasons_truncated"], json!(true));
+        assert_eq!(val["total_reasons"], json!(25));
+        assert_eq!(val["manifest"]["reasons"].as_array().unwrap().len(), 20);
+        assert_eq!(val["manifest"]["reasons_truncated"], json!(true));
+        assert_eq!(val["manifest"]["total_reasons"], json!(25));
+
+        cap_reasons_value(&mut full_val, true);
+        assert_eq!(full_val["reasons"].as_array().unwrap().len(), 25);
+        assert!(full_val.get("reasons_truncated").is_none());
+
+        assert!(matches!(
+            parse_archify_args(&["status".into(), "--full".into(), "--json".into()]),
+            Some(ArchifyArgs::Status { full: true, .. })
+        ));
+        assert!(matches!(
+            parse_archify_args(&["verify".into(), "--document".into(), "d.md".into(), "--manifest".into(), "m.json".into(), "--full".into()]),
+            Some(ArchifyArgs::Verify { full: true, .. })
+        ));
+        assert_eq!(
+            verify_archify_docs(&tmp, &["scaffold".into(), "--from-spec".into(), "spec.md".into(), "--out".into(), "out.json".into()]),
+            DELEGATE_EXIT
+        );
         let _ = fs::remove_dir_all(&tmp);
     }
 }
