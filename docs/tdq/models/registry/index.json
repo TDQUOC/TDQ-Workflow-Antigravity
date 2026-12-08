@@ -325,7 +325,7 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
-      "ast_symbol_sha256": "38961fa668083cb5eef04b9719ee165d9187740a2c2664821966b032a524e860",
+      "ast_symbol_sha256": "1691427d806fb3db5493852509c2ad9ba5c2b382987ab56d0d9261385eecd293",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
@@ -444,7 +444,7 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
-      "ast_symbol_sha256": "38961fa668083cb5eef04b9719ee165d9187740a2c2664821966b032a524e860",
+      "ast_symbol_sha256": "1691427d806fb3db5493852509c2ad9ba5c2b382987ab56d0d9261385eecd293",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
@@ -1484,14 +1484,14 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
-      "ast_symbol_sha256": "38961fa668083cb5eef04b9719ee165d9187740a2c2664821966b032a524e860",
+      "ast_symbol_sha256": "1691427d806fb3db5493852509c2ad9ba5c2b382987ab56d0d9261385eecd293",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
         "line": 1,
         "end_line": 22
       },
-      "summary_sha256": "35bad88f0278bb15c9fe6c31d4f118f6be47a52119f4aaa2ab9ed1044870f8e9",
+      "summary_sha256": "471537a30dbbf51154a5e43584ff8b7c232ec381afd8d8756a5749123f9419f6",
       "sub_flow_slice_id": "slice-sys-rules-core",
       "reused_by": [
         "flow_system_overview"
@@ -1599,7 +1599,7 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md:tdq-deep",
-      "ast_symbol_sha256": "5da05af55fde6591f92deb8e4ca469254f7dc07e5238e6f20e8a8581945863df",
+      "ast_symbol_sha256": "c8e2b3ed5d486c401dabad7815665b40fe3d0f6d2e4e199476886c44886d6dfb",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
@@ -1622,14 +1622,14 @@
       "hydration_tier": "lazy_l3_plus",
       "evidence_kind": "working-tree",
       "symbol_ref": "plugins/tdq-workflow-agy/skills/tdq-qc-report/SKILL.md:tdq-qc-report",
-      "ast_symbol_sha256": "8098bbee6e62e60fc9f9f4b4415b8ddbbf45dfeba8bdddff80b81b3a6b2ece83",
+      "ast_symbol_sha256": "d9342ac33efbecb114217a4efb8a3113472be3c484398c74d83c54d227e45fd0",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "plugins/tdq-workflow-agy/skills/tdq-qc-report/SKILL.md",
         "line": 1,
         "end_line": 32
       },
-      "summary_sha256": "355ed780b98fd12a9533eeaf272b57f83a33c4d56a57b88e5e826dbf91bb45db",
+      "summary_sha256": "9ec3626b0f4f6bde82fb15bf3b38cfb07dcb03b46d35afc092dbe0702aba7909",
       "sub_flow_slice_id": null,
       "reused_by": [
         "flow_system_overview"

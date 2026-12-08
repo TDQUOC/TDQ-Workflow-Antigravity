@@ -8,7 +8,7 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
-    "ast_symbol_sha256": "38961fa668083cb5eef04b9719ee165d9187740a2c2664821966b032a524e860",
+    "ast_symbol_sha256": "1691427d806fb3db5493852509c2ad9ba5c2b382987ab56d0d9261385eecd293",
     "span_binding": {
       "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
       "line": 1,
@@ -19,7 +19,7 @@
     "hash_mode": "file_fallback"
   },
   "natural_explanation": {
-    "summary": "Định nghĩa 3 làn xử lý, 6 bất biến cốt lõi và ranh giới an toàn Git/Worktree cho toàn bộ phiên làm việc.",
+    "summary": "Định nghĩa 3 làn xử lý, 6 bất biến cốt lõi, chuẩn trình bày chat tự nhiên kèm khối mở rộng 3-5 mục và ranh giới an toàn Git/Worktree cho toàn bộ phiên làm việc.",
     "what_goes_where": "AGENTS.md luôn nạp sẵn; domain-deep-workflow.md và domain-git-safety.md kích hoạt theo ngữ cảnh khi mở Deep Path hoặc thao tác nhánh/worktree.",
     "why_it_exists": "Ngăn tuyệt đối thao tác phá hủy như force-push, prefix nhánh AI, tự ý sửa state.json hoặc bỏ qua cổng duyệt chat.",
     "edge_cases": [

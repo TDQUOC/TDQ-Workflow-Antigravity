@@ -25,7 +25,7 @@ description: Execute TDQ QC verification (lite/full/ultra), render 4-section rep
   - `tdq lint docs/tdq/reports/<slug>.md`
   - `tdq doc url docs/tdq/reports/<slug>.md docs/tdq/reports/<slug>.html docs/tdq/qc/<slug>.md`
   - `tdq finish --files docs/tdq/reports/<slug>.md --log "Completed QC and report" --phase report`
-- Present a User-First natural Before -> After -> Result summary, Mermaid flow diagram, pending `lech_spec` items, and commit/merge choices in a plain chat turn. Place clickable `file:///` and live Tailscale/LAN HTTP URLs side by side for every `.md`/`.html` file, then STOP (never call `ask_question`; never add `Co-Authored-By:` trailers).
+- Auto-transform the finished report into a plain-language chat presentation per `references/presentation-standards.md` (BLUF opening, Mermaid flow diagram, jargon-free outcomes & limits, pending `lech_spec` items, 3–5 numbered expansion topics right above links, and commit/merge choices). Place clickable `file:///` and live Tailscale/LAN HTTP URLs side by side for every `.md`/`.html` file, then STOP (never call `ask_question`; never add `Co-Authored-By:` trailers).
 - On reply: settle `tdq state lech duyet|bac <id> --by "<choice>"` (`lech bac` re-enters `set phase=implement`). On `"commit"`, commit on `<nhanh_request>`, run `git switch <nhanh_goc> && git merge --no-ff <nhanh_request> && git branch -d <nhanh_request>`, clear the 3 branch keys (`tdq state set loai_request=null nhanh_goc=null nhanh_request=null`), then `set phase=idle`; on `"chưa"` <!-- i18n-allow -->, leave uncommitted cleanly without merging/deleting.
 
 Done when: QC passes (`docs/tdq/qc/<slug>.md`), Master Registry is `current`, 4-section report passes `tdq lint`, and Archify HTML manifest is `current`.

@@ -8,7 +8,7 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "plugins/tdq-workflow-agy/skills/tdq-qc-report/SKILL.md:tdq-qc-report",
-    "ast_symbol_sha256": "8098bbee6e62e60fc9f9f4b4415b8ddbbf45dfeba8bdddff80b81b3a6b2ece83",
+    "ast_symbol_sha256": "d9342ac33efbecb114217a4efb8a3113472be3c484398c74d83c54d227e45fd0",
     "span_binding": {
       "path": "plugins/tdq-workflow-agy/skills/tdq-qc-report/SKILL.md",
       "line": 1,
@@ -19,8 +19,8 @@
     "hash_mode": "file_fallback"
   },
   "natural_explanation": {
-    "summary": "Hướng dẫn quy trình nghiệm thu QC lite/full/ultra kèm báo cáo 4 phần và quy trình cài đặt/kiểm tra kết nối 3-tier search, MCP.",
-    "what_goes_where": "tdq-qc-report/SKILL.md chạy cuối chu kỳ triển khai trước cổng commit; tdq-setup/SKILL.md chạy khi kiểm tra máy và cấu hình MCP.",
+    "summary": "Hướng dẫn quy trình nghiệm thu QC lite/full/ultra, chuẩn trình bày chat tự nhiên kèm khối mở rộng 3-5 mục (presentation-standards.md), báo cáo 4 phần và cài đặt 3-tier search, MCP.",
+    "what_goes_where": "tdq-qc-report/SKILL.md cùng references/presentation-standards.md điều phối chuẩn trình bày tự nhiên cho mọi pha và chốt báo cáo cuối; tdq-setup/SKILL.md kiểm tra máy và MCP.",
     "why_it_exists": "Chuẩn hóa tiêu chí nghiệm thu thực tế trên đĩa và đảm bảo máy trạm có đủ LSP, RTK, Graphify cùng trust policy hợp lệ.",
     "edge_cases": [
       "QC có quyền tự chữa tối đa 3 vòng nếu lệch nhẹ trước khi dừng báo người dùng.",
@@ -43,6 +43,11 @@
       "path": "plugins/tdq-workflow-agy/skills/tdq-qc-report/SKILL.md",
       "line": 1,
       "end_line": 32
+    },
+    {
+      "path": "plugins/tdq-workflow-agy/skills/tdq-qc-report/references/presentation-standards.md",
+      "line": 1,
+      "end_line": 115
     },
     {
       "path": "plugins/tdq-workflow-agy/skills/tdq-setup/SKILL.md",
