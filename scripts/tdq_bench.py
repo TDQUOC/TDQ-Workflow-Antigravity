@@ -24,6 +24,7 @@ Exit code: 0 = fine · 1 = missing facts / rule broken · 2 = wrong usage.
 Env: TDQ_LOG=0 mutes the log.
 """
 import argparse
+import inspect
 import json
 import math
 import os
@@ -36,16 +37,28 @@ import sys
 import tempfile
 import time
 from datetime import date, datetime
+from pathlib import Path
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS_DIR)
+import tdq_config  # noqa: E402
 import tdq_state  # noqa: E402
 import tdq_team  # noqa: E402
 import tdq_ten_lenh  # noqa: E402
 
 GIT_TIMEOUT = 120
-# The six constants of the formula. One missing means no computation — there is no default.
+# The six constants of the formula. One missing means no computation unless `--mac-dinh` is passed.
 HANG_SO = ("t_task", "t_tick", "t_phat", "t_kiem", "t_hop", "t_don")
+# Built-in calibrated defaults from docs/tdq/bench/2026-08-17-2001-smoke-test-main-vs-doi-thuc-do.json;
+# used ONLY when the user explicitly passes `--mac-dinh`.
+MAC_DINH_HANG_SO = {
+    "t_task": 122.16,
+    "t_tick": 0.000277,
+    "t_phat": 0.448494,
+    "t_kiem": 0.097,
+    "t_hop": 0.171,
+    "t_don": 0.110825,
+}
 # The two OPTIONAL keys of mode `codex`. Optional on purpose: every measurement file written
 # before this mode existed lacks them, and an old measurement must not expire merely because a
 # new mode arrived. Key missing → drop the `codex` column with a reason, never guess the number.
@@ -261,44 +274,182 @@ def _wave_t_hop(wave_tasks, hs):
     return hs["t_hop"]
 
 
-def mo_phong_tasks(tasks, hs, he_so_agent=1.0, hs_codex=None):
-    """Apply the §3 formula of the spec to the list of Tasks read off the plan.
+def _resolve_project_root(plan_path=None, project_root=None):
+    """Resolve nearest project root from explicit root, plan path ancestors, or tdq_team."""
+    if project_root:
+        return str(project_root)
+    if plan_path:
+        start = Path(plan_path).resolve().parent
+        for anc in (start, *start.parents):
+            if (anc / "docs" / "tdq" / "config.json").is_file() or (anc / "tdq-config.json").is_file() or (anc / ".git").exists():
+                return str(anc)
+    return tdq_team._project_dir()
 
-    `he_so_agent` is how many times SLOWER a sub-agent is than the leader on the same task.
-    The default 1.0 is the spec's assumption (both equally fast). This lever is as strong as
-    `t_phat`: an agent 25% slower moves the break-even from 10% to 30%. Without the parameter
-    the reader has no way to discount, so it has to be a first-class parameter.
-    """
-    if not tasks:
-        raise LoiThieuSo("The plan holds no readable task.")
-    quyet = {t.ma: tdq_team.quyet_dinh_task(t, tasks) for t in tasks}
-    dot_theo_task = tdq_team.chia_dot(tasks, quyet)
+
+def _resolve_team_settings(project_root=None):
+    """Read team.max_parallel_branches, team.tcas_mode, and allow_doc_only_file_luat."""
+    cfg = tdq_config.resolve_team_config(project_root)
+    cap = max(1, int(cfg.get("max_parallel_branches", tdq_team.TRAN_SONG_SONG)))
+    tcas_mode = str(cfg.get("tcas_mode", "symbol") or "symbol")
+    allow_doc_only = bool(cfg.get("allow_doc_only_file_luat", True))
+    return cap, tcas_mode, allow_doc_only
+
+
+def _is_hooks_luat_path(duong):
+    """True when `duong` targets `hooks/` or `hooks.json`."""
+    norm, escaped = tdq_team._canonicalize_luat_path(duong)
+    if escaped or not norm:
+        return False
+    parts = norm.split("/")
+    return "hooks" in parts or parts[-1] == "hooks.json"
+
+
+def _decide_task_for_bench(task, tasks, allow_doc_only=True, swarm_hooks=False):
+    """Wrap `tdq_team.quyet_dinh_task`, optionally allowing `hooks/` on Swarm branch workers."""
+    dec = tdq_team.quyet_dinh_task(task, tasks, allow_doc_only=allow_doc_only)
+    if not swarm_hooks or dec != ("tu_lam", "file-luat"):
+        return dec
+    only_hooks_or_doc = all(
+        (not tdq_team._la_file_luat(d))
+        or _is_hooks_luat_path(d)
+        or (allow_doc_only and tdq_team._is_doc_only_luat_path(d))
+        for d in task.vung_file
+    )
+    if not only_hooks_or_doc:
+        return dec
+    if not any(tdq_team.doc_phu_thuoc(tasks).values()) and tdq_team._has_unfinished_prose_ref(task, tasks):
+        return "tu_lam", "phu-thuoc"
+    return "giao", ""
+
+
+def _task_duration_seconds(task, default_seconds):
+    """Use per-task `(eNm)` via `tdq_team._phut_uoc_luong` when present, else `t_task`."""
+    lines = getattr(task, "text", ()) or ()
+    if any(tdq_team._UOC_LUONG.search(dong) for dong in lines):
+        return float(tdq_team._phut_uoc_luong(task)) * 60.0
+    return float(default_seconds)
+
+
+def _call_chia_dot(tasks, quyet, project_root, tcas_mode):
+    """Invoke `tdq_team.chia_dot`, forwarding `project_root` and `tcas_mode` when supported."""
+    params = inspect.signature(tdq_team.chia_dot).parameters
+    has_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    kw = {}
+    if has_kw or "project_root" in params:
+        kw["project_root"] = project_root
+    if has_kw or "tcas_mode" in params:
+        kw["tcas_mode"] = tcas_mode
+    return tdq_team.chia_dot(tasks, quyet, **kw)
+
+
+def _build_queue_prereqs(tasks, quyet, task_durs, phu_thuoc):
+    """Split assigned vs leader tasks and compute dependency prerequisites for Ready-Queue."""
     giao = [t for t in tasks if quyet[t.ma][0] == "giao"]
     tu_lam = [t for t in tasks if quyet[t.ma][0] == "tu_lam"]
-    dot = {}
-    for t in giao:
-        dot.setdefault(dot_theo_task[t.ma], []).append(t)
+    giao_ids = {t.ma for t in giao}
+    tu_lam_done, t_cur = {}, 0.0
+    for t in tu_lam:
+        t_cur += task_durs[t.ma]
+        tu_lam_done[t.ma] = t_cur
+    has_deps = any(phu_thuoc.values())
+    giao_prereqs, tu_lam_wait = {}, {}
+    if has_deps:
+        for t in giao:
+            deps = phu_thuoc.get(t.ma, ())
+            giao_prereqs[t.ma] = {d for d in deps if d in giao_ids}
+            tu_lam_wait[t.ma] = max((tu_lam_done.get(d, 0.0) for d in deps if d not in giao_ids), default=0.0)
+    else:
+        ranks = {t.ma: tdq_team._khoa_phase(t.phase) for t in giao}
+        for t in giao:
+            r = ranks[t.ma]
+            giao_prereqs[t.ma] = {o.ma for o in giao if ranks[o.ma] < r}
+            tu_lam_wait[t.ma] = 0.0
+    return giao, tu_lam, giao_prereqs, tu_lam_wait
 
+
+def _collides_any(task, peers, project_root, task_syms, tcas_mode):
+    """True when `task` collides with any peer via file overlap or TCAS."""
+    syms_b = task_syms.get(task.ma)
+    for peer in peers:
+        hit, _ = tdq_team.detect_tcas_collision(
+            peer.vung_file, task.vung_file, project_root,
+            syms_a=task_syms.get(peer.ma), syms_b=syms_b, tcas_mode=tcas_mode,
+        )
+        if hit:
+            return True
+    return False
+
+
+def _schedule_ready_queue(tasks, quyet, task_durs, he_so_agent, project_root, cap, tcas_mode):
+    """Simulate Ready-Queue slot backfill up to `cap`, honoring dependencies and TCAS."""
+    phu_thuoc = tdq_team.doc_phu_thuoc(tasks)
+    giao, tu_lam, giao_prereqs, tu_lam_wait = _build_queue_prereqs(tasks, quyet, task_durs, phu_thuoc)
+    if not giao:
+        return [], 0.0, tu_lam
+    b_levels = tdq_team.b_level(tasks, phu_thuoc)
+    task_syms = {t.ma: tdq_team._extract_task_mutated_symbols(t) for t in tasks}
+    order_idx = {t.ma: idx for idx, t in enumerate(giao)}
+    pending, running, done_at, batches, clock = list(giao), [], {}, [], 0.0
+    while pending or running:
+        still = []
+        for end_t, t in running:
+            if end_t <= clock + 1e-9:
+                done_at[t.ma] = end_t
+            else:
+                still.append((end_t, t))
+        running = still
+        slots = max(0, cap - len(running))
+        ready = [t for t in pending if all(d in done_at for d in giao_prereqs[t.ma]) and tu_lam_wait[t.ma] <= clock + 1e-9]
+        ready.sort(key=lambda t: (-b_levels.get(t.ma, 0), order_idx[t.ma]))
+        launched = []
+        for t in ready:
+            if len(launched) >= slots:
+                break
+            if not _collides_any(t, [r[1] for r in running] + launched, project_root, task_syms, tcas_mode):
+                launched.append(t)
+                running.append((clock + task_durs[t.ma] * he_so_agent, t))
+                pending.remove(t)
+        if launched:
+            batches.append(launched)
+        ready_future = [tu_lam_wait[t.ma] for t in pending if tu_lam_wait[t.ma] > clock + 1e-9 and all(d in done_at for d in giao_prereqs[t.ma])]
+        next_events = [end_t for end_t, _ in running] + (ready_future if len(running) < cap else [])
+        if next_events:
+            clock = min(next_events)
+        elif pending:
+            giao_prereqs[pending[0].ma].clear()
+    return batches, max(done_at.values(), default=0.0), tu_lam
+
+
+def mo_phong_tasks(
+    tasks, hs, he_so_agent=1.0, hs_codex=None,
+    *, project_root=None, cap=None, tcas_mode=None, swarm_hooks=False,
+):
+    """Simulate main vs team execution using `(eNm)`, Ready-Queue `cap`, and 1x setup fee."""
+    if not tasks:
+        raise LoiThieuSo("The plan holds no readable task.")
     if not he_so_agent > 0:
         raise LoiThieuSo("--he-so-agent must be a positive number (1.0 = as fast as the leader).")
-    n = len(tasks)
-    t_main = n * hs["t_task"] + n * hs["t_tick"]
-
-    # Every wave pays a fixed fee, and in exchange waits only for its slowest task.
-    t_task_agent = hs["t_task"] * he_so_agent
-    tong_max = sum(t_task_agent for _ in dot)          # uniform tasks → max = t_task
-    phi_dot = sum(
-        hs["t_phat"] + hs["t_kiem"] + _wave_t_hop(wave_tasks, hs)
-        for wave_tasks in dot.values()
+    root = _resolve_project_root(project_root=project_root)
+    cfg_cap, cfg_tcas, allow_doc_only = _resolve_team_settings(root)
+    eff_cap = max(1, int(cap)) if cap is not None else cfg_cap
+    eff_tcas = str(tcas_mode or cfg_tcas)
+    quyet = {
+        t.ma: _decide_task_for_bench(t, tasks, allow_doc_only=allow_doc_only, swarm_hooks=swarm_hooks)
+        for t in tasks
+    }
+    _call_chia_dot(tasks, quyet, root, eff_tcas)
+    task_durs = {t.ma: _task_duration_seconds(t, hs["t_task"]) for t in tasks}
+    batches, tong_max, tu_lam = _schedule_ready_queue(
+        tasks, quyet, task_durs, he_so_agent, root, eff_cap, eff_tcas
     )
-    # A task the leader keeps is done by the leader, so it still counts at leader speed.
-    chen = max(0.0, len(tu_lam) * hs["t_task"] - tong_max)
-    t_doi = phi_dot + tong_max + hs["t_don"] + chen
-    # Bias-check variant: the spec formula does NOT count t_tick for team mode, although the
-    # leader still ticks every task in both modes. Computed too, to expose that gap.
+    n = len(tasks)
+    t_main = sum(task_durs.values()) + n * hs["t_tick"]
+    phi_dot = (hs["t_phat"] if batches else 0.0) + sum(
+        hs["t_kiem"] + _wave_t_hop(wave_tasks, hs) for wave_tasks in batches
+    )
+    chen = max(0.0, sum(task_durs[t.ma] for t in tu_lam) - tong_max)
+    t_doi = phi_dot + tong_max + (hs["t_don"] if batches else 0.0) + chen
     t_doi_kem_tick = t_doi + n * hs["t_tick"]
-    # Mode `codex` runs SEQUENTIALLY: no waves, no hand-out/merge cost, but every task pays the
-    # `codex exec` startup once, and the leader still ticks each task as in every other mode.
     t_codex = None
     if hs_codex:
         t_codex = n * (hs_codex["t_codex"] + hs_codex["t_codex_khoi_dong"]) + n * hs["t_tick"]
@@ -306,15 +457,21 @@ def mo_phong_tasks(tasks, hs, he_so_agent=1.0, hs_codex=None):
     if t_codex is not None and t_codex < min(t_main, t_doi):
         thang = "codex"
     return KetQua(
-        so_task=n, so_giao=len(giao), so_tu_lam=len(tu_lam), so_dot=len(dot),
+        so_task=n, so_giao=n - len(tu_lam), so_tu_lam=len(tu_lam), so_dot=len(batches),
         t_main=t_main, t_doi=t_doi, t_doi_kem_tick=t_doi_kem_tick, t_codex=t_codex,
         chen=chen, phi_dot=phi_dot, tong_max=tong_max, he_so_agent=he_so_agent,
-        thang=thang,
+        cap=eff_cap, tcas_mode=eff_tcas, thang=thang,
     )
 
 
-def mo_phong_van_ban(van_ban, hs, he_so_agent=1.0, hs_codex=None):
-    return mo_phong_tasks(_tasks_tu_van_ban(van_ban), hs, he_so_agent, hs_codex)
+def mo_phong_van_ban(
+    van_ban, hs, he_so_agent=1.0, hs_codex=None,
+    *, project_root=None, cap=None, tcas_mode=None, swarm_hooks=False,
+):
+    return mo_phong_tasks(
+        _tasks_tu_van_ban(van_ban), hs, he_so_agent, hs_codex,
+        project_root=project_root, cap=cap, tcas_mode=tcas_mode, swarm_hooks=swarm_hooks,
+    )
 
 
 def _phut(giay):
@@ -674,8 +831,24 @@ def lenh_thuc_do(args):
     return 0
 
 
+def _chon_hang_so(args):
+    """Load constants from `--thuc-do`, or built-in defaults only when `--mac-dinh` is passed."""
+    if args.thuc_do:
+        hs = nap_hang_so(args.thuc_do)
+        hs_codex, ly_do_codex = nap_hang_so_codex(args.thuc_do)
+        return hs, hs_codex, ly_do_codex, False
+    if getattr(args, "mac_dinh", False):
+        return (
+            dict(MAC_DINH_HANG_SO),
+            None,
+            "--mac-dinh uses built-in calibrated defaults (no Codex samples)",
+            True,
+        )
+    return nap_hang_so(None), None, "", False
+
+
 def lenh_mo_phong(args):
-    hs = nap_hang_so(args.thuc_do)
+    hs, hs_codex, ly_do_codex, used_default = _chon_hang_so(args)
     if args.plan:
         try:
             with open(args.plan, encoding="utf-8") as f:
@@ -684,14 +857,19 @@ def lenh_mo_phong(args):
             raise LoiThieuSo(
                 f"Cannot read the plan {args.plan}: {loi}. Check the path, or drop "
                 f"--plan to use a sample plan: python3 scripts/tdq_bench.py simulate "
-                f"--thuc-do {args.thuc_do} --task 12")
+                f"--thuc-do {args.thuc_do or '<file.json>'} --task 12")
     else:
         van_ban, _ = sinh_plan(args.task, args.chong, args.phu_thuoc)
-    hs_codex, ly_do_codex = nap_hang_so_codex(args.thuc_do)
-    kq = mo_phong_van_ban(van_ban, hs, args.he_so_agent, hs_codex)
+    project_root = _resolve_project_root(plan_path=args.plan)
+    kq = mo_phong_van_ban(
+        van_ban, hs, args.he_so_agent, hs_codex,
+        project_root=project_root, swarm_hooks=getattr(args, "swarm_hooks", False),
+    )
     _log(f"simulate → {kq.so_task} task(s) · {kq.so_dot} wave(s) · winner: {kq.thang}")
     print(f"Plan: {kq.so_task} task(s) · assigned {kq.so_giao} · leader keeps {kq.so_tu_lam} "
-          f"· {kq.so_dot} wave(s) · agent factor {kq.he_so_agent}")
+          f"· {kq.so_dot} wave(s) · cap {kq.cap} · tcas {kq.tcas_mode} · agent factor {kq.he_so_agent}")
+    if used_default:
+        print("Constants: built-in calibrated defaults (--mac-dinh)")
     # The third column grows only when real numbers exist. A "—" cell on every row reads as measured-and-zero.
     co = kq.t_codex is not None
     dau, ngan = ("| Metric | main | team | codex |", "|---|---|---|---|") if co else \
@@ -719,10 +897,13 @@ def lenh_quet(args):
     if not 1 <= args.buoc <= 100:
         raise LoiThieuSo(
             f"--buoc = {args.buoc} — must lie in 1–100. "
-            f"Run: python3 scripts/tdq_bench.py scan --buoc 10 --thuc-do {args.thuc_do}")
-    hs = nap_hang_so(args.thuc_do)
+            f"Run: python3 scripts/tdq_bench.py scan --buoc 10 --thuc-do {args.thuc_do or '<file.json>'}")
+    hs, _, _, used_default = _chon_hang_so(args)
+    swarm_hooks = getattr(args, "swarm_hooks", False)
     print(f"Sweep {args.task} task(s) · splittable ratio 0→100% · step {args.buoc}% "
           f"· agent factor {args.he_so_agent}")
+    if used_default:
+        print("Constants: built-in calibrated defaults (--mac-dinh)")
     print("| Splittable | Waves | T_main (min) | T_team (min) | Winner |")
     print("|---|---|---|---|---|")
     truoc = None
@@ -730,7 +911,7 @@ def lenh_quet(args):
     for phan_tram in range(0, 101, args.buoc):
         chong = round(1 - phan_tram / 100, 4)
         van_ban, _ = sinh_plan(args.task, chong)
-        kq = mo_phong_van_ban(van_ban, hs, args.he_so_agent)
+        kq = mo_phong_van_ban(van_ban, hs, args.he_so_agent, swarm_hooks=swarm_hooks)
         print(f"| {phan_tram}% | {kq.so_dot} | {_phut(kq.t_main)} | "
               f"{_phut(kq.t_doi)} | {kq.thang} |")
         if truoc is not None and kq.thang != truoc:
@@ -754,6 +935,18 @@ LENH = {
     "simulate": (lenh_mo_phong, "compute T_main and T_team for one plan"),
     "scan": (lenh_quet, "sweep the splittable ratio, find the flip point"),
 }
+
+
+def _add_sim_flags(subparser):
+    """Attach shared simulation constant/mode flags to `simulate` and `scan` subparsers."""
+    subparser.add_argument("--thuc-do", dest="thuc_do", help="JSON file of constants")
+    subparser.add_argument("--mac-dinh", action="store_true", dest="mac_dinh",
+                           help="use built-in calibrated defaults when no --thuc-do JSON exists")
+    subparser.add_argument("--swarm-hooks", action="store_true", dest="swarm_hooks",
+                           help="allow simulating hooks/ tasks on Swarm branch workers")
+    subparser.add_argument("--task", type=int, default=12)
+    subparser.add_argument("--he-so-agent", type=float, default=1.0, dest="he_so_agent",
+                           help="how many times slower a sub-agent is than the leader (1.0 = equal)")
 
 
 def build_parser():
@@ -786,20 +979,14 @@ def build_parser():
                     help="allow writing with fewer than 3 samples (debugging only)")
 
     mp = sub.add_parser("simulate", help=LENH["simulate"][1])
+    _add_sim_flags(mp)
     mp.add_argument("--plan", help="plan file; without it, a sample plan is generated")
-    mp.add_argument("--thuc-do", dest="thuc_do", help="JSON file of constants")
-    mp.add_argument("--task", type=int, default=12)
     mp.add_argument("--chong", type=float, default=0.0)
     mp.add_argument("--phu-thuoc", type=int, default=0, dest="phu_thuoc")
-    mp.add_argument("--he-so-agent", type=float, default=1.0, dest="he_so_agent",
-                    help="how many times slower a sub-agent is than the leader (1.0 = equal)")
 
     qt = sub.add_parser("scan", help=LENH["scan"][1])
-    qt.add_argument("--thuc-do", dest="thuc_do", help="JSON file of constants")
-    qt.add_argument("--task", type=int, default=12)
+    _add_sim_flags(qt)
     qt.add_argument("--buoc", type=int, default=10, help="sweep step in percent")
-    qt.add_argument("--he-so-agent", type=float, default=1.0, dest="he_so_agent",
-                    help="how many times slower a sub-agent is than the leader (1.0 = equal)")
     return p
 
 

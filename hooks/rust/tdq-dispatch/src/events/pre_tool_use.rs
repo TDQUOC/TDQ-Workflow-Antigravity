@@ -325,6 +325,80 @@ fn is_state_target(raw_target: &str, workspace_root: &Path) -> bool {
         .is_some_and(|rel| is_protected_state_norm(&rel.to_ascii_lowercase()))
 }
 
+fn resolve_brain_root() -> Option<PathBuf> {
+    if let Some(raw) = std::env::var_os("ANTIGRAVITY_GEMINI_DIR").filter(|v| !v.is_empty()) {
+        let base = PathBuf::from(raw);
+        let is_agy = base
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case("antigravity"));
+        return Some(if is_agy { base.join("brain") } else { base.join("antigravity").join("brain") });
+    }
+    let home = if cfg!(windows) {
+        std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
+    } else {
+        std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+    }
+    .filter(|v| !v.is_empty())?;
+    Some(PathBuf::from(home).join(".gemini").join("antigravity").join("brain"))
+}
+
+fn strip_brain_prefix<'a>(norm_target: &'a str, norm_brain: &str) -> Option<&'a str> {
+    let trim_brain = norm_brain.trim_end_matches('/');
+    if cfg!(windows) {
+        let prefix = format!("{}/", trim_brain.to_ascii_lowercase());
+        if norm_target.to_ascii_lowercase().starts_with(&prefix) {
+            return Some(&norm_target[prefix.len()..]);
+        }
+        None
+    } else {
+        norm_target.strip_prefix(&format!("{}/", trim_brain))
+    }
+}
+
+fn is_swarm_plan_json_target(raw_target: &str) -> bool {
+    let clean = raw_target.strip_prefix(r"\\?\").unwrap_or(raw_target);
+    if clean.trim().is_empty() || clean.contains('\0') || (!cfg!(windows) && clean.contains('\\')) {
+        return false;
+    }
+    let bytes = clean.as_bytes();
+    let after_drive = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        &clean[2..]
+    } else {
+        clean
+    };
+    if after_drive.contains(':')
+        || clean.replace('\\', "/").split('/').any(|s| s == "..")
+        || Path::new(clean).components().any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return false;
+    }
+    let abs_path = Path::new(clean);
+    if !abs_path.is_absolute()
+        || fs::symlink_metadata(abs_path).is_ok_and(|m| m.file_type().is_symlink())
+        || abs_path
+            .ancestors()
+            .any(|a| !a.exists() && fs::symlink_metadata(a).is_ok_and(|m| m.file_type().is_symlink()))
+    {
+        return false;
+    }
+    let Some(norm_brain) = resolve_brain_root().and_then(|r| canonical_or_ancestor(&r)) else {
+        return false;
+    };
+    let Some(norm_target) = canonical_or_ancestor(abs_path) else {
+        return false;
+    };
+    let Some(rest) = strip_brain_prefix(&norm_target, &norm_brain) else {
+        return false;
+    };
+    let segs: Vec<&str> = rest.split('/').collect();
+    segs.len() == 4
+        && !matches!(segs[0], "" | "." | "..")
+        && segs[1] == ".system_generated"
+        && segs[2] == "swarm"
+        && segs[3] == "plan.json"
+}
+
 fn tdq_log_enabled() -> bool {
     std::env::var("TDQ_LOG").as_deref() != Ok("0")
 }
@@ -2990,8 +3064,8 @@ fn check_edit_role_scope(
             HookDecision::allow()
         } else {
             HookDecision::deny(format!(
-                "[TDQ:SCOPED-WRITE] Role `{}` may only write inside docs/tdq/artifacts/{}/.",
-                role, active_req
+                "[TDQ:SCOPED-WRITE] Role `{}` may only write inside docs/tdq/artifacts/{}/ or docs/tdq/research/{}*.md.",
+                role, active_req, active_req
             ))
         }));
     }
@@ -3062,7 +3136,8 @@ fn handle_edit_guard_v2(
     let in_docs = resolve_rel_in_project(raw_target, workspace_root)
         .map(|r| r.eq_ignore_ascii_case("docs") || r.to_ascii_lowercase().starts_with("docs/"))
         .unwrap_or(false);
-    if !in_docs {
+    let allow_swarm_plan = role_opt.is_none() && is_swarm_plan_json_target(raw_target);
+    if !in_docs && !allow_swarm_plan {
         if let Some(deny) = check_code_edit_gates(workspace_root, sid, state, phase) {
             return deny;
         }
@@ -3968,6 +4043,14 @@ pub fn handle_pre_tool_use_with_options(
         )
     {
         return handle_ask_tool(payload, &norm, &ctx, host, &sid, role_opt.as_deref());
+    }
+    if !norm.is_mcp_wrapper
+        && matches!(
+            tname,
+            "invoke_subagent" | "swarm" | "define_subagent" | "Task" | "Agent"
+        )
+    {
+        return handle_subagent_dispatch(workspace_root, &sid, &norm, &ctx, host);
     }
     if opts.edit_guard {
         return handle_edit_guard_v2(workspace_root, &norm, &sid, role_opt.as_deref(), &ctx);
@@ -6430,6 +6513,162 @@ mod tests {
         let benign_env = "env FOO=bar git -C .tdq-worktrees/req-qc31/wt-1 clean -fdx";
         assert_eq!(run_shell_v2(&tmp, "qc31ok", benign_env, v2_policy::EnforcementProfile::Guided, None).decision, DecisionKind::Allow);
         assert_eq!(run_shell_v2(&tmp, "qc31ok", benign_env, v2_policy::EnforcementProfile::Strict, None).decision, DecisionKind::Allow);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_p21_swarm_plan_json_exemption_and_v2_subagent_routing() {
+        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let prev_gem = std::env::var_os("ANTIGRAVITY_GEMINI_DIR");
+        let tmp = std::env::temp_dir().join(format!("tdq_p21_swarm_plan_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let ws = tmp.join("ws");
+        let gem = tmp.join("gem");
+        let brain = gem.join("antigravity").join("brain");
+        let swarm_dir = brain.join("conv-123").join(".system_generated").join("swarm");
+        let logs_dir = brain.join("conv-123").join(".system_generated").join("logs");
+        let outside = tmp.join("outside");
+        fs::create_dir_all(ws.join("docs/tdq")).unwrap();
+        fs::create_dir_all(&swarm_dir).unwrap();
+        fs::create_dir_all(&logs_dir).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        std::env::set_var("ANTIGRAVITY_GEMINI_DIR", &gem);
+
+        let opts = v2_policy::PreToolUseOptions {
+            edit_guard: true,
+            ..Default::default()
+        };
+        let plan_target = swarm_dir.join("plan.json");
+
+        for phase in ["analyze", "plan"] {
+            fs::write(
+                ws.join("docs/tdq/state.json"),
+                format!(
+                    r#"{{"active_request":"req-p21","lane":"full","phase":"{phase}","spec_approved":false,"plan_approved":false}}"#
+                ),
+            )
+            .unwrap();
+            // (a) Coordinator allowed to write <brain>/<conv>/.system_generated/swarm/plan.json
+            let coord_ok = HookPayload {
+                tool_name: Some("write_to_file".to_string()),
+                tool_input: Some(json!({ "TargetFile": plan_target.to_string_lossy() })),
+                ..Default::default()
+            };
+            assert!(
+                matches!(
+                    handle_pre_tool_use_with_options(&coord_ok, &ws, HostKind::Agy, opts),
+                    RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow
+                ),
+                "coordinator plan.json write must allow in phase={phase}"
+            );
+
+            // (b) Non-coordinator roles stay blocked
+            for role in ["tdq-explorer", "tdq-implementer", "tdq-reviewer", "tdq-qc-tester"] {
+                let sub_p = HookPayload {
+                    agent_type: Some(role.to_string()),
+                    tool_name: Some("write_to_file".to_string()),
+                    tool_input: Some(json!({ "TargetFile": plan_target.to_string_lossy() })),
+                    ..Default::default()
+                };
+                assert!(
+                    matches!(
+                        handle_pre_tool_use_with_options(&sub_p, &ws, HostKind::Agy, opts),
+                        RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+                    ),
+                    "role={role} must be blocked in phase={phase}"
+                );
+            }
+        }
+
+        // Scoped-write deny message includes both docs/tdq/artifacts/{slug}/ and docs/tdq/research/{slug}*.md
+        let exp_p = HookPayload {
+            agent_type: Some("tdq-explorer".to_string()),
+            tool_name: Some("write_file".to_string()),
+            tool_input: Some(json!({ "Path": ws.join("src/lib.rs").to_string_lossy() })),
+            ..Default::default()
+        };
+        let exp_dec = match handle_pre_tool_use_with_options(&exp_p, &ws, HostKind::Agy, opts) {
+            RouteOutcome::Decided(d) => d,
+            RouteOutcome::DelegatePython => panic!("expected decided"),
+        };
+        let exp_reason = exp_dec.reason.unwrap_or_default();
+        assert!(exp_reason.contains("docs/tdq/artifacts/req-p21/"));
+        assert!(exp_reason.contains("docs/tdq/research/req-p21*.md"));
+
+        // (c) Traversal, logs/, arbitrary .gemini files, and symlink escapes ALL blocked
+        let esc_target = outside.join("secret.py");
+        fs::write(&esc_target, "x = 1\n").unwrap();
+        let sym_conv_dir = brain.join("conv-sym").join(".system_generated").join("swarm");
+        let sym_link = brain.join("conv-sym");
+        let _ = create_escape_link(&sym_link, &outside);
+        let sym_file = swarm_dir.with_file_name("sym_plan.json");
+        let _ = create_escape_link(&sym_file, &esc_target);
+
+        let mut blocked_targets = vec![
+            format!("{}/../logs/plan.json", swarm_dir.to_string_lossy()),
+            format!("{}/../../conv-123/.system_generated/swarm/plan.json", swarm_dir.to_string_lossy()),
+            logs_dir.join("x.json").to_string_lossy().into_owned(),
+            gem.join("antigravity").join("other.json").to_string_lossy().into_owned(),
+            swarm_dir.join("other.json").to_string_lossy().into_owned(),
+            swarm_dir.join("plan.json:ads").to_string_lossy().into_owned(),
+            sym_conv_dir.join("plan.json").to_string_lossy().into_owned(),
+        ];
+        if fs::symlink_metadata(&sym_file).is_ok() {
+            blocked_targets.push(sym_file.to_string_lossy().into_owned());
+        }
+        let direct_sym_plan = brain.join("conv-direct-sym").join(".system_generated").join("swarm");
+        fs::create_dir_all(&direct_sym_plan).unwrap();
+        let direct_sym_file = direct_sym_plan.join("plan.json");
+        if create_escape_link(&direct_sym_file, &esc_target) {
+            blocked_targets.push(direct_sym_file.to_string_lossy().into_owned());
+        }
+        let dangling_plan = brain.join("conv-dangling").join(".system_generated").join("swarm");
+        fs::create_dir_all(&dangling_plan).unwrap();
+        let dangling_file = dangling_plan.join("plan.json");
+        if create_escape_link(&dangling_file, &outside.join("nonexistent.py")) {
+            blocked_targets.push(dangling_file.to_string_lossy().into_owned());
+        }
+        for bad in blocked_targets {
+            let p = HookPayload {
+                tool_name: Some("write_to_file".to_string()),
+                tool_input: Some(json!({ "TargetFile": bad })),
+                ..Default::default()
+            };
+            assert!(
+                matches!(
+                    handle_pre_tool_use_with_options(&p, &ws, HostKind::Agy, opts),
+                    RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("[TDQ:APPROVE]")
+                ),
+                "bad target must be denied: {bad}"
+            );
+        }
+
+        // ANTIGRAVITY_GEMINI_DIR ending with `antigravity` resolves cleanly
+        std::env::set_var("ANTIGRAVITY_GEMINI_DIR", gem.join("antigravity"));
+        assert!(is_swarm_plan_json_target(&plan_target.to_string_lossy()));
+
+        // (d) opts.edit_guard = true routes swarm -> handle_subagent_dispatch (share blocked!)
+        let swarm_share = HookPayload {
+            conversation_id: Some("coord-1".to_string()),
+            tool_name: Some("swarm".to_string()),
+            tool_input: Some(json!({
+                "action": "add",
+                "name": "w-bad",
+                "workspace": "share",
+                "brief": "Edit concurrently"
+            })),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use_with_options(&swarm_share, &ws, HostKind::Agy, opts),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("[TDQ:SUBAGENT]")
+        ));
+
+        match prev_gem {
+            Some(v) => std::env::set_var("ANTIGRAVITY_GEMINI_DIR", v),
+            None => std::env::remove_var("ANTIGRAVITY_GEMINI_DIR"),
+        }
         let _ = fs::remove_dir_all(&tmp);
     }
 }
