@@ -8,7 +8,7 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md:tdq-deep",
-    "ast_symbol_sha256": "5da05af55fde6591f92deb8e4ca469254f7dc07e5238e6f20e8a8581945863df",
+    "ast_symbol_sha256": "c8e2b3ed5d486c401dabad7815665b40fe3d0f6d2e4e199476886c44886d6dfb",
     "span_binding": {
       "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
       "line": 1,

@@ -6,11 +6,11 @@
   "status": "pass",
   "visualReview": "not-requested",
   "provenance": "current",
-  "deliveryReceiptId": "20de41a3-0145-4e0b-967e-6c9e68fc2491",
+  "deliveryReceiptId": "e43d440c-e29f-4bbe-8187-0b010764aaec",
   "artifact": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\search-and-archify.html",
-    "sha256": "b8c61b7c7b928309fe3c274247065ea51be1e87721553f9fef2c33758219f33e",
-    "bytes": 824633
+    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/optimization-report.html",
+    "sha256": "c1926fd94c2bf248f56cae4573a233eef4c1501654f6c8cc47a18b0f44107f9c",
+    "bytes": 931816
   },
   "state": {
     "detail": "read",
@@ -18,7 +18,7 @@
   },
   "chrome": {
     "status": "available",
-    "executable": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+    "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
   },
   "diagnostics": [],
   "containment": {
@@ -41,27 +41,27 @@
         "readerOverflow": null,
         "readerFit": "intrinsic-height",
         "ok": true,
-        "readerWidth": 1376,
-        "diagramWidth": 1346,
+        "readerWidth": 1219,
+        "diagramWidth": 1189,
         "pageComposition": {
           "bodyPaddingPx": 12,
           "headerPx": 78,
           "diagramChromePx": 78,
-          "svgPx": 470,
+          "svgPx": 720,
           "cardsPx": 0,
-          "viewBoxHeight": 470
+          "viewBoxHeight": 648
         },
-        "viewBoxWidth": 1347,
-        "minimumProjectedNodeTextPx": 7.994060876020787,
-        "minimumProjectedNonEdgeTextPx": 8.993318485523385,
-        "minimumProjectedEdgeTextPx": 7.994060876020787,
-        "minimumProjectedNodeText": "symbols",
+        "viewBoxWidth": 1070,
+        "minimumProjectedNodeTextPx": 8,
+        "minimumProjectedNonEdgeTextPx": 9,
+        "minimumProjectedEdgeTextPx": 8,
+        "minimumProjectedNodeText": "hợp lệ",
         "minimumProjectedNodeTextDetail": "edge",
         "minimumProjectedNodeTextOwner": {
           "kind": "edge",
-          "id": "s1",
-          "from": "lsp_tier",
-          "to": "bridge_cli"
+          "id": "o2",
+          "from": "validation",
+          "to": "machine"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -93,27 +93,27 @@
         "readerOverflow": null,
         "readerFit": "intrinsic-height",
         "ok": true,
-        "readerWidth": 1536,
-        "diagramWidth": 1506,
+        "readerWidth": 1276,
+        "diagramWidth": 1246,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 86,
           "diagramChromePx": 84,
-          "svgPx": 525,
+          "svgPx": 755,
           "cardsPx": 0,
-          "viewBoxHeight": 470
+          "viewBoxHeight": 648
         },
-        "viewBoxWidth": 1347,
+        "viewBoxWidth": 1070,
         "minimumProjectedNodeTextPx": 8,
         "minimumProjectedNonEdgeTextPx": 9,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "symbols",
+        "minimumProjectedNodeText": "hợp lệ",
         "minimumProjectedNodeTextDetail": "edge",
         "minimumProjectedNodeTextOwner": {
           "kind": "edge",
-          "id": "s1",
-          "from": "lsp_tier",
-          "to": "bridge_cli"
+          "id": "o2",
+          "from": "validation",
+          "to": "machine"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -145,27 +145,27 @@
         "readerOverflow": null,
         "readerFit": "intrinsic-height",
         "ok": true,
-        "readerWidth": 1856,
-        "diagramWidth": 1826,
+        "readerWidth": 1408,
+        "diagramWidth": 1378,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 86,
           "diagramChromePx": 84,
-          "svgPx": 637,
+          "svgPx": 835,
           "cardsPx": 0,
-          "viewBoxHeight": 470
+          "viewBoxHeight": 648
         },
-        "viewBoxWidth": 1347,
+        "viewBoxWidth": 1070,
         "minimumProjectedNodeTextPx": 8,
         "minimumProjectedNonEdgeTextPx": 9,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "symbols",
+        "minimumProjectedNodeText": "hợp lệ",
         "minimumProjectedNodeTextDetail": "edge",
         "minimumProjectedNodeTextOwner": {
           "kind": "edge",
-          "id": "s1",
-          "from": "lsp_tier",
-          "to": "bridge_cli"
+          "id": "o2",
+          "from": "validation",
+          "to": "machine"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -197,27 +197,27 @@
         "readerOverflow": null,
         "readerFit": "intrinsic-height",
         "ok": true,
-        "readerWidth": 1920,
-        "diagramWidth": 1870,
+        "readerWidth": 1867,
+        "diagramWidth": 1605,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 94,
-          "diagramChromePx": 94,
-          "svgPx": 652,
+          "diagramChromePx": 178,
+          "svgPx": 972,
           "cardsPx": 0,
-          "viewBoxHeight": 470
+          "viewBoxHeight": 648
         },
-        "viewBoxWidth": 1347,
+        "viewBoxWidth": 1070,
         "minimumProjectedNodeTextPx": 8,
         "minimumProjectedNonEdgeTextPx": 9,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "symbols",
+        "minimumProjectedNodeText": "hợp lệ",
         "minimumProjectedNodeTextDetail": "edge",
         "minimumProjectedNodeTextOwner": {
           "kind": "edge",
-          "id": "s1",
-          "from": "lsp_tier",
-          "to": "bridge_cli"
+          "id": "o2",
+          "from": "validation",
+          "to": "machine"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -225,11 +225,11 @@
         "hasNavigationDock": true,
         "legendDockIntersectionArea": 0,
         "dockStageIntersectionArea": 0,
-        "dockStageGap": 10,
+        "dockStageGap": 30.15625,
         "requiredDockStageGap": 10,
         "viewerChromeStageOk": true,
-        "viewerChromeReserve": 44,
-        "viewerChromeActive": true,
+        "viewerChromeReserve": 0,
+        "viewerChromeActive": false,
         "viewerChromeOk": true,
         "resolvedTheme": "light"
       }
@@ -302,27 +302,27 @@
         "readerOverflow": null,
         "readerFit": "intrinsic-height",
         "ok": true,
-        "readerWidth": 1376,
-        "diagramWidth": 1346,
+        "readerWidth": 1219,
+        "diagramWidth": 1189,
         "pageComposition": {
           "bodyPaddingPx": 12,
           "headerPx": 78,
           "diagramChromePx": 78,
-          "svgPx": 470,
+          "svgPx": 720,
           "cardsPx": 0,
-          "viewBoxHeight": 470
+          "viewBoxHeight": 648
         },
-        "viewBoxWidth": 1347,
-        "minimumProjectedNodeTextPx": 7.994060876020787,
-        "minimumProjectedNonEdgeTextPx": 8.993318485523385,
-        "minimumProjectedEdgeTextPx": 7.994060876020787,
-        "minimumProjectedNodeText": "symbols",
+        "viewBoxWidth": 1070,
+        "minimumProjectedNodeTextPx": 8,
+        "minimumProjectedNonEdgeTextPx": 9,
+        "minimumProjectedEdgeTextPx": 8,
+        "minimumProjectedNodeText": "hợp lệ",
         "minimumProjectedNodeTextDetail": "edge",
         "minimumProjectedNodeTextOwner": {
           "kind": "edge",
-          "id": "s1",
-          "from": "lsp_tier",
-          "to": "bridge_cli"
+          "id": "o2",
+          "from": "validation",
+          "to": "machine"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -354,27 +354,27 @@
         "readerOverflow": null,
         "readerFit": "intrinsic-height",
         "ok": true,
-        "readerWidth": 1536,
-        "diagramWidth": 1506,
+        "readerWidth": 1276,
+        "diagramWidth": 1246,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 86,
           "diagramChromePx": 84,
-          "svgPx": 525,
+          "svgPx": 755,
           "cardsPx": 0,
-          "viewBoxHeight": 470
+          "viewBoxHeight": 648
         },
-        "viewBoxWidth": 1347,
+        "viewBoxWidth": 1070,
         "minimumProjectedNodeTextPx": 8,
         "minimumProjectedNonEdgeTextPx": 9,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "symbols",
+        "minimumProjectedNodeText": "hợp lệ",
         "minimumProjectedNodeTextDetail": "edge",
         "minimumProjectedNodeTextOwner": {
           "kind": "edge",
-          "id": "s1",
-          "from": "lsp_tier",
-          "to": "bridge_cli"
+          "id": "o2",
+          "from": "validation",
+          "to": "machine"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -406,27 +406,27 @@
         "readerOverflow": null,
         "readerFit": "intrinsic-height",
         "ok": true,
-        "readerWidth": 1856,
-        "diagramWidth": 1826,
+        "readerWidth": 1408,
+        "diagramWidth": 1378,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 86,
           "diagramChromePx": 84,
-          "svgPx": 637,
+          "svgPx": 835,
           "cardsPx": 0,
-          "viewBoxHeight": 470
+          "viewBoxHeight": 648
         },
-        "viewBoxWidth": 1347,
+        "viewBoxWidth": 1070,
         "minimumProjectedNodeTextPx": 8,
         "minimumProjectedNonEdgeTextPx": 9,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "symbols",
+        "minimumProjectedNodeText": "hợp lệ",
         "minimumProjectedNodeTextDetail": "edge",
         "minimumProjectedNodeTextOwner": {
           "kind": "edge",
-          "id": "s1",
-          "from": "lsp_tier",
-          "to": "bridge_cli"
+          "id": "o2",
+          "from": "validation",
+          "to": "machine"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -458,27 +458,27 @@
         "readerOverflow": null,
         "readerFit": "intrinsic-height",
         "ok": true,
-        "readerWidth": 1920,
-        "diagramWidth": 1870,
+        "readerWidth": 1867,
+        "diagramWidth": 1605,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 94,
-          "diagramChromePx": 94,
-          "svgPx": 652,
+          "diagramChromePx": 178,
+          "svgPx": 972,
           "cardsPx": 0,
-          "viewBoxHeight": 470
+          "viewBoxHeight": 648
         },
-        "viewBoxWidth": 1347,
+        "viewBoxWidth": 1070,
         "minimumProjectedNodeTextPx": 8,
         "minimumProjectedNonEdgeTextPx": 9,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "symbols",
+        "minimumProjectedNodeText": "hợp lệ",
         "minimumProjectedNodeTextDetail": "edge",
         "minimumProjectedNodeTextOwner": {
           "kind": "edge",
-          "id": "s1",
-          "from": "lsp_tier",
-          "to": "bridge_cli"
+          "id": "o2",
+          "from": "validation",
+          "to": "machine"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -486,11 +486,11 @@
         "hasNavigationDock": true,
         "legendDockIntersectionArea": 0,
         "dockStageIntersectionArea": 0,
-        "dockStageGap": 10,
+        "dockStageGap": 30.15625,
         "requiredDockStageGap": 10,
         "viewerChromeStageOk": true,
-        "viewerChromeReserve": 44,
-        "viewerChromeActive": true,
+        "viewerChromeReserve": 0,
+        "viewerChromeActive": false,
         "viewerChromeOk": true,
         "resolvedTheme": "light"
       }
@@ -515,27 +515,27 @@
         "readerOverflow": null,
         "readerFit": "intrinsic-height",
         "ok": true,
-        "readerWidth": 1376,
-        "diagramWidth": 1346,
+        "readerWidth": 1219,
+        "diagramWidth": 1189,
         "pageComposition": {
           "bodyPaddingPx": 12,
           "headerPx": 78,
           "diagramChromePx": 78,
-          "svgPx": 470,
+          "svgPx": 720,
           "cardsPx": 0,
-          "viewBoxHeight": 470
+          "viewBoxHeight": 648
         },
-        "viewBoxWidth": 1347,
-        "minimumProjectedNodeTextPx": 7.994060876020787,
-        "minimumProjectedNonEdgeTextPx": 8.993318485523385,
-        "minimumProjectedEdgeTextPx": 7.994060876020787,
-        "minimumProjectedNodeText": "symbols",
+        "viewBoxWidth": 1070,
+        "minimumProjectedNodeTextPx": 8,
+        "minimumProjectedNonEdgeTextPx": 9,
+        "minimumProjectedEdgeTextPx": 8,
+        "minimumProjectedNodeText": "hợp lệ",
         "minimumProjectedNodeTextDetail": "edge",
         "minimumProjectedNodeTextOwner": {
           "kind": "edge",
-          "id": "s1",
-          "from": "lsp_tier",
-          "to": "bridge_cli"
+          "id": "o2",
+          "from": "validation",
+          "to": "machine"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -567,27 +567,27 @@
         "readerOverflow": null,
         "readerFit": "intrinsic-height",
         "ok": true,
-        "readerWidth": 1536,
-        "diagramWidth": 1506,
+        "readerWidth": 1276,
+        "diagramWidth": 1246,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 86,
           "diagramChromePx": 84,
-          "svgPx": 525,
+          "svgPx": 755,
           "cardsPx": 0,
-          "viewBoxHeight": 470
+          "viewBoxHeight": 648
         },
-        "viewBoxWidth": 1347,
+        "viewBoxWidth": 1070,
         "minimumProjectedNodeTextPx": 8,
         "minimumProjectedNonEdgeTextPx": 9,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "symbols",
+        "minimumProjectedNodeText": "hợp lệ",
         "minimumProjectedNodeTextDetail": "edge",
         "minimumProjectedNodeTextOwner": {
           "kind": "edge",
-          "id": "s1",
-          "from": "lsp_tier",
-          "to": "bridge_cli"
+          "id": "o2",
+          "from": "validation",
+          "to": "machine"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -619,27 +619,27 @@
         "readerOverflow": null,
         "readerFit": "intrinsic-height",
         "ok": true,
-        "readerWidth": 1856,
-        "diagramWidth": 1826,
+        "readerWidth": 1408,
+        "diagramWidth": 1378,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 86,
           "diagramChromePx": 84,
-          "svgPx": 637,
+          "svgPx": 835,
           "cardsPx": 0,
-          "viewBoxHeight": 470
+          "viewBoxHeight": 648
         },
-        "viewBoxWidth": 1347,
+        "viewBoxWidth": 1070,
         "minimumProjectedNodeTextPx": 8,
         "minimumProjectedNonEdgeTextPx": 9,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "symbols",
+        "minimumProjectedNodeText": "hợp lệ",
         "minimumProjectedNodeTextDetail": "edge",
         "minimumProjectedNodeTextOwner": {
           "kind": "edge",
-          "id": "s1",
-          "from": "lsp_tier",
-          "to": "bridge_cli"
+          "id": "o2",
+          "from": "validation",
+          "to": "machine"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -671,27 +671,27 @@
         "readerOverflow": null,
         "readerFit": "intrinsic-height",
         "ok": true,
-        "readerWidth": 1920,
-        "diagramWidth": 1870,
+        "readerWidth": 1867,
+        "diagramWidth": 1605,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 94,
-          "diagramChromePx": 94,
-          "svgPx": 652,
+          "diagramChromePx": 178,
+          "svgPx": 972,
           "cardsPx": 0,
-          "viewBoxHeight": 470
+          "viewBoxHeight": 648
         },
-        "viewBoxWidth": 1347,
+        "viewBoxWidth": 1070,
         "minimumProjectedNodeTextPx": 8,
         "minimumProjectedNonEdgeTextPx": 9,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "symbols",
+        "minimumProjectedNodeText": "hợp lệ",
         "minimumProjectedNodeTextDetail": "edge",
         "minimumProjectedNodeTextOwner": {
           "kind": "edge",
-          "id": "s1",
-          "from": "lsp_tier",
-          "to": "bridge_cli"
+          "id": "o2",
+          "from": "validation",
+          "to": "machine"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -699,11 +699,11 @@
         "hasNavigationDock": true,
         "legendDockIntersectionArea": 0,
         "dockStageIntersectionArea": 0,
-        "dockStageGap": 10,
+        "dockStageGap": 30.15625,
         "requiredDockStageGap": 10,
         "viewerChromeStageOk": true,
-        "viewerChromeReserve": 44,
-        "viewerChromeActive": true,
+        "viewerChromeReserve": 0,
+        "viewerChromeActive": false,
         "viewerChromeOk": true,
         "resolvedTheme": "light"
       }
@@ -715,7 +715,7 @@
     "contactSheet": null
   },
   "sidecars": {
-    "receipt": "search-and-archify.browser-check.json",
+    "receipt": "optimization-report.browser-check.json",
     "files": []
   }
 }

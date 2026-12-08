@@ -5,16 +5,16 @@
   "status": "pass",
   "type": "architecture",
   "quality": "showcase",
-  "startedAt": "2026-12-07T16:57:34.498Z",
+  "startedAt": "2026-12-08T05:48:07.031Z",
   "specification": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\models\\runtime-verification.json",
+    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/runtime-verification.json",
     "sha256": "6cdfbc0286fe2098905d2ca3fc35f267482d34a17e2148faed1971d93cd0e90e",
     "bytes": 4891
   },
   "artifact": {
-    "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.html",
-    "sha256": "1baa8767763441c77436fba4151fe3ec992831404dceae7643a23b0548bc679a",
-    "bytes": 822816
+    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/runtime-verification.html",
+    "sha256": "11e78f619b190571907e15d748547e6332bd1a118705f0792393d51e4d825518",
+    "bytes": 933655
   },
   "stages": {
     "validate": {
@@ -23,16 +23,16 @@
       "durationMs": null,
       "execution": "embedded-in-deliver",
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\25328_1796662640494\\node.EXE",
-        "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
+        "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
+        "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "deliver",
         "architecture",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\models\\runtime-verification.json",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/runtime-verification.json",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/runtime-verification.html",
         "--quality",
         "showcase",
         "--repo-root",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity",
         "--json"
       ],
       "receipt": {
@@ -56,35 +56,35 @@
     "deliver": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 510,
+      "durationMs": 211,
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\25328_1796662640494\\node.EXE",
-        "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
+        "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
+        "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "deliver",
         "architecture",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\models\\runtime-verification.json",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/runtime-verification.json",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/runtime-verification.html",
         "--quality",
         "showcase",
         "--repo-root",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity",
         "--json"
       ],
       "receipt": {
         "schemaVersion": 1,
-        "receiptId": "a9db1459-4e99-4f01-adbf-978dc1fffa67",
+        "receiptId": "ddaa1f96-4a28-41ff-ba5b-509c47996b72",
         "ok": true,
         "command": "deliver",
         "type": "architecture",
-        "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\models\\runtime-verification.json",
-        "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.html",
+        "input": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/runtime-verification.json",
+        "output": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/runtime-verification.html",
         "specification": {
           "sha256": "6cdfbc0286fe2098905d2ca3fc35f267482d34a17e2148faed1971d93cd0e90e",
           "bytes": 4891
         },
         "artifact": {
-          "sha256": "1baa8767763441c77436fba4151fe3ec992831404dceae7643a23b0548bc679a",
-          "bytes": 822816
+          "sha256": "11e78f619b190571907e15d748547e6332bd1a118705f0792393d51e4d825518",
+          "bytes": 933655
         },
         "validation": {
           "checksPassed": 9,
@@ -111,12 +111,13 @@
                 "zh-TW",
                 "es",
                 "ko",
-                "ar"
+                "ar",
+                "ru"
               ]
             },
             "supportedFixes": [
               "Supply meta.translations for this locale.",
-              "Use a bundled locale: en, zh-CN, zh-TW, es, ko, ar."
+              "Use a bundled locale: en, zh-CN, zh-TW, es, ko, ar, ru."
             ]
           }
         ],
@@ -137,20 +138,20 @@
     "check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 216,
+      "durationMs": 102,
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\25328_1796662640494\\node.EXE",
-        "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
+        "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
+        "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "check",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/runtime-verification.html",
         "--require-provenance"
       ],
       "receipt": {
         "ok": true,
-        "file": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.html",
+        "file": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/runtime-verification.html",
         "artifact": {
-          "sha256": "1baa8767763441c77436fba4151fe3ec992831404dceae7643a23b0548bc679a",
-          "bytes": 822816
+          "sha256": "11e78f619b190571907e15d748547e6332bd1a118705f0792393d51e4d825518",
+          "bytes": 933655
         },
         "checks": [
           {
@@ -291,18 +292,18 @@
           "issues": []
         },
         "provenance": "current",
-        "deliveryReceiptId": "a9db1459-4e99-4f01-adbf-978dc1fffa67"
+        "deliveryReceiptId": "ddaa1f96-4a28-41ff-ba5b-509c47996b72"
       }
     },
     "browser-check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 1688,
+      "durationMs": 1480,
       "command": [
-        "C:\\Users\\admin\\AppData\\Local\\fnm_multishells\\25328_1796662640494\\node.EXE",
-        "C:\\Users\\admin\\Documents\\archify\\archify\\bin\\archify.mjs",
+        "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
+        "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "browser-check",
-        "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/runtime-verification.html",
         "--json",
         "--require-provenance"
       ],
@@ -315,11 +316,11 @@
         "status": "pass",
         "visualReview": "not-requested",
         "provenance": "current",
-        "deliveryReceiptId": "a9db1459-4e99-4f01-adbf-978dc1fffa67",
+        "deliveryReceiptId": "ddaa1f96-4a28-41ff-ba5b-509c47996b72",
         "artifact": {
-          "path": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.html",
-          "sha256": "1baa8767763441c77436fba4151fe3ec992831404dceae7643a23b0548bc679a",
-          "bytes": 822816
+          "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/runtime-verification.html",
+          "sha256": "11e78f619b190571907e15d748547e6332bd1a118705f0792393d51e4d825518",
+          "bytes": 933655
         },
         "state": {
           "detail": "read",
@@ -327,7 +328,7 @@
         },
         "chrome": {
           "status": "available",
-          "executable": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+          "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
         },
         "diagnostics": [],
         "containment": {
@@ -362,7 +363,7 @@
               },
               "viewBoxWidth": 1070,
               "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 10.5,
               "minimumProjectedEdgeTextPx": 8,
               "minimumProjectedNodeText": "đối chiếu",
               "minimumProjectedNodeTextDetail": "edge",
@@ -414,7 +415,7 @@
               },
               "viewBoxWidth": 1070,
               "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 10.5,
               "minimumProjectedEdgeTextPx": 8,
               "minimumProjectedNodeText": "đối chiếu",
               "minimumProjectedNodeTextDetail": "edge",
@@ -466,7 +467,7 @@
               },
               "viewBoxWidth": 1070,
               "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 10.5,
               "minimumProjectedEdgeTextPx": 8,
               "minimumProjectedNodeText": "đối chiếu",
               "minimumProjectedNodeTextDetail": "edge",
@@ -518,7 +519,7 @@
               },
               "viewBoxWidth": 1070,
               "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 10.5,
               "minimumProjectedEdgeTextPx": 8,
               "minimumProjectedNodeText": "đối chiếu",
               "minimumProjectedNodeTextDetail": "edge",
@@ -623,7 +624,7 @@
               },
               "viewBoxWidth": 1070,
               "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 10.5,
               "minimumProjectedEdgeTextPx": 8,
               "minimumProjectedNodeText": "đối chiếu",
               "minimumProjectedNodeTextDetail": "edge",
@@ -675,7 +676,7 @@
               },
               "viewBoxWidth": 1070,
               "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 10.5,
               "minimumProjectedEdgeTextPx": 8,
               "minimumProjectedNodeText": "đối chiếu",
               "minimumProjectedNodeTextDetail": "edge",
@@ -727,7 +728,7 @@
               },
               "viewBoxWidth": 1070,
               "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 10.5,
               "minimumProjectedEdgeTextPx": 8,
               "minimumProjectedNodeText": "đối chiếu",
               "minimumProjectedNodeTextDetail": "edge",
@@ -779,7 +780,7 @@
               },
               "viewBoxWidth": 1070,
               "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 10.5,
               "minimumProjectedEdgeTextPx": 8,
               "minimumProjectedNodeText": "đối chiếu",
               "minimumProjectedNodeTextDetail": "edge",
@@ -836,7 +837,7 @@
               },
               "viewBoxWidth": 1070,
               "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 10.5,
               "minimumProjectedEdgeTextPx": 8,
               "minimumProjectedNodeText": "đối chiếu",
               "minimumProjectedNodeTextDetail": "edge",
@@ -888,7 +889,7 @@
               },
               "viewBoxWidth": 1070,
               "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 10.5,
               "minimumProjectedEdgeTextPx": 8,
               "minimumProjectedNodeText": "đối chiếu",
               "minimumProjectedNodeTextDetail": "edge",
@@ -940,7 +941,7 @@
               },
               "viewBoxWidth": 1070,
               "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 10.5,
               "minimumProjectedEdgeTextPx": 8,
               "minimumProjectedNodeText": "đối chiếu",
               "minimumProjectedNodeTextDetail": "edge",
@@ -992,7 +993,7 @@
               },
               "viewBoxWidth": 1070,
               "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 10.5,
               "minimumProjectedEdgeTextPx": 8,
               "minimumProjectedNodeText": "đối chiếu",
               "minimumProjectedNodeTextDetail": "edge",
@@ -1051,23 +1052,50 @@
           "zh-TW",
           "es",
           "ko",
-          "ar"
+          "ar",
+          "ru"
         ]
       },
       "supportedFixes": [
         "Supply meta.translations for this locale.",
-        "Use a bundled locale: en, zh-CN, zh-TW, es, ko, ar."
+        "Use a bundled locale: en, zh-CN, zh-TW, es, ko, ar, ru."
       ]
     }
   ],
   "evidence": {
-    "receipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.finalize.json",
-    "summaryReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.finalize-summary.json",
-    "browserCheckReceipt": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.browser-check.json"
+    "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/runtime-verification.finalize.json",
+    "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/runtime-verification.finalize-summary.json",
+    "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/runtime-verification.browser-check.json"
   },
   "visualReview": "not-requested",
-  "finishedAt": "2026-12-07T16:57:37.470Z",
-  "durationMs": 2971,
+  "repositoryReferences": {
+    "status": "not-declared",
+    "count": 0,
+    "guidance": "For a repository diagram, pin meta.repository and cite the source ranges on its primary elements, then rerun finalize."
+  },
+  "codeAnalysisOffer": {
+    "action": "offer-code-analysis",
+    "reason": "Archify’s built-in Architecture Diagnosis adds component findings, a radial star map, and a rotatable 3D view of repository dependencies.",
+    "instruction": "Use the referenced pitch once per repository and wait for consent before starting.",
+    "dependencies": "installed",
+    "diagramButton": false,
+    "quality": "showcase",
+    "start": {
+      "argv": [
+        "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
+        "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
+        "start",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity",
+        "--ir",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/runtime-verification.json",
+        "--quality",
+        "showcase"
+      ]
+    },
+    "reference": "references/delivery-contract.md#architecture-diagnosis-offer"
+  },
+  "finishedAt": "2026-12-08T05:48:08.935Z",
+  "durationMs": 1903,
   "update": {
     "status": "unavailable",
     "installedVersion": null,

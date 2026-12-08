@@ -1,0 +1,316 @@
+{
+  "schema_version": "1.0",
+  "title": "Chuẩn Trình bày Tự nhiên Tự động & Mở rộng Theo Mục (TDQ-Workflow)",
+  "evidence_kind": "working-tree",
+  "request_slug": "2026-12-08-1231-natural-chat-presentation-standards",
+  "max_depth": 4,
+  "meta": {
+    "legend": {
+      "entries": [
+        { "key": "before", "label": "Trước nâng cấp (Chat đậm thuật ngữ)" },
+        { "key": "after", "label": "Sau nâng cấp (Tự động tự nhiên + Mở rộng 3 tầng)" }
+      ]
+    }
+  },
+  "root_flows": [
+    "n_before_chat_gap",
+    "n_after_pres_arch"
+  ],
+  "nodes": {
+    "n_before_chat_gap": {
+      "node_id": "n_before_chat_gap",
+      "title": "Trước Nâng cấp: Khoảng Trống Giữa Tài liệu Chuẩn và Lời Trình bày Chat",
+      "view_group": "before",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "tech_stack": [
+        "R16/R18 File Linter (chỉ kiểm file .md)",
+        "4 Skills trình bày (chỉ nhắc 1 dòng chung chung)",
+        "Chat Reply thiếu khối mở rộng"
+      ],
+      "algorithm": "Agent viết xong Spec/Plan/Report trên đĩa -> khi tóm tắt ra khung chat, thiếu quy trình chuyển đổi cụ thể và thiếu khối mở rộng nên Agent sao chép trực tiếp đường dẫn, tên hàm, mã luật vào chat -> người dùng phải nhắn yêu cầu giải thích lại dễ hiểu hơn.",
+      "natural_explanation": {
+        "summary": "Trước đợt nâng cấp này, quy trình chỉ kiểm tra độ dễ đọc trên tệp lưu trữ chứ chưa có quy chuẩn chuyển ngữ cho tin nhắn chat nên người dùng vẫn phải nhắn nhờ giải thích lại.",
+        "what_goes_where": "Xảy ra tại bước trình bày cuối các pha luồng nhanh, đặc tả, kế hoạch, báo cáo và điều tra trong bộ kỹ năng TDQ.",
+        "why_it_exists": "Giải thích vì sao báo cáo trên đĩa đạt chuẩn nhưng tin nhắn chat gửi người dùng vẫn nặng thuật ngữ lập trình.",
+        "edge_cases": [
+          "Model nhẹ dễ quay lại văn phong kỹ thuật khi chỉ có một câu nhắc chung chung mà thiếu bảng dịch thuật ngữ và ví dụ đúng sai."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Báo cáo, đặc tả hoặc kế hoạch kỹ thuật nhiều mã hiệu"],
+        "outputs": ["Tin nhắn chat dài, trộn tên tệp, mã cờ, mã luật nội bộ và không có mục gợi ý hỏi sâu"],
+        "side_effects": ["Phát sinh thêm lượt nhắn yêu cầu giải thích lại cho tự nhiên dễ hiểu hơn"]
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/research/2026-12-08-1231-natural-chat-presentation-standards.md",
+          "line": 1,
+          "end_line": 35
+        }
+      ],
+      "reused_by": ["n_before_chat_gap"],
+      "sub_flow": {
+        "slice_id": "slice_before_gap",
+        "max_cols": 2,
+        "steps": [
+          {
+            "step_id": "step_b_jargon",
+            "label": "Chép Thẳng Thuật Ngữ Vào Chat",
+            "summary": "Thiếu quy trình dịch thuật ngữ và ví dụ đúng sai nên Agent thả trần tên tệp và mã lỗi.",
+            "col": 0,
+            "lane": "error",
+            "target_node_id": "n_before_jargon_detail"
+          },
+          {
+            "step_id": "step_b_nomenu",
+            "label": "Không Có Khối Mở Rộng Theo Mục",
+            "summary": "Thiếu danh mục đánh số ở cuối khiến Agent dồn hết chi tiết kỹ thuật vào lượt đầu.",
+            "col": 1,
+            "lane": "branch",
+            "target_node_id": "n_before_nomenu_detail"
+          }
+        ],
+        "edges": [
+          { "from": "step_b_jargon", "to": "step_b_nomenu", "label": "Buộc người dùng hỏi lại" }
+        ]
+      }
+    },
+    "n_before_jargon_detail": {
+      "node_id": "n_before_jargon_detail",
+      "title": "Trước Nâng cấp — Thiếu Quy trình Chuyển đổi Cho Model Yếu",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md",
+        "skills/tdq-qc-report/SKILL.md"
+      ],
+      "algorithm": "Các skill cũ chỉ nhắc viết tự nhiên trong một câu ngắn, thiếu quy trình 4 bước, bảng dịch thuật ngữ và cặp ví dụ Đúng/Sai theo Soul Principle 3.",
+      "natural_explanation": {
+        "summary": "Chỉ dẫn cũ chỉ nêu lệnh cấm chung chung mà không chỉ rõ cách thay tên tệp, mã cờ hay mã luật sang lời nói đời thường.",
+        "what_goes_where": "Nằm trong tệp luật quy trình sâu và bốn tệp kỹ năng trình bày pha.",
+        "why_it_exists": "Chứng minh cần một nguồn chuẩn trung tâm có bước làm rõ ràng cho mọi mức độ mô hình.",
+        "edge_cases": [
+          "Những cụm mã nội bộ như R14, R18 hay DELEGATE_EXIT dễ lọt thẳng vào lời giải thích chính."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Nội dung kỹ thuật ở Vùng 2 của tài liệu"],
+        "outputs": ["Tóm tắt chat vẫn giữ nguyên mã lỗi, tên hàm và tên tệp"],
+        "side_effects": ["Người dùng tốn nhiều sức lọc ý chính để ra quyết định"]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md",
+          "line": 27,
+          "end_line": 32
+        }
+      ],
+      "reused_by": ["n_before_chat_gap"]
+    },
+    "n_before_nomenu_detail": {
+      "node_id": "n_before_nomenu_detail",
+      "title": "Trước Nâng cấp — Dồn Chi tiết Một Lượt Vì Thiếu Đường Mở Rộng",
+      "view_group": "before",
+      "depth": 2,
+      "tech_stack": [
+        "skills/tdq-qc-report/references/report-template.md",
+        "skills/tdq-spec/SKILL.md",
+        "skills/tdq-plan/SKILL.md"
+      ],
+      "algorithm": "Không có danh sách 3–5 mục đánh số ở cuối tin nhắn nên Agent phải chọn giữa việc dồn hết chi tiết kỹ thuật vào lượt đầu hoặc tóm quá sơ sài.",
+      "natural_explanation": {
+        "summary": "Thiếu khối gợi ý mở rộng khiến người dùng không biết có những mảng nào để hỏi thêm và buộc AI phải xả toàn bộ chi tiết ngay từ đầu.",
+        "what_goes_where": "Xảy ra tại các cổng duyệt luồng nhanh, đặc tả, kế hoạch và báo cáo cuối.",
+        "why_it_exists": "Đặt lý do cho mô hình mở rộng lũy tiến 3 tầng kèm giải thích 2 lớp.",
+        "edge_cases": [
+          "Cần tách bạch rành mạch giữa danh sách số mục hỏi thêm và câu hỏi duyệt/commit ở cuối."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Kết quả hoàn tất của một pha TDQ"],
+        "outputs": ["Tin nhắn dài không có điểm neo mở rộng theo nhu cầu"],
+        "side_effects": ["Người dùng phải tự gõ câu hỏi lại để hiểu đúng phần mình quan tâm"]
+      },
+      "sources": [
+        {
+          "path": "skills/tdq-qc-report/references/report-template.md",
+          "line": 14,
+          "end_line": 25
+        }
+      ],
+      "reused_by": ["n_before_chat_gap"]
+    },
+    "n_after_pres_arch": {
+      "node_id": "n_after_pres_arch",
+      "title": "Sau Nâng cấp: Hệ thống Chuẩn Trình bày Tự nhiên 3 Tầng (TDQ-PRES)",
+      "view_group": "after",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "tech_stack": [
+        "skills/tdq-qc-report/references/presentation-standards.md (3,196 tok)",
+        "2 Rules (AGENTS.md 2,484 B) + 4 Skills + 3 Templates",
+        "tests/test_presentation_standards.py + Master Portal"
+      ],
+      "algorithm": "Tài liệu kỹ thuật -> Quy trình 4 bước (TDQ-PRES-1..6: BLUF -> Dịch thuật ngữ -> Gom 3–5 nhóm + Mermaid + Giữ nguyên rủi ro -> Khối 3–5 mục mở rộng + Link Tầng 3) -> Người dùng nhắn số mục để xem giải thích 2 lớp (Layer 2a đời thường trước, Layer 2b mã nguồn khi hỏi).",
+      "natural_explanation": {
+        "summary": "Toàn bộ năm ngữ cảnh trình bày chính của TDQ-Workflow nay tự động chuyển báo cáo kỹ thuật sang ngôn ngữ tự nhiên kèm khối ba đến năm mục mở rộng ở cuối và đã được khóa bằng kiểm thử hợp đồng tự động.",
+        "what_goes_where": "Nguồn chuẩn gốc đặt tại tệp presentation-standards.md, liên kết đồng bộ qua hai tệp luật, bốn kỹ năng, ba mẫu tài liệu, ba khóa token, bộ kiểm thử hợp đồng mới và Bản đồ Kiến trúc Tổng thể.",
+        "why_it_exists": "Loại bỏ nhu cầu nhắn nhờ giải thích lại, giúp người dùng ra quyết định nhanh trong 30 giây và chỉ đi sâu đúng mục mình muốn.",
+        "edge_cases": [
+          "AGENTS.md giữ an toàn ở 2,484 byte (<= 2,500 byte), toàn bộ 12 tệp tham chiếu đạt dưới 3,500 token và 0 lỗi kiểm tra ngôn ngữ."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Đặc tả, kế hoạch, báo cáo hoặc kết quả điều tra trong 5 ngữ cảnh TDQ"],
+        "outputs": ["Tin nhắn chat tự nhiên 3 tầng kèm khối 3–5 mục mở rộng và đường dẫn hồ sơ song song"],
+        "side_effects": ["Đồng bộ 0 sai lệch giữa kho nguồn, gói plugin, khóa token và Master Portal"]
+      },
+      "sources": [
+        {
+          "path": "skills/tdq-qc-report/references/presentation-standards.md",
+          "line": 1,
+          "end_line": 115
+        }
+      ],
+      "reused_by": ["n_after_pres_arch"],
+      "sub_flow": {
+        "slice_id": "slice_after_pres",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "step_a_ssot",
+            "label": "Nguồn Chuẩn Gốc 6 Quy Tắc",
+            "summary": "Tạo presentation-standards.md (3,196 tok) đủ 3 phần Soul, bảng dịch và ví dụ Đúng/Sai.",
+            "col": 0,
+            "lane": "main",
+            "target_node_id": "n_after_ssot_detail"
+          },
+          {
+            "step_id": "step_a_wiring",
+            "label": "Gắn 2 Luật, 4 Skill & 3 Mẫu",
+            "summary": "AGENTS.md 2,484 B, 0 drift 2 cây skill và 0 lỗi i18n trên 10 tệp.",
+            "col": 1,
+            "lane": "main",
+            "target_node_id": "n_after_wiring_detail"
+          },
+          {
+            "step_id": "step_a_verify",
+            "label": "Khóa Token, Test & Master Portal",
+            "summary": "12/12 khóa token PASS, kiểm thử hợp đồng PASS và Master Portal current.",
+            "col": 2,
+            "lane": "branch",
+            "target_node_id": "n_after_verify_detail"
+          }
+        ],
+        "edges": [
+          { "from": "step_a_ssot", "to": "step_a_wiring", "label": "Tham chiếu thống nhất" },
+          { "from": "step_a_wiring", "to": "step_a_verify", "label": "Kiểm định tự động PASS" }
+        ]
+      }
+    },
+    "n_after_ssot_detail": {
+      "node_id": "n_after_ssot_detail",
+      "title": "Nguồn Chuẩn Gốc — presentation-standards.md (3,196 tokens)",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "skills/tdq-qc-report/references/presentation-standards.md",
+        "ISO 24495-1 · BLUF/Minto Pyramid · Progressive Disclosure"
+      ],
+      "algorithm": "Cài đặt đầy đủ 6 chuẩn TDQ-PRES-1..6, quy trình 4 bước chuyển đổi, bảng dịch 5 nhóm thuật ngữ cấm, khuôn khối Muốn hiểu sâu thêm? (3–5 mục), giao thức trả lời 2 lớp Layer 2a/2b, khuôn 5 ngữ cảnh và ví dụ RIGHT/WRONG.",
+      "natural_explanation": {
+        "summary": "Tài liệu chuẩn mới hoàn thiện cẩm nang chuyển ngữ tự động và mở rộng theo mục cho mọi mô hình mà vẫn nằm gọn dưới giới hạn 3.500 token.",
+        "what_goes_where": "Lưu tại skills/tdq-qc-report/references/presentation-standards.md và sao chép khớp từng byte sang gói plugin.",
+        "why_it_exists": "Tránh nhồi lặp chỉ dẫn vào nhiều tệp luật và tạo một điểm bảo trì duy nhất.",
+        "edge_cases": [
+          "Đạt 0 dòng tiếng Việt lọt qua i18n_check.py nhờ đánh dấu chính xác các chuỗi mẫu tiếng Việt hiển thị user."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Khung tài liệu kỹ thuật của bất kỳ pha TDQ nào"],
+        "outputs": ["Khuôn tin nhắn chat 3 tầng rõ ràng, tự nhiên và có 3–5 mục gợi ý mở rộng"],
+        "side_effects": ["Đồng bộ hoàn toàn với khóa ngân sách token (3,196 <= 3,500 tokens)"]
+      },
+      "sources": [
+        {
+          "path": "skills/tdq-qc-report/references/presentation-standards.md",
+          "line": 1,
+          "end_line": 115
+        }
+      ],
+      "reused_by": ["n_after_pres_arch"]
+    },
+    "n_after_wiring_detail": {
+      "node_id": "n_after_wiring_detail",
+      "title": "Tích hợp — 2 Luật Nền, 4 Kỹ năng & 3 Mẫu (0 Drift)",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "plugins/tdq-workflow-agy/rules/{AGENTS,domain-deep-workflow}.md",
+        "skills/{tdq-deep,tdq-spec,tdq-plan,tdq-qc-report}/SKILL.md",
+        "references/{report,spec,plan}-template.md"
+      ],
+      "algorithm": "Cập nhật Invariant 6 trong AGENTS.md (2,484 B <= 2,500 B), nâng cấp mục 3 domain-deep-workflow.md và nối 4 skill cùng 3 template sang presentation-standards.md ở cả kho gốc lẫn gói plugin.",
+      "natural_explanation": {
+        "summary": "Tất cả năm điểm trình bày chính trong TDQ đều đã nối trực tiếp tới chuẩn mới mà không vượt ngân sách luôn nạp và không phá quy tắc cấm bật popup duyệt.",
+        "what_goes_where": "Hai tệp luật nền và bảy cặp tệp kỹ năng/mẫu đồng bộ giữa kho gốc với thư mục plugin.",
+        "why_it_exists": "Bảo đảm chuẩn mới tự động chạy ở mọi pha từ luồng nhanh tới báo cáo cuối.",
+        "edge_cases": [
+          "Toàn bộ 5 SKILL.md đều dưới 100 dòng và diff giữa hai cây skill bằng 0."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Ngân sách always-on <= 5,000 B và 5 ngữ cảnh TDQ"],
+        "outputs": ["AGENTS.md 2,484 B, 0 drift plugin và 0 lỗi i18n trên 10 tệp"],
+        "side_effects": ["Plugin hợp lệ qua agy plugin validate --strict với 0 findings"]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
+          "line": 16,
+          "end_line": 22
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md",
+          "line": 27,
+          "end_line": 32
+        }
+      ],
+      "reused_by": ["n_after_pres_arch"]
+    },
+    "n_after_verify_detail": {
+      "node_id": "n_after_verify_detail",
+      "title": "Kiểm chứng — Khóa Token, Test Hợp đồng & Master Portal",
+      "view_group": "after",
+      "depth": 2,
+      "tech_stack": [
+        "tests/test_presentation_standards.py",
+        "docs/tdq/token-budget.json",
+        "docs/tdq/models/registry/nodes/{sys_skills_qc_setup,sys_rules_core}.json"
+      ],
+      "algorithm": "Cập nhật 3 bản khóa token cho 12 file tham chiếu, chạy TDD Red -> Green trên test_presentation_standards.py, kiểm hồi quy R16/R17/R18 + budget + meta-gate, và đồng bộ Master Registry qua tdq archify sync-master.",
+      "natural_explanation": {
+        "summary": "Bộ kiểm thử hợp đồng mới chuyển từ 4 lỗi Đỏ sang 100% Xanh, toàn bộ khóa token và Bản đồ Kiến trúc Tổng thể đều đạt trạng thái mới nhất.",
+        "what_goes_where": "Tệp kiểm thử hợp đồng mới, ba tệp khóa ngân sách token và hai nút kiến trúc lõi trong Master Portal.",
+        "why_it_exists": "Khóa chặt chuẩn trình bày bằng lệnh tự động để không bị trôi lệch ở các bản cập nhật sau.",
+        "edge_cases": [
+          "Kiểm tra sạch 0 tệp .pyc dưới plugin và 0 thay đổi mã nguồn linter Python/Rust."
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Toàn bộ tệp đã tạo/cập nhật trong T1.1–T2.3"],
+        "outputs": ["100% test hợp đồng & hồi quy PASS, 0 findings token_budget, Master Portal status=current"],
+        "side_effects": ["Hoàn tất đủ 6/6 tiêu chí DoD Q1–Q6 mức QC full"]
+      },
+      "sources": [
+        {
+          "path": "tests/test_presentation_standards.py",
+          "line": 1,
+          "end_line": 120
+        }
+      ],
+      "reused_by": ["n_after_pres_arch"]
+    }
+  }
+}

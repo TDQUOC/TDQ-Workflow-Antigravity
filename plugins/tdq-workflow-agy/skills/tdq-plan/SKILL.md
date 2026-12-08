@@ -23,7 +23,7 @@ description: Ground and convert an approved TDQ spec into a verified checkbox pl
 5. **Compute URLs & Finish Phase:**
    - Run `tdq doc url <plan> <spec>` and `tdq finish --files <plan> --log "Completed plan" --phase plan`.
 6. **Present in Plain Chat (Approval Gate):**
-   - Present a User-First natural summary, Mermaid wave diagram, Wave/Model table, and `subagent` vs `main` recommendation in a plain chat turn. Place clickable `file:///` and live Tailscale/LAN HTTP URLs side by side for every `.md`/`.html` file, then STOP (never call `ask_question` at this gate).
+   - Auto-transform the plan into a plain-language chat presentation per `../tdq-qc-report/references/presentation-standards.md` (BLUF opening, Mermaid wave diagram, phased summary, `subagent` vs `main` recommendation, and 3–5 numbered expansion topics right above links). Place clickable `file:///` and live Tailscale/LAN HTTP URLs side by side for every `.md`/`.html` file, then STOP (never call `ask_question` at this gate).
    - When `## Quyền lệnh bảo vệ` <!-- i18n-allow --> is present, summarize the requested ops and invite the user to review or exclude any via `--exclude-op <csv>` or `--no-preapprove` in their chat reply.
 7. **Mode Settlement & One-Turn Handoff to `tdq-deep`:**
    - If the user's reply specifies a mode, run `tdq state approve plan --by "<choice>" --mode <main|subagent>` (pass `--exclude-op <csv>` or `--no-preapprove` if requested) and invoke `tdq-deep` immediately in the same turn to run `implement -> qc -> report` E2E.

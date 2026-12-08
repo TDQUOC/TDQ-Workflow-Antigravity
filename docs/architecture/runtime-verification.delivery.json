@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "a9db1459-4e99-4f01-adbf-978dc1fffa67",
+  "receiptId": "ddaa1f96-4a28-41ff-ba5b-509c47996b72",
   "status": "current",
   "command": "deliver",
   "type": "architecture",
-  "input": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\tdq\\models\\runtime-verification.json",
-  "output": "C:\\Users\\admin\\Documents\\Projects\\TDQ-Workflow-Antigravity\\docs\\.staging.de8e7c2baaaa4a53a3dc89d7a7615ad6\\runtime-verification.html",
+  "input": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/runtime-verification.json",
+  "output": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/runtime-verification.html",
   "specification": {
     "sha256": "6cdfbc0286fe2098905d2ca3fc35f267482d34a17e2148faed1971d93cd0e90e",
     "bytes": 4891
   },
   "artifact": {
-    "sha256": "1baa8767763441c77436fba4151fe3ec992831404dceae7643a23b0548bc679a",
-    "bytes": 822816
+    "sha256": "11e78f619b190571907e15d748547e6332bd1a118705f0792393d51e4d825518",
+    "bytes": 933655
   }
 }
