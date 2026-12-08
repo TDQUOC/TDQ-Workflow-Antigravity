@@ -127,7 +127,7 @@
     "docs/tdq/models/optimization-report.json": "288dae2f3b6a96f9d84ac8731a1b6c0ae1373aa82120263cdc1821e2dff9e07b",
     "docs/tdq/models/overview.json": "a219601d08bd16c7a6a3475657444df03a7d6b19d699aa4866acc493e060925c",
     "docs/tdq/models/pipeline-lifecycle.json": "15c8bdede572f4eebed294b93d2c2a3545c85d87b9811dd1305b8bf4d2574bc1",
-    "docs/tdq/models/registry/index.json": "ced6ffab922c9985c2a40930e09f5db56fa5132e2a1500e250500debf575a59a",
+    "docs/tdq/models/registry/index.json": "883814fc026f912a2acab949d5a8ddde62e2520edd81325a64bf6fb09347a392",
     "docs/tdq/models/registry/nodes/arch_delivery_engine.json": "dae808d10dcda4a6338aff87234fd99e134faf52fe23504d90f126e50e83febc",
     "docs/tdq/models/registry/nodes/arch_incremental_sync.json": "a73b01f309b4b8c1af338adf821ab124d35455a8fed2abe2427c6f23d2b5a8aa",
     "docs/tdq/models/registry/nodes/arch_lsp_ladder.json": "27b2b1269d5b9c8e10342c228c731ad817faeb585d1eed4eac3feb78eac5e5d8",
@@ -140,12 +140,12 @@
     "docs/tdq/models/registry/nodes/detail_stop_unfinished_check.json": "8f77ab11f0992a1c01c34565543a7d275aaf47f5a944e2294808ada4471664f2",
     "docs/tdq/models/registry/nodes/detail_tree_sitter_sha256.json": "2dabcf1947da4f3a57ea2de61b8aa8f5b3a9a6c02e4a5527c226f59bdd51d637",
     "docs/tdq/models/registry/nodes/flow_hooks_gates.json": "f6b365602aadde229030e5e2f1e7d5e354893469336c64df30450c30e2c9a371",
-    "docs/tdq/models/registry/nodes/flow_master_pipeline.json": "556fa205c7e0f1fa63696a347a96c76e853a70150b341506e7c93ffbdf8ab6d5",
+    "docs/tdq/models/registry/nodes/flow_master_pipeline.json": "8f03ea70a2aa599cc44683c1b5321ac69f5c85ae1b7ee368e0a080795c9fb565",
     "docs/tdq/models/registry/nodes/flow_pipeline_lifecycle.json": "0202e78527a3e4487a2c49d78821624236a71418a9cf477dd276d549837e3884",
     "docs/tdq/models/registry/nodes/flow_rust_cli.json": "07f47af7f6ba3d3009eb0271e0bd5942161558de18a31b25e511b7d8c601360e",
     "docs/tdq/models/registry/nodes/flow_search_archify.json": "bed70f1ff7859841eeab7320d7e277e7321ce10b415dc58bf421f91fd70c6546",
     "docs/tdq/models/registry/nodes/flow_setup_mcp_verify.json": "38af180d149c264fb3f3e6e19838eb3da56d0b7ea9f0c0399a7d38e3edbd1164",
-    "docs/tdq/models/registry/nodes/flow_system_overview.json": "b111061c90fec3fba4265b10250b23315cd6e5652ea957a0ade2e736153754a8",
+    "docs/tdq/models/registry/nodes/flow_system_overview.json": "7b321b9d23d2b7329fcd38594a688c58075a043fe30c7e2f7116306aee2be462",
     "docs/tdq/models/registry/nodes/gate_command_rtk.json": "060109e6765879a94f399eee636a65e15b25f2c832e1c4bf0d84afea2de41675",
     "docs/tdq/models/registry/nodes/gate_deny_handler.json": "3e8863b539216ec7608eb255d3d22d707a18f07deb86ca592a2a8af98498cac3",
     "docs/tdq/models/registry/nodes/gate_edit_guard.json": "e2601f58d39511e51461e8f21cb5480d757b7f8e0d6c196dfe376595cd6300e5",
@@ -190,7 +190,7 @@
     "docs/tdq/models/registry/nodes/sys_config_domains.json": "8b3b094af03efa392112d9a1f5e56f5a5c09077e978dfe9d9c7f8495f53c78b4",
     "docs/tdq/models/registry/nodes/sys_debt_markers.json": "8a1c190b684460de81146075cd66aff347f230bcac584fd8bef101db67339021",
     "docs/tdq/models/registry/nodes/sys_knowledge_debt.json": "a2c9b5dbef51002fe016db18e4ecb516f7d1acadb0e20877d8c912fbc52177a6",
-    "docs/tdq/models/registry/nodes/sys_rules_core.json": "0f358751b7c1d3a74431b698a5cf2c2517e8ad7347843231108c37bf075a9ca7",
+    "docs/tdq/models/registry/nodes/sys_rules_core.json": "1cebb5a961dd2812c242dbf2a24a9be50105f9100a2ab0613f2cd53f259b7907",
     "docs/tdq/models/registry/nodes/sys_rules_domain_mcp.json": "8cea55c6de1d1361b020396b230cd1e1815b9f5af180689ff271ed80b0285ca0",
     "docs/tdq/models/registry/nodes/sys_rules_lang_app.json": "23606e4ee7f4e08b23240d9bcd27a9c287b51c7cbcb6986ad55c7eb0a3077842",
     "docs/tdq/models/registry/nodes/sys_rules_lang_infra.json": "aa322a9c56f99227d6f4e172883235b78fe6824df5575b7e47da781601038c4b",
@@ -206,8 +206,8 @@
     "docs/tdq/models/runtime-verification.json": "dd38ed261fd0a7a7ab096a2cd8794551acd88682e1a3b7005ac9fdc290925e53",
     "docs/tdq/models/search-and-archify.json": "da28a34fe219d0ad42fac31aa775d95a84fa17834b6bc6be714232df14d1906a",
     "hooks/rust/tdq-dispatch/.cargo/config.toml": "53329a3ce3b81a3bcb1c083a46a8d47a09a459b457c8f2f5441fd13d9445d8b3",
-    "hooks/rust/tdq-dispatch/Cargo.lock": "4dba24835053bc9fdc0f2f39ec38966810d36b0d973b7ddf596199dff68b37df",
-    "hooks/rust/tdq-dispatch/Cargo.toml": "c34b2027f6459ded5b1880ea194c7568d9f93b2d14a43c8b14cd6346b9931b2c",
+    "hooks/rust/tdq-dispatch/Cargo.lock": "bae94cd5eafd201b99781534036843c204181dc1b8a7824c160bad94314025f5",
+    "hooks/rust/tdq-dispatch/Cargo.toml": "940f9c0bc7a521c853bc9959050d63f0bab34c1f9766ce844bf6b03d6731e5f1",
     "hooks/rust/tdq-dispatch/build.rs": "47fafdfe8431adfa93c13858bbc09ec398e973f8843468f11441eaf30d7ee611",
     "hooks/rust/tdq-dispatch/src/cli/archify_status.rs": "89a0aa39f3199799413248769e7996ea1e923ec5b976918f60373ea1295eb782",
     "hooks/rust/tdq-dispatch/src/cli/ccr_hash.rs": "74beff0c26f4fb6edad438a778b1e231584f7229a683915f90dfbf66412426b9",
@@ -243,7 +243,7 @@
     "plugins/tdq-workflow-agy/agents/tdq-implementer.md": "bf4a8eb7e1e69fd636338c34cf756cfe4d30698e36cf676fd69c6ffb643c31ae",
     "plugins/tdq-workflow-agy/agents/tdq-qc-tester.md": "b301d6bb67b939f3594f4ceb7d76dbe7dce30547d9eb64a093bf5216016db4fc",
     "plugins/tdq-workflow-agy/agents/tdq-reviewer.md": "5d197691615e43272af6e8c72ad3068f1ab125bd00e214dc11163024200f10c4",
-    "plugins/tdq-workflow-agy/rules/AGENTS.md": "c5dab787967ba51647f9737d9db76ce44c7b660744a41f49b810fba182346e2c",
+    "plugins/tdq-workflow-agy/rules/AGENTS.md": "5d36c1dafcd3e640c49c23adeaf5c7163b6f44e8a2eb902d0b8c79fefc4829b6",
     "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md": "4be39039bdb81a54824da8a761c804f1e627d4627757da77d046746814b60e4c",
     "plugins/tdq-workflow-agy/rules/domain-git-safety.md": "733d65412c6523e51c100a42fdf695b0d34df58588e51993dafa500b5e05eb1c",
     "plugins/tdq-workflow-agy/rules/domain-mcp-first.md": "81a1aa7804ffef313fcceb1f87eb5891831689aa9f70dc7651d4f17c1e2947cf",
@@ -336,7 +336,7 @@
     "scripts/tdq_plan_scaffold.py": "a58042cd257cf5fb83fe38ee917378664219edd888f54776e2c4e246cc0a771f",
     "scripts/tdq_readiness.py": "f6c956ae3a48b3f84d54d08b4423f4f5f48ca44aeda1dd213f6007a3df0a7ab1",
     "scripts/tdq_runtime_bench.py": "5a1f05bacdd6ffe500e5e4a77a33a86bf668267451e7d7ce8b0102b85b52066e",
-    "scripts/tdq_rust_cli.py": "0b8a877073ce4ad124b6042da6922045c0c303eb892c263f82474e46cbe2c350",
+    "scripts/tdq_rust_cli.py": "462c93533d1d70710756b2328c0e29d1943dc6d84fb0f62b69393cd64d256906",
     "scripts/tdq_setup.py": "e845dd27140e07837ad06b6c2efd980a5e80b5e242845c7625c78a1d86b8878b",
     "scripts/tdq_setup_probe.mjs": "1cd997c373ccb8b99ab1be087d1c1ce4b2e7b5a0497c9489172d3104e4ca09e5",
     "scripts/tdq_setup_state.py": "e9d169fcfa06e3682195502d136b4c9771b2a89f98918024037ee4b20753a893",
@@ -377,7 +377,7 @@
     "skills/tdq-spec/SKILL.md": "e9b531b46c240bcf8b74a2dfa521dc8b976f53825e0194f05c8d001c9a93064d",
     "skills/tdq-spec/references/archify-ba.md": "e0e0305803c12512f0e52d40807bbae197b639ac9527b13fcc8b266a2c06a9a3",
     "skills/tdq-spec/references/spec-template.md": "259017945452ff7e0d78e6dcc434b04adea647f3dfd2e85cc9b662141f220a40",
-    "tests/test_agy_v2_budget.py": "01f8533426ec71cc95cfa7e62b7c83b098071b2e3691984b14227d677cea7353",
+    "tests/test_agy_v2_budget.py": "d6fec713f6245007f64b4a7a2e1dcde73350727551b455f4377e79f63ccc9400",
     "tests/test_archify_finish.py": "49b203861f45161497eb94f4b55a8a09df5a64bf65dc6cab0e1fd671e4785e5c",
     "tests/test_archify_model.py": "32613a7223ad481937b25656ee3c28f57ee32acf128c197c72d5493a078b8dfc",
     "tests/test_archify_pipeline.py": "89cf0f72622b4aa9aebb44b7adcff9c3d70b84996dd81202b3d30041e0fe3733"
@@ -488,12 +488,12 @@
     "nodes/detail_stop_unfinished_check.json": "8f77ab11f0992a1c01c34565543a7d275aaf47f5a944e2294808ada4471664f2",
     "nodes/detail_tree_sitter_sha256.json": "2dabcf1947da4f3a57ea2de61b8aa8f5b3a9a6c02e4a5527c226f59bdd51d637",
     "nodes/flow_hooks_gates.json": "f6b365602aadde229030e5e2f1e7d5e354893469336c64df30450c30e2c9a371",
-    "nodes/flow_master_pipeline.json": "556fa205c7e0f1fa63696a347a96c76e853a70150b341506e7c93ffbdf8ab6d5",
+    "nodes/flow_master_pipeline.json": "8f03ea70a2aa599cc44683c1b5321ac69f5c85ae1b7ee368e0a080795c9fb565",
     "nodes/flow_pipeline_lifecycle.json": "0202e78527a3e4487a2c49d78821624236a71418a9cf477dd276d549837e3884",
     "nodes/flow_rust_cli.json": "07f47af7f6ba3d3009eb0271e0bd5942161558de18a31b25e511b7d8c601360e",
     "nodes/flow_search_archify.json": "bed70f1ff7859841eeab7320d7e277e7321ce10b415dc58bf421f91fd70c6546",
     "nodes/flow_setup_mcp_verify.json": "38af180d149c264fb3f3e6e19838eb3da56d0b7ea9f0c0399a7d38e3edbd1164",
-    "nodes/flow_system_overview.json": "b111061c90fec3fba4265b10250b23315cd6e5652ea957a0ade2e736153754a8",
+    "nodes/flow_system_overview.json": "7b321b9d23d2b7329fcd38594a688c58075a043fe30c7e2f7116306aee2be462",
     "nodes/gate_command_rtk.json": "060109e6765879a94f399eee636a65e15b25f2c832e1c4bf0d84afea2de41675",
     "nodes/gate_deny_handler.json": "3e8863b539216ec7608eb255d3d22d707a18f07deb86ca592a2a8af98498cac3",
     "nodes/gate_edit_guard.json": "e2601f58d39511e51461e8f21cb5480d757b7f8e0d6c196dfe376595cd6300e5",
@@ -538,7 +538,7 @@
     "nodes/sys_config_domains.json": "8b3b094af03efa392112d9a1f5e56f5a5c09077e978dfe9d9c7f8495f53c78b4",
     "nodes/sys_debt_markers.json": "8a1c190b684460de81146075cd66aff347f230bcac584fd8bef101db67339021",
     "nodes/sys_knowledge_debt.json": "a2c9b5dbef51002fe016db18e4ecb516f7d1acadb0e20877d8c912fbc52177a6",
-    "nodes/sys_rules_core.json": "0f358751b7c1d3a74431b698a5cf2c2517e8ad7347843231108c37bf075a9ca7",
+    "nodes/sys_rules_core.json": "1cebb5a961dd2812c242dbf2a24a9be50105f9100a2ab0613f2cd53f259b7907",
     "nodes/sys_rules_domain_mcp.json": "8cea55c6de1d1361b020396b230cd1e1815b9f5af180689ff271ed80b0285ca0",
     "nodes/sys_rules_lang_app.json": "23606e4ee7f4e08b23240d9bcd27a9c287b51c7cbcb6986ad55c7eb0a3077842",
     "nodes/sys_rules_lang_infra.json": "aa322a9c56f99227d6f4e172883235b78fe6824df5575b7e47da781601038c4b",
@@ -551,7 +551,7 @@
     "nodes/verify_test_engine.json": "68e77f43b2e17f9bbdab939d0e09f9ae3e93235f8e59133d503e3f47fbfde697",
     "nodes/verify_test_reporting.json": "389a9f37b6543af17d8f2ed57312c04807e60987edb2e74eb03ee303ace35466",
     "nodes/verify_vision_diff.json": "807524e692e086a81398c8f9b2b3928fd7a83b819d4dc97464992f9fedaa67de",
-    "registry-bundle.js": "c2c9df63e4bc9962efdcaf7e6aff3bd95f27c81685d2388dbbece18c07756df7"
+    "registry-bundle.js": "0cfe5d286b7889af6401b44da2c5eadaa13db246434842a0131e20de532d3eae"
   },
   "views": [
     {
@@ -791,7 +791,7 @@
         "bytes": 4900
       },
       "artifact": {
-        "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/hooks-and-gates.html",
+        "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.html",
         "sha256": "a2ce0e4b78ac4e56a49fab5f3c8c35bc64e635c2c1275ab8fb7e667e7f412aaa",
         "bytes": 933829
       },
@@ -808,9 +808,9 @@
         "truncated": false
       },
       "evidence": {
-        "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/hooks-and-gates.finalize.json",
-        "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/hooks-and-gates.finalize-summary.json",
-        "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/hooks-and-gates.browser-check.json"
+        "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.finalize.json",
+        "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.finalize-summary.json",
+        "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.browser-check.json"
       },
       "repositoryReferences": {
         "status": "not-declared",
@@ -818,7 +818,7 @@
         "guidance": "For a repository diagram, pin meta.repository and cite the source ranges on its primary elements, then rerun finalize."
       },
       "visualReview": "not-requested",
-      "durationMs": 1842,
+      "durationMs": 2929,
       "browserCheck": {
         "requested": true,
         "ran": true
@@ -1060,7 +1060,7 @@
       "hash": "7453438e027e2d288725677d1d5b819a9f9ca8766ae2d9d5cc857aaf9cfd9f3b"
     },
     "slice-flow-master-pipeline": {
-      "hash": "513b2372474e29c95ba5014d0fcb0d742b2e388d1a28bffbf0707b9a3680d2dd"
+      "hash": "d8874a7cf7547014d774c12f088e7b3bea129aeb6c152137bc5a8892d9744df3"
     },
     "slice-flow-pipeline-lifecycle": {
       "hash": "8dd8bffc2362ad0cbad7c46b59f60dbbfcb605865ef962053af711033687d8bc"
@@ -1075,7 +1075,7 @@
       "hash": "7f3bea2b5d15ee5b5d6e8f289e188fe323da4f20ce23d72251ba202b5b3d8bd1"
     },
     "slice-flow-system-overview": {
-      "hash": "1e3026638b1b25738b5d60ff12170b30a513f507a0c53459e8787ca05da5de25"
+      "hash": "67fec0f5ebc90d1ee15d1b13a038ab074902efc8231f1dbc3464569acdcf1a0a"
     },
     "slice-gate-command-rtk": {
       "hash": "b50e3dd67b6454f5d4b63331e2070de3e631afe7afe881a35bc8117544e1c433"
@@ -1144,7 +1144,7 @@
       "hash": "8a7156b76650329ab3ae494cf44de6e4e12c58fb4fbbcc22742cc02d8448df20"
     },
     "slice-sys-rules-core": {
-      "hash": "d8f960f92c23e15e77f7c92aac18cdbf4ed5c784cd05adc1df8fcc69ec780bc3"
+      "hash": "8cd257e198faa116d12b81067417c3c16149b9e24f5da8092771da1077a917e5"
     },
     "slice-sys-skills-pack": {
       "hash": "187abd38bb7245a0835e8c6ca56f9fffc3a7d3c50fd40956c4e841eea3b9423b"

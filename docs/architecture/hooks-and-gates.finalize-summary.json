@@ -11,7 +11,7 @@
     "bytes": 4900
   },
   "artifact": {
-    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/hooks-and-gates.html",
+    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.html",
     "sha256": "a2ce0e4b78ac4e56a49fab5f3c8c35bc64e635c2c1275ab8fb7e667e7f412aaa",
     "bytes": 933829
   },
@@ -28,9 +28,9 @@
     "truncated": false
   },
   "evidence": {
-    "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/hooks-and-gates.finalize.json",
-    "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/hooks-and-gates.finalize-summary.json",
-    "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/hooks-and-gates.browser-check.json"
+    "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.finalize.json",
+    "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.finalize-summary.json",
+    "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.browser-check.json"
   },
   "repositoryReferences": {
     "status": "not-declared",
@@ -38,7 +38,7 @@
     "guidance": "For a repository diagram, pin meta.repository and cite the source ranges on its primary elements, then rerun finalize."
   },
   "visualReview": "not-requested",
-  "durationMs": 1842,
+  "durationMs": 2929,
   "browserCheck": {
     "requested": true,
     "ran": true

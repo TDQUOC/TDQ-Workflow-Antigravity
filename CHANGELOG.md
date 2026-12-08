@@ -2,20 +2,28 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 2.4.2 — 2026-12-08
+
+Triển khai trọn bộ 3 đợt tối ưu pha `analyze`, `spec` và `plan` (`P0-1`..`P2-1`) trên lõi Rust, Python CLI, bộ luật/kỹ năng và Swarm (`2026-12-08-2113-optimize-analyze-spec-plan-p0-p2`). Toàn bộ quy tắc kiểm tra chặt hơn đi sau mốc `2026-12-08-2113` để giữ xanh 100% tài liệu cũ.
+
+- **Đợt 1 — Lõi tin cậy, Rust trực tiếp & LSP nhanh (`tdq_rust_cli.py`, `state_cmd.rs`, `tdq_archify.py`, `tdq_lsp.py`):** Chặn fallthrough `DELEGATE_EXIT=20` xuống bản build cũ và ẩn `target/release/` khi đã có binary đóng gói. Tự nhận `Mode thực thi:` ở `approve plan`, miễn `--type flow` + thêm R14 nhẹ ở `approve quick` và đặt `swarm.ask_lanes = ["full"]`. Nối trực tiếp R14, R15 và Archify trong Rust `state_cmd.rs` (0 lần delegate Python) kèm offset cục bộ. Khoanh vùng manifest `planned`, chuẩn hóa CRLF→LF cho tệp text, cap `verify <= 20` lý do và cắt `tdq_lsp.py check` xuống `1.16s` (`1x doctor`).
+- **Đợt 2 — Gọn tài liệu, Rust `--emit-cards` & phục hồi AGY timing (`archify_registry.py`, `doc_lint*`, `plan_cmd.rs`, `finish_cmd.rs`, `skill_cmd.rs`, `timing_cmd.rs`, `rules/`):** Bổ sung profile `planned` L1–L2 và `tdq archify scaffold --from-spec` tái dùng `node_id` sang báo cáo. Vá 6 lỗi parity `doc_lint` (`R8/R10/R11/R16/R18/R19`, EN i18n) và rút `domain-deep-workflow.md` còn `4,124 B` (`-45.4%`). Port `--files`/`--emit-cards --summary` sang Rust (`4.87 ms`), thêm `--check-all`, báo `exit 1` vòng lặp `Cần:`, chặn `Test:` giả, và phục hồi AGY `api_request_seconds` + `user_gate_seconds`.
+- **Đợt 3 — Swarm `plan.json` an toàn, CLI Graphify & Bench hàng đợi (`pre_tool_use.rs`, `hooks.json`, `tdq_graphify.py`, `tdq_bench.py`, `soul.md`):** Mở ngoại lệ 4 phân đoạn qua `canonical_or_ancestor` cho coordinator ghi Swarm `plan.json` và nối `handle_subagent_dispatch` trong giới hạn 5 mục `hooks.json`. Phục hồi mốc `luat-gon` trong `soul.md`, thêm CLI `tdq_graphify`, nâng cấp `tdq_bench` theo `(eNm)` + `Ready-Queue cap=6` và cập nhật `tools/patches/` cùng binary `macOS arm64` (`172` Rust tests, `0` clippy warnings).
+
 ## 2.4.1 — 2026-12-08
 
 Bổ sung hệ thống **Chuẩn Trình bày Tự nhiên Tự động & Mở rộng Theo Mục (`TDQ-PRES-1..6`)** và hoàn tất kiểm toán định lượng chất lượng–tốc độ 3 pha `analyze`/`spec`/`plan` (`2026-12-08-1137-audit-analyze-spec-plan-opt`, `2026-12-08-1231-natural-chat-presentation-standards`).
 
-- **Chuẩn Trình bày Tự nhiên & Khối Mở Rộng 3–5 Mục (`presentation-standards.md`, `rules/`, 4 `SKILL.md`, 3 template):** Chuẩn hóa quy trình chuyển ngữ 4 bước gồm kết luận lên đầu, dịch thuật ngữ sang tác động, gom 3–5 nhóm kèm Mermaid và giữ nguyên rủi ro. Bổ sung khối gợi ý mở rộng `3–5` mục đánh số cùng giải thích 2 lớp trên cả 5 ngữ cảnh (`quick`, `spec`, `plan`, `report`, `investigate`), đồng bộ 0 drift sang `plugins/tdq-workflow-agy/`.
+- **Chuẩn Trình bày Tự nhiên & Khối Mở Rộng 3–5 Mục (`presentation-standards.md`, `rules/`, 4 `SKILL.md`, 3 template):** Chuẩn hóa quy trình chuyển ngữ 4 bước gồm kết luận lên đầu, dịch thuật ngữ và gom 3–5 nhóm kèm Mermaid. Bổ sung khối gợi ý mở rộng `3–5` mục đánh số cùng giải thích 2 lớp trên cả 5 ngữ cảnh (`quick`, `spec`, `plan`, `report`, `investigate`), đồng bộ 0 drift sang `plugins/tdq-workflow-agy/`.
 - **Khóa ngân sách token, kiểm thử hợp đồng & Master Portal (`token-budget.json`, `test_presentation_standards.py`, `docs/architecture/`):** Giữ `AGENTS.md = 2,484 B` và `presentation-standards.md = 3,196` tokens dưới trần. Bổ sung bộ kiểm thử hợp đồng (`101 passed` cùng hồi quy), đồng bộ Master Portal `123/123` (`current`) và phát hành `v2.4.1` kèm nhị phân `macOS arm64`.
 
 ## 2.4.0 — 2026-12-07
 
-Tăng tốc độ điều phối song song đa tác tử (`Wave/Swarm P0+P1`) và bổ sung cơ chế **Duyệt trước Thao tác Bảo vệ trong Khung Plan (`[TDQ:GIT]` & `[TDQ:MCP-POLICY]`)** giúp pha `implement`/`qc` chạy liền mạch không bị ngắt quãng (`2026-12-03-2228-swarm-wave-parallelism-rca`, `2026-12-04-1041-tdq-wave-parallelism-upgrade`, `2026-12-05-2236-plan-preapprove-protected-ops`).
+Tăng tốc độ điều phối song song đa tác tử (`Wave/Swarm P0+P1`) và bổ sung cơ chế **Duyệt trước Thao tác Bảo vệ trong Khung Plan (`[TDQ:GIT]` & `[TDQ:MCP-POLICY]`)**. Cải tiến này giúp pha `implement`/`qc` chạy liền mạch không bị ngắt quãng (`2026-12-03-2228`, `2026-12-04-1041`, `2026-12-05-2236`).
 
-- **Duyệt trước thao tác bảo vệ gắn SHA-256 trong khung Plan (`plan_cmd.rs`, `state_cmd.rs`, `command_parser.rs`, `pre_tool_use.rs`, `tdq_plan_scaffold.py`, `tdq_state.py`, `skills/`):** Bổ sung mục `## Quyền lệnh bảo vệ` (`## Protected Operations`) với tập khóa đóng `5` lệnh Git cục bộ (`git:worktree-clean`, `git:worktree-reset`, `git:repo-clean`, `git:repo-reset`, `git:push`) và khóa MCP (`mcp:<server>`, `mcp:<server>::<tool>`), băm `ops_section_sha256` vào `plan_descriptor`/`quick_descriptor` (`schema_version=6`) kèm `--exclude-op` và `--no-preapprove`. Cổng `PreToolUse` tự mở trong `implement|qc`, tự hết hạn ở `report|idle` hoặc khi sửa lệch `1` byte, chặn toàn bộ vector lách shell/PowerShell/brace scriptblock (`&{...}`, `.{...}`, `env -C`, biến loop) và giữ nguyên lệnh cấm Tier-1/subagent.
-- **Chuẩn hóa an toàn `tdq team sweep --clean --force-clean` (`team_cmd.rs`, `tdq_team.py`, `worktree_registry.rs`):** Quét UTF-8 phân tách NUL (`-c core.quotepath=false -z`) + đệ quy fail-closed bảo toàn `.env`, `*.pem`, `*.key` cả trong thư mục tiếng Việt, kiểm tra ranh giới sibling prefix, giữ nguyên worktree untracked chưa merge (cả nhánh và detached HEAD), bảo toàn NTFS junction và giữ đủ `7` trường `worktrees.json`.
-- **Nâng cấp Wave/Swarm Parallelism P0+P1 & Kiểm định (`tdq_team.py`, `team_cmd.rs`, `tdq_bench.py`, `hooks/rust/tdq-dispatch/`):** Phân tích nguyên nhân nghẽn qua RCA đa máy và mở rộng ngưỡng song song từ `4` lên `6` luồng với ready-queue backfill, mở giao việc thuần tài liệu, khóa va chạm symbol-TCAS, check-cache khi merge và tái sử dụng worktree pool `--reuse`. Vượt `3` vòng kiểm định Ultra QC & Red-Team (`0 HIGH`, `0 MEDIUM`), `cargo test --locked` (`159 passed`), `cargo clippy --all-targets -- -D warnings` (`0` cảnh báo) và đồng bộ nhị phân `v2.4.0` đa OS (`Windows x64`, `Linux x86_64 musl`, `macOS arm64`).
+- **Duyệt trước thao tác bảo vệ gắn SHA-256 trong khung Plan (`plan_cmd.rs`, `state_cmd.rs`, `command_parser.rs`, `pre_tool_use.rs`, `skills/`):** Bổ sung `## Quyền lệnh bảo vệ` với tập khóa đóng 5 lệnh Git cục bộ (`worktree-clean`, `worktree-reset`, `repo-clean`, `repo-reset`, `push`) và khóa MCP (`mcp:<server>`). Hệ thống băm `ops_section_sha256` vào descriptor (`schema_version=6`) kèm `--exclude-op` và `--no-preapprove`. Cổng `PreToolUse` tự mở trong `implement|qc`, tự hết hạn ở `report|idle` hoặc khi sửa lệch 1 byte, chặn vector lách shell/PowerShell và giữ lệnh cấm Tier-1.
+- **Chuẩn hóa an toàn `tdq team sweep --clean --force-clean` (`team_cmd.rs`, `tdq_team.py`, `worktree_registry.rs`):** Quét UTF-8 phân tách NUL (`-z`) và đệ quy fail-closed bảo toàn `.env`, `*.pem`, `*.key` cả trong thư mục tiếng Việt. Cơ chế kiểm ranh giới sibling prefix, giữ worktree untracked chưa merge, bảo toàn NTFS junction và giữ đủ 7 trường `worktrees.json`.
+- **Nâng cấp Wave/Swarm Parallelism P0+P1 & Kiểm định (`tdq_team.py`, `team_cmd.rs`, `tdq_bench.py`, `hooks/rust/tdq-dispatch/`):** Mở rộng song song từ `4` lên `6` luồng với ready-queue backfill, giao việc thuần tài liệu, khóa va chạm symbol-TCAS, check-cache merge và worktree pool `--reuse`. Vượt `3` vòng kiểm định Ultra QC & Red-Team (`0 HIGH`, `0 MEDIUM`), `cargo test --locked` (`159 passed`), `clippy` `0` cảnh báo và đồng bộ nhị phân 3 OS (`Windows`, `Linux`, `macOS`).
 
 ## 2.3.0 — 2026-12-03
 
@@ -474,19 +482,6 @@ Kế hoạch: `docs/tdq/plan/2026-10-18-0009-nang-cap-toan-dien-tdq-workflow.md`
 - **Governed Continuous Learning CLI (Tầng 3 CLI).** Ra mắt `scripts/tdq_harvest.py` với vùng cách ly `docs/tdq/knowledge/candidates/` và quy trình kiểm duyệt CLI thủ công ngăn ngừa 100% rủi ro Memory Poisoning.
 - **Đội Ngũ 6 Subagents Tinh Hoa & Clean Code Invariants (Tầng 1 Luật).** Chuẩn hóa JSON Schema `TDQ_HANDOFF_PAYLOAD` (< 200 tokens). Bổ sung 3 subagent mới (`tdq-security-reviewer`, `tdq-build-resolver`, `tdq-refactor-cleaner`). Tích hợp luật đối kháng `Adversarial Skeptic` (Fail-Closed >= 0.80) và Clean Code Invariants vào `soul.md`.
 
-## 0.72.0 — 2026-10-17
-
-Nâng cấp toàn diện hệ thống TDQ Workflow từ nghiên cứu kiến trúc và giải thuật ECC v2.2.3.
-Kế hoạch: `docs/tdq/plan/2026-10-17-1741-nang-cap-tdq-toan-dien.md`.
-
-- **Windows Parity & UTF-8 Stdio.** Mở rộng matcher `Bash|PowerShell` trong `hooks/hooks.json` cho `PreToolUse` (bash_gate) và `PostToolUse` (search_observe). Nâng cấp `utf8_io.py` ép UTF-8 cho cả `sys.stdin` an toàn trên Windows locale cp1252. Bao bọc quote-path chống lỗi khoảng trắng thư mục trên launcher Antigravity. Tách lọc wrapper `<TDQ_WORKFLOW>` từ OpenCode ngăn kích hoạt nhầm duyệt.
-- **Protocol đo lường Dispatcher (O08) & Phán quyết NO-GO.** Thiết lập protocol đo lường paired runs baseline vs candidate trên Windows host. Thực nghiệm 10 runs đạt speedup 48.67% nhưng vi phạm tương đương ngữ nghĩa (equivalence FAIL); đưa ra phán quyết NO-GO chính xác, bảo toàn trọn vẹn kiến trúc hook riêng rẽ hiện hành (`bash_gate.py` và `search_gate.py`).
-- **Hợp đồng kiểm duyệt nghiêm ngặt (Strict Provenance).** Chuẩn hóa cơ chế phê duyệt: cấm suy luận approval từ text phi nhân tạo, notification hay trích dẫn; kích hoạt re-approval khi scope hoặc plan bị thay đổi ngữ nghĩa.
-- **Phân định kết quả QC (Anti-False Clean PASS).** Bổ sung `ANTI-6` trong `qc.md` và `test_plan_tick.py`, nghiêm cấm coi timeout, crash, missing hay unknown/unverified là clean PASS.
-- **Bộ phân tích ngân sách 4 chiều.** Nâng cấp `search_rules.py` với ngân sách 4 chiều (`input_chars`, `work_units`, `nesting`, `output_items`), chặn an toàn lệnh malformed/unknown không cấp credit khái niệm.
-- **Tối thiểu hóa dữ liệu & Logging ISO chuẩn hóa.** Chuẩn hóa ISO timestamp trên stderr, hỗ trợ tắt sạch qua `TDQ_LOG=0`. Giảm thiểu dữ liệu mang vác trong turn ledger và context hook.
-- **Khung đánh giá Offline & Knowledge Contract.** Xây dựng bộ công cụ eval hoàn toàn offline (`tdq_eval.py`, `evals/tdq-upgrade-offline.json`) và hợp đồng quản lý tri thức (`tdq_knowledge.py`).
-
 ## Lịch sử cũ hơn
 
-Bản 0.71.0 đến 0.62.0: `docs/CHANGELOG-archive-4.md`; bản 0.61.0 đến 0.57.0: `docs/CHANGELOG-archive-3.md`; bản 0.56.0 đến 0.37.0: `docs/CHANGELOG-archive-2.md`; bản 0.36.0 trở xuống: `docs/CHANGELOG-archive.md`. Tách để giữ file chính dưới 500 dòng; chữ nghĩa giữ nguyên.
+Bản 0.72.0 đến 0.62.0: `docs/CHANGELOG-archive-4.md`; bản 0.61.0 đến 0.57.0: `docs/CHANGELOG-archive-3.md`; bản 0.56.0 đến 0.37.0: `docs/CHANGELOG-archive-2.md`; bản 0.36.0 trở xuống: `docs/CHANGELOG-archive.md`. Tách để giữ file chính dưới 500 dòng; chữ nghĩa giữ nguyên.
