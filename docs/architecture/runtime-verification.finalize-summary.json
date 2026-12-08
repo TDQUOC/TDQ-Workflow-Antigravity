@@ -11,7 +11,7 @@
     "bytes": 4891
   },
   "artifact": {
-    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/runtime-verification.html",
+    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/runtime-verification.html",
     "sha256": "11e78f619b190571907e15d748547e6332bd1a118705f0792393d51e4d825518",
     "bytes": 933655
   },
@@ -54,9 +54,9 @@
     "truncated": false
   },
   "evidence": {
-    "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/runtime-verification.finalize.json",
-    "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/runtime-verification.finalize-summary.json",
-    "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/runtime-verification.browser-check.json"
+    "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/runtime-verification.finalize.json",
+    "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/runtime-verification.finalize-summary.json",
+    "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/runtime-verification.browser-check.json"
   },
   "repositoryReferences": {
     "status": "not-declared",
@@ -85,7 +85,7 @@
     "reference": "references/delivery-contract.md#architecture-diagnosis-offer"
   },
   "visualReview": "not-requested",
-  "durationMs": 1903,
+  "durationMs": 1819,
   "browserCheck": {
     "requested": true,
     "ran": true

@@ -5,14 +5,14 @@
   "status": "pass",
   "type": "architecture",
   "quality": "showcase",
-  "startedAt": "2026-12-08T05:48:09.011Z",
+  "startedAt": "2026-12-08T06:04:09.344Z",
   "specification": {
     "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/optimization-report.json",
     "sha256": "ef83b7effbcb1c3b7062f61cad2b58a9a3f657ee3b5add9ed9d4b2fc4acce2ac",
     "bytes": 4466
   },
   "artifact": {
-    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/optimization-report.html",
+    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/optimization-report.html",
     "sha256": "c1926fd94c2bf248f56cae4573a233eef4c1501654f6c8cc47a18b0f44107f9c",
     "bytes": 931816
   },
@@ -28,7 +28,7 @@
         "deliver",
         "architecture",
         "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/optimization-report.json",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/optimization-report.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/optimization-report.html",
         "--quality",
         "showcase",
         "--repo-root",
@@ -56,14 +56,14 @@
     "deliver": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 207,
+      "durationMs": 222,
       "command": [
         "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
         "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "deliver",
         "architecture",
         "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/optimization-report.json",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/optimization-report.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/optimization-report.html",
         "--quality",
         "showcase",
         "--repo-root",
@@ -72,12 +72,12 @@
       ],
       "receipt": {
         "schemaVersion": 1,
-        "receiptId": "e43d440c-e29f-4bbe-8187-0b010764aaec",
+        "receiptId": "530243db-bc24-4e24-8030-4f084521501c",
         "ok": true,
         "command": "deliver",
         "type": "architecture",
         "input": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/optimization-report.json",
-        "output": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/optimization-report.html",
+        "output": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/optimization-report.html",
         "specification": {
           "sha256": "ef83b7effbcb1c3b7062f61cad2b58a9a3f657ee3b5add9ed9d4b2fc4acce2ac",
           "bytes": 4466
@@ -138,17 +138,17 @@
     "check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 98,
+      "durationMs": 101,
       "command": [
         "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
         "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "check",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/optimization-report.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/optimization-report.html",
         "--require-provenance"
       ],
       "receipt": {
         "ok": true,
-        "file": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/optimization-report.html",
+        "file": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/optimization-report.html",
         "artifact": {
           "sha256": "c1926fd94c2bf248f56cae4573a233eef4c1501654f6c8cc47a18b0f44107f9c",
           "bytes": 931816
@@ -279,18 +279,18 @@
           "issues": []
         },
         "provenance": "current",
-        "deliveryReceiptId": "e43d440c-e29f-4bbe-8187-0b010764aaec"
+        "deliveryReceiptId": "530243db-bc24-4e24-8030-4f084521501c"
       }
     },
     "browser-check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 1306,
+      "durationMs": 1367,
       "command": [
         "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
         "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "browser-check",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/optimization-report.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/optimization-report.html",
         "--json",
         "--require-provenance"
       ],
@@ -303,9 +303,9 @@
         "status": "pass",
         "visualReview": "not-requested",
         "provenance": "current",
-        "deliveryReceiptId": "e43d440c-e29f-4bbe-8187-0b010764aaec",
+        "deliveryReceiptId": "530243db-bc24-4e24-8030-4f084521501c",
         "artifact": {
-          "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/optimization-report.html",
+          "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/optimization-report.html",
           "sha256": "c1926fd94c2bf248f56cae4573a233eef4c1501654f6c8cc47a18b0f44107f9c",
           "bytes": 931816
         },
@@ -1050,9 +1050,9 @@
     }
   ],
   "evidence": {
-    "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/optimization-report.finalize.json",
-    "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/optimization-report.finalize-summary.json",
-    "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/optimization-report.browser-check.json"
+    "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/optimization-report.finalize.json",
+    "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/optimization-report.finalize-summary.json",
+    "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/optimization-report.browser-check.json"
   },
   "visualReview": "not-requested",
   "repositoryReferences": {
@@ -1081,8 +1081,8 @@
     },
     "reference": "references/delivery-contract.md#architecture-diagnosis-offer"
   },
-  "finishedAt": "2026-12-08T05:48:10.724Z",
-  "durationMs": 1712,
+  "finishedAt": "2026-12-08T06:04:11.138Z",
+  "durationMs": 1793,
   "update": {
     "status": "unavailable",
     "installedVersion": null,

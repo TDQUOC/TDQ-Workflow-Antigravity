@@ -2,6 +2,13 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 2.4.1 — 2026-12-08
+
+Bổ sung hệ thống **Chuẩn Trình bày Tự nhiên Tự động & Mở rộng Theo Mục (`TDQ-PRES-1..6`)** và hoàn tất kiểm toán định lượng chất lượng–tốc độ 3 pha `analyze`/`spec`/`plan` (`2026-12-08-1137-audit-analyze-spec-plan-opt`, `2026-12-08-1231-natural-chat-presentation-standards`).
+
+- **Chuẩn Trình bày Tự nhiên & Khối Mở Rộng 3–5 Mục (`presentation-standards.md`, `rules/`, 4 `SKILL.md`, 3 template):** Chuẩn hóa quy trình chuyển ngữ 4 bước gồm kết luận lên đầu, dịch thuật ngữ sang tác động, gom 3–5 nhóm kèm Mermaid và giữ nguyên rủi ro. Bổ sung khối gợi ý mở rộng `3–5` mục đánh số cùng giải thích 2 lớp trên cả 5 ngữ cảnh (`quick`, `spec`, `plan`, `report`, `investigate`), đồng bộ 0 drift sang `plugins/tdq-workflow-agy/`.
+- **Khóa ngân sách token, kiểm thử hợp đồng & Master Portal (`token-budget.json`, `test_presentation_standards.py`, `docs/architecture/`):** Giữ `AGENTS.md = 2,484 B` và `presentation-standards.md = 3,196` tokens dưới trần. Bổ sung bộ kiểm thử hợp đồng (`101 passed` cùng hồi quy), đồng bộ Master Portal `123/123` (`current`) và phát hành `v2.4.1` kèm nhị phân `macOS arm64`.
+
 ## 2.4.0 — 2026-12-07
 
 Tăng tốc độ điều phối song song đa tác tử (`Wave/Swarm P0+P1`) và bổ sung cơ chế **Duyệt trước Thao tác Bảo vệ trong Khung Plan (`[TDQ:GIT]` & `[TDQ:MCP-POLICY]`)** giúp pha `implement`/`qc` chạy liền mạch không bị ngắt quãng (`2026-12-03-2228-swarm-wave-parallelism-rca`, `2026-12-04-1041-tdq-wave-parallelism-upgrade`, `2026-12-05-2236-plan-preapprove-protected-ops`).
@@ -480,19 +487,6 @@ Kế hoạch: `docs/tdq/plan/2026-10-17-1741-nang-cap-tdq-toan-dien.md`.
 - **Tối thiểu hóa dữ liệu & Logging ISO chuẩn hóa.** Chuẩn hóa ISO timestamp trên stderr, hỗ trợ tắt sạch qua `TDQ_LOG=0`. Giảm thiểu dữ liệu mang vác trong turn ledger và context hook.
 - **Khung đánh giá Offline & Knowledge Contract.** Xây dựng bộ công cụ eval hoàn toàn offline (`tdq_eval.py`, `evals/tdq-upgrade-offline.json`) và hợp đồng quản lý tri thức (`tdq_knowledge.py`).
 
-## 0.71.0 — 2026-10-16
-
-Áp dụng nâng cấp triết lý và kiến trúc Andrej Karpathy vào TDQ Workflow.
-Kế hoạch: `docs/tdq/plan/2026-10-16-1410-nang-cap-triet-ly-karpathy.md`.
-
-- **Kỷ luật phẫu thuật cấp dòng (Surgical Changes).** Bổ sung quy tắc vào `chung.md` cấm drive-by refactor, cấm sửa comment hay quote style lân cận. Mọi dòng thêm mới hoặc chỉnh sửa trong git diff phải truy vết trực tiếp về yêu cầu.
-- **Quy tắc dọn rác của chính mình.** Tinh chỉnh Intentionality trong `chung.md`: chỉ dọn dẹp biến, hàm và import mồ côi do chính thay đổi của mình tạo ra. Dead code có sẵn từ trước chỉ nêu trong báo cáo, cấm tự ý xóa.
-- **Luật YAGNI đứng trên SOLID.** Bổ sung vào `clean-code.md`: cấm tạo Interface, Abstract Class hay Strategy Pattern cho code chỉ dùng 1 lần. Một use case chỉ viết một hàm phẳng duy nhất; chỉ trừu tượng hóa khi có ca thứ hai.
-- **Tư duy phản biện (Think Before Coding).** Bổ sung vào `interview.md`: chủ động phản biện giải pháp quá phức tạp và đề xuất phương án đơn giản hơn kèm ước lượng công sức thay vì thụ động làm theo.
-- **Tâm thức Karpathy cho Subagents.** Bổ sung vào `agents/tdq-implementer.md` 4 nguyên lý Karpathy và vòng lặp hướng mục tiêu `[Step] -> verify: [Test]`.
-- **Tối ưu hóa bộ lọc thân luật.** Cập nhật `hooks/scripts/luat_gon.py`: ở mức `full` lọc bỏ 56 dòng ví dụ dài, giảm ~500 tokens mang vác cho mỗi lượt gọi tool trong phase `implement` và mỗi khi gọi `SubagentStart`.
-- **JIT Micro-rules phẫu thuật.** Cập nhật `hooks/scripts/edit_gate.py` nhắc nhở `surgical edits only, no single-use abstraction` dưới trần 200 ký tự khi sửa code lần đầu.
-
 ## Lịch sử cũ hơn
 
-Bản 0.70.0 đến 0.62.0: `docs/CHANGELOG-archive-4.md`; bản 0.61.0 đến 0.57.0: `docs/CHANGELOG-archive-3.md`; bản 0.56.0 đến 0.37.0: `docs/CHANGELOG-archive-2.md`; bản 0.36.0 trở xuống: `docs/CHANGELOG-archive.md`. Tách để giữ file chính dưới 500 dòng; chữ nghĩa giữ nguyên.
+Bản 0.71.0 đến 0.62.0: `docs/CHANGELOG-archive-4.md`; bản 0.61.0 đến 0.57.0: `docs/CHANGELOG-archive-3.md`; bản 0.56.0 đến 0.37.0: `docs/CHANGELOG-archive-2.md`; bản 0.36.0 trở xuống: `docs/CHANGELOG-archive.md`. Tách để giữ file chính dưới 500 dòng; chữ nghĩa giữ nguyên.

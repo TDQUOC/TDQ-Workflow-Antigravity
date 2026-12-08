@@ -115,13 +115,13 @@ def test_five_progressive_skills_and_four_clean_agents_with_readonly_reviewer() 
 
 
 def test_manifests_version_2_0_0_and_mcp_policy_guidance() -> None:
-    """plugin.json, tdq-config.json, and gate_guidance.json reflect AGY-Native v2.4.0."""
+    """plugin.json, tdq-config.json, and gate_guidance.json reflect AGY-Native v2.4.1."""
     plugin_meta = json.loads((PLUGIN / "plugin.json").read_text(encoding="utf-8"))
-    assert plugin_meta["version"] == "2.4.0"
+    assert plugin_meta["version"] == "2.4.1"
 
     for cfg_path in (ROOT / "tdq-config.json", PLUGIN / "tdq-config.json"):
         cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-        assert cfg.get("version") == "2.4.0"
+        assert cfg.get("version") == "2.4.1"
         assert cfg["p0"]["enforcement_profile"] == "guided"
         assert "paperclip_bridge" not in cfg
 

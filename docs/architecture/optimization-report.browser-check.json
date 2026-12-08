@@ -6,9 +6,9 @@
   "status": "pass",
   "visualReview": "not-requested",
   "provenance": "current",
-  "deliveryReceiptId": "e43d440c-e29f-4bbe-8187-0b010764aaec",
+  "deliveryReceiptId": "530243db-bc24-4e24-8030-4f084521501c",
   "artifact": {
-    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.f9e38bbbe7f648d8aee70a715a341f22/optimization-report.html",
+    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/optimization-report.html",
     "sha256": "c1926fd94c2bf248f56cae4573a233eef4c1501654f6c8cc47a18b0f44107f9c",
     "bytes": 931816
   },

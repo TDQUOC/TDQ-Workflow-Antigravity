@@ -125,8 +125,8 @@ def _is_temp_binary_path(candidate: Path) -> bool:
         return False
 
 
-def _read_expected_version(hint_dir: Path | None = None, default: str = "2.4.0") -> str:
-    """Read expected plugin version from plugin.json, defaulting to 2.4.0."""
+def _read_expected_version(hint_dir: Path | None = None, default: str = "2.4.1") -> str:
+    """Read expected plugin version from plugin.json, defaulting to 2.4.1."""
     candidates = []
     if hint_dir is not None:
         candidates.append(hint_dir / "plugin.json")

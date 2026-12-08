@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "87a10749-4e38-4b5a-a8b5-71cf67ab0d44",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/hooks-and-gates.json",
+  "output": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/hooks-and-gates.html",
+  "specification": {
+    "sha256": "e0c2991e67d1414ede9d95c82b67814339bb0543ef9585d9cc0e068a9efe2614",
+    "bytes": 4900
+  },
+  "artifact": {
+    "sha256": "a2ce0e4b78ac4e56a49fab5f3c8c35bc64e635c2c1275ab8fb7e667e7f412aaa",
+    "bytes": 933829
+  }
+}
