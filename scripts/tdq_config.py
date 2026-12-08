@@ -161,7 +161,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "swarm": {
         "ask_on_open": True,
-        "ask_lanes": ["full", "quick"],
+        "ask_lanes": ["full"],
         "strict_opt_in": True,
         "role_models": {
             "worker": "gemini-4-hydrogen-high",

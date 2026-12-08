@@ -301,7 +301,7 @@ def test_swarm_config_defaults_and_project_override_parity(
     _, p_def = _run_config_json(tdq_bin, proj, rust_cli=False)
     assert r_def["swarm"] == p_def["swarm"] == {
         "ask_on_open": True,
-        "ask_lanes": ["full", "quick"],
+        "ask_lanes": ["full"],
         "strict_opt_in": True,
         "role_models": {
             "worker": "gemini-4-hydrogen-high",

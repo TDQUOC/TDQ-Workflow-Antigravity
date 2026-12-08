@@ -305,5 +305,115 @@ class LoiHuaKhongTuCai(BaseLsp):
                     self.assertNotIn(cam, dong, f"script đang định tự cài: {dong.strip()}")
 
 
+class P05AgyAndDoctorDedup(BaseLsp):
+    """P0-5 regressions: dual-host AGY MCP, artifact tree skips, nested Rung 6, and doctor dedup."""
+
+    def _write_files(self, rel_paths):
+        for rel in rel_paths:
+            full = os.path.join(self.tmp.name, *rel.split("/"))
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w", encoding="utf-8") as fh:
+                fh.write("x = 1\n")
+
+    def test_bac2_mcp_passes_when_both_claude_and_gemini_exist(self):
+        fake_home = os.path.join(self.tmp.name, "home")
+        os.makedirs(os.path.join(fake_home, ".claude"), exist_ok=True)
+        agy_cfg = os.path.join(fake_home, ".gemini", "config", "plugins", "tdq-workflow-agy", "mcp_config.json")
+        os.makedirs(os.path.dirname(agy_cfg), exist_ok=True)
+        with open(os.path.join(fake_home, ".claude.json"), "w", encoding="utf-8") as fh:
+            json.dump({"mcpServers": {}}, fh)
+        with open(agy_cfg, "w", encoding="utf-8") as fh:
+            json.dump({"mcpServers": {"lsp": {"command": "node", "args": ["tdq_mcp_launcher.mjs", "lsp"]}}}, fh)
+        with mock.patch.dict(os.environ, {"HOME": fake_home, "USERPROFILE": fake_home, "TDQ_HOST": ""}):
+            b = tdq_lsp.bac2_mcp()
+        self.assertTrue(b.dat, b.chi_tiet)
+
+    def test_plugins_and_docs_artifact_trees_are_ignored(self):
+        import lsp_module
+        self._write_files([
+            "plugins/tdq-workflow-agy/scripts/a.mjs",
+            "plugins/tdq-workflow-agy/scripts/b.mjs",
+            "docs/architecture/a.js",
+            "docs/architecture/b.js",
+            "docs/tdq/artifacts/demo/c.js",
+            "docs/tdq/cache/req/d.ts",
+            "src/m1.py",
+            "src/m2.py",
+            "src/m3.py",
+        ])
+        self.assertEqual(tdq_lsp.do_ngon_ngu(self.tmp.name), {"python": 3})
+        self.assertEqual([m["id"] for m in lsp_module.do_module(self.tmp.name)], ["python:."])
+
+    def test_bac6_passes_for_nested_rust_cargo_toml(self):
+        self._write_files([
+            "hooks/rust/tdq-dispatch/Cargo.toml",
+            "hooks/rust/tdq-dispatch/src/a.rs",
+            "hooks/rust/tdq-dispatch/src/b.rs",
+            "hooks/rust/tdq-dispatch/src/c.rs",
+        ])
+        b = tdq_lsp.bac6_cau_hinh_goc_import(self.tmp.name)
+        self.assertTrue(b.dat, b.chi_tiet)
+
+    def test_bac6_warns_when_orphan_module_lacks_manifest(self):
+        self._write_files([
+            "hooks/rust/tdq-dispatch/Cargo.toml",
+            "hooks/rust/tdq-dispatch/src/a.rs",
+            "hooks/rust/tdq-dispatch/src/b.rs",
+            "hooks/rust/tdq-dispatch/src/c.rs",
+            "orphan/x0.rs",
+            "orphan/x1.rs",
+            "orphan/x2.rs",
+        ])
+        b = tdq_lsp.bac6_cau_hinh_goc_import(self.tmp.name)
+        self.assertFalse(b.dat)
+        self.assertTrue(b.chi_canh_bao)
+
+    def test_kiem_mot_lenh_runs_doctor_once_and_scopes_to_project_languages(self):
+        import io
+        import tdq_setup
+        self._write_files(["pyrightconfig.json", "a.py", "b.py", "c.py"])
+        doctor_cmds = []
+
+        def fake_run(cmd, cwd=None, timeout=tdq_lsp.CHECK_TIMEOUT):
+            if len(cmd) > 1 and cmd[1] == "doctor":
+                doctor_cmds.append(list(cmd))
+                return 0, "agent-lsp doctor\n● python (pyright-langserver)\n  Status:  ok\n"
+            if len(cmd) > 1 and cmd[1] == "--version":
+                return 0, "0.24.4"
+            return 0, "ok"
+
+        with mock.patch.object(tdq_lsp.shutil, "which", return_value="/gia/tool"), \
+                mock.patch.object(tdq_lsp, "_run", side_effect=fake_run), \
+                mock.patch.object(tdq_lsp, "_doc_json", return_value={"mcpServers": {"lsp": {"args": ["tdq_mcp_launcher.mjs", "lsp"]}}}), \
+                mock.patch.object(tdq_lsp, "bac4_quyen_tool", return_value=tdq_lsp.Bac(4, "tool", True)), \
+                mock.patch.object(tdq_lsp, "bac5_hook_xung_dot", return_value=tdq_lsp.Bac(5, "hook", True)), \
+                mock.patch.object(tdq_lsp, "bac7_graphify", return_value=tdq_lsp.Bac(7, "graph", True)), \
+                mock.patch.object(tdq_lsp, "bac8_module", return_value=tdq_lsp.Bac(8, "mod", True)), \
+                mock.patch.object(tdq_setup, "smoke_grep", return_value=(True, "ok")), \
+                mock.patch.object(tdq_setup, "smoke_graphify", return_value=(True, "ok")), \
+                mock.patch("sys.stdout", new_callable=io.StringIO):
+            rc, _bac, smoke = tdq_lsp.kiem_mot_lenh(self.tmp.name)
+        self.assertEqual(rc, tdq_lsp.EXIT_OK)
+        self.assertEqual(len(doctor_cmds), 1)
+        self.assertEqual(doctor_cmds[0][1:], ["doctor", "python:pyright-langserver,--stdio"])
+        self.assertEqual([s[1] for s in smoke], [True, True, True])
+
+    def test_doctor_args_fallback_empty_and_prefers_matching_configured_mcp_args(self):
+        self.assertEqual(tdq_lsp._doctor_args_for_project(self.tmp.name), [])
+        self._write_files(["a.py", "b.py", "c.py"])
+        cfg = {
+            "~/.claude.json": {
+                "mcpServers": {
+                    "lsp": {"args": ["python:/custom/pyright,--stdio", "java:/bad/jdtls"]}
+                }
+            }
+        }
+        with mock.patch.dict(os.environ, {"TDQ_HOST": "claude"}), self.vao_json(cfg):
+            self.assertEqual(
+                tdq_lsp._doctor_args_for_project(self.tmp.name),
+                ["python:/custom/pyright,--stdio"],
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
