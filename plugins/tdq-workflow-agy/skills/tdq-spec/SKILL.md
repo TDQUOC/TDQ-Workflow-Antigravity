@@ -24,7 +24,7 @@ description: Ground and draft a Vietnamese/English TDQ spec (R14/R16/R18/R19) wi
    - `tdq state set spec_file=docs/tdq/spec/<slug>.md`
    - `tdq doc url docs/tdq/spec/<slug>.md docs/tdq/spec/<slug>-preview.html`
    - `tdq finish --files docs/tdq/spec/<slug>.md --log "Completed spec" --phase spec`
-6. Present a User-First natural Before -> After summary, Mermaid flow diagram, and approval choices in a plain chat turn. Place clickable `file:///` and live Tailscale/LAN HTTP URLs side by side for every `.md`/`.html` file, then STOP (never call `ask_question` at this gate).
+6. Auto-transform the spec into a plain-language chat presentation per `../tdq-qc-report/references/presentation-standards.md` (BLUF opening, Mermaid diagram, jargon-free summary, 3–5 numbered expansion topics right above links, approval choices). Place clickable `file:///` and live Tailscale/LAN HTTP URLs side by side for every `.md`/`.html` file, then STOP (never call `ask_question` at this gate).
 7. Upon user's reply in chat, record consent and hand off immediately in the same turn:
    - `tdq state approve spec --by "<choice>"`
    - `tdq state set phase=plan`

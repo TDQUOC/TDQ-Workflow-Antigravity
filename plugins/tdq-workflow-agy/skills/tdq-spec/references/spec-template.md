@@ -118,6 +118,7 @@ DoD: <điều kiện đủ để tuyên bố xong; thêm `tdq_vision_diff.py` n�
 ````
 
 ## Mode Notes
+- **Chat Presentation Gate:** When presenting the approved-ready spec in chat, follow `../../tdq-qc-report/references/presentation-standards.md` (`TDQ-PRES-1..6`: BLUF lead, jargon-free Layer 1, Mermaid diagram, 3–5 numbered expansion topics above Layer 3 links, and two-layer drill-down on follow-up).
 - `build`: pair `§2c` with interactive 4-level Archify Drill-Down preview ([archify-ba.md](archify-ba.md)); `investigate`: keep `§1b`, `§3b`, `§6`, and empty `§7`, waiving `§2b`, Archify preview, and R14 numeric baselines.
 - Ground `§2b` via `LSP` / `Grep` / `Graphify` and measure R14 baselines first; `R19` requires `§1b` (`Research` and `Interview` rows with `CÓ`/`BỎ` <!-- i18n-allow --> + concrete reason) and empty `§7` (disambiguate open items in `analyze` before presenting).
 - Present a natural Zone-1 summary + Mermaid diagram + clickable `file:///` AND live Tailscale/LAN HTTP URL (`tdq doc url`) side by side for every `.md`/`.html` file in a plain chat turn (zero `ask_question` popup).

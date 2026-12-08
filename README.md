@@ -1,6 +1,6 @@
-# TDQ-Workflow — Hệ Điều Hành Spec-Driven & Kiến Trúc Cho Google Antigravity (`AGY-Native v2.4.0`)
+# TDQ-Workflow — Hệ Điều Hành Spec-Driven & Kiến Trúc Cho Google Antigravity (`AGY-Native v2.4.1`)
 
-![Version](https://img.shields.io/badge/version-2.4.0-2563eb?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-2.4.1-2563eb?style=for-the-badge)
 ![Tests](https://img.shields.io/badge/tests-pytest%20%2B%20cargo-16a34a?style=for-the-badge)
 ![Search](https://img.shields.io/badge/search-3--tier%20LSP%20%C2%B7%20Grep%20%C2%B7%20Graphify-0d9488?style=for-the-badge)
 ![Visual BA](https://img.shields.io/badge/archify-2--tier%20Personal%20BA%20%26%20Master%20Map-7c3aed?style=for-the-badge)
@@ -142,9 +142,9 @@ python3 scripts/tdq_checkportable.py check
 
 ---
 
-## 5. Cài Đặt Plugin Cho Google Antigravity (`AGY-Native v2.4.0`)
+## 5. Cài Đặt Plugin Cho Google Antigravity (`AGY-Native v2.4.1`)
 
-`TDQ-Workflow` hiện tập trung thuần túy vào **Google Antigravity 2.0** với gói plugin gốc `plugins/tdq-workflow-agy/` (`tdq-workflow-agy` v`2.4.0`, `0` findings khi chạy `agy plugin validate --strict`). Khi cài xong, plugin kích hoạt tại `~/.gemini/config/plugins/tdq-workflow-agy` cho mọi workspace trên máy mà vẫn bảo toàn `GEMINI.md` và cấu hình Caveman MCP hiện có.
+`TDQ-Workflow` hiện tập trung thuần túy vào **Google Antigravity 2.0** với gói plugin gốc `plugins/tdq-workflow-agy/` (`tdq-workflow-agy` v`2.4.1`, `0` findings khi chạy `agy plugin validate --strict`). Khi cài xong, plugin kích hoạt tại `~/.gemini/config/plugins/tdq-workflow-agy` cho mọi workspace trên máy mà vẫn bảo toàn `GEMINI.md` và cấu hình Caveman MCP hiện có.
 
 ### Cách 1: Cài đặt User-Level 1 Lệnh bằng One-Click Installer (Khuyên dùng)
 ```bash
@@ -184,7 +184,7 @@ agy plugin enable tdq-workflow-agy
 
 ## 6. Cơ Chế Hook Giám Sát & Verify-by-Effect
 
-Hệ thống sử dụng `5` điểm móc O(1) gọi thẳng binary Rust `tdq-dispatch 2.4.0` trên `3` sự kiện (`SessionStart`, `PreToolUse`, `Stop`), kết hợp lời nhắc điều hướng nhẹ và cổng chặn an toàn:
+Hệ thống sử dụng `5` điểm móc O(1) gọi thẳng binary Rust `tdq-dispatch 2.4.1` trên `3` sự kiện (`SessionStart`, `PreToolUse`, `Stop`), kết hợp lời nhắc điều hướng nhẹ và cổng chặn an toàn:
 
 | Mã kiểm soát | Khi nào xuất hiện | Cơ chế xử lý của Agent |
 |---|---|---|
@@ -205,7 +205,7 @@ Hệ thống sử dụng `5` điểm móc O(1) gọi thẳng binary Rust `tdq-di
 | `plugins/tdq-workflow-agy/` | Gói plugin AGY-Native chuẩn phát hành (`plugin.json`, `hooks.json`, `mcp_config.json`, `rules/`, `skills/`, `agents/`, `scripts/`, `bin/`) |
 | `skills/` (5) | `tdq-deep`, `tdq-spec`, `tdq-plan`, `tdq-qc-report`, `tdq-setup` (progressive loading + auto-skill 4 gốc) |
 | `agents/` (4) | `tdq-explorer` (`model: flash`), `tdq-implementer`, `tdq-qc-tester`, `tdq-reviewer` (host-enforced read-only) |
-| `hooks/rust/tdq-dispatch/` | Lõi Rust `tdq-dispatch 2.4.0` thay thế toàn bộ hook Python cũ |
+| `hooks/rust/tdq-dispatch/` | Lõi Rust `tdq-dispatch 2.4.1` thay thế toàn bộ hook Python cũ |
 | `scripts/` (SSOT) | Đồng bộ `0` sai lệch từ `plugins/tdq-workflow-agy/scripts/` qua `sync_plugin_scripts.py` (`tdq_state.py`, `tdq_finish.py`, `tdq_test.py`, `tdq_archify.py`, `skill_inventory.py`, `doc_lint.py`...) |
 | `docs/architecture/` | Cổng thông tin **Master Map** (`index.html`, 4 bản đồ tương tác `.html` và `manifest.json`) |
 | `docs/tdq/` | Hồ sơ theo từng request (`brief/`, `spec/`, `plan/`, `qc/`, `reports/`, `state.json`, `token-budget.json`) |
