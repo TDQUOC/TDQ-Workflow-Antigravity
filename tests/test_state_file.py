@@ -178,6 +178,8 @@ class StateFileTest(unittest.TestCase):
         for label in ("| Request |", "| Lane |", "| Phase |", "| Spec |", "| Plan |",
                       "| Run mode |"):
             self.assertIn(label, md)
+        self.assertIn("schema 6", md)
+        self.assertIn("tdq state", md)
         self.assertTrue(any("tdq_state.py" in l for l in lines))
 
     def test_save_writes_mirror(self):

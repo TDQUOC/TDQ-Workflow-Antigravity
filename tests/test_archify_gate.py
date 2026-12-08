@@ -104,7 +104,7 @@ class TestArchifyGate(unittest.TestCase):
         state = read_state(self.cwd)
         self.assertTrue(state.get("spec_approved"))
 
-    # Q3: approve quick thiếu / có flow manifest -> chặn / qua
+    # Q3: approve quick is exempt from Archify flow manifest gate
     def test_q3_approve_quick_thieu_va_co_manifest(self):
         slug = SLUG_MOI
         rc, _, err = run_state_cli(self.cwd, "init", slug, "quick")
@@ -114,20 +114,45 @@ class TestArchifyGate(unittest.TestCase):
         plan_abs.parent.mkdir(parents=True, exist_ok=True)
         plan_abs.write_text("# Plan quick\n\nContent\n", encoding="utf-8")
 
-        # Thieu manifest -> chan
-        rc, out, err = run_state_cli(self.cwd, "approve", "quick", "--by", "user")
-        self.assertNotEqual(rc, 0)
-        state = read_state(self.cwd)
-        self.assertFalse(state.get("quick_approved"))
-
-        # Co manifest current -> qua
-        man_rel = f"docs/tdq/plan/{slug}-flow.manifest.json"
-        art_rel = f"docs/tdq/plan/{slug}-flow.html"
-        self._render_and_bind(plan_rel, man_rel, art_rel)
+        # Exempt from --type flow manifest -> passes cleanly
         rc, out, err = run_state_cli(self.cwd, "approve", "quick", "--by", "user")
         self.assertEqual(rc, 0, err)
         state = read_state(self.cwd)
         self.assertTrue(state.get("quick_approved"))
+        self.assertIsNone(state.get("archify_bo_qua"))
+
+    def test_q3b_approve_quick_r14_lightweight_and_bo_qua_do(self):
+        slug = "2026-12-08-2120-quick-r14"
+        rc, _, err = run_state_cli(self.cwd, "init", slug, "quick")
+        self.assertEqual(rc, 0, err)
+        plan_abs = Path(self.cwd) / f"docs/tdq/plan/{slug}.md"
+        plan_abs.parent.mkdir(parents=True, exist_ok=True)
+        plan_abs.write_text(
+            "# QUICK — r14\n\n## DoD\n"
+            "| ID | Mục | Điều kiện PASS | Đo trước | Dự phòng nếu trượt |\n"
+            "|---|---|---|---|---|\n"
+            "| Q1 | Latency | <= 50ms | — | — |\n",
+            encoding="utf-8",
+        )
+        rc_fail, _, err_fail = run_state_cli(self.cwd, "approve", "quick", "--by", "user")
+        self.assertNotEqual(rc_fail, 0)
+        self.assertIn("[R14]", err_fail)
+        self.assertFalse(read_state(self.cwd).get("quick_approved"))
+
+        rc_ok, _, err_ok = run_state_cli(
+            self.cwd, "approve", "quick", "--by", "user", "--bo-qua-do", "measured manually"
+        )
+        self.assertEqual(rc_ok, 0, err_ok)
+        state = read_state(self.cwd)
+        self.assertTrue(state.get("quick_approved"))
+        self.assertEqual(state.get("spec_bo_qua_do", {}).get("ly_do"), "measured manually")
+
+        # work_kind=investigate skips lightweight R14
+        rc, _, err = run_state_cli(self.cwd, "init", slug, "quick", "--kind", "investigate")
+        self.assertEqual(rc, 0, err)
+        rc_inv, _, err_inv = run_state_cli(self.cwd, "approve", "quick", "--by", "user")
+        self.assertEqual(rc_inv, 0, err_inv)
+        self.assertTrue(read_state(self.cwd).get("quick_approved"))
 
     # Q4: --bo-qua-archify ghi archify_bo_qua; lý do rỗng bị từ chối
     def test_q4_bo_qua_archify(self):

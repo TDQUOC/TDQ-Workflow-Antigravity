@@ -100,6 +100,22 @@ def _run_rust_tdq(rust_bin: Path, cwd: Path, args: list[str], tdq_log: str = "0"
     )
 
 
+def _run_rust_cli(
+    rust_bin: Path, cwd: Path, subcmd: str, args: list[str], tdq_log: str = "0"
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(rust_bin), "cli", subcmd, *args],
+        cwd=str(cwd),
+        env=_base_env(cwd, tdq_log=tdq_log, rust_cli=True),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+        check=False,
+    )
+
+
 def _run_pretool_hook(
     rust_bin: Path,
     cwd: Path,
@@ -574,3 +590,88 @@ def test_qc31_brace_scriptblock_and_env_false_positive_live(rust_bin: Path, tmp_
 
     for prof in ("guided", "strict"):
         _assert_shell_hook_decision(rust_bin, proj, "qc31_ok", f"env FOO=bar git -C .tdq-worktrees/{slug}/wt-1 clean -fdx", prof, "allow")
+
+
+def test_direct_cli_state_preapprove_r14_r15_mode_and_quick_no_delegate(rust_bin: Path, tmp_path: Path) -> None:
+    """Close P0-3 blind spot: call `tdq-dispatch cli state` directly (assert rc != 20)."""
+    slug = "2026-12-08-2140-cli-direct"
+    proj = tmp_path / "cli_direct"
+    proj.mkdir(parents=True, exist_ok=True)
+    assert _run_rust_cli(rust_bin, proj, "state", ["init", slug, "full", "--cwd", str(proj)]).returncode == 0
+    _write_text(proj, "src/app.py", "def run() -> int:\n    return 1\n")
+    _write_text(
+        proj,
+        f"docs/tdq/spec/{slug}.md",
+        "# SPEC\n\n## 1. Goal\nDemo.\n\n## 6. Định nghĩa xong\n"
+        "| ID | Mục | Điều kiện PASS | Đo trước | Dự phòng nếu trượt |\n"
+        "|---|---|---|---|---|\n"
+        "| Q1 | Latency | <= 10ms | 8ms measured | cache |\n",
+    )
+    assert _run_rust_cli(
+        rust_bin, proj, "state", ["set", "phase=spec", f"spec_file=docs/tdq/spec/{slug}.md", "--cwd", str(proj)]
+    ).returncode == 0
+    res_spec = _run_rust_cli(
+        rust_bin, proj, "state", ["approve", "spec", "--by", "duyet", "--bo-qua-archify", "t", "--cwd", str(proj)]
+    )
+    assert res_spec.returncode == 0, res_spec.stderr
+
+    plan_rel = f"docs/tdq/plan/{slug}.md"
+    plan_txt = "\n".join([
+        f"# PLAN — {slug}",
+        "Mode thực thi: subagent — parallel work",
+        "",
+        "## Phân bổ Model & Effort",
+        "- implement: model A",
+        "- qc: model B",
+        "- report: model C",
+        "",
+        "## Protected Operations",
+        "- `git:worktree-clean` — Clean task worktrees",
+        "",
+        "## P1 — core",
+        "- [ ] **T1.1** (e5m) Update `run` — Test: `uv run pytest tests/test_rust_parity_plan_preapprove.py -q`",
+        "  - Req: §2 #1 · Ngoài phạm vi: GIỮ NGUYÊN phần khác",
+        "  - Chạm: `src/app.py`",
+        "  - Neo & Công cụ: `Edit` on `src/app.py` at `run()`",
+        "  - Trước → Sau: Cũ → Mới",
+        "  - Tiêu chí chấp nhận (EARS): KHI chạy test, HỆ THỐNG PHẢI trả về 0",
+        "  - Logic cốt lõi: Cập nhật hàm run",
+        "  - Ca góc hiểm & Assert:",
+        "    - Tiêu chí: `assert run() == 1`",
+        "",
+    ])
+    _write_text(proj, plan_rel, plan_txt)
+    res_set_plan = _run_rust_cli(
+        rust_bin, proj, "state", ["set", "phase=plan", f"plan_file={plan_rel}", "--cwd", str(proj)]
+    )
+    assert res_set_plan.returncode == 0, res_set_plan.stderr
+
+    # Auto-mode from plan without --mode
+    res_plan = _run_rust_cli(rust_bin, proj, "state", ["approve", "plan", "--by", "duyet", "--cwd", str(proj)])
+    assert res_plan.returncode == 0, res_plan.stderr
+    st = json.loads((proj / "docs" / "tdq" / "state.json").read_text(encoding="utf-8"))
+    assert st["phase"] == "implement" and st["implement_mode"] == "subagent"
+    assert st["plan_descriptor"]["pre_approved_ops"] == ["git:worktree-clean"]
+
+    # --mode override
+    assert _run_rust_cli(rust_bin, proj, "state", ["set", "phase=plan", "--cwd", str(proj)]).returncode == 0
+    _write_text(proj, plan_rel, plan_txt.replace("Cập nhật hàm run", "Cập nhật hàm run v2"))
+    res_ovr = _run_rust_cli(
+        rust_bin, proj, "state", ["approve", "plan", "--mode", "main", "--by", "override", "--cwd", str(proj)]
+    )
+    assert res_ovr.returncode == 0, res_ovr.stderr
+    assert json.loads((proj / "docs" / "tdq" / "state.json").read_text(encoding="utf-8"))["implement_mode"] == "main"
+
+    # Quick lane without flow manifest
+    q_slug = "2026-12-08-2141-quick-cli"
+    q_proj = tmp_path / "cli_quick"
+    q_proj.mkdir(parents=True, exist_ok=True)
+    assert _run_rust_cli(rust_bin, q_proj, "state", ["init", q_slug, "quick", "--cwd", str(q_proj)]).returncode == 0
+    _write_text(q_proj, "src/app.py", "def run() -> int:\n    return 1\n")
+    _write_text(q_proj, f"docs/tdq/plan/{q_slug}.md", plan_txt)
+    res_q = _run_rust_cli(rust_bin, q_proj, "state", ["approve", "quick", "--by", "ok", "--cwd", str(q_proj)])
+    assert res_q.returncode == 0, res_q.stderr
+    st_q = json.loads((q_proj / "docs" / "tdq" / "state.json").read_text(encoding="utf-8"))
+    assert st_q["quick_approved"] is True and st_q["implement_mode"] == "subagent"
+    assert st_q["archify_bo_qua"] is None
+    assert st_q["quick_descriptor"]["pre_approved_ops"] == ["git:worktree-clean"]
