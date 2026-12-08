@@ -4021,6 +4021,31 @@ fn handle_mcp_guard_v2(
     RouteOutcome::Decided(resolve_mcp_v2_decision(&key, srv_arg, tier, profile))
 }
 
+fn dispatch_v2_by_tool_name(
+    payload: &HookPayload,
+    workspace_root: &Path,
+    norm: &NormalizedToolCall,
+    sid: &str,
+    role_opt: Option<&str>,
+    ctx: &InvocationContext,
+    opts: v2_policy::PreToolUseOptions,
+) -> RouteOutcome {
+    let tname = norm.tool_name.as_str();
+    if matches!(
+        tname,
+        "edit_file" | "write_to_file" | "write_file" | "replace_file_content" | "multi_replace_file_content" | "Edit" | "Write"
+    ) {
+        return handle_edit_guard_v2(workspace_root, norm, sid, role_opt, ctx);
+    }
+    if matches!(tname, "run_command" | "Bash" | "PowerShell") {
+        return handle_shell_guard_v2(payload, workspace_root, sid, role_opt, ctx, opts);
+    }
+    if norm.is_mcp_wrapper || tname.starts_with("mcp_") || tname.starts_with("lsp.") {
+        return handle_mcp_guard_v2(workspace_root, norm, sid, ctx, opts);
+    }
+    RouteOutcome::Decided(HookDecision::allow())
+}
+
 /// Handle Antigravity PreToolUse event with AGY-Native v2 guard options (`--edit-guard`, `--mcp-guard`, `--shell-guard`, `--profile`).
 pub fn handle_pre_tool_use_with_options(
     payload: &HookPayload,
@@ -4037,18 +4062,12 @@ pub fn handle_pre_tool_use_with_options(
     let ctx = InvocationContext::new(workspace_root);
     let role_opt = detect_subagent_role(payload, workspace_root, &sid);
     if !norm.is_mcp_wrapper
-        && matches!(
-            tname,
-            "ask_question" | "ask_user_question" | "AskUserQuestion"
-        )
+        && matches!(tname, "ask_question" | "ask_user_question" | "AskUserQuestion")
     {
         return handle_ask_tool(payload, &norm, &ctx, host, &sid, role_opt.as_deref());
     }
     if !norm.is_mcp_wrapper
-        && matches!(
-            tname,
-            "invoke_subagent" | "swarm" | "define_subagent" | "Task" | "Agent"
-        )
+        && matches!(tname, "invoke_subagent" | "swarm" | "define_subagent" | "Task" | "Agent")
     {
         return handle_subagent_dispatch(workspace_root, &sid, &norm, &ctx, host);
     }
@@ -4061,19 +4080,7 @@ pub fn handle_pre_tool_use_with_options(
     if opts.mcp_guard {
         return handle_mcp_guard_v2(workspace_root, &norm, &sid, &ctx, opts);
     }
-    if matches!(
-        tname,
-        "edit_file" | "write_to_file" | "write_file" | "replace_file_content" | "multi_replace_file_content" | "Edit" | "Write"
-    ) {
-        return handle_edit_guard_v2(workspace_root, &norm, &sid, role_opt.as_deref(), &ctx);
-    }
-    if matches!(tname, "run_command" | "Bash" | "PowerShell") {
-        return handle_shell_guard_v2(payload, workspace_root, &sid, role_opt.as_deref(), &ctx, opts);
-    }
-    if norm.is_mcp_wrapper || tname.starts_with("mcp_") || tname.starts_with("lsp.") {
-        return handle_mcp_guard_v2(workspace_root, &norm, &sid, &ctx, opts);
-    }
-    RouteOutcome::Decided(HookDecision::allow())
+    dispatch_v2_by_tool_name(payload, workspace_root, &norm, &sid, role_opt.as_deref(), &ctx, opts)
 }
 
 /// Handle Antigravity PreToolUse event with host-aware protocol handling.

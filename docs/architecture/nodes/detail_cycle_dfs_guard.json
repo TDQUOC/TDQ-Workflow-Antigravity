@@ -10,8 +10,8 @@
     "ast_symbol_sha256": "0ee55518d6a282ed82e4bc2816ba0efd9ef5dc46b8bfbb1b847c04084fa09132",
     "span_binding": {
       "path": "scripts/archify_registry.py",
-      "line": 1071,
-      "end_line": 1115
+      "line": 1104,
+      "end_line": 1148
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "scripts/archify_registry.py",
-      "line": 1071,
-      "end_line": 1115
+      "line": 1104,
+      "end_line": 1148
     }
   ],
   "reused_by": [

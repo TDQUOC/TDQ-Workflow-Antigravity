@@ -387,8 +387,8 @@ def _collect_view_source_paths(
     try:
         cand_data = json.loads(cand_abs.read_text(encoding="utf-8"))
         _extract_json_source_paths(cand_data, paths)
-    except (OSError, ValueError):
-        pass
+    except (OSError, ValueError) as exc:
+        _log(f"skip source extraction for {cand_abs}: {exc}")
     for flow in (model or {}).get("master", {}).get("flows", []):
         if (flow.get("target") or {}).get("diagram") != view["id"]:
             continue
@@ -1782,8 +1782,8 @@ def _extract_planned_source_paths(
     try:
         cand_data = json.loads(cand_path.read_text(encoding="utf-8"))
         _extract_json_source_paths(cand_data, raw_paths)
-    except (OSError, ValueError):
-        pass
+    except (OSError, ValueError) as exc:
+        _log(f"skip planned source extraction for {cand_path}: {exc}")
     existing: set[str] = set()
     for raw in sorted(raw_paths):
         target = Path(raw) if Path(raw).is_absolute() else (resolved_root / raw)

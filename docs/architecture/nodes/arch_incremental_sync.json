@@ -10,8 +10,8 @@
     "ast_symbol_sha256": "52f65b7f4f693086de33d29f352be98bde169bc7df76145ea0314ab1c3d42ee9",
     "span_binding": {
       "path": "scripts/tdq_archify.py",
-      "line": 1546,
-      "end_line": 1590
+      "line": 1549,
+      "end_line": 1593
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "scripts/tdq_archify.py",
-      "line": 1546,
-      "end_line": 1590
+      "line": 1549,
+      "end_line": 1593
     }
   ],
   "reused_by": [

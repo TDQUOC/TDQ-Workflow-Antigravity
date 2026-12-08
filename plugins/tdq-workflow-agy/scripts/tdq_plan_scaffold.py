@@ -123,7 +123,10 @@ def _err(message: str) -> None:
 
 
 def _norm(path: str) -> str:
-    return path.replace("\\", "/").lstrip("./")
+    s = path.replace("\\", "/")
+    while s.startswith("./"):
+        s = s[2:]
+    return s
 
 
 def _is_file_like(token: str) -> bool:

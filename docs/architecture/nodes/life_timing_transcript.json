@@ -8,11 +8,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "scripts/tdq_timing.py:tong_hop",
-    "ast_symbol_sha256": "02c4a5d9996f8162127bce8bc20d648ebbb3d04b39cf4c1b1955d41da15831af",
+    "ast_symbol_sha256": "6fa0856f2e54fdffbe0a8aceced303dbe3fff79d10606d5e0fef5d50f74da706",
     "span_binding": {
       "path": "scripts/tdq_timing.py",
-      "line": 747,
-      "end_line": 795
+      "line": 792,
+      "end_line": 841
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "scripts/tdq_timing.py",
-      "line": 747,
-      "end_line": 795
+      "line": 792,
+      "end_line": 841
     },
     {
       "path": "scripts/tdq_transcript.py",

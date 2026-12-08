@@ -7,11 +7,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "scripts/tdq_lsp.py:bac1_binary",
-    "ast_symbol_sha256": "99c114a33491d357dbea8ea22a962431e7d56c61ca6a47dae2b30a2981df9fe6",
+    "ast_symbol_sha256": "0446cadb55300bb8c1181825d7b117b548be2285f3f265f62121798f66fa0309",
     "span_binding": {
       "path": "scripts/tdq_lsp.py",
-      "line": 281,
-      "end_line": 293
+      "line": 295,
+      "end_line": 307
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "scripts/tdq_lsp.py",
-      "line": 281,
-      "end_line": 293
+      "line": 295,
+      "end_line": 307
     },
     {
       "path": "scripts/lsp_module.py",

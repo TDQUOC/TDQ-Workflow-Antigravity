@@ -1,7 +1,7 @@
 {
   "skills/tdq-deep/references/analyze-research.md": {
-    "sha256": "cd875c56630d2a47ebaf5d668bcbbf17ee3f13cebbca157bd3247148cab489af",
-    "token": 2907
+    "sha256": "e00d8f48bb3aea8bb4bad76d7bc3b996abedde24cef322da7049c952f3f694ea",
+    "token": 2916
   },
   "skills/tdq-deep/references/build-quality.md": {
     "sha256": "71e5454282e3b59f6b4e3e1d9fe060ef05c2b07dd7a13b314402a47d9008fffc",
@@ -12,20 +12,20 @@
     "token": 2346
   },
   "skills/tdq-deep/references/interview.md": {
-    "sha256": "f6e7a4c01f7381e31cf70820f78bd0f4991419ddcfed8618a5712f429f3e52cd",
-    "token": 2525
+    "sha256": "6b18edfcafa78d5cc3b7ebde9eef46e2f6aec3950599862a5057c87f15f3166d",
+    "token": 2615
   },
   "skills/tdq-deep/references/soul.md": {
-    "sha256": "a1a9ca89850c76fd81405c7639e776ae3521f1a9470eb49fabc279c3c3bca9d1",
-    "token": 2349
+    "sha256": "fe4573ec2cc718df563044b924ce292eb3f950087b16ffe4bc73a42a3e6d7fc9",
+    "token": 2755
   },
   "skills/tdq-deep/references/swarm-orchestration.md": {
     "sha256": "6e28313ce8bc81aeeb6a21f75687f60a83f4d0d7df1aab3e58579ae318565892",
     "token": 3108
   },
   "skills/tdq-plan/references/plan-template.md": {
-    "sha256": "580deda5dcb01a9175a0aa84d255567c3845c4ef496d0a81c483e48c712c256e",
-    "token": 3282
+    "sha256": "72747ab83d14379acdcef67fff913773f1180acafc4aad9ede7a06cef2df3d52",
+    "token": 3039
   },
   "skills/tdq-qc-report/references/presentation-standards.md": {
     "sha256": "7d2e52023408d724a99f54ec8bc003439a71b303839312349dce3e0d626a4344",
@@ -40,11 +40,11 @@
     "token": 1995
   },
   "skills/tdq-spec/references/archify-ba.md": {
-    "sha256": "138a2d18957d2b4c87e3c4b7730270d9c8ec00e57d1871ac2b143baa14968859",
-    "token": 1087
+    "sha256": "e0e0305803c12512f0e52d40807bbae197b639ac9527b13fcc8b266a2c06a9a3",
+    "token": 1614
   },
   "skills/tdq-spec/references/spec-template.md": {
-    "sha256": "5f1437cc2c92d5412e038cd5e7272ddec45b55de18b9c6a3a8dcd17d8d31d695",
-    "token": 2864
+    "sha256": "259017945452ff7e0d78e6dcc434b04adea647f3dfd2e85cc9b662141f220a40",
+    "token": 2995
   }
 }

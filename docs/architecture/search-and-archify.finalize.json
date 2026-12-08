@@ -5,16 +5,16 @@
   "status": "pass",
   "type": "architecture",
   "quality": "showcase",
-  "startedAt": "2026-12-08T06:04:07.440Z",
+  "startedAt": "2026-12-08T16:01:32.912Z",
   "specification": {
-    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/runtime-verification.json",
-    "sha256": "6cdfbc0286fe2098905d2ca3fc35f267482d34a17e2148faed1971d93cd0e90e",
-    "bytes": 4891
+    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/search-and-archify.json",
+    "sha256": "da28a34fe219d0ad42fac31aa775d95a84fa17834b6bc6be714232df14d1906a",
+    "bytes": 4663
   },
   "artifact": {
-    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/runtime-verification.html",
-    "sha256": "11e78f619b190571907e15d748547e6332bd1a118705f0792393d51e4d825518",
-    "bytes": 933655
+    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/search-and-archify.html",
+    "sha256": "6c637b3b4a8544b2bfe41c2520dd53b7fa9099c2c01257846111d5df8fb14b56",
+    "bytes": 935914
   },
   "stages": {
     "validate": {
@@ -27,8 +27,8 @@
         "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "deliver",
         "architecture",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/runtime-verification.json",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/runtime-verification.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/search-and-archify.json",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/search-and-archify.html",
         "--quality",
         "showcase",
         "--repo-root",
@@ -40,8 +40,8 @@
         "ok": true,
         "command": "validate",
         "specification": {
-          "sha256": "6cdfbc0286fe2098905d2ca3fc35f267482d34a17e2148faed1971d93cd0e90e",
-          "bytes": 4891
+          "sha256": "da28a34fe219d0ad42fac31aa775d95a84fa17834b6bc6be714232df14d1906a",
+          "bytes": 4663
         },
         "validation": {
           "checksPassed": 9,
@@ -56,14 +56,14 @@
     "deliver": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 226,
+      "durationMs": 225,
       "command": [
         "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
         "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "deliver",
         "architecture",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/runtime-verification.json",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/runtime-verification.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/search-and-archify.json",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/search-and-archify.html",
         "--quality",
         "showcase",
         "--repo-root",
@@ -72,19 +72,19 @@
       ],
       "receipt": {
         "schemaVersion": 1,
-        "receiptId": "b23a3d9f-8ee8-43e6-b2db-8d4205195345",
+        "receiptId": "4daf6643-42a2-4c9f-82a9-75cc428edc37",
         "ok": true,
         "command": "deliver",
         "type": "architecture",
-        "input": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/runtime-verification.json",
-        "output": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/runtime-verification.html",
+        "input": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/search-and-archify.json",
+        "output": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/search-and-archify.html",
         "specification": {
-          "sha256": "6cdfbc0286fe2098905d2ca3fc35f267482d34a17e2148faed1971d93cd0e90e",
-          "bytes": 4891
+          "sha256": "da28a34fe219d0ad42fac31aa775d95a84fa17834b6bc6be714232df14d1906a",
+          "bytes": 4663
         },
         "artifact": {
-          "sha256": "11e78f619b190571907e15d748547e6332bd1a118705f0792393d51e4d825518",
-          "bytes": 933655
+          "sha256": "6c637b3b4a8544b2bfe41c2520dd53b7fa9099c2c01257846111d5df8fb14b56",
+          "bytes": 935914
         },
         "validation": {
           "checksPassed": 9,
@@ -94,33 +94,6 @@
           "errors": 0,
           "warnings": 0
         },
-        "diagnostics": [
-          {
-            "code": "i18n/locale-fallback",
-            "severity": "warning",
-            "message": "meta.locale \"vi\" has no bundled catalog and no usable meta.translations; the Viewer chrome and <html lang> fall back to English.",
-            "subject": {
-              "diagramType": "architecture",
-              "path": "/meta/locale"
-            },
-            "evidence": {
-              "locale": "vi",
-              "bundledLocales": [
-                "en",
-                "zh-CN",
-                "zh-TW",
-                "es",
-                "ko",
-                "ar",
-                "ru"
-              ]
-            },
-            "supportedFixes": [
-              "Supply meta.translations for this locale.",
-              "Use a bundled locale: en, zh-CN, zh-TW, es, ko, ar, ru."
-            ]
-          }
-        ],
         "update": {
           "status": "unavailable",
           "installedVersion": null,
@@ -132,26 +105,25 @@
           "noticeText": null,
           "reason": "disabled"
         }
-      },
-      "stderr": "archify: meta.locale \"vi\" has no bundled catalog and no usable meta.translations; the Viewer chrome and <html lang> fall back to English."
+      }
     },
     "check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 106,
+      "durationMs": 100,
       "command": [
         "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
         "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "check",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/runtime-verification.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/search-and-archify.html",
         "--require-provenance"
       ],
       "receipt": {
         "ok": true,
-        "file": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/runtime-verification.html",
+        "file": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/search-and-archify.html",
         "artifact": {
-          "sha256": "11e78f619b190571907e15d748547e6332bd1a118705f0792393d51e4d825518",
-          "bytes": 933655
+          "sha256": "6c637b3b4a8544b2bfe41c2520dd53b7fa9099c2c01257846111d5df8fb14b56",
+          "bytes": 935914
         },
         "checks": [
           {
@@ -218,16 +190,16 @@
             "containerBorderRuns": 0,
             "labelRouteClearanceIssues": 0,
             "labelCanvasOverflowIssues": 0,
-            "minLabelRouteClearance": 20,
+            "minLabelRouteClearance": 14.6,
             "desktopReadabilityIssues": 0,
             "viewportHeightIssues": 0,
             "minProjectedNodeTextPx": 7.5,
-            "maxBends": 3,
-            "routesOverSuggestedBends": 1,
-            "maxStretch": 1.181,
+            "maxBends": 2,
+            "routesOverSuggestedBends": 0,
+            "maxStretch": 1,
             "routesOverSuggestedStretch": 0,
             "minSegmentPx": 24,
-            "minInteriorSegmentPx": 64,
+            "minInteriorSegmentPx": 213,
             "shortSegmentCount": 0,
             "shortEndpointSegmentCount": 0,
             "shortInteriorSegmentCount": 0,
@@ -241,38 +213,25 @@
           },
           "routeReview": {
             "crossings": [],
-            "detours": [
-              {
-                "relationship": {
-                  "id": "c7",
-                  "from": "transcript",
-                  "to": "cache",
-                  "label": "hash / phân tích / tính lại",
-                  "collectionIndex": 6,
-                  "artifactIndex": 7
-                },
-                "bends": 3,
-                "stretch": 1.181
-              }
-            ]
+            "detours": []
           },
           "leadingSpace": {
             "measured": true,
-            "emptyTopPx": 80,
-            "emptyTopRatio": 0.123,
-            "occupiedTop": 80,
+            "emptyTopPx": 66,
+            "emptyTopRatio": 0.14,
+            "occupiedTop": 66,
             "viewBoxTop": 0,
-            "canvasHeight": 648,
-            "typicalNodeHeight": 80,
+            "canvasHeight": 470,
+            "typicalNodeHeight": 72,
             "reviewSuggested": false
           },
           "desktopReadability": {
             "budgetBasis": "recognized-declared-wide",
             "readerContract": "declared-wide-v1",
-            "availableDiagramWidth": 1003.125,
-            "actualBudgetPx": 1003.125,
-            "actualReaderWidth": 1033.125,
-            "desiredReaderWidth": 1033.125,
+            "availableDiagramWidth": 1122.5,
+            "actualBudgetPx": 1122.5,
+            "actualReaderWidth": 1152.5,
+            "desiredReaderWidth": 1152.5,
             "viewportCap": 1376,
             "limit": "source-size",
             "requestedTargetPx": 7.5,
@@ -280,30 +239,57 @@
             "hardFloorPx": 6,
             "hardFloorMet": true,
             "minimumOwner": {
-              "kind": "edge",
-              "id": "c1",
-              "from": "runner",
-              "to": "manifest"
+              "kind": "boundary",
+              "id": null
             },
-            "minimumSourceTextPx": 8,
+            "minimumSourceTextPx": 9,
             "minimumProjectedTextPx": 7.5,
-            "semanticTextCount": 25
+            "semanticTextCount": 23
           },
-          "issues": []
+          "issues": [
+            {
+              "severity": "info",
+              "code": "composition/label-arrowhead-mask",
+              "label": "evidence",
+              "labelRelationship": {
+                "id": "s3",
+                "from": "bridge_cli",
+                "to": "ba_author",
+                "label": "evidence",
+                "collectionIndex": 2,
+                "artifactIndex": 3
+              },
+              "otherRelationship": {
+                "id": "s3",
+                "from": "bridge_cli",
+                "to": "ba_author",
+                "label": "evidence",
+                "collectionIndex": 2,
+                "artifactIndex": 3
+              },
+              "labelRect": {
+                "x": 711.8,
+                "y": 169,
+                "width": 48.4,
+                "height": 14
+              },
+              "detail": "Label \"evidence\" covers an arrowhead of relationship id \"s3\" (\"bridge_cli\" -> \"ba_author\")."
+            }
+          ]
         },
         "provenance": "current",
-        "deliveryReceiptId": "b23a3d9f-8ee8-43e6-b2db-8d4205195345"
+        "deliveryReceiptId": "4daf6643-42a2-4c9f-82a9-75cc428edc37"
       }
     },
     "browser-check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 1377,
+      "durationMs": 1205,
       "command": [
         "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
         "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "browser-check",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/runtime-verification.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/search-and-archify.html",
         "--json",
         "--require-provenance"
       ],
@@ -316,11 +302,11 @@
         "status": "pass",
         "visualReview": "not-requested",
         "provenance": "current",
-        "deliveryReceiptId": "b23a3d9f-8ee8-43e6-b2db-8d4205195345",
+        "deliveryReceiptId": "4daf6643-42a2-4c9f-82a9-75cc428edc37",
         "artifact": {
-          "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/runtime-verification.html",
-          "sha256": "11e78f619b190571907e15d748547e6332bd1a118705f0792393d51e4d825518",
-          "bytes": 933655
+          "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/search-and-archify.html",
+          "sha256": "6c637b3b4a8544b2bfe41c2520dd53b7fa9099c2c01257846111d5df8fb14b56",
+          "bytes": 935914
         },
         "state": {
           "detail": "read",
@@ -351,27 +337,25 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1219,
-              "diagramWidth": 1189,
+              "readerWidth": 1376,
+              "diagramWidth": 1346,
               "pageComposition": {
                 "bodyPaddingPx": 12,
                 "headerPx": 78,
                 "diagramChromePx": 78,
-                "svgPx": 720,
+                "svgPx": 470,
                 "cardsPx": 0,
-                "viewBoxHeight": 648
+                "viewBoxHeight": 470
               },
-              "viewBoxWidth": 1070,
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 10.5,
-              "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "đối chiếu",
-              "minimumProjectedNodeTextDetail": "edge",
+              "viewBoxWidth": 1347,
+              "minimumProjectedNodeTextPx": 8.993318485523385,
+              "minimumProjectedNonEdgeTextPx": 8.993318485523385,
+              "minimumProjectedEdgeTextPx": 9.992576095025983,
+              "minimumProjectedNodeText": "3-Tier Code Intelligence & Bridge",
+              "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
-                "kind": "edge",
-                "id": "c1",
-                "from": "runner",
-                "to": "manifest"
+                "kind": "boundary",
+                "id": null
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -403,27 +387,25 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1276,
-              "diagramWidth": 1246,
+              "readerWidth": 1536,
+              "diagramWidth": 1506,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 86,
                 "diagramChromePx": 84,
-                "svgPx": 755,
+                "svgPx": 525,
                 "cardsPx": 0,
-                "viewBoxHeight": 648
+                "viewBoxHeight": 470
               },
-              "viewBoxWidth": 1070,
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 10.5,
-              "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "đối chiếu",
-              "minimumProjectedNodeTextDetail": "edge",
+              "viewBoxWidth": 1347,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-Tier Code Intelligence & Bridge",
+              "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
-                "kind": "edge",
-                "id": "c1",
-                "from": "runner",
-                "to": "manifest"
+                "kind": "boundary",
+                "id": null
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -455,27 +437,25 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1408,
-              "diagramWidth": 1378,
+              "readerWidth": 1856,
+              "diagramWidth": 1826,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 86,
                 "diagramChromePx": 84,
-                "svgPx": 835,
+                "svgPx": 637,
                 "cardsPx": 0,
-                "viewBoxHeight": 648
+                "viewBoxHeight": 470
               },
-              "viewBoxWidth": 1070,
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 10.5,
-              "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "đối chiếu",
-              "minimumProjectedNodeTextDetail": "edge",
+              "viewBoxWidth": 1347,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-Tier Code Intelligence & Bridge",
+              "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
-                "kind": "edge",
-                "id": "c1",
-                "from": "runner",
-                "to": "manifest"
+                "kind": "boundary",
+                "id": null
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -507,27 +487,25 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1867,
-              "diagramWidth": 1605,
+              "readerWidth": 1920,
+              "diagramWidth": 1870,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 94,
-                "diagramChromePx": 178,
-                "svgPx": 972,
+                "diagramChromePx": 94,
+                "svgPx": 652,
                 "cardsPx": 0,
-                "viewBoxHeight": 648
+                "viewBoxHeight": 470
               },
-              "viewBoxWidth": 1070,
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 10.5,
-              "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "đối chiếu",
-              "minimumProjectedNodeTextDetail": "edge",
+              "viewBoxWidth": 1347,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-Tier Code Intelligence & Bridge",
+              "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
-                "kind": "edge",
-                "id": "c1",
-                "from": "runner",
-                "to": "manifest"
+                "kind": "boundary",
+                "id": null
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -535,11 +513,11 @@
               "hasNavigationDock": true,
               "legendDockIntersectionArea": 0,
               "dockStageIntersectionArea": 0,
-              "dockStageGap": 30.15625,
+              "dockStageGap": 10,
               "requiredDockStageGap": 10,
               "viewerChromeStageOk": true,
-              "viewerChromeReserve": 0,
-              "viewerChromeActive": false,
+              "viewerChromeReserve": 44,
+              "viewerChromeActive": true,
               "viewerChromeOk": true,
               "resolvedTheme": "light"
             }
@@ -612,27 +590,25 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1219,
-              "diagramWidth": 1189,
+              "readerWidth": 1376,
+              "diagramWidth": 1346,
               "pageComposition": {
                 "bodyPaddingPx": 12,
                 "headerPx": 78,
                 "diagramChromePx": 78,
-                "svgPx": 720,
+                "svgPx": 470,
                 "cardsPx": 0,
-                "viewBoxHeight": 648
+                "viewBoxHeight": 470
               },
-              "viewBoxWidth": 1070,
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 10.5,
-              "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "đối chiếu",
-              "minimumProjectedNodeTextDetail": "edge",
+              "viewBoxWidth": 1347,
+              "minimumProjectedNodeTextPx": 8.993318485523385,
+              "minimumProjectedNonEdgeTextPx": 8.993318485523385,
+              "minimumProjectedEdgeTextPx": 9.992576095025983,
+              "minimumProjectedNodeText": "3-Tier Code Intelligence & Bridge",
+              "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
-                "kind": "edge",
-                "id": "c1",
-                "from": "runner",
-                "to": "manifest"
+                "kind": "boundary",
+                "id": null
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -664,27 +640,25 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1276,
-              "diagramWidth": 1246,
+              "readerWidth": 1536,
+              "diagramWidth": 1506,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 86,
                 "diagramChromePx": 84,
-                "svgPx": 755,
+                "svgPx": 525,
                 "cardsPx": 0,
-                "viewBoxHeight": 648
+                "viewBoxHeight": 470
               },
-              "viewBoxWidth": 1070,
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 10.5,
-              "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "đối chiếu",
-              "minimumProjectedNodeTextDetail": "edge",
+              "viewBoxWidth": 1347,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-Tier Code Intelligence & Bridge",
+              "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
-                "kind": "edge",
-                "id": "c1",
-                "from": "runner",
-                "to": "manifest"
+                "kind": "boundary",
+                "id": null
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -716,27 +690,25 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1408,
-              "diagramWidth": 1378,
+              "readerWidth": 1856,
+              "diagramWidth": 1826,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 86,
                 "diagramChromePx": 84,
-                "svgPx": 835,
+                "svgPx": 637,
                 "cardsPx": 0,
-                "viewBoxHeight": 648
+                "viewBoxHeight": 470
               },
-              "viewBoxWidth": 1070,
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 10.5,
-              "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "đối chiếu",
-              "minimumProjectedNodeTextDetail": "edge",
+              "viewBoxWidth": 1347,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-Tier Code Intelligence & Bridge",
+              "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
-                "kind": "edge",
-                "id": "c1",
-                "from": "runner",
-                "to": "manifest"
+                "kind": "boundary",
+                "id": null
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -768,27 +740,25 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1867,
-              "diagramWidth": 1605,
+              "readerWidth": 1920,
+              "diagramWidth": 1870,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 94,
-                "diagramChromePx": 178,
-                "svgPx": 972,
+                "diagramChromePx": 94,
+                "svgPx": 652,
                 "cardsPx": 0,
-                "viewBoxHeight": 648
+                "viewBoxHeight": 470
               },
-              "viewBoxWidth": 1070,
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 10.5,
-              "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "đối chiếu",
-              "minimumProjectedNodeTextDetail": "edge",
+              "viewBoxWidth": 1347,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-Tier Code Intelligence & Bridge",
+              "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
-                "kind": "edge",
-                "id": "c1",
-                "from": "runner",
-                "to": "manifest"
+                "kind": "boundary",
+                "id": null
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -796,11 +766,11 @@
               "hasNavigationDock": true,
               "legendDockIntersectionArea": 0,
               "dockStageIntersectionArea": 0,
-              "dockStageGap": 30.15625,
+              "dockStageGap": 10,
               "requiredDockStageGap": 10,
               "viewerChromeStageOk": true,
-              "viewerChromeReserve": 0,
-              "viewerChromeActive": false,
+              "viewerChromeReserve": 44,
+              "viewerChromeActive": true,
               "viewerChromeOk": true,
               "resolvedTheme": "light"
             }
@@ -825,27 +795,25 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1219,
-              "diagramWidth": 1189,
+              "readerWidth": 1376,
+              "diagramWidth": 1346,
               "pageComposition": {
                 "bodyPaddingPx": 12,
                 "headerPx": 78,
                 "diagramChromePx": 78,
-                "svgPx": 720,
+                "svgPx": 470,
                 "cardsPx": 0,
-                "viewBoxHeight": 648
+                "viewBoxHeight": 470
               },
-              "viewBoxWidth": 1070,
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 10.5,
-              "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "đối chiếu",
-              "minimumProjectedNodeTextDetail": "edge",
+              "viewBoxWidth": 1347,
+              "minimumProjectedNodeTextPx": 8.993318485523385,
+              "minimumProjectedNonEdgeTextPx": 8.993318485523385,
+              "minimumProjectedEdgeTextPx": 9.992576095025983,
+              "minimumProjectedNodeText": "3-Tier Code Intelligence & Bridge",
+              "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
-                "kind": "edge",
-                "id": "c1",
-                "from": "runner",
-                "to": "manifest"
+                "kind": "boundary",
+                "id": null
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -877,27 +845,25 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1276,
-              "diagramWidth": 1246,
+              "readerWidth": 1536,
+              "diagramWidth": 1506,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 86,
                 "diagramChromePx": 84,
-                "svgPx": 755,
+                "svgPx": 525,
                 "cardsPx": 0,
-                "viewBoxHeight": 648
+                "viewBoxHeight": 470
               },
-              "viewBoxWidth": 1070,
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 10.5,
-              "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "đối chiếu",
-              "minimumProjectedNodeTextDetail": "edge",
+              "viewBoxWidth": 1347,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-Tier Code Intelligence & Bridge",
+              "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
-                "kind": "edge",
-                "id": "c1",
-                "from": "runner",
-                "to": "manifest"
+                "kind": "boundary",
+                "id": null
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -929,27 +895,25 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1408,
-              "diagramWidth": 1378,
+              "readerWidth": 1856,
+              "diagramWidth": 1826,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 86,
                 "diagramChromePx": 84,
-                "svgPx": 835,
+                "svgPx": 637,
                 "cardsPx": 0,
-                "viewBoxHeight": 648
+                "viewBoxHeight": 470
               },
-              "viewBoxWidth": 1070,
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 10.5,
-              "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "đối chiếu",
-              "minimumProjectedNodeTextDetail": "edge",
+              "viewBoxWidth": 1347,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-Tier Code Intelligence & Bridge",
+              "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
-                "kind": "edge",
-                "id": "c1",
-                "from": "runner",
-                "to": "manifest"
+                "kind": "boundary",
+                "id": null
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -981,27 +945,25 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1867,
-              "diagramWidth": 1605,
+              "readerWidth": 1920,
+              "diagramWidth": 1870,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 94,
-                "diagramChromePx": 178,
-                "svgPx": 972,
+                "diagramChromePx": 94,
+                "svgPx": 652,
                 "cardsPx": 0,
-                "viewBoxHeight": 648
+                "viewBoxHeight": 470
               },
-              "viewBoxWidth": 1070,
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 10.5,
-              "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "đối chiếu",
-              "minimumProjectedNodeTextDetail": "edge",
+              "viewBoxWidth": 1347,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-Tier Code Intelligence & Bridge",
+              "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
-                "kind": "edge",
-                "id": "c1",
-                "from": "runner",
-                "to": "manifest"
+                "kind": "boundary",
+                "id": null
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -1009,11 +971,11 @@
               "hasNavigationDock": true,
               "legendDockIntersectionArea": 0,
               "dockStageIntersectionArea": 0,
-              "dockStageGap": 30.15625,
+              "dockStageGap": 10,
               "requiredDockStageGap": 10,
               "viewerChromeStageOk": true,
-              "viewerChromeReserve": 0,
-              "viewerChromeActive": false,
+              "viewerChromeReserve": 44,
+              "viewerChromeActive": true,
               "viewerChromeOk": true,
               "resolvedTheme": "light"
             }
@@ -1025,7 +987,7 @@
           "contactSheet": null
         },
         "sidecars": {
-          "receipt": "runtime-verification.browser-check.json",
+          "receipt": "search-and-archify.browser-check.json",
           "files": []
         }
       }
@@ -1035,37 +997,11 @@
     "requested": true,
     "ran": true
   },
-  "diagnostics": [
-    {
-      "code": "i18n/locale-fallback",
-      "severity": "warning",
-      "message": "meta.locale \"vi\" has no bundled catalog and no usable meta.translations; the Viewer chrome and <html lang> fall back to English.",
-      "subject": {
-        "diagramType": "architecture",
-        "path": "/meta/locale"
-      },
-      "evidence": {
-        "locale": "vi",
-        "bundledLocales": [
-          "en",
-          "zh-CN",
-          "zh-TW",
-          "es",
-          "ko",
-          "ar",
-          "ru"
-        ]
-      },
-      "supportedFixes": [
-        "Supply meta.translations for this locale.",
-        "Use a bundled locale: en, zh-CN, zh-TW, es, ko, ar, ru."
-      ]
-    }
-  ],
+  "diagnostics": [],
   "evidence": {
-    "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/runtime-verification.finalize.json",
-    "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/runtime-verification.finalize-summary.json",
-    "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.7955a58ad54b416792372139b8042db6/runtime-verification.browser-check.json"
+    "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/search-and-archify.finalize.json",
+    "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/search-and-archify.finalize-summary.json",
+    "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.0cc90e932b124447be1e7a512237569e/search-and-archify.browser-check.json"
   },
   "visualReview": "not-requested",
   "repositoryReferences": {
@@ -1087,15 +1023,15 @@
         "start",
         "/Users/tdq/Documents/TDQ-Workflow-Antigravity",
         "--ir",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/runtime-verification.json",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/search-and-archify.json",
         "--quality",
         "showcase"
       ]
     },
     "reference": "references/delivery-contract.md#architecture-diagnosis-offer"
   },
-  "finishedAt": "2026-12-08T06:04:09.259Z",
-  "durationMs": 1819,
+  "finishedAt": "2026-12-08T16:01:34.553Z",
+  "durationMs": 1640,
   "update": {
     "status": "unavailable",
     "installedVersion": null,
