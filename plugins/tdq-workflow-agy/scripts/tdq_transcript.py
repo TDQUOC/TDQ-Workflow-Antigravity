@@ -203,6 +203,7 @@ def _new_source(path):
             "status": "unavailable", "reason": "unrecognized_schema",
             "counters": collections.Counter(), "_hosts": set(),
             "_projects": set(), "_sessions": set(), "_marks": [],
+            "_user_gates": [],
             "_issues": {kind: set() for kind in KINDS}, "_general": set(),
             "_capabilities": set()}
 
@@ -223,6 +224,8 @@ def _normalized_delta(source):
         delta["_issues"] = {key: sorted(value) for key, value in source["_issues"].items() if value}
     if source["_marks"]:
         delta["_marks"] = [{**mark, "at": mark["at"].isoformat()} for mark in source["_marks"]]
+    if source["_user_gates"]:
+        delta["_user_gates"] = [[s.isoformat(), e.isoformat()] for s, e in source["_user_gates"]]
     return delta
 
 
@@ -293,12 +296,19 @@ def _parse_selected_stream(stream, source, project, host, session_ids):
 
 def _valid_delta(delta):
     sets = {"_hosts", "_projects", "_sessions", "_general", "_capabilities"}
-    if not isinstance(delta, dict) or set(delta).difference(sets | {"counters", "_issues", "_marks"}):
+    if not isinstance(delta, dict) or set(delta).difference(sets | {"counters", "_issues", "_marks", "_user_gates"}):
         return False
     for key in sets.intersection(delta):
         if not isinstance(delta[key], list) or not all(isinstance(item, str) for item in delta[key]):
             return False
     return _valid_delta_details(delta)
+
+
+def _valid_user_gate(pair):
+    if not isinstance(pair, list) or len(pair) != 2:
+        return False
+    start, end = parse_timestamp(pair[0]), parse_timestamp(pair[1])
+    return start is not None and end is not None and end >= start
 
 
 def _valid_delta_details(delta):
@@ -308,8 +318,10 @@ def _valid_delta_details(delta):
             for key, value in counters.items()):
         return False
     marks = delta.get("_marks", [])
+    gates = delta.get("_user_gates", [])
     return (_valid_issues(delta.get("_issues", {})) and isinstance(marks, list)
-            and all(_valid_mark(mark) for mark in marks))
+            and all(_valid_mark(mark) for mark in marks)
+            and isinstance(gates, list) and all(_valid_user_gate(gate) for gate in gates))
 
 
 def _valid_issues(issues):
@@ -342,6 +354,9 @@ def _apply_delta(source, delta):
         source["_issues"][key].update(values)
     source["_marks"].extend({**mark, "at": parse_timestamp(mark["at"])}
                              for mark in delta.get("_marks", []))
+    source["_user_gates"].extend(
+        (parse_timestamp(s), parse_timestamp(e)) for s, e in delta.get("_user_gates", ())
+    )
 
 
 def _identity_value(source, value, target):
@@ -651,12 +666,46 @@ def _read_source(path, project, host, session_ids, explicit, *, cache, runtime_s
     return source
 
 
+def _resolve_agy_api_marks(source):
+    """Pair sequential AGY USER_INPUT -> PLANNER_RESPONSE marks via `turn:{k}` when step_index differs."""
+    marks = source["_marks"]
+    if "antigravity" not in source["_hosts"]:
+        return marks
+    starts = {m["id"] for m in marks if m["kind"] == "api" and m["phase"] == "start" and m["id"].startswith("step:")}
+    ends = {m["id"] for m in marks if m["kind"] == "api" and m["phase"] == "end" and m["id"].startswith("step:")}
+    same_step = starts & ends
+    gates = source.get("_user_gates", ())
+    out, turn_seq, active_turn, turn_start = [], 0, None, None
+    for mark in marks:
+        if mark["kind"] != "api":
+            out.append(mark)
+            continue
+        mid = mark["id"]
+        if mid.startswith("api:"):
+            out.append(mark)
+            if mark["phase"] == "end":
+                active_turn, turn_start = None, None
+        elif mid in same_step:
+            out.append(mark)
+            if mark["phase"] == "start":
+                active_turn, turn_start = mid, mark["at"]
+        elif mark["phase"] == "start":
+            turn_seq += 1
+            active_turn, turn_start = f"turn:{turn_seq}", mark["at"]
+            out.append({**mark, "id": active_turn})
+        else:
+            if active_turn and any(turn_start <= gs and mark["at"] >= ge for gs, ge in gates):
+                active_turn, turn_start = None, None
+            out.append({**mark, "id": active_turn} if active_turn else mark)
+    return out
+
+
 def _collect_marks(sources):
     buckets, seen = {}, {}
     for index, source in enumerate(sources):
         if source["status"] != "accepted":
             continue
-        for mark in source["_marks"]:
+        for mark in _resolve_agy_api_marks(source):
             key = (source["host"], source["session_id"], mark["kind"], mark["id"])
             bucket = buckets.setdefault(key, {"start": set(), "end": set(),
                                              "progress": set(), "sources": set(),
@@ -744,6 +793,17 @@ def _public_sources(sources):
     return result
 
 
+def _merge_gate_pairs(pairs):
+    """Merge overlapping `(start, end)` user-gate intervals."""
+    merged = []
+    for start, end in sorted(pairs):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    return merged
+
+
 def read_transcripts(project_dir, transcript_dir=None, host="auto", session_ids=None, home=None,
                      *, cache="off", request_id=None, cache_stats=None,
                      cache_max_bytes=tdq_transcript_cache.DEFAULT_MAX_BYTES,
@@ -781,10 +841,16 @@ def read_transcripts(project_dir, transcript_dir=None, host="auto", session_ids=
     ]
     spans = _pair_spans(sources)
     qualities = {kind: _quality(sources, kind) for kind in KINDS}
+    merged_gates = _merge_gate_pairs(
+        pair for src in sources if src["status"] == "accepted" for pair in src["_user_gates"]
+    )
+    user_gate_spans = [{"start": s, "end": e} for s, e in merged_gates]
+    user_gate_seconds = sum(((e - s).total_seconds() for s, e in merged_gates), 0.0)
     if not paths:
         _log("no transcript source found; timing unavailable")
     result = {"spans": spans, "sources": _public_sources(sources), "quality": qualities,
-              "attribution": "session" if selected else "project_window"}
+              "attribution": "session" if selected else "project_window",
+              "user_gate_spans": user_gate_spans, "user_gate_seconds": user_gate_seconds}
     reader.finish()
     return result
 
@@ -826,8 +892,8 @@ def _generic_text(record):
     return text if isinstance(text, str) and text else ""
 
 
-def _extract_agy_generic_times(record):
-    """Extract `(created_at, completed_at)` from AGY GENERIC headers, skipping ask_question."""
+def _extract_agy_generic_span(record):
+    """Extract `(created_at, completed_at, is_ask)` from AGY GENERIC headers."""
     text = _generic_text(record)
     if not text:
         return None
@@ -844,10 +910,18 @@ def _extract_agy_generic_times(record):
         headers[match.group(1).lower()] = match.group(2).strip()
     else:
         idx = len(lines)
-    body = "\n".join(lines[idx:]).lstrip()
-    if not headers["created at"] or not headers["completed at"] or _AGY_ASK_BODY_RE.match(body):
+    if not headers["created at"] or not headers["completed at"]:
         return None
-    return headers["created at"], headers["completed at"]
+    body = "\n".join(lines[idx:]).lstrip()
+    return headers["created at"], headers["completed at"], bool(_AGY_ASK_BODY_RE.match(body))
+
+
+def _extract_agy_generic_times(record):
+    """Extract `(created_at, completed_at)` from AGY GENERIC headers, skipping ask_question."""
+    span = _extract_agy_generic_span(record)
+    if span is None or span[2]:
+        return None
+    return span[0], span[1]
 
 
 def _read_antigravity_planner(record, source, step_id, at_val):
@@ -877,10 +951,15 @@ def _read_antigravity(record, source):
         return
     step_id = str(record.get("step_index") if record.get("step_index") is not None else "0")
     if event_type == "GENERIC":
-        times = _extract_agy_generic_times(record)
-        if times is None:
+        span = _extract_agy_generic_span(record)
+        if span is None:
             return
-        start_val, end_val = times
+        start_val, end_val, is_ask = span
+        if is_ask:
+            s_dt, e_dt = parse_timestamp(start_val), parse_timestamp(end_val)
+            if s_dt is not None and e_dt is not None and e_dt >= s_dt:
+                source["_user_gates"].append((s_dt, e_dt))
+            return
         source["_capabilities"].add("tool")
         _mark(source, {"timestamp": start_val}, "tool", "start", f"step:{step_id}", step_id)
         _mark(source, {"timestamp": end_val}, "tool", "end", f"step:{step_id}", step_id)

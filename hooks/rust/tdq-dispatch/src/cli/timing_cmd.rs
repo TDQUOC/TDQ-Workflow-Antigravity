@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::env;
 use std::fs::{self, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -102,6 +102,7 @@ struct SourceState {
     projects: BTreeSet<String>,
     sessions: BTreeSet<String>,
     marks: Vec<Mark>,
+    user_gates: Vec<(i128, i128)>,
     issues_api: BTreeSet<String>,
     issues_tool: BTreeSet<String>,
     issues_job: BTreeSet<String>,
@@ -122,6 +123,7 @@ impl SourceState {
             projects: BTreeSet::new(),
             sessions: BTreeSet::new(),
             marks: Vec::new(),
+            user_gates: Vec::new(),
             issues_api: BTreeSet::new(),
             issues_tool: BTreeSet::new(),
             issues_job: BTreeSet::new(),
@@ -1077,45 +1079,32 @@ fn read_codex_record(record: &Map<String, Value>, source: &mut SourceState) {
     }
 }
 
-fn extract_agy_generic_times(record: &Map<String, Value>) -> Option<(String, String)> {
+fn extract_agy_generic_span(record: &Map<String, Value>) -> Option<(String, String, bool)> {
     let text = record
         .get("content")
         .and_then(|v| v.as_str())
         .or_else(|| record.get("text").and_then(|v| v.as_str()))
         .filter(|s| !s.is_empty())?;
-    let mut created_at: Option<String> = None;
-    let mut completed_at: Option<String> = None;
+    let (mut created_at, mut completed_at, mut idx) = (None, None, 0usize);
     let lines: Vec<&str> = text.lines().collect();
-    let mut idx = 0usize;
     for (i, raw) in lines.iter().enumerate() {
         let stripped = raw.trim();
-        if stripped.is_empty() {
-            idx = i + 1;
-            continue;
-        }
+        if stripped.is_empty() { idx = i + 1; continue; }
         let lower = stripped.to_ascii_lowercase();
         if let Some(val) = lower.strip_prefix("created at:") {
-            let offset = stripped.len() - val.len();
-            created_at = Some(stripped[offset..].trim().to_string());
+            created_at = Some(stripped[stripped.len() - val.len()..].trim().to_string());
             idx = i + 1;
         } else if let Some(val) = lower.strip_prefix("completed at:") {
-            let offset = stripped.len() - val.len();
-            completed_at = Some(stripped[offset..].trim().to_string());
+            completed_at = Some(stripped[stripped.len() - val.len()..].trim().to_string());
             idx = i + 1;
-        } else {
-            idx = i;
-            break;
-        }
+        } else { idx = i; break; }
     }
     let body = lines[idx..].join("\n");
-    let body_trim = body.trim_start();
-    let is_ask = body_trim.starts_with(['A', 'a'])
-        && body_trim[1..].find(':').map(|pos| pos > 0 && body_trim[1..1 + pos].bytes().all(|b| b.is_ascii_digit())).unwrap_or(false);
-    if is_ask {
-        return None;
-    }
+    let bt = body.trim_start();
+    let is_ask = bt.starts_with(['A', 'a'])
+        && bt[1..].find(':').is_some_and(|p| p > 0 && bt[1..1 + p].bytes().all(|b| b.is_ascii_digit()));
     match (created_at, completed_at) {
-        (Some(c), Some(d)) if !c.is_empty() && !d.is_empty() => Some((c, d)),
+        (Some(c), Some(d)) if !c.is_empty() && !d.is_empty() => Some((c, d, is_ask)),
         _ => None,
     }
 }
@@ -1163,7 +1152,15 @@ fn read_agy_record(record: &Map<String, Value>, source: &mut SourceState) {
         Some(other) => other.to_string(),
     };
     if etype == "GENERIC" {
-        if let Some((start_s, end_s)) = extract_agy_generic_times(record) {
+        if let Some((start_s, end_s, is_ask)) = extract_agy_generic_span(record) {
+            if is_ask {
+                if let (Some(s_us), Some(e_us)) = (parse_iso_timestamp_us(&start_s), parse_iso_timestamp_us(&end_s)) {
+                    if e_us >= s_us {
+                        source.user_gates.push((s_us, e_us));
+                    }
+                }
+                return;
+            }
             source.capabilities.insert(Kind::Tool);
             let id_v = Value::String(format!("step:{}", step_id));
             let (s_v, e_v) = (Value::String(start_s), Value::String(end_s));
@@ -1387,6 +1384,42 @@ fn record_mark_into_bucket(
     }
 }
 
+fn resolve_agy_api_marks(source: &SourceState) -> Vec<Mark> {
+    if !source.hosts.contains("antigravity") {
+        return source.marks.clone();
+    }
+    let starts: HashSet<&str> = source.marks.iter()
+        .filter(|m| m.kind == Kind::Api && m.phase == MarkPhase::Start && m.id.starts_with("step:"))
+        .map(|m| m.id.as_str()).collect();
+    let ends: HashSet<&str> = source.marks.iter()
+        .filter(|m| m.kind == Kind::Api && m.phase == MarkPhase::End && m.id.starts_with("step:"))
+        .map(|m| m.id.as_str()).collect();
+    let same_step: HashSet<&str> = starts.intersection(&ends).copied().collect();
+    let (mut out, mut turn_seq, mut active_turn, mut turn_start) = (Vec::with_capacity(source.marks.len()), 0usize, None::<String>, None::<i128>);
+    for mark in &source.marks {
+        let mut next = mark.clone();
+        if next.kind == Kind::Api {
+            if next.id.starts_with("api:") {
+                if next.phase == MarkPhase::End { (active_turn, turn_start) = (None, None); }
+            } else if same_step.contains(next.id.as_str()) {
+                if next.phase == MarkPhase::Start { (active_turn, turn_start) = (Some(next.id.clone()), Some(next.at_us)); }
+            } else if next.phase == MarkPhase::Start {
+                turn_seq += 1;
+                let tid = format!("turn:{}", turn_seq);
+                (active_turn, turn_start) = (Some(tid.clone()), Some(next.at_us));
+                next.id = tid;
+            } else {
+                if turn_start.is_some_and(|ts| source.user_gates.iter().any(|&(gs, ge)| ts <= gs && next.at_us >= ge)) {
+                    (active_turn, turn_start) = (None, None);
+                }
+                if let Some(ref tid) = active_turn { next.id = tid.clone(); }
+            }
+        }
+        out.push(next);
+    }
+    out
+}
+
 fn pair_spans(sources: &mut [SourceState]) -> Vec<Span> {
     let mut buckets: HashMap<MarkKey, MarkBucket> = HashMap::new();
     let mut seen: HashMap<SeenKey, (u8, i128)> = HashMap::new();
@@ -1396,11 +1429,10 @@ fn pair_spans(sources: &mut [SourceState]) -> Vec<Span> {
         }
         let host = src.host.clone().unwrap_or_default();
         let sid = src.session_id.clone().unwrap_or_default();
-        let marks = std::mem::take(&mut src.marks);
-        for mark in &marks {
+        let resolved = resolve_agy_api_marks(src);
+        for mark in &resolved {
             record_mark_into_bucket(idx, &host, &sid, mark, src, &mut buckets, &mut seen);
         }
-        src.marks = marks;
     }
     let mut spans = Vec::new();
     for ((_h, _s, kind, id), bucket) in buckets {
@@ -1600,9 +1632,14 @@ fn parse_telemetry_entries(raw: &str, slug: Option<&str>) -> (BTreeMap<String, V
         let trimmed = line.trim();
         if trimmed.is_empty() { continue; }
         let Ok(Value::Object(rec)) = serde_json::from_str::<Value>(trimmed) else { continue };
-        if let Some(s) = slug.filter(|x| !x.is_empty()) {
-            if let Some(rs) = rec.get("slug").and_then(|v| v.as_str()).map(str::trim).filter(|x| !x.is_empty()) {
-                if rs != s { continue; }
+        if let Some(s) = slug.map(str::trim).filter(|x| !x.is_empty()) {
+            let matches = rec
+                .get("slug")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .is_some_and(|rs| rs == s);
+            if !matches {
+                continue;
             }
         }
         count += 1;
@@ -1729,7 +1766,7 @@ struct TimingSnap {
     accepted_total: Option<usize>,
 }
 
-fn merge_raw_intervals(spans: Vec<Span>) -> KindIntervals {
+fn merge_raw_intervals(spans: Vec<Span>, user_gates: Vec<(i128, i128)>) -> KindIntervals {
     let mut raw: KindIntervals = HashMap::from([("api", vec![]), ("tool", vec![]), ("job", vec![])]);
     for sp in spans {
         raw.get_mut(sp.kind.as_str()).unwrap().push((sp.start_us, sp.end_us));
@@ -1737,6 +1774,7 @@ fn merge_raw_intervals(spans: Vec<Span>) -> KindIntervals {
     let mut intervals: KindIntervals = raw.into_iter().map(|(k, v)| (k, merge_intervals(v))).collect();
     let all_ivs: Vec<(i128, i128)> = intervals.values().flat_map(|v| v.iter().copied()).collect();
     intervals.insert("observed", merge_intervals(all_ivs));
+    intervals.insert("user_gate", merge_intervals(user_gates));
     intervals
 }
 
@@ -1747,6 +1785,49 @@ fn clip_kind_intervals(mut intervals: KindIntervals, start_us: Option<i128>, ket
         }
     }
     intervals
+}
+
+fn agy_header_project(path: &Path) -> Option<String> {
+    let file = fs::File::open(path).ok()?;
+    let mut reader = BufReader::new(file.take(262_144));
+    for _ in 0..8 {
+        let mut line = String::new();
+        if reader.read_line(&mut line).ok()? == 0 {
+            break;
+        }
+        let trimmed = line.trim_start_matches('\u{feff}').trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(trimmed) else { continue };
+        let proj_val = obj
+            .get("workspace_root")
+            .or_else(|| obj.get("workspace"))
+            .or_else(|| obj.get("cwd"))
+            .or_else(|| obj.get("project"));
+        if let Some(raw) = proj_val.and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+            let norm = normalize_project_uri(raw);
+            if is_windows_abs(&norm) || norm.starts_with('/') {
+                return Some(normalize_project(&norm));
+            }
+        }
+    }
+    None
+}
+
+fn is_unrelated_agy_brain(
+    path: &Path,
+    proj_norm: &str,
+    rt_sids: &HashSet<String>,
+    selected: &HashSet<String>,
+) -> bool {
+    let Some(agy_sid) = agy_dir_session(path) else {
+        return false;
+    };
+    if let Some(header_proj) = agy_header_project(path) {
+        return header_proj != proj_norm;
+    }
+    !rt_sids.contains(&agy_sid) && !selected.contains(&agy_sid)
 }
 
 fn timing_snap_context(
@@ -1765,21 +1846,20 @@ fn timing_snap_context(
     sids.sort_unstable();
     let mut rt: Vec<&str> = rt_sids.iter().map(String::as_str).collect();
     rt.sort_unstable();
-    let files: Vec<Value> = paths
-        .iter()
-        .filter_map(|p| {
-            let meta = fs::metadata(p).ok()?;
-            let mt = meta.modified().ok()?.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-            Some(json!([p.to_string_lossy(), meta.len(), mt.to_string()]))
-        })
-        .collect();
-    if files.len() != paths.len() {
-        return None;
+    let check_agy = parsed.transcript_dir.is_none();
+    let mut files = Vec::new();
+    for p in paths {
+        if check_agy && is_unrelated_agy_brain(p, proj_norm, rt_sids, selected) {
+            continue;
+        }
+        let meta = fs::metadata(p).ok()?;
+        let mt = meta.modified().ok()?.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+        files.push(json!([p.to_string_lossy(), meta.len(), mt.to_string()]));
     }
     let key = json!({
         "project": proj_norm, "host": norm_host, "sessions": sids,
         "transcript_dir": parsed.transcript_dir, "started_at": state.get("started_at"),
-        "runtime_sessions": rt, "files": files, "schema": 2,
+        "runtime_sessions": rt, "files": files, "schema": 3,
     });
     let digest = format!("{:x}", Sha256::digest(serde_json::to_string(&key).unwrap_or_default().as_bytes()));
     let path = env::temp_dir().join("tdq-rust-cache").join(format!("timing-{}.json", &digest[..24]));
@@ -1788,7 +1868,7 @@ fn timing_snap_context(
 
 fn parse_cached_intervals(raw_ivs: &Value) -> Option<KindIntervals> {
     let mut out = HashMap::new();
-    for kind in ["api", "tool", "job", "observed"] {
+    for kind in ["api", "tool", "job", "user_gate", "observed"] {
         let arr = raw_ivs.get(kind)?.as_array()?;
         let mut pairs = Vec::with_capacity(arr.len());
         for item in arr {
@@ -1868,6 +1948,60 @@ fn public_sources_json(sources: &[SourceState]) -> Vec<Value> {
         .collect()
 }
 
+fn build_timing_snap(
+    paths: &[PathBuf],
+    proj_norm: &str,
+    norm_host: &str,
+    selected: &HashSet<String>,
+    explicit: bool,
+    rt_sids: &HashSet<String>,
+) -> TimingSnap {
+    let mut sources: Vec<SourceState> = paths
+        .iter()
+        .map(|p| read_source_file(p, proj_norm, norm_host, selected, explicit, rt_sids))
+        .collect();
+    let spans = pair_spans(&mut sources);
+    let gates: Vec<(i128, i128)> = sources
+        .iter()
+        .filter(|s| s.status == "accepted")
+        .flat_map(|s| s.user_gates.iter().copied())
+        .collect();
+    let qualities: HashMap<&'static str, (String, String)> = [Kind::Api, Kind::Tool, Kind::Job]
+        .into_iter()
+        .map(|k| (k.as_str(), quality_for(&sources, k)))
+        .collect();
+    let (compacted_sources, rejected_counts, accepted_total) = compact_sources_fields(public_sources_json(&sources));
+    TimingSnap { raw_intervals: merge_raw_intervals(spans, gates), qualities, compacted_sources, rejected_counts, accepted_total }
+}
+
+fn load_or_build_timing_snap(
+    parsed: &TimingArgs,
+    state: &Value,
+    project_dir: &Path,
+    start_us: Option<i128>,
+) -> (TimingSnap, HashSet<String>) {
+    let norm_host = if parsed.host == "agy" { "antigravity" } else { parsed.host.as_str() };
+    let min_mtime = start_us.map(|us| (us as f64) / 1_000_000.0 - 60.0);
+    let paths = candidate_paths(project_dir, parsed.transcript_dir.as_deref(), norm_host, min_mtime);
+    let rt_sids = if matches!(norm_host, "auto" | "antigravity") { runtime_agy_sessions(project_dir) } else { HashSet::new() };
+    let selected: HashSet<String> = parsed.session_ids.iter().cloned().collect();
+    let proj_norm = normalize_project(&project_dir.to_string_lossy());
+    let snap = if let Some((ref key, ref spath)) = timing_snap_context(&proj_norm, norm_host, &selected, parsed, state, &rt_sids, &paths) {
+        if let Some(hit) = try_load_timing_snap(spath, key) {
+            timing_log("snapshot cache hit");
+            hit
+        } else {
+            let built = build_timing_snap(&paths, &proj_norm, norm_host, &selected, parsed.transcript_dir.is_some(), &rt_sids);
+            try_write_timing_snap(spath, key, &built, start_us);
+            built
+        }
+    } else {
+        if paths.is_empty() { timing_log("no transcript source found; timing unavailable"); }
+        build_timing_snap(&paths, &proj_norm, norm_host, &selected, parsed.transcript_dir.is_some(), &rt_sids)
+    };
+    (snap, selected)
+}
+
 fn tong_hop(
     state: &Value,
     ket_thuc_iso: &str,
@@ -1879,36 +2013,13 @@ fn tong_hop(
     let start_us = state.get("started_at").and_then(|v| v.as_str()).and_then(parse_iso_timestamp_us);
     let mut diagnostics = Vec::new();
     let windows = cua_so_phase(state, ket_thuc_us, &mut diagnostics);
-    let norm_host = if parsed.host == "agy" { "antigravity" } else { parsed.host.as_str() };
-    let min_mtime = start_us.map(|us| (us as f64) / 1_000_000.0 - 60.0);
-    let paths = candidate_paths(project_dir, parsed.transcript_dir.as_deref(), norm_host, min_mtime);
-    let rt_sids = if matches!(norm_host, "auto" | "antigravity") { runtime_agy_sessions(project_dir) } else { HashSet::new() };
-    let selected: HashSet<String> = parsed.session_ids.iter().cloned().collect();
-    let proj_norm = normalize_project(&project_dir.to_string_lossy());
-    let snap_ctx = timing_snap_context(&proj_norm, norm_host, &selected, parsed, state, &rt_sids, &paths);
-    let snap = if let Some((ref key, ref spath)) = snap_ctx {
-        if let Some(hit) = try_load_timing_snap(spath, key) {
-            timing_log("snapshot cache hit");
-            hit
-        } else {
-            let mut sources: Vec<SourceState> = paths.iter().map(|p| read_source_file(p, &proj_norm, norm_host, &selected, parsed.transcript_dir.is_some(), &rt_sids)).collect();
-            let spans = pair_spans(&mut sources);
-            let qualities: HashMap<&'static str, (String, String)> = [Kind::Api, Kind::Tool, Kind::Job].into_iter().map(|k| (k.as_str(), quality_for(&sources, k))).collect();
-            let (compacted_sources, rejected_counts, accepted_total) = compact_sources_fields(public_sources_json(&sources));
-            let built = TimingSnap { raw_intervals: merge_raw_intervals(spans), qualities, compacted_sources, rejected_counts, accepted_total };
-            try_write_timing_snap(spath, key, &built, start_us);
-            built
-        }
-    } else {
-        if paths.is_empty() { timing_log("no transcript source found; timing unavailable"); }
-        let mut sources: Vec<SourceState> = paths.iter().map(|p| read_source_file(p, &proj_norm, norm_host, &selected, parsed.transcript_dir.is_some(), &rt_sids)).collect();
-        let spans = pair_spans(&mut sources);
-        let qualities: HashMap<&'static str, (String, String)> = [Kind::Api, Kind::Tool, Kind::Job].into_iter().map(|k| (k.as_str(), quality_for(&sources, k))).collect();
-        let (compacted_sources, rejected_counts, accepted_total) = compact_sources_fields(public_sources_json(&sources));
-        TimingSnap { raw_intervals: merge_raw_intervals(spans), qualities, compacted_sources, rejected_counts, accepted_total }
-    };
+    let (snap, selected) = load_or_build_timing_snap(parsed, state, project_dir, start_us);
     let intervals = clip_kind_intervals(snap.raw_intervals, start_us, ket_thuc_us);
     let wall = start_us.and_then(|s| if ket_thuc_us >= s { Some(((ket_thuc_us - s) as f64) / 1_000_000.0) } else { None });
+    let user_gate_sec = wall.map(|_| {
+        let us: i128 = intervals.get("user_gate").map(|v| v.iter().map(|(s, e)| e - s).sum()).unwrap_or(0);
+        (us as f64) / 1_000_000.0
+    });
     let phases = build_phase_totals(&windows, &intervals, &snap.qualities, &diagnostics);
     let top_metrics = compute_metrics_obj(&intervals, wall, &snap.qualities, &[]);
     let diag_list: Vec<String> = diagnostics.into_iter().collect::<BTreeSet<_>>().into_iter().collect();
@@ -1916,7 +2027,7 @@ fn tong_hop(
     let mut payload = json!({
         "schema_version": 2, "slug": slug, "lane": state.get("lane").cloned().unwrap_or(Value::Null),
         "started_at": state.get("started_at").cloned().unwrap_or(Value::Null), "closed_at": ket_thuc_iso,
-        "treo_tuong_giay": wall, "model_giay": Value::Null, "phases": phases, "metrics": top_metrics,
+        "treo_tuong_giay": wall, "model_giay": Value::Null, "user_gate_seconds": user_gate_sec, "phases": phases, "metrics": top_metrics,
         "sources": snap.compacted_sources, "rejected_counts": snap.rejected_counts,
         "attribution": if selected.is_empty() { "project_window" } else { "session" },
         "current_phase": windows.last().map(|w| Value::String(w.0.clone())).unwrap_or(Value::Null),
@@ -1933,8 +2044,10 @@ fn build_phase_totals(
     diagnostics: &[String],
 ) -> Vec<Value> {
     let mut inter_map: HashMap<&'static str, Vec<Vec<(i128, i128)>>> = HashMap::new();
-    for (&k, v) in intervals {
-        inter_map.insert(k, phase_intersections(v, windows));
+    for &k in ["api", "tool", "job", "observed"].iter() {
+        if let Some(v) = intervals.get(k) {
+            inter_map.insert(k, phase_intersections(v, windows));
+        }
     }
     let mut order: Vec<String> = Vec::new();
     let mut wall_map: HashMap<String, i128> = HashMap::new();
@@ -2051,6 +2164,9 @@ fn bang_markdown(so_lieu: &Value) -> String {
     lines.push("Model compute time is unavailable (`model_giay=null`). API includes network/provider latency; tool time is host wait. Observed metrics may overlap; unattributed time is not assumed user/model time.".to_string());
     lines.push(format!("Transcript attribution: {}. Complete covers selected supported observations only.", so_lieu["attribution"].as_str().unwrap_or("project_window")));
     lines.extend(metric_reason_lines(so_lieu, all_unavail));
+    if let Some(ug) = so_lieu.get("user_gate_seconds").and_then(|v| v.as_f64()).filter(|&g| g > 0.0) {
+        lines.push(format!("User gate wait (`ask_question`): {}", dinh_dang(Some(ug))));
+    }
     if let Some(diags) = so_lieu["diagnostics"].as_array() {
         let strs: Vec<&str> = diags.iter().filter_map(|v| v.as_str()).collect();
         if !strs.is_empty() {
@@ -2286,6 +2402,51 @@ mod tests {
         fs::write(&tr, format!("{}{}", line1, extra)).unwrap();
         let third = tong_hop(&st, "2026-11-30T10:05:00Z", parse_iso_timestamp_us("2026-11-30T10:05:00Z").unwrap(), &parsed, &tmp);
         assert_eq!(third["metrics"]["tool_call_seconds"]["seconds"], 15.0);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_agy_turn_pairing_user_gate_slug_filter_and_foreign_snap() {
+        let tmp = env::temp_dir().join(format!("tdq_timing_p15_rust_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let proj = tmp.join("proj");
+        let rt = proj.join("docs").join("tdq").join(".tdq-runtime");
+        fs::create_dir_all(&rt).unwrap();
+        fs::write(rt.join("turn-meta-conv-p15.json"), "{}").unwrap();
+        let agy_log = tmp.join("brain_log.jsonl");
+        let events = [
+            json!({"type": "USER_INPUT", "step_index": 0, "created_at": "2026-11-30T10:00:00Z", "workspace_root": proj.to_string_lossy(), "conversation_id": "conv-p15"}),
+            json!({"type": "PLANNER_RESPONSE", "step_index": 2, "created_at": "2026-11-30T10:00:03Z", "workspace_root": proj.to_string_lossy(), "conversation_id": "conv-p15"}),
+            json!({"type": "GENERIC", "step_index": 3, "created_at": "2026-11-30T10:00:04Z", "content": "Created At: 2026-11-30T10:00:04Z\nCompleted At: 2026-11-30T10:00:24Z\nA1: Approve", "workspace_root": proj.to_string_lossy(), "conversation_id": "conv-p15"}),
+        ];
+        fs::write(&agy_log, events.iter().map(|e| format!("{}\n", e)).collect::<String>()).unwrap();
+        let st = json!({
+            "active_request": "2026-11-30-1000-p15",
+            "lane": "full",
+            "started_at": "2026-11-30T10:00:00+00:00",
+            "phase_history": [{"phase": "implement", "at": "2026-11-30T10:00:00+00:00"}],
+        });
+        let parsed = TimingArgs {
+            cmd: "show".to_string(),
+            want_json: true,
+            transcript_dir: Some(agy_log.to_string_lossy().into_owned()),
+            transcript_cache: "off".to_string(),
+            host: "antigravity".to_string(),
+            ..Default::default()
+        };
+        let out = tong_hop(&st, "2026-11-30T10:00:30+00:00", parse_iso_timestamp_us("2026-11-30T10:00:30+00:00").unwrap(), &parsed, &proj);
+        assert_eq!(out["metrics"]["api_request_seconds"]["seconds"], 3.0);
+        assert_eq!(out["user_gate_seconds"], 20.0);
+
+        let raw_tel = "{\"role\":\"r1\",\"status\":\"done\"}\n{\"slug\":\"2026-11-30-1000-p15\",\"role\":\"r2\",\"status\":\"done\"}\n";
+        let (grouped, count) = parse_telemetry_entries(raw_tel, Some("2026-11-30-1000-p15"));
+        assert_eq!(count, 1);
+        assert!(grouped.contains_key("r2") && !grouped.contains_key("r1"));
+
+        let foreign = tmp.join(".gemini").join("antigravity").join("brain").join("conv-other").join(".system_generated").join("logs").join("transcript.jsonl");
+        fs::create_dir_all(foreign.parent().unwrap()).unwrap();
+        fs::write(&foreign, "{\"type\":\"USER_INPUT\",\"workspace_root\":\"/other/project\"}\n").unwrap();
+        assert!(is_unrelated_agy_brain(&foreign, &normalize_project(&proj.to_string_lossy()), &HashSet::new(), &HashSet::new()));
         let _ = fs::remove_dir_all(&tmp);
     }
 }

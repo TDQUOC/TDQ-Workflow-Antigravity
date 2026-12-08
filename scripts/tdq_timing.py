@@ -210,12 +210,15 @@ def _phase_intersections(intervals, windows):
     return parts
 
 
-def _prepared_intervals(spans):
+def _prepared_intervals(spans, user_gate_spans=()):
     intervals = {kind: [] for kind in ("api", "tool", "job")}
     for span in spans:
         intervals[span["kind"]].append((span["start"], span["end"]))
     merged = {kind: _merge_intervals(values) for kind, values in intervals.items()}
     merged["observed"] = _merge_intervals(pair for values in merged.values() for pair in values)
+    merged["user_gate"] = _merge_intervals(
+        (item["start"], item["end"]) for item in (user_gate_spans or ())
+    )
     return merged
 
 
@@ -285,12 +288,10 @@ def _parse_telemetry_line(line):
 
 
 def _matches_slug(record, slug):
-    if not slug:
+    if not isinstance(slug, str) or not slug.strip():
         return True
     rec_slug = record.get("slug")
-    if isinstance(rec_slug, str) and rec_slug.strip():
-        return rec_slug.strip() == slug
-    return True
+    return isinstance(rec_slug, str) and rec_slug.strip() == slug.strip()
 
 
 def _read_telemetry_records(project_dir, slug=None, log_fn=None):
@@ -624,9 +625,47 @@ def _compact_sources_fields(record, max_accepted=MAX_COMPACT_SOURCES):
     return out
 
 
-def _snap_fingerprints(paths):
+def _agy_header_project(path):
+    """Return normalized project declared in the header lines of an AGY brain transcript, or None."""
+    try:
+        with open(path, "rb") as fh:
+            lines = [fh.readline(262144) for _ in range(8)]
+    except OSError:
+        return None
+    for raw in lines:
+        text = raw.decode("utf-8-sig", errors="replace").strip()
+        if not text:
+            continue
+        try:
+            obj = json.loads(text)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        proj = obj.get("workspace_root") or obj.get("workspace") or obj.get("cwd") or obj.get("project")
+        if isinstance(proj, str) and proj:
+            norm = tdq_transcript._normalize_project_uri(proj)
+            if tdq_transcript._windows_path(norm) or norm.startswith("/"):
+                return tdq_transcript.normalize_project(norm)
+    return None
+
+
+def _is_unrelated_agy_brain(path, norm_project, rt_sids, session_ids):
+    """Return True when an AGY brain transcript clearly belongs to another project or session."""
+    agy_sid = tdq_transcript._agy_dir_session(path)
+    if agy_sid is None:
+        return False
+    header_proj = _agy_header_project(path)
+    if header_proj is not None:
+        return header_proj != norm_project
+    return agy_sid not in rt_sids and agy_sid not in session_ids
+
+
+def _snap_fingerprints(paths, *, project=None, rt_sids=(), session_ids=(), check_agy=False):
     fps = []
     for path in paths:
+        if check_agy and project and _is_unrelated_agy_brain(path, project, rt_sids, session_ids):
+            continue
         try:
             st = path.stat()
         except OSError:
@@ -644,13 +683,19 @@ def _snap_context(resolved_dir, state, transcript_dir, host, session_ids, cache)
     norm_host = "antigravity" if host == "agy" else host
     min_mtime = tdq_transcript._min_mtime_from_started(state.get("started_at"))
     paths = tdq_transcript._candidate_paths(resolved_dir, transcript_dir, norm_host, None, min_mtime=min_mtime)
-    fps = _snap_fingerprints(paths)
-    if not fps:
+    if not paths:
         return None
+    norm_proj = tdq_transcript.normalize_project(resolved_dir)
     rt_sids = tdq_transcript._runtime_agy_sessions(resolved_dir) if norm_host in ("auto", "antigravity") else set()
     sids = [session_ids] if isinstance(session_ids, str) else list(session_ids or ())
+    fps = _snap_fingerprints(
+        paths, project=norm_proj, rt_sids=rt_sids, session_ids=set(sids),
+        check_agy=(transcript_dir is None),
+    )
+    if fps is None:
+        return None
     key = {
-        "project": tdq_transcript.normalize_project(resolved_dir),
+        "project": norm_proj,
         "host": norm_host,
         "sessions": sorted(sids),
         "transcript_dir": str(Path(transcript_dir).resolve()) if transcript_dir else None,
@@ -658,7 +703,7 @@ def _snap_context(resolved_dir, state, transcript_dir, host, session_ids, cache)
         "runtime_sessions": sorted(rt_sids),
         "parser": tdq_transcript.PARSER_VERSION,
         "files": fps,
-        "schema": 4,
+        "schema": 5,
     }
     return cache_dir, key, cache_dir / f"snap-{tdq_transcript_cache._digest(key)[:24]}.json"
 
@@ -691,8 +736,8 @@ def _load_snap(ctx):
         ts_to_dt = datetime.datetime.fromtimestamp
         raw_iv = payload["intervals"]
         intervals = {
-            kind: [(ts_to_dt(a, utc), ts_to_dt(b, utc)) for a, b in raw_iv[kind]]
-            for kind in ("api", "tool", "job")
+            kind: [(ts_to_dt(a, utc), ts_to_dt(b, utc)) for a, b in raw_iv.get(kind, ())]
+            for kind in ("api", "tool", "job", "user_gate")
         }
         obs = raw_iv["observed"]
         intervals["observed"] = (
@@ -712,8 +757,8 @@ def _write_snap(ctx, intervals, quality, attribution, compacted, start):
     if not _snap_local(entry, cache_dir):
         return
     clipped = {
-        kind: [[a.timestamp(), b.timestamp()] for a, b in intervals[kind] if start is None or b >= start]
-        for kind in ("api", "tool", "job", "observed")
+        kind: [[a.timestamp(), b.timestamp()] for a, b in intervals.get(kind, ()) if start is None or b >= start]
+        for kind in ("api", "tool", "job", "user_gate", "observed")
     }
     if clipped["observed"] == clipped["tool"]:
         clipped["observed"] = "same:tool"
@@ -765,7 +810,7 @@ def tong_hop(state, ket_thuc, transcript_dir=None, *, project_dir=None, host="au
                                   host=host, session_ids=session_ids, cache=cache,
                                   request_id=state["active_request"], cache_stats=cache_stats,
                                   started_at=state.get("started_at"))
-        intervals = _prepared_intervals(source["spans"])
+        intervals = _prepared_intervals(source["spans"], source.get("user_gate_spans", ()))
         qualities, attribution = source["quality"], source["attribution"]
         compacted = _compact_sources_fields({"sources": source["sources"]})
         _write_snap(ctx, intervals, qualities, attribution, compacted, start)
@@ -773,6 +818,7 @@ def tong_hop(state, ket_thuc, transcript_dir=None, *, project_dir=None, host="au
     if start is not None and end is not None and end >= start:
         wall = (end - start).total_seconds()
         intervals = {kind: _clip_intervals(values, start, end) for kind, values in intervals.items()}
+    user_gate_sec = None if wall is None else sum(((e - s).total_seconds() for s, e in intervals.get("user_gate", ())), 0.0)
     phases = _phase_totals(windows, intervals, qualities, diagnostics)
     roles = role_summary(resolved_dir, slug=state["active_request"])
     for reason in sorted(set(diagnostics)):
@@ -781,7 +827,7 @@ def tong_hop(state, ket_thuc, transcript_dir=None, *, project_dir=None, host="au
         "schema_version": 2, "slug": state["active_request"], "lane": state.get("lane"),
         "started_at": state.get("started_at"),
         "closed_at": ket_thuc.isoformat() if isinstance(ket_thuc, datetime.datetime) else ket_thuc,
-        "treo_tuong_giay": wall, "model_giay": None, "phases": phases,
+        "treo_tuong_giay": wall, "model_giay": None, "user_gate_seconds": user_gate_sec, "phases": phases,
         "metrics": _metrics(intervals, wall, qualities),
         "sources": compacted["sources"],
         "rejected_counts": compacted["rejected_counts"],
@@ -880,6 +926,9 @@ def bang_markdown(so_lieu):
         ),
     ])
     lines.extend(_metric_reason_lines(so_lieu, all_unavailable))
+    user_gate = so_lieu.get("user_gate_seconds")
+    if isinstance(user_gate, (int, float)) and not isinstance(user_gate, bool) and user_gate > 0:
+        lines.append(f"User gate wait (`ask_question`): {dinh_dang(user_gate)}")
     if so_lieu["diagnostics"]:
         lines.append("Phase diagnostics: " + ", ".join(so_lieu["diagnostics"]))
     lines.extend(_role_telemetry_markdown(so_lieu.get("role_telemetry") or []))
