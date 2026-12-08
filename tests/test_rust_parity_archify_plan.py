@@ -343,11 +343,194 @@ def test_plan_verify_and_check_wave_parity(tdq_binaries: tuple[Path, Path], tmp_
     assert "without upstream Cần: T1.1" in rs_nd.stderr
     assert "without upstream Cần: T1.1" in py_nd.stderr
 
-    # Passthrough for --emit-cards / --files
-    assert _run_cli(exe, ["plan", "--emit-cards", "--files", "src/core.py"], cwd=proj).returncode == 20
+    # Native Rust execution for --emit-cards / --files (rc == 0, never 20, <= 50 ms warm)
+    cli_emit = _run_cli(exe, ["plan", "--emit-cards", "--files", "src/core.py"], cwd=proj)
+    assert cli_emit.returncode == 0
+    assert cli_emit.stderr == ""
+    import time
+    t0 = time.perf_counter()
     emit_res = _run_tdq(tdq_bin, ["plan", "--emit-cards", "--files", "src/core.py"], cwd=proj, rust_cli=True)
-    assert emit_res.returncode == 0
+    dt_ms = (time.perf_counter() - t0) * 1000.0
+    py_emit = _run_tdq(tdq_bin, ["plan", "--emit-cards", "--files", "src/core.py"], cwd=proj, rust_cli=False)
+    assert emit_res.returncode == py_emit.returncode == 0
+    assert emit_res.stdout == py_emit.stdout
     assert "ANCHOR_CONFIDENCE:" in emit_res.stdout
+    assert dt_ms < 250.0, f"unexpected slow --emit-cards: {dt_ms:.1f}ms"
+
+
+def test_plan_p1_4_parity_cards_summary_cutoff_cycle_interface_and_check_all(
+    tdq_binaries: tuple[Path, Path], tmp_path: Path
+) -> None:
+    tdq_bin, exe = tdq_binaries
+    proj = tmp_path / "p14_proj"
+    _write_utf8(proj, "src/mod_a.py", "def fn_a(x: int) -> int:\n    return x + 1\n")
+    _write_utf8(proj, "src/mod_b.py", "def fn_b(y: str) -> str:\n    return y.strip()\n")
+    _write_utf8(proj, "docs/tdq/state.json", '{"doc_lang": "en"}\n')
+
+    spec_post = _write_utf8(
+        proj,
+        "docs/tdq/spec/2026-12-08-2113-p14.md",
+        textwrap.dedent("""\
+            # SPEC — P1-4
+            ## 3b. Capabilities
+            | Skill | Source | Verdict | Where used |
+            |---|---|---|---|
+            | `tdq-deep` | plugin | USE | Run in `src/mod_a.py` |
+            ## 3c. Core
+            1. Prose only, no AST signatures.
+            ## 4. Req
+        """),
+    )
+    # Multi-file card split + --summary + §3b + doc_lang + OPT_V242_MOC soft warn
+    for extra_args, log_val in [
+        (["--emit-cards", "--files", "src/mod_a.py,src/mod_b.py", "--from-spec", str(spec_post)], "0"),
+        (["--emit-cards", "--files", "src/mod_a.py,src/mod_b.py", "--from-spec", str(spec_post), "--summary"], "1"),
+        (["--files", "src/mod_a.py", "--refs", "src/mod_b.py", "--summary"], "0"),
+    ]:
+        rs = _run_tdq(tdq_bin, ["plan", *extra_args], cwd=proj, rust_cli=True, tdq_log=log_val)
+        py = _run_tdq(tdq_bin, ["plan", *extra_args], cwd=proj, rust_cli=False, tdq_log=log_val)
+        assert rs.returncode == py.returncode == 0
+        assert rs.stdout == py.stdout
+        if log_val == "0":
+            assert rs.stderr == "" and py.stderr == ""
+        else:
+            assert "WARN" in rs.stderr and "WARN" in py.stderr
+
+    rs_cards = _run_cli(exe, ["plan", "--emit-cards", "--files", "src/mod_a.py,src/mod_b.py", "--from-spec", str(spec_post)], cwd=proj)
+    assert rs_cards.returncode == 0
+    assert "**T1.1**" in rs_cards.stdout and "**T1.2**" in rs_cards.stdout
+    assert "- Interface:" in rs_cards.stdout and "Cần: None" in rs_cards.stdout
+    assert "- Dùng: `tdq-deep`" in rs_cards.stdout
+
+    # Cycle fail in --check-wave + English Interface:
+    cyc_plan = _write_utf8(
+        proj,
+        "docs/tdq/plan/2026-12-08-2113-cycle.md",
+        textwrap.dedent("""\
+            # PLAN — cycle
+            ## P1 — core
+            - [ ] **T1.1** (e5m) A — Test: `pytest -q`
+              - Chạm: `src/mod_a.py`
+              - Cần: T1.2
+            - [ ] **T1.2** (e5m) B — Test: `pytest -q`
+              - Chạm: `src/mod_b.py`
+              - Cần: T1.1
+        """),
+    )
+    rs_c = _run_tdq(tdq_bin, ["plan", "--check-wave", str(cyc_plan), "--root", str(proj)], cwd=proj, rust_cli=True)
+    py_c = _run_tdq(tdq_bin, ["plan", "--check-wave", str(cyc_plan), "--root", str(proj)], cwd=proj, rust_cli=False)
+    assert rs_c.returncode == py_c.returncode == 1
+    assert "cycle" in rs_c.stderr.lower() and "T1.1 -> T1.2 -> T1.1" in rs_c.stderr
+    assert rs_c.stderr == py_c.stderr
+
+    iface_plan = _write_utf8(
+        proj,
+        "docs/tdq/plan/2026-12-08-2113-iface.md",
+        textwrap.dedent("""\
+            # PLAN — iface
+            ## P1 — core
+            - [ ] **T1.1** (e5m) A — Test: `pytest -q`
+              - Chạm: `src/mod_a.py`
+              - Cần: None
+              - Interface: consumes: None | produces: `fn_a(x: int) -> int`
+            - [ ] **T1.2** (e5m) B — Test: `pytest -q`
+              - Chạm: `src/mod_b.py`
+              - Cần: None
+              - interface: consumes: `fn_a(x: int) -> int` | produces: `fn_b(y: str)`
+        """),
+    )
+    rs_i = _run_tdq(tdq_bin, ["plan", "--check-wave", str(iface_plan), "--root", str(proj)], cwd=proj, rust_cli=True)
+    py_i = _run_tdq(tdq_bin, ["plan", "--check-wave", str(iface_plan), "--root", str(proj)], cwd=proj, rust_cli=False)
+    assert rs_i.returncode == py_i.returncode == 1
+    assert "without upstream Cần: T1.1" in rs_i.stderr and rs_i.stderr == py_i.stderr
+
+    # Post-cutoff dummy Test: true + Ownership Map unknown task + --check-all
+    bad_post = _write_utf8(
+        proj,
+        "docs/tdq/plan/2026-12-08-2113-bad-post.md",
+        textwrap.dedent("""\
+            # PLAN — bad post
+            ## Ownership Map
+            | Contract | Owner | Consumers |
+            |---|---|---|
+            | `fn_a` | `T9.9` | - |
+            ## P1 — core
+            - [ ] **T1.1** (e5m) Work — Test: `true`
+              - Req: §1 · Ngoài phạm vi: `GIỮ NGUYÊN` other
+              - Chạm: `src/mod_a.py`
+              - Cần: None
+              - Neo & Công cụ: `Edit` on `src/mod_a.py` at `fn_a()` (`L1-2`)
+              - Trước → Sau: old -> new
+              - Tiêu chí chấp nhận (EARS): WHEN run, SYSTEM MUST return 1
+              - Logic cốt lõi: return x + 1
+              - Ca góc hiểm & Assert:
+                - Tiêu chí: `assert fn_a(1) == 2`
+              - Dùng: `tdq-deep`
+                - Để: Run in T1.1
+                - Ra: `src/mod_a.py`
+                - Kiểm: `pytest -q`
+                - Không dùng cho: others
+            ## Phân bổ Model & Effort
+            - implement / qc / report: inherit
+            ## Cụm song song
+            - Single cluster.
+        """),
+    )
+    rs_all_bad = _run_tdq(
+        tdq_bin, ["plan", "--check-all", str(bad_post), "--from-spec", str(spec_post), "--root", str(proj)],
+        cwd=proj, rust_cli=True,
+    )
+    py_all_bad = _run_tdq(
+        tdq_bin, ["plan", "--check-all", str(bad_post), "--from-spec", str(spec_post), "--root", str(proj)],
+        cwd=proj, rust_cli=False,
+    )
+    assert rs_all_bad.returncode == py_all_bad.returncode == 1
+    assert "trivial dummy Test command" in rs_all_bad.stderr and "T9.9" in rs_all_bad.stderr
+    assert "trivial dummy Test command" in py_all_bad.stderr and "T9.9" in py_all_bad.stderr
+
+    good_post = _write_utf8(
+        proj,
+        "docs/tdq/plan/2026-12-08-2113-good-post.md",
+        textwrap.dedent("""\
+            # PLAN — good post
+            ## Ownership Map
+            | Contract | Owner | Consumers |
+            |---|---|---|
+            | `fn_a` | `T1.1` | - |
+            ## P1 — core
+            - [ ] **T1.1** (e5m) Work — Test: `pytest -q`
+              - Req: §1 · Ngoài phạm vi: `GIỮ NGUYÊN` other
+              - Chạm: `src/mod_a.py`
+              - Cần: None
+              - Interface: Consumes: `None` | Produces: `fn_a(x: int) -> int`
+              - Neo & Công cụ: `Edit` on `src/mod_a.py` at `fn_a()` (`L1-2`)
+              - Trước → Sau: old -> new
+              - Tiêu chí chấp nhận (EARS): WHEN run, SYSTEM MUST return 2
+              - Logic cốt lõi: return x + 1
+              - Ca góc hiểm & Assert:
+                - Tiêu chí: `assert fn_a(1) == 2`
+              - Dùng: `tdq-deep`
+                - Để: Run in T1.1
+                - Ra: `src/mod_a.py`
+                - Kiểm: `pytest -q`
+                - Không dùng cho: others
+            ## Phân bổ Model & Effort
+            - implement / qc / report: inherit
+            ## Cụm song song
+            - Single cluster.
+        """),
+    )
+    rs_ok = _run_tdq(
+        tdq_bin, ["plan", "--check-all", str(good_post), "--from-spec", str(spec_post), "--root", str(proj)],
+        cwd=proj, rust_cli=True,
+    )
+    py_ok = _run_tdq(
+        tdq_bin, ["plan", "--check-all", str(good_post), "--from-spec", str(spec_post), "--root", str(proj)],
+        cwd=proj, rust_cli=False,
+    )
+    assert rs_ok.returncode == py_ok.returncode == 0, rs_ok.stderr + py_ok.stderr
+    assert rs_ok.stdout == py_ok.stdout
+    assert "check-all passed" in rs_ok.stdout
 
 
 def test_tdq_log_flag_behavior(tdq_binaries: tuple[Path, Path], tmp_path: Path) -> None:

@@ -807,12 +807,277 @@ class TestLoggingAndCompliance(unittest.TestCase):
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imported.append(node.module.split(".")[0])
         self.assertNotIn("hooks", imported)
-        allowed_local = {"utf8_io", "tdq_config", "tdq_team", "tdq_ten_lenh", "tdq_rust_cli"}
+        allowed_local = {"utf8_io", "tdq_config", "tdq_team", "tdq_ten_lenh", "tdq_rust_cli", "doc_lint"}
         stdlib = getattr(sys, "stdlib_module_names", set())
         for mod in imported:
             if mod in allowed_local:
                 continue
             self.assertIn(mod, stdlib, f"Non-stdlib import not allowed: {mod}")
+
+
+class TestP14Hardening(unittest.TestCase):
+    """P1-4 tests: multi-file card split, --summary, §3c cutoff, §3b/doc_lang, cycles, Interface:, and --check-all."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cwd = self.tmp.name
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_emit_cards_multi_files_without_plan_splits_into_t1_cards(self):
+        _write(self.cwd, "src/alpha.py", "def alpha_fn(x: int) -> int:\n    return x\n")
+        _write(self.cwd, "src/beta.py", "def beta_fn(y: str) -> str:\n    return y\n")
+        rc, out, err = _run_scaffold(
+            self.cwd, "--emit-cards", "--files", "src/alpha.py,src/beta.py", env={"TDQ_LOG": "0"}
+        )
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(err, "")
+        self.assertIn("**T1.1**", out)
+        self.assertIn("**T1.2**", out)
+        self.assertIn("alpha_fn", out)
+        self.assertIn("beta_fn", out)
+
+    def test_files_and_emit_cards_summary_is_compact(self):
+        big = "\n".join(f"def func_{i}(x: int) -> int:\n    return x + {i}\n" for i in range(40))
+        _write(self.cwd, "src/big.py", big)
+        rc_full, out_full, _ = _run_scaffold(self.cwd, "--files", "src/big.py", env={"TDQ_LOG": "0"})
+        rc_sum, out_sum, _ = _run_scaffold(self.cwd, "--files", "src/big.py", "--summary", env={"TDQ_LOG": "0"})
+        self.assertEqual(rc_full, 0)
+        self.assertEqual(rc_sum, 0)
+        self.assertLess(len(out_sum), len(out_full))
+        self.assertIn("more; total=40", out_sum)
+
+        rc_c_full, c_full, _ = _run_scaffold(self.cwd, "--emit-cards", "--files", "src/big.py", env={"TDQ_LOG": "0"})
+        rc_c_sum, c_sum, _ = _run_scaffold(
+            self.cwd, "--emit-cards", "--files", "src/big.py", "--summary", env={"TDQ_LOG": "0"}
+        )
+        self.assertEqual(rc_c_full, 0)
+        self.assertEqual(rc_c_sum, 0)
+        self.assertLess(len(c_sum), len(c_full))
+        self.assertNotIn("<step one>", c_sum)
+
+    def test_empty_3c_cutoff_soft_warn_and_allow_flag(self):
+        _write(self.cwd, "src/existing.py", "def run() -> int:\n    return 1\n")
+        pre_spec = _write(
+            self.cwd, "docs/tdq/spec/2026-11-20-empty.md", "# SPEC\n## 3c. Algo\n1. Prose only.\n## 4. Req\n"
+        )
+        post_spec = _write(
+            self.cwd, "docs/tdq/spec/2026-12-08-2113-empty.md", "# SPEC\n## 3c. Algo\n1. Prose only.\n## 4. Req\n"
+        )
+        # Pre-cutoff fails without --allow-empty-3c, passes with --allow-empty-3c
+        rc_pre, _, err_pre = _run_scaffold(
+            self.cwd, "--emit-cards", "--files", "src/existing.py", "--from-spec", pre_spec
+        )
+        self.assertEqual(rc_pre, 1)
+        self.assertIn("§3c", err_pre)
+        rc_allow, _, err_allow = _run_scaffold(
+            self.cwd, "--emit-cards", "--files", "src/existing.py", "--from-spec", pre_spec, "--allow-empty-3c",
+            env={"TDQ_LOG": "1"},
+        )
+        self.assertEqual(rc_allow, 0, err_allow)
+        self.assertIn("WARN", err_allow)
+
+        # Post-cutoff soft-warns on existing file (0 B stderr when TDQ_LOG=0)
+        rc_post, out_post, err_post = _run_scaffold(
+            self.cwd, "--emit-cards", "--files", "src/existing.py", "--from-spec", post_spec, env={"TDQ_LOG": "1"}
+        )
+        self.assertEqual(rc_post, 0, err_post)
+        self.assertIn("run", out_post)
+        self.assertIn("WARN", err_post)
+        rc_quiet, _, err_quiet = _run_scaffold(
+            self.cwd, "--emit-cards", "--files", "src/existing.py", "--from-spec", post_spec, env={"TDQ_LOG": "0"}
+        )
+        self.assertEqual(rc_quiet, 0)
+        self.assertEqual(err_quiet, "")
+
+        # Post-cutoff on missing Greenfield non-test file still fails without --allow-empty-3c
+        rc_gf, _, err_gf = _run_scaffold(
+            self.cwd, "--emit-cards", "--files", "src/missing_gf.py", "--from-spec", post_spec
+        )
+        self.assertEqual(rc_gf, 1)
+        self.assertIn("§3c", err_gf)
+
+    def test_emit_cards_respects_doc_lang_and_extracts_3b_use_rows(self):
+        _write(self.cwd, "docs/tdq/state.json", '{"doc_lang": "en"}\n')
+        _write(self.cwd, "src/app.py", "def handle() -> None:\n    pass\n")
+        spec = _write(
+            self.cwd,
+            "docs/tdq/spec/2026-12-08-2113-en.md",
+            "\n".join([
+                "# SPEC",
+                "## 3b. Capabilities & Tools",
+                "| Skill | Source | Verdict | Where used |",
+                "|---|---|---|---|",
+                "| `pdf-reader` | plugin | USE | Parse inputs in `src/app.py` |",
+                "| `unused-sk` | plugin | NO | different domain |",
+                "## 3c. Core",
+                "- `src/app.py`: `handle() -> None`",
+                "## 4. Req",
+            ]),
+        )
+        rc, out, err = _run_scaffold(
+            self.cwd, "--emit-cards", "--files", "src/app.py", "--from-spec", spec, env={"TDQ_LOG": "0"}
+        )
+        self.assertEqual(rc, 0, err)
+        self.assertIn("- Interface:", out)
+        self.assertNotIn("- Giao tiếp:", out)
+        self.assertIn("Cần: None", out)
+        self.assertIn("Out of scope:", out)
+        self.assertIn("- Dùng: `pdf-reader`", out)
+        self.assertIn("- Để: Parse inputs in `src/app.py`", out)
+        self.assertNotIn("unused-sk", out)
+
+    def test_check_wave_fails_exit_1_on_cycle_and_supports_english_interface(self):
+        plan_cycle = _write(
+            self.cwd,
+            "docs/tdq/plan/2026-12-08-2113-cycle.md",
+            "\n".join([
+                "# PLAN — cycle",
+                "## P1 — core",
+                "- [ ] **T1.1** (e5m) A — Test: `pytest -q`",
+                "  - Chạm: `src/a.py`",
+                "  - Cần: T1.2",
+                "- [ ] **T1.2** (e5m) B — Test: `pytest -q`",
+                "  - Chạm: `src/b.py`",
+                "  - Cần: T1.1",
+            ]),
+        )
+        rc_c, err_c = scaffold.check_wave(plan_cycle, self.cwd)
+        self.assertEqual(rc_c, 1)
+        self.assertTrue(any("cycle" in e.lower() and "T1.1 -> T1.2 -> T1.1" in e for e in err_c), err_c)
+
+        plan_iface = _write(
+            self.cwd,
+            "docs/tdq/plan/2026-12-08-2113-iface.md",
+            "\n".join([
+                "# PLAN — english interface",
+                "## P1 — core",
+                "- [ ] **T1.1** (e5m) Producer — Test: `pytest -q`",
+                "  - Chạm: `src/a.py`",
+                "  - Cần: None",
+                "  - Interface: consumes: None | produces: `make_tok(a: str, b: int)`",
+                "- [ ] **T1.2** (e5m) Consumer — Test: `pytest -q`",
+                "  - Chạm: `src/b.py`",
+                "  - Cần: T1.1",
+                "  - interface: consumes: `make_tok(a: str)` | produces: `run()`",
+            ]),
+        )
+        rc_i, err_i = scaffold.check_wave(plan_iface, self.cwd)
+        self.assertEqual(rc_i, 1)
+        self.assertTrue(any("Signature mismatch" in e for e in err_i), err_i)
+
+    def test_verify_plan_post_cutoff_dummy_test_and_ownership_map(self):
+        _write(self.cwd, "src/mod.py", "def ok() -> int:\n    return 1\n")
+        pre = _write(
+            self.cwd,
+            "docs/tdq/plan/2026-11-30-pre.md",
+            "\n".join([
+                "# PLAN — pre",
+                "## Ownership Map",
+                "| Contract | Owner | Consumers |",
+                "|---|---|---|",
+                "| `ok` | `T9.9` | - |",
+                "## P1 — core",
+                "- [ ] **T1.1** (e5m) Work — Test: `true`",
+                "  - Chạm: `src/mod.py`",
+            ]),
+        )
+        rc_pre, errs_pre = scaffold.verify_plan(pre, self.cwd)
+        self.assertEqual(rc_pre, 0, errs_pre)
+
+        post = _write(
+            self.cwd,
+            "docs/tdq/plan/2026-12-08-2113-post.md",
+            "\n".join([
+                "# PLAN — post",
+                "## Ownership Map",
+                "| Contract | Owner | Consumers |",
+                "|---|---|---|",
+                "| `ok` | `T9.9` | - |",
+                "## P1 — core",
+                "- [ ] **T1.1** (e5m) Work — Test: `echo ok && exit 0`",
+                "  - Chạm: `src/mod.py`",
+            ]),
+        )
+        rc_post, errs_post = scaffold.verify_plan(post, self.cwd)
+        self.assertEqual(rc_post, 1)
+        joined = "\n".join(errs_post)
+        self.assertIn("trivial dummy Test command", joined)
+        self.assertIn("T9.9", joined)
+
+    def test_check_all_unifies_verify_wave_and_pair(self):
+        _write(self.cwd, "src/app.py", "def run() -> int:\n    return 1\n")
+        spec = _write(
+            self.cwd,
+            "docs/tdq/spec/2026-12-08-2113-all.md",
+            "\n".join([
+                "# SPEC",
+                "## 3b. Capabilities",
+                "| Skill | Source | Verdict | Where used |",
+                "|---|---|---|---|",
+                "| `tdq-deep` | plugin | DÙNG | Run in T1.1 |",
+                "## 3c. Core",
+                "- `src/app.py`: `run() -> int`",
+                "## 4. Req",
+            ]),
+        )
+        good_plan = _write(
+            self.cwd,
+            "docs/tdq/plan/2026-12-08-2113-all.md",
+            "\n".join([
+                "# PLAN — all",
+                "## P1 — core",
+                "- [ ] **T1.1** (e5m) Update `run` — Test: `pytest -q`",
+                "  - Req: §1 · Ngoài phạm vi: `GIỮ NGUYÊN` other modules",
+                "  - Chạm: `src/app.py`",
+                "  - Cần: Không",
+                "  - Giao tiếp: Consumes: `None` | Produces: `run() -> int`",
+                "  - Neo & Công cụ: `Edit` on `src/app.py` at `run()` (`L1-2`)",
+                "  - Trước → Sau: old -> new",
+                "  - Tiêu chí chấp nhận (EARS): KHI chạy, HỆ THỐNG PHẢI trả `1`",
+                "  - Logic cốt lõi:",
+                "    1. Keep `run()` returning `1`.",
+                "  - Ca góc hiểm & Assert:",
+                "    - Tiêu chí: `assert run() == 1`",
+                "  - Dùng: `tdq-deep`",
+                "    - Để: Orchestrate T1.1",
+                "    - Ra: `src/app.py`",
+                "    - Kiểm: `pytest -q`",
+                "    - Không dùng cho: unrelated tasks",
+                "## Phân bổ Model & Effort",
+                "- implement / qc / report: inherit",
+                "## Cụm song song",
+                "- Một cụm vì chỉ 1 task.",
+            ]),
+        )
+        rc_ok, out_ok, err_ok = _run_scaffold(
+            self.cwd, "--check-all", good_plan, "--from-spec", spec, env={"TDQ_LOG": "0"}
+        )
+        self.assertEqual(rc_ok, 0, out_ok + err_ok)
+        self.assertIn("check-all passed", out_ok)
+
+        bad_pair = _write(
+            self.cwd,
+            "docs/tdq/plan/2026-12-08-2113-bad-pair.md",
+            "\n".join([
+                "# PLAN — missing cluster",
+                "## P1 — core",
+                "- [ ] **T1.1** (e5m) Update `run` — Test: `pytest -q`",
+                "  - Req: §1 · Ngoài phạm vi: `GIỮ NGUYÊN` other modules",
+                "  - Chạm: `src/app.py`",
+                "  - Cần: Không",
+                "  - Neo & Công cụ: `Edit` on `src/app.py` at `run()` (`L1-2`)",
+                "  - Trước → Sau: old -> new",
+                "  - Tiêu chí chấp nhận (EARS): KHI chạy, HỆ THỐNG PHẢI trả `1`",
+                "  - Logic cốt lõi: return 1",
+                "  - Ca góc hiểm & Assert:",
+                "    - Tiêu chí: `assert run() == 1`",
+            ]),
+        )
+        rc_bad, _, err_bad = _run_scaffold(
+            self.cwd, "--check-all", bad_pair, "--from-spec", spec, env={"TDQ_LOG": "0"}
+        )
+        self.assertEqual(rc_bad, 1)
+        self.assertIn("Cụm song song", err_bad)
 
 
 if __name__ == "__main__":

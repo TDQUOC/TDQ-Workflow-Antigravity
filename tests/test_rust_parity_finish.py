@@ -415,7 +415,7 @@ def test_finish_archify_and_urls_and_graphify_parity(
         ["finish", "--files", str(spec_doc), "--urls"],
         cwd=proj,
         rust_cli=True,
-        extra_env={"TDQ_PREVIEW_HOST": "127.0.0.1"},
+        extra_env={"TDQ_PREVIEW_HOST": "127.0.0.1", "TDQ_DOC_NO_START": "1"},
     )
     assert rs.returncode == 0, rs.stdout + rs.stderr
     assert "archify=ok" in rs.stdout
@@ -469,3 +469,104 @@ def test_finish_archify_and_urls_and_graphify_parity(
     assert "URLs:" not in rs_g.stdout
     assert graphify_log.is_file()
     assert "extract . --code-only" in graphify_log.read_text(encoding="utf-8")
+
+
+def test_finish_phase_aware_skip_archify_skip_lint_and_urls_autostart(
+    tdq_binaries: tuple[Path, Path], tmp_path: Path
+) -> None:
+    tdq_bin, _ = tdq_binaries
+    proj_rs = tmp_path / "phase_rs"
+    proj_py = tmp_path / "phase_py"
+    _init_project(proj_rs)
+    _init_project(proj_py)
+
+    for proj in (proj_rs, proj_py):
+        src = proj / "src" / "app.py"
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_text("def run() -> int:\n    return 1\n", encoding="utf-8", newline="\n")
+        arch_dir = proj / "docs" / "architecture"
+        arch_dir.mkdir(parents=True, exist_ok=True)
+        cand = arch_dir / "master.candidate.json"
+        cand.write_text('{"schema_version": 1}\n', encoding="utf-8", newline="\n")
+        art = arch_dir / "index.html"
+        art.write_text("<html><body>ok</body></html>\n", encoding="utf-8", newline="\n")
+        plan_doc = proj / "docs" / "tdq" / "notes.md"
+        plan_doc.write_text("# Clean Note\n\n- Simple bullet.\n", encoding="utf-8", newline="\n")
+        bad_doc = proj / "docs" / "bad.md"
+        bad_doc.write_text("# Broken\n\nRun python3 scripts/tdq_state.py next now.\n", encoding="utf-8")
+        (arch_dir / "manifest.json").write_text(
+            json.dumps({
+                "schema_version": 1,
+                "evidence_kind": "working-tree",
+                "document_path": "docs/tdq/notes.md",
+                "document_digest": hashlib.sha256(plan_doc.read_bytes()).hexdigest(),
+                "candidate_path": "docs/architecture/master.candidate.json",
+                "candidate_digest": hashlib.sha256(cand.read_bytes()).hexdigest(),
+                "artifact_path": "docs/architecture/index.html",
+                "artifact_digest": hashlib.sha256(art.read_bytes()).hexdigest(),
+                "source_files": {"src/app.py": "d" * 64},
+            }),
+            encoding="utf-8",
+            newline="\n",
+        )
+        # Allow transitioning directly to phase=plan in test projects.
+        st_path = proj / "docs" / "tdq" / "state.json"
+        st_data = json.loads(st_path.read_text(encoding="utf-8"))
+        st_data["spec_approved"] = True
+        st_path.write_text(json.dumps(st_data, indent=2) + "\n", encoding="utf-8")
+
+    # 1. --phase spec|plan without code/master skips archify even with stale manifest
+    for ph in ("spec", "plan"):
+        rs = _run_tdq(
+            tdq_bin, ["finish", "--files", "docs/tdq/notes.md", "--phase", ph], cwd=proj_rs, rust_cli=True
+        )
+        py = _run_tdq(
+            tdq_bin, ["finish", "--files", "docs/tdq/notes.md", "--phase", ph], cwd=proj_py, rust_cli=False
+        )
+        assert rs.returncode == py.returncode == 0
+        assert "archify=skip" in rs.stdout
+        assert rs.stdout == py.stdout
+
+    # 2. --phase plan WITH a code file still checks archify (stale)
+    rs_code = _run_tdq(
+        tdq_bin, ["finish", "--files", "docs/tdq/notes.md", "src/app.py", "--phase", "plan"],
+        cwd=proj_rs, rust_cli=True,
+    )
+    py_code = _run_tdq(
+        tdq_bin, ["finish", "--files", "docs/tdq/notes.md", "src/app.py", "--phase", "plan"],
+        cwd=proj_py, rust_cli=False,
+    )
+    assert rs_code.returncode == py_code.returncode == 0
+    assert "archify=stale" in rs_code.stdout and rs_code.stdout == py_code.stdout
+
+    # 3. --skip-lint bypasses doc_lint failure cleanly
+    rs_sl = _run_tdq(
+        tdq_bin, ["finish", "--files", "docs/bad.md", "--skip-lint", "--phase", "plan"],
+        cwd=proj_rs, rust_cli=True,
+    )
+    py_sl = _run_tdq(
+        tdq_bin, ["finish", "--files", "docs/bad.md", "--skip-lint", "--phase", "plan"],
+        cwd=proj_py, rust_cli=False,
+    )
+    assert rs_sl.returncode == py_sl.returncode == 0
+    assert "lint=skip" in rs_sl.stdout and rs_sl.stdout == py_sl.stdout
+
+    # 4. --urls --no-start stays stopped; --urls without --no-start auto-starts server and cleans up
+    rs_ns = _run_tdq(
+        tdq_bin, ["finish", "--files", "docs/tdq/notes.md", "--phase", "plan", "--urls", "--no-start"],
+        cwd=proj_rs, rust_cli=True, extra_env={"TDQ_PREVIEW_HOST": "127.0.0.1"},
+    )
+    assert rs_ns.returncode == 0 and "URLs:" in rs_ns.stdout
+    st_stopped = _run_tdq(tdq_bin, ["doc", "status", "--json"], cwd=proj_rs, rust_cli=True)
+    assert json.loads(st_stopped.stdout)["running"] is False
+
+    try:
+        rs_up = _run_tdq(
+            tdq_bin, ["finish", "--files", "docs/tdq/notes.md", "--phase", "plan", "--urls"],
+            cwd=proj_rs, rust_cli=True, extra_env={"TDQ_PREVIEW_HOST": "127.0.0.1"},
+        )
+        assert rs_up.returncode == 0 and "URLs:" in rs_up.stdout
+        st_running = _run_tdq(tdq_bin, ["doc", "status", "--json"], cwd=proj_rs, rust_cli=True)
+        assert json.loads(st_running.stdout)["running"] is True
+    finally:
+        _run_tdq(tdq_bin, ["doc", "stop", "--root", str(proj_rs)], cwd=proj_rs, rust_cli=True)

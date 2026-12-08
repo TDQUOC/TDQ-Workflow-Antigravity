@@ -1,15 +1,21 @@
-//! Rust CLI implementation for `tdq plan --verify-plan` and `--check-wave` (`tdq_plan_scaffold.py`).
+//! Rust CLI implementation for `tdq plan` (`tdq_plan_scaffold.py`).
 
+use crate::cli::cli_log;
 use crate::cli::config_cmd::load_team_config;
+use crate::cli::doc_lint_cmd::lint_pair_paths;
 use crate::cli::team_cmd::{extract_task_mutated_symbols_from_lines, symbol_tcas_collision};
-use crate::cli::{cli_log, DELEGATE_EXIT};
 use regex::Regex;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
+
+const OPT_V242_MOC: &str = "2026-12-08-2113";
+const SUMMARY_MAX_SYMS: usize = 8;
+const SUMMARY_MAX_SIG_LEN: usize = 100;
 
 const ROOT_FILES: &[&str] = &[
     "CLAUDE.md",
@@ -134,6 +140,22 @@ fn mcp_op_key_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     re_cache(&RE, r"^mcp:([a-z0-9][a-z0-9._-]*)(?:::([a-z0-9][a-z0-9._-]*))?$")
 }
+fn h2_3b_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_cache(&RE, r"(?i)^##\s+3\s*b\b")
+}
+fn own_task_id_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_cache(&RE, r"(?:T|QC)\d+(?:\.\d+[A-Za-z]?|[A-Za-z])?")
+}
+fn produces_ci_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_cache(&RE, r"(?i)\bproduces\s*:")
+}
+fn consumes_ci_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_cache(&RE, r"(?i)\bconsumes\s*:")
+}
 
 // ------------------------------------------------------------------ path & root helpers
 
@@ -232,6 +254,73 @@ fn resolve_root_dir(
     lexical_abs(default_root)
 }
 
+fn is_test_path(path: &str) -> bool {
+    let norm = format!("/{}", norm_rel(path).to_ascii_lowercase());
+    let base = norm.rsplit('/').next().unwrap_or("");
+    let suffixes = ["_test.py", ".test.ts", ".spec.ts", ".test.js", ".spec.js", "_test.rs"];
+    norm.contains("/tests/")
+        || norm.contains("/test/")
+        || base.starts_with("test_")
+        || suffixes.iter().any(|s| base.ends_with(s))
+}
+
+fn slug_at_least_v242(path: &Path) -> bool {
+    static RE_SLUG: OnceLock<Regex> = OnceLock::new();
+    let ten = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    re_cache(&RE_SLUG, r"^\d{4}-\d{2}-\d{2}-\d{4}").is_match(ten)
+        && ten.is_char_boundary(15)
+        && &ten[..15] >= OPT_V242_MOC
+}
+
+fn read_doc_lang(root: &Path) -> String {
+    let mut cur = match env::var("TDQ_PROJECT_DIR") {
+        Ok(v) if !v.trim().is_empty() => lexical_abs(Path::new(v.trim())),
+        _ => lexical_abs(root),
+    };
+    loop {
+        let state = cur.join("docs").join("tdq").join("state.json");
+        if state.is_file() {
+            if let Ok(raw) = fs::read_to_string(&state) {
+                if let Ok(val) = serde_json::from_str::<Value>(&raw) {
+                    if let Some(lang) = val.get("doc_lang").and_then(Value::as_str) {
+                        let t = lang.trim().to_ascii_lowercase();
+                        if !t.is_empty() {
+                            return t;
+                        }
+                    }
+                }
+            }
+            return "vi".to_string();
+        }
+        if !cur.pop() {
+            return "vi".to_string();
+        }
+    }
+}
+
+fn resolve_plan_spec_path(
+    plan_lines: &[String],
+    abs_plan: &Path,
+    root: &Path,
+    spec_path: Option<&str>,
+) -> Option<PathBuf> {
+    if let Some(s) = spec_path {
+        return Some(resolve_path(s, root));
+    }
+    static RE_SPEC: OnceLock<Regex> = OnceLock::new();
+    let spec_re = re_cache(&RE_SPEC, r"Spec:\s*([^\s·]+)");
+    let plan_dir = abs_plan.parent().unwrap_or(root);
+    for line in plan_lines.iter().take(15) {
+        if let Some(cap) = spec_re.captures(line) {
+            let cand = lexical_abs(&plan_dir.join(&cap[1]));
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
 fn resolve_path(path_str: &str, root_dir: &Path) -> PathBuf {
     let p = Path::new(path_str);
     if p.is_absolute() {
@@ -254,6 +343,7 @@ fn resolve_path(path_str: &str, root_dir: &Path) -> PathBuf {
 #[derive(Clone, Debug)]
 struct Task {
     ma: String,
+    trang_thai: String,
     phase: String,
     text: Vec<String>,
     vung_file: Vec<String>,
@@ -483,6 +573,7 @@ fn doc_plan(lines: &[String]) -> Vec<Task> {
             (sec, sec_indent) = (None, None);
             tasks.push(Task {
                 ma: mt[3].to_string(),
+                trang_thai: mt[2].to_string(),
                 phase: phase.clone(),
                 text: vec![mt[4].to_string()],
                 vung_file: Vec::new(),
@@ -593,6 +684,14 @@ fn ancestor_map(deps: &HashMap<String, HashSet<String>>) -> HashMap<String, Hash
 struct SymInfo {
     name: String,
     qual: String,
+    start: usize,
+    end: usize,
+    sig: String,
+}
+
+fn clean_sig_text(raw: &str) -> String {
+    let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    text.strip_suffix('{').map(|s| s.trim_end().to_string()).unwrap_or(text)
 }
 
 fn strip_line_for_braces(line: &str) -> String {
@@ -644,27 +743,27 @@ fn find_block_end(lines: &[String], start_idx: usize) -> usize {
     start_idx + 1
 }
 
-fn match_non_py_decl(line: &str, ext: &str, inside_container: bool) -> Option<(String, bool)> {
+fn match_non_py_decl(line: &str, ext: &str, inside_container: bool) -> Option<(String, String, bool)> {
     if ext == ".rs" {
         if let Some(c) = rs_impl_re().captures(line) {
-            return Some((c[1].to_string(), true));
+            return Some((c[1].to_string(), clean_sig_text(line), true));
         }
         if let Some(c) = rs_decl_re().captures(line) {
             let is_cont = matches!(&c[1], "struct" | "enum" | "trait");
-            return Some((c[2].to_string(), is_cont));
+            return Some((c[2].to_string(), clean_sig_text(line), is_cont));
         }
         return None;
     }
     if let Some(c) = js_decl_re().captures(line) {
-        return Some((c[2].to_string(), matches!(&c[1], "class" | "interface")));
+        return Some((c[2].to_string(), clean_sig_text(line), matches!(&c[1], "class" | "interface")));
     }
     if let Some(c) = js_arrow_re().captures(line) {
-        return Some((c[1].to_string(), false));
+        return Some((c[1].to_string(), clean_sig_text(line), false));
     }
     if inside_container {
         if let Some(c) = non_py_method_re().captures(line) {
             if !CTRL_KEYWORDS.contains(&&c[1]) {
-                return Some((c[1].to_string(), false));
+                return Some((c[1].to_string(), clean_sig_text(line), false));
             }
         }
     }
@@ -679,7 +778,7 @@ fn extract_non_py_symbols(lines: &[String], ext: &str) -> Vec<SymInfo> {
             cont_name.clear();
             cont_end = 0;
         }
-        let Some((name, is_cont)) = match_non_py_decl(line, ext, !cont_name.is_empty()) else {
+        let Some((name, sig, is_cont)) = match_non_py_decl(line, ext, !cont_name.is_empty()) else {
             continue;
         };
         let end_line = find_block_end(lines, idx);
@@ -688,7 +787,7 @@ fn extract_non_py_symbols(lines: &[String], ext: &str) -> Vec<SymInfo> {
         } else {
             name.clone()
         };
-        syms.push(SymInfo { name: name.clone(), qual });
+        syms.push(SymInfo { name: name.clone(), qual, start: lineno, end: end_line, sig });
         if is_cont && end_line > lineno {
             cont_name = name;
             cont_end = end_line;
@@ -781,50 +880,110 @@ fn py_header_valid(lines: &[String], start_idx: usize) -> bool {
     false
 }
 
-fn extract_py_symbols_and_assigns(lines: &[String]) -> (Vec<SymInfo>, HashSet<String>) {
-    let (mut syms, mut assigns) = (Vec::new(), HashSet::new());
-    let mut scopes: Vec<(usize, String, bool)> = Vec::new();
-    let mut in_triple: Option<&'static str> = None;
-    for (idx, line) in lines.iter().enumerate() {
+fn extract_py_signature(lines: &[String], start_idx: usize) -> (String, usize, bool) {
+    let (mut parts, mut depth, mut quote, mut esc) = (Vec::new(), 0isize, None::<char>, false);
+    for (off, line) in lines[start_idx..].iter().enumerate() {
+        let mut code_end = line.len();
+        for (bidx, ch) in line.char_indices() {
+            if esc { esc = false; continue; }
+            if ch == '\\' && quote.is_some() { esc = true; continue; }
+            if let Some(q) = quote { if ch == q { quote = None; } continue; }
+            if matches!(ch, '\'' | '"') { quote = Some(ch); continue; }
+            if ch == '#' && depth == 0 { code_end = bidx; break; }
+            match ch {
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => depth -= 1,
+                ':' if depth == 0 => {
+                    parts.push(line[..=bidx].trim().to_string());
+                    let inline_body = !line[bidx + 1..].trim().is_empty() && !line[bidx + 1..].trim().starts_with('#');
+                    let sig = parts.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+                    return (sig.replace("( ", "(").replace(" )", ")"), start_idx + off, inline_body);
+                }
+                _ => {}
+            }
+        }
+        parts.push(line[..code_end].trim().to_string());
+    }
+    let sig = parts.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+    (sig.replace("( ", "(").replace(" )", ")"), start_idx, false)
+}
+
+fn find_py_block_end(lines: &[String], hdr_end_idx: usize, decl_indent: usize, inline_body: bool) -> usize {
+    if inline_body {
+        return hdr_end_idx + 1;
+    }
+    let (mut last_line, mut in_triple) = (hdr_end_idx + 1, None::<&'static str>);
+    for (idx, line) in lines.iter().enumerate().skip(hdr_end_idx + 1) {
         let was_triple = in_triple.is_some();
         let still_triple = scan_py_triple_quote(line, &mut in_triple);
         if was_triple || still_triple {
+            last_line = idx + 1;
             continue;
         }
         let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with('@') {
+        if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
+        if line_indent(line) <= decl_indent {
+            break;
+        }
+        last_line = idx + 1;
+    }
+    last_line
+}
+
+fn extract_py_symbols_and_assigns(lines: &[String]) -> (Vec<SymInfo>, HashSet<String>) {
+    let (mut syms, mut assigns) = (Vec::new(), HashSet::new());
+    let mut scopes: Vec<(usize, String, bool)> = Vec::new();
+    let (mut in_triple, mut deco_line) = (None::<&'static str>, None::<(usize, usize)>);
+    for (idx, line) in lines.iter().enumerate() {
+        let was_triple = in_triple.is_some();
+        if scan_py_triple_quote(line, &mut in_triple) || was_triple { continue; }
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') { continue; }
         let indent = line_indent(line);
-        while scopes.last().is_some_and(|(si, _, _)| indent <= *si) {
-            scopes.pop();
+        while scopes.last().is_some_and(|(si, _, _)| indent <= *si) { scopes.pop(); }
+        if trimmed.starts_with('@') {
+            if deco_line.is_none_or(|(di, _)| di != indent) { deco_line = Some((indent, idx + 1)); }
+            continue;
         }
         if let Some(cap) = py_decl_re().captures(trimmed) {
-            if !py_header_valid(lines, idx) {
-                return (Vec::new(), HashSet::new());
-            }
-            let name = cap[1].to_string();
-            let is_cls = trimmed.starts_with("class ");
-            let in_fn = scopes.iter().any(|(_, _, c)| !*c);
-            if !in_fn {
+            if !py_header_valid(lines, idx) { return (Vec::new(), HashSet::new()); }
+            let start = deco_line.filter(|(di, _)| *di == indent).map_or(idx + 1, |(_, l)| l);
+            deco_line = None;
+            let (name, is_cls) = (cap[1].to_string(), trimmed.starts_with("class "));
+            if !scopes.iter().any(|(_, _, c)| !*c) {
                 let prefix: Vec<&str> = scopes.iter().map(|(_, n, _)| n.as_str()).collect();
-                let qual = if prefix.is_empty() {
-                    name.clone()
-                } else {
-                    format!("{}.{}", prefix.join("."), name)
-                };
-                syms.push(SymInfo { name: name.clone(), qual });
+                let qual = if prefix.is_empty() { name.clone() } else { format!("{}.{}", prefix.join("."), name) };
+                let (sig, hdr_end, inline) = extract_py_signature(lines, idx);
+                let end = find_py_block_end(lines, hdr_end, indent, inline);
+                syms.push(SymInfo { name: name.clone(), qual, start, end, sig });
             }
             scopes.push((indent, name, is_cls));
             continue;
         }
+        deco_line = None;
         if indent == 0 && scopes.is_empty() {
-            if let Some(cap) = py_assign_re().captures(trimmed) {
-                assigns.insert(cap[1].to_string());
-            }
+            if let Some(cap) = py_assign_re().captures(trimmed) { assigns.insert(cap[1].to_string()); }
         }
     }
     (syms, assigns)
+}
+
+fn extract_symbols_for_file(abs_p: &Path) -> (Vec<SymInfo>, bool) {
+    if !abs_p.is_file() {
+        return (Vec::new(), false);
+    }
+    let ext = file_ext_lower(&abs_p.to_string_lossy());
+    let raw = fs::read_to_string(abs_p).unwrap_or_default();
+    let lines: Vec<String> = raw.lines().map(String::from).collect();
+    if ext == ".py" {
+        return (extract_py_symbols_and_assigns(&lines).0, false);
+    }
+    if NON_PY_EXTS.contains(&ext.as_str()) {
+        return (extract_non_py_symbols(&lines, &ext), true);
+    }
+    (Vec::new(), false)
 }
 
 fn known_symbols_for_file(
@@ -862,7 +1021,21 @@ fn known_symbols_for_file(
 
 // ------------------------------------------------------------------ spec §3c parser
 
-fn parse_sig_token(token: &str, has_file_ctx: bool) -> Option<String> {
+#[derive(Clone, Debug)]
+struct ContractEntry {
+    file: String,
+    symbol: String,
+    sig: String,
+}
+
+#[derive(Clone, Debug)]
+struct UseSkillEntry {
+    skill: String,
+    where_text: String,
+    is_mcp: bool,
+}
+
+fn parse_sig_token(token: &str, has_file_ctx: bool) -> Option<(String, String)> {
     let clean = token.trim();
     if clean.is_empty() || clean.starts_with('-') || clean.starts_with('§') || is_file_like(clean) {
         return None;
@@ -872,48 +1045,66 @@ fn parse_sig_token(token: &str, has_file_ctx: bool) -> Option<String> {
         return if sym == "O" {
             None
         } else {
-            Some(sym.rsplit('.').next().unwrap_or(sym).to_string())
+            Some((sym.rsplit('.').next().unwrap_or(sym).to_string(), clean.to_string()))
         };
     }
     if let Some(c) = type_decl_re().captures(clean) {
-        return Some(c[1].to_string());
+        return Some((c[1].to_string(), clean.to_string()));
     }
     if let Some((lhs, _)) = clean.split_once('=') {
         let lhs_t = lhs.trim();
         if ident_re().is_match(lhs_t) {
-            return Some(lhs_t.to_string());
+            return Some((lhs_t.to_string(), clean.to_string()));
         }
     }
     if has_file_ctx && !TOOL_TOKENS.contains(&clean) && ident_re().is_match(clean) {
-        return Some(clean.rsplit('.').next().unwrap_or(clean).to_string());
+        return Some((clean.rsplit('.').next().unwrap_or(clean).to_string(), clean.to_string()));
     }
     None
 }
 
-fn parse_fence_contracts(fence_lines: &[String], current_file: &str, out: &mut HashMap<String, HashSet<String>>) {
-    let norm_f = norm_rel(current_file);
-    if norm_f.is_empty() {
-        return;
+fn push_contract(
+    file: String,
+    symbol: String,
+    sig: String,
+    seen: &mut HashSet<(String, String, String)>,
+    out: &mut Vec<ContractEntry>,
+) {
+    let key = (file.clone(), symbol.clone(), sig.clone());
+    if seen.insert(key) {
+        out.push(ContractEntry { file, symbol, sig });
     }
+}
+
+fn parse_fence_contracts(
+    fence_lines: &[String],
+    current_file: &str,
+    seen: &mut HashSet<(String, String, String)>,
+    out: &mut Vec<ContractEntry>,
+) {
+    let norm_f = norm_rel(current_file);
     let ext = if current_file.is_empty() {
         ".py".to_string()
     } else {
         file_ext_lower(current_file)
     };
-    let bucket = out.entry(norm_f).or_default();
-    if ext == ".py" {
-        let (syms, _) = extract_py_symbols_and_assigns(fence_lines);
-        for s in syms {
-            bucket.insert(s.name);
-        }
+    let syms = if ext == ".py" {
+        extract_py_symbols_and_assigns(fence_lines).0
     } else if NON_PY_EXTS.contains(&ext.as_str()) {
-        for s in extract_non_py_symbols(fence_lines, &ext) {
-            bucket.insert(s.name);
-        }
+        extract_non_py_symbols(fence_lines, &ext)
+    } else {
+        Vec::new()
+    };
+    for s in syms {
+        push_contract(norm_f.clone(), s.name, s.sig, seen, out);
     }
 }
 
-fn parse_3c_table_row(line: &str, out: &mut HashMap<String, HashSet<String>>) {
+fn parse_3c_table_row(
+    line: &str,
+    seen: &mut HashSet<(String, String, String)>,
+    out: &mut Vec<ContractEntry>,
+) {
     let trimmed = line.trim().trim_matches('|');
     let cells: Vec<&str> = trimmed.split('|').map(str::trim).collect();
     if cells.len() < 2 || cells.iter().filter(|c| !c.is_empty()).all(|c| c.chars().all(|ch| ch == '-' || ch == ':')) {
@@ -934,10 +1125,8 @@ fn parse_3c_table_row(line: &str, out: &mut HashMap<String, HashSet<String>>) {
                 }
                 continue;
             }
-            if let Some(sym) = parse_sig_token(bt, !row_file.is_empty()) {
-                if !row_file.is_empty() {
-                    out.entry(row_file.clone()).or_default().insert(sym);
-                }
+            if let Some((sym, sig)) = parse_sig_token(bt, !row_file.is_empty()) {
+                push_contract(row_file.clone(), sym, sig, seen, out);
             }
         }
     }
@@ -967,11 +1156,12 @@ fn process_3c_line(
     line: &str,
     cur_file: &mut String,
     file_indent: &mut isize,
-    out: &mut HashMap<String, HashSet<String>>,
+    seen: &mut HashSet<(String, String, String)>,
+    out: &mut Vec<ContractEntry>,
 ) {
     let s = line.trim();
     if s.starts_with('|') {
-        parse_3c_table_row(line, out);
+        parse_3c_table_row(line, seen, out);
         return;
     }
     let indent = line_indent(line) as isize;
@@ -988,21 +1178,19 @@ fn process_3c_line(
             *file_indent = if s.starts_with('#') { -1 } else { indent };
             continue;
         }
-        if let Some(sym) = parse_sig_token(bt, !cur_file.is_empty()) {
-            if !cur_file.is_empty() {
-                out.entry(cur_file.clone()).or_default().insert(sym);
-            }
+        if let Some((sym, sig)) = parse_sig_token(bt, !cur_file.is_empty()) {
+            push_contract(cur_file.clone(), sym, sig, seen, out);
         }
     }
 }
 
-fn parse_spec_contracts(spec_path: &Path) -> HashMap<String, HashSet<String>> {
+fn parse_spec_contracts(spec_path: &Path) -> Vec<ContractEntry> {
     let Ok(raw) = fs::read_to_string(spec_path) else {
-        return HashMap::new();
+        return Vec::new();
     };
     let lines: Vec<String> = raw.lines().map(String::from).collect();
     let section = extract_3c_lines(&lines);
-    let mut out: HashMap<String, HashSet<String>> = HashMap::new();
+    let (mut out, mut seen) = (Vec::new(), HashSet::new());
     let (mut cur_file, mut file_indent, mut fence) = (String::new(), -1isize, None);
     let mut buf: Vec<String> = Vec::new();
     for line in &section {
@@ -1011,11 +1199,11 @@ fn parse_spec_contracts(spec_path: &Path) -> HashMap<String, HashSet<String>> {
         if toggled && fence.is_some() {
             buf.clear();
         } else if toggled && fence.is_none() {
-            parse_fence_contracts(&buf, &cur_file, &mut out);
+            parse_fence_contracts(&buf, &cur_file, &mut seen, &mut out);
         } else if fence.is_some() {
             buf.push(line.clone());
         } else {
-            process_3c_line(line, &mut cur_file, &mut file_indent, &mut out);
+            process_3c_line(line, &mut cur_file, &mut file_indent, &mut seen, &mut out);
         }
     }
     out
@@ -1027,27 +1215,499 @@ fn load_plan_spec_syms(
     root: &Path,
     spec_path: Option<&str>,
 ) -> Result<HashMap<String, HashSet<String>>, String> {
-    let spec_re = Regex::new(r"Spec:\s*([^\s·]+)").expect("valid");
-    let mut target: Option<PathBuf> = spec_path.map(|s| resolve_path(s, root));
-    if target.is_none() {
-        let plan_dir = abs_plan.parent().unwrap_or(root);
-        for line in plan_lines.iter().take(15) {
-            if let Some(cap) = spec_re.captures(line) {
-                let cand = lexical_abs(&plan_dir.join(&cap[1]));
-                if cand.is_file() {
-                    target = Some(cand);
-                    break;
-                }
-            }
-        }
-    }
-    let Some(abs_spec) = target else {
+    let Some(abs_spec) = resolve_plan_spec_path(plan_lines, abs_plan, root, spec_path) else {
         return Ok(HashMap::new());
     };
     if !abs_spec.is_file() {
         return Err(format!("Spec file not found: {}", spec_path.unwrap_or("")));
     }
-    Ok(parse_spec_contracts(&abs_spec))
+    let mut by_file: HashMap<String, HashSet<String>> = HashMap::new();
+    for c in parse_spec_contracts(&abs_spec) {
+        if !c.file.is_empty() {
+            by_file.entry(norm_rel(&c.file)).or_default().insert(c.symbol);
+        }
+    }
+    Ok(by_file)
+}
+
+fn parse_3b_table_row(line: &str) -> Option<UseSkillEntry> {
+    let cells: Vec<&str> = line.trim().trim_matches('|').split('|').map(str::trim).collect();
+    if cells.len() < 4 || cells[0].chars().all(|c| matches!(c, '-' | ':' | ' ')) {
+        return None;
+    }
+    let vhdr = cells[2].replace('*', "").trim().to_ascii_lowercase();
+    if matches!(vhdr.as_str(), "phán quyết" | "verdict") {
+        return None;
+    }
+    let verdict = cells[2].replace('*', "").trim().to_ascii_uppercase();
+    if !matches!(verdict.as_str(), "DÙNG" | "USE") {
+        return None;
+    }
+    let skill = cells[0].replace('*', "").trim().trim_matches('`').to_string();
+    if skill.is_empty() {
+        return None;
+    }
+    let where_text = cells[3].split_whitespace().collect::<Vec<_>>().join(" ");
+    let is_mcp = cells[1].to_ascii_lowercase().contains("mcp")
+        || cells[0].to_ascii_lowercase().contains("(mcp)");
+    Some(UseSkillEntry { skill, where_text, is_mcp })
+}
+
+fn parse_spec_3b_use_rows(spec_path: &Path) -> Vec<UseSkillEntry> {
+    let Ok(raw) = fs::read_to_string(spec_path) else {
+        return Vec::new();
+    };
+    let (mut collecting, mut fence) = (false, None::<&'static str>);
+    let (mut rows, mut seen) = (Vec::new(), HashSet::new());
+    for line in raw.lines() {
+        let (nf, toggled) = update_fence(fence, line);
+        fence = nf;
+        if toggled || fence.is_some() {
+            continue;
+        }
+        let s = line.trim();
+        if !collecting {
+            collecting = h2_3b_re().is_match(s);
+            continue;
+        }
+        if h2_heading_re().is_match(s) {
+            break;
+        }
+        if s.starts_with('|') {
+            if let Some(entry) = parse_3b_table_row(s) {
+                if seen.insert(entry.skill.clone()) {
+                    rows.push(entry);
+                }
+            }
+        }
+    }
+    rows
+}
+
+struct TargetInspect {
+    path: String,
+    mode: &'static str,
+    confidence: &'static str,
+    symbols: Vec<SymInfo>,
+    contracts: Vec<ContractEntry>,
+}
+
+struct RefInspect {
+    path: String,
+    confidence: &'static str,
+    sigs: Vec<String>,
+}
+
+fn match_contracts_for_file(rel_path: &str, contracts: &[ContractEntry]) -> Vec<ContractEntry> {
+    let norm = norm_rel(rel_path);
+    let base = Path::new(&norm).file_name().and_then(|s| s.to_str()).unwrap_or("");
+    let exact: Vec<ContractEntry> = contracts.iter().filter(|c| norm_rel(&c.file) == norm).cloned().collect();
+    if !exact.is_empty() {
+        return exact;
+    }
+    let by_base: Vec<ContractEntry> = contracts
+        .iter()
+        .filter(|c| !c.file.is_empty() && Path::new(&norm_rel(&c.file)).file_name().and_then(|s| s.to_str()) == Some(base))
+        .cloned()
+        .collect();
+    if !by_base.is_empty() {
+        return by_base;
+    }
+    contracts.iter().filter(|c| c.file.is_empty()).cloned().collect()
+}
+
+fn all_targets_existing_or_test(files: &[String], root: &Path) -> bool {
+    files.is_empty() || files.iter().all(|f| resolve_path(f, root).is_file() || is_test_path(f))
+}
+
+fn load_contracts_or_fail(
+    spec_path: Option<&str>,
+    root: &Path,
+    target_files: &[String],
+    allow_empty_3c: bool,
+) -> Result<(Vec<ContractEntry>, Vec<UseSkillEntry>), String> {
+    let Some(sp) = spec_path else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    let abs_spec = resolve_path(sp, root);
+    if !abs_spec.is_file() {
+        return Err(format!("Spec file not found for --from-spec (§3c): {}", sp));
+    }
+    let contracts = parse_spec_contracts(&abs_spec);
+    let use_skills = parse_spec_3b_use_rows(&abs_spec);
+    if contracts.is_empty() {
+        let post_cutoff = slug_at_least_v242(&abs_spec);
+        if allow_empty_3c || (post_cutoff && all_targets_existing_or_test(target_files, root)) {
+            cli_log("plan", &format!("WARN: Spec §3c has 0 parsed AST/interface contracts in {}; continuing", sp));
+        } else if post_cutoff {
+            return Err(format!(
+                "Spec §3c has no interface/signature contracts for missing Greenfield file(s) in --from-spec: {} (pass --allow-empty-3c to override)",
+                sp
+            ));
+        } else {
+            return Err(format!("Spec §3c has no interface/signature contracts in --from-spec: {}", sp));
+        }
+    }
+    Ok((contracts, use_skills))
+}
+
+fn inspect_target_file(
+    rel: &str,
+    root: &Path,
+    spec_path: Option<&str>,
+    contracts: &[ContractEntry],
+) -> Result<TargetInspect, String> {
+    let abs_p = resolve_path(rel, root);
+    let ext = file_ext_lower(rel);
+    if abs_p.is_file() {
+        let (syms, low_conf) = extract_symbols_for_file(&abs_p);
+        return Ok(TargetInspect {
+            path: norm_rel(rel),
+            mode: "Edit",
+            confidence: if low_conf { "LOW" } else { "HIGH" },
+            symbols: syms,
+            contracts: Vec::new(),
+        });
+    }
+    if spec_path.is_none() {
+        if is_test_path(rel) {
+            return Ok(TargetInspect { path: norm_rel(rel), mode: "Write", confidence: "HIGH", symbols: Vec::new(), contracts: Vec::new() });
+        }
+        return Err(format!("Greenfield file `{}` not found on disk; pass --from-spec with §3c contracts.", rel));
+    }
+    let matched = match_contracts_for_file(rel, contracts);
+    let conf = if NON_PY_EXTS.contains(&ext.as_str()) { "LOW" } else { "HIGH" };
+    Ok(TargetInspect { path: norm_rel(rel), mode: "Write", confidence: conf, symbols: Vec::new(), contracts: matched })
+}
+
+fn inspect_ref_file(rel: &str, root: &Path, contracts: &[ContractEntry]) -> RefInspect {
+    let abs_r = resolve_path(rel, root);
+    if abs_r.is_file() {
+        let (syms, low_conf) = extract_symbols_for_file(&abs_r);
+        let sigs = syms.into_iter().take(3).map(|s| s.sig).collect();
+        return RefInspect { path: norm_rel(rel), confidence: if low_conf { "LOW" } else { "HIGH" }, sigs };
+    }
+    let sigs = match_contracts_for_file(rel, contracts).into_iter().take(3).map(|c| c.sig).collect();
+    RefInspect { path: norm_rel(rel), confidence: "HIGH", sigs }
+}
+
+fn truncate_sig(sig: &str, max_len: usize) -> String {
+    let clean = sig.split_whitespace().collect::<Vec<_>>().join(" ");
+    if clean.chars().count() <= max_len {
+        return clean;
+    }
+    let prefix: String = clean.chars().take(max_len.saturating_sub(3)).collect();
+    format!("{}...", prefix.trim_end())
+}
+
+fn select_summary_symbols(syms: &[SymInfo]) -> Vec<&SymInfo> {
+    if syms.len() <= SUMMARY_MAX_SYMS {
+        return syms.iter().collect();
+    }
+    let mut picked: Vec<usize> = syms.iter().enumerate().filter(|(_, s)| !s.name.starts_with('_')).map(|(i, _)| i).collect();
+    picked.extend(syms.iter().enumerate().filter(|(_, s)| s.name.starts_with('_')).map(|(i, _)| i));
+    picked.truncate(SUMMARY_MAX_SYMS);
+    picked.sort_unstable();
+    picked.into_iter().map(|i| &syms[i]).collect()
+}
+
+fn format_file_anchors(
+    files: &[String],
+    refs: &[String],
+    spec_path: Option<&str>,
+    root: &Path,
+    summary: bool,
+    allow_empty_3c: bool,
+) -> Result<String, String> {
+    if files.is_empty() && refs.is_empty() {
+        return Err("Pass --files or --refs when not using --emit-cards.".to_string());
+    }
+    let (contracts, _) = load_contracts_or_fail(spec_path, root, files, allow_empty_3c)?;
+    let mut out = Vec::new();
+    for rel in files {
+        let info = inspect_target_file(rel, root, spec_path, &contracts)?;
+        out.push(format!("## `{}` (ANCHOR_CONFIDENCE: {})", info.path, info.confidence));
+        let syms = if summary { select_summary_symbols(&info.symbols) } else { info.symbols.iter().collect() };
+        for s in &syms {
+            let sig = if summary { truncate_sig(&s.sig, SUMMARY_MAX_SIG_LEN) } else { s.sig.clone() };
+            out.push(format!("- `{}` L{}-{}: `{}`", s.qual, s.start, s.end, sig));
+        }
+        if summary && info.symbols.len() > syms.len() {
+            out.push(format!("- ... (+{} more; total={})", info.symbols.len() - syms.len(), info.symbols.len()));
+        }
+        let c_cap = if summary { info.contracts.len().min(SUMMARY_MAX_SYMS) } else { info.contracts.len() };
+        for c in &info.contracts[..c_cap] {
+            let sig = if summary { truncate_sig(&c.sig, SUMMARY_MAX_SIG_LEN) } else { c.sig.clone() };
+            out.push(format!("- [§3c] `{}`: `{}`", c.symbol, sig));
+        }
+        if summary && info.contracts.len() > c_cap {
+            out.push(format!("- ... (+{} more §3c contracts)", info.contracts.len() - c_cap));
+        }
+    }
+    for rel in refs {
+        let r = inspect_ref_file(rel, root, &contracts);
+        out.push(format!("## REF `{}` (ANCHOR_CONFIDENCE: {})", r.path, r.confidence));
+        for sig in &r.sigs {
+            let s = if summary { truncate_sig(sig, SUMMARY_MAX_SIG_LEN) } else { sig.clone() };
+            out.push(format!("- `{}`", s));
+        }
+    }
+    cli_log("plan", &format!("files_anchors -> files={} refs={}", files.len(), refs.len()));
+    Ok(format!("{}\n", out.join("\n")))
+}
+
+fn default_python_cmd() -> &'static str {
+    if cfg!(windows) { "py -3" } else { "python3" }
+}
+
+fn extract_dep_text(task: &Task, doc_lang: &str) -> String {
+    let default_none = if doc_lang.starts_with("vi") { "Không" } else { "None" };
+    for line in task.text.iter().skip(1) {
+        if line.trim().starts_with("Cần:") {
+            let val = line.split_once(':').map(|x| x.1.trim()).unwrap_or("");
+            return if val.is_empty() { default_none.to_string() } else { val.to_string() };
+        }
+    }
+    default_none.to_string()
+}
+
+fn format_anchor_summary(inspected: &[TargetInspect]) -> (String, String) {
+    let (mut parts, mut details) = (Vec::new(), Vec::new());
+    for item in inspected {
+        if !item.symbols.is_empty() {
+            let top: Vec<String> = item.symbols.iter().take(3).map(|s| format!("`{}` (L{}-{})", s.name, s.start, s.end)).collect();
+            parts.push(format!("`{}` on `{}` ({})", item.mode, item.path, top.join(", ")));
+            details.push(format!("`{}`: `{}`", item.path, item.symbols[0].sig));
+        } else if !item.contracts.is_empty() {
+            let sigs: Vec<String> = item.contracts.iter().take(3).map(|c| format!("`{}`", c.sig)).collect();
+            parts.push(format!("`{}` new `{}` (§3c: {})", item.mode, item.path, sigs.join(", ")));
+        } else {
+            parts.push(format!("`{}` `{}`", item.mode, item.path));
+        }
+    }
+    let anchor = if parts.is_empty() { "`Edit` <target>".to_string() } else { parts.join("; ") };
+    let det = details.into_iter().take(2).collect::<Vec<_>>().join("; ");
+    (anchor, det)
+}
+
+fn skills_for_task<'a>(task: &Task, idx: usize, use_skills: &'a [UseSkillEntry], all_tasks: &[Task]) -> Vec<&'a UseSkillEntry> {
+    if use_skills.is_empty() {
+        return Vec::new();
+    }
+    let mut matched = Vec::new();
+    for sk in use_skills {
+        let w = sk.where_text.to_ascii_lowercase();
+        let hits_this = w.contains(&task.ma.to_ascii_lowercase())
+            || task.vung_file.iter().any(|f| {
+                let n = norm_rel(f).to_ascii_lowercase();
+                let b = Path::new(&n).file_name().and_then(|s| s.to_str()).unwrap_or("");
+                w.contains(&n) || (!b.is_empty() && w.contains(b))
+            });
+        let hits_any = all_tasks.iter().any(|t| {
+            w.contains(&t.ma.to_ascii_lowercase())
+                || t.vung_file.iter().any(|f| {
+                    let n = norm_rel(f).to_ascii_lowercase();
+                    let b = Path::new(&n).file_name().and_then(|s| s.to_str()).unwrap_or("");
+                    w.contains(&n) || (!b.is_empty() && w.contains(b))
+                })
+        });
+        if hits_this || (!hits_any && idx == 0) {
+            matched.push(sk);
+        }
+    }
+    matched
+}
+
+fn append_skill_stubs(lines: &mut Vec<String>, task_skills: &[&UseSkillEntry], summary: bool) {
+    for sk in task_skills {
+        let m_sfx = if sk.is_mcp { " (mcp)" } else { "" };
+        let w = if sk.where_text.is_empty() {
+            "<purpose from §3b>".to_string()
+        } else {
+            truncate_sig(&sk.where_text, 90)
+        };
+        if summary {
+            lines.push(format!("  - Dùng: `{}`{} — {}", sk.skill, m_sfx, w));
+        } else {
+            lines.extend([
+                format!("  - Dùng: `{}`{}", sk.skill, m_sfx),
+                format!("    - Để: {}", w),
+                "    - Ra: <artifact output>".to_string(),
+                "    - Kiểm: <verification command>".to_string(),
+                "    - Không dùng cho: <out-of-scope boundary>".to_string(),
+            ]);
+        }
+    }
+}
+
+fn append_card_body(
+    lines: &mut Vec<String>,
+    doc_lang: &str,
+    anchor_line: &str,
+    detail_line: &str,
+    conf: &str,
+    summary: bool,
+) {
+    let is_vi = doc_lang.starts_with("vi");
+    let iface = if is_vi { "Giao tiếp" } else { "Interface" };
+    lines.push(format!("  - {}: Consumes: <input type/contract> | Produces: <output signature>", iface));
+    lines.push(format!("  - Neo & Công cụ: {} · ANCHOR_CONFIDENCE: {}", anchor_line, conf));
+    if summary {
+        return;
+    }
+    if !detail_line.is_empty() {
+        lines.push(format!("    - {}", detail_line));
+    }
+    if is_vi {
+        lines.extend([
+            "  - Trước → Sau: <current behavior> -> <target behavior>".to_string(),
+            "  - Tiêu chí chấp nhận (EARS): WHEN <condition>, SYSTEM MUST <measurable outcome>".to_string(),
+            "  - Logic cốt lõi:".to_string(),
+            "    1. <step one>".to_string(),
+            "    2. <step two>".to_string(),
+            "  - Ca góc hiểm & Assert:".to_string(),
+            "    - Ca hiểm: <edge case and defensive guard>".to_string(),
+            "    - Tiêu chí: `<concrete assertion or command>`".to_string(),
+        ]);
+    } else {
+        lines.extend([
+            "  - Before -> After: <current behavior> -> <target behavior>".to_string(),
+            "  - Acceptance (EARS): WHEN <condition>, SYSTEM MUST <measurable outcome>".to_string(),
+            "  - Logic:".to_string(),
+            "    1. <step one>".to_string(),
+            "    2. <step two>".to_string(),
+            "  - Edge cases & Assert:".to_string(),
+            "    - Edge case: <edge case and defensive guard>".to_string(),
+            "    - Assert: `<concrete assertion or command>`".to_string(),
+        ]);
+    }
+}
+
+fn merge_unique_paths(first: &[String], second: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for item in first.iter().chain(second.iter()) {
+        let norm = norm_rel(item);
+        if !norm.is_empty() && !out.contains(&norm) {
+            out.push(norm);
+        }
+    }
+    out
+}
+
+struct CardRenderCtx<'a> {
+    root: &'a Path,
+    spec_path: Option<&'a str>,
+    contracts: &'a [ContractEntry],
+    doc_lang: &'a str,
+    summary: bool,
+}
+
+fn render_task_card(
+    task: &Task,
+    ref_list: &[String],
+    ctx: &CardRenderCtx<'_>,
+    task_skills: &[&UseSkillEntry],
+) -> Result<String, String> {
+    if task.vung_file.is_empty() {
+        return Err(format!("Task {} has no target files (Chạm:) and no --files provided.", task.ma));
+    }
+    let mut inspected = Vec::with_capacity(task.vung_file.len());
+    for p in &task.vung_file {
+        inspected.push(inspect_target_file(p, ctx.root, ctx.spec_path, ctx.contracts)?);
+    }
+    if ctx.spec_path.is_none() && inspected.iter().all(|i| i.mode == "Write") {
+        return Err(format!("Greenfield file `{}` requires --from-spec with §3c contracts.", task.vung_file[0]));
+    }
+    let ref_info: Vec<RefInspect> = ref_list.iter().map(|r| inspect_ref_file(r, ctx.root, ctx.contracts)).collect();
+    let conf = if inspected.iter().any(|x| x.confidence == "LOW") || ref_info.iter().any(|x| x.confidence == "LOW") { "LOW" } else { "HIGH" };
+    let (anchor_line, detail_line) = format_anchor_summary(&inspected);
+    let header_rest = task.text.first().cloned().unwrap_or_else(|| format!("(e10m) Scaffold {} — Test: `{} -m unittest -v`", task.ma, default_python_cmd()));
+    let cham_str = task.vung_file.iter().map(|p| format!("`{}`", norm_rel(p))).collect::<Vec<_>>().join(", ");
+    let oos = if ctx.doc_lang.starts_with("vi") { "Ngoài phạm vi" } else { "Out of scope" };
+    let mut lines = vec![
+        format!("- [{}] **{}** {}", task.trang_thai, task.ma, header_rest),
+        "  - Req: <spec §req>".to_string(),
+        format!("  - {}: <keep existing behavior unchanged>", oos),
+        format!("  - Chạm: {}", cham_str),
+    ];
+    if !ref_info.is_empty() {
+        let r_str = ref_info.iter().map(|r| r.sigs.first().map_or_else(|| format!("`{}`", r.path), |s| format!("`{}` (`{}`)", r.path, s))).collect::<Vec<_>>().join(", ");
+        lines.push(format!("  - Tham chiếu: {}", r_str));
+    }
+    lines.push(format!("  - Cần: {}", extract_dep_text(task, ctx.doc_lang)));
+    append_card_body(&mut lines, ctx.doc_lang, &anchor_line, &detail_line, conf, ctx.summary);
+    append_skill_stubs(&mut lines, task_skills, ctx.summary);
+    Ok(lines.join("\n"))
+}
+
+fn collect_cards_tasks(plan_path: Option<&str>, files: &[String], root: &Path) -> Result<Vec<Task>, String> {
+    if let Some(pp) = plan_path {
+        let abs_plan = resolve_path(pp, root);
+        if !abs_plan.is_file() {
+            return Err(format!("Plan file not found: {}", pp));
+        }
+        let raw = fs::read_to_string(&abs_plan).map_err(|e| format!("Plan read error: {}", e))?;
+        let lines: Vec<String> = raw.lines().map(String::from).collect();
+        let mut tasks = doc_plan(&lines);
+        if !tasks.is_empty() {
+            if !files.is_empty() {
+                if tasks.len() == 1 {
+                    tasks[0].vung_file = merge_unique_paths(&tasks[0].vung_file, files);
+                } else {
+                    for t in &mut tasks {
+                        if t.vung_file.is_empty() {
+                            t.vung_file = files.to_vec();
+                        }
+                    }
+                }
+            }
+            return Ok(tasks);
+        }
+        if files.is_empty() {
+            return Err(format!("Plan contains no tasks: {}", pp));
+        }
+    }
+    if !files.is_empty() {
+        return Ok(files.iter().enumerate().map(|(i, f)| {
+            let nf = norm_rel(f);
+            Task {
+                ma: format!("T1.{}", i + 1),
+                trang_thai: " ".to_string(),
+                phase: "P1".to_string(),
+                text: vec![format!("(e10m) Implement {} — Test: `{} -m unittest -v`", nf, default_python_cmd())],
+                vung_file: vec![nf],
+                tham_chieu: Vec::new(),
+                sinh_ra: Vec::new(),
+                has_cham: true,
+                tham_chieu_syms: HashMap::new(),
+            }
+        }).collect());
+    }
+    Err("Provide a plan path or --files to emit cards.".to_string())
+}
+
+fn emit_cards(
+    plan_path: Option<&str>,
+    refs: &[String],
+    spec_path: Option<&str>,
+    files: &[String],
+    root: &Path,
+    summary: bool,
+    allow_empty_3c: bool,
+) -> Result<String, String> {
+    let tasks = collect_cards_tasks(plan_path, files, root)?;
+    let target_files: Vec<String> = tasks.iter().flat_map(|t| t.vung_file.iter().cloned()).collect();
+    let (contracts, use_skills) = load_contracts_or_fail(spec_path, root, &target_files, allow_empty_3c)?;
+    let doc_lang = read_doc_lang(root);
+    let ctx = CardRenderCtx { root, spec_path, contracts: &contracts, doc_lang: &doc_lang, summary };
+    let mut cards = Vec::with_capacity(tasks.len());
+    for (idx, t) in tasks.iter().enumerate() {
+        let merged_refs = merge_unique_paths(&t.tham_chieu, refs);
+        let sks = skills_for_task(t, idx, &use_skills, &tasks);
+        cards.push(render_task_card(t, &merged_refs, &ctx, &sks)?);
+    }
+    cli_log("plan", &format!("emit_cards -> {} card(s), contracts={}", cards.len(), contracts.len()));
+    Ok(format!("{}\n", cards.join("\n\n")))
 }
 
 // ------------------------------------------------------------------ Python assert AST & ANTI-2
@@ -2023,6 +2683,193 @@ pub(crate) fn parse_protected_ops_section(text: &str) -> Result<(Vec<String>, Op
     Ok((keys, Some(sha)))
 }
 
+fn unwrap_outer_backticks(text: &str) -> &str {
+    let s = text.trim();
+    if s.len() >= 2 && s.starts_with('`') && s.ends_with('`') && !s[1..s.len() - 1].contains('`') {
+        s[1..s.len() - 1].trim()
+    } else {
+        s
+    }
+}
+
+fn split_shell_segments(cmd: &str) -> Vec<&str> {
+    let (mut parts, mut start, mut quote, mut esc, mut i) = (Vec::new(), 0usize, None::<char>, false, 0usize);
+    let bytes = cmd.as_bytes();
+    while i < bytes.len() {
+        let ch = cmd[i..].chars().next().unwrap();
+        let clen = ch.len_utf8();
+        if esc { esc = false; } else if ch == '\\' && quote != Some('\'') { esc = true; }
+        else if let Some(q) = quote { if ch == q { quote = None; } }
+        else if matches!(ch, '\'' | '"') { quote = Some(ch); }
+        else if ch == ';' || ch == '|' || (ch == '&' && bytes.get(i + 1) == Some(&b'&')) {
+            let seg = cmd[start..i].trim();
+            if !seg.is_empty() { parts.push(seg); }
+            i += if matches!(ch, '&' | '|') && bytes.get(i + 1) == Some(&(ch as u8)) { 2 } else { 1 };
+            start = i;
+            continue;
+        }
+        i += clen;
+    }
+    let tail = cmd[start..].trim();
+    if !tail.is_empty() { parts.push(tail); }
+    parts
+}
+
+fn classify_trivial_segment(seg: &str) -> Option<&'static str> {
+    static RE_ENV: OnceLock<Regex> = OnceLock::new();
+    static RE_TRUE: OnceLock<Regex> = OnceLock::new();
+    static RE_EXIT0: OnceLock<Regex> = OnceLock::new();
+    static RE_ECHO: OnceLock<Regex> = OnceLock::new();
+    static RE_PY_SQ: OnceLock<Regex> = OnceLock::new();
+    static RE_PY_DQ: OnceLock<Regex> = OnceLock::new();
+    let mut cur = unwrap_outer_backticks(seg);
+    for _ in 0..2 {
+        if cur.len() >= 2 && cur.starts_with('(') && cur.ends_with(')') { cur = cur[1..cur.len() - 1].trim(); }
+        cur = unwrap_outer_backticks(cur);
+    }
+    let env_re = re_cache(&RE_ENV, r#"^(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S*)\s+)+"#);
+    let owned = env_re.replace(cur, "").trim().to_string();
+    let s = owned.as_str();
+    if s.is_empty() { return Some("empty command"); }
+    if s == ":" || s.starts_with(": ") { return Some(":"); }
+    if re_cache(&RE_TRUE, r"^(?:/usr/bin/|/bin/)?true$").is_match(s) { return Some("true"); }
+    if re_cache(&RE_EXIT0, r"(?i)^exit\s+0$").is_match(s) { return Some("exit 0"); }
+    if re_cache(&RE_ECHO, r"(?i)^(?:echo|printf)(?:\s|$)").is_match(s) { return Some("bare echo"); }
+    if re_cache(&RE_PY_SQ, r"^(?:python3?|py\s+-3)\s+-c\s+'\s*(?:pass|exit\(0\))?\s*'$").is_match(s)
+        || re_cache(&RE_PY_DQ, r#"^(?:python3?|py\s+-3)\s+-c\s+"\s*(?:pass|exit\(0\))?\s*"$"#).is_match(s)
+    {
+        return Some("no-op python");
+    }
+    None
+}
+
+fn dummy_test_clause(raw_clause: &str) -> Option<&'static str> {
+    static RE_SH_SQ: OnceLock<Regex> = OnceLock::new();
+    static RE_SH_DQ: OnceLock<Regex> = OnceLock::new();
+    let mut cmd = unwrap_outer_backticks(raw_clause).to_string();
+    if let Some(cap) = re_cache(&RE_SH_SQ, r"(?s)^(?:(?:ba|z)?sh)\s+-c\s+'(.*)'$").captures(&cmd) {
+        cmd = cap[1].trim().to_string();
+    } else if let Some(cap) = re_cache(&RE_SH_DQ, r#"(?s)^(?:(?:ba|z)?sh)\s+-c\s+"(.*)"$"#).captures(&cmd) {
+        cmd = cap[1].trim().to_string();
+    }
+    let parts = split_shell_segments(&cmd);
+    if parts.is_empty() {
+        return Some("empty command");
+    }
+    let mut first = None;
+    for part in parts {
+        let lbl = classify_trivial_segment(part)?;
+        if first.is_none() {
+            first = Some(lbl);
+        }
+    }
+    first
+}
+
+fn verify_dummy_test_header(task: &Task, head_ln: usize, head_line: &str, errs: &mut Vec<String>) {
+    static RE_TEST_CLAUSE: OnceLock<Regex> = OnceLock::new();
+    let Some(cap) = re_cache(&RE_TEST_CLAUSE, r"\bTest:\s*(.+)$").captures(head_line) else {
+        return;
+    };
+    if let Some(dummy) = dummy_test_clause(&cap[1]) {
+        errs.push(format!(
+            "L{} [{}]: trivial dummy Test command ({}) — replace with a real test runner or assertion",
+            head_ln, task.ma, dummy
+        ));
+    }
+}
+
+fn extract_owner_task_ids(cell: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    for m in own_task_id_re().find_iter(cell) {
+        let (st, en) = (m.start(), m.end());
+        if cell[..st].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+            continue;
+        }
+        if cell[en..].chars().next().is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '/')) {
+            continue;
+        }
+        if cell[en..].starts_with('.') && cell[en + 1..].chars().next().is_some_and(|c| c.is_alphabetic()) {
+            continue;
+        }
+        ids.push(m.as_str().to_string());
+    }
+    ids
+}
+
+fn ownership_map_rows(plan_lines: &[String]) -> Option<(usize, Vec<(usize, &str)>)> {
+    static RE_HD: OnceLock<Regex> = OnceLock::new();
+    let hd_re = re_cache(&RE_HD, r"^(#{1,6})\s+");
+    let (mut found, mut fence) = (None::<(usize, Option<usize>)>, None::<&'static str>);
+    for (i, raw) in plan_lines.iter().enumerate() {
+        let (nf, toggled) = update_fence(fence, raw);
+        fence = nf;
+        if toggled || fence.is_some() { continue; }
+        let s = raw.trim();
+        let low = s.to_lowercase();
+        let h_cap = hd_re.captures(s);
+        if (h_cap.is_some() || s.starts_with('|') || s.starts_with("**"))
+            && (low.contains("sở hữu hợp đồng") || low.contains("ownership map"))
+        {
+            found = Some((i, h_cap.map(|c| c[1].len())));
+            break;
+        }
+    }
+    let (start_idx, h_level) = found?;
+    let (mut end_idx, mut f2) = (plan_lines.len(), None::<&'static str>);
+    for (i, raw) in plan_lines.iter().enumerate().skip(start_idx + 1) {
+        let (nf, toggled) = update_fence(f2, raw);
+        f2 = nf;
+        if toggled || f2.is_some() { continue; }
+        if let Some(cap) = hd_re.captures(raw.trim()) {
+            if h_level.is_none_or(|hl| cap[1].len() <= hl) { end_idx = i; break; }
+        }
+    }
+    let rows = (start_idx..end_idx).filter(|&i| plan_lines[i].trim().starts_with('|')).map(|i| (i + 1, plan_lines[i].as_str())).collect();
+    Some((start_idx + 1, rows))
+}
+
+fn verify_ownership_map_v242(plan_lines: &[String], tasks: &[Task], errs: &mut Vec<String>) {
+    static RE_SEP: OnceLock<Regex> = OnceLock::new();
+    let Some((anchor_ln, raw_rows)) = ownership_map_rows(plan_lines) else { return; };
+    let sep_re = re_cache(&RE_SEP, r"^\s*\|?\s*:?-{3,}");
+    let sep_idx = raw_rows.iter().position(|(_, l)| sep_re.is_match(l));
+    let mut data_rows: Vec<(usize, Vec<String>)> = raw_rows[sep_idx.map_or(0, |p| p + 1)..]
+        .iter()
+        .map(|&(ln, l)| (ln, l.trim().trim_matches('|').split('|').map(|c| c.trim().to_string()).collect()))
+        .collect();
+    if sep_idx.is_none() && !data_rows.is_empty() {
+        let hdr = data_rows[0].1.join(" ").to_lowercase();
+        if ["hợp đồng", "contract", "sở hữu", "owner"].iter().any(|k| hdr.contains(k)) {
+            data_rows.remove(0);
+        }
+    }
+    if data_rows.is_empty() {
+        errs.push(format!("L{}: Ownership Map section has no table data rows", anchor_ln));
+        return;
+    }
+    let actual_ids: HashSet<&str> = tasks.iter().map(|t| t.ma.as_str()).collect();
+    let trim_own = |s: &str| s.trim_matches(|c: char| matches!(c, '`' | '*' | ' ' | '-' | '\u{2014}' | '\u{2013}')).trim().to_lowercase();
+    for (ln_no, cells) in data_rows {
+        let c0 = cells.first().map(|s| trim_own(s)).unwrap_or_default();
+        let c1 = cells.get(1).map(|s| trim_own(s)).unwrap_or_default();
+        if matches!(c0.as_str(), "" | "tbd" | "todo" | "n/a" | "...") || matches!(c1.as_str(), "" | "tbd" | "todo" | "n/a" | "...") {
+            errs.push(format!("L{}: Ownership Map row has empty contract or owner cell", ln_no));
+            continue;
+        }
+        let owner_ids = extract_owner_task_ids(&cells[1]);
+        if owner_ids.is_empty() {
+            errs.push(format!("L{}: Ownership Map row is missing an owner task ID", ln_no));
+            continue;
+        }
+        for tid in owner_ids {
+            if !actual_ids.contains(tid.as_str()) {
+                errs.push(format!("L{}: Ownership Map references unknown owner task `{}` not in plan", ln_no, tid));
+            }
+        }
+    }
+}
+
 fn verify_plan(plan_path: &str, root_dir: Option<&str>, spec_path: Option<&str>, default_root: &Path) -> (i32, Vec<String>) {
     let root = resolve_root_dir(Some(plan_path), spec_path, root_dir, default_root);
     let abs_plan = resolve_path(plan_path, &root);
@@ -2052,17 +2899,17 @@ fn verify_plan(plan_path: &str, root_dir: Option<&str>, spec_path: Option<&str>,
     let ancestors = ancestor_map(&doc_phu_thuoc(&tasks));
     let mut errs = Vec::new();
     let fallback = [(1usize, String::new(), "header")];
+    let is_v242 = slug_at_least_v242(&abs_plan);
     for t in &tasks {
-        let mut up_files = HashSet::new();
-        if let Some(ancs) = ancestors.get(&t.ma) {
-            for anc in ancs {
-                if let Some(fs) = created_map.get(anc) {
-                    up_files.extend(fs.iter().cloned());
-                }
-            }
-        }
+        let up_files: HashSet<String> = ancestors.get(&t.ma).into_iter().flatten().filter_map(|a| created_map.get(a)).flatten().cloned().collect();
         let tl = line_map.get(&t.ma).map(Vec::as_slice).unwrap_or(&fallback);
         verify_single_task(t, tl, &up_files, &root, &spec_syms, &mut errs);
+        if is_v242 {
+            verify_dummy_test_header(t, tl[0].0, &tl[0].1, &mut errs);
+        }
+    }
+    if is_v242 {
+        verify_ownership_map_v242(&plan_lines, &tasks, &mut errs);
     }
     if let Err(op_errs) = parse_protected_ops_section(&raw) {
         errs.extend(op_errs);
@@ -2232,6 +3079,18 @@ fn extract_contract_part(
     }
 }
 
+fn slice_until_pipe_outside_bt(text: &str) -> &str {
+    let mut in_bt = false;
+    for (idx, ch) in text.char_indices() {
+        if ch == '`' {
+            in_bt = !in_bt;
+        } else if ch == '|' && !in_bt {
+            return &text[..idx];
+        }
+    }
+    text
+}
+
 fn parse_giao_tiep_line(
     body: &str,
     produces: &mut BTreeMap<String, (usize, String)>,
@@ -2239,13 +3098,19 @@ fn parse_giao_tiep_line(
     consumes_sigs: &mut BTreeMap<String, (usize, String)>,
     consumes_syms: &mut BTreeSet<String>,
 ) {
-    if let Some((_, prod_rest)) = body.split_once("Produces:") {
-        let prod_part = prod_rest.split('|').next().unwrap_or("");
-        extract_contract_part(prod_part, produces, produces_syms);
+    if let Some(m) = produces_ci_re().find(body) {
+        let mut part = slice_until_pipe_outside_bt(&body[m.end()..]);
+        if let Some(other) = consumes_ci_re().find(part) {
+            part = &part[..other.start()];
+        }
+        extract_contract_part(part, produces, produces_syms);
     }
-    if let Some((_, cons_rest)) = body.split_once("Consumes:") {
-        let cons_part = cons_rest.split('|').next().unwrap_or("");
-        extract_contract_part(cons_part, consumes_sigs, consumes_syms);
+    if let Some(m) = consumes_ci_re().find(body) {
+        let mut part = slice_until_pipe_outside_bt(&body[m.end()..]);
+        if let Some(other) = produces_ci_re().find(part) {
+            part = &part[..other.start()];
+        }
+        extract_contract_part(part, consumes_sigs, consumes_syms);
     }
 }
 
@@ -2273,7 +3138,7 @@ fn parse_task_wave_contracts(task: &Task) -> WaveContracts {
                 produces_syms.extend(names.iter().cloned());
             }
             deltas.push(DeltaItem { is_remove, paths: extract_paths(val, false), names });
-        } else if low.starts_with("giao tiếp:") {
+        } else if low.starts_with("giao tiếp:") || low.starts_with("giao tiep:") || low.starts_with("interface:") {
             let body = line.split_once(':').map(|x| x.1).unwrap_or("");
             parse_giao_tiep_line(body, &mut produces, &mut produces_syms, &mut consumes_sigs, &mut consumes_syms);
         }
@@ -2360,6 +3225,60 @@ fn check_producer_consumer_pair(
     }
 }
 
+fn dfs_dep_cycle(
+    node: &str,
+    deps: &HashMap<String, HashSet<String>>,
+    color: &mut HashMap<String, u8>,
+    stack: &mut Vec<String>,
+    seen_msgs: &mut HashSet<String>,
+    errs: &mut Vec<String>,
+) {
+    color.insert(node.to_string(), 1);
+    stack.push(node.to_string());
+    let mut nexts: Vec<&str> = deps.get(node).into_iter().flatten().map(String::as_str).collect();
+    nexts.sort_unstable();
+    for nxt in nexts {
+        match color.get(nxt).copied().unwrap_or(0) {
+            1 => {
+                let pos = stack.iter().position(|s| s == nxt).unwrap_or(0);
+                let mut chain: Vec<&str> = stack[pos..].iter().map(String::as_str).collect();
+                chain.push(nxt);
+                let msg = format!("Dependency cycle detected in Cần: {}", chain.join(" -> "));
+                if seen_msgs.insert(msg.clone()) {
+                    errs.push(msg);
+                }
+            }
+            0 => dfs_dep_cycle(nxt, deps, color, stack, seen_msgs, errs),
+            _ => {}
+        }
+    }
+    stack.pop();
+    color.insert(node.to_string(), 2);
+}
+
+fn detect_dep_cycles(tasks: &[Task], deps: &HashMap<String, HashSet<String>>) -> Vec<String> {
+    let mut errs = Vec::new();
+    for t in tasks {
+        for dong in &t.text {
+            let trimmed = dong.trim();
+            if trimmed.starts_with("Cần:") {
+                let part = trimmed.split_once(':').map(|x| x.1).unwrap_or("");
+                if task_ref_re().find_iter(part).any(|m| m.as_str() == t.ma) {
+                    errs.push(format!("Dependency cycle detected in Cần: {} -> {}", t.ma, t.ma));
+                    break;
+                }
+            }
+        }
+    }
+    let (mut color, mut stack, mut seen_msgs) = (HashMap::new(), Vec::new(), HashSet::new());
+    for t in tasks {
+        if color.get(&t.ma).copied().unwrap_or(0) == 0 {
+            dfs_dep_cycle(&t.ma, deps, &mut color, &mut stack, &mut seen_msgs, &mut errs);
+        }
+    }
+    errs
+}
+
 fn check_wave(plan_path: &str, root_dir: Option<&str>, default_root: &Path) -> (i32, Vec<String>) {
     let root = resolve_root_dir(Some(plan_path), None, root_dir, default_root);
     let abs_plan = resolve_path(plan_path, &root);
@@ -2375,6 +3294,11 @@ fn check_wave(plan_path: &str, root_dir: Option<&str>, default_root: &Path) -> (
         return (1, vec![format!("Plan contains no tasks: {}", plan_path)]);
     }
     let deps = doc_phu_thuoc(&tasks);
+    let cycle_errs = detect_dep_cycles(&tasks, &deps);
+    if !cycle_errs.is_empty() {
+        cli_log("plan", &format!("check_wave -> tasks={} errors={} (cycle)", tasks.len(), cycle_errs.len()));
+        return (1, cycle_errs);
+    }
     let team_cfg = load_team_config(&root, &root);
     let waves = chia_dot_with_mode(&tasks, &deps, &root, &team_cfg.tcas_mode);
     let ancestors = ancestor_map(&deps);
@@ -2398,17 +3322,74 @@ fn check_wave(plan_path: &str, root_dir: Option<&str>, default_root: &Path) -> (
     (if errs.is_empty() { 0 } else { 1 }, errs)
 }
 
+fn check_all(plan_path: &str, root_dir: Option<&str>, spec_path: Option<&str>, default_root: &Path) -> (i32, Vec<String>) {
+    let root = resolve_root_dir(Some(plan_path), spec_path, root_dir, default_root);
+    let abs_plan = resolve_path(plan_path, &root);
+    if !abs_plan.is_file() {
+        return (1, vec![format!("Plan file not found: {}", plan_path)]);
+    }
+    let Ok(raw) = fs::read_to_string(&abs_plan) else {
+        return (1, vec![format!("Plan file not found: {}", plan_path)]);
+    };
+    let plan_lines: Vec<String> = raw.lines().map(String::from).collect();
+    let (v_rc, v_errs) = verify_plan(plan_path, root_dir, spec_path, default_root);
+    let (w_rc, w_errs) = check_wave(plan_path, root_dir, default_root);
+    let mut errs = Vec::new();
+    errs.extend(v_errs);
+    errs.extend(w_errs);
+    match resolve_plan_spec_path(&plan_lines, &abs_plan, &root, spec_path) {
+        None => errs.push("--check-all requires --from-spec <spec> (or a Spec: link in plan) for lint --pair.".to_string()),
+        Some(abs_spec) if abs_spec.is_file() => {
+            if let Err(p_errs) = lint_pair_paths(&abs_spec, &abs_plan) {
+                errs.extend(p_errs);
+            }
+        }
+        Some(_) => {}
+    }
+    cli_log("plan", &format!("check_all -> errors={}", errs.len()));
+    (if errs.is_empty() && v_rc == 0 && w_rc == 0 { 0 } else { 1 }, errs)
+}
+
 // ------------------------------------------------------------------ CLI entrypoint
 
 #[derive(Default)]
 struct PlanCliOpts {
     verify_mode: bool,
     wave_mode: bool,
+    check_all_mode: bool,
+    emit_mode: bool,
+    summary: bool,
+    allow_empty_3c: bool,
     flag_plan: Option<String>,
     plan_flag: Option<String>,
     plan_pos: Option<String>,
     from_spec: Option<String>,
     root_dir: Option<String>,
+    files: Vec<String>,
+    refs: Vec<String>,
+}
+
+fn plan_help_text() -> &'static str {
+    "usage: tdq_plan_scaffold.py [-h] [--plan PLAN] [--files FILES [FILES ...]]\n\
+     \x20                            [--refs REFS [REFS ...]] [--from-spec FROM_SPEC]\n\
+     \x20                            [--root ROOT_DIR] [--emit-cards [EMIT_CARDS]]\n\
+     \x20                            [--verify-plan [VERIFY_PLAN]] [--check-wave [CHECK_WAVE]]\n\
+     \x20                            [--check-all [CHECK_ALL]] [--summary] [--allow-empty-3c]\n\
+     \x20                            [plan_pos]\n\n\
+     Static AST/spec scaffolder, card emitter, plan verifier, and wave checker.\n\n\
+     options:\n\
+     \x20 -h, --help            show this help message and exit\n\
+     \x20 --plan PLAN           path to plan markdown\n\
+     \x20 --files FILES [...]   target source files\n\
+     \x20 --refs REFS [...]     reference source files\n\
+     \x20 --from-spec SPEC      path to approved spec markdown (§3c)\n\
+     \x20 --root, --root-dir    project root dir\n\
+     \x20 --emit-cards [PLAN]   emit Per-Task Mini-Spec cards\n\
+     \x20 --verify-plan [PLAN]  verify symbols and asserts in plan\n\
+     \x20 --check-wave [PLAN]   verify CONTRACT-DELTA across waves\n\
+     \x20 --check-all [PLAN]    run --verify-plan, --check-wave, and lint --pair\n\
+     \x20 --summary             emit compact symbol/signature summary\n\
+     \x20 --allow-empty-3c      allow empty §3c with soft warning"
 }
 
 fn take_opt_val(args: &[String], i: &mut usize, flag: &str) -> Option<Option<String>> {
@@ -2423,99 +3404,159 @@ fn take_opt_val(args: &[String], i: &mut usize, flag: &str) -> Option<Option<Str
         }
         return Some(None);
     }
-    if let Some(val) = cur.strip_prefix(&format!("{}=", flag)) {
-        *i += 1;
-        return Some(Some(val.to_string()));
-    }
-    None
+    cur.strip_prefix(&format!("{}=", flag)).map(|v| { *i += 1; Some(v.to_string()) })
 }
 
-fn take_req_val(args: &[String], i: &mut usize, flag: &str) -> Option<String> {
-    let cur = args.get(*i)?;
+fn take_req_val(args: &[String], i: &mut usize, flag: &str) -> Result<Option<String>, i32> {
+    let Some(cur) = args.get(*i) else { return Ok(None); };
     if cur == flag {
-        let val = args.get(*i + 1)?.clone();
+        let Some(val) = args.get(*i + 1) else {
+            eprintln!("error: argument {} requires a value", flag);
+            return Err(2);
+        };
         *i += 2;
-        return Some(val);
+        return Ok(Some(val.clone()));
     }
     if let Some(val) = cur.strip_prefix(&format!("{}=", flag)) {
         *i += 1;
-        return Some(val.to_string());
+        return Ok(Some(val.to_string()));
     }
-    None
+    Ok(None)
 }
 
-fn parse_plan_cli(args: &[String]) -> Option<PlanCliOpts> {
-    if args.is_empty() {
-        return None;
+fn push_split_items(raw: &str, out: &mut Vec<String>) {
+    for part in raw.split(',') {
+        let clean = part.trim().to_string();
+        if !clean.is_empty() && !out.contains(&clean) {
+            out.push(clean);
+        }
     }
+}
+
+fn take_list_arg(args: &[String], i: &mut usize, flag: &str, out: &mut Vec<String>) -> Result<bool, i32> {
+    let Some(cur) = args.get(*i) else { return Ok(false); };
+    if cur == flag {
+        *i += 1;
+        let start_len = out.len();
+        while let Some(nxt) = args.get(*i) {
+            if nxt.starts_with('-') {
+                break;
+            }
+            push_split_items(nxt, out);
+            *i += 1;
+        }
+        if out.len() == start_len {
+            eprintln!("error: argument {} requires at least one argument", flag);
+            return Err(2);
+        }
+        return Ok(true);
+    }
+    if let Some(rest) = cur.strip_prefix(&format!("{}=", flag)) {
+        push_split_items(rest, out);
+        *i += 1;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+fn parse_plan_cli(args: &[String]) -> Result<Option<PlanCliOpts>, i32> {
     let mut opts = PlanCliOpts::default();
     let mut i = 0usize;
     while i < args.len() {
         let a = args[i].as_str();
-        if matches!(a, "-h" | "--help" | "--emit-cards" | "--files" | "--refs")
-            || a.starts_with("--emit-cards=")
-        {
-            return None;
+        if a == "-h" || a == "--help" {
+            return Ok(None);
         }
-        if let Some(v) = take_opt_val(args, &mut i, "--verify-plan") {
+        if a == "--summary" { opts.summary = true; i += 1; }
+        else if a == "--allow-empty-3c" { opts.allow_empty_3c = true; i += 1; }
+        else if let Some(v) = take_opt_val(args, &mut i, "--check-all") {
+            opts.check_all_mode = true;
+            if opts.flag_plan.is_none() { opts.flag_plan = v; }
+        } else if let Some(v) = take_opt_val(args, &mut i, "--verify-plan") {
             opts.verify_mode = true;
-            if v.is_some() {
-                opts.flag_plan = v;
-            }
+            if opts.flag_plan.is_none() { opts.flag_plan = v; }
         } else if let Some(v) = take_opt_val(args, &mut i, "--check-wave") {
             opts.wave_mode = true;
-            if v.is_some() && !opts.verify_mode {
-                opts.flag_plan = v;
-            }
-        } else if let Some(v) = take_req_val(args, &mut i, "--plan") {
-            opts.plan_flag = Some(v);
-        } else if let Some(v) = take_req_val(args, &mut i, "--from-spec") {
-            opts.from_spec = Some(v);
-        } else if let Some(v) = take_req_val(args, &mut i, "--root").or_else(|| take_req_val(args, &mut i, "--root-dir")) {
-            opts.root_dir = Some(v);
-        } else if a.starts_with('-') {
-            return None;
-        } else if opts.plan_pos.is_none() {
+            if opts.flag_plan.is_none() { opts.flag_plan = v; }
+        } else if let Some(v) = take_opt_val(args, &mut i, "--emit-cards") {
+            opts.emit_mode = true;
+            if opts.flag_plan.is_none() { opts.flag_plan = v; }
+        } else if take_list_arg(args, &mut i, "--files", &mut opts.files)?
+            || take_list_arg(args, &mut i, "--refs", &mut opts.refs)?
+        {} else if let Some(v) = take_req_val(args, &mut i, "--plan")? { opts.plan_flag = Some(v); }
+        else if let Some(v) = take_req_val(args, &mut i, "--from-spec")? { opts.from_spec = Some(v); }
+        else if let Some(v) = take_req_val(args, &mut i, "--root")? { opts.root_dir = Some(v); }
+        else if let Some(v) = take_req_val(args, &mut i, "--root-dir")? { opts.root_dir = Some(v); }
+        else if a.starts_with('-') || opts.plan_pos.is_some() {
+            eprintln!("error: unrecognized arguments: {}", a);
+            return Err(2);
+        } else {
             opts.plan_pos = Some(a.to_string());
             i += 1;
-        } else {
-            return None;
         }
     }
-    if !opts.verify_mode && !opts.wave_mode {
-        return None;
-    }
-    Some(opts)
+    Ok(Some(opts))
 }
 
-/// Execute `tdq plan --verify-plan|--check-wave`, returning `20` for `--emit-cards`/`--files`/`--refs`.
-pub fn run_plan_cmd(args: &[String], default_root: &Path) -> i32 {
-    let Some(opts) = parse_plan_cli(args) else {
-        return DELEGATE_EXIT;
-    };
-    let is_verify = opts.verify_mode;
-    let plan = opts.flag_plan.or(opts.plan_flag).or(opts.plan_pos);
-    let Some(plan_path) = plan else {
-        let flag = if is_verify { "--verify-plan" } else { "--check-wave" };
-        eprintln!("Usage error: {} requires a plan file path.", flag);
+fn run_check_mode(mode: &str, opts: PlanCliOpts, default_root: &Path) -> i32 {
+    let Some(plan_path) = opts.flag_plan.or(opts.plan_flag).or(opts.plan_pos) else {
+        eprintln!("Usage error: --{} requires a plan file path.", mode);
         return 2;
     };
-    let (rc, errs) = if is_verify {
-        verify_plan(&plan_path, opts.root_dir.as_deref(), opts.from_spec.as_deref(), default_root)
-    } else {
-        check_wave(&plan_path, opts.root_dir.as_deref(), default_root)
+    let (rc, errs, ok_msg) = match mode {
+        "check-all" => {
+            let (rc, errs) = check_all(&plan_path, opts.root_dir.as_deref(), opts.from_spec.as_deref(), default_root);
+            (rc, errs, format!("OK: check-all passed for `{}`.", plan_path))
+        }
+        "verify-plan" => {
+            let (rc, errs) = verify_plan(&plan_path, opts.root_dir.as_deref(), opts.from_spec.as_deref(), default_root);
+            (rc, errs, format!("OK: verified `{}` with 0 errors.", plan_path))
+        }
+        _ => {
+            let (rc, errs) = check_wave(&plan_path, opts.root_dir.as_deref(), default_root);
+            (rc, errs, format!("OK: wave check passed for `{}`.", plan_path))
+        }
     };
     for msg in errs {
         eprintln!("{}", msg);
     }
     if rc == 0 {
-        if is_verify {
-            println!("OK: verified `{}` with 0 errors.", plan_path);
-        } else {
-            println!("OK: wave check passed for `{}`.", plan_path);
-        }
+        println!("{}", ok_msg);
     }
     rc
+}
+
+/// Execute `tdq plan` commands natively in Rust (`--check-all`, `--verify-plan`, `--check-wave`, `--emit-cards`, `--files`, `--refs`).
+pub fn run_plan_cmd(args: &[String], default_root: &Path) -> i32 {
+    let opts = match parse_plan_cli(args) {
+        Ok(Some(o)) => o,
+        Ok(None) => { println!("{}", plan_help_text()); return 0; }
+        Err(rc) => return rc,
+    };
+    if opts.check_all_mode { return run_check_mode("check-all", opts, default_root); }
+    if opts.verify_mode { return run_check_mode("verify-plan", opts, default_root); }
+    if opts.wave_mode { return run_check_mode("check-wave", opts, default_root); }
+    let root = resolve_root_dir(
+        opts.flag_plan.as_deref().or(opts.plan_flag.as_deref()).or(opts.plan_pos.as_deref()),
+        opts.from_spec.as_deref(),
+        opts.root_dir.as_deref(),
+        default_root,
+    );
+    if opts.emit_mode {
+        let plan = opts.flag_plan.or(opts.plan_flag).or(opts.plan_pos);
+        return match emit_cards(plan.as_deref(), &opts.refs, opts.from_spec.as_deref(), &opts.files, &root, opts.summary, opts.allow_empty_3c) {
+            Ok(out) => { print!("{}", out); 0 }
+            Err(e) => { eprintln!("Error: {}", e); 1 }
+        };
+    }
+    if !opts.files.is_empty() || !opts.refs.is_empty() {
+        return match format_file_anchors(&opts.files, &opts.refs, opts.from_spec.as_deref(), &root, opts.summary, opts.allow_empty_3c) {
+            Ok(out) => { print!("{}", out); 0 }
+            Err(e) => { eprintln!("Error: {}", e); 1 }
+        };
+    }
+    eprintln!("usage: tdq_plan_scaffold.py [-h] [--files ...] [--emit-cards ...] [--verify-plan ...] [--check-wave ...] [--check-all ...]");
+    2
 }
 
 #[cfg(test)]
@@ -2554,7 +3595,7 @@ mod tests {
             "# PLAN\n## P1 — core\n- [ ] **T1.1** P — Test: `pytest`\n  - Chạm: `src/a.py`\n  - Giao tiếp: Consumes: `None` | Produces: `make_tok(id: str)`\n- [ ] **T1.2** C — Test: `pytest`\n  - Chạm: `src/b.py`\n  - Tham chiếu: `src/a.py` (`make_tok`)\n",
         );
         assert_eq!(run_plan_cmd(&["--check-wave".into(), bad_wave.to_string_lossy().into()], &tmp), 1);
-        assert_eq!(run_plan_cmd(&["--emit-cards".into(), good.to_string_lossy().into()], &tmp), DELEGATE_EXIT);
+        assert_eq!(run_plan_cmd(&["--emit-cards".into(), good.to_string_lossy().into()], &tmp), 0);
         let _ = fs::remove_dir_all(&tmp);
     }
 
@@ -2781,5 +3822,52 @@ mod tests {
         let (ops, sha) = parse_protected_ops_section(no_space_em).expect("valid no-space em-dash");
         assert_eq!(ops, vec!["git:worktree-clean"]);
         assert_eq!(sha.as_ref().map(String::len), Some(64));
+    }
+
+    #[test]
+    fn test_p14_emit_cards_cycle_interface_and_v242_gates() {
+        let tmp = env::temp_dir().join(format!("tdq_plan_p14_unit_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        write_f(&tmp, "src/a.py", "def fn_a(x: int) -> int:\n    return x\n");
+        write_f(&tmp, "src/b.py", "def fn_b(y: str) -> str:\n    return y\n");
+        write_f(&tmp, "docs/tdq/state.json", "{\"doc_lang\": \"en\"}\n");
+        let spec = write_f(
+            &tmp,
+            "docs/tdq/spec/2026-12-08-2113-demo.md",
+            "# SPEC\n## 3b. Capabilities\n| Skill | Source | Verdict | Where used |\n|---|---|---|---|\n| `tdq-deep` | plugin | USE | Use in `src/a.py` |\n## 3c. Algo\n1. Prose only.\n## 4. Req\n",
+        );
+        let cards = emit_cards(
+            None,
+            &[],
+            Some(&spec.to_string_lossy()),
+            &["src/a.py".into(), "src/b.py".into()],
+            &tmp,
+            false,
+            false,
+        )
+        .expect("emit cards succeeds post-cutoff on existing files");
+        assert!(cards.contains("**T1.1**") && cards.contains("**T1.2**"));
+        assert!(cards.contains("- Interface:") && cards.contains("Cần: None"));
+        assert!(cards.contains("- Dùng: `tdq-deep`"));
+
+        let cyc = write_f(
+            &tmp,
+            "docs/tdq/plan/2026-12-08-2113-cyc.md",
+            "# PLAN\n## P1 — c\n- [ ] **T1.1** A — Test: `pytest -q`\n  - Chạm: `src/a.py`\n  - Cần: T1.2\n- [ ] **T1.2** B — Test: `pytest -q`\n  - Chạm: `src/b.py`\n  - Cần: T1.1\n",
+        );
+        let (rc_c, errs_c) = check_wave(&cyc.to_string_lossy(), None, &tmp);
+        assert_eq!(rc_c, 1);
+        assert!(errs_c.iter().any(|e| e.contains("cycle") && e.contains("T1.1 -> T1.2 -> T1.1")));
+
+        let post = write_f(
+            &tmp,
+            "docs/tdq/plan/2026-12-08-2113-post.md",
+            "# PLAN\n## Ownership Map\n| Contract | Owner | Consumers |\n|---|---|---|\n| `fn_a` | `T9.9` | - |\n## P1 — c\n- [ ] **T1.1** A — Test: `true`\n  - Chạm: `src/a.py`\n",
+        );
+        let (rc_v, errs_v) = verify_plan(&post.to_string_lossy(), None, None, &tmp);
+        assert_eq!(rc_v, 1);
+        let joined = errs_v.join("\n");
+        assert!(joined.contains("trivial dummy Test command") && joined.contains("T9.9"));
+        let _ = fs::remove_dir_all(&tmp);
     }
 }
