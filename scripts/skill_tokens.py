@@ -50,14 +50,14 @@ CAI_DAT = (f"python3 -m venv {os.path.relpath(os.path.join(ROOT, '.venv-tokens')
            "&& .venv-tokens/bin/pip install anthropic-tokenizer==0.1.0")
 EXIT_THIEU_THU_VIEN = 3
 
-# Six phase blocks. Each block = the skill BODY files entering context when that phase runs.
-# The order inside the tuple is the print order; keep it so measurements stay comparable.
+# Six phase blocks (5 AGY-Native v2 skills + attached references).
+# Keep the print order so measurements stay comparable across runs.
 KHOI_PHASE = (
-    ("always loaded", ("tdq-conventions",)),
-    ("intake", ("tdq-intake",)),
+    ("setup", ("tdq-setup",)),
+    ("analyze / deep", ("tdq-deep",)),
     ("spec", ("tdq-spec",)),
     ("plan", ("tdq-plan",)),
-    ("build", ("tdq-build",)),
+    ("qc & report", ("tdq-qc-report",)),
 )
 KHOI_LUAT_KEM = "attached rules (every reference)"
 

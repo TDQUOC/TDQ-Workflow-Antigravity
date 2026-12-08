@@ -31,7 +31,7 @@ Lane: full · Work kind: build | investigate · Trạng thái: CHỜ DUYỆT
 ## 1. Mục tiêu & phạm vi
 - Mục tiêu: <1–3 câu, đo được>
 - Trong phạm vi: <gạch đầu dòng>
-- NGOÀI phạm vi: <gạch đầu dòng — chép đủ các mặt đã loại ở brief `### Phạm vi đã chốt`>
+- NGOÀI phạm vi: <gạch đầu dòng văn xuôi tự nhiên tóm tắt `Mặt LOẠI` của brief — 0 đường dẫn, tên hàm hay cờ lệnh thô; chi tiết kỹ thuật đặt ở §3>
 
 ## 1b. Lộ trình
 | Bước/phase | Chạy? | Vì sao |
@@ -77,12 +77,12 @@ HTML Trước/Sau theo [Archify BA](archify-ba.md) là nội dung chính (`Hiệ
 - Đã loại: <phương án> — Vì: <lý do>
 
 ## 3b. Năng lực & công cụ
-Phán quyết chỉ nhận `DÙNG` / `KHÔNG` (+ 1 trong 4 lý do đóng) / `NỀN`; ưu tiên MCP-First.
+Phán quyết chỉ nhận `DÙNG` / `KHÔNG` (+ 1 trong 4 lý do đóng) / `NỀN`; ưu tiên MCP-First (liệt kê các mục `DÙNG` + 1 dòng tóm tắt `NỀN/KHÔNG` dẫn về Brief).
 
 | Skill | Nguồn | Phán quyết | Dùng ở đâu / Lý do loại |
 |---|---|---|---|
 | <tên> | <user\|project\|plugin:x\|built-in> | DÙNG | <đầu ra hoặc task nào> |
-| Đã xét <N> skill khác | user/plugin/built-in | KHÔNG | khác lĩnh vực |
+| Đã xét <N> skill khác | user/plugin/built-in | NỀN/KHÔNG | khác lĩnh vực (chi tiết trong Brief `../brief/<slug>.md`) |
 
 ## 3c. Giải thuật & Xử lý cốt lõi
 - **Từng bước (Step-by-step):** 1) Khởi tạo & đọc đầu vào; 2) Xử lý chính & rẽ nhánh; 3) Tổng hợp & trả kết quả.
@@ -91,7 +91,7 @@ Phán quyết chỉ nhận `DÙNG` / `KHÔNG` (+ 1 trong 4 lý do đóng) / `N�
 
 ## 3d. Mental Model cho Fresher Dev
 - **Ẩn dụ:** <1 ví von trực quan>.
-- **Thuật ngữ:** `<Khái niệm A>`: <giải thích 1 câu>.
+- **Thuật ngữ:** <Khái niệm A>: <giải thích 1 câu>.
 
 ## 4. Yêu cầu bắt buộc
 - Log service bật mặc định (ISO-8601 stderr), tắt qua `TDQ_LOG=0` (bỏ nếu không có runtime).
@@ -119,6 +119,6 @@ DoD: <điều kiện đủ để tuyên bố xong; thêm `tdq_vision_diff.py` n�
 
 ## Mode Notes
 - **Chat Presentation Gate:** When presenting the approved-ready spec in chat, follow `../../tdq-qc-report/references/presentation-standards.md` (`TDQ-PRES-1..6`: BLUF lead, jargon-free Layer 1, Mermaid diagram, 3–5 numbered expansion topics above Layer 3 links, and two-layer drill-down on follow-up).
-- `build`: pair `§2c` with interactive 4-level Archify Drill-Down preview ([archify-ba.md](archify-ba.md)); `investigate`: keep `§1b`, `§3b`, `§6`, and empty `§7`, waiving `§2b`, Archify preview, and R14 numeric baselines.
+- `build`: scaffold compact `L1–L2` BA preview via `tdq archify scaffold --from-spec` and render `--type drilldown` ([archify-ba.md](archify-ba.md)); `investigate`: keep `§1b`, `§3b`, `§6`, and empty `§7`, waiving `§2b`, Archify preview, and R14 numeric baselines.
 - Ground `§2b` via `LSP` / `Grep` / `Graphify` and measure R14 baselines first; `R19` requires `§1b` (`Research` and `Interview` rows with `CÓ`/`BỎ` <!-- i18n-allow --> + concrete reason) and empty `§7` (disambiguate open items in `analyze` before presenting).
 - Present a natural Zone-1 summary + Mermaid diagram + clickable `file:///` AND live Tailscale/LAN HTTP URL (`tdq doc url`) side by side for every `.md`/`.html` file in a plain chat turn (zero `ask_question` popup).

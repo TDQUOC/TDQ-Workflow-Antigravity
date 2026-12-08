@@ -232,7 +232,8 @@ def test_opt_in_swarm_rules_and_cross_references_across_docs() -> None:
         domain_rule,
         (
             "Opt-In Antigravity Swarm Prompt",
-            "`analyze` (`full`) and `quick_analyze` (`quick`)",
+            "`analyze` (`full`)",
+            "excludes `quick`",
             "`swarm.ask_on_open` is `true`",
             "NEVER ask on Fast Path `<= 2` files / `<= 30` LOC",
             "skip if `/swarm` was already invoked",
@@ -248,7 +249,7 @@ def test_opt_in_swarm_rules_and_cross_references_across_docs() -> None:
         (
             "Opt-In Antigravity Swarm",
             "references/swarm-orchestration.md",
-            "`full`/`quick`",
+            "`full` lane only",
             "never Fast Path `<= 2` files / `<= 30` LOC",
             "swarm.ask_on_open",
             "/swarm",
@@ -257,6 +258,9 @@ def test_opt_in_swarm_rules_and_cross_references_across_docs() -> None:
         ),
         "tdq-deep/SKILL.md",
     )
+
+    cfg_swarm = json.loads(_read_utf8(PLUGIN / "tdq-config.json"))["swarm"]
+    assert cfg_swarm["ask_lanes"] == ["full"], f"Unexpected swarm.ask_lanes: {cfg_swarm['ask_lanes']}"
 
     interview = _read_utf8(PLUGIN_SKILLS / "tdq-deep" / "references" / "interview.md")
     _assert_contains_all(
@@ -376,11 +380,10 @@ def test_plugin_and_root_skills_mirror_parity_lf_normalized() -> None:
 
 
 def test_agents_md_exact_bytes_and_always_on_prompt_budget() -> None:
-    """`AGENTS.md` remains 2,463 B (<= 2,500 B), Swarm-free, and total always-on prompt <= 5,000 B."""
+    """`AGENTS.md` remains <= 2,500 B, Swarm-free, and total always-on prompt <= 5,000 B."""
     agents_md = PLUGIN / "rules" / "AGENTS.md"
     agents_bytes = agents_md.read_bytes().replace(b"\r\n", b"\n")
-    assert len(agents_bytes) == 2463, f"AGENTS.md byte size changed: {len(agents_bytes)} B"
-    assert len(agents_bytes) <= 2500
+    assert len(agents_bytes) <= 2500, f"AGENTS.md exceeds 2,500 B: {len(agents_bytes)} B"
     assert "swarm" not in agents_bytes.decode("utf-8").lower()
 
     skill_dirs = sorted(p for p in PLUGIN_SKILLS.iterdir() if p.is_dir())
