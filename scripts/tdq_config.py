@@ -17,6 +17,7 @@ Env:
     TDQ_REUSE_CHECK_CACHE         Override team.reuse_check_cache (0/false/no/off or 1/true/yes/on).
     TDQ_WORKTREE_POOL_DEFAULT     Override team.worktree_pool_default (0/false/no/off or 1/true/yes/on).
     TDQ_TCAS_MODE                 Override team.tcas_mode (symbol or import).
+    TDQ_MEMORY_ENABLED            Override memory.enabled (0/false/no/off or 1/true/yes/on).
     PAPERCLIP_BRIDGE_ENABLED      Override paperclip_bridge.enabled (1/0).
     TDQ_PAPERCLIP_BRIDGE_ENABLED  Override paperclip_bridge.enabled (1/0, takes precedence).
     TDQ_PROJECT_DIR               Fallback project root when --cwd is omitted.
@@ -59,6 +60,18 @@ TEAM_MIN_PARALLEL_BRANCHES = 1
 TEAM_MAX_PARALLEL_BRANCHES = 16
 TEAM_DEFAULT_PARALLEL_BRANCHES = 6
 _TCAS_MODES: tuple[str, ...] = ("symbol", "import")
+MEMORY_DEFAULT_DIGEST_CHARS = 400
+MEMORY_DEFAULT_PROJECT_BYTES = 2600
+MEMORY_DEFAULT_PROJECT_ENTRIES = 40
+MEMORY_DEFAULT_USER_ENTRIES = 24
+MEMORY_DEFAULT_TTL_DAYS = 60
+_MEMORY_INT_KEYS: tuple[str, ...] = (
+    "digest_max_chars",
+    "project_max_bytes",
+    "project_max_entries",
+    "user_max_entries",
+    "ttl_days",
+)
 _STRICT_INT_RE = re.compile(r"^[+-]?[0-9]+$")
 _SECTION_BOOL_KEYS: dict[str, tuple[str, ...]] = {
     "p0": ("mcp_quarantine_enabled",),
@@ -66,6 +79,7 @@ _SECTION_BOOL_KEYS: dict[str, tuple[str, ...]] = {
     "paperclip_bridge": ("enabled",),
     "swarm": ("ask_on_open", "strict_opt_in"),
     "team": ("allow_doc_only_file_luat", "reuse_check_cache", "worktree_pool_default"),
+    "memory": ("enabled", "auto_harvest_on_finish"),
 }
 _SECTION_BOOL_ENV_OVERRIDES: tuple[tuple[str, str, str], ...] = (
     ("TDQ_MCP_QUARANTINE_ENABLED", "p0", "mcp_quarantine_enabled"),
@@ -75,6 +89,7 @@ _SECTION_BOOL_ENV_OVERRIDES: tuple[tuple[str, str, str], ...] = (
     ("TDQ_ALLOW_DOC_ONLY_FILE_LUAT", "team", "allow_doc_only_file_luat"),
     ("TDQ_REUSE_CHECK_CACHE", "team", "reuse_check_cache"),
     ("TDQ_WORKTREE_POOL_DEFAULT", "team", "worktree_pool_default"),
+    ("TDQ_MEMORY_ENABLED", "memory", "enabled"),
     ("PAPERCLIP_BRIDGE_ENABLED", "paperclip_bridge", "enabled"),
     ("TDQ_PAPERCLIP_BRIDGE_ENABLED", "paperclip_bridge", "enabled"),
 )
@@ -185,6 +200,15 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "tcas_mode": "symbol",
         "reuse_check_cache": True,
         "worktree_pool_default": False,
+    },
+    "memory": {
+        "enabled": True,
+        "auto_harvest_on_finish": True,
+        "digest_max_chars": MEMORY_DEFAULT_DIGEST_CHARS,
+        "project_max_bytes": MEMORY_DEFAULT_PROJECT_BYTES,
+        "project_max_entries": MEMORY_DEFAULT_PROJECT_ENTRIES,
+        "user_max_entries": MEMORY_DEFAULT_USER_ENTRIES,
+        "ttl_days": MEMORY_DEFAULT_TTL_DAYS,
     },
 }
 
@@ -406,6 +430,40 @@ def _normalize_team_parallel_branches(
         team_cfg["max_parallel_branches"] = prev_team["max_parallel_branches"]
 
 
+def _parse_positive_int(raw: Any, label: str) -> int | None:
+    """Strictly parse a positive integer (>= 1), rejecting bools/floats/non-ints."""
+    if not isinstance(raw, bool):
+        if isinstance(raw, int) and raw >= 1:
+            return raw
+        if isinstance(raw, str):
+            stripped = raw.strip()
+            if _STRICT_INT_RE.match(stripped):
+                val = int(stripped)
+                if val >= 1:
+                    return val
+    _log(f"WARN invalid positive int {label}={raw!r}; ignoring override")
+    return None
+
+
+def _normalize_memory_layer(
+    config: dict[str, Any], prev_mem: dict[str, Any], layer: dict[str, Any]
+) -> None:
+    layer_mem = layer.get("memory")
+    if not isinstance(layer_mem, dict):
+        return
+    mem_cfg = config.setdefault("memory", {})
+    if not isinstance(mem_cfg, dict):
+        return
+    for key in _MEMORY_INT_KEYS:
+        if key not in layer_mem:
+            continue
+        parsed = _parse_positive_int(layer_mem[key], f"memory.{key}")
+        if parsed is not None:
+            mem_cfg[key] = parsed
+        elif key in prev_mem:
+            mem_cfg[key] = prev_mem[key]
+
+
 def _merge_config_layer(config: dict[str, Any], layer: dict[str, Any]) -> None:
     prev_sections = {
         sec: copy.deepcopy(config.get(sec)) if isinstance(config.get(sec), dict) else {}
@@ -423,6 +481,7 @@ def _merge_config_layer(config: dict[str, Any], layer: dict[str, Any]) -> None:
         config, prev_sections["team"], layer, "team", "tcas_mode", _TCAS_MODES
     )
     _normalize_team_parallel_branches(config, prev_sections["team"], layer)
+    _normalize_memory_layer(config, prev_sections["memory"], layer)
     _apply_flat_p1_fallback(config, layer)
 
 
@@ -800,6 +859,29 @@ def resolve_team_config(cwd: str | Path | None = None) -> dict[str, Any]:
             raw_team, "team", "worktree_pool_default", defaults["worktree_pool_default"]
         ),
     }
+
+
+def resolve_memory_config(cwd: str | Path | None = None) -> dict[str, Any]:
+    """Load merged config and return a validated, normalized memory section."""
+    defaults = copy.deepcopy(DEFAULT_CONFIG["memory"])
+    cfg = load_config(cwd=cwd)
+    raw_mem = cfg.get("memory")
+    if not isinstance(raw_mem, dict):
+        _log(f"WARN invalid memory={raw_mem!r}; falling back to defaults")
+        return defaults
+    out = {
+        "enabled": _normalize_section_bool(raw_mem, "memory", "enabled", defaults["enabled"]),
+        "auto_harvest_on_finish": _normalize_section_bool(
+            raw_mem, "memory", "auto_harvest_on_finish", defaults["auto_harvest_on_finish"]
+        ),
+    }
+    for key in _MEMORY_INT_KEYS:
+        if key in raw_mem:
+            parsed = _parse_positive_int(raw_mem[key], f"memory.{key}")
+            out[key] = parsed if parsed is not None else defaults[key]
+        else:
+            out[key] = defaults[key]
+    return out
 
 
 def _print_show_text(cfg: dict[str, Any], max_qc: int | None) -> None:

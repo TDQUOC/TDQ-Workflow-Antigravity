@@ -107,5 +107,14 @@
     "tcas_mode": "symbol",
     "reuse_check_cache": true,
     "worktree_pool_default": false
+  },
+  "memory": {
+    "enabled": true,
+    "auto_harvest_on_finish": true,
+    "digest_max_chars": 400,
+    "project_max_bytes": 2600,
+    "project_max_entries": 40,
+    "user_max_entries": 24,
+    "ttl_days": 60
   }
 }
