@@ -1,19 +1,16 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "domain_id": "security",
+  "aliases": ["sec", "appsec", "audit"],
   "title": "Security Review, Vulnerability Audit and Hardening",
+  "persona_title": "Principal Security Architect & Auditor",
   "default_work_kind": "investigate",
   "allow_downgrade": false,
   "escalate_on_code_edit": true,
   "preferred_lane": "full",
   "default_muc_qc": "full",
   "priority": 0,
-  "preferred_skills": [
-    "tdq-intake",
-    "tdq-spec",
-    "tdq-plan",
-    "tdq-lean"
-  ],
+  "preferred_skills": ["tdq-deep", "tdq-spec", "tdq-qc-report"],
   "keywords_en": [
     "owasp",
     "cve",
@@ -25,13 +22,59 @@
     "auth bypass",
     "secret leak",
     "threat model",
-    "hardening"
+    "hardening",
+    "security",
+    "security audit",
+    "stride",
+    "idor",
+    "rbac"
   ],
   "keywords_vi_ascii": [
     "bao mat",
     "lo hong",
     "kiem toan bao mat",
+    "kiem toan",
     "tan cong",
-    "ro ri bi mat"
-  ]
+    "ro ri bi mat",
+    "ma hoa",
+    "phan quyen"
+  ],
+  "mandate": "Protect confidentiality, integrity, availability, and fail-closed defaults; challenge internal-only trust assumptions and client-side-only validations.",
+  "methodology": [
+    "Asset and Trust Boundary Mapping",
+    "STRIDE or PASTA Threat Modeling",
+    "OWASP ASVS and Top-10 Sink-to-Source Verification",
+    "Severity Scoring (Impact x Likelihood / CVSS / CWE)",
+    "Safe PoC Validation and Root-Cause Remediation Spec"
+  ],
+  "diagnostic_probes": [
+    "Where are the trust boundaries, untrusted inputs, and privilege escalation paths?",
+    "Is AuthN and AuthZ enforced on every endpoint and worker (IDOR/BOLA)?",
+    "How are secrets, PII residency, and immutable audit logs protected?",
+    "What supply-chain, deserialization, SSRF, or command-injection surfaces exist?"
+  ],
+  "anti_shortcuts": [
+    "Never declare a system secure without tracing concrete sink-to-source dataflow (file:line)",
+    "Never run destructive exploits against live production targets",
+    "Never log raw secrets, tokens, or credentials in reports or memory",
+    "Never patch product source without escalate-to-build and regression tests"
+  ],
+  "deliverable_shape": {
+    "primary_artifacts": ["threat-model.md", "findings.json", "report.html"],
+    "hologram_surface": "archify-drilldown",
+    "required_sections": ["Trust Boundaries", "Ranked Findings", "Safe PoC Verification", "Remediation Controls"]
+  },
+  "qc_profile": {
+    "code": "QC-SEC",
+    "require_r20_crudl": false,
+    "checks": ["stride_owasp_mapped", "grounded_file_line_or_poc", "zero_leaked_secrets", "regression_on_escalate"]
+  },
+  "artifact_exec_policy": {
+    "writable_dirs": ["docs/tdq/artifacts/<slug>/", "docs/tdq/reports/", "docs/tdq/research/"],
+    "allowed_extensions": [".md", ".json", ".jsonl", ".txt", ".html", ".svg"],
+    "allow_inline_brain_html": true,
+    "allow_shell_exec_in_artifacts": false,
+    "allow_source_edits_without_escalate": false,
+    "blocked_shell_patterns": ["rm -rf", "curl|sh"]
+  }
 }

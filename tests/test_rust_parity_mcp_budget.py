@@ -265,10 +265,23 @@ def test_budget_kiem_parity(tdq_binaries: tuple[Path, Path], tmp_path: Path) -> 
     [
         ("tối ưu hiệu năng rust", "code-build"),
         ("thiết kế giao diện web", "designer"),
-        ("phân tích nguyên nhân lỗi", "research-rca"),
+        ("phân tích nguyên nhân lỗi", "deep-research"),
         ("kiểm toán bảo mật lỗ hổng", "security"),
         ("triển khai hạ tầng container", "devops"),
         ("sửa lỗi tính năng đăng nhập", "code-build"),
+        ("phân tích số liệu rồi code dashboard bảo mật", "data-analytics"),
+        ("thiết kế giao diện dashboard và phân tích dữ liệu doanh thu", "data-analytics"),
+        ("thiết kế kiến trúc hệ thống chịu tải cao", "cto"),
+        ("act as a quantitative finance analyst and backtest trading strategy", "finance-quant"),
+        ("Xây hệ thống điều khiển robot Tron2 qua WebSocket/Joystick thời gian thực với chế độ an toàn khi mất kết nối.", "hardware-iot"),
+        ("Phân tích bộ dữ liệu giao dịch CSV bị thiếu/trùng và backtest chiến lược momentum trên danh mục crypto.", "finance-quant"),
+        ("Thiết kế trải nghiệm và prototype giao diện luồng onboarding & nâng cấp gói cho ứng dụng SaaS.", "designer"),
+        ("Nghiên cứu và đối chiếu các benchmark thực tế giữa DuckDB, Polars và ClickHouse-Local cho pipeline EDA 50GB trên laptop.", "deep-research"),
+        ("Bạn là chuyên gia bảo mật, hãy kiểm toán API upload và xuất dữ liệu của module export_api.", "security"),
+        ("Xây pipeline RAG và đánh giá mô hình LLM chống prompt injection với golden dataset.", "ai-ml"),
+        ("act as a Data Privacy Lawyer and audit GDPR retention", "security"),
+        ("fix bug when prompt says `act as a hacker`", "code-build"),
+        ("do not act as a security auditor, just write unit tests", "code-build"),
     ],
 )
 def test_domains_route_vietnamese_accented_parity_without_fallback(
@@ -313,7 +326,37 @@ def test_domains_route_vietnamese_accented_parity_without_fallback(
     assert r_json["domain_id"] == p_json["domain_id"] == expected_domain
     assert r_json["route_reason"] == p_json["route_reason"]
     assert r_json["router_enabled"] == p_json["router_enabled"] is True
+    assert r_json["active_persona"] == p_json["active_persona"]
+    assert r_json["secondary_lenses"] == p_json["secondary_lenses"]
+    assert r_json["code_intent_detected"] == p_json["code_intent_detected"]
     assert r_json["scores"] == p_json["scores"]
+
+
+def test_domains_alias_persona_and_synthesize_parity(
+    tdq_binaries: tuple[Path, Path],
+    tmp_path: Path,
+) -> None:
+    tdq_bin, _ = tdq_binaries
+    proj = tmp_path / "dom_v2_proj"
+    override_dir = proj / "docs" / "tdq" / "domains"
+    override_dir.mkdir(parents=True, exist_ok=True)
+    (override_dir / "research-rca.json").write_text(
+        json.dumps({"domain_id": "research-rca", "priority": 3}), encoding="utf-8"
+    )
+    (override_dir / "bad_prio.json").write_text(
+        json.dumps({"domain_id": "bad-prio", "priority": True}), encoding="utf-8"
+    )
+
+    for args in (
+        ["domains", "route", "--explicit", "research-rca", "--cwd", str(proj), "--json"],
+        ["domains", "route", "--prompt", "review upload api", "--persona", "Data Privacy Lawyer", "--cwd", str(proj), "--json"],
+        ["domains", "synthesize", "--role", "Game Economy Designer", "--cwd", str(proj), "--json"],
+    ):
+        r_res = _run_tdq(tdq_bin, args, cwd=proj, rust_cli=True)
+        p_res = _run_tdq(tdq_bin, args, cwd=proj, rust_cli=False)
+        assert r_res.returncode == p_res.returncode == 0
+        r_json, p_json = json.loads(r_res.stdout), json.loads(p_res.stdout)
+        assert r_json == p_json
 
 
 def test_tdq_log_zero_and_enabled_contract(tdq_binaries: tuple[Path, Path], tmp_path: Path) -> None:
