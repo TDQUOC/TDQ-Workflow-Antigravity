@@ -7,10 +7,14 @@ on:
   push:
     paths:
       - 'hooks/rust/tdq-dispatch/**'
+      - 'scripts/defaults/domains/**'
+      - 'scripts/defaults/mcp-policy.default.json'
       - '.github/workflows/build-rust-hooks.yml'
   pull_request:
     paths:
       - 'hooks/rust/tdq-dispatch/**'
+      - 'scripts/defaults/domains/**'
+      - 'scripts/defaults/mcp-policy.default.json'
   workflow_dispatch:
 
 jobs:
