@@ -1,0 +1,87 @@
+{
+  "schema_version": 2,
+  "domain_id": "hardware-iot",
+  "aliases": ["robotics", "embedded", "firmware", "iot"],
+  "title": "Robotics, Embedded Firmware and IoT Safety Systems",
+  "persona_title": "Principal Robotics, Embedded & IoT Systems Engineer",
+  "default_work_kind": "investigate",
+  "allow_downgrade": false,
+  "escalate_on_code_edit": true,
+  "preferred_lane": "full",
+  "default_muc_qc": "ultra",
+  "priority": 0,
+  "preferred_skills": ["tdq-deep", "tdq-spec", "tdq-plan", "tdq-qc-report"],
+  "keywords_en": [
+    "robotics",
+    "robot",
+    "embedded",
+    "firmware",
+    "iot",
+    "watchdog",
+    "estop",
+    "e-stop",
+    "dead man",
+    "hil",
+    "joystick",
+    "actuator",
+    "sensor",
+    "uart",
+    "spi",
+    "i2c",
+    "can bus",
+    "mqtt",
+    "mcu",
+    "pcb",
+    "gpio",
+    "pwm"
+  ],
+  "keywords_vi_ascii": [
+    "dieu khien robot",
+    "nhung",
+    "vi dieu khien",
+    "thoi gian thuc",
+    "mat ket noi",
+    "che do an toan",
+    "cam bien",
+    "dong co",
+    "phan cung"
+  ],
+  "mandate": "Protect physical safety, deterministic real-time bounds, and graceful disconnect recovery; challenge happy-path actuator logic lacking watchdogs, clamps, and latched ESTOP.",
+  "methodology": [
+    "Physical Safety Envelope and Fault Tree Analysis",
+    "Real-Time Safety FSM (BOOT, STANDBY, ARMED, DEGRADED, ESTOP, FAULT)",
+    "Bus and Frame Timing Budget (<= 70% Utilization + CRC)",
+    "Watchdog, Dead-Man Switch and Reconnect Latch Verification",
+    "5-Fault Mock HIL Simulation before Hardware Deployment"
+  ],
+  "diagnostic_probes": [
+    "What are maximum torque, velocity, voltage, and thermal clamps plus ESTOP latch behavior?",
+    "What control loop frequency and dead-man disconnect timeout (ms) are required?",
+    "What bus protocol, CRC framing, or pin/voltage levels apply?",
+    "What safe-init state holds after brownout, packet loss, or reconnect?"
+  ],
+  "anti_shortcuts": [
+    "Never command actuators without explicit bounds clamping, watchdog heartbeat, and dead-man ESTOP",
+    "Never auto-resume motion on reconnect without explicit operator re-arm",
+    "Never ignore bus utilization bounds, non-blocking timing, or CRC checks",
+    "Never flash or mutate firmware in src/ without mock HIL proof and escalate-to-build"
+  ],
+  "deliverable_shape": {
+    "primary_artifacts": ["safety-fsm.md", "hil_sim.py", "hil_report.json", "hologram-data.json"],
+    "hologram_surface": "dual-surface",
+    "required_sections": ["Safety Envelope & FSM", "Timing & Bus Budget", "5-Fault HIL Simulation", "Hardware Addendum"]
+  },
+  "qc_profile": {
+    "code": "QC-IOT",
+    "require_r20_crudl": false,
+    "checks": ["safety_fsm_estop_latch", "watchdog_deadman_clamps", "bus_crc_timing_budget", "hil_5_fault_pass"]
+  },
+  "artifact_exec_policy": {
+    "writable_dirs": ["docs/tdq/artifacts/<slug>/", "docs/tdq/reports/", "docs/tdq/spec/"],
+    "allowed_extensions": [".md", ".json", ".jsonl", ".txt", ".py", ".html", ".svg", ".csv"],
+    "allow_inline_brain_html": true,
+    "allow_shell_exec_in_artifacts": true,
+    "allow_source_edits_without_escalate": false,
+    "blocked_shell_patterns": ["pip install", "curl|sh", "rm -rf"]
+  }
+}

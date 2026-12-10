@@ -234,7 +234,10 @@ def _preferred_skills_for_domain(domain_id, cwd):
         _log(f"domain boost disabled by config; ignoring domain={did}")
         return None
     packs = tdq_domains.load_domain_packs(cwd)
-    pack = packs.get(did)
+    resolved_did = tdq_domains.resolve_domain_alias(packs, did)
+    if resolved_did.startswith("custom:"):
+        resolved_did = tdq_domains.resolve_custom_anchor(resolved_did, packs)
+    pack = packs.get(resolved_did)
     if not isinstance(pack, dict):
         _log(f"unknown domain {did!r}; falling back to standard BM25")
         return None

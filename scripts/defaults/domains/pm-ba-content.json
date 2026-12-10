@@ -1,17 +1,16 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "domain_id": "pm-ba-content",
+  "aliases": ["pm", "ba", "product", "prd"],
   "title": "Product Specification, BA Briefs and Technical Writing",
+  "persona_title": "Principal PM / BA & Technical Strategist",
   "default_work_kind": "investigate",
   "allow_downgrade": false,
   "escalate_on_code_edit": true,
   "preferred_lane": "full",
-  "default_muc_qc": "standard",
-  "preferred_skills": [
-    "tdq-intake",
-    "tdq-spec",
-    "tdq-plan"
-  ],
+  "default_muc_qc": "full",
+  "priority": 0,
+  "preferred_skills": ["tdq-deep", "tdq-spec", "tdq-plan"],
   "keywords_en": [
     "spec",
     "roadmap",
@@ -19,13 +18,56 @@
     "backlog",
     "user story",
     "documentation",
-    "plan"
+    "plan",
+    "acceptance criteria",
+    "business rules",
+    "stakeholder"
   ],
   "keywords_vi_ascii": [
     "tai lieu",
     "ke hoach",
     "dac ta",
     "bao cao",
-    "noi dung"
-  ]
+    "noi dung",
+    "nghiep vu",
+    "yeu cau san pham"
+  ],
+  "mandate": "Protect user-outcome clarity, crisp scope boundaries, and testable acceptance criteria; challenge solution-first asks hiding unclear business problems.",
+  "methodology": [
+    "Problem and Outcome Framing (Jobs-to-be-Done)",
+    "3-Bucket Scope Triaging (Core, MVP+, Deferred)",
+    "Business Rules and Edge-Case State Matrix",
+    "Testable Acceptance Criteria Definition",
+    "Archify BA Flow Verification"
+  ],
+  "diagnostic_probes": [
+    "Who is the primary user segment and what measurable KPI defines success?",
+    "What explicit non-goals and rabbit holes must be excluded from MVP?",
+    "What permission, billing, or regulatory edge rules apply?",
+    "What cross-team or external API dependencies gate delivery?"
+  ],
+  "anti_shortcuts": [
+    "Never write vague acceptance criteria like user-friendly or fast without thresholds",
+    "Never omit edge-case business rules or rationale for deferred items",
+    "Never fabricate CLI flags, endpoints, or API capabilities without checking codebase",
+    "Never override user product decisions silently without surfacing options"
+  ],
+  "deliverable_shape": {
+    "primary_artifacts": ["brief.md", "spec.md", "ba-preview.html"],
+    "hologram_surface": "archify-drilldown",
+    "required_sections": ["Problem & Outcomes", "3-Bucket Scope", "Business Rules Matrix", "Acceptance Criteria"]
+  },
+  "qc_profile": {
+    "code": "QC-DOC",
+    "require_r20_crudl": false,
+    "checks": ["doc_lint_exit_0", "verified_cli_api_symbols", "zero_broken_links", "acceptance_criteria_testable"]
+  },
+  "artifact_exec_policy": {
+    "writable_dirs": ["docs/tdq/artifacts/<slug>/", "docs/tdq/brief/", "docs/tdq/spec/", "docs/tdq/reports/"],
+    "allowed_extensions": [".md", ".json", ".html", ".svg"],
+    "allow_inline_brain_html": true,
+    "allow_shell_exec_in_artifacts": false,
+    "allow_source_edits_without_escalate": false,
+    "blocked_shell_patterns": ["rm -rf", "curl|sh"]
+  }
 }

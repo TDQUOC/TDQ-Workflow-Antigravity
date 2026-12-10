@@ -19,15 +19,20 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = ROOT / "scripts"
 DEFAULTS_DIR = SCRIPTS_DIR / "defaults" / "domains"
+PLUGIN_DEFAULTS_DIR = ROOT / "plugins" / "tdq-workflow-agy" / "scripts" / "defaults" / "domains"
 DOMAIN_IDS = (
     "code-build",
-    "research-rca",
+    "data-analytics",
+    "deep-research",
+    "designer",
+    "security",
+    "cto",
+    "devops",
     "pm-ba-content",
     "ops-checklist",
-    "security",
-    "devops",
-    "designer",
-    "cto",
+    "ai-ml",
+    "finance-quant",
+    "hardware-iot",
 )
 REQUIRED_PACK_KEYS = (
     "schema_version",
@@ -41,6 +46,32 @@ REQUIRED_PACK_KEYS = (
     "preferred_skills",
     "keywords_en",
     "keywords_vi_ascii",
+)
+REQUIRED_PACK_KEYS_V2 = (
+    "aliases",
+    "persona_title",
+    "mandate",
+    "methodology",
+    "diagnostic_probes",
+    "anti_shortcuts",
+    "deliverable_shape",
+    "qc_profile",
+    "artifact_exec_policy",
+)
+DEAD_V1_SKILLS = frozenset(
+    {"tdq-intake", "tdq-build", "tdq-lean", "tdq-browser-test", "tdq-status"}
+)
+BENCHMARK_PROMPTS_V25: tuple[tuple[str, str, list[str] | None, bool | None], ...] = (
+    ("phân tích số liệu rồi code dashboard bảo mật", "data-analytics", ["security"], True),  # i18n-allow
+    ("thiết kế giao diện dashboard và phân tích dữ liệu doanh thu", "data-analytics", ["designer"], False),  # i18n-allow
+    ("thiết kế kiến trúc hệ thống chịu tải cao", "cto", [], False),  # i18n-allow
+    ("act as a quantitative finance analyst and backtest trading strategy", "finance-quant", [], False),
+    ("Xây hệ thống điều khiển robot Tron2 qua WebSocket/Joystick thời gian thực với chế độ an toàn khi mất kết nối.", "hardware-iot", [], True),  # i18n-allow
+    ("Phân tích bộ dữ liệu giao dịch CSV bị thiếu/trùng và backtest chiến lược momentum trên danh mục crypto.", "finance-quant", None, False),  # i18n-allow
+    ("Thiết kế trải nghiệm và prototype giao diện luồng onboarding & nâng cấp gói cho ứng dụng SaaS.", "designer", [], False),  # i18n-allow
+    ("Nghiên cứu và đối chiếu các benchmark thực tế giữa DuckDB, Polars và ClickHouse-Local cho pipeline EDA 50GB trên laptop.", "deep-research", [], False),  # i18n-allow
+    ("Bạn là chuyên gia bảo mật, hãy kiểm toán API upload và xuất dữ liệu của module export_api.", "security", [], False),  # i18n-allow
+    ("Xây pipeline RAG và đánh giá mô hình LLM chống prompt injection với golden dataset.", "ai-ml", [], True),  # i18n-allow
 )
 ISO_LOG_RE = re.compile(r"^\[([^\]]+)\]\s+tdq_domains:\s+")
 
@@ -99,20 +130,33 @@ class TestDomainPacksContracts(unittest.TestCase):
                 self.assertLessEqual(span, 50, f"{node.name} is {span} lines (> 50)")
 
     def test_default_json_packs_schema_and_ascii(self) -> None:
+        self.assertTrue(PLUGIN_DEFAULTS_DIR.is_dir(), f"Missing plugin dir: {PLUGIN_DEFAULTS_DIR}")
         for did in DOMAIN_IDS:
             path = DEFAULTS_DIR / f"{did}.json"
+            plugin_path = PLUGIN_DEFAULTS_DIR / f"{did}.json"
             self.assertTrue(path.is_file(), f"Missing default pack: {path}")
+            self.assertTrue(plugin_path.is_file(), f"Missing plugin default pack: {plugin_path}")
+            self.assertEqual(
+                path.read_bytes(),
+                plugin_path.read_bytes(),
+                f"Plugin/script byte mismatch for {did}.json",
+            )
             raw = path.read_text(encoding="utf-8")
+            self.assertNotIn("\r", raw, f"CRLF found in {path.name}")
             self.assertTrue(raw.isascii(), f"Non-ASCII character found in {path.name}")
             data = json.loads(raw)
+            self.assertEqual(data.get("schema_version"), 2)
             self.assertEqual(data.get("domain_id"), did)
-            for key in REQUIRED_PACK_KEYS:
+            for key in REQUIRED_PACK_KEYS + REQUIRED_PACK_KEYS_V2:
                 self.assertIn(key, data, f"Missing {key} in {path.name}")
+            self.assertIn(data.get("default_muc_qc"), ("lite", "full", "ultra"))
+            self.assertFalse(DEAD_V1_SKILLS.intersection(data.get("preferred_skills", [])))
             prio = data.get("priority", 0)
             self.assertIsInstance(prio, int)
             self.assertNotIsInstance(prio, bool)
-            if did in ("security", "devops", "designer", "cto"):
-                self.assertEqual(data.get("priority"), 0)
+            self.assertEqual(prio, 0)
+        deep_data = json.loads((DEFAULTS_DIR / "deep-research.json").read_text(encoding="utf-8"))
+        self.assertIn("research-rca", deep_data.get("aliases", []))
 
 
 class TestLoadDomainPacks(unittest.TestCase):
@@ -123,8 +167,8 @@ class TestLoadDomainPacks(unittest.TestCase):
         self.assertEqual(set(packs.keys()), set(DOMAIN_IDS))
         self.assertEqual(packs["code-build"]["default_work_kind"], "build")
         self.assertFalse(packs["code-build"]["escalate_on_code_edit"])
-        self.assertEqual(packs["research-rca"]["default_work_kind"], "investigate")
-        self.assertTrue(packs["research-rca"]["escalate_on_code_edit"])
+        self.assertEqual(packs["deep-research"]["default_work_kind"], "investigate")
+        self.assertTrue(packs["deep-research"]["escalate_on_code_edit"])
         self.assertEqual(packs["ops-checklist"]["preferred_lane"], "quick")
         self.assertEqual(packs["security"]["default_work_kind"], "investigate")
         self.assertTrue(packs["security"]["escalate_on_code_edit"])
@@ -138,6 +182,10 @@ class TestLoadDomainPacks(unittest.TestCase):
         self.assertEqual(packs["cto"]["default_work_kind"], "investigate")
         self.assertTrue(packs["cto"]["escalate_on_code_edit"])
         self.assertEqual(packs["cto"]["default_muc_qc"], "full")
+        self.assertEqual(packs["data-analytics"]["qc_profile"]["code"], "QC-DATA")
+        self.assertEqual(packs["ai-ml"]["qc_profile"]["code"], "QC-AIML")
+        self.assertEqual(packs["finance-quant"]["default_muc_qc"], "ultra")
+        self.assertEqual(packs["hardware-iot"]["default_muc_qc"], "ultra")
 
     def test_project_override_merges_and_adds_custom_pack(self) -> None:
         tdq_domains = _load_module()
@@ -166,7 +214,7 @@ class TestLoadDomainPacks(unittest.TestCase):
                         "preferred_lane": "full",
                         "default_muc_qc": "ultra",
                         "priority": 1,
-                        "preferred_skills": ["tdq-security-reviewer"],
+                        "preferred_skills": ["tdq-qc-report"],
                         "keywords_en": ["threatmodel", "owasp"],
                         "keywords_vi_ascii": ["bao mat"],
                     }
@@ -174,11 +222,12 @@ class TestLoadDomainPacks(unittest.TestCase):
                 encoding="utf-8",
             )
             packs = tdq_domains.load_domain_packs(tmp)
-            self.assertEqual(packs["research-rca"]["default_muc_qc"], "standard")
-            self.assertEqual(packs["research-rca"]["default_work_kind"], "investigate")
+            self.assertNotIn("research-rca", packs)
+            self.assertEqual(packs["deep-research"]["default_muc_qc"], "standard")
+            self.assertEqual(packs["deep-research"]["default_work_kind"], "investigate")
             self.assertIn("security-audit", packs)
             self.assertEqual(tdq_domains.route_domain(tmp, "owasp check")["domain_id"], "security-audit")
-            self.assertEqual(tdq_domains.route_domain(tmp, "forensics")["domain_id"], "research-rca")
+            self.assertEqual(tdq_domains.route_domain(tmp, "forensics")["domain_id"], "deep-research")
 
     def test_invalid_field_types_rejected_while_partial_override_loads(self) -> None:
         tdq_domains = _load_module()
@@ -204,8 +253,8 @@ class TestLoadDomainPacks(unittest.TestCase):
             with mock.patch.dict(os.environ, {"TDQ_LOG": "0"}):
                 packs = tdq_domains.load_domain_packs(tmp)
             self.assertEqual(set(packs.keys()), set(DOMAIN_IDS))
-            self.assertEqual(packs["research-rca"]["default_muc_qc"], "standard")
-            self.assertEqual(packs["research-rca"]["default_work_kind"], "investigate")
+            self.assertEqual(packs["deep-research"]["default_muc_qc"], "standard")
+            self.assertEqual(packs["deep-research"]["default_work_kind"], "investigate")
             self.assertTrue(packs["ops-checklist"]["escalate_on_code_edit"])
 
             proc = _run_cli(["list", "--cwd", tmp, "--json"], tdq_log="1")
@@ -242,10 +291,10 @@ class TestRouteDomain(unittest.TestCase):
         cases = [
             ("implement api bug fix", "code-build"),
             ("sửa lỗi tính năng đăng nhập", "code-build"),  # i18n-allow
-            ("investigate root cause benchmark", "research-rca"),
-            ("phan tich nguyen nhan loi", "research-rca"),
-            ("phân tích nguyên nhân lỗi", "research-rca"),  # i18n-allow
-            ("đánh giá kiến trúc", "research-rca"),  # i18n-allow
+            ("investigate root cause benchmark", "deep-research"),
+            ("phan tich nguyen nhan loi", "deep-research"),
+            ("phân tích nguyên nhân lỗi", "deep-research"),  # i18n-allow
+            ("đánh giá kiến trúc", "deep-research"),  # i18n-allow
             ("write prd roadmap spec", "pm-ba-content"),
             ("viết tài liệu đặc tả kế hoạch", "pm-ba-content"),  # i18n-allow
             ("verify release packaging runbook", "ops-checklist"),
@@ -262,11 +311,11 @@ class TestRouteDomain(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(
                 tdq_domains.route_domain(tmp, "phân tích nguyên nhân lỗi")["domain_id"],  # i18n-allow
-                "research-rca",
+                "deep-research",
             )
             self.assertEqual(
                 tdq_domains.route_domain("phân tích nguyên nhân lỗi", tmp)["domain_id"],  # i18n-allow
-                "research-rca",
+                "deep-research",
             )
             self.assertEqual(
                 tdq_domains.route_domain(cwd=tmp, prompt_text="verify release")["domain_id"],
@@ -283,6 +332,10 @@ class TestRouteDomain(unittest.TestCase):
             self.assertEqual(
                 tdq_domains.route_domain("anything", cwd=tmp, explicit="ops-checklist")["domain_id"],
                 "ops-checklist",
+            )
+            self.assertEqual(
+                tdq_domains.route_domain("anything", cwd=tmp, explicit="research-rca")["domain_id"],
+                "deep-research",
             )
             self.assertEqual(
                 tdq_domains.route_domain("anything", cwd=tmp, explicit="unknown-pack")["domain_id"],
@@ -323,15 +376,101 @@ class TestRouteDomain(unittest.TestCase):
             ("thiết kế giao diện bố cục trải nghiệm người dùng", "designer"),  # i18n-allow
             ("cto tech strategy adr rfc scalability", "cto"),
             ("chiến lược kỹ thuật quyết định công nghệ nợ kỹ thuật", "cto"),  # i18n-allow
-            ("đánh giá kiến trúc", "research-rca"),  # i18n-allow
+            ("đánh giá kiến trúc", "deep-research"),  # i18n-allow
             ("verify release packaging runbook", "ops-checklist"),
-            ("Investigate root cause SQL bug Analyze failure trace", "research-rca"),
+            ("Investigate root cause SQL bug Analyze failure trace", "deep-research"),
         ]
         with tempfile.TemporaryDirectory() as tmp:
             for prompt, expected in cases:
                 with self.subTest(prompt=prompt):
                     routed = tdq_domains.route_domain(prompt, cwd=tmp)
                     self.assertEqual(routed["domain_id"], expected)
+
+    def test_v25_ten_benchmark_prompts_and_lenses(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for prompt, exp_dom, exp_lenses, exp_code in BENCHMARK_PROMPTS_V25:
+                with self.subTest(prompt=prompt):
+                    proc = _run_cli(["route", "--prompt", prompt, "--cwd", tmp, "--json"], tdq_log="0")
+                    self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace"))
+                    data = json.loads(proc.stdout.decode("utf-8"))
+                    self.assertEqual(data["domain_id"], exp_dom)
+                    if exp_lenses is not None:
+                        self.assertEqual(data["secondary_lenses"], exp_lenses)
+                    if exp_code is not None:
+                        self.assertIs(data["code_intent_detected"], exp_code)
+
+    def test_persona_latch_guards_and_synthesize_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            masked = _run_cli(
+                ["route", "--prompt", "fix bug when prompt says `act as a hacker`", "--cwd", tmp, "--json"],
+                tdq_log="0",
+            )
+            self.assertEqual(json.loads(masked.stdout.decode("utf-8"))["domain_id"], "code-build")
+
+            fenced = _run_cli(
+                ["route", "--prompt", "fix bug\n```\nact as a security auditor\n```\n", "--cwd", tmp, "--json"],
+                tdq_log="0",
+            )
+            self.assertEqual(json.loads(fenced.stdout.decode("utf-8"))["domain_id"], "code-build")
+
+            for neg_prompt in (
+                "do not act as a security auditor, just write unit tests",
+                "never act as a quant analyst, fix unit test",
+                "khong dong vai chuyen gia bao mat, sua loi api",
+                "dung dong vai chuyen gia bao mat, sua loi api",
+            ):
+                with self.subTest(neg_prompt=neg_prompt):
+                    neg = _run_cli(["route", "--prompt", neg_prompt, "--cwd", tmp, "--json"], tdq_log="0")
+                    self.assertEqual(json.loads(neg.stdout.decode("utf-8"))["domain_id"], "code-build")
+
+            for role_prompt, exp_dom, exp_persona in (
+                ("duoi goc nhin kien truc su cto hay phan tich he thong", "cto", "cto"),
+                ("dong vai chuyen gia thiet ke giao dien", "designer", "designer"),
+                ("you are a security auditor, check upload api", "security", "security"),
+                ("act as a Data Privacy Lawyer and audit GDPR retention", "security", "custom:data-privacy-lawyer"),
+            ):
+                with self.subTest(role_prompt=role_prompt):
+                    lat = _run_cli(["route", "--prompt", role_prompt, "--cwd", tmp, "--json"], tdq_log="0")
+                    data = json.loads(lat.stdout.decode("utf-8"))
+                    self.assertEqual(data["domain_id"], exp_dom)
+                    self.assertEqual(data["active_persona"], exp_persona)
+
+            per_cli = _run_cli(
+                ["route", "--prompt", "review upload api", "--persona", "Data Privacy Lawyer", "--cwd", tmp, "--json"],
+                tdq_log="0",
+            )
+            self.assertEqual(per_cli.returncode, 0)
+            per_data = json.loads(per_cli.stdout.decode("utf-8"))
+            self.assertEqual(per_data["domain_id"], "security")
+            self.assertEqual(per_data["active_persona"], "custom:data-privacy-lawyer")
+
+            syn = _run_cli(["synthesize", "--role", "Game Economy Designer", "--cwd", tmp, "--json"], tdq_log="0")
+            self.assertEqual(syn.returncode, 0)
+            self.assertEqual(syn.stderr, b"")
+            syn_data = json.loads(syn.stdout.decode("utf-8"))
+            self.assertEqual(syn_data["active_persona"], "custom:game-economy-designer")
+            self.assertEqual(syn_data["safety_anchor_domain"], "data-analytics")
+            self.assertEqual(syn_data["qc_code"], "QC-CUSTOM")
+            for part in ("identity_mandate", "methodology", "diagnostic_probes", "anti_shortcuts", "deliverable_qc"):
+                self.assertIn(part, syn_data["contract_skeleton"])
+
+            nd13 = _run_cli(
+                [
+                    "synthesize",
+                    "--role",
+                    "Chuyên gia tuân thủ dữ liệu Nghị định 13/2023 & GDPR",  # i18n-allow
+                    "--cwd",
+                    tmp,
+                    "--json",
+                ],
+                tdq_log="0",
+            )
+            self.assertEqual(nd13.returncode, 0)
+            self.assertEqual(json.loads(nd13.stdout.decode("utf-8"))["safety_anchor_domain"], "security")
+
+            bio = _run_cli(["synthesize", "--role", "Bioinformatics Analyst", "--cwd", tmp, "--json"], tdq_log="0")
+            self.assertEqual(bio.returncode, 0)
+            self.assertEqual(json.loads(bio.stdout.decode("utf-8"))["safety_anchor_domain"], "data-analytics")
 
     def test_priority_tie_break_and_equal_priority_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -350,7 +489,7 @@ class TestRouteDomain(unittest.TestCase):
             won = _run_cli(["route", "--prompt", "investigate bug", "--cwd", tmp, "--json"], tdq_log="0")
             self.assertEqual(won.returncode, 0)
             won_data = json.loads(won.stdout.decode("utf-8"))
-            self.assertEqual(won_data["domain_id"], "research-rca")
+            self.assertEqual(won_data["domain_id"], "deep-research")
             self.assertEqual(won_data["route_reason"], "priority_tie_break")
 
             for did, prio in (("alpha-pack", 3), ("beta-pack", 3)):
@@ -379,12 +518,36 @@ class TestTransitionAndZeroDowngrade(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             packs = tdq_domains.load_domain_packs(tmp)
 
-        for target in ("research-rca", "pm-ba-content", "ops-checklist", "security", "designer", "cto"):
+        for target in (
+            "deep-research",
+            "research-rca",
+            "pm-ba-content",
+            "ops-checklist",
+            "security",
+            "designer",
+            "cto",
+            "data-analytics",
+            "ai-ml",
+            "finance-quant",
+            "hardware-iot",
+        ):
             allowed, reason = tdq_domains.can_transition_domain("code-build", target, packs)
             self.assertFalse(allowed, target)
             self.assertTrue(reason)
 
-        for source in ("research-rca", "pm-ba-content", "ops-checklist", "security", "designer", "cto"):
+        for source in (
+            "deep-research",
+            "research-rca",
+            "pm-ba-content",
+            "ops-checklist",
+            "security",
+            "designer",
+            "cto",
+            "data-analytics",
+            "ai-ml",
+            "finance-quant",
+            "hardware-iot",
+        ):
             allowed, _reason = tdq_domains.can_transition_domain(source, "code-build", packs)
             self.assertTrue(allowed, source)
 
@@ -393,6 +556,9 @@ class TestTransitionAndZeroDowngrade(unittest.TestCase):
 
         peer_ok, _ = tdq_domains.can_transition_domain("research-rca", "pm-ba-content", packs)
         self.assertTrue(peer_ok)
+
+        same_alias, _ = tdq_domains.can_transition_domain("research-rca", "deep-research", packs)
+        self.assertTrue(same_alias)
 
         locked_ok, locked_reason = tdq_domains.can_transition_domain(
             "research-rca", "pm-ba-content", packs, downgrade_locked=True
@@ -428,7 +594,7 @@ class TestTransitionAndZeroDowngrade(unittest.TestCase):
             }
             self.assertFalse(tdq_domains.should_block_code_edit(tmp, build_state)[0])
 
-            for locked_dom in ("security", "designer", "cto"):
+            for locked_dom in ("security", "designer", "cto", "data-analytics", "ai-ml", "finance-quant", "hardware-iot", "deep-research"):
                 dom_state = {
                     "active_request": "2026-11-26-0001-a",
                     "work_kind": "build",
@@ -464,7 +630,7 @@ class TestCliAndLogService(unittest.TestCase):
             )
             self.assertEqual(proc_log1.returncode, 0, proc_log1.stderr.decode("utf-8", "replace"))
             routed = json.loads(proc_log1.stdout.decode("utf-8"))
-            self.assertEqual(routed["domain_id"], "research-rca")
+            self.assertEqual(routed["domain_id"], "deep-research")
 
             err_lines = proc_log1.stderr.decode("utf-8").strip().splitlines()
             self.assertTrue(err_lines)
@@ -585,6 +751,18 @@ class TestCliAndLogService(unittest.TestCase):
                 with self.subTest(bad_slug=bad_slug):
                     bad = _run_cli(["init-pack", bad_slug, "--cwd", tmp], tdq_log="0")
                     self.assertNotEqual(bad.returncode, 0)
+
+    def test_skill_router_resolves_alias_and_custom_persona_domain(self) -> None:
+        if str(SCRIPTS_DIR) not in sys.path:
+            sys.path.insert(0, str(SCRIPTS_DIR))
+        skill_router = importlib.import_module("skill_router")
+        with tempfile.TemporaryDirectory() as tmp:
+            skills_alias = skill_router._preferred_skills_for_domain("research-rca", tmp)
+            skills_canon = skill_router._preferred_skills_for_domain("deep-research", tmp)
+            self.assertEqual(skills_alias, skills_canon)
+            self.assertIsNotNone(skills_alias)
+            custom_skills = skill_router._preferred_skills_for_domain("custom:data-privacy-lawyer", tmp)
+            self.assertEqual(custom_skills, skill_router._preferred_skills_for_domain("security", tmp))
 
 
 if __name__ == "__main__":
