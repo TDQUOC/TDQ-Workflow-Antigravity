@@ -1,0 +1,435 @@
+{
+  "schema_version": 1,
+  "title": "TDQ-JARVIS v2.5 Multi-Domain & Dynamic Expert Persona Architecture",
+  "request": "2026-12-11-0022-tdq-jarvis-multidomain-v25",
+  "evidence_kind": "working-tree",
+  "max_depth": 3,
+  "root_flows": ["flow-jarvis-overview"],
+  "meta": {
+    "title": "TDQ-JARVIS v2.5 Multi-Domain & Dynamic Expert Persona Architecture",
+    "request": "2026-12-11-0022-tdq-jarvis-multidomain-v25",
+    "reusable_node_ids": [
+      "flow-jarvis-overview",
+      "mod-dispatcher-personas",
+      "mod-multidomain-hologram",
+      "mod-rust-gates-qc",
+      "mod-memory-budget"
+    ]
+  },
+  "nodes": {
+    "flow-jarvis-overview": {
+      "node_id": "flow-jarvis-overview",
+      "title": "TDQ-JARVIS 2-Axis Multi-Domain Cognitive Pipeline",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "both",
+      "tech_stack": ["Rust", "Python", "Archify", "Generative UI", "Tailscale"],
+      "natural_explanation": {
+        "summary": "Transforms TDQ-Workflow into a multi-domain cognitive chief-of-staff with 12 embedded expert packs, dynamic persona synthesis, dual-surface Hologram visuals, and 0-byte Always-On Working Memory.",
+        "what_goes_where": "Routes prompts on two axes (L0-L3 depth and Expert Lens), runs anti-hallucination pipelines in docs/tdq/artifacts, and enforces domain-adaptive QC gates.",
+        "why_it_exists": "Eliminates 17 verified source traps across Vietnamese routing, hook write locks, CSS variable collisions, and code-only lint rules without exceeding 2,500-byte Always-On caps."
+      },
+      "io_contract": {
+        "inputs": ["User idea, non-coding analysis task, ops command, or explicit expert role"],
+        "outputs": ["Verified software MVP, reproducible data/quant analysis, live design prototype, or triangulated research"]
+      },
+      "sub_flow": {
+        "slice_id": "slice-jarvis-root",
+        "max_cols": 6,
+        "steps": [
+          {
+            "step_id": "st-persona-route",
+            "label": "2-Axis & 12+1 Persona Router",
+            "col": 0,
+            "lane": "main",
+            "summary": "Matches explicit role latch or non-overlapping O(1) phrases across 12 packs plus dynamic synthesizer.",
+            "target_node_id": "mod-dispatcher-personas"
+          },
+          {
+            "step_id": "st-exec-hologram",
+            "label": "Multi-Domain & Hologram Engine",
+            "col": 1,
+            "lane": "main",
+            "summary": "Runs anti-hallucination scripts and renders inline widgets plus standalone Tailscale HTML.",
+            "target_node_id": "mod-multidomain-hologram"
+          },
+          {
+            "step_id": "st-gates-qc",
+            "label": "Rust Locks & Adaptive QC",
+            "col": 2,
+            "lane": "main",
+            "summary": "Unlocks safe brain/artifact paths, preserves lenses on escalate-to-build, and enforces 13 QC profiles.",
+            "target_node_id": "mod-rust-gates-qc"
+          },
+          {
+            "step_id": "st-memory-build",
+            "label": "Working Memory & 2.5KB Budget",
+            "col": 3,
+            "lane": "branch",
+            "summary": "Provides 2-tier redacted lazy memory and keeps AGENTS.md under 2,468 bytes across 3 OS builds.",
+            "target_node_id": "mod-memory-budget"
+          }
+        ],
+        "edges": [
+          { "from": "st-persona-route", "to": "st-exec-hologram", "label": "5-Part Lens" },
+          { "from": "st-exec-hologram", "to": "st-gates-qc", "label": "Artifact + HTML" },
+          { "from": "st-gates-qc", "to": "st-memory-build", "label": "Settled harvest" }
+        ]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-11-0022-tdq-jarvis-multidomain-v25/j5-redteam-critic.md", "line": 1, "end_line": 215 }
+      ],
+      "reused_by": ["flow-jarvis-overview"]
+    },
+    "mod-dispatcher-personas": {
+      "node_id": "mod-dispatcher-personas",
+      "title": "Domain Engine v2, 12 Embedded Packs & Custom Synthesizer",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Rust", "Python", "JSON Schema v2"],
+      "natural_explanation": {
+        "summary": "Fixes Vietnamese broken-syllable routing collisions and upgrades 8 dead v1 packs into 12 pure-ASCII cognitive packs plus custom-persona.",
+        "what_goes_where": "Implemented in scanners.rs, pre_tool_use.rs EMBEDDED_DOMAIN_PACKS, tdq_domains.py, and lazy expert-personas.md.",
+        "why_it_exists": "Prevents pm-ba-content from hijacking data/security/architecture prompts and keeps research-rca alias fail-closed."
+      },
+      "io_contract": {
+        "inputs": ["Raw Vietnamese/English prompt or --domain/--persona CLI flags"],
+        "outputs": ["domain_id lock, active_persona, disjoint secondary_lenses, and 5-part rubric"]
+      },
+      "sub_flow": {
+        "slice_id": "slice-personas",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "p1",
+            "label": "Non-Overlapping Phrase Scorer",
+            "col": 0,
+            "lane": "main",
+            "summary": "Eliminates partial syllable leaks and extracts up to 2 disjoint secondary lenses.",
+            "target_node_id": "det-phrase-router"
+          },
+          {
+            "step_id": "p2",
+            "label": "12+1 Cognitive Contracts",
+            "col": 1,
+            "lane": "main",
+            "summary": "Binds Mandate, Methodology, Probes, Anti-Shortcuts, and QC across 12 packs plus custom roles.",
+            "target_node_id": "det-12-packs"
+          }
+        ],
+        "edges": [
+          { "from": "p1", "to": "p2", "label": "Latch or Synthesize" }
+        ]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-11-0022-tdq-jarvis-multidomain-v25/j1-domain-personas.md", "line": 1, "end_line": 250 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/scanners.rs", "line": 889, "end_line": 969 }
+      ],
+      "reused_by": ["flow-jarvis-overview"]
+    },
+    "mod-multidomain-hologram": {
+      "node_id": "mod-multidomain-hologram",
+      "title": "Non-Coding Pipelines & Dual-Surface Hologram UI",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Python", "SQL", "Tailwind", "Archify", "Tailscale"],
+      "natural_explanation": {
+        "summary": "Enforces executable analytical/eval/HIL contracts and reconciles generative_ui iframe rules with standalone Tailscale HTTPS pages.",
+        "what_goes_where": "Stores reproducible scripts and hologram-data.json in docs/tdq/artifacts, rendering inline brain widgets and repo reports.",
+        "why_it_exists": "Stops mental math, look-ahead bias, data leakage, dead-end UX mocks, and missing CSS variables outside Antigravity."
+      },
+      "io_contract": {
+        "inputs": ["Datasets, strategy rules, ML eval sets, UI flows, or multi-origin sources"],
+        "outputs": ["metrics.json / eval_report.json / hil_report.json plus Dual-Surface HTML"]
+      },
+      "sub_flow": {
+        "slice_id": "slice-hologram",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "h1",
+            "label": "Executable Domain Contracts",
+            "col": 0,
+            "lane": "main",
+            "summary": "Runs Data/Quant Decimal & Shift checks, AI/ML leakage checks, and 5-fault IoT HIL mocks.",
+            "target_node_id": "det-noncode-contracts"
+          },
+          {
+            "step_id": "h2",
+            "label": "Dual-Surface Hologram Bridge",
+            "col": 1,
+            "lane": "main",
+            "summary": "Pairs <=450px inline widgets with :where(:root) standalone Tailscale HTML and 3-part manifests.",
+            "target_node_id": "det-hologram-bridge"
+          }
+        ],
+        "edges": [
+          { "from": "h1", "to": "h2", "label": "hologram-data.json" }
+        ]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-11-0022-tdq-jarvis-multidomain-v25/j2-multidomain-ui.md", "line": 1, "end_line": 250 },
+        { "path": "scripts/tdq_doc_server.py", "line": 60, "end_line": 250 }
+      ],
+      "reused_by": ["flow-jarvis-overview"]
+    },
+    "mod-rust-gates-qc": {
+      "node_id": "mod-rust-gates-qc",
+      "title": "Rust Hook Unlocks, Two-Hat Protocol & Domain QC Gates",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "both",
+      "tech_stack": ["Rust", "Python"],
+      "natural_explanation": {
+        "summary": "Unblocks safe brain/artifact operations while preserving src/ zero-downgrade locks, RTK overwrites, and domain-native doc_lint.",
+        "what_goes_where": "Updates pre_tool_use.rs, command_parser.rs, protocol.rs, state_cmd.rs, finish_cmd.rs, and doc_lint_cmd.rs.",
+        "why_it_exists": "Prevents false blocks on subagent data scripts, CVSS:9.8 colons, statistical labels, and security-to-code escalations."
+      },
+      "io_contract": {
+        "inputs": ["PreToolUse tool payloads, state transitions, and Spec/Plan/Report markdown"],
+        "outputs": ["Fail-closed src/ protection, merged RTK+Hat JSON, and deterministic QC-CODE..QC-CUSTOM"]
+      },
+      "sub_flow": {
+        "slice_id": "slice-rust-gates",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "r1",
+            "label": "Artifact & Brain Guard Unlocks",
+            "col": 0,
+            "lane": "main",
+            "summary": "Whitelists brain HTML/MD, active-slug artifact scripts, and O(1) lens-preserving escalation.",
+            "target_node_id": "det-hook-unlocks"
+          },
+          {
+            "step_id": "r2",
+            "label": "Multi-Domain Lint & 13 QC Gates",
+            "col": 1,
+            "lane": "main",
+            "summary": "Adapts R14/R16/R18/R19 and scopes R20-6 by software archetype alongside non-code QC.",
+            "target_node_id": "det-adaptive-qc"
+          }
+        ],
+        "edges": [
+          { "from": "r1", "to": "r2", "label": "Verify deliverables" }
+        ]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-11-0022-tdq-jarvis-multidomain-v25/j3-rust-gates-qc.md", "line": 1, "end_line": 250 },
+        { "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs", "line": 200, "end_line": 420 }
+      ],
+      "reused_by": ["flow-jarvis-overview"]
+    },
+    "mod-memory-budget": {
+      "node_id": "mod-memory-budget",
+      "title": "0-Byte Working Memory, Budget Ceilings & 3-OS Packaging",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "before",
+      "tech_stack": ["Python", "Rust", "GitHub Actions"],
+      "natural_explanation": {
+        "summary": "Adds 2-tier secret-redacted Working Memory with zero idle overhead while fixing 9-surface build and sync collisions.",
+        "what_goes_where": "Lives in tdq_memory.py, resolve_memory_home() guard, <=2,468B AGENTS.md, and patched build_agy_plugin.py.",
+        "why_it_exists": "Gives cross-session continuity without rotting context, corrupting TDQ slugs, or breaching 2,500B and 3,500-token caps."
+      },
+      "io_contract": {
+        "inputs": ["Settled brief/architecture choices and explicit tdq memory commands"],
+        "outputs": ["<=2,600B redacted JSON tiers, <=400c lazy digest, and clean 3-OS plugin bundle"]
+      },
+      "sub_flow": {
+        "slice_id": "slice-memory",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "m1",
+            "label": "Redacted 2-Tier Working Memory",
+            "col": 0,
+            "lane": "error",
+            "summary": "Protects memory files from raw edits, fixes slug-safe PII regex, and enforces Prompt > Memory.",
+            "target_node_id": "det-working-memory"
+          }
+        ],
+        "edges": []
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-11-0022-tdq-jarvis-multidomain-v25/j4-memory-budget-ux.md", "line": 1, "end_line": 238 },
+        { "path": "tools/build_agy_plugin.py", "line": 530, "end_line": 600 }
+      ],
+      "reused_by": ["flow-jarvis-overview"]
+    },
+    "det-phrase-router": {
+      "node_id": "det-phrase-router",
+      "title": "35/35 Vietnamese/English Non-Overlapping Scorer",
+      "depth": 3,
+      "node_kind": "leaf_detail",
+      "hydration_tier": "lazy",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Rust", "Python"],
+      "natural_explanation": {
+        "summary": "Scores longest non-overlapping phrases at 2+len points, removes unmatched syllable leakage, and slices 24-char negation prefixes without Rust regex lookbehind.",
+        "what_goes_where": "Mirrored byte-identically in scanners.rs and tdq_domains.py with OnceLock embedded pack caching.",
+        "why_it_exists": "Resolves live routing bugs where hybrid prompts tied into code-build or routed CTO tasks to pm-ba-content."
+      },
+      "io_contract": {
+        "inputs": ["Accent-folded token stream"],
+        "outputs": ["Primary domain_id, secondary_lenses, and code_intent_detected"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-11-0022-tdq-jarvis-multidomain-v25/j1-domain-personas.md", "line": 82, "end_line": 135 }
+      ],
+      "reused_by": ["mod-dispatcher-personas"]
+    },
+    "det-12-packs": {
+      "node_id": "det-12-packs",
+      "title": "12 Embedded Packs + 5-Part Custom Persona Synthesizer",
+      "depth": 3,
+      "node_kind": "leaf_detail",
+      "hydration_tier": "lazy",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["JSON", "Markdown"],
+      "natural_explanation": {
+        "summary": "Ships code-build, data-analytics, deep-research, designer, security, cto, devops, pm-ba-content, ops-checklist, ai-ml, finance-quant, hardware-iot, and custom:<slug>.",
+        "what_goes_where": "Bundled in scripts/defaults/domains and plugins/tdq-workflow-agy/scripts/defaults/domains plus expert-personas.md.",
+        "why_it_exists": "Replaces shallow roleplay costumes with enforceable domain methodologies, diagnostic probes, and anti-shortcuts."
+      },
+      "io_contract": {
+        "inputs": ["Pack ID or custom role string"],
+        "outputs": ["Schema v2 cognitive contract and artifact_exec_policy"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-11-0022-tdq-jarvis-multidomain-v25/j1-domain-personas.md", "line": 164, "end_line": 250 }
+      ],
+      "reused_by": ["mod-dispatcher-personas"]
+    },
+    "det-noncode-contracts": {
+      "node_id": "det-noncode-contracts",
+      "title": "Anti-Hallucination Execution Contracts (Data/Quant/AIML/IoT/Res/Des)",
+      "depth": 3,
+      "node_kind": "leaf_detail",
+      "hydration_tier": "lazy",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Python", "SQL", "HTML"],
+      "natural_explanation": {
+        "summary": "Mandates profile.json + JOIN conservation, Decimal + Shift-Test + 2x friction, train/val leakage assertions, 5-fault HIL mocks, >=2-origin triangulation, and 5-state WCAG prototypes.",
+        "what_goes_where": "Executed inside docs/tdq/artifacts/<slug>/ with deterministic JSON outputs verified in phase=qc.",
+        "why_it_exists": "Guarantees every non-coding deliverable is backed by reproducible computation or primary-source evidence."
+      },
+      "io_contract": {
+        "inputs": ["Domain inputs and analytical/safety/eval contract"],
+        "outputs": ["Verified metrics.json, eval_report.json, hil_report.json, or sources.jsonl"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-11-0022-tdq-jarvis-multidomain-v25/j2-multidomain-ui.md", "line": 38, "end_line": 185 }
+      ],
+      "reused_by": ["mod-multidomain-hologram"]
+    },
+    "det-hologram-bridge": {
+      "node_id": "det-hologram-bridge",
+      "title": "Dual-Surface Hologram & macOS Tailscale Serve Alignment",
+      "depth": 3,
+      "node_kind": "leaf_detail",
+      "hydration_tier": "lazy",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["HTML", "CSS", "Archify", "Tailscale"],
+      "natural_explanation": {
+        "summary": "Splits host-themed <agent-embed> micro-widgets from manifest-compliant standalone reports using :where(:root) light/dark tokens and macOS Tailscale app binary detection.",
+        "what_goes_where": "Implemented across tdq_archify.py (--type hologram), tdq_doc_server.py, and doc_cmd.rs.",
+        "why_it_exists": "Satisfies archify_status.rs 3-part manifest checks while ensuring HTTP 200 visuals across desktop, 360px mobile, and Tailscale HTTPS."
+      },
+      "io_contract": {
+        "inputs": ["docs/tdq/artifacts/<slug>/hologram-data.json"],
+        "outputs": ["<brain>/<slug>-widget.html and docs/tdq/reports/<slug>.html + manifest.json"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-11-0022-tdq-jarvis-multidomain-v25/j2-multidomain-ui.md", "line": 203, "end_line": 250 }
+      ],
+      "reused_by": ["mod-multidomain-hologram"]
+    },
+    "det-hook-unlocks": {
+      "node_id": "det-hook-unlocks",
+      "title": "Scoped Hook Unlocks, Merged Protocol & Lens-Preserving Escalation",
+      "depth": 3,
+      "node_kind": "leaf_detail",
+      "hydration_tier": "lazy",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Rust"],
+      "natural_explanation": {
+        "summary": "Adds is_agy_brain_artifact_target, normalizes cd/abs redirects into docs/, excludes artifacts/ from finish_cmd code checks, merges inject_steps+overwrite, and keeps lenses on escalate-to-build.",
+        "what_goes_where": "Implemented in pre_tool_use.rs, command_parser.rs, protocol.rs, state_cmd.rs, and finish_cmd.rs.",
+        "why_it_exists": "Removes all 7 critical hook traps (T1-T7) while keeping product src/ fail-closed."
+      },
+      "io_contract": {
+        "inputs": ["Edit/Shell hook events and escalate-to-build CLI calls"],
+        "outputs": ["Safe allow/deny decisions and preserved origin_domain_id + secondary_lenses"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-11-0022-tdq-jarvis-multidomain-v25/j3-rust-gates-qc.md", "line": 22, "end_line": 203 }
+      ],
+      "reused_by": ["mod-rust-gates-qc"]
+    },
+    "det-adaptive-qc": {
+      "node_id": "det-adaptive-qc",
+      "title": "Domain-Aware doc_lint (R10-R20) & 13 Composable QC Profiles",
+      "depth": 3,
+      "node_kind": "leaf_detail",
+      "hydration_tier": "lazy",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Rust", "Python"],
+      "natural_explanation": {
+        "summary": "Fixes CVSS:9.8 and p_value(0.03) false positives, gates R20-6 on software archetypes A1-A4, and unions QC profiles when multiple lenses are active.",
+        "what_goes_where": "Synchronized across doc_lint_cmd.rs, doc_lint.py, verify_report_sections, and skills/tdq-qc-report/references/qc.md.",
+        "why_it_exists": "Enables rigorous machine-checked quality gates for both software and non-software deliverables."
+      },
+      "io_contract": {
+        "inputs": ["Spec, Plan, Report, and active domain/persona state"],
+        "outputs": ["0 false lint blocks and composable QC-CODE..QC-CUSTOM verdicts"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-11-0022-tdq-jarvis-multidomain-v25/j3-rust-gates-qc.md", "line": 205, "end_line": 241 }
+      ],
+      "reused_by": ["mod-rust-gates-qc"]
+    },
+    "det-working-memory": {
+      "node_id": "det-working-memory",
+      "title": "Slug-Safe Redacted Working Memory & 9-Surface Build Order",
+      "depth": 3,
+      "node_kind": "leaf_detail",
+      "hydration_tier": "lazy",
+      "evidence_kind": "working-tree",
+      "view_group": "before",
+      "tech_stack": ["Python", "Rust"],
+      "natural_explanation": {
+        "summary": "Caps user and project JSON tiers at <=2,600B, guards memory paths via resolve_memory_home(), fixes PII phone regex against TDQ slugs, and orders 9 build surfaces.",
+        "what_goes_where": "Implemented in tdq_memory.py, pre_tool_use.rs, finish_cmd.rs, <=2,468B AGENTS.md, and build_agy_plugin.py.",
+        "why_it_exists": "Delivers cross-session J.A.R.V.I.S. memory continuity (including L0 repo reads) with zero idle token cost and zero secret/poisoning leaks."
+      },
+      "io_contract": {
+        "inputs": ["tdq memory remember/show/forget/compact and settled tdq finish artifacts"],
+        "outputs": ["Sanitized <=400c [TDQ:MEM] digest and zero-drift 3-OS plugin build"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-11-0022-tdq-jarvis-multidomain-v25/j4-memory-budget-ux.md", "line": 35, "end_line": 238 },
+        { "path": "docs/tdq/artifacts/2026-12-11-0022-tdq-jarvis-multidomain-v25/j5-redteam-critic.md", "line": 121, "end_line": 131 }
+      ],
+      "reused_by": ["mod-memory-budget"]
+    }
+  }
+}
