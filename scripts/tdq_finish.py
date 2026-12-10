@@ -217,6 +217,58 @@ def step_khoa_token(project, files):
     return Step("khoa-token", "ok", f"{so} file")
 
 
+def _is_diagnostic_artifact_path(project, raw_path):
+    """Return True when raw_path resides inside diagnostic artifacts or bench dirs."""
+    root_abs = os.path.abspath(project)
+    cand_abs = os.path.abspath(raw_path if os.path.isabs(raw_path) else os.path.join(root_abs, raw_path))
+    rel = os.path.relpath(cand_abs, root_abs).replace("\\", "/").lstrip("./")
+    if rel.startswith("docs/tdq/artifacts/") or rel == "docs/tdq/artifacts":
+        return True
+    if rel.startswith("docs/tdq/bench/") or rel == "docs/tdq/bench":
+        return True
+    root_real = os.path.realpath(project)
+    cand_real = os.path.realpath(cand_abs)
+    rel_real = os.path.relpath(cand_real, root_real).replace("\\", "/").lstrip("./")
+    return (
+        rel_real.startswith("docs/tdq/artifacts/")
+        or rel_real == "docs/tdq/artifacts"
+        or rel_real.startswith("docs/tdq/bench/")
+        or rel_real == "docs/tdq/bench"
+    )
+
+
+def step_memory(project, phase):
+    """Harvest settled request context into project working memory on report/idle."""
+    if phase not in ("report", "idle"):
+        return Step("memory", "skip", f"phase={phase or 'none'}")
+    try:
+        import tdq_config
+        import tdq_memory
+        from pathlib import Path
+    except ImportError as exc:
+        return Step("memory", "skip", f"unavailable ({exc})")
+    cfg = tdq_config.resolve_memory_config(project)
+    if not cfg.get("enabled", True) or not cfg.get("auto_harvest_on_finish", True):
+        return Step("memory", "skip", "disabled")
+    root = Path(project)
+    slug = ""
+    state_file = root / "docs" / "tdq" / "state.json"
+    if state_file.is_file():
+        try:
+            st = json.loads(state_file.read_text(encoding="utf-8"))
+            if isinstance(st, dict):
+                slug = str(st.get("active_request") or "").strip()
+        except (OSError, ValueError):
+            pass
+    if not slug and not (root / "docs" / "kien-truc.md").is_file():
+        return Step("memory", "skip", "no settled request")
+    res = tdq_memory.harvest_settled_request(root, slug)
+    harvested = int(res.get("harvested", 0))
+    if harvested == 0:
+        return Step("memory", "skip", "no settled items")
+    return Step("memory", "ok", f"harvested {harvested} item(s)")
+
+
 def step_graphify(project, files):
     """Run Graphify extraction when code files changed.
 
@@ -228,7 +280,10 @@ def step_graphify(project, files):
       query/QC boundaries, maintain synchronous rebuild (fallback per-turn).
     - Therefore, synchronous extraction is retained as the authoritative, fail-safe path.
     """
-    if not any(os.path.splitext(f)[1] in CODE_EXT for f in files):
+    if not any(
+        os.path.splitext(f)[1].lower() in CODE_EXT and not _is_diagnostic_artifact_path(project, f)
+        for f in files
+    ):
         return Step("graphify", "skip", "no code file changed")
     if not shutil.which("graphify"):
         return Step("graphify", "skip", "graphify not installed")
@@ -243,6 +298,8 @@ def _has_code_or_master_file(project, files):
     """Return True when any changed file is a code file or under Master architecture."""
     root_abs = os.path.abspath(project)
     for raw in files:
+        if _is_diagnostic_artifact_path(project, raw):
+            continue
         if os.path.splitext(raw)[1].lower() in CODE_EXT:
             return True
         abs_f = os.path.abspath(raw)
@@ -452,6 +509,7 @@ def main(argv):
                      lambda: step_worklog(project, args.summary),
                      lambda: step_dong_so(project, args.phase),
                      lambda: step_phase(project, args.phase),
+                     lambda: step_memory(project, args.phase),
                      lambda: step_archify(project, args.phase, files),
                      lambda: step_graphify(project, files)):
         step = run_step()

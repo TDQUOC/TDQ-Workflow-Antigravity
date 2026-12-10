@@ -298,16 +298,43 @@ def _normalize_p0_runtime(raw):
     return out
 
 
+def _normalize_secondary_lenses(raw):
+    """Normalize secondary_lenses into a deduped list of up to 2 non-empty strings."""
+    if raw is None:
+        return []
+    items = raw.split(",") if isinstance(raw, str) else (list(raw) if isinstance(raw, list) else None)
+    if items is None:
+        return []
+    out = []
+    for item in items:
+        if not isinstance(item, str):
+            continue
+        cleaned = item.strip()
+        if cleaned and cleaned not in out:
+            out.append(cleaned)
+        if len(out) >= 2:
+            break
+    return out
+
+
+def _opt_trimmed_str(val):
+    """Return stripped non-empty string or None."""
+    return val.strip() or None if isinstance(val, str) else None
+
+
 def _normalize_p1_domain_fields(state):
-    """Non-destructively normalize optional P1 domain_id and downgrade_locked."""
+    """Non-destructively normalize optional domain, persona, and lens fields."""
     if isinstance(state.get("downgrade_locked"), (bool, int)):
         state["downgrade_locked"] = bool(state["downgrade_locked"])
     else:
         state["downgrade_locked"] = False
-    raw_domain = state.get("domain_id")
-    state["domain_id"] = (
-        raw_domain.strip() or None if isinstance(raw_domain, str) else None
-    )
+    for key in ("domain_id", "active_persona", "origin_domain_id", "domain_source"):
+        state[key] = _opt_trimmed_str(state.get(key))
+    state["secondary_lenses"] = _normalize_secondary_lenses(state.get("secondary_lenses"))
+    raw_hist = state.get("persona_history")
+    state["persona_history"] = [
+        item for item in raw_hist if isinstance(item, dict) and item.get("persona")
+    ] if isinstance(raw_hist, list) else []
 
 
 def default_state():
@@ -318,6 +345,11 @@ def default_state():
         "previous_request": None,
         "work_kind": WORK_KIND_MAC_DINH,
         "domain_id": None,
+        "active_persona": None,
+        "secondary_lenses": [],
+        "origin_domain_id": None,
+        "domain_source": None,
+        "persona_history": [],
         "downgrade_locked": False,
         "escalated_from_investigate": None,
         "lane": None,
@@ -2269,6 +2301,10 @@ def render_next(cwd, state, brief=False, compact=False):
         lines.append(short)
     elif pending:
         lines += _lech_block(pending)
+    if not compact and state and state.get("active_request") and phase_key(state) in ("analyze", "quick_analyze"):
+        mem_line = _memory_digest_for_state(cwd, state)
+        if mem_line:
+            lines.append(mem_line)
     # Stays RELATIVE here on purpose: callers cap this text (SessionStart: 600 characters), and
     # absolute paths added before the cap get the block cut short. Each caller rewrites paths
     # with `lenh_cho_project` AFTER its own cap — the CLI `next` and `session_start.py` do.
@@ -2949,10 +2985,11 @@ def _cli_approve(cwd, rest):
     if not by:
         _warn("Missing --by \"<the user's exact words>\" — record it so who approved what stays checkable.")
     extra = f", mode {settled_mode}" if settled_mode else ""
+    banner = f" · {_two_hat_banner(cwd, state)}" if state.get("active_request") else ""
     if reapproved:
-        print(f"✅ {target} changed since the previous approval — recorded the user's re-approval at {now}{extra}, sha256 updated.")
+        print(f"✅ {target} changed since the previous approval — recorded the user's re-approval at {now}{extra}, sha256 updated.{banner}")
     else:
-        print(f"✅ Recorded the user's approval of {target} at {now}{extra}.")
+        print(f"✅ Recorded the user's approval of {target} at {now}{extra}.{banner}")
 
 
 def _chan_spec_chua_duyet(state):
@@ -3189,64 +3226,60 @@ def _chan_eval_evidence_chua_co(cwd, state):
         )
 
 
-def _chan_report_thieu(cwd, state):
-    """Gate `set phase=idle`: bắt buộc report đầy đủ 4 mục và manifest current.
+_REPORT_SECTION_ALIASES = (
+    (("trước request", "before request"), "Trước request / Before request"),  # i18n-allow
+    (("sau request", "after request"), "Sau request / After request"),  # i18n-allow
+    (
+        ("đã test", "what was tested", "phương pháp kiểm chứng", "verification method"),  # i18n-allow
+        "Đã test / What was tested",  # i18n-allow
+    ),
+    (
+        ("kết quả test", "test result", "kết quả kiểm chứng", "verification result", "phát hiện chi tiết", "detailed findings"),  # i18n-allow
+        "Kết quả test / Test result",  # i18n-allow
+    ),
+)
 
-    Chỉ áp dụng khi _archify_bat_buoc(state) và request đã duyệt gate (spec_approved hoặc quick_approved).
-    """
-    if not _archify_bat_buoc(state):
-        return
-    if not (state.get("spec_approved") or state.get("quick_approved")):
-        return
 
-    slug = state.get("active_request")
-    rep_rel = os.path.join("docs", "tdq", "reports", f"{slug}.md")
-    rep_path = rep_rel if os.path.isabs(rep_rel) else os.path.join(cwd, rep_rel)
-
+def _check_report_required_sections(rep_path, rep_rel):
+    """Fail with exit 2 when the report file omits any of the 4 required sections."""
     if not os.path.isfile(rep_path):
         _fail(f"Report file not found: {rep_rel}. Write report before closing to idle.")
-
     try:
         with open(rep_path, "r", encoding="utf-8-sig") as f:
             content = f.read().lower()
     except Exception as exc:
         _fail(f"Cannot read report file {rep_rel}: {exc}")
-
-    muc_bat_buoc = [
-        ("trước request", "before request", "Trước request / Before request"),
-        ("sau request", "after request", "Sau request / After request"),
-        ("đã test", "what was tested", "Đã test / What was tested"),
-        ("kết quả test", "test result", "Kết quả test / Test result"),
+    thieu = [
+        nhan for aliases, nhan in _REPORT_SECTION_ALIASES
+        if not any(alias in content for alias in aliases)
     ]
-
-    thieu = []
-    for vi, en, nhan in muc_bat_buoc:
-        if vi not in content and en not in content:
-            thieu.append(nhan)
-
     if thieu:
         _fail(f"Report {rep_rel} is missing required section(s):\n  - " + "\n  - ".join(thieu))
 
+
+def _chan_report_thieu(cwd, state):
+    """Gate `set phase=idle`: require 4 report sections and current Archify manifest."""
+    if not _archify_bat_buoc(state) or not (state.get("spec_approved") or state.get("quick_approved")):
+        return
+    slug = state.get("active_request")
+    rep_rel = os.path.join("docs", "tdq", "reports", f"{slug}.md")
+    rep_path = rep_rel if os.path.isabs(rep_rel) else os.path.join(cwd, rep_rel)
+    _check_report_required_sections(rep_path, rep_rel)
     if state.get("archify_bo_qua"):
         return
-
     man_rel = os.path.join("docs", "tdq", "reports", f"{slug}.manifest.json")
     man_path = man_rel if os.path.isabs(man_rel) else os.path.join(cwd, man_rel)
-
     try:
         import tdq_archify
         res = tdq_archify.verify_document_and_manifest(rep_path, man_path, project=cwd)
-        status = res.get("status")
-        reasons = res.get("reasons", [])
+        status, reasons = res.get("status"), res.get("reasons", [])
     except Exception as exc:
         _warn(f"Archify report check skipped — tdq_archify failed ({type(exc).__name__}); closing without it.")
         return
-
     if status != "current":
         print(f"Refusal: Report {rep_rel} Archify diagram is missing or not current (status: {status}).", file=sys.stderr)
-        if reasons:
-            for r in reasons:
-                print(f"  - {r}", file=sys.stderr)
+        for r in reasons:
+            print(f"  - {r}", file=sys.stderr)
         print(f"Render report command: python3 scripts/tdq_archify.py render --candidate <cand> --out docs/tdq/reports/{slug}.html --document {rep_rel} --type drilldown", file=sys.stderr)
         _warn(f"set phase=idle refused by Archify report gate ({status}): {man_rel}")
         sys.exit(1)
@@ -3347,9 +3380,10 @@ def _pop_lang_flag(argv):
 
 
 def _pop_kind_flag(argv):
-    """Strip `--kind <build|investigate>` from `init` argv -> (rest, work_kind)."""
+    """Strip `--kind <build|investigate>` from `init` argv -> (rest, work_kind, explicit)."""
     rest = []
     work_kind = WORK_KIND_MAC_DINH
+    explicit = False
     i = 0
     while i < len(argv):
         if argv[i] == "--kind":
@@ -3360,11 +3394,32 @@ def _pop_kind_flag(argv):
             if cleaned not in WORK_KIND_ALIASES:
                 _fail(f"Invalid --kind: {raw_kind!r} (expected build|investigate).")
             work_kind = WORK_KIND_ALIASES[cleaned]
+            explicit = True
             i += 2
             continue
         rest.append(argv[i])
         i += 1
-    return rest, work_kind
+    return rest, work_kind, explicit
+
+
+def _pop_value_flag(argv, flag):
+    """Strip `--<flag> <value>` from argv -> (rest, value_or_None)."""
+    rest = []
+    found = None
+    i = 0
+    while i < len(argv):
+        if argv[i] == flag:
+            if i + 1 >= len(argv):
+                _fail(f"Missing value after {flag}.")
+            val = argv[i + 1].strip()
+            if not val:
+                _fail(f"Empty value after {flag}.")
+            found = val
+            i += 2
+            continue
+        rest.append(argv[i])
+        i += 1
+    return rest, found
 
 
 _LOCKED_WORK_KIND_PHASES = ("spec", "plan", "mode", "implement", "qc", "report")
@@ -3431,14 +3486,89 @@ def _domain_requires_escalation(cwd, state):
         return False
     import tdq_domains
 
-    pack = tdq_domains.load_domain_packs(cwd).get(domain_id.strip())
+    packs = tdq_domains.load_domain_packs(cwd)
+    canon = tdq_domains.resolve_domain_alias(packs, domain_id.strip())
+    pack = packs.get(canon)
     if not isinstance(pack, dict):
         return False
     default_kind = str(pack.get("default_work_kind", "")).strip().lower()
-    return (
-        bool(pack.get("escalate_on_code_edit", False))
-        or default_kind == "investigate"
+    return bool(pack.get("escalate_on_code_edit", False)) or default_kind == "investigate"
+
+
+def _compute_hat(cwd, state):
+    """Return 'GON' only when build-ready and approved/active, else 'CONSULT'."""
+    if work_kind_hieu_luc(state, warn=False) != "build":
+        return "CONSULT"
+    if _domain_requires_escalation(cwd, state):
+        return "CONSULT"
+    lane = effective_lane(state, warn=False)
+    approved = bool(state.get("quick_approved")) if lane == "quick" else bool(state.get("plan_approved"))
+    if approved or effective_phase(state, warn=False) in ("implement", "qc"):
+        return "GON"
+    return "CONSULT"
+
+
+def _format_lens_label(state):
+    """Format compact primary + secondary lens badge label."""
+    dom = _opt_trimmed_str((state or {}).get("domain_id")) or (
+        "code-build" if work_kind_hieu_luc(state, warn=False) == "build" else "investigate"
     )
+    pers = _opt_trimmed_str((state or {}).get("active_persona"))
+    base = f"{dom}:{pers}" if pers else dom
+    sec = (state or {}).get("secondary_lenses") or []
+    return f"{base}(+{','.join(sec)})" if sec else base
+
+
+def _two_hat_banner(cwd, state):
+    """Format single-line `[TDQ:<HAT>|lens=...]` indicator."""
+    return f"[TDQ:{_compute_hat(cwd, state)}|lens={_format_lens_label(state)}]"
+
+
+def _append_persona_history(state, persona, source, at_ts=None):
+    """Append persona change mark to state['persona_history'] when changed."""
+    clean = _opt_trimmed_str(persona)
+    if not clean:
+        return
+    hist = state.get("persona_history")
+    if not isinstance(hist, list):
+        hist = []
+    if hist and isinstance(hist[-1], dict) and hist[-1].get("persona") == clean:
+        state["persona_history"] = hist
+        return
+    hist.append({"persona": clean, "at": at_ts or now_iso(), "source": source})
+    state["persona_history"] = hist
+
+
+def _memory_digest_for_state(cwd, state):
+    """Return `[TDQ:MEM] ...` line when active memory exists, else ''."""
+    if os.environ.get("TDQ_MEMORY_ENABLED") == "0":
+        return ""
+    from pathlib import Path
+
+    root = Path(cwd)
+    proj_mem = root / "docs" / "tdq" / "memory" / "project-memory.json"
+    try:
+        import tdq_memory
+
+        user_home = tdq_memory.resolve_memory_home()
+        user_mem = (user_home / "user-profile.json") if user_home is not None else None
+        if not proj_mem.is_file() and (user_mem is None or not user_mem.is_file()):
+            return ""
+        cfg = tdq_memory._load_memory_cfg(root)
+        if not cfg.get("enabled", True):
+            return ""
+        now = datetime.now(timezone.utc)
+        dom = _opt_trimmed_str((state or {}).get("domain_id"))
+        ranked = []
+        for sc, path in (("project", proj_mem), ("user", user_mem)):
+            if path is not None and path.is_file():
+                store, _ = tdq_memory._read_store(path, sc)
+                ranked.extend(tdq_memory._active_filtered_entries(store, sc, dom, now))
+        ranked.sort(key=lambda r: (0 if r["_scope"] == "project" else 1, -r["_exact_dom"], -r["_score"]))
+        digest, _ = tdq_memory._format_digest(ranked, int(cfg.get("digest_max_chars", 400)))
+        return digest
+    except Exception:
+        return ""
 
 
 def _validate_work_kind_set(state, raw_value):
@@ -3491,46 +3621,93 @@ def _parse_escalate_args(rest):
     return by[:BY_MAX], inline_fix, want_json
 
 
+def _escalate_preserve_lenses(cwd, state, prev_domain, at_ts):
+    """Preserve origin_domain_id, active_persona, and secondary_lenses across escalation."""
+    raw = _opt_trimmed_str(prev_domain)
+    if not raw:
+        return
+    import tdq_domains
+
+    packs = tdq_domains.load_domain_packs(cwd)
+    canon = tdq_domains.resolve_domain_alias(packs, raw)
+    if canon == "code-build":
+        return
+    if not _opt_trimmed_str(state.get("origin_domain_id")):
+        state["origin_domain_id"] = canon
+    if not _opt_trimmed_str(state.get("active_persona")):
+        state["active_persona"] = canon
+        _append_persona_history(state, canon, "escalate", at_ts=at_ts)
+    lenses = list(state.get("secondary_lenses") or [])
+    if canon not in lenses:
+        lenses.append(canon)
+    state["secondary_lenses"] = _normalize_secondary_lenses(lenses)
+
+
+def _escalate_reset_for_replan(state):
+    """Reset prior approval and phase when escalating without --inline-fix."""
+    lane = effective_lane(state, warn=False)
+    cur_phase = effective_phase(state, warn=False)
+    if lane == "full":
+        if state.get("plan_approved"):
+            state["plan_approved"] = False
+        if cur_phase in ("mode", "implement", "qc"):
+            state["phase"] = "plan"
+            ghi_moc_phase(state, "plan")
+    elif lane == "quick":
+        if state.get("quick_approved"):
+            state["quick_approved"] = False
+        if cur_phase in ("mode", "implement", "qc"):
+            state["phase"] = "analyze"
+            ghi_moc_phase(state, "analyze")
+
+
 def _cli_escalate_to_build(cwd, rest):
     """Upgrade an active investigate or non-code domain request to `build`."""
     by, inline_fix, want_json = _parse_escalate_args(rest)
     state = load(cwd)
     if not state or not state.get("active_request"):
         _fail("No active TDQ request — run init first before escalate-to-build.")
+    if inline_fix and effective_phase(state, warn=False) not in ("implement", "qc"):
+        _fail("escalate-to-build --inline-fix is only allowed when phase is implement or qc.")
     stamp = state.get("updated_at")
     cu = work_kind_hieu_luc(state, warn=False)
     domain_blocked = _domain_requires_escalation(cwd, state)
     if cu == "build" and not domain_blocked:
         _warn("Request is already work_kind='build' — no escalation applied.")
-        _echo_state("escalate-to-build", state, want_json)
+        _echo_state("escalate-to-build", state, want_json, cwd=cwd)
         return
+    prev_domain = state.get("domain_id")
+    esc_ts = now_iso()
+    _escalate_preserve_lenses(cwd, state, prev_domain, esc_ts)
     state["work_kind"] = "build"
     state["domain_id"] = "code-build"
     state["downgrade_locked"] = True
     state["escalated_from_investigate"] = {
         "by": by,
-        "at": now_iso(),
+        "at": esc_ts,
         "inline_fix": inline_fix,
     }
     lane = effective_lane(state, warn=False)
-    if not inline_fix and lane == "full":
-        if state.get("plan_approved"):
-            state["plan_approved"] = False
-        if effective_phase(state, warn=False) in ("mode", "implement", "qc"):
-            state["phase"] = "plan"
-            ghi_moc_phase(state, "plan")
+    if not inline_fix:
+        _escalate_reset_for_replan(state)
     save(cwd, state, expect_updated_at=stamp)
     _info(f"escalate-to-build: {cu} -> build (inline_fix={inline_fix}, lane={lane})")
-    _echo_state("escalate-to-build", state, want_json)
+    _echo_state("escalate-to-build", state, want_json, cwd=cwd)
 
 
-def _echo_state(cmd, state, want_json):
+def _echo_state(cmd, state, want_json, cwd=None):
     """Print the result of a state-writing command: a 1-line summary, or the whole JSON with --json."""
     if want_json:
         print(json.dumps(state, ensure_ascii=False, indent=2))
         return
-    print(f"✅ {cmd}: request={state.get('active_request')} "
-          f"lane={state.get('lane')} phase={state.get('phase')}")
+    base = (
+        f"✅ {cmd}: request={state.get('active_request')} "
+        f"lane={state.get('lane')} phase={state.get('phase')}"
+    )
+    if state.get("active_request"):
+        root = cwd or resolve_project_dir(os.getcwd())
+        base += f" · {_two_hat_banner(root, state)}"
+    print(base)
 
 
 # The only kinds of stop that may end a turn while `implement` has open tasks
@@ -3727,6 +3904,210 @@ def _is_read_only_cli(argv):
     return False
 
 
+_QC_RANK = {"off": 0, "lite": 1, "full": 2, "ultra": 3}
+
+
+def _higher_muc_qc(cur_qc, cand_qc):
+    """Return whichever valid muc_qc threshold is deeper."""
+    if not isinstance(cand_qc, str) or cand_qc not in _QC_RANK:
+        return cur_qc
+    return cand_qc if _QC_RANK[cand_qc] > _QC_RANK.get(cur_qc, 2) else cur_qc
+
+
+def _resolve_init_domain_and_persona(cwd, work_kind, kind_explicit, domain_raw, persona_raw):
+    """Resolve init --domain/--persona -> (work_kind, domain_id, domain_source, persona, muc_qc)."""
+    muc_qc = MUC_QC_MAC_DINH
+    domain_id = None
+    domain_source = None
+    persona = _opt_trimmed_str(persona_raw)
+    if domain_raw is None and persona is None:
+        return work_kind, domain_id, domain_source, persona, muc_qc
+    import tdq_domains
+
+    packs = tdq_domains.load_domain_packs(cwd)
+    if domain_raw is not None:
+        canon = tdq_domains.resolve_domain_alias(packs, domain_raw)
+        if canon not in packs:
+            _fail(f"Unknown domain_id '{domain_raw}'.")
+        pack = packs[canon]
+        domain_id = canon
+        domain_source = "explicit_user"
+        muc_qc = _higher_muc_qc(muc_qc, pack.get("default_muc_qc"))
+        if not kind_explicit:
+            def_kind = str(pack.get("default_work_kind") or "").strip().lower()
+            if def_kind in ("build", "investigate"):
+                work_kind = def_kind
+    if persona is not None:
+        persona = persona[:80]
+        p_canon = tdq_domains.resolve_domain_alias(packs, persona)
+        if p_canon in packs:
+            muc_qc = _higher_muc_qc(muc_qc, packs[p_canon].get("default_muc_qc"))
+    return work_kind, domain_id, domain_source, persona, muc_qc
+
+
+def _parse_init_cli_args(argv):
+    """Parse flags and positional slug/lane for `init`."""
+    argv, want_json = _pop_json_flag(argv)
+    argv, doc_lang = _pop_lang_flag(argv)
+    argv, work_kind, kind_explicit = _pop_kind_flag(argv)
+    argv, domain_raw = _pop_value_flag(argv, "--domain")
+    argv, persona_raw = _pop_value_flag(argv, "--persona")
+    argv, bo_qua_lsp = _pop_bo_qua_lsp(argv)
+    if len(argv) < 2:
+        _fail(f"Missing slug. Formula: {SLUG_FORMULA}")
+    slug = argv[1]
+    phan_tich = parse_slug(slug)
+    if phan_tich is None:
+        _fail(f"Malformed slug: {slug}. Formula: {SLUG_FORMULA}")
+    if phan_tich[1] is None:
+        _fail(f"Slug missing the hour and minute: {slug}. Formula: {SLUG_FORMULA} "
+              f"(example {phan_tich[0]}-{datetime.now().strftime('%H%M')}-{phan_tich[2]})")
+    lane = None
+    if len(argv) > 2:
+        lane = normalize_lane(argv[2])
+        if lane is None:
+            _fail("Invalid lane. Accepts: nhanh|express|quick "  # i18n-allow
+                  "(express mode) · chuyen-sau|deep|full (deep mode).")
+    return {
+        "want_json": want_json, "doc_lang": doc_lang, "work_kind": work_kind,
+        "kind_explicit": kind_explicit, "domain_raw": domain_raw,
+        "persona_raw": persona_raw, "bo_qua_lsp": bo_qua_lsp, "slug": slug, "lane": lane,
+    }
+
+
+def _cli_init(cwd, argv):
+    """Execute `init` subcommand with optional --domain and --persona flags."""
+    opts = _parse_init_cli_args(argv)
+    work_kind, dom_id, dom_src, persona, muc_qc = _resolve_init_domain_and_persona(
+        cwd, opts["work_kind"], opts["kind_explicit"], opts["domain_raw"], opts["persona_raw"]
+    )
+    lsp_bo_qua = _cong_lsp(cwd, opts["bo_qua_lsp"], work_kind=work_kind)
+    old = load(cwd) or {}
+    old_slug = old.get("active_request")
+    if old_slug:
+        _dong_so_request_cu(cwd)
+    state = default_state()
+    state["active_request"] = opts["slug"]
+    state["previous_request"] = old_slug
+    state["started_at"] = now_iso()
+    ghi_moc_phase(state, state["phase"], state["started_at"])
+    if old_slug and old_slug != opts["slug"] and _unfinished(old):
+        _warn(f"Overwriting request '{old_slug}' (lane {old.get('lane')}, "
+              f"phase {old.get('phase')}) — every approval state of that request is erased.")
+    state["lane"] = opts["lane"]
+    state["work_kind"] = work_kind
+    state["domain_id"] = dom_id
+    state["domain_source"] = dom_src
+    state["active_persona"] = persona
+    if persona:
+        _append_persona_history(state, persona, "init", at_ts=state["started_at"])
+    state["muc_qc"] = muc_qc
+    state["doc_lang"] = opts["doc_lang"]
+    state["lsp_bo_qua"] = lsp_bo_qua
+    save(cwd, state)
+    _echo_state("init", state, opts["want_json"], cwd=cwd)
+    if not opts["want_json"]:
+        mem_line = _memory_digest_for_state(cwd, state)
+        if mem_line:
+            print(mem_line)
+
+
+def _apply_set_lens_or_phase(cwd, state, key, value):
+    """Validate and apply lens/domain/phase constraints for `set`."""
+    if key == "domain_id":
+        value = _validate_domain_id_set(cwd, state, value)
+        state["domain_source"] = "explicit_user"
+        return value
+    if key == "active_persona":
+        if value is not None and not isinstance(value, str):
+            _fail("Invalid active_persona (expected string or null).")
+        clean = _opt_trimmed_str(value)
+        if clean:
+            clean = clean[:80]
+            if clean != state.get("active_persona"):
+                _append_persona_history(state, clean, "set")
+        return clean
+    if key == "secondary_lenses":
+        if value is not None and not isinstance(value, (str, list)):
+            _fail("Invalid secondary_lenses (expected comma-separated string or null).")
+        return _normalize_secondary_lenses(value)
+    if key == "phase":
+        if value not in VALID_PHASES:
+            if value in PHASE_DA_GO:
+                _fail(f"Phase {value} was removed from the workflow on "
+                      f"2026-09-01 — use phase={PHASE_DA_GO[value]} instead.")
+            _fail("Invalid phase (idle|analyze|spec|plan|mode|implement|qc|report).")
+        if (value == "idle" and state.get("active_request")
+                and effective_lane(state, warn=False) == "quick" and state.get("quick_approved")
+                and effective_phase(state, warn=False) == "implement"):
+            _fail("Express must enter phase=report before closing to idle.")
+        if value == "idle":
+            _chan_report_thieu(cwd, state)
+        elif value == "qc":
+            _chan_worktree_con_mo(cwd, state)
+        elif value == "plan":
+            _chan_spec_chua_duyet(state)
+        elif value == "implement":
+            _chan_eval_plan_chua_co(cwd, state)
+        elif value == "report":
+            _chan_eval_evidence_chua_co(cwd, state)
+    return value
+
+
+def _apply_set_pair(cwd, state, pair):
+    """Validate and apply one key=value argument in `set`."""
+    if "=" not in pair:
+        _fail(f"Invalid argument: {pair} (expected the shape key=value)")
+    key, raw = pair.split("=", 1)
+    if key not in default_state():
+        _fail(f"Key does not exist in the schema: {key}")
+    value = _parse_value(raw)
+    if key == "lane" and value not in VALID_LANES:
+        _fail("Invalid lane (quick|full|null).")
+    elif key == "doc_lang":
+        ma = normalize_doc_lang(value)
+        if ma is None:
+            _fail("Invalid doc_lang: expected a language code such as vi|en|ja|pt-br.")
+        value = ma
+    elif key == "muc_gat":
+        value = normalize_muc_gat(value)
+    elif key == "work_kind":
+        value = _validate_work_kind_set(state, value)
+    elif key == "downgrade_locked":
+        value = _validate_downgrade_locked_set(state, value)
+    elif key == "muc_qc":
+        value = normalize_muc_qc(value)
+        cu = muc_qc_hieu_luc(state)
+        if value != cu:
+            _info(f"muc_qc: {cu} → {value} (QC depth for this request; "
+                  "the level table lives in skills/tdq-qc-report/references/qc.md)")
+    elif key == "diagrams":
+        _fail(LOI_SO_DO_DA_GO)
+    elif key in ("domain_id", "active_persona", "secondary_lenses", "phase"):
+        value = _apply_set_lens_or_phase(cwd, state, key, value)
+    elif key == "plan_file" and value:
+        _kiem_r15_plan(cwd, value, effective_lane(state, warn=False))
+    state[key] = value
+    if key == "phase":
+        ghi_moc_phase(state, value)
+
+
+def _cli_set(cwd, argv):
+    """Execute `set` subcommand cleanly."""
+    argv, want_json = _pop_json_flag(argv)
+    state = load(cwd)
+    if state is None:
+        _warn("No state yet — building the default state then applying the change. Run init first.")
+        state = default_state()
+    stamp = state.get("updated_at")
+    if len(argv) < 2:
+        _fail("Missing the key=value pair.")
+    for pair in argv[1:]:
+        _apply_set_pair(cwd, state, pair)
+    save(cwd, state, expect_updated_at=stamp)
+    _echo_state("set", state, want_json, cwd=cwd)
+
+
 def cli(argv):
     started_in = os.getcwd()
     env = os.environ.get("TDQ_PROJECT_DIR")
@@ -3817,123 +4198,10 @@ def cli(argv):
         return
 
     if cmd == "init":
-        argv, want_json = _pop_json_flag(argv)
-        argv, doc_lang = _pop_lang_flag(argv)
-        argv, work_kind = _pop_kind_flag(argv)
-        argv, bo_qua_lsp = _pop_bo_qua_lsp(argv)
-        if len(argv) < 2:
-            _fail(f"Missing slug. Formula: {SLUG_FORMULA}")
-        # Writing a new one requires the hour and minute. A bare warning changes no
-        # behaviour: the new standard would drift the first time someone skipped it.
-        # Reading still accepts the old slug shape.
-        phan_tich = parse_slug(argv[1])
-        if phan_tich is None:
-            _fail(f"Malformed slug: {argv[1]}. Formula: {SLUG_FORMULA}")
-        if phan_tich[1] is None:
-            _fail(f"Slug missing the hour and minute: {argv[1]}. Formula: {SLUG_FORMULA} "
-                  f"(example {phan_tich[0]}-{datetime.now().strftime('%H%M')}-{phan_tich[2]})")
-        lsp_bo_qua = _cong_lsp(cwd, bo_qua_lsp, work_kind=work_kind)
-        # init = OPEN A NEW REQUEST: it resets the whole state (request, lane, phase,
-        # spec/plan file, every approval field, implement_mode). If the open request is
-        # still unfinished a warning goes to stderr — it still runs, but leaves a trace.
-        old = load(cwd) or {}
-        old_slug = old.get("active_request")
-        if old_slug:
-            # init wipes the state. Without closing the books first, every timestamp of the
-            # old request is lost — this is the only door that catches an abandoned request.
-            _dong_so_request_cu(cwd)
-        state = default_state()
-        state["active_request"] = argv[1]
-        state["previous_request"] = old_slug
-        state["started_at"] = now_iso()
-        ghi_moc_phase(state, state["phase"], state["started_at"])
-        if old_slug and old_slug != argv[1] and _unfinished(old):
-            _warn(f"Overwriting request '{old_slug}' (lane {old.get('lane')}, "
-                  f"phase {old.get('phase')}) — every approval state of that request is erased.")
-        if len(argv) > 2:
-            lane = normalize_lane(argv[2])
-            if lane is None:
-                _fail("Invalid lane. Accepts: nhanh|express|quick "  # i18n-allow
-                      "(express mode) · chuyen-sau|deep|full (deep mode).")
-            state["lane"] = lane
-        state["work_kind"] = work_kind
-        state["doc_lang"] = doc_lang
-        state["lsp_bo_qua"] = lsp_bo_qua
-        save(cwd, state)
-        _echo_state("init", state, want_json)
-        return
+        return _cli_init(cwd, argv)
 
     if cmd == "set":
-        argv, want_json = _pop_json_flag(argv)
-        state = load(cwd)
-        if state is None:
-            _warn("No state yet — building the default state then applying the change. Run init first.")
-            state = default_state()
-        stamp = state.get("updated_at")
-        if len(argv) < 2:
-            _fail("Missing the key=value pair.")
-        for pair in argv[1:]:
-            if "=" not in pair:
-                _fail(f"Invalid argument: {pair} (expected the shape key=value)")
-            key, raw = pair.split("=", 1)
-            if key not in default_state():
-                _fail(f"Key does not exist in the schema: {key}")
-            value = _parse_value(raw)
-            if key == "lane" and value not in VALID_LANES:
-                _fail("Invalid lane (quick|full|null).")
-            if key == "doc_lang":
-                ma = normalize_doc_lang(value)
-                if ma is None:
-                    _fail("Invalid doc_lang: expected a language code such as vi|en|ja|pt-br.")
-                value = ma
-            if key == "muc_gat":
-                # Chuẩn hoá thay vì fail: giá trị lạ về `full`, đúng luật fail-closed.
-                value = normalize_muc_gat(value)
-            if key == "work_kind":
-                value = _validate_work_kind_set(state, value)
-            if key == "domain_id":
-                value = _validate_domain_id_set(cwd, state, value)
-            if key == "downgrade_locked":
-                value = _validate_downgrade_locked_set(state, value)
-            if key == "muc_qc":
-                value = normalize_muc_qc(value)
-                # Logged only when the level actually MOVES, and only for this key: how deep QC
-                # ran is the one setting a later reader needs an audit trail for, while a line on
-                # every `set` would be noise nobody reads. Normalising a typo shows up here too,
-                # which is how the user learns their `set muc_qc=lte` landed on `full`.
-                cu = muc_qc_hieu_luc(state)
-                if value != cu:
-                    _info(f"muc_qc: {cu} → {value} (QC depth for this request; "
-                          "the level table lives in skills/tdq-qc-report/references/qc.md)")
-            if key == "diagrams":
-                _fail(LOI_SO_DO_DA_GO)
-            if key == "phase" and value not in VALID_PHASES:
-                if value in PHASE_DA_GO:
-                    _fail(f"Phase {value} was removed from the workflow on "
-                          f"2026-09-01 — use phase={PHASE_DA_GO[value]} instead.")
-                _fail("Invalid phase (idle|analyze|spec|plan|mode|implement|qc|report).")
-            if (key == "phase" and value == "idle" and state.get("active_request")
-                    and effective_lane(state, warn=False) == "quick" and state.get("quick_approved")
-                    and effective_phase(state, warn=False) == "implement"):
-                _fail("Express must enter phase=report before closing to idle.")
-            if key == "phase" and value == "idle":
-                _chan_report_thieu(cwd, state)
-            if key == "phase" and value == "qc":
-                _chan_worktree_con_mo(cwd, state)
-            if key == "phase" and value == "plan":
-                _chan_spec_chua_duyet(state)
-            if key == "phase" and value == "implement":
-                _chan_eval_plan_chua_co(cwd, state)
-            if key == "phase" and value == "report":
-                _chan_eval_evidence_chua_co(cwd, state)
-            if key == "plan_file" and value:
-                _kiem_r15_plan(cwd, value, effective_lane(state, warn=False))
-            state[key] = value
-            if key == "phase":
-                ghi_moc_phase(state, value)
-        save(cwd, state, expect_updated_at=stamp)
-        _echo_state("set", state, want_json)
-        return
+        return _cli_set(cwd, argv)
 
     if cmd == "eval-enable":
         return _cli_eval_enable(cwd, argv[1:])

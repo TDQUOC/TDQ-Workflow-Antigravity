@@ -27,6 +27,7 @@ pub fn script_for_group(group: &str) -> Option<&'static str> {
         "doc" | "url" => Some("tdq_doc_server.py"),
         "timing" => Some("tdq_timing.py"),
         "config" => Some("tdq_config.py"),
+        "memory" => Some("tdq_memory.py"),
         "lease" => Some("tdq_lease.py"),
         "readiness" => Some("tdq_readiness.py"),
         "lsp" => Some("tdq_lsp.py"),

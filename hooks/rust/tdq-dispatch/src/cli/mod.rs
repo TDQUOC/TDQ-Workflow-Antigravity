@@ -63,6 +63,7 @@ Groups (Rust-first + transparent Python/Node passthrough for Group C):\n\
   timing      Phase wall-clock & transcript telemetry\n\
   team        Multi-agent waves, worktrees, blackboard, evidence\n\
   domains     Route domain packs (UTF-8 Vietnamese)\n\
+  memory      Working memory (show, remember, forget, compact)\n\
   config      Plugin config, lease, readiness, lsp checks\n\
   ccr         Lossless large-payload store\n\
   Group C     test, setup, vision-diff, simulate, bench, graphify (transparent Python/Node)\n\n\
