@@ -1,0 +1,326 @@
+{
+  "schema_version": 1,
+  "title": "TDQ-Workflow v2.5 Proactive Product Consulting Architecture",
+  "request": "2026-12-10-2348-proactive-product-consulting-v25",
+  "evidence_kind": "working-tree",
+  "max_depth": 3,
+  "root_flows": ["flow-overview"],
+  "meta": {
+    "title": "TDQ-Workflow v2.5 Proactive Product Consulting Architecture",
+    "request": "2026-12-10-2348-proactive-product-consulting-v25",
+    "reusable_node_ids": [
+      "flow-overview",
+      "mod-discovery",
+      "mod-hooks-gates",
+      "mod-client-ux",
+      "mod-build-budget"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Two-Hat Consulting to Lean Engineering Pipeline",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "both",
+      "tech_stack": ["Rust", "Python", "Markdown", "Archify"],
+      "natural_explanation": {
+        "summary": "Splits Consulting Discovery in analyze/spec from Lean Code execution in plan/implement with zero L0 overhead.",
+        "what_goes_where": "Orchestrates L0-L3 routing, 5 domain archetypes, dual-channel Rust gates, and Archify 3-bucket previews.",
+        "why_it_exists": "Fixes literal compliance gaps in v2.4.2 without slowing simple tasks or breaching R13 token caps."
+      },
+      "io_contract": {
+        "inputs": ["Raw client feature pitch or ops prompt"],
+        "outputs": ["Audited v2.5 architecture blueprint and P0-P2 roadmap"]
+      },
+      "sub_flow": {
+        "slice_id": "slice-overview",
+        "max_cols": 6,
+        "steps": [
+          {
+            "step_id": "st-route",
+            "label": "Entry & Chat Routing",
+            "col": 0,
+            "lane": "main",
+            "summary": "Shields L0 ops while routing product pitches into 3-bucket consulting.",
+            "target_node_id": "mod-client-ux"
+          },
+          {
+            "step_id": "st-discovery",
+            "label": "5-Archetype Discovery",
+            "col": 1,
+            "lane": "main",
+            "summary": "Runs B3 matrix across CRUDL, Realtime Robotics, Pipeline, and Auth.",
+            "target_node_id": "mod-discovery"
+          },
+          {
+            "step_id": "st-gates",
+            "label": "Two-Hat & R20 Gates",
+            "col": 2,
+            "lane": "main",
+            "summary": "Enforces TDQ:CONSULT vs TDQ:GON, R20-6 coverage, and 1-1 plan trace.",
+            "target_node_id": "mod-hooks-gates"
+          },
+          {
+            "step_id": "st-build",
+            "label": "Token & Build Hygiene",
+            "col": 3,
+            "lane": "branch",
+            "summary": "Clears 12 build traps and keeps always-on rules under 5,000 bytes.",
+            "target_node_id": "mod-build-budget"
+          }
+        ],
+        "edges": [
+          { "from": "st-route", "to": "st-discovery", "label": "L1-L3 pitch" },
+          { "from": "st-discovery", "to": "st-gates", "label": "Spec §1c" },
+          { "from": "st-gates", "to": "st-build", "label": "Sync 6 surfaces" }
+        ]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-10-2348-proactive-product-consulting-v25/w5-redteam-critic.md", "line": 1, "end_line": 134 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "mod-discovery": {
+      "node_id": "mod-discovery",
+      "title": "Domain Archetype Discovery Engine",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Markdown", "Product Discovery"],
+      "natural_explanation": {
+        "summary": "Replaces naive CRUDL with 5 software archetypes and opinionated 3-bucket pitches under 2,800 tokens.",
+        "what_goes_where": "Lives in a sibling product-discovery reference file plus inline L1 express table in analyze-research.",
+        "why_it_exists": "Prevents forcing CRUD questions onto real-time robotics, streaming, or CLI tools while avoiding fatigue."
+      },
+      "io_contract": {
+        "inputs": ["Analyzed prompt and codebase survey B0-B2"],
+        "outputs": ["3-bucket pitch and §1c lifecycle rows M1..Mn"]
+      },
+      "sub_flow": {
+        "slice_id": "slice-discovery",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "d1",
+            "label": "Archetype Classification",
+            "col": 0,
+            "lane": "main",
+            "summary": "Selects primary plus optional secondary archetype before asking.",
+            "target_node_id": "det-archetypes"
+          }
+        ],
+        "edges": []
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-10-2348-proactive-product-consulting-v25/w1-product-methodology.md", "line": 1, "end_line": 120 },
+        { "path": "skills/tdq-deep/references/interview.md", "line": 1, "end_line": 94 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "mod-hooks-gates": {
+      "node_id": "mod-hooks-gates",
+      "title": "Two-Hat Hooks & Anti-Gaming Rust Gates",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Rust", "Python"],
+      "natural_explanation": {
+        "summary": "Fixes SessionStart fallback poisoning and pairs PreToolUse TurnMeta latch with R20-6 and Plan 1-1 checks.",
+        "what_goes_where": "Spans session_start.rs, pre_tool_use.rs, doc_lint_cmd.rs, plan_cmd.rs, and Python parity scripts.",
+        "why_it_exists": "Makes compliance verifiable by code without dropping RTK command rewrites in protocol.rs."
+      },
+      "io_contract": {
+        "inputs": ["Active phase in state.json, Spec §1c, and Plan cards"],
+        "outputs": ["Phase-scoped hat prompt, R20 verdict, and M1..Mn trace"]
+      },
+      "sub_flow": {
+        "slice_id": "slice-gates",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "g1",
+            "label": "Two-Hat Session & Latch",
+            "col": 0,
+            "lane": "main",
+            "summary": "Separates TDQ:CONSULT from TDQ:GON while preserving RTK overwrite.",
+            "target_node_id": "det-twohat"
+          },
+          {
+            "step_id": "g2",
+            "label": "R20-6 & 1-1 Traceability",
+            "col": 1,
+            "lane": "main",
+            "summary": "Blocks missing safety/recovery dimensions and unmapped INCLUDED items.",
+            "target_node_id": "det-r20-trace"
+          }
+        ],
+        "edges": [
+          { "from": "g1", "to": "g2", "label": "Spec -> Plan" }
+        ]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/events/session_start.rs", "line": 350, "end_line": 431 },
+        { "path": "hooks/rust/tdq-dispatch/src/protocol.rs", "line": 314, "end_line": 357 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "mod-client-ux": {
+      "node_id": "mod-client-ux",
+      "title": "Free-Chat, Express & Archify Pitch UX",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Rules", "Archify", "Markdown"],
+      "natural_explanation": {
+        "summary": "Closes free-chat and Express escape hatches in 2,477 bytes and renders 3-bucket Archify previews under 12 KB.",
+        "what_goes_where": "Updates AGENTS.md, analyze-research §5, archify-ba.md, presentation-standards.md, and tdq-reviewer.",
+        "why_it_exists": "Ensures consulting behavior in casual prompts while capping Pre-Spec Skeptic Audit to L3 or ultra."
+      },
+      "io_contract": {
+        "inputs": ["Plain-chat idea, quick brief, or full Spec §1c"],
+        "outputs": ["3-bucket pitch, auto-escalated deep lane, and QC-F5 checks"]
+      },
+      "sources": [
+        { "path": "plugins/tdq-workflow-agy/rules/AGENTS.md", "line": 1, "end_line": 40 },
+        { "path": "skills/tdq-spec/references/archify-ba.md", "line": 1, "end_line": 104 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "mod-build-budget": {
+      "node_id": "mod-build-budget",
+      "title": "Token Ceilings & 12 Build-Trap Remediation",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "before",
+      "tech_stack": ["Python", "CI"],
+      "natural_explanation": {
+        "summary": "Identifies 12 traps in build_agy_plugin.py and enforces R13 3,500-token reference limits across 6 synced surfaces.",
+        "what_goes_where": "Remediation spans tools/build_agy_plugin.py, tools/patches/*, token-budget.json, and GitHub CI.",
+        "why_it_exists": "Prevents manifest overwrites, Python import syntax breaks, and ASP latency inflation beyond 28.4m."
+      },
+      "sub_flow": {
+        "slice_id": "slice-build",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "b1",
+            "label": "Fix 12 Build & Sync Traps",
+            "col": 0,
+            "lane": "error",
+            "summary": "Repairs ensure_utf8_import, tdq_codex_mcp, and patch overwrites.",
+            "target_node_id": "det-patch-traps"
+          }
+        ],
+        "edges": []
+      },
+      "sources": [
+        { "path": "tools/build_agy_plugin.py", "line": 463, "end_line": 616 },
+        { "path": "docs/tdq/artifacts/2026-12-10-2348-proactive-product-consulting-v25/w2-codebase-token-audit.md", "line": 1, "end_line": 120 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "det-archetypes": {
+      "node_id": "det-archetypes",
+      "title": "5-Archetype Matrix & L0-L3 Depth",
+      "depth": 3,
+      "node_kind": "leaf_detail",
+      "hydration_tier": "lazy",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Markdown"],
+      "natural_explanation": {
+        "summary": "Maps Stateful CRUDL, Real-Time Control, Pipeline/CLI, Transactional/Auth, and Internal Refactor to tailored safety dimensions.",
+        "what_goes_where": "Kept inside product-discovery.md under 2,800 tokens with L0 adding zero overhead.",
+        "why_it_exists": "Solves robotics and streaming blind spots verified in Scenario S3 while guarding S4 Fast Path."
+      },
+      "io_contract": {
+        "inputs": ["Prompt domain keywords and B1 codebase survey"],
+        "outputs": ["Primary archetype, depth L0-L3, and tailored checklist"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-10-2348-proactive-product-consulting-v25/w1-product-methodology.md", "line": 40, "end_line": 120 }
+      ],
+      "reused_by": ["mod-discovery"]
+    },
+    "det-twohat": {
+      "node_id": "det-twohat",
+      "title": "Dual-Channel Hat Injection Fix",
+      "depth": 3,
+      "node_kind": "leaf_detail",
+      "hydration_tier": "lazy",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Rust", "Python"],
+      "natural_explanation": {
+        "summary": "Combines state_cmd stdout echo with PreToolUse TurnMeta latch and guards protocol.rs overwrite priority.",
+        "what_goes_where": "Implemented in session_start.rs, pre_tool_use.rs, storage.rs, and state_cmd.rs.",
+        "why_it_exists": "Closes mid-session hat transition latency without touching read-only search tools or breaking RTK."
+      },
+      "io_contract": {
+        "inputs": ["state.json phase transitions and PreToolUse hook payloads"],
+        "outputs": ["Scoped TDQ:CONSULT or TDQ:GON guidance without RTK regression"]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/protocol.rs", "line": 314, "end_line": 357 }
+      ],
+      "reused_by": ["mod-hooks-gates"]
+    },
+    "det-r20-trace": {
+      "node_id": "det-r20-trace",
+      "title": "R20-6 Coverage & 1-1 Spec-Plan Lock",
+      "depth": 3,
+      "node_kind": "leaf_detail",
+      "hydration_tier": "lazy",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Rust", "Python"],
+      "natural_explanation": {
+        "summary": "Rejects all-N/A specs, internal-refactor spoofing, missing safety/recovery rows (R20-6), and unmapped Plan §1c#Mk tasks.",
+        "what_goes_where": "Enforced in doc_lint_cmd.rs, plan_cmd.rs --check-all, approve spec/plan, and QC-F5.",
+        "why_it_exists": "Prevents silent omission of webhook idempotency or robot watchdog rules caught in S2 and S3."
+      },
+      "io_contract": {
+        "inputs": ["Spec §1c rows M1..Mn and Plan task Req anchors"],
+        "outputs": ["Exit 0 verified pair or hard gate refusal"]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs", "line": 1, "end_line": 35 }
+      ],
+      "reused_by": ["mod-hooks-gates"]
+    },
+    "det-patch-traps": {
+      "node_id": "det-patch-traps",
+      "title": "P0 Build & Sync Trap Fixes",
+      "depth": 3,
+      "node_kind": "leaf_detail",
+      "hydration_tier": "lazy",
+      "evidence_kind": "working-tree",
+      "view_group": "before",
+      "tech_stack": ["Python"],
+      "natural_explanation": {
+        "summary": "Fixes ensure_utf8_import breaking __future__ imports, missing tdq_codex_mcp guard, and backtick tool rewrites.",
+        "what_goes_where": "Targets tools/build_agy_plugin.py and tools/patches/*.py plus 3 token-budget.json locks.",
+        "why_it_exists": "Guarantees clean 6-surface LF builds before shipping v2.5.0 changes."
+      },
+      "io_contract": {
+        "inputs": ["Root skills/scripts/rules and tools/patches transformers"],
+        "outputs": ["Clean compiled plugins/tdq-workflow-agy bundle with 0 drift"]
+      },
+      "sources": [
+        { "path": "tools/build_agy_plugin.py", "line": 565, "end_line": 616 }
+      ],
+      "reused_by": ["mod-build-budget"]
+    }
+  }
+}
