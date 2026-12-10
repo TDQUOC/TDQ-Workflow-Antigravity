@@ -723,9 +723,116 @@ fn step_archify_from_obj(project: &Path, obj: &Map<String, Value>, phase: Option
     }
 }
 
+fn is_diagnostic_artifact_path(project: &Path, raw: &Path) -> bool {
+    let check_rel = |p: &Path, base: &Path| -> bool {
+        let Ok(rel) = p.strip_prefix(base) else { return false };
+        let s = rel.to_string_lossy().replace('\\', "/");
+        let s = s.trim_start_matches("./");
+        s.starts_with("docs/tdq/artifacts/")
+            || s == "docs/tdq/artifacts"
+            || s.starts_with("docs/tdq/bench/")
+            || s == "docs/tdq/bench"
+    };
+    let raw_norm = raw.to_string_lossy().replace('\\', "/");
+    let raw_trim = raw_norm.trim_start_matches("./");
+    if raw_trim.starts_with("docs/tdq/artifacts/")
+        || raw_trim == "docs/tdq/artifacts"
+        || raw_trim.starts_with("docs/tdq/bench/")
+        || raw_trim == "docs/tdq/bench"
+    {
+        return true;
+    }
+    let abs_root = fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
+    let joined = if raw.is_absolute() { raw.to_path_buf() } else { project.join(raw) };
+    let abs_cand = fs::canonicalize(&joined).unwrap_or_else(|_| lexical_abs(project, &joined.to_string_lossy()));
+    check_rel(&abs_cand, &abs_root) || check_rel(&joined, project)
+}
+
+fn memory_harvest_enabled(project: &Path) -> bool {
+    if std::env::var("TDQ_MEMORY_ENABLED").as_deref() == Ok("0") {
+        return false;
+    }
+    let mut enabled = true;
+    let mut auto_harvest = true;
+    for rel in ["plugins/tdq-workflow-agy/tdq-config.json", "tdq-config.json"] {
+        let Ok(raw) = fs::read_to_string(project.join(rel)) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(&raw) else { continue };
+        if let Some(mem) = v.get("memory").and_then(|x| x.as_object()) {
+            if let Some(b) = mem.get("enabled").and_then(|x| x.as_bool()) {
+                enabled = b;
+            }
+            if let Some(b) = mem.get("auto_harvest_on_finish").and_then(|x| x.as_bool()) {
+                auto_harvest = b;
+            }
+        }
+    }
+    enabled && auto_harvest
+}
+
+fn spawn_memory_harvest(script_path: &Path, project: &Path, slug: &str) -> Option<usize> {
+    let script_dir = script_path.parent()?;
+    let snippet = concat!(
+        "import json, sys; sys.path.insert(0, sys.argv[1]); ",
+        "import tdq_memory; ",
+        "print(json.dumps(tdq_memory.harvest_settled_request(sys.argv[2], sys.argv[3])))"
+    );
+    let runners: &[(&str, &[&str])] = if cfg!(windows) {
+        &[("py", &["-3", "-B", "-X", "utf8"]), ("python", &["-B", "-X", "utf8"])]
+    } else {
+        &[("python3", &["-B", "-X", "utf8"]), ("python", &["-B", "-X", "utf8"])]
+    };
+    for (prog, base_args) in runners {
+        let mut cmd = Command::new(prog);
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.args(*base_args)
+            .arg("-c")
+            .arg(snippet)
+            .arg(script_dir)
+            .arg(project)
+            .arg(slug)
+            .current_dir(project);
+        let Ok(out) = cmd.output() else { continue };
+        if out.status.success() {
+            let parsed: Value = serde_json::from_slice(&out.stdout).ok()?;
+            return parsed.get("harvested").and_then(|v| v.as_u64()).map(|n| n as usize);
+        }
+        return None;
+    }
+    None
+}
+
+fn step_memory(project: &Path, phase: Option<&str>) -> Step {
+    if !matches!(phase, Some("report" | "idle")) {
+        return Step::new("memory", "skip", format!("phase={}", phase.unwrap_or("none")));
+    }
+    if !memory_harvest_enabled(project) {
+        return Step::new("memory", "skip", "disabled");
+    }
+    let slug = fs::read_to_string(project.join("docs/tdq/state.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .and_then(|v| v.get("active_request").and_then(|x| x.as_str()).map(|s| s.trim().to_string()))
+        .unwrap_or_default();
+    if slug.is_empty() && !project.join("docs/kien-truc.md").is_file() {
+        return Step::new("memory", "skip", "no settled request");
+    }
+    let Some(script_path) = passthrough::resolve_script_path("tdq_memory.py", project) else {
+        return Step::new("memory", "skip", "unavailable");
+    };
+    match spawn_memory_harvest(&script_path, project, &slug) {
+        Some(n) if n > 0 => Step::new("memory", "ok", format!("harvested {} item(s)", n)),
+        Some(_) => Step::new("memory", "skip", "no settled items"),
+        None => Step::new("memory", "skip", "harvest error"),
+    }
+}
+
 fn has_code_or_master_file(project: &Path, files: &[PathBuf]) -> bool {
     let abs_root = fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
     for raw in files {
+        if is_diagnostic_artifact_path(project, raw) {
+            continue;
+        }
         if raw.extension().and_then(|e| e.to_str()).is_some_and(|e| CODE_EXTS.contains(&e.to_ascii_lowercase().as_str())) {
             return true;
         }
@@ -826,7 +933,12 @@ fn collect_graphify_output(mut child: std::process::Child) -> Step {
 }
 
 fn step_graphify(project: &Path, files: &[PathBuf]) -> Step {
-    let has_code = files.iter().any(|p| p.extension().and_then(|e| e.to_str()).is_some_and(|ext| CODE_EXTS.contains(&ext)));
+    let has_code = files.iter().any(|p| {
+        !is_diagnostic_artifact_path(project, p)
+            && p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|ext| CODE_EXTS.contains(&ext.to_ascii_lowercase().as_str()))
+    });
     if !has_code {
         return Step::new("graphify", "skip", "no code file changed");
     }
@@ -1064,6 +1176,7 @@ fn execute_finish_pipeline(
         step_worklog(project, summary_opt, &stamp),
         step_timing(project, phase_opt),
         step_phase(project, phase_opt),
+        step_memory(project, phase_opt),
         step_archify(project, phase_opt, files),
         step_graphify(project, files),
     ];
