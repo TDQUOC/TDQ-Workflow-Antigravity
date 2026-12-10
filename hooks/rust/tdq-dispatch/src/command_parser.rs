@@ -1633,21 +1633,137 @@ fn mutates_outside_docs_from_cleaned(cleaned: &str) -> bool {
     })
 }
 
-/// Detect shell writes outside `docs/` completely (for `TDQ:APPROVE` guard).
-pub fn mutates_outside_docs_any(raw_cmd: &str) -> bool {
-    mutates_outside_docs_any_from_cleaned(&strip_powershell_herestrings(raw_cmd))
+fn workspace_root_prefixes(workspace_root: &std::path::Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let push_norm = |out: &mut Vec<String>, p: &std::path::Path| {
+        let s = p.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_string();
+        if !s.is_empty() && !out.iter().any(|x| x == &s) {
+            out.push(s);
+        }
+    };
+    push_norm(&mut out, workspace_root);
+    if let Ok(canon) = std::fs::canonicalize(workspace_root) {
+        push_norm(&mut out, &canon);
+    }
+    out
 }
 
-fn mutates_outside_docs_any_from_cleaned(cleaned: &str) -> bool {
+fn strip_ws_prefix_to_rel<'a>(norm: &'a str, prefixes: &[String]) -> Option<&'a str> {
+    for p in prefixes {
+        if cfg!(windows) {
+            let p_low = p.to_ascii_lowercase();
+            let n_low = norm.to_ascii_lowercase();
+            if n_low == p_low {
+                return Some("");
+            }
+            if n_low.starts_with(&format!("{}/", p_low)) {
+                return Some(&norm[p.len() + 1..]);
+            }
+        } else if norm == p {
+            return Some("");
+        } else if let Some(rest) = norm.strip_prefix(&format!("{}/", p)) {
+            return Some(rest);
+        }
+    }
+    None
+}
+
+fn resolve_target_rel_to_ws(tok: &str, cur_rel: Option<&str>, prefixes: &[String]) -> Option<String> {
+    if cur_rel == Some("__OUTSIDE__") {
+        return None;
+    }
+    let clean = tok.trim().trim_matches(|c| matches!(c, '\'' | '"'));
+    let slash = clean.replace('\\', "/");
+    let collapsed = collapse_path_token(&slash);
+    if let Some(rel) = strip_ws_prefix_to_rel(&collapsed, prefixes) {
+        return Some(collapse_path_token(rel));
+    }
+    let is_abs = collapsed.starts_with('/')
+        || (collapsed.len() >= 2 && collapsed.as_bytes()[1] == b':');
+    if is_abs {
+        return None;
+    }
+    let joined = match cur_rel {
+        Some(base) if !base.is_empty() => format!("{}/{}", base, slash),
+        _ => slash,
+    };
+    let norm = collapse_path_token(&joined);
+    if norm == ".." || norm.starts_with("../") {
+        None
+    } else {
+        Some(norm)
+    }
+}
+
+fn update_cd_rel(part: &str, cur_rel: &mut Option<String>, prefixes: &[String]) -> bool {
+    let toks = tokenize_command(part);
+    let cmd_toks = skip_command_wrappers(&toks);
+    let base = cmd_toks.first().map(|t| cmd_basename_no_exe(t)).unwrap_or_default();
+    if !matches!(base.as_str(), "cd" | "chdir" | "set-location" | "sl" | "pushd") {
+        return false;
+    }
+    let target = cmd_toks[1..]
+        .iter()
+        .find(|t| !t.starts_with('-') && !t.trim().is_empty());
+    match target {
+        None => *cur_rel = Some("__OUTSIDE__".to_string()),
+        Some(t) => match resolve_target_rel_to_ws(t, cur_rel.as_deref(), prefixes) {
+            Some(rel) if rel.is_empty() || rel == "." => *cur_rel = None,
+            Some(rel) => *cur_rel = Some(rel),
+            None => *cur_rel = Some("__OUTSIDE__".to_string()),
+        },
+    }
+    true
+}
+
+fn strip_ws_prefixes_in_segment(part: &str, prefixes: &[String]) -> String {
+    let mut s = part.replace('\\', "/");
+    for p in prefixes {
+        let with_slash = format!("{}/", p);
+        s = s.replace(&with_slash, "");
+    }
+    s
+}
+
+fn mutates_outside_docs_any_from_cleaned(cleaned: &str, ws: Option<&std::path::Path>) -> bool {
     static RE_DOCS: OnceLock<Regex> = OnceLock::new();
     let docs = compiled_regex(&RE_DOCS, r#"(?i-u)(?:^|[\s'"=])(?:\.[\\/])?docs[\\/]"#);
-    split_shell_segments(cleaned, false).iter().any(|part| {
-        (part_has_shell_mutator_depth(part, 0) && (!docs.is_match(part) || part.contains("..")))
-            || part_stdout_targets_depth(part, 0).iter().any(|t| {
-                let norm = collapse_path_token(t).to_ascii_lowercase();
-                !norm.starts_with("docs/")
-            })
-    })
+    let prefixes = ws.map(workspace_root_prefixes).unwrap_or_default();
+    let mut cur_rel: Option<String> = None;
+    for part in split_shell_segments(cleaned, false) {
+        let is_cd = ws.is_some() && update_cd_rel(&part, &mut cur_rel, &prefixes);
+        let redir_outside = part_stdout_targets_depth(&part, 0).iter().any(|t| {
+            if ws.is_some() {
+                resolve_target_rel_to_ws(t, cur_rel.as_deref(), &prefixes)
+                    .map(|r| r.to_ascii_lowercase())
+                    .is_none_or(|r| !r.starts_with("docs/"))
+            } else {
+                !collapse_path_token(t).to_ascii_lowercase().starts_with("docs/")
+            }
+        });
+        if redir_outside {
+            return true;
+        }
+        if is_cd || !part_has_shell_mutator_depth(&part, 0) {
+            continue;
+        }
+        let in_docs_cd = ws.is_some()
+            && cur_rel.as_deref().is_some_and(|r| {
+                let low = r.to_ascii_lowercase();
+                (low == "docs" || low.starts_with("docs/")) && !part.contains("..")
+            });
+        let norm_part = strip_ws_prefixes_in_segment(&part, &prefixes);
+        let has_docs = docs.is_match(&norm_part) && !norm_part.contains("..");
+        if !in_docs_cd && !has_docs {
+            return true;
+        }
+    }
+    false
+}
+
+/// Detect shell writes outside `docs/` completely (for `TDQ:APPROVE` guard).
+pub fn mutates_outside_docs_any(raw_cmd: &str) -> bool {
+    mutates_outside_docs_any_from_cleaned(&strip_powershell_herestrings(raw_cmd), None)
 }
 
 fn collapse_path_token(tok: &str) -> String {
@@ -1692,16 +1808,37 @@ fn collapse_cmd_paths(raw: &str) -> String {
     out
 }
 
-fn is_state_or_runtime_text(low: &str, seen_cd_tdq: bool, seen_cd_runtime: bool) -> bool {
-    seen_cd_runtime
+#[derive(Clone, Copy, Default)]
+struct CdProtectFlags {
+    tdq: bool,
+    runtime: bool,
+    memory: bool,
+}
+
+fn resolved_memory_home_low() -> Option<String> {
+    crate::storage::resolve_memory_home()
+        .map(|p| p.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+}
+
+fn is_state_or_runtime_text(low: &str, flags: CdProtectFlags, mem_home: Option<&str>) -> bool {
+    let mem_hit = mem_home.is_some_and(|m| low.contains(m));
+    flags.runtime
+        || flags.memory
+        || mem_hit
         || low.contains("docs/tdq/state.json")
         || low.contains("docs/tdq/state.md")
         || low.contains("docs/tdq/mcp-policy.json")
+        || low.contains("docs/tdq/memory")
+        || low.contains(".gemini/tdq-memory")
+        || low.contains("project-memory.json")
+        || low.contains("user-profile.json")
         || low.contains(".tdq-runtime")
-        || (seen_cd_tdq
+        || (flags.tdq
             && (low.contains("state.json")
                 || low.contains("state.md")
                 || low.contains("mcp-policy.json")
+                || low.contains("memory")
                 || low.contains("turn-meta-")
                 || low.contains("sessions.json")
                 || low.contains("turns-")
@@ -1723,7 +1860,8 @@ fn seg_has_state_write_op(collapsed_low: &str, cmd_toks: &[String]) -> bool {
     py_node.is_match(collapsed_low)
 }
 
-fn mutates_tdq_state_depth(raw_cmd: &str, depth: usize, cd_flags: &mut (bool, bool)) -> bool {
+fn mutates_tdq_state_depth(raw_cmd: &str, depth: usize, flags: &mut CdProtectFlags) -> bool {
+    let mem_home = resolved_memory_home_low();
     for raw_seg in split_shell_segments(raw_cmd, true) {
         let collapsed = collapse_cmd_paths(&raw_seg);
         let low = collapsed.to_ascii_lowercase();
@@ -1732,21 +1870,27 @@ fn mutates_tdq_state_depth(raw_cmd: &str, depth: usize, cd_flags: &mut (bool, bo
         let base = cmd_toks.first().map(|t| cmd_basename_no_exe(t)).unwrap_or_default();
         if matches!(base.as_str(), "cd" | "chdir" | "set-location" | "sl" | "pushd") {
             if low.contains(".tdq-runtime") {
-                cd_flags.0 = true;
-                cd_flags.1 = true;
+                flags.tdq = true;
+                flags.runtime = true;
+            } else if low.contains("docs/tdq/memory")
+                || low.contains(".gemini/tdq-memory")
+                || mem_home.as_deref().is_some_and(|m| low.contains(m))
+            {
+                flags.tdq = true;
+                flags.memory = true;
             } else if low.contains("docs/tdq") {
-                cd_flags.0 = true;
+                flags.tdq = true;
             }
         }
         let redir_hit = part_stdout_targets_depth(&collapsed, 0)
             .iter()
-            .any(|t| is_state_or_runtime_text(&collapse_path_token(t).to_ascii_lowercase(), cd_flags.0, cd_flags.1));
-        if redir_hit || (is_state_or_runtime_text(&low, cd_flags.0, cd_flags.1) && seg_has_state_write_op(&low, cmd_toks)) {
+            .any(|t| is_state_or_runtime_text(&collapse_path_token(t).to_ascii_lowercase(), *flags, mem_home.as_deref()));
+        if redir_hit || (is_state_or_runtime_text(&low, *flags, mem_home.as_deref()) && seg_has_state_write_op(&low, cmd_toks)) {
             return true;
         }
         if depth < 4 && extract_shell_subcommands(&raw_seg).iter().any(|sub| {
-            let mut inner_cd = *cd_flags;
-            mutates_tdq_state_depth(sub, depth + 1, &mut inner_cd)
+            let mut inner = *flags;
+            mutates_tdq_state_depth(sub, depth + 1, &mut inner)
         }) {
             return true;
         }
@@ -1754,11 +1898,11 @@ fn mutates_tdq_state_depth(raw_cmd: &str, depth: usize, cd_flags: &mut (bool, bo
     false
 }
 
-/// Detect direct shell writes targeting `docs/tdq/state.json`, `STATE.md`, or `.tdq-runtime/`.
+/// Detect direct shell writes targeting `docs/tdq/state.json`, `STATE.md`, `.tdq-runtime/`, or memory stores.
 pub fn mutates_tdq_state(raw_cmd: &str) -> bool {
     let cleaned = strip_powershell_herestrings(raw_cmd);
-    let mut cd_flags = (false, false);
-    mutates_tdq_state_depth(&cleaned, 0, &mut cd_flags)
+    let mut flags = CdProtectFlags::default();
+    mutates_tdq_state_depth(&cleaned, 0, &mut flags)
 }
 
 fn branch_candidates_from_git(args: &[String]) -> Vec<String> {
@@ -2053,8 +2197,8 @@ impl ParsedCommand {
     }
 
     pub fn mutates_tdq_state(&self) -> bool {
-        let mut cd_flags = (false, false);
-        mutates_tdq_state_depth(&self.cleaned, 0, &mut cd_flags)
+        let mut flags = CdProtectFlags::default();
+        mutates_tdq_state_depth(&self.cleaned, 0, &mut flags)
     }
 
     pub fn mutates_outside_docs(&self) -> bool {
@@ -2062,7 +2206,11 @@ impl ParsedCommand {
     }
 
     pub fn mutates_outside_docs_any(&self) -> bool {
-        mutates_outside_docs_any_from_cleaned(&self.cleaned)
+        mutates_outside_docs_any_from_cleaned(&self.cleaned, None)
+    }
+
+    pub fn mutates_outside_docs_any_in_ws(&self, workspace_root: &std::path::Path) -> bool {
+        mutates_outside_docs_any_from_cleaned(&self.cleaned, Some(workspace_root))
     }
 
     pub fn is_graphify_shell_query(&self) -> Option<String> {
@@ -2728,5 +2876,22 @@ mod tests {
         ] {
             assert!(!has_preapprove_shell_bypass(safe), "false positive bypass for: {safe}");
         }
+    }
+
+    #[test]
+    fn test_mutates_outside_docs_any_in_ws_and_memory_lock() {
+        let ws = std::env::temp_dir().join(format!("tdq_cp_ws_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ws);
+        std::fs::create_dir_all(ws.join("docs/tdq/artifacts/req-1")).unwrap();
+        let abs_ok = format!("echo ok > {}/docs/tdq/artifacts/req-1/out.json", ws.display());
+        assert!(!ParsedCommand::parse(&abs_ok).mutates_outside_docs_any_in_ws(&ws));
+        assert!(!ParsedCommand::parse("cd docs/tdq/artifacts/req-1 && echo ok > out.json").mutates_outside_docs_any_in_ws(&ws));
+        assert!(ParsedCommand::parse("cd docs/tdq/artifacts/req-1 && echo x > ../../../../src/evil.py").mutates_outside_docs_any_in_ws(&ws));
+        assert!(ParsedCommand::parse("echo x > src/evil.py").mutates_outside_docs_any_in_ws(&ws));
+
+        assert!(ParsedCommand::parse("echo '{}' > docs/tdq/memory/project-memory.json").mutates_tdq_state());
+        assert!(ParsedCommand::parse("cd docs/tdq/memory && echo '{}' > notes.json").mutates_tdq_state());
+        assert!(ParsedCommand::parse("rm -f ~/.gemini/tdq-memory/user-profile.json").mutates_tdq_state());
+        let _ = std::fs::remove_dir_all(&ws);
     }
 }

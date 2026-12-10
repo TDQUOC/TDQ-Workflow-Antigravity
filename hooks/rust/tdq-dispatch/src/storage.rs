@@ -36,6 +36,14 @@ pub struct TdqState {
     pub downgrade_locked: Option<bool>,
     pub plan_descriptor: Option<Value>,
     pub quick_descriptor: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_persona: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secondary_lenses: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin_domain_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain_source: Option<String>,
     pub updated_at: Option<String>,
 }
 
@@ -343,6 +351,118 @@ pub struct TurnMeta {
     pub git_grants: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_ui_call: Option<PendingUiCall>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_hat_req: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_hat_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_lens_sig: Option<String>,
+}
+
+/// Compute active Two-Hat consulting vs execution posture from TDQ state.
+pub fn compute_hat(state: &TdqState) -> &'static str {
+    if matches!(effective_phase(state), "analyze" | "spec") || cong_dang_cho(state).is_some() {
+        "CONSULT"
+    } else {
+        "GON"
+    }
+}
+
+/// Render `<domain>` or `<domain>:<persona>` active expert lens identifier.
+pub fn format_active_lens(state: &TdqState) -> String {
+    let domain = state
+        .domain_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("code-build");
+    let persona = state
+        .active_persona
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    match persona {
+        Some(p) if !p.eq_ignore_ascii_case(domain) => format!("{}:{}", domain, p),
+        _ => domain.to_string(),
+    }
+}
+
+/// Build latch comparison signature including domain, persona, and secondary lenses.
+pub fn active_lens_sig(state: &TdqState) -> String {
+    let base = format_active_lens(state);
+    let secs: Vec<&str> = state
+        .secondary_lenses
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if secs.is_empty() {
+        base
+    } else {
+        format!("{}|{}", base, secs.join(","))
+    }
+}
+
+fn expand_home_with<F: Fn(&str) -> Option<String>>(raw: &str, get_env: &F) -> PathBuf {
+    let home = if cfg!(windows) {
+        get_env("USERPROFILE").or_else(|| get_env("HOME"))
+    } else {
+        get_env("HOME").or_else(|| get_env("USERPROFILE"))
+    }
+    .map(|s| s.trim().to_string())
+    .filter(|s| !s.is_empty());
+    if raw == "~" {
+        if let Some(h) = home {
+            return PathBuf::from(h);
+        }
+    } else if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
+        if let Some(h) = home {
+            return PathBuf::from(h).join(rest);
+        }
+    }
+    PathBuf::from(raw)
+}
+
+/// Resolve TDQ long-term user memory directory with explicit env lookup closure.
+pub fn resolve_memory_home_with<F: Fn(&str) -> Option<String>>(get_env: F) -> Option<PathBuf> {
+    if let Some(explicit) = get_env("TDQ_MEMORY_DIR")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
+        return Some(expand_home_with(&explicit, &get_env));
+    }
+    if get_env("TDQ_KHONG_CHAM_MAY").is_some_and(|v| v.trim() == "1") {
+        return None;
+    }
+    if let Some(cfg) = get_env("GEMINI_CONFIG_DIR")
+        .map(|s| s.trim().trim_end_matches(['/', '\\']).to_string())
+        .filter(|s| !s.is_empty())
+    {
+        let base = expand_home_with(&cfg, &get_env);
+        let root = if base
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case("config"))
+        {
+            base.parent().map(Path::to_path_buf).unwrap_or(base)
+        } else {
+            base
+        };
+        return Some(root.join("tdq-memory"));
+    }
+    let home = if cfg!(windows) {
+        get_env("USERPROFILE").or_else(|| get_env("HOME"))
+    } else {
+        get_env("HOME").or_else(|| get_env("USERPROFILE"))
+    }
+    .map(|s| s.trim().to_string())
+    .filter(|s| !s.is_empty())?;
+    Some(PathBuf::from(home).join(".gemini").join("tdq-memory"))
+}
+
+/// Resolve TDQ long-term user memory directory using process environment variables.
+pub fn resolve_memory_home() -> Option<PathBuf> {
+    resolve_memory_home_with(|k| std::env::var(k).ok())
 }
 
 /// Per-session weighted burden checkpoint (`checkpoint-<sid>.json`).
@@ -1608,6 +1728,56 @@ mod tests {
         assert_eq!(tick.dod_done_count, 1);
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_compute_hat_and_resolve_memory_home() {
+        let mut st = TdqState {
+            active_request: Some("req-hat".to_string()),
+            lane: Some("full".to_string()),
+            phase: Some("analyze".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(compute_hat(&st), "CONSULT");
+        st.phase = Some("spec".to_string());
+        assert_eq!(compute_hat(&st), "CONSULT");
+        st.phase = Some("implement".to_string());
+        assert_eq!(compute_hat(&st), "CONSULT"); // awaiting spec_approved
+        st.spec_approved = Some(true);
+        st.plan_approved = Some(true);
+        assert_eq!(compute_hat(&st), "GON");
+
+        st.domain_id = Some("security".to_string());
+        st.active_persona = Some("sec-auditor".to_string());
+        st.secondary_lenses = vec!["devops".to_string()];
+        assert_eq!(format_active_lens(&st), "security:sec-auditor");
+        assert_eq!(active_lens_sig(&st), "security:sec-auditor|devops");
+
+        let from_explicit = resolve_memory_home_with(|k| match k {
+            "TDQ_MEMORY_DIR" => Some("/custom/mem".to_string()),
+            "TDQ_KHONG_CHAM_MAY" => Some("1".to_string()),
+            _ => None,
+        });
+        assert_eq!(from_explicit, Some(PathBuf::from("/custom/mem")));
+
+        let blocked = resolve_memory_home_with(|k| match k {
+            "TDQ_KHONG_CHAM_MAY" => Some("1".to_string()),
+            "HOME" => Some("/home/u".to_string()),
+            _ => None,
+        });
+        assert_eq!(blocked, None);
+
+        let from_gem = resolve_memory_home_with(|k| match k {
+            "GEMINI_CONFIG_DIR" => Some("/home/u/.gemini/config/".to_string()),
+            _ => None,
+        });
+        assert_eq!(from_gem, Some(PathBuf::from("/home/u/.gemini/tdq-memory")));
+
+        let from_home = resolve_memory_home_with(|k| match k {
+            "HOME" => Some("/home/u".to_string()),
+            _ => None,
+        });
+        assert_eq!(from_home, Some(PathBuf::from("/home/u/.gemini/tdq-memory")));
     }
 
     #[test]
