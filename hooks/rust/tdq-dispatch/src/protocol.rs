@@ -311,33 +311,23 @@ impl HookDecision {
             })
             .to_string();
         }
-        if let Some(steps) = &self.inject_steps {
-            let ctx = steps
+        self.build_claude_inject_and_overwrite(event_name)
+            .unwrap_or_else(|| "{}".to_string())
+    }
+
+    fn build_claude_inject_and_overwrite(&self, event_name: &str) -> Option<String> {
+        let ctx_opt = self.inject_steps.as_ref().and_then(|steps| {
+            let joined = steps
                 .iter()
                 .map(|s| s.system_message.system_message.as_str())
                 .collect::<Vec<_>>()
                 .join("\n");
-            if !ctx.trim().is_empty() {
-                let mut hso = serde_json::Map::new();
-                hso.insert("hookEventName".to_string(), Value::String(event_name.to_string()));
-                if event_name == "PreToolUse" && !self.omit_permission_decision {
-                    hso.insert("permissionDecision".to_string(), Value::String("allow".to_string()));
-                    hso.insert(
-                        "permissionDecisionReason".to_string(),
-                        Value::String("TDQ: a reminder, not a block.".to_string()),
-                    );
-                }
-                hso.insert("additionalContext".to_string(), Value::String(ctx));
-                return Value::Object(
-                    [("hookSpecificOutput".to_string(), Value::Object(hso))]
-                        .into_iter()
-                        .collect(),
-                )
-                .to_string();
-            }
-        }
-        if let Some(ov) = &self.overwrite {
-            if event_name == "PreToolUse" {
+            (!joined.trim().is_empty()).then_some(joined)
+        });
+        let updated_opt = (event_name == "PreToolUse")
+            .then_some(self.overwrite.as_ref())
+            .flatten()
+            .map(|ov| {
                 let mut updated = ov.clone();
                 if let Some(cmd_line) = ov.get("CommandLine").and_then(|v| v.as_str()) {
                     if let Some(map) = updated.as_object_mut() {
@@ -345,17 +335,34 @@ impl HookDecision {
                             .or_insert_with(|| Value::String(cmd_line.to_string()));
                     }
                 }
-                return serde_json::json!({
-                    "hookSpecificOutput": {
-                        "hookEventName": "PreToolUse",
-                        "permissionDecision": "allow",
-                        "updatedInput": updated,
-                    }
-                })
-                .to_string();
-            }
+                updated
+            });
+        if ctx_opt.is_none() && updated_opt.is_none() {
+            return None;
         }
-        "{}".to_string()
+        let mut hso = serde_json::Map::new();
+        hso.insert("hookEventName".to_string(), Value::String(event_name.to_string()));
+        let allow_from_ctx =
+            ctx_opt.is_some() && event_name == "PreToolUse" && !self.omit_permission_decision;
+        if updated_opt.is_some() || allow_from_ctx {
+            hso.insert("permissionDecision".to_string(), Value::String("allow".to_string()));
+        }
+        if allow_from_ctx {
+            hso.insert(
+                "permissionDecisionReason".to_string(),
+                Value::String("TDQ: a reminder, not a block.".to_string()),
+            );
+        }
+        if let Some(ctx) = ctx_opt {
+            hso.insert("additionalContext".to_string(), Value::String(ctx));
+        }
+        if let Some(updated) = updated_opt {
+            hso.insert("updatedInput".to_string(), updated);
+        }
+        Some(
+            Value::Object([("hookSpecificOutput".to_string(), Value::Object(hso))].into_iter().collect())
+                .to_string(),
+        )
     }
 
     /// Serialize response according to selected host protocol (`Agy` or `Claude`).
@@ -1035,5 +1042,29 @@ mod tests {
             cl_nd["hookSpecificOutput"]["additionalContext"],
             "[TDQ:ASK] soft remind"
         );
+    }
+
+    #[test]
+    fn test_protocol_to_claude_json_merges_inject_steps_and_overwrite() {
+        let dec = HookDecision::allow_inject("[TDQ:CONSULT | lens=security:appsec]")
+            .with_overwrite(serde_json::json!({ "CommandLine": "rtk git diff" }));
+        let cl: Value = serde_json::from_str(&dec.to_claude_json("PreToolUse")).unwrap();
+        let hso = &cl["hookSpecificOutput"];
+        assert_eq!(hso["hookEventName"], "PreToolUse");
+        assert_eq!(hso["permissionDecision"], "allow");
+        assert_eq!(
+            hso["additionalContext"],
+            "[TDQ:CONSULT | lens=security:appsec]"
+        );
+        assert_eq!(hso["updatedInput"]["CommandLine"], "rtk git diff");
+        assert_eq!(hso["updatedInput"]["command"], "rtk git diff");
+
+        let with_reason = HookDecision::inject("[TDQ:NEXT] r", None)
+            .with_overwrite(serde_json::json!({ "command": "rtk status" }));
+        let cl2: Value = serde_json::from_str(&with_reason.to_claude_json("PreToolUse")).unwrap();
+        let hso2 = &cl2["hookSpecificOutput"];
+        assert_eq!(hso2["permissionDecision"], "allow");
+        assert_eq!(hso2["additionalContext"], "[TDQ:NEXT] r");
+        assert_eq!(hso2["updatedInput"]["command"], "rtk status");
     }
 }

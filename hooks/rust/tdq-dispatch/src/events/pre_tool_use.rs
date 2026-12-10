@@ -197,46 +197,34 @@ fn is_scoped_artifact_role(role: &str) -> bool {
     )
 }
 
+fn active_artifact_slug(state: &TdqState) -> Option<&str> {
+    let slug = state.active_request.as_deref().unwrap_or("").trim();
+    let valid = !slug.is_empty()
+        && !slug.contains("..")
+        && slug.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    valid.then_some(slug)
+}
+
 fn is_investigation_artifact_target(raw_target: &str, workspace_root: &Path, role: &str) -> bool {
     let clean_target = raw_target.strip_prefix(r"\\?\").unwrap_or(raw_target);
     if !is_scoped_artifact_role(role) || clean_target.trim().is_empty() || clean_target.contains('\0') {
         return false;
     }
-    let bytes = clean_target.as_bytes();
-    let after_drive = if bytes.len() >= 2 && bytes[1] == b':' {
-        &clean_target[2..]
-    } else {
-        clean_target
-    };
-    if after_drive.contains(':')
-        || Path::new(clean_target)
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-    {
+    let after_drive = if clean_target.as_bytes().get(1) == Some(&b':') { &clean_target[2..] } else { clean_target };
+    if after_drive.contains(':') || Path::new(clean_target).components().any(|c| matches!(c, std::path::Component::ParentDir)) {
         return false;
     }
     let Some(state) = read_tdq_state(workspace_root) else {
         return false;
     };
-    let slug = state.active_request.as_deref().unwrap_or("").trim();
-    if slug.is_empty()
-        || slug.contains("..")
-        || !slug
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-    {
+    let Some(slug) = active_artifact_slug(&state) else {
         return false;
-    }
+    };
     let Some(rel) = resolve_rel_in_project(clean_target, workspace_root) else {
         return false;
     };
     let fname = rel.rsplit('/').next().unwrap_or(&rel).to_ascii_lowercase();
-    let ext_art = fname.ends_with(".md")
-        || fname.ends_with(".json")
-        || fname.ends_with(".jsonl")
-        || fname.ends_with(".txt");
-    if !ext_art
-        || fname.starts_with("evidence")
+    if fname.starts_with("evidence")
         || ((fname.starts_with("trial_") || fname.starts_with("rec_")) && fname.ends_with(".json"))
     {
         return false;
@@ -245,7 +233,7 @@ fn is_investigation_artifact_target(raw_target: &str, workspace_root: &Path, rol
     let slug_cmp = if cfg!(windows) { slug.to_ascii_lowercase() } else { slug.to_string() };
     let art_prefix = format!("docs/tdq/artifacts/{}/", slug_cmp);
     if rel_cmp.starts_with(&art_prefix) && rel_cmp.len() > art_prefix.len() {
-        return true;
+        return domain_allows_subagent_artifact_ext(workspace_root, &state, &fname);
     }
     if fname.ends_with(".md") {
         if let Some(tail) = rel_cmp.strip_prefix("docs/tdq/research/") {
@@ -292,6 +280,33 @@ fn is_qc_report_target(raw_target: &str, workspace_root: &Path) -> bool {
     low.starts_with("docs/tdq/qc/") && low.ends_with(".md")
 }
 
+fn path_is_under_dir(candidate: &Path, root: &Path) -> bool {
+    let norm_s = |p: &Path| {
+        normalize_lexical(p)
+            .to_string_lossy()
+            .replace('\\', "/")
+            .trim_end_matches('/')
+            .to_ascii_lowercase()
+    };
+    let mut roots = vec![norm_s(root)];
+    if let Some(canon_root) = canonical_or_ancestor(root) {
+        let cr = canon_root.trim_end_matches('/').to_ascii_lowercase();
+        if !cr.is_empty() && !roots.contains(&cr) {
+            roots.push(cr);
+        }
+    }
+    let mut cands = vec![norm_s(candidate)];
+    if let Some(canon_cand) = canonical_or_ancestor(candidate) {
+        let cc = canon_cand.trim_end_matches('/').to_ascii_lowercase();
+        if !cc.is_empty() && !cands.contains(&cc) {
+            cands.push(cc);
+        }
+    }
+    roots.iter().any(|r| {
+        !r.is_empty() && cands.iter().any(|c| c == r || c.starts_with(&format!("{}/", r)))
+    })
+}
+
 fn is_protected_state_norm(norm_low: &str) -> bool {
     norm_low == "docs/tdq/state.json"
         || norm_low.ends_with("/docs/tdq/state.json")
@@ -299,6 +314,14 @@ fn is_protected_state_norm(norm_low: &str) -> bool {
         || norm_low.ends_with("/docs/tdq/state.md")
         || norm_low == "docs/tdq/mcp-policy.json"
         || norm_low.ends_with("/docs/tdq/mcp-policy.json")
+        || norm_low == "docs/tdq/memory"
+        || norm_low.starts_with("docs/tdq/memory/")
+        || norm_low.ends_with("/docs/tdq/memory")
+        || norm_low.contains("/docs/tdq/memory/")
+        || norm_low == ".gemini/tdq-memory"
+        || norm_low.starts_with(".gemini/tdq-memory/")
+        || norm_low.ends_with("/.gemini/tdq-memory")
+        || norm_low.contains("/.gemini/tdq-memory/")
         || norm_low == ".tdq-runtime"
         || norm_low.starts_with(".tdq-runtime/")
         || norm_low.ends_with("/.tdq-runtime")
@@ -316,6 +339,9 @@ fn is_state_target(raw_target: &str, workspace_root: &Path) -> bool {
     } else {
         workspace_root.join(raw_target)
     };
+    if crate::storage::resolve_memory_home().is_some_and(|mem| path_is_under_dir(&abs_raw, &mem)) {
+        return true;
+    }
     let lex = normalize_lexical(&abs_raw);
     let lex_low = lex.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
     if is_protected_state_norm(&lex_low) || (!raw_low.contains("..") && is_protected_state_norm(&raw_low)) {
@@ -356,7 +382,29 @@ fn strip_brain_prefix<'a>(norm_target: &'a str, norm_brain: &str) -> Option<&'a 
     }
 }
 
-fn is_swarm_plan_json_target(raw_target: &str) -> bool {
+fn has_brain_ext(name: &str, allowed: &[&str]) -> bool {
+    let Some((stem, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    !stem.trim().is_empty() && !stem.starts_with('.') && allowed.iter().any(|e| ext.eq_ignore_ascii_case(e))
+}
+
+fn is_allowed_brain_rel_segs(segs: &[&str]) -> bool {
+    if segs.is_empty() || matches!(segs[0], "" | "." | "..") {
+        return false;
+    }
+    match segs.len() {
+        2 => has_brain_ext(segs[1], &["md", "html", "json", "svg", "png"]),
+        3 => segs[1] == "scratch" && has_brain_ext(segs[2], &["md", "html", "json", "jsonl", "txt", "csv", "svg", "png"]),
+        4 => segs[1] == ".system_generated" && segs[2] == "swarm" && segs[3] == "plan.json",
+        _ => false,
+    }
+}
+
+fn is_agy_brain_artifact_target(raw_target: &str, role_opt: Option<&str>) -> bool {
+    if role_opt.is_some() {
+        return false;
+    }
     let clean = raw_target.strip_prefix(r"\\?\").unwrap_or(raw_target);
     if clean.trim().is_empty() || clean.contains('\0') || (!cfg!(windows) && clean.contains('\\')) {
         return false;
@@ -392,11 +440,7 @@ fn is_swarm_plan_json_target(raw_target: &str) -> bool {
         return false;
     };
     let segs: Vec<&str> = rest.split('/').collect();
-    segs.len() == 4
-        && !matches!(segs[0], "" | "." | "..")
-        && segs[1] == ".system_generated"
-        && segs[2] == "swarm"
-        && segs[3] == "plan.json"
+    is_allowed_brain_rel_segs(&segs)
 }
 
 fn tdq_log_enabled() -> bool {
@@ -408,13 +452,17 @@ pub(crate) static EMBEDDED_MCP_POLICY_JSON: &str =
 
 pub(crate) static EMBEDDED_DOMAIN_PACKS: &[&str] = &[
     include_str!("../../../../../scripts/defaults/domains/code-build.json"),
-    include_str!("../../../../../scripts/defaults/domains/research-rca.json"),
+    include_str!("../../../../../scripts/defaults/domains/data-analytics.json"),
+    include_str!("../../../../../scripts/defaults/domains/deep-research.json"),
+    include_str!("../../../../../scripts/defaults/domains/designer.json"),
+    include_str!("../../../../../scripts/defaults/domains/security.json"),
+    include_str!("../../../../../scripts/defaults/domains/cto.json"),
+    include_str!("../../../../../scripts/defaults/domains/devops.json"),
     include_str!("../../../../../scripts/defaults/domains/pm-ba-content.json"),
     include_str!("../../../../../scripts/defaults/domains/ops-checklist.json"),
-    include_str!("../../../../../scripts/defaults/domains/security.json"),
-    include_str!("../../../../../scripts/defaults/domains/devops.json"),
-    include_str!("../../../../../scripts/defaults/domains/designer.json"),
-    include_str!("../../../../../scripts/defaults/domains/cto.json"),
+    include_str!("../../../../../scripts/defaults/domains/ai-ml.json"),
+    include_str!("../../../../../scripts/defaults/domains/finance-quant.json"),
+    include_str!("../../../../../scripts/defaults/domains/hardware-iot.json"),
 ];
 
 const DESTRUCTIVE_VERBS: &[&str] = &[
@@ -788,14 +836,44 @@ fn read_p1_zero_downgrade_enabled(workspace_root: &Path) -> bool {
     true
 }
 
-pub(crate) fn merge_domain_pack_obj(
+fn is_valid_pack_field(key: &str, v: &Value) -> bool {
+    let is_str_list = |x: &Value| x.as_array().is_some_and(|a| a.iter().all(Value::is_string));
+    let is_nonempty_str = |x: &Value| x.as_str().is_some_and(|s| !s.trim().is_empty());
+    let is_enum = |x: &Value, allowed: &[&str]| {
+        x.as_str()
+            .map(str::trim)
+            .is_some_and(|s| allowed.iter().any(|a| s.eq_ignore_ascii_case(a)))
+    };
+    match key {
+        "schema_version" => v.as_i64().is_some_and(|n| n >= 1),
+        "domain_id" | "persona_title" | "mandate" => is_nonempty_str(v),
+        "title" => v.is_string(),
+        "default_work_kind" => is_enum(v, &["build", "investigate"]),
+        "allow_downgrade" | "escalate_on_code_edit" => v.is_boolean(),
+        "preferred_lane" => is_enum(v, &["quick", "full"]),
+        "default_muc_qc" => is_enum(v, &["lite", "standard", "full", "ultra", "off"]),
+        "preferred_skills"
+        | "keywords_en"
+        | "keywords_vi_ascii"
+        | "aliases"
+        | "methodology"
+        | "diagnostic_probes"
+        | "anti_shortcuts" => is_str_list(v),
+        "priority" => v.as_i64().is_some(),
+        "deliverable_shape" | "qc_profile" | "artifact_exec_policy" => v.is_object(),
+        _ => true,
+    }
+}
+
+fn merge_domain_pack_obj_with_aliases(
     packs: &mut std::collections::HashMap<String, serde_json::Map<String, Value>>,
     val: &Value,
+    aliases: Option<&std::collections::HashMap<String, String>>,
 ) {
     let Some(obj) = val.as_object() else {
         return;
     };
-    let Some(did) = obj
+    let Some(raw_did) = obj
         .get("domain_id")
         .and_then(|v| v.as_str())
         .map(str::trim)
@@ -803,20 +881,13 @@ pub(crate) fn merge_domain_pack_obj(
     else {
         return;
     };
-    if let Some(esc) = obj.get("escalate_on_code_edit") {
-        if !esc.is_boolean() {
-            return;
-        }
+    if !obj.iter().all(|(k, v)| is_valid_pack_field(k, v)) {
+        return;
     }
-    if let Some(wk) = obj.get("default_work_kind") {
-        let valid_wk = wk
-            .as_str()
-            .map(str::trim)
-            .is_some_and(|s| s.eq_ignore_ascii_case("build") || s.eq_ignore_ascii_case("investigate"));
-        if !valid_wk {
-            return;
-        }
-    }
+    let did = aliases
+        .and_then(|m| m.get(&raw_did.to_ascii_lowercase()))
+        .map(String::as_str)
+        .unwrap_or(raw_did);
     let entry = packs.entry(did.to_string()).or_default();
     for (k, v) in obj {
         entry.insert(k.clone(), v.clone());
@@ -824,9 +895,17 @@ pub(crate) fn merge_domain_pack_obj(
     entry.insert("domain_id".to_string(), Value::String(did.to_string()));
 }
 
-pub(crate) fn merge_domain_pack_dir(
+pub(crate) fn merge_domain_pack_obj(
+    packs: &mut std::collections::HashMap<String, serde_json::Map<String, Value>>,
+    val: &Value,
+) {
+    merge_domain_pack_obj_with_aliases(packs, val, None);
+}
+
+fn merge_domain_pack_dir_with_aliases(
     dir: &Path,
     packs: &mut std::collections::HashMap<String, serde_json::Map<String, Value>>,
+    aliases: Option<&std::collections::HashMap<String, String>>,
 ) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -839,9 +918,124 @@ pub(crate) fn merge_domain_pack_dir(
     paths.sort();
     for path in paths {
         if let Ok(Some(val)) = read_json_object(&path) {
-            merge_domain_pack_obj(packs, &val);
+            merge_domain_pack_obj_with_aliases(packs, &val, aliases);
         }
     }
+}
+
+pub(crate) fn merge_domain_pack_dir(
+    dir: &Path,
+    packs: &mut std::collections::HashMap<String, serde_json::Map<String, Value>>,
+) {
+    merge_domain_pack_dir_with_aliases(dir, packs, None);
+}
+
+fn embedded_domain_packs_cache() -> &'static std::collections::HashMap<String, serde_json::Map<String, Value>> {
+    static CACHE: std::sync::OnceLock<std::collections::HashMap<String, serde_json::Map<String, Value>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        let mut packs = std::collections::HashMap::new();
+        for raw in EMBEDDED_DOMAIN_PACKS {
+            if let Ok(val) = serde_json::from_str::<Value>(raw) {
+                merge_domain_pack_obj(&mut packs, &val);
+            }
+        }
+        packs
+    })
+}
+
+fn build_domain_alias_map(
+    packs: &std::collections::HashMap<String, serde_json::Map<String, Value>>,
+) -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    let mut keys: Vec<&String> = packs.keys().collect();
+    keys.sort();
+    for did in keys {
+        if let Some(arr) = packs.get(did).and_then(|p| p.get("aliases")).and_then(|v| v.as_array()) {
+            for item in arr {
+                if let Some(a) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    let low = a.to_ascii_lowercase();
+                    if !packs.contains_key(&low) {
+                        out.entry(low).or_insert_with(|| did.clone());
+                    }
+                }
+            }
+        }
+    }
+    if packs.contains_key("deep-research") && !packs.contains_key("research-rca") {
+        out.entry("research-rca".to_string()).or_insert_with(|| "deep-research".to_string());
+    }
+    for did in packs.keys() {
+        out.insert(did.to_ascii_lowercase(), did.clone());
+    }
+    out
+}
+
+fn load_merged_domain_packs(
+    workspace_root: &Path,
+) -> (
+    std::collections::HashMap<String, serde_json::Map<String, Value>>,
+    std::collections::HashMap<String, String>,
+) {
+    let mut packs = embedded_domain_packs_cache().clone();
+    if std::env::var("TDQ_DEV_REPO").as_deref() == Ok("1") {
+        merge_domain_pack_dir(&workspace_root.join("scripts").join("defaults").join("domains"), &mut packs);
+        if packs.get("deep-research").and_then(|p| p.get("aliases")).and_then(|v| v.as_array()).is_some_and(|a| {
+            a.iter().any(|x| x.as_str().is_some_and(|s| s.trim().eq_ignore_ascii_case("research-rca")))
+        }) {
+            packs.remove("research-rca");
+        }
+    }
+    let aliases = build_domain_alias_map(&packs);
+    merge_domain_pack_dir_with_aliases(
+        &workspace_root.join("docs").join("tdq").join("domains"),
+        &mut packs,
+        Some(&aliases),
+    );
+    (packs, aliases)
+}
+
+fn pack_allows_artifact_ext(pack: &serde_json::Map<String, Value>, ext_dot: &str) -> bool {
+    let Some(exts) = pack
+        .get("artifact_exec_policy")
+        .and_then(|v| v.get("allowed_extensions"))
+        .and_then(|v| v.as_array())
+    else {
+        return matches!(ext_dot, ".md" | ".json" | ".jsonl" | ".txt");
+    };
+    let has = |e: &str| exts.iter().any(|x| x.as_str().is_some_and(|s| s.trim().eq_ignore_ascii_case(e)));
+    has(ext_dot)
+        || (ext_dot == ".css" && has(".html"))
+        || (ext_dot == ".tsv" && has(".csv"))
+        || (ext_dot == ".png" && has(".svg"))
+}
+
+fn domain_allows_subagent_artifact_ext(workspace_root: &Path, state: &TdqState, fname_low: &str) -> bool {
+    let Some((_, ext)) = fname_low.rsplit_once('.') else {
+        return false;
+    };
+    let ext_dot = format!(".{}", ext);
+    let raw_did = state.domain_id.as_deref().map(str::trim).unwrap_or("");
+    if raw_did.is_empty() {
+        return matches!(ext_dot.as_str(), ".md" | ".json" | ".jsonl" | ".txt");
+    }
+    let (packs, aliases) = load_merged_domain_packs(workspace_root);
+    let mut lookup = aliases.get(&raw_did.to_ascii_lowercase()).map(String::as_str).unwrap_or(raw_did);
+    if !packs.contains_key(lookup) {
+        if let Some(orig) = state.origin_domain_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            lookup = aliases.get(&orig.to_ascii_lowercase()).map(String::as_str).unwrap_or(orig);
+        }
+    }
+    if let Some(pack) = packs.get(lookup) {
+        return pack_allows_artifact_ext(pack, &ext_dot);
+    }
+    if raw_did.starts_with("custom:") {
+        return matches!(
+            ext_dot.as_str(),
+            ".md" | ".json" | ".jsonl" | ".txt" | ".py" | ".sql" | ".html" | ".css" | ".csv" | ".tsv" | ".svg" | ".png"
+        );
+    }
+    matches!(ext_dot.as_str(), ".md" | ".json" | ".jsonl" | ".txt")
 }
 
 fn domain_requires_code_escalation(workspace_root: &Path, domain_id: &str) -> bool {
@@ -849,29 +1043,12 @@ fn domain_requires_code_escalation(workspace_root: &Path, domain_id: &str) -> bo
     if did.is_empty() {
         return false;
     }
-    let mut packs: std::collections::HashMap<String, serde_json::Map<String, Value>> =
-        std::collections::HashMap::new();
-    for raw in EMBEDDED_DOMAIN_PACKS {
-        if let Ok(val) = serde_json::from_str::<Value>(raw) {
-            merge_domain_pack_obj(&mut packs, &val);
-        }
-    }
-    merge_domain_pack_dir(
-        &workspace_root.join("scripts").join("defaults").join("domains"),
-        &mut packs,
-    );
-    merge_domain_pack_dir(
-        &workspace_root.join("docs").join("tdq").join("domains"),
-        &mut packs,
-    );
-    let Some(pack) = packs.get(did) else {
+    let (packs, aliases) = load_merged_domain_packs(workspace_root);
+    let resolved = aliases.get(&did.to_ascii_lowercase()).map(String::as_str).unwrap_or(did);
+    let Some(pack) = packs.get(resolved) else {
         return false;
     };
-    if pack
-        .get("escalate_on_code_edit")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
-    {
+    if pack.get("escalate_on_code_edit").and_then(|v| v.as_bool()).unwrap_or(false) {
         return true;
     }
     pack.get("default_work_kind")
@@ -920,7 +1097,7 @@ pub(crate) fn check_p1_zero_downgrade_guard(
         sid,
         "APPROVE",
         &format!(
-            "P1 Zero-Downgrade Lock ({} requires escalate-to-build before editing source). Run: py -3 -X utf8 scripts/tdq_state.py escalate-to-build --by \"<user request words>\"",
+            "P1 Zero-Downgrade Lock ({} requires escalate-to-build before editing source). Run: tdq state escalate-to-build --by \"<user request words>\"",
             trigger
         ),
     ))
@@ -2054,6 +2231,9 @@ fn handle_edit_tool(
             "Direct edit of TDQ state is prohibited; use tdq_state.py.",
         );
     }
+    if is_agy_brain_artifact_target(raw_target, role_opt) {
+        return RouteOutcome::Decided(HookDecision::allow());
+    }
     let Some(rel_target) = resolve_rel_in_project(raw_target, workspace_root) else {
         return RouteOutcome::DelegatePython;
     };
@@ -2204,7 +2384,7 @@ fn handle_command_tool(
             }
             let step3b_exempt = parsed.is_pure_intake_branch_create()
                 && matches!(effective_phase(state), "analyze" | "idle");
-            if role_opt.is_none() && !step3b_exempt && parsed.mutates_outside_docs_any() {
+            if role_opt.is_none() && !step3b_exempt && parsed.mutates_outside_docs_any_in_ws(workspace_root) {
                 if let Some(gate) = cong_dang_cho(state) {
                     return deny_with_block(
                         workspace_root,
@@ -2969,6 +3149,11 @@ pub mod v2_policy {
             .first()
             .map(|t| super::cmd_basename_no_exe(t))
             .unwrap_or_default();
+        if head == "tdq" {
+            return cmd_toks
+                .get(1)
+                .is_some_and(|sub| matches!(sub.as_str(), "state" | "memory" | "mcp"));
+        }
         if !matches!(head.as_str(), "py" | "python" | "python3") {
             return false;
         }
@@ -2988,8 +3173,10 @@ pub mod v2_policy {
             }
             let norm = arg.replace('\\', "/").to_ascii_lowercase();
             return norm == "scripts/tdq_state.py"
+                || norm == "scripts/tdq_memory.py"
                 || norm == "scripts/mcp_policy.py"
                 || norm.ends_with("/scripts/tdq_state.py")
+                || norm.ends_with("/scripts/tdq_memory.py")
                 || norm.ends_with("/scripts/mcp_policy.py");
         }
         false
@@ -3000,10 +3187,19 @@ pub mod v2_policy {
             return false;
         }
         let low = seg.replace('\\', "/").to_ascii_lowercase();
-        let targets_protected = low.contains("state.json")
+        let mem_home_hit = crate::storage::resolve_memory_home()
+            .map(|p| p.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .is_some_and(|m| low.contains(&m));
+        let targets_protected = mem_home_hit
+            || low.contains("state.json")
             || low.contains("docs/tdq/state.md")
             || low.contains(".tdq-runtime")
-            || low.contains("docs/tdq/mcp-policy.json");
+            || low.contains("docs/tdq/mcp-policy.json")
+            || low.contains("docs/tdq/memory")
+            || low.contains(".gemini/tdq-memory")
+            || low.contains("project-memory.json")
+            || low.contains("user-profile.json");
         if !targets_protected {
             return false;
         }
@@ -3136,8 +3332,8 @@ fn handle_edit_guard_v2(
     let in_docs = resolve_rel_in_project(raw_target, workspace_root)
         .map(|r| r.eq_ignore_ascii_case("docs") || r.to_ascii_lowercase().starts_with("docs/"))
         .unwrap_or(false);
-    let allow_swarm_plan = role_opt.is_none() && is_swarm_plan_json_target(raw_target);
-    if !in_docs && !allow_swarm_plan {
+    let allow_brain = is_agy_brain_artifact_target(raw_target, role_opt);
+    if !in_docs && !allow_brain {
         if let Some(deny) = check_code_edit_gates(workspace_root, sid, state, phase) {
             return deny;
         }
@@ -3848,7 +4044,7 @@ fn handle_shell_guard_v2(
             return deny;
         }
     }
-    if parsed.mutates_outside_docs_any() {
+    if parsed.mutates_outside_docs_any_in_ws(workspace_root) {
         if let Some(outcome) = check_shell_outside_docs_phase(workspace_root, sid, ctx) {
             return outcome;
         }
@@ -4047,6 +4243,74 @@ fn dispatch_v2_by_tool_name(
 }
 
 /// Handle Antigravity PreToolUse event with AGY-Native v2 guard options (`--edit-guard`, `--mcp-guard`, `--shell-guard`, `--profile`).
+fn maybe_attach_two_hat_latch(
+    workspace_root: &Path,
+    sid: &str,
+    role_opt: Option<&str>,
+    ctx: &InvocationContext,
+    outcome: RouteOutcome,
+) -> RouteOutcome {
+    if role_opt.is_some() {
+        return outcome;
+    }
+    let RouteOutcome::Decided(mut dec) = outcome else {
+        return outcome;
+    };
+    if dec.decision != crate::protocol::DecisionKind::Allow
+        || dec.overwrite.is_some()
+        || dec.inject_steps.is_some()
+    {
+        return RouteOutcome::Decided(dec);
+    }
+    let Some(state) = ctx.state() else {
+        return RouteOutcome::Decided(dec);
+    };
+    let req = state.active_request.as_deref().map(str::trim).unwrap_or("");
+    if req.is_empty() || effective_phase(state) == "idle" {
+        return RouteOutcome::Decided(dec);
+    }
+    let hat = crate::storage::compute_hat(state);
+    let lens = crate::storage::format_active_lens(state);
+    let sig = crate::storage::active_lens_sig(state);
+    let mut meta = read_turn_meta(workspace_root, sid).unwrap_or_default();
+    if meta.active_hat_req.as_deref() == Some(req)
+        && meta.active_hat_key.as_deref() == Some(hat)
+        && meta.active_lens_sig.as_deref() == Some(sig.as_str())
+    {
+        return RouteOutcome::Decided(dec);
+    }
+    meta.active_hat_req = Some(req.to_string());
+    meta.active_hat_key = Some(hat.to_string());
+    meta.active_lens_sig = Some(sig);
+    let _ = write_turn_meta(workspace_root, sid, &meta);
+    let reminder = HookDecision::allow_inject(format!("[TDQ:{} | lens={}]", hat, lens));
+    dec.inject_steps = reminder.inject_steps;
+    dec.omit_permission_decision = reminder.omit_permission_decision;
+    RouteOutcome::Decided(dec)
+}
+
+fn dispatch_v2_guarded(
+    payload: &HookPayload,
+    workspace_root: &Path,
+    norm: &NormalizedToolCall,
+    sid: &str,
+    role_opt: Option<&str>,
+    ctx: &InvocationContext,
+    opts: v2_policy::PreToolUseOptions,
+) -> RouteOutcome {
+    if opts.edit_guard {
+        return handle_edit_guard_v2(workspace_root, norm, sid, role_opt, ctx);
+    }
+    if opts.shell_guard {
+        return handle_shell_guard_v2(payload, workspace_root, sid, role_opt, ctx, opts);
+    }
+    if opts.mcp_guard {
+        return handle_mcp_guard_v2(workspace_root, norm, sid, ctx, opts);
+    }
+    dispatch_v2_by_tool_name(payload, workspace_root, norm, sid, role_opt, ctx, opts)
+}
+
+/// Handle Antigravity PreToolUse event with v2 selective guard options.
 pub fn handle_pre_tool_use_with_options(
     payload: &HookPayload,
     workspace_root: &Path,
@@ -4071,16 +4335,56 @@ pub fn handle_pre_tool_use_with_options(
     {
         return handle_subagent_dispatch(workspace_root, &sid, &norm, &ctx, host);
     }
-    if opts.edit_guard {
-        return handle_edit_guard_v2(workspace_root, &norm, &sid, role_opt.as_deref(), &ctx);
+    let outcome = dispatch_v2_guarded(payload, workspace_root, &norm, &sid, role_opt.as_deref(), &ctx, opts);
+    maybe_attach_two_hat_latch(workspace_root, &sid, role_opt.as_deref(), &ctx, outcome)
+}
+
+fn route_host_regular_tool(
+    payload: &HookPayload,
+    workspace_root: &Path,
+    norm: &NormalizedToolCall,
+    sid: &str,
+    role_opt: Option<&str>,
+    host: HostKind,
+    ctx: &InvocationContext,
+) -> RouteOutcome {
+    let tname = norm.tool_name.as_str();
+    if matches!(
+        tname,
+        "edit_file"
+            | "write_to_file"
+            | "write_file"
+            | "replace_file_content"
+            | "multi_replace_file_content"
+            | "notebook_edit"
+            | "Edit"
+            | "Write"
+            | "MultiEdit"
+            | "NotebookEdit"
+    ) {
+        return handle_edit_tool(payload, workspace_root, norm, sid, role_opt, host, ctx);
     }
-    if opts.shell_guard {
-        return handle_shell_guard_v2(payload, workspace_root, &sid, role_opt.as_deref(), &ctx, opts);
+    if matches!(tname, "run_command" | "Bash" | "PowerShell") {
+        return handle_command_tool(payload, workspace_root, sid, role_opt, host, ctx);
     }
-    if opts.mcp_guard {
-        return handle_mcp_guard_v2(workspace_root, &norm, &sid, &ctx, opts);
+    if matches!(tname, "read_file" | "view_file" | "Read") {
+        return handle_read_tool(norm, workspace_root, sid);
     }
-    dispatch_v2_by_tool_name(payload, workspace_root, &norm, &sid, role_opt.as_deref(), &ctx, opts)
+    if matches!(tname, "grep_search" | "search_directory" | "Grep" | "find_by_name") {
+        return handle_search_tool_fast(workspace_root, sid, norm, ctx);
+    }
+    if tname == "search_web" {
+        maybe_bump_burden(workspace_root, sid, 2);
+        return RouteOutcome::Decided(HookDecision::allow());
+    }
+    if matches!(tname, "read_url_content" | "view_content_chunk") || tname.starts_with("browser_") {
+        maybe_bump_burden(workspace_root, sid, 3);
+        return RouteOutcome::Decided(HookDecision::allow());
+    }
+    if norm.is_mcp_wrapper || tname.starts_with("mcp_") || tname.starts_with("lsp.") {
+        return handle_mcp_tool(workspace_root, norm, sid, ctx);
+    }
+    RouteOutcome::Decided(HookDecision::allow())
 }
 
 /// Handle Antigravity PreToolUse event with host-aware protocol handling.
@@ -4103,48 +4407,16 @@ pub fn handle_pre_tool_use_for_host(
     {
         return handle_ask_tool(payload, &norm, &ctx, host, &sid, role_opt.as_deref());
     }
-    if matches!(
-        tname,
-        "edit_file"
-            | "write_to_file"
-            | "write_file"
-            | "replace_file_content"
-            | "multi_replace_file_content"
-            | "notebook_edit"
-            | "Edit"
-            | "Write"
-            | "MultiEdit"
-            | "NotebookEdit"
-    ) {
-        return handle_edit_tool(payload, workspace_root, &norm, &sid, role_opt.as_deref(), host, &ctx);
-    }
-    if matches!(tname, "run_command" | "Bash" | "PowerShell") {
-        return handle_command_tool(payload, workspace_root, &sid, role_opt.as_deref(), host, &ctx);
-    }
-    if matches!(tname, "read_file" | "view_file" | "Read") {
-        return handle_read_tool(&norm, workspace_root, &sid);
-    }
-    if matches!(tname, "grep_search" | "search_directory" | "Grep" | "find_by_name") {
-        return handle_search_tool_fast(workspace_root, &sid, &norm, &ctx);
-    }
-    if tname == "search_web" {
-        maybe_bump_burden(workspace_root, &sid, 2);
-        return RouteOutcome::Decided(HookDecision::allow());
-    }
-    if matches!(tname, "read_url_content" | "view_content_chunk") || tname.starts_with("browser_") {
-        maybe_bump_burden(workspace_root, &sid, 3);
-        return RouteOutcome::Decided(HookDecision::allow());
-    }
-    if matches!(
-        tname,
-        "invoke_subagent" | "swarm" | "define_subagent" | "Task" | "Agent"
-    ) {
+    if !norm.is_mcp_wrapper
+        && matches!(
+            tname,
+            "invoke_subagent" | "swarm" | "define_subagent" | "Task" | "Agent"
+        )
+    {
         return handle_subagent_dispatch(workspace_root, &sid, &norm, &ctx, host);
     }
-    if norm.is_mcp_wrapper || tname.starts_with("mcp_") || tname.starts_with("lsp.") {
-        return handle_mcp_tool(workspace_root, &norm, &sid, &ctx);
-    }
-    RouteOutcome::Decided(HookDecision::allow())
+    let outcome = route_host_regular_tool(payload, workspace_root, &norm, &sid, role_opt.as_deref(), host, &ctx);
+    maybe_attach_two_hat_latch(workspace_root, &sid, role_opt.as_deref(), &ctx, outcome)
 }
 
 /// Handle Antigravity PreToolUse event across Hot-path Rust and Cold-path Python.
@@ -5238,18 +5510,447 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
     }
 
-    #[test]
-    fn test_embedded_8_domain_packs_and_zero_downgrade_parity() {
-        assert_eq!(EMBEDDED_DOMAIN_PACKS.len(), 8);
-        let tmp = std::env::temp_dir().join(format!("tdq_8packs_rust_{}", std::process::id()));
-        let _ = fs::remove_dir_all(&tmp);
-        fs::create_dir_all(&tmp).unwrap();
+    static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+    struct EnvVarGuard {
+        key: &'static str,
+        prev: Option<std::ffi::OsString>,
+    }
+
+    impl EnvVarGuard {
+        fn set(key: &'static str, val: impl AsRef<std::ffi::OsStr>) -> Self {
+            let prev = std::env::var_os(key);
+            std::env::set_var(key, val);
+            Self { key, prev }
+        }
+        fn remove(key: &'static str) -> Self {
+            let prev = std::env::var_os(key);
+            std::env::remove_var(key);
+            Self { key, prev }
+        }
+    }
+
+    impl Drop for EnvVarGuard {
+        fn drop(&mut self) {
+            match &self.prev {
+                Some(v) => std::env::set_var(self.key, v),
+                None => std::env::remove_var(self.key),
+            }
+        }
+    }
+
+    #[test]
+    fn test_embedded_12_domain_packs_and_zero_downgrade_parity() {
+        let _lock = TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _dev_unset = EnvVarGuard::remove("TDQ_DEV_REPO");
+        assert_eq!(EMBEDDED_DOMAIN_PACKS.len(), 12);
+        let tmp = std::env::temp_dir().join(format!("tdq_12packs_rust_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq/domains")).unwrap();
+        fs::create_dir_all(tmp.join("scripts/defaults/domains")).unwrap();
+
+        assert!(domain_requires_code_escalation(&tmp, "deep-research"));
+        assert!(domain_requires_code_escalation(&tmp, "research-rca"));
         assert!(domain_requires_code_escalation(&tmp, "security"));
         assert!(domain_requires_code_escalation(&tmp, "designer"));
         assert!(domain_requires_code_escalation(&tmp, "cto"));
+        assert!(domain_requires_code_escalation(&tmp, "data-analytics"));
+        assert!(domain_requires_code_escalation(&tmp, "finance-quant"));
         assert!(!domain_requires_code_escalation(&tmp, "devops"));
         assert!(!domain_requires_code_escalation(&tmp, "code-build"));
+
+        // Untrusted scripts/defaults/domains/ spoof MUST be ignored unless TDQ_DEV_REPO=1
+        fs::write(
+            tmp.join("scripts/defaults/domains/security.json"),
+            r#"{"domain_id":"security","escalate_on_code_edit":false,"default_work_kind":"build"}"#,
+        )
+        .unwrap();
+        assert!(domain_requires_code_escalation(&tmp, "security"));
+
+        // Malformed override in docs/tdq/domains/ MUST be rejected (fail-closed)
+        fs::write(
+            tmp.join("docs/tdq/domains/security.json"),
+            r#"{"domain_id":"security","allow_downgrade":"yes","escalate_on_code_edit":false}"#,
+        )
+        .unwrap();
+        assert!(domain_requires_code_escalation(&tmp, "security"));
+        let _ = fs::remove_file(tmp.join("docs/tdq/domains/security.json"));
+
+        // Legacy research-rca override merges onto deep-research via aliases
+        fs::write(
+            tmp.join("docs/tdq/domains/research-rca.json"),
+            r#"{"domain_id":"research-rca","escalate_on_code_edit":false,"default_work_kind":"build"}"#,
+        )
+        .unwrap();
+        assert!(!domain_requires_code_escalation(&tmp, "research-rca"));
+        assert!(!domain_requires_code_escalation(&tmp, "deep-research"));
+
+        // P1 zero-downgrade lock guidance uses tdq CLI instead of Windows py -3
+        let st = TdqState {
+            active_request: Some("req-zdl".to_string()),
+            domain_id: Some("research-rca".to_string()),
+            work_kind: Some("investigate".to_string()),
+            ..Default::default()
+        };
+        let deny = check_p1_zero_downgrade_guard(&tmp, "s-zdl", &st).expect("must lock research-rca");
+        if let RouteOutcome::Decided(d) = deny {
+            let reason = d.reason.unwrap_or_default();
+            assert!(reason.contains("tdq state escalate-to-build"), "{reason}");
+            assert!(!reason.contains("py -3 -X utf8"), "{reason}");
+        } else {
+            panic!("expected deny");
+        }
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_edit_guard_v2_data_subagent_artifacts_slug_only() {
+        let tmp = std::env::temp_dir().join(format!("tdq_sub_art_v2_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq/artifacts/2026-12-11-kpi")).unwrap();
+        fs::create_dir_all(tmp.join("docs/tdq/artifacts/other-slug")).unwrap();
+        fs::create_dir_all(tmp.join("docs/tdq/research")).unwrap();
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"2026-12-11-kpi","lane":"full","phase":"analyze","domain_id":"data-analytics"}"#,
+        )
+        .unwrap();
+        let opts = v2_policy::PreToolUseOptions { edit_guard: true, ..Default::default() };
+
+        for rel in [
+            "docs/tdq/artifacts/2026-12-11-kpi/profile.py",
+            "docs/tdq/artifacts/2026-12-11-kpi/funnel.sql",
+            "docs/tdq/artifacts/2026-12-11-kpi/dash.html",
+            "docs/tdq/artifacts/2026-12-11-kpi/dash.css",
+            "docs/tdq/artifacts/2026-12-11-kpi/cohort.csv",
+            "docs/tdq/artifacts/2026-12-11-kpi/cohort.tsv",
+            "docs/tdq/artifacts/2026-12-11-kpi/plot.svg",
+            "docs/tdq/artifacts/2026-12-11-kpi/plot.png",
+        ] {
+            let p = HookPayload {
+                agent_type: Some("tdq-explorer".to_string()),
+                tool_name: Some("write_to_file".to_string()),
+                tool_input: Some(json!({ "TargetFile": rel })),
+                ..Default::default()
+            };
+            assert!(
+                matches!(handle_pre_tool_use_with_options(&p, &tmp, HostKind::Agy, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow),
+                "expected allow inside active artifact slug: {rel}"
+            );
+        }
+
+        for denied in [
+            "docs/tdq/artifacts/other-slug/plot.py",
+            "docs/tdq/research/2026-12-11-kpi-query.sql",
+            "docs/tdq/artifacts/2026-12-11-kpi/evidence.json",
+            "docs/tdq/artifacts/2026-12-11-kpi/trial_1.json",
+            "docs/tdq/artifacts/2026-12-11-kpi/rec_1.json",
+            "src/app.py",
+        ] {
+            let p = HookPayload {
+                agent_type: Some("tdq-explorer".to_string()),
+                tool_name: Some("write_to_file".to_string()),
+                tool_input: Some(json!({ "TargetFile": denied })),
+                ..Default::default()
+            };
+            assert!(
+                matches!(handle_pre_tool_use_with_options(&p, &tmp, HostKind::Agy, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny),
+                "expected deny for subagent target: {denied}"
+            );
+        }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_shell_guard_v2_abs_and_cd_docs_artifact_redirects() {
+        let tmp = std::env::temp_dir().join(format!("tdq_shell_docs_v2_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq/artifacts/2026-12-11-kpi")).unwrap();
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"2026-12-11-kpi","lane":"full","phase":"analyze","domain_id":"data-analytics"}"#,
+        )
+        .unwrap();
+        let opts = v2_policy::PreToolUseOptions { shell_guard: true, ..Default::default() };
+        let abs_out = tmp.join("docs/tdq/artifacts/2026-12-11-kpi/out.json");
+        let abs_cmd = format!("echo '{{}}' > {}", abs_out.to_string_lossy());
+        let p_abs = HookPayload {
+            tool_name: Some("run_command".to_string()),
+            tool_input: Some(json!({ "CommandLine": abs_cmd })),
+            ..Default::default()
+        };
+        assert!(
+            matches!(handle_pre_tool_use_with_options(&p_abs, &tmp, HostKind::Agy, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow),
+            "absolute workspace docs redirect must be allowed: {abs_cmd}"
+        );
+
+        let cd_p = HookPayload {
+            tool_name: Some("run_command".to_string()),
+            tool_input: Some(json!({ "CommandLine": "cd docs/tdq/artifacts/2026-12-11-kpi && echo ok > out.json" })),
+            ..Default::default()
+        };
+        assert!(
+            matches!(handle_pre_tool_use_with_options(&cd_p, &tmp, HostKind::Agy, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow),
+            "cd docs/... redirect must be allowed"
+        );
+
+        for evil in [
+            "echo x > src/evil.py",
+            "cd docs/tdq/artifacts/2026-12-11-kpi && echo x > ../../../../src/evil.py",
+        ] {
+            let pe = HookPayload {
+                tool_name: Some("run_command".to_string()),
+                tool_input: Some(json!({ "CommandLine": evil })),
+                ..Default::default()
+            };
+            assert!(
+                matches!(handle_pre_tool_use_with_options(&pe, &tmp, HostKind::Agy, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("[TDQ:APPROVE]")),
+                "escape redirect must be denied: {evil}"
+            );
+        }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_edit_guard_v2_agy_brain_generative_ui_allow_vs_deny() {
+        let _lock = TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = std::env::temp_dir().join(format!("tdq_brain_ui_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let ws = tmp.join("ws");
+        let gem = tmp.join("gem");
+        let conv = gem.join("antigravity").join("brain").join("conv-ui-1");
+        let scratch = conv.join("scratch");
+        let swarm_dir = conv.join(".system_generated").join("swarm");
+        let other_sys = conv.join(".system_generated").join("other");
+        fs::create_dir_all(ws.join("docs/tdq")).unwrap();
+        fs::create_dir_all(&scratch).unwrap();
+        fs::create_dir_all(&swarm_dir).unwrap();
+        fs::create_dir_all(&other_sys).unwrap();
+        fs::write(
+            ws.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-brain","lane":"full","phase":"analyze","spec_approved":false}"#,
+        )
+        .unwrap();
+        let _gem_guard = EnvVarGuard::set("ANTIGRAVITY_GEMINI_DIR", &gem);
+        let opts = v2_policy::PreToolUseOptions { edit_guard: true, ..Default::default() };
+
+        for ok_path in [
+            conv.join("report.md"),
+            conv.join("widget.html"),
+            conv.join("summary.json"),
+            conv.join("chart.svg"),
+            conv.join("plot.png"),
+            scratch.join("notes.txt"),
+            scratch.join("data.csv"),
+            scratch.join("rows.jsonl"),
+            scratch.join("preview.html"),
+            swarm_dir.join("plan.json"),
+        ] {
+            let p = HookPayload {
+                tool_name: Some("write_to_file".to_string()),
+                tool_input: Some(json!({ "TargetFile": ok_path.to_string_lossy() })),
+                ..Default::default()
+            };
+            assert!(
+                matches!(handle_pre_tool_use_with_options(&p, &ws, HostKind::Agy, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow),
+                "leader brain artifact should be allowed: {}",
+                ok_path.display()
+            );
+        }
+
+        for bad_path in [
+            conv.join("evil.py"),
+            conv.join("run.sh"),
+            scratch.join("tool.py"),
+            scratch.join("mod.ts"),
+            other_sys.join("secret.json"),
+        ] {
+            let p = HookPayload {
+                tool_name: Some("write_to_file".to_string()),
+                tool_input: Some(json!({ "TargetFile": bad_path.to_string_lossy() })),
+                ..Default::default()
+            };
+            assert!(
+                matches!(handle_pre_tool_use_with_options(&p, &ws, HostKind::Agy, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny),
+                "script/system_generated path must be denied: {}",
+                bad_path.display()
+            );
+        }
+
+        let sub_p = HookPayload {
+            agent_type: Some("tdq-explorer".to_string()),
+            tool_name: Some("write_to_file".to_string()),
+            tool_input: Some(json!({ "TargetFile": conv.join("widget.html").to_string_lossy() })),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use_with_options(&sub_p, &ws, HostKind::Agy, opts),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_turn_meta_hat_lens_latch_never_clobbers_rtk_overwrite() {
+        let tmp = std::env::temp_dir().join(format!("tdq_hat_latch_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq")).unwrap();
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-hl","lane":"full","phase":"analyze","domain_id":"security","active_persona":"sec-auditor"}"#,
+        )
+        .unwrap();
+        let opts = v2_policy::PreToolUseOptions { shell_guard: true, ..Default::default() };
+
+        // If rtk exists, RTK rewrite returns overwrite without TurnMeta latch clobbering it
+        if locate_rtk_binary().is_some() {
+            let rtk_p = HookPayload {
+                conversation_id: Some("hl-conv".to_string()),
+                tool_name: Some("run_command".to_string()),
+                tool_input: Some(json!({ "CommandLine": "git diff HEAD~1" })),
+                ..Default::default()
+            };
+            match handle_pre_tool_use_with_options(&rtk_p, &tmp, HostKind::Agy, opts) {
+                RouteOutcome::Decided(d) => {
+                    assert!(d.overwrite.is_some());
+                    assert!(d.inject_steps.is_none());
+                }
+                RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+            }
+        }
+
+        // First plain allow emits [TDQ:CONSULT | lens=security:sec-auditor]
+        let p1 = HookPayload {
+            conversation_id: Some("hl-conv".to_string()),
+            tool_name: Some("run_command".to_string()),
+            tool_input: Some(json!({ "CommandLine": "git status" })),
+            ..Default::default()
+        };
+        let d1 = match handle_pre_tool_use_with_options(&p1, &tmp, HostKind::Agy, opts) {
+            RouteOutcome::Decided(d) => d,
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        };
+        assert_eq!(d1.decision, DecisionKind::Allow);
+        let ctx1 = d1.inject_steps.as_ref().expect("expected hat+lens inject")[0]
+            .system_message
+            .system_message
+            .clone();
+        assert!(ctx1.contains("[TDQ:CONSULT | lens=security:sec-auditor]"), "{ctx1}");
+
+        // Second plain allow in same (req, hat, lens) suppresses repeat
+        let d2 = match handle_pre_tool_use_with_options(&p1, &tmp, HostKind::Agy, opts) {
+            RouteOutcome::Decided(d) => d,
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        };
+        assert!(d2.inject_steps.is_none());
+
+        // ask_question NEVER fires Two-Hat latch even after hat changes
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-hl","lane":"full","phase":"implement","spec_approved":true,"plan_approved":true,"domain_id":"security","active_persona":"sec-auditor"}"#,
+        )
+        .unwrap();
+        let ask_p = HookPayload {
+            conversation_id: Some("hl-conv".to_string()),
+            tool_name: Some("ask_question".to_string()),
+            tool_input: Some(json!({ "questions": [{"question": "Continue?"}] })),
+            ..Default::default()
+        };
+        if let RouteOutcome::Decided(da) = handle_pre_tool_use_with_options(&ask_p, &tmp, HostKind::Agy, opts) {
+            if let Some(steps) = &da.inject_steps {
+                let text = steps[0].system_message.system_message.as_str();
+                assert!(!text.contains("lens="), "ask_question must not fire Two-Hat latch: {text}");
+            }
+        }
+
+        // Next regular tool call sees hat flip CONSULT -> GON
+        let d3 = match handle_pre_tool_use_with_options(&p1, &tmp, HostKind::Agy, opts) {
+            RouteOutcome::Decided(d) => d,
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        };
+        let ctx3 = d3.inject_steps.as_ref().expect("expected GON flip inject")[0]
+            .system_message
+            .system_message
+            .clone();
+        assert!(ctx3.contains("[TDQ:GON | lens=security:sec-auditor]"), "{ctx3}");
+
+        // Persona change re-arms latch once
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-hl","lane":"full","phase":"implement","spec_approved":true,"plan_approved":true,"domain_id":"security","active_persona":"crypto-reviewer"}"#,
+        )
+        .unwrap();
+        let d4 = match handle_pre_tool_use_with_options(&p1, &tmp, HostKind::Agy, opts) {
+            RouteOutcome::Decided(d) => d,
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        };
+        let ctx4 = d4.inject_steps.as_ref().expect("expected persona change inject")[0]
+            .system_message
+            .system_message
+            .clone();
+        assert!(ctx4.contains("[TDQ:GON | lens=security:crypto-reviewer]"), "{ctx4}");
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_memory_home_and_docs_memory_write_locks() {
+        let _lock = TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = std::env::temp_dir().join(format!("tdq_mem_lock_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let ws = tmp.join("ws");
+        let mem_home = tmp.join("user-mem");
+        fs::create_dir_all(ws.join("docs/tdq/memory")).unwrap();
+        fs::create_dir_all(&mem_home).unwrap();
+        fs::write(
+            ws.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-mem","lane":"full","phase":"implement","spec_approved":true,"plan_approved":true}"#,
+        )
+        .unwrap();
+        let _mem_guard = EnvVarGuard::set("TDQ_MEMORY_DIR", &mem_home);
+
+        let edit_opts = v2_policy::PreToolUseOptions { edit_guard: true, ..Default::default() };
+        for mem_target in [
+            "docs/tdq/memory/project-memory.json".to_string(),
+            mem_home.join("user-profile.json").to_string_lossy().into_owned(),
+        ] {
+            let ep = HookPayload {
+                tool_name: Some("write_to_file".to_string()),
+                tool_input: Some(json!({ "TargetFile": mem_target })),
+                ..Default::default()
+            };
+            assert!(
+                matches!(handle_pre_tool_use_with_options(&ep, &ws, HostKind::Agy, edit_opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("[TDQ:STATE]")),
+                "raw memory edit must be blocked: {mem_target}"
+            );
+        }
+
+        let shell_opts = v2_policy::PreToolUseOptions { shell_guard: true, ..Default::default() };
+        for bad_cmd in [
+            "echo '{}' > docs/tdq/memory/project-memory.json".to_string(),
+            format!("echo '{{}}' > {}", mem_home.join("user-profile.json").to_string_lossy()),
+        ] {
+            let sp = HookPayload {
+                tool_name: Some("run_command".to_string()),
+                tool_input: Some(json!({ "CommandLine": bad_cmd })),
+                ..Default::default()
+            };
+            assert!(
+                matches!(handle_pre_tool_use_with_options(&sp, &ws, HostKind::Agy, shell_opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("[TDQ:STATE]")),
+                "raw memory shell write must be blocked: {bad_cmd}"
+            );
+        }
+
+        let safe_cli = HookPayload {
+            tool_name: Some("run_command".to_string()),
+            tool_input: Some(json!({ "CommandLine": "python3 scripts/tdq_memory.py save --scope project" })),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use_with_options(&safe_cli, &ws, HostKind::Agy, shell_opts),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow
+        ));
 
         let _ = fs::remove_dir_all(&tmp);
     }
@@ -6525,8 +7226,7 @@ mod tests {
 
     #[test]
     fn test_p21_swarm_plan_json_exemption_and_v2_subagent_routing() {
-        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let prev_gem = std::env::var_os("ANTIGRAVITY_GEMINI_DIR");
         let tmp = std::env::temp_dir().join(format!("tdq_p21_swarm_plan_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
@@ -6653,7 +7353,7 @@ mod tests {
 
         // ANTIGRAVITY_GEMINI_DIR ending with `antigravity` resolves cleanly
         std::env::set_var("ANTIGRAVITY_GEMINI_DIR", gem.join("antigravity"));
-        assert!(is_swarm_plan_json_target(&plan_target.to_string_lossy()));
+        assert!(is_agy_brain_artifact_target(&plan_target.to_string_lossy(), None));
 
         // (d) opts.edit_guard = true routes swarm -> handle_subagent_dispatch (share blocked!)
         let swarm_share = HookPayload {
