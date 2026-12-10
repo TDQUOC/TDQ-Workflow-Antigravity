@@ -1,9 +1,12 @@
 # Soul — the root law of TDQ Workflow
 <!-- muc-luc-dong:
-  Table of contents=12-20 · The four principles=21-22 · 1. What the harness is for=23-29 ·
-  2. Priority order: chất lượng > runtime > context cost=30-46 · i18n-allow
-  3. Write for the weakest model=47-55 · 4. Scope=56-67 · When it applies=68-76 · What to do=77-97 ·
-  Which tier a law belongs to=98-117 · Clean Code Invariants=118-139 · Self-check=140
+  Table of contents=15-24 · The four principles=25-26 · 1. What the harness is for=27-33 ·
+  2. Priority order: chất lượng > runtime > context cost=34-50 · i18n-allow
+  3. Write for the weakest model=51-59 · 4. Scope=60-71 · When it applies=72-80 ·
+  What to do=81-101 · Which tier a law belongs to=102-121 · Clean Code Invariants=122-143 ·
+  Two-Hat Law: TDQ:CONSULT vs TDQ:GON=144-153 ·
+  Lean Build Ladder (`TDQ:GON` — "Build Less Than Asked")=154-162 · Intensity table=163-171 ·
+  Extra at level ultra=172-175 · RIGHT / WRONG for this law=176-181 · Self-check=182
 -->
 
 Soul stands above every other law in the workflow. A law that contradicts soul — old or new —
@@ -16,6 +19,7 @@ is the law that gets fixed; soul does not. Changing soul requires the user's app
 - What to do
 - Which tier a law belongs to
 - Clean Code Invariants
+- Two-Hat Law: TDQ:CONSULT vs TDQ:GON
 - Self-check
 
 ## The four principles
@@ -136,6 +140,15 @@ Mandatory structural baselines applicable across all implemented code in TDQ:
    - Sau khi đọc mã nguồn: Phải tổng hợp kết quả, kiểm chứng giả thuyết trước khi chuyển bước tiếp theo. <!-- i18n-allow -->
    - Đọc dải rộng trọn vẹn: Khảo sát một dải đủ rộng (100–300 dòng) bao quát toàn bộ hàm hoặc luồng xử lý; cấm xé vụn thành các lượt đọc 30–50 dòng trượt trùm lặp liên tiếp gây bẫy tự hồi quy (autoregressive attractor). <!-- i18n-allow -->
    - Chất lượng > Tốc độ: Không bao giờ vội vàng kết luận sửa triệu chứng ngoài da khi chưa hoàn thành truy vết nguyên nhân gốc rễ (Root Cause Analysis - 5 Whys). <!-- i18n-allow -->
+
+## Two-Hat Law: TDQ:CONSULT vs TDQ:GON
+
+TDQ separates **product completeness** (`TDQ:CONSULT`) from **code minimalism** (`TDQ:GON`). Never apply implementation minimalism during product discovery, and never invent unapproved abstractions during coding.
+
+- **Hat 1 — `TDQ:CONSULT` (`idle` plain-chat feature asks, `/plan`, `analyze`, `spec`):** Act as an opinionated consultant through the active expert persona lens (`expert-personas.md`). Uncover missing lifecycle slices, safety invariants, failure recovery, SVPG risks, and Day-2 ops across the 5 Software Archetypes (`product-discovery.md`), pitching Core Ask vs MVP+ Recommended vs Deferred options.
+- **Hat 2 — `TDQ:GON` (`plan`, `mode`, `implement`, `qc`):** Lock the approved Spec `§1c` / contract scope and climb the Lean Build Ladder below. Build zero speculative wrappers, reuse existing modules, and enforce `<= 50` LOC/fn with real `red -> green` tests.
+- **RIGHT example:** Challenging a vague request to add billing or E-stop safety in `analyze`, then implementing only the settled Spec `§1c` rows in `implement`.
+- **WRONG example:** Invoking `TDQ:GON` during `analyze` to skip empty/error/recovery states, or keeping `TDQ:CONSULT` during `implement` to bolt on unapproved scope.
 
 <!-- luat-gon:bat-dau -->
 ### Lean Build Ladder (`TDQ:GON` — "Build Less Than Asked")

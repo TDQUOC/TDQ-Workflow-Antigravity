@@ -1,35 +1,31 @@
 ---
 name: tdq-spec
-description: Ground and draft a Vietnamese/English TDQ spec (R14/R16/R18/R19) with Archify BA preview, then present in plain chat for approval.
+description: Draft a domain-adaptive TDQ spec (R14/R16/R18/R19, archetype R20 §1c) with Archify BA preview and L3/ultra UX skeptic audit.
 ---
 
 # TDQ Spec & Archify BA Preview
 
 ## Steps
 1. Ground and research anytime before drafting:
-   - Read `docs/tdq/brief/<slug>.md` and `docs/kien-truc.md`. Summarize `Mặt LOẠI` <!-- i18n-allow --> naturally in `§1` (`0` raw paths/flags); put technical exclusions in Zone 2 (`§3`).
-   - Ground `§2b` module boundaries via `LSP` (`find_symbol`/`find_references`) -> `Grep` -> `Graphify` (never guess from folder names).
-   - **Research Anytime:** Use read-only `tdq-explorer` or `tavily-primary` / `search_web` / `chrome-devtools` for unknown APIs or behavior. Save notes to `docs/tdq/research/<slug>.md` (`<= 1,500`-char digest).
-   - Measure every `§6` numeric baseline (`Đo trước` <!-- i18n-allow --> + fallback) before drafting `§6` (`R14`).
+   - Read `docs/tdq/brief/<slug>.md`, active persona/domain 5-part contract (`../tdq-deep/references/expert-personas.md`), and `docs/kien-truc.md` (or domain baseline contract if absent). Summarize `Mặt LOẠI` <!-- i18n-allow --> in `§1`; move technical exclusions to Zone 2 (`§3`).
+   - Ground `§2b` module or domain component boundaries via `LSP` -> `Grep` -> `Graphify`; use `tdq-explorer` / `tavily-primary` / `search_web` / `chrome-devtools` for unknowns (`docs/tdq/research/<slug>.md`, `<= 1,500`-char digest).
+   - Measure `§6` numeric engineering baselines (`Đo trước` <!-- i18n-allow --> + fallback, or `0 (greenfield)` baseline when unmeasured) before drafting `§6` (`R14`).
 2. Draft `docs/tdq/spec/<slug>.md` in `doc_lang` using [spec-template.md](references/spec-template.md):
-   - Keep **Zone 1** (`> **Tóm tắt dễ hiểu:**` <!-- i18n-allow -->, `§1`, `§2c`, `§3d` — natural prose, `<= 60` words/item, `<= 3` backticks/100w, `0` raw paths/flags/functions) separate from **Zone 2** (`§2`, `§2b`, `§3`, `§3b`, `§3c`, `§4`, `§5`, `§6`).
-   - In `§3b`, list `DÙNG` rows plus 1 compact `NỀN/KHÔNG` <!-- i18n-allow --> summary row referencing the Brief. Fill `§1b` (`Research` and `Interview` `CÓ`/`BỎ` <!-- i18n-allow --> + reason) and keep `§7` strictly empty (`R19`). For `investigate`, `§2b`, Archify preview, and `R14` numeric baselines are waived.
-   - **Back-edge to `analyze`:** If `§7` has open outcome-changing questions, stop drafting, disambiguate via `ask_question`, update Brief `## Hỏi đáp` <!-- i18n-allow -->, and empty `§7` before continuing.
-3. Lint spec (`R8`, `R10`, `R11`, `R14`, `R16`, `R18`, `R19`) before rendering preview:
+   - Keep **Zone 1** (`> **Tóm tắt dễ hiểu:**` <!-- i18n-allow -->, `§1`, `§2c`, `§3d` — `<= 60` words/item, `<= 3` backticks/100w, `0` raw paths/flags/backticked metrics) separate from **Zone 2** (`§2..§6`).
+   - Populate `§1b` (`Research` plus `Interview` or domain grounding rows `Dataset Audit` / `Source Triangulation` / `Threat Scope` / `Baseline Run` with `CÓ`/`BỎ` <!-- i18n-allow -->) and keep `§7` empty (`R19`). List `DÙNG` + 1 `NỀN/KHÔNG` <!-- i18n-allow --> row in `§3b`.
+   - **Archetype `§1c` & `R20` Isolation:** On `Work kind: build` software Specs (`>= 2026-12-12` or explicit `## 1c.`), include `## 1c.` with `Archetype: A1..A5`, `>= 3` `M1..Mn` rows (`A1..A4`), `<= 40%` `N/A`, `A5` anti-spoof guard, and the Archetype's `R20-6` core safety row (`../tdq-deep/references/product-discovery.md`; NEVER force CRUDL on `A2..A4`). On non-software/investigate domains, use domain-native `§1c` contracts (`§2b` uses Pipeline/Dataset/Strategy/UI States/Components/Outline; `R14` statistical `p < 0.05` / WCAG ratios exempt).
+   - **Back-edge to `analyze`:** If `§7` has open outcome-changing questions, stop, disambiguate via `ask_question`, update Brief `## Hỏi đáp` <!-- i18n-allow -->, and empty `§7`.
+3. Lint spec (`R8`, `R10`, `R11`, `R14`, `R16`, `R18`, `R19`, `R20`) before preview:
    `tdq lint docs/tdq/spec/<slug>.md`
-4. For `build` requests, scaffold and refine `docs/tdq/artifacts/<slug>/preview-drilldown.json` per [archify-ba.md](references/archify-ba.md), then render and verify:
+4. **Pre-Spec UX Skeptic Audit (`L3` / `ultra` only):** For `L3` high-risk requests or `muc_qc=ultra`, run read-only `tdq-reviewer` `PRE-SPEC-UX-AUDIT` on `docs/tdq/spec/<slug>.md` to challenge missing `§1c` safety/recovery slices, Breadboard dead-ends, or `A5` spoofing before rendering preview.
+5. Render BA preview (`build` requests via [archify-ba.md](references/archify-ba.md)) or interactive hologram preview (`--type hologram` for Data/Quant/Design):
    - `tdq archify scaffold --from-spec docs/tdq/spec/<slug>.md --out docs/tdq/artifacts/<slug>/preview-drilldown.json --request <slug>`
    - `tdq archify render --type drilldown --candidate docs/tdq/artifacts/<slug>/preview-drilldown.json --out docs/tdq/spec/<slug>-preview.html --document docs/tdq/spec/<slug>.md --request <slug> --lane full --evidence-kind planned`
    - `tdq archify verify --document docs/tdq/spec/<slug>.md --manifest docs/tdq/spec/<slug>-preview.manifest.json`
-5. Register, compute live web URLs, and finish phase (`archify=skip` for doc-only `--phase spec`):
-   - `tdq state set spec_file=docs/tdq/spec/<slug>.md`
-   - `tdq doc url docs/tdq/spec/<slug>.md docs/tdq/spec/<slug>-preview.html`
+6. Register, compute URLs, and close phase:
+   - `tdq state set spec_file=docs/tdq/spec/<slug>.md` · `tdq doc url docs/tdq/spec/<slug>.md docs/tdq/spec/<slug>-preview.html`
    - `tdq finish --files docs/tdq/spec/<slug>.md --log "Completed spec" --phase spec --urls`
-6. Auto-transform the spec into a plain-language chat presentation per `../tdq-qc-report/references/presentation-standards.md` (BLUF opening, Mermaid diagram, jargon-free summary, 3–5 numbered expansion topics right above links, approval choices). Place clickable `file:///` and live Tailscale/LAN HTTP URLs side by side for every `.md`/`.html` file, then STOP (never call `ask_question` at this gate).
-7. Upon user's reply in chat, record consent and hand off immediately in the same turn:
-   - `tdq state approve spec --by "<choice>"`
-   - `tdq state set phase=plan`
-   - Invoke `tdq-plan`.
+7. Present per `../tdq-qc-report/references/presentation-standards.md` (BLUF, Mermaid, plain summary, 3–5 numbered topics, side-by-side `file:///` + Tailscale/LAN links), then STOP (`0` popup). On reply: `tdq state approve spec --by "<choice>"` -> `tdq state set phase=plan` -> invoke `tdq-plan`.
 
-Done when: `docs/tdq/spec/<slug>.md` passes `tdq lint` (including R19) and Archify preview manifest status is `current`.
-Next step: present summary + clickable links in a plain chat turn, wait for user's reply in chat, then invoke `tdq-plan`.
+Done when: `docs/tdq/spec/<slug>.md` passes `tdq lint` (`R19` + `R20`), `L3`/`ultra` skeptic check (if triggered) passes, and preview manifest is `current`.
+Next step: present summary + links in plain chat, wait for approval, then invoke `tdq-plan`.

@@ -5,8 +5,9 @@
 ## 1. Prompt Decomposition & Existing Resource Audit
 
 1. Decompose the user's prompt first: extract exact goal, hard constraints, affected domains, and open unknowns.
-2. Classify work kind: feature/refactor (`build`), multi-module discovery (`investigate`), or broken behavior (`bug` -> Section 4).
-3. Audit existing project resources before proposing any design:
+2. **Working Memory & Axis-2 Routing:** Load lazy memory on `init`/`analyze` via `tdq memory show --digest [--domain <id>]` (`<= 400` chars; `0 B` idle; `Prompt > kien-truc > Spec > Memory`). Route domain/persona via `tdq domains route --prompt "<ask>" [--persona "<role>"] --json` across 12 packs (`tdq domains synthesize` for `custom-persona`; [expert-personas.md](expert-personas.md)). Run silent `B3` discovery ([product-discovery.md](product-discovery.md)) after `B0`/`B1` before `ask_question`.
+3. Classify work kind: feature/refactor (`build`), multi-module/non-code (`investigate`), or broken behavior (`bug` -> Section 4). Non-code analytical scripts run inside `docs/tdq/artifacts/<slug>/` while `src/` stays locked.
+4. Audit existing project resources before proposing any design:
    - Read `docs/kien-truc.md` completely if present. If missing, draft 4 sections from directory layout, `graphify god-nodes`, and build configs:
      `## Tầng` (layers), `## Luật gọi` (forbidden edges), `## Hub` (top 5 connected nodes), `## Đã chốt` (settled decisions). <!-- i18n-allow -->
    - Mark draft architecture lines as suggestions until user-settled. Modifying any `Hub` node requires explicit declaration in plan `Chạm:` <!-- i18n-allow: canonical plan field -->.
@@ -82,6 +83,7 @@ Keep `phase=analyze` during `quick_analyze`; `tdq state approve quick --by "<cho
 | **B1 (Read code)** | **ALWAYS runs** (`LSP -> Grep -> Graphify`, wide reads) | Never skipped; missing B1 fails QC |
 | **B0 (Capability inventory)** | Run when touching a directory with no prior report | Skip -> write 1 reason line under `## Phạm vi` (`Bỏ B0: <reason>`) <!-- i18n-allow -->; add `Ước tính sẽ dùng skill: <...>` <!-- i18n-allow --> |
 | **B2 (External research)** | Run when external API/library/version unknowns exist | Skip -> write 1 reason line under `## Phạm vi` (`Bỏ B2: <reason>`) <!-- i18n-allow -->; digest `<= 1,500` chars |
+| **B3 (L1 Archetype Check)** | Silent 1-pass inline sanity check (`0` extra reads) | Skip `L0`/`A5`; upgrade `full` if `>= 2` missing safety/lifecycle slices or `A2`/`A4` hazard |
 
 Run Tier-1 Scope Round if any trigger fires; otherwise add `Vòng scope: BỎ — <reason>` <!-- i18n-allow --> under `## Phạm vi` <!-- i18n-allow -->. If real design ambiguity exists, clarify it via `ask_question` before drafting the mini-plan.
 
@@ -93,7 +95,7 @@ Write `docs/tdq/brief/<slug>.md` after analysis and interview settle (in `analyz
 ```markdown
 # BRIEF — <Request title>
 
-Ngày: YYYY-MM-DD · Slug: <YYYY-MM-DD-HHMM-slug> · Lane: <full|quick> · Work kind: <build|investigate>
+Ngày: YYYY-MM-DD · Slug: <YYYY-MM-DD-HHMM-slug> · Lane: <full|quick> · Work kind: <build|investigate> · Domain: <id> · Persona: <title>
 Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/references/soul.md
 
 ## Nguyên văn
@@ -107,6 +109,7 @@ Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/
 <B0 verdict table: DÙNG / NỀN / KHÔNG + 4 closed reasons>
 
 ### Phạm vi đã chốt
+- B3 & Archetype (<L0..L3, A1..A5>): Core Ask / MVP+ Recommended [Impact|Effort|Risk] / Deferred & Rabbit Holes
 - Mặt CHỌN: <picked quality/scope areas>
 - Mặt LOẠI: <excluded areas — summarize naturally in Spec §1 NGOÀI phạm vi; move raw paths/flags to §3>
 - Bối cảnh: <concrete numbers, target runtime, scale, stage>

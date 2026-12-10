@@ -1,32 +1,27 @@
 ---
 name: tdq-qc-report
-description: Execute TDQ QC verification (lite/full/ultra), render 4-section report + Archify HTML, and present in plain chat before commit.
+description: Execute domain-adaptive TDQ QC (13 profiles + QC-F5), render Dual-Surface Hologram/Archify HTML, and present before commit.
 ---
 
 # TDQ QC Verification & 4-Section Report
 
-## 1. QC (`references/qc.md`)
-- Run **`implement -> qc -> fix (<= 3 rounds) -> report`** continuously in one turn. Never pause to ask `"continue?"` (only the 4 closed `pause --loai` kinds apply).
-- Re-run all unit/integration tests (`tdq test vung-cham` per fix round, `tdq test tron-bo` + `smoke-e2e --changed` at `QC-F1` and final fix), `py -3 -B -X utf8 scripts/tdq_meta_gate.py`, and every DoD command (`Q1..Qn`) fresh after the final edit.
-- Verify mandatory `TDQ_LOG=1/0` stderr logging, pure JSON stdout, and zero anti-shortcut violations (`assert True`, mocked-away logic, stale `.pyc`).
-- **Master Registry Gate:** Whenever core architecture, CLI, hooks, rules, skills, or workflow stages changed, run `tdq archify sync-master` and verify `tdq archify status` returns `status=current`, `0` `coverage_gaps`, and `0` `spine_errors` before QC PASS.
-- **UI Accessibility-First & Visual Diff:** When UI or HTML changed, audit Accessibility Tree (`chrome-devtools` `take_snapshot` + `uid`), console errors, network requests, and responsive layout (`tdq devtool-mcp`) BEFORE running `py -3 -B -X utf8 "${PLUGIN_ROOT}/scripts/tdq_vision_diff.py" --source <ref.png> --dist <actual.png> --out-dir docs/tdq/artifacts/<slug>` (`<= 3` rounds, `0.2%` plateau, exit `3` Figma pause).
-- At `muc_qc=ultra`: invoke an independent `tdq-qc-tester` subagent (and read-only `tdq-reviewer` Red-Team) to audit every DoD item and edge case.
-- On FAIL: add `R15-Compact` `- [ ] **QCn.1**` tasks (`<= 3` rounds) without re-approval. Record measured counts in `docs/tdq/qc/<slug>.md`, tick `- [x] Q...`, set plan status `HOÀN THÀNH` <!-- i18n-allow: canonical plan status -->, and run `tdq state set phase=report`.
+## 1. Domain-Adaptive QC (`references/qc.md`)
+- Run **`implement -> qc -> fix (<= 3 rounds) -> report`** continuously (`TDQ:GON`); pause ONLY via the 4 closed `pause --loai` kinds.
+- Select the matching QC profile from active `domain_id`, `active_persona`, and `secondary_lenses` in `references/qc.md` (`QC-CODE` unioned with `QC-DATA`, `QC-QUANT`, `QC-AIML`, `QC-IOT`, `QC-RES`, `QC-DES`, `QC-SEC`, `QC-ARCH`, `QC-OPS`, `QC-DOC`, `QC-RUN`, or `QC-CUSTOM`; never apply CRUDL to non-CRUD domains/investigations).
+- Run one fresh CLI/script check per DoD item (`Q1..Qn`) + `QC-F1..F5` (`QC-F5` verifies Spec `§1c` `INCLUDED` `M1..Mn` + active persona deliverables): `tdq test vung-cham` per fix, `tdq test tron-bo` + `smoke-e2e --changed` after final edit (`code`), `tdq_meta_gate.py`, `cargo test --locked`, `TDQ_LOG=1/0`, and `0 .pyc`.
+- **Master & UI Gates:** Run `tdq archify sync-master` (`status=current`, `0` gaps/spine errors) when core code/CLI/hooks/rules/skills change. For UI/HTML/prototypes, verify WCAG 2.2 AA (`360px` + `1280px`), `chrome-devtools` `take_snapshot`, `0` console/network errors (`tdq devtool-mcp`) BEFORE `tdq_vision_diff.py` (`<= 3` rounds, exit `3` pause).
+- At `muc_qc=ultra`: invoke independent `tdq-qc-tester` + read-only `tdq-reviewer` Red-Team. On FAIL: add `R15-Compact` `- [ ] **QCn.1**` tasks (`<= 3` rounds), log `tdq state lech add` on slipped metrics, record proof in `docs/tdq/qc/<slug>.md`, tick `[x]`, set `HOÀN THÀNH` <!-- i18n-allow -->, and `tdq state set phase=report`.
 
-## 2. Report & Archify Drill-Down HTML (`references/report-template.md`)
-- Write `docs/tdq/reports/<slug>.md` with two clean zones:
-  - **Zone 1 (User-Facing, `R16` + `R18`):** `> **Tóm tắt dễ hiểu:**`, **Trước request**, **Sau request**, and a Mermaid flow diagram in natural language (`<= 60` words/bullet, `<= 3` backticks/100w, `0` raw file paths/flags/functions). <!-- i18n-allow: canonical Zone 1 headings -->
-  - **Zone 2 (Dev & Test):** **Đã test gì**, **Kết quả test**, outputs/limits, pending `tdq state lech list` items, and verbatim timing table from `tdq timing show`. <!-- i18n-allow: canonical Zone 2 headings -->
-- Render and verify the paired 4-level Archify Drill-Down HTML report (`Richness Gate` enforced) after final Markdown edits:
-  - `tdq archify render --type drilldown --candidate docs/tdq/artifacts/<slug>/report-drilldown.json --out docs/tdq/reports/<slug>.html --document docs/tdq/reports/<slug>.md --request <slug> --evidence-kind working-tree`
-  - `tdq archify verify --document docs/tdq/reports/<slug>.md --manifest docs/tdq/reports/<slug>.manifest.json`
-- Lint report, compute live web URLs, and close the phase:
-  - `tdq lint docs/tdq/reports/<slug>.md`
-  - `tdq doc url docs/tdq/reports/<slug>.md docs/tdq/reports/<slug>.html docs/tdq/qc/<slug>.md`
+## 2. Report & Dual-Surface Hologram / Archify HTML (`references/report-template.md`)
+- Author `docs/tdq/reports/<slug>.md` with two clean zones. Keep **Zone 1** (`> **Tóm tắt dễ hiểu:**`, **Trước request**, **Sau request**, Mermaid flow) concise (`<= 60` words/bullet, `<= 3` backticks/100w, `0` raw paths/flags/backticked metrics). Place **Đã test gì** (or **Phương pháp kiểm chứng**), **Kết quả test** (or **Kết quả kiểm chứng**), outputs/artifacts, `tdq state lech list`, verbatim `tdq timing show`, and conditional `## Thân PR` in **Zone 2**. <!-- i18n-allow -->
+- Render and verify interactive HTML after final Markdown edits (`Richness Gate` / Hologram validation):
+  - Code/Arch builds: `tdq archify render --type drilldown --candidate docs/tdq/artifacts/<slug>/report-drilldown.json --out docs/tdq/reports/<slug>.html --document docs/tdq/reports/<slug>.md --request <slug> --evidence-kind working-tree`
+  - Data/Quant/AI-ML/IoT/Design Holograms: `tdq archify render --type hologram --candidate docs/tdq/artifacts/<slug>/hologram-data.json --out docs/tdq/reports/<slug>.html [--widget-out <brain>/<conv-id>/<slug>-widget.html] --document docs/tdq/reports/<slug>.md --request <slug> --evidence-kind working-tree`
+  - Verify manifest: `tdq archify verify --document docs/tdq/reports/<slug>.md --manifest docs/tdq/reports/<slug>.manifest.json`
+- Lint, compute live URLs, and auto-harvest settled decisions (`tdq finish` harvests user-settled state/brief entries only on `--phase report|idle`):
+  - `tdq lint docs/tdq/reports/<slug>.md` · `tdq doc url docs/tdq/reports/<slug>.md docs/tdq/reports/<slug>.html docs/tdq/qc/<slug>.md`
   - `tdq finish --files docs/tdq/reports/<slug>.md --log "Completed QC and report" --phase report`
-- Auto-transform the finished report into a plain-language chat presentation per `references/presentation-standards.md` (BLUF opening, Mermaid flow diagram, jargon-free outcomes & limits, pending `lech_spec` items, 3–5 numbered expansion topics right above links, and commit/merge choices). Place clickable `file:///` and live Tailscale/LAN HTTP URLs side by side for every `.md`/`.html` file, then STOP (never call `ask_question`; never add `Co-Authored-By:` trailers).
-- On reply: settle `tdq state lech duyet|bac <id> --by "<choice>"` (`lech bac` re-enters `set phase=implement`). On `"commit"`, commit on `<nhanh_request>`, run `git switch <nhanh_goc> && git merge --no-ff <nhanh_request> && git branch -d <nhanh_request>`, clear the 3 branch keys (`tdq state set loai_request=null nhanh_goc=null nhanh_request=null`), then `set phase=idle`; on `"chưa"` <!-- i18n-allow -->, leave uncommitted cleanly without merging/deleting.
+- Present per `references/presentation-standards.md` (BLUF, Mermaid, outcomes & limits, pending `lech_spec`, 3–5 numbered topics, side-by-side `file:///` + Tailscale/LAN URLs), then STOP (`0` popup, `0` `Co-Authored-By:`). On `"commit"`: commit on `<nhanh_request>`, `git switch <nhanh_goc> && git merge --no-ff <nhanh_request> && git branch -d <nhanh_request>`, clear branch keys, `set phase=idle`; on `"chưa"` <!-- i18n-allow -->, leave cleanly uncommitted.
 
-Done when: QC passes (`docs/tdq/qc/<slug>.md`), Master Registry is `current`, 4-section report passes `tdq lint`, and Archify HTML manifest is `current`.
-Next step: present summary + clickable links in a plain chat turn, wait for user's reply in chat for commit/merge, then clear branch keys and set `phase=idle`.
+Done when: adaptive QC passes (`docs/tdq/qc/<slug>.md`), Master Registry is `current` (if core), report passes `tdq lint`, and HTML manifest is `current`.
+Next step: present summary + links in plain chat, wait for commit/merge reply, then close to `phase=idle`.
