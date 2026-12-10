@@ -103,12 +103,17 @@ __all__ = [
     "mark_stale",
     "open_artifact",
     "publish_bundle",
+    "render_hologram_html",
+    "render_inline_widget_html",
     "run_finalize",
     "scaffold_from_spec",
     "serve_directory",
     "source_fingerprint",
     "sync_master",
     "test_bridge",
+    "validate_hologram_data",
+    "validate_hologram_html",
+    "validate_inline_widget_html",
     "validate_model",
     "verify_document_and_manifest",
 ]
@@ -177,6 +182,462 @@ _LEGACY_INDEX_TEMPLATE = """<!DOCTYPE html>
   </main>
 </body>
 </html>"""
+
+_TAILWIND_CDN_URL = "https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"
+_HOLOGRAM_ALLOWED_SCRIPTS = frozenset({_TAILWIND_CDN_URL})
+_HOLOGRAM_TOKEN_NAMES = frozenset({
+    "--background", "--content", "--card", "--sidebar", "--border", "--card-border",
+    "--foreground", "--muted-foreground", "--placeholder", "--code-foreground",
+    "--primary", "--primary-foreground", "--secondary", "--secondary-foreground",
+    "--accent", "--link", "--success", "--warning", "--error",
+    "--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-5", "--chart-6",
+})
+_DESIGNER_DEFAULT_STATES = (
+    {"id": "empty", "label": "Empty", "title": "Empty State", "body": "No items yet. Start with the primary action.", "cta": "Get Started"},
+    {"id": "loading", "label": "Loading", "title": "Loading State", "body": "Fetching latest state with duplicate-submit guard.", "cta": "Cancel"},
+    {"id": "populated", "label": "Populated", "title": "Populated State", "body": "Primary data loaded with overflow-safe layout.", "cta": "Continue"},
+    {"id": "degraded", "label": "Degraded", "title": "Degraded State", "body": "Showing cached snapshot while live sync retries.", "cta": "Retry"},
+    {"id": "error", "label": "Error", "title": "Error State", "body": "Action failed cleanly while preserving user input.", "cta": "Try Again"},
+)
+_HOLOGRAM_LIGHT_VARS = (
+    "--background:#f8fafc;--content:#ffffff;--card:#ffffff;--sidebar:#f1f5f9;"
+    "--border:#cbd5e1;--card-border:#e2e8f0;--foreground:#0f172a;--muted-foreground:#475569;"
+    "--placeholder:#64748b;--code-foreground:#1e293b;--primary:#1d4ed8;--primary-foreground:#ffffff;"
+    "--secondary:#e2e8f0;--secondary-foreground:#0f172a;--accent:#0284c7;--link:#1d4ed8;"
+    "--success:#15803d;--warning:#b45309;--error:#b91c1c;"
+    "--chart-1:#2563eb;--chart-2:#0d9488;--chart-3:#d97706;"
+    "--chart-4:#7c3aed;--chart-5:#e11d48;--chart-6:#475569;"
+)
+_HOLOGRAM_DARK_VARS = (
+    "--background:#060c18;--content:#0f172a;--card:#0f172a;--sidebar:#162035;"
+    "--border:#24324b;--card-border:#24324b;--foreground:#f1f5f9;--muted-foreground:#94a3b8;"
+    "--placeholder:#64748b;--code-foreground:#e2e8f0;--primary:#38bdf8;--primary-foreground:#060c18;"
+    "--secondary:#1e293b;--secondary-foreground:#f1f5f9;--accent:#38bdf8;--link:#7dd3fc;"
+    "--success:#34d399;--warning:#fbbf24;--error:#fb7185;"
+    "--chart-1:#38bdf8;--chart-2:#34d399;--chart-3:#fbbf24;"
+    "--chart-4:#a78bfa;--chart-5:#fb7185;--chart-6:#94a3b8;"
+)
+_HOLOGRAM_CSS = (
+    f":where(:root){{{_HOLOGRAM_LIGHT_VARS}}}\n"
+    f"@media (prefers-color-scheme: dark){{:where(:root:not([data-theme=\"light\"])){{{_HOLOGRAM_DARK_VARS}}}}}\n"
+    f"[data-theme=\"dark\"]{{{_HOLOGRAM_DARK_VARS}}}\n"
+    f"[data-theme=\"light\"]{{{_HOLOGRAM_LIGHT_VARS}}}\n"
+    "*,*::before,*::after{box-sizing:border-box}"
+    "html,body{margin:0;padding:0;max-width:100%;overflow-x:hidden;background:var(--background);"
+    "color:var(--foreground);font:14px/1.6 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}"
+    "*:focus-visible{outline:2px solid var(--primary);outline-offset:2px}"
+    "[hidden]{display:none!important}"
+    ".holo-shell{width:100%;max-width:1180px;margin:0 auto;padding:16px;min-width:0;display:flex;flex-direction:column;gap:14px}"
+    ".holo-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;"
+    "padding:14px 16px;background:var(--card);border:1px solid var(--card-border);border-radius:12px;min-width:0}"
+    ".holo-title{margin:0;font-size:1.15rem;font-weight:700;word-break:break-word;min-width:0}"
+    ".holo-badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}"
+    ".holo-badge{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;"
+    "border:1px solid var(--border);background:var(--sidebar);color:var(--foreground)}"
+    ".holo-badge.status-success{color:var(--success);border-color:var(--success)}"
+    ".holo-badge.status-warning{color:var(--warning);border-color:var(--warning)}"
+    ".holo-badge.status-error{color:var(--error);border-color:var(--error)}"
+    ".holo-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;min-width:0}"
+    ".holo-tabs,.holo-state-bar{display:flex;flex-wrap:wrap;gap:6px;min-width:0}"
+    ".holo-btn,.holo-tab{min-height:36px;min-width:36px;padding:6px 12px;border-radius:8px;cursor:pointer;"
+    "border:1px solid var(--border);background:var(--secondary);color:var(--secondary-foreground);font-size:13px;font-weight:600}"
+    ".holo-tab.active,.holo-btn.primary{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}"
+    ".holo-filter{min-height:36px;padding:6px 10px;border-radius:8px;border:1px solid var(--border);"
+    "background:var(--content);color:var(--foreground);font-size:13px;min-width:0;width:240px;max-width:100%}"
+    ".holo-filter::placeholder{color:var(--placeholder)}"
+    ".holo-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;min-width:0}"
+    ".holo-card{background:var(--card);border:1px solid var(--card-border);border-radius:12px;padding:14px;min-width:0}"
+    ".holo-muted{color:var(--muted-foreground);font-size:12.5px;margin:0}"
+    ".holo-kpi-val{font-size:1.35rem;font-weight:700;font-variant-numeric:tabular-nums;margin:4px 0}"
+    ".holo-chart-wrap,.holo-table-wrap{width:100%;overflow-x:auto;min-width:0}"
+    ".holo-chart-wrap svg{display:block;width:100%;height:auto;min-width:300px}"
+    ".holo-table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}"
+    ".holo-table th,.holo-table td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:left;word-break:break-word}"
+    ".holo-table th{background:var(--sidebar);font-weight:600}"
+    ".holo-state-card{border:1px dashed var(--border);border-radius:10px;padding:14px;background:var(--content);margin-top:10px}"
+    "@media (max-width:640px){.holo-shell{padding:10px}.holo-grid{grid-template-columns:1fr}"
+    ".holo-btn,.holo-tab,.holo-filter{min-height:44px;min-width:44px}.holo-filter{width:100%}}"
+)
+_HOLOGRAM_JS = r"""
+(function () {
+  var rawEl = document.getElementById("tdq-hologram-data");
+  if (!rawEl) return;
+  var data = JSON.parse(rawEl.textContent || "{}");
+  var root = document.documentElement;
+  var state = { tab: "all", query: "", seriesIdx: 0, stateIdx: 0 };
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  }
+  function svgEl(tag, attrs) {
+    var n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, String(attrs[k])); });
+    return n;
+  }
+  function applyTheme(next) {
+    if (next === "dark" || next === "light") {
+      root.setAttribute("data-theme", next);
+      try { localStorage.setItem("tdq-holo-theme", next); } catch (_e) {}
+    }
+    var btn = document.getElementById("holo-theme-btn");
+    if (btn) btn.textContent = "Theme: " + (root.getAttribute("data-theme") || "auto");
+  }
+  var savedTheme = null;
+  try { savedTheme = localStorage.getItem("tdq-holo-theme"); } catch (_e) {}
+  if (savedTheme === "dark" || savedTheme === "light") applyTheme(savedTheme);
+
+  var themeBtn = document.getElementById("holo-theme-btn");
+  if (themeBtn) {
+    themeBtn.addEventListener("click", function () {
+      var cur = root.getAttribute("data-theme");
+      var isDark = cur === "dark" || (!cur && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      applyTheme(isDark ? "light" : "dark");
+      renderChart();
+    });
+  }
+  window.addEventListener("themechange", function () { renderChart(); });
+  if (window.matchMedia) {
+    var mq = window.matchMedia("(prefers-color-scheme: dark)");
+    if (mq.addEventListener) mq.addEventListener("change", function () { renderChart(); });
+  }
+
+  function matchesQuery(text) {
+    if (!state.query) return true;
+    return String(text || "").toLowerCase().indexOf(state.query) >= 0;
+  }
+
+  function renderOverview() {
+    var wrap = document.getElementById("holo-overview");
+    if (!wrap) return;
+    wrap.replaceChildren();
+    if (data.summary) wrap.appendChild(el("p", "holo-card", data.summary));
+    var kpis = (data.kpis || []).filter(function (k) {
+      return matchesQuery((k.label || "") + " " + (k.value || "") + " " + (k.delta || ""));
+    });
+    if (kpis.length) {
+      var grid = el("div", "holo-grid");
+      kpis.forEach(function (k) {
+        var card = el("div", "holo-card");
+        card.appendChild(el("div", "holo-muted", k.label || k.title || "Metric"));
+        card.appendChild(el("div", "holo-kpi-val", k.value));
+        if (k.delta) card.appendChild(el("span", "holo-badge status-" + (k.status || "info"), k.delta));
+        grid.appendChild(card);
+      });
+      wrap.appendChild(grid);
+    }
+    var metrics = data.metrics;
+    if (metrics && typeof metrics === "object" && !Array.isArray(metrics)) {
+      var entries = Object.keys(metrics).filter(function (key) {
+        return matchesQuery(key + " " + JSON.stringify(metrics[key]));
+      });
+      if (entries.length) {
+        var mCard = el("div", "holo-card");
+        mCard.appendChild(el("h2", "holo-title", "Verified Metrics"));
+        var tblWrap = el("div", "holo-table-wrap");
+        var tbl = el("table", "holo-table");
+        var tb = el("tbody");
+        entries.forEach(function (key) {
+          var tr = el("tr");
+          tr.appendChild(el("th", "", key));
+          var val = typeof metrics[key] === "object" ? JSON.stringify(metrics[key]) : String(metrics[key]);
+          tr.appendChild(el("td", "", val));
+          tb.appendChild(tr);
+        });
+        tbl.appendChild(tb);
+        tblWrap.appendChild(tbl);
+        mCard.appendChild(tblWrap);
+        wrap.appendChild(mCard);
+      }
+    }
+  }
+
+  function buildChartSeries() {
+    if (Array.isArray(data.series) && data.series.length) return data.series;
+    var pts = [];
+    (data.kpis || []).forEach(function (k) {
+      var num = parseFloat(String(k.value || "").replace(/[^0-9.-]/g, ""));
+      if (!isNaN(num)) pts.push({ label: k.label || k.title || "KPI", value: num });
+    });
+    return pts.length ? [{ name: "KPI Values", points: pts }] : [];
+  }
+
+  function renderChart() {
+    var host = document.getElementById("holo-chart-sec");
+    if (!host) return;
+    host.replaceChildren();
+    var allSeries = buildChartSeries();
+    if (!allSeries.length) {
+      host.appendChild(el("p", "holo-muted", "No numeric series available."));
+      return;
+    }
+    var active = allSeries[state.seriesIdx] || allSeries[0];
+    var hdr = el("div", "holo-controls");
+    hdr.appendChild(el("strong", "", active.name || "Series"));
+    if (allSeries.length > 1) {
+      var sel = el("select", "holo-btn");
+      sel.setAttribute("aria-label", "Select chart series");
+      allSeries.forEach(function (s, idx) {
+        var opt = el("option", "", s.name || ("Series " + (idx + 1)));
+        opt.value = String(idx);
+        if (idx === state.seriesIdx) opt.selected = true;
+        sel.appendChild(opt);
+      });
+      sel.addEventListener("change", function () { state.seriesIdx = Number(sel.value) || 0; renderChart(); });
+      hdr.appendChild(sel);
+    }
+    host.appendChild(hdr);
+    var pts = (active.points || []).map(function (p, i) {
+      if (typeof p === "number") return { label: String(i + 1), value: p };
+      return { label: String(p.label || p.x || (i + 1)), value: Number(p.value !== undefined ? p.value : (p.y || 0)) };
+    });
+    if (!pts.length) return;
+    var wrap = el("div", "holo-chart-wrap");
+    var w = 640, h = 220, pad = 38;
+    var svg = svgEl("svg", { viewBox: "0 0 " + w + " " + h, role: "img", "aria-label": active.name || "Chart" });
+    var vals = pts.map(function (p) { return p.value; });
+    var minV = Math.min(0, Math.min.apply(null, vals));
+    var maxV = Math.max.apply(null, vals);
+    var span = (maxV - minV) || 1;
+    var bw = Math.max(18, Math.floor((w - pad * 2) / Math.max(1, pts.length)) - 10);
+    var step = (w - pad * 2) / Math.max(1, pts.length);
+    var readout = el("p", "holo-muted", "Select or hover a bar to inspect exact values.");
+    pts.forEach(function (pt, idx) {
+      var x = pad + idx * step + (step - bw) / 2;
+      var barH = Math.max(4, Math.round(((pt.value - minV) / span) * (h - pad * 2)));
+      var y = h - pad - barH;
+      var colorVar = "var(--chart-" + ((idx % 6) + 1) + ")";
+      var rect = svgEl("rect", { x: x, y: y, width: bw, height: barH, rx: 4, fill: colorVar, tabindex: 0 });
+      var onPick = function () { readout.textContent = pt.label + ": " + pt.value; };
+      rect.addEventListener("mouseenter", onPick);
+      rect.addEventListener("focus", onPick);
+      rect.addEventListener("click", onPick);
+      svg.appendChild(rect);
+      var lbl = svgEl("text", { x: x + bw / 2, y: h - 12, "text-anchor": "middle", "font-size": 12, fill: "var(--muted-foreground)" });
+      lbl.textContent = pt.label.slice(0, 12);
+      svg.appendChild(lbl);
+      var valT = svgEl("text", { x: x + bw / 2, y: Math.max(14, y - 4), "text-anchor": "middle", "font-size": 12, fill: "var(--foreground)" });
+      valT.textContent = String(pt.value);
+      svg.appendChild(valT);
+    });
+    wrap.appendChild(svg);
+    host.appendChild(wrap);
+    host.appendChild(readout);
+  }
+
+  function renderTables() {
+    var host = document.getElementById("holo-tables-sec");
+    if (!host) return;
+    host.replaceChildren();
+    var tables = data.tables || [];
+    if (!tables.length) {
+      host.appendChild(el("p", "holo-muted", "No tabular datasets attached."));
+      return;
+    }
+    tables.forEach(function (tblDef) {
+      var card = el("div", "holo-card");
+      if (tblDef.title) card.appendChild(el("h3", "holo-title", tblDef.title));
+      var wrap = el("div", "holo-table-wrap");
+      var tbl = el("table", "holo-table");
+      var thead = el("thead");
+      var hrow = el("tr");
+      (tblDef.columns || tblDef.headers || []).forEach(function (c) { hrow.appendChild(el("th", "", c)); });
+      thead.appendChild(hrow);
+      tbl.appendChild(thead);
+      var tbody = el("tbody");
+      (tblDef.rows || []).filter(function (r) {
+        return matchesQuery(Array.isArray(r) ? r.join(" ") : JSON.stringify(r));
+      }).forEach(function (r) {
+        var tr = el("tr");
+        var cells = Array.isArray(r) ? r : Object.values(r);
+        cells.forEach(function (cell) { tr.appendChild(el("td", "", cell)); });
+        tbody.appendChild(tr);
+      });
+      tbl.appendChild(tbody);
+      wrap.appendChild(tbl);
+      card.appendChild(wrap);
+      host.appendChild(card);
+    });
+  }
+
+  function renderStates() {
+    var host = document.getElementById("holo-states-sec");
+    if (!host) return;
+    host.replaceChildren();
+    var states = Array.isArray(data.states) ? data.states : [];
+    if (!states.length) {
+      host.appendChild(el("p", "holo-muted", "No UI state definitions in payload."));
+      return;
+    }
+    var bar = el("div", "holo-state-bar");
+    bar.setAttribute("role", "tablist");
+    states.forEach(function (st, idx) {
+      var btn = el("button", "holo-tab" + (idx === state.stateIdx ? " active" : ""), st.label || st.id || ("State " + (idx + 1)));
+      btn.type = "button";
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", idx === state.stateIdx ? "true" : "false");
+      btn.addEventListener("click", function () { state.stateIdx = idx; renderStates(); });
+      bar.appendChild(btn);
+    });
+    host.appendChild(bar);
+    var cur = states[state.stateIdx] || states[0];
+    var card = el("div", "holo-state-card");
+    card.appendChild(el("div", "holo-badge", "State: " + (cur.label || cur.id || "active")));
+    card.appendChild(el("h3", "holo-title", cur.title || cur.label || ""));
+    card.appendChild(el("p", "", cur.body || cur.description || ""));
+    if (cur.cta) {
+      var cta = el("button", "holo-btn primary", cur.cta);
+      cta.type = "button";
+      card.appendChild(cta);
+    }
+    host.appendChild(card);
+  }
+
+  function syncTabVisibility() {
+    var map = {
+      overview: document.getElementById("holo-overview"),
+      charts: document.getElementById("holo-chart-sec"),
+      tables: document.getElementById("holo-tables-sec"),
+      states: document.getElementById("holo-states-sec")
+    };
+    Object.keys(map).forEach(function (key) {
+      if (!map[key]) return;
+      map[key].hidden = state.tab !== "all" && state.tab !== key;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-holo-tab]"), function (b) {
+      var active = b.getAttribute("data-holo-tab") === state.tab;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", active ? "true" : "false");
+    });
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll("[data-holo-tab]"), function (b) {
+    b.addEventListener("click", function () {
+      state.tab = b.getAttribute("data-holo-tab") || "all";
+      syncTabVisibility();
+    });
+  });
+
+  var filterInput = document.getElementById("holo-filter");
+  if (filterInput) {
+    filterInput.addEventListener("input", function () {
+      state.query = filterInput.value.trim().toLowerCase();
+      renderOverview();
+      renderTables();
+    });
+  }
+
+  var csvBtn = document.getElementById("holo-export-csv");
+  if (csvBtn) {
+    csvBtn.addEventListener("click", function () {
+      var tbl = (data.tables || [])[0];
+      if (!tbl) return;
+      var cols = tbl.columns || tbl.headers || [];
+      var lines = [cols.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(",")];
+      (tbl.rows || []).forEach(function (r) {
+        var cells = Array.isArray(r) ? r : Object.values(r);
+        lines.push(cells.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(","));
+      });
+      var blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv;charset=utf-8" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "hologram-export.csv";
+      a.click();
+    });
+  }
+
+  renderOverview();
+  renderChart();
+  renderTables();
+  renderStates();
+  syncTabVisibility();
+})();
+"""
+_WIDGET_JS = r"""
+(function () {
+  var el = document.getElementById("tdq-hologram-widget-data");
+  if (!el) return;
+  var data = JSON.parse(el.textContent || "{}");
+  var sel = document.getElementById("holo-widget-select");
+  var detail = document.getElementById("holo-widget-detail");
+  var canvas = document.getElementById("holo-widget-canvas");
+  var modeIdx = 0;
+
+  function draw() {
+    if (!canvas || !canvas.getContext) return;
+    var cs = getComputedStyle(document.documentElement);
+    var fg = (cs.getPropertyValue("--foreground") || "").trim() || "#0f172a";
+    var muted = (cs.getPropertyValue("--muted-foreground") || "").trim() || "#475569";
+    var border = (cs.getPropertyValue("--card-border") || "").trim() || "#cbd5e1";
+    var chartColors = [1, 2, 3, 4, 5, 6].map(function (i) {
+      return (cs.getPropertyValue("--chart-" + i) || "").trim() || "#2563eb";
+    });
+    var w = Math.max(240, canvas.clientWidth || 320);
+    var h = 150;
+    canvas.width = w;
+    canvas.height = h;
+    var ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = "12px system-ui, -apple-system, sans-serif";
+
+    var states = Array.isArray(data.states) ? data.states : [];
+    var series = Array.isArray(data.series) ? data.series : [];
+    if (states.length) {
+      var st = states[modeIdx] || states[0];
+      if (detail) detail.textContent = (st.title || st.label || "") + " — " + (st.body || "");
+      var stepW = Math.max(40, Math.floor((w - 24) / states.length));
+      states.forEach(function (item, idx) {
+        var x = 12 + idx * stepW;
+        var active = idx === modeIdx;
+        ctx.fillStyle = active ? chartColors[idx % chartColors.length] : border;
+        ctx.fillRect(x, 42, Math.max(20, stepW - 8), active ? 44 : 26);
+        ctx.fillStyle = active ? fg : muted;
+        ctx.fillText(String(item.label || item.id || idx + 1).slice(0, 10), x, 110);
+      });
+      return;
+    }
+
+    var activeSeries = series[modeIdx] || series[0];
+    var pts = activeSeries ? (activeSeries.points || []) : [];
+    if (!pts.length) {
+      (data.kpis || []).slice(0, 5).forEach(function (k) {
+        var n = parseFloat(String(k.value || "").replace(/[^0-9.-]/g, ""));
+        if (!isNaN(n)) pts.push({ label: k.label || "KPI", value: n });
+      });
+    }
+    if (!pts.length) {
+      ctx.fillStyle = muted;
+      ctx.fillText(String(data.summary || data.title || "Ready").slice(0, 48), 12, 76);
+      return;
+    }
+    var vals = pts.map(function (p) { return Number(p.value !== undefined ? p.value : p); });
+    var minV = Math.min(0, Math.min.apply(null, vals));
+    var maxV = Math.max.apply(null, vals);
+    var span = (maxV - minV) || 1;
+    var step = (w - 24) / Math.max(1, pts.length);
+    var bw = Math.max(14, Math.floor(step) - 8);
+    pts.forEach(function (p, idx) {
+      var val = Number(p.value !== undefined ? p.value : p);
+      var barH = Math.max(6, Math.round(((val - minV) / span) * 86));
+      var x = 12 + idx * step + (step - bw) / 2;
+      var y = 114 - barH;
+      ctx.fillStyle = chartColors[idx % chartColors.length];
+      ctx.fillRect(x, y, bw, barH);
+      ctx.fillStyle = muted;
+      ctx.fillText(String(p.label || idx + 1).slice(0, 8), x, 134);
+    });
+  }
+
+  if (sel) {
+    sel.addEventListener("change", function () { modeIdx = Number(sel.value) || 0; draw(); });
+  }
+  window.addEventListener("themechange", draw);
+  window.addEventListener("resize", draw);
+  draw();
+})();
+"""
 
 
 def _log_enabled() -> bool:
@@ -1811,10 +2272,14 @@ def _deliver_render_manifest(
     evidence_kind: str,
     request: str | None,
     lane: str | None,
+    widget_path: Path | None = None,
 ) -> None:
     """Build manifest with scoped planned or whole-repo sources, deliver, and bind doc."""
     output_excluded: set[str] = set()
-    for p in (out_path, manifest_path, doc_path, out_path.with_suffix(".receipt.json")):
+    targets = [out_path, manifest_path, doc_path, out_path.with_suffix(".receipt.json")]
+    if widget_path is not None:
+        targets.append(widget_path)
+    for p in targets:
         if _is_within(p, project_root):
             output_excluded.add(p.resolve().relative_to(project_root).as_posix())
     if evidence_kind == "planned":
@@ -1921,6 +2386,348 @@ def _render_drilldown_to_temp(
         )
 
 
+def _validate_hologram_list(data: dict[str, Any], key: str) -> list[dict[str, Any]]:
+    """Validate optional list-of-dicts hologram field and return normalized copy."""
+    if key not in data or data[key] is None:
+        return []
+    val = data[key]
+    if not isinstance(val, list) or not val or not all(isinstance(item, dict) for item in val):
+        raise ValueError(f"Hologram field '{key}' must be a non-empty list of objects")
+    return [dict(item) for item in val]
+
+
+def _validate_hologram_states(raw_states: Any) -> list[dict[str, Any]]:
+    """Validate optional designer state definitions from list or dict."""
+    if raw_states is None:
+        return []
+    if isinstance(raw_states, list):
+        if not raw_states or not all(isinstance(item, dict) for item in raw_states):
+            raise ValueError("Hologram field 'states' list must contain non-empty state objects")
+        return [dict(item) for item in raw_states]
+    if isinstance(raw_states, dict) and raw_states:
+        out: list[dict[str, Any]] = []
+        for sid, body in raw_states.items():
+            entry = dict(body) if isinstance(body, dict) else {"body": str(body)}
+            entry.setdefault("id", str(sid))
+            entry.setdefault("label", str(sid).capitalize())
+            out.append(entry)
+        return out
+    raise ValueError("Hologram field 'states' must be a non-empty list or object")
+
+
+def validate_hologram_data(candidate: Any) -> dict[str, Any]:
+    """Validate hologram-data.json structure across analytics, quant, and designer payloads."""
+    if not isinstance(candidate, dict):
+        raise ValueError("Hologram candidate must be a JSON object")
+    title = candidate.get("title")
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError("Hologram candidate requires a non-empty 'title'")
+    domain_id = candidate.get("domain_id")
+    kind = candidate.get("kind")
+    if domain_id is not None and (not isinstance(domain_id, str) or not domain_id.strip()):
+        raise ValueError("Hologram candidate 'domain_id' must be a non-empty string")
+    if kind is not None and (not isinstance(kind, str) or not kind.strip()):
+        raise ValueError("Hologram candidate 'kind' must be a non-empty string")
+    if not (domain_id or kind):
+        raise ValueError("Hologram candidate requires a non-empty 'domain_id' or 'kind'")
+    ev_kind = candidate.get("evidence_kind")
+    if ev_kind is not None and ev_kind not in VALID_EVIDENCE_KINDS:
+        raise ValueError(f"Invalid hologram evidence_kind: {ev_kind!r}")
+    summary = candidate.get("summary")
+    if summary is not None and not isinstance(summary, str):
+        raise ValueError("Hologram field 'summary' must be a string")
+    kpis = _validate_hologram_list(candidate, "kpis")
+    series = _validate_hologram_list(candidate, "series")
+    tables = _validate_hologram_list(candidate, "tables")
+    states = _validate_hologram_states(candidate.get("states"))
+    metrics = candidate.get("metrics")
+    if metrics is not None and (not isinstance(metrics, (dict, list)) or not metrics):
+        raise ValueError("Hologram field 'metrics' must be a non-empty object or list")
+    has_content = bool((summary and summary.strip()) or kpis or series or tables or states or metrics)
+    if not has_content:
+        raise ValueError("Hologram candidate requires summary, kpis, series, tables, states, or metrics")
+    return {
+        **candidate, "title": title.strip(), "domain_id": (domain_id or kind).strip(),
+        "kind": (kind or domain_id).strip(), "kpis": kpis, "series": series, "tables": tables,
+        "states": states or ([dict(s) for s in _DESIGNER_DEFAULT_STATES] if (domain_id or kind).strip() == "designer" else []),
+    }
+
+
+def _strip_json_scripts(html_text: str) -> str:
+    """Strip inline JSON script bodies before scanning HTML/CSS compliance rules."""
+    return re.sub(
+        r'<script\b[^>]*type=["\']application/json["\'][^>]*>.*?</script>',
+        "",
+        html_text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+
+
+def _check_hologram_css_vars(html_text: str) -> list[str]:
+    """Verify CSS variables in Surface 2 HTML avoid host leaks and undefined var(--*) names."""
+    markup = _strip_json_scripts(html_text)
+    errors: list[str] = []
+    if re.search(r"var\(\s*--(?:vscode|app)-", markup, re.IGNORECASE):
+        errors.append("Forbidden host CSS variable var(--vscode-*) or var(--app-*) found")
+    for name in re.findall(r"var\(\s*(--[a-zA-Z0-9_-]+)\s*\)", markup):
+        if name not in _HOLOGRAM_TOKEN_NAMES:
+            errors.append(f"Undefined bare CSS variable without token definition: {name}")
+    return errors
+
+
+def _check_script_tags_allowlisted(html_text: str, data_script_id: str) -> list[str]:
+    """Validate script/stylesheet external URLs and inline JSON payload escaping."""
+    errors: list[str] = []
+    for src in re.findall(r'<script\b[^>]*\bsrc=["\']([^"\']+)["\']', html_text, re.IGNORECASE):
+        if src not in _HOLOGRAM_ALLOWED_SCRIPTS:
+            errors.append(f"External script URL outside allowlist: {src}")
+    for href in re.findall(r'<link\b[^>]*\brel=["\']stylesheet["\'][^>]*\bhref=["\']([^"\']+)["\']', html_text, re.IGNORECASE):
+        errors.append(f"External stylesheet link disallowed: {href}")
+    if _TAILWIND_CDN_URL not in html_text:
+        errors.append("Missing allowlisted Tailwind script tag")
+    pat = re.compile(rf'<script\b[^>]*id=["\']{re.escape(data_script_id)}["\'][^>]*>(.*?)</script>', re.IGNORECASE | re.DOTALL)
+    match = pat.search(html_text)
+    if match is None:
+        errors.append(f"Missing inline JSON payload <script id={data_script_id!r}>")
+    else:
+        body = match.group(1)
+        if "<" in body:
+            errors.append("Raw '<' found in inline JSON script payload")
+        try:
+            json.loads(body)
+        except json.JSONDecodeError as exc:
+            errors.append(f"Invalid inline JSON payload: {exc}")
+    return errors
+
+
+def validate_hologram_html(html_text: str) -> list[str]:
+    """Validate Surface 2 standalone Hologram HTML for tokens, responsiveness, and CSP."""
+    if not isinstance(html_text, str) or not html_text.strip():
+        return ["Empty hologram HTML output"]
+    errors: list[str] = []
+    required_snippets = (
+        ('name="viewport" content="width=device-width, initial-scale=1"', "Missing responsive viewport meta"),
+        (":where(:root)", "Missing zero-specificity :where(:root) CSS tokens"),
+        ('[data-theme="dark"]', "Missing explicit [data-theme=\"dark\"] tokens"),
+        ('[data-theme="light"]', "Missing explicit [data-theme=\"light\"] tokens"),
+        ("@media (prefers-color-scheme: dark)", "Missing prefers-color-scheme dark media query"),
+        (".holo-shell", "Missing offline CSS fallback rules"),
+    )
+    for needle, msg in required_snippets:
+        if needle not in html_text:
+            errors.append(msg)
+    errors.extend(_check_hologram_css_vars(html_text))
+    errors.extend(_check_script_tags_allowlisted(html_text, "tdq-hologram-data"))
+    return errors
+
+
+def render_hologram_html(candidate: dict[str, Any], *, doc_lang: str = "en") -> str:
+    """Render Surface 2 standalone responsive Hologram HTML from validated hologram-data.json."""
+    norm = validate_hologram_data(candidate)
+    lang = "vi" if str(doc_lang or "en").strip().lower().startswith("vi") else "en"
+    safe_title = html.escape(norm["title"], quote=True)
+    safe_domain = html.escape(norm["domain_id"], quote=True)
+    safe_ev = html.escape(str(norm.get("evidence_kind") or "planned"), quote=True)
+    payload_json = _serialize_script_json(norm)
+    html_out = (
+        f"<!DOCTYPE html>\n<html lang=\"{lang}\">\n<head>\n"
+        f"  <meta charset=\"utf-8\">\n"
+        f"  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+        f"  <title>{safe_title}</title>\n"
+        f"  <script src=\"{_TAILWIND_CDN_URL}\"></script>\n"
+        f"  <style>{_HOLOGRAM_CSS}</style>\n</head>\n<body>\n"
+        f"  <div class=\"holo-shell\">\n    <header class=\"holo-header\">\n"
+        f"      <div><h1 class=\"holo-title\">{safe_title}</h1>\n"
+        f"      <div class=\"holo-badges\"><span class=\"holo-badge\">{safe_domain}</span>"
+        f"<span class=\"holo-badge\">{safe_ev}</span></div></div>\n"
+        f"      <div class=\"holo-controls\"><button id=\"holo-theme-btn\" class=\"holo-btn\" type=\"button\">Theme: auto</button>"
+        f"<button id=\"holo-export-csv\" class=\"holo-btn\" type=\"button\">Export CSV</button></div>\n"
+        f"    </header>\n    <div class=\"holo-controls\">\n"
+        f"      <div class=\"holo-tabs\" role=\"tablist\">\n"
+        f"        <button type=\"button\" class=\"holo-tab active\" data-holo-tab=\"all\" role=\"tab\" aria-selected=\"true\">All</button>\n"
+        f"        <button type=\"button\" class=\"holo-tab\" data-holo-tab=\"overview\" role=\"tab\" aria-selected=\"false\">Overview</button>\n"
+        f"        <button type=\"button\" class=\"holo-tab\" data-holo-tab=\"charts\" role=\"tab\" aria-selected=\"false\">Charts</button>\n"
+        f"        <button type=\"button\" class=\"holo-tab\" data-holo-tab=\"tables\" role=\"tab\" aria-selected=\"false\">Tables</button>\n"
+        f"        <button type=\"button\" class=\"holo-tab\" data-holo-tab=\"states\" role=\"tab\" aria-selected=\"false\">5-State UI</button>\n"
+        f"      </div>\n"
+        f"      <input id=\"holo-filter\" class=\"holo-filter\" type=\"search\" placeholder=\"Filter metrics, rows, states...\" aria-label=\"Filter metrics, rows, states\">\n"
+        f"    </div>\n    <main class=\"holo-shell\" style=\"padding:0\">\n"
+        f"      <section id=\"holo-overview\" class=\"holo-shell\" style=\"padding:0\"></section>\n"
+        f"      <section id=\"holo-chart-sec\" class=\"holo-card\"></section>\n"
+        f"      <section id=\"holo-tables-sec\" class=\"holo-shell\" style=\"padding:0\"></section>\n"
+        f"      <section id=\"holo-states-sec\" class=\"holo-card\"></section>\n"
+        f"    </main>\n  </div>\n"
+        f"  <script id=\"tdq-hologram-data\" type=\"application/json\">{payload_json}</script>\n"
+        f"  <script>{_HOLOGRAM_JS}</script>\n</body>\n</html>\n"
+    )
+    errs = validate_hologram_html(html_out)
+    if errs:
+        raise ValueError("Hologram HTML self-check failed: " + "; ".join(errs))
+    return html_out
+
+
+def _build_widget_controls_and_kpis(norm: dict[str, Any]) -> tuple[str, str]:
+    """Render single compact control row and up to 3 KPI tiles for Surface 1 widget."""
+    states = norm.get("states") or []
+    series = norm.get("series") or []
+    options: list[str] = []
+    if states:
+        options = [html.escape(str(s.get("label") or s.get("id") or f"State {i + 1}")) for i, s in enumerate(states)]
+    elif series:
+        options = [html.escape(str(s.get("name") or f"Series {i + 1}")) for i, s in enumerate(series)]
+    ctrl = ""
+    if options:
+        opts_html = "".join(f'<option value="{i}">{lbl}</option>' for i, lbl in enumerate(options))
+        ctrl = f'<select id="holo-widget-select" aria-label="View selector" class="rounded border border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)] px-2 py-1 text-xs max-w-full">{opts_html}</select>'
+    title_html = f'<span class="font-semibold text-[var(--foreground)] truncate">{html.escape(norm["title"])}</span>'
+    control_row = f'<div data-holo-control-row="1" class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)] text-xs min-w-0">{title_html}{ctrl}</div>'
+    kpis = (norm.get("kpis") or [])[:3]
+    kpi_html = ""
+    if kpis:
+        tiles = "".join(
+            f'<div class="border border-[var(--card-border)] rounded px-2.5 py-1.5 min-w-0">'
+            f'<div class="text-xs text-[var(--muted-foreground)] truncate">{html.escape(str(k.get("label") or k.get("title") or "Metric"))}</div>'
+            f'<div class="text-sm font-semibold tabular-nums text-[var(--foreground)] truncate">{html.escape(str(k.get("value", "")))}</div></div>'
+            for k in kpis
+        )
+        kpi_html = f'<div class="grid grid-cols-1 sm:grid-cols-3 gap-2 min-w-0">{tiles}</div>'
+    return control_row, kpi_html
+
+
+def validate_inline_widget_html(html_text: str) -> list[str]:
+    """Verify strict generative_ui/SKILL.md compliance on Surface 1 inline widget HTML."""
+    if not isinstance(html_text, str) or not html_text.strip():
+        return ["Empty inline widget HTML"]
+    markup = _strip_json_scripts(html_text)
+    errors: list[str] = []
+    if '<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">' not in markup:
+        errors.append("Inline widget body must use exact generative_ui transparent classes")
+    forbidden = (
+        (r":root\b", "Inline widget must not declare :root rules"),
+        (r"var\(\s*--(?:vscode|app)-", "Inline widget must not reference var(--vscode-*) or var(--app-*)"),
+        (r"(?:100vh|h-screen|min-h-screen|height\s*:\s*100%)", "Inline widget must not use viewport-relative sizing"),
+        (r"overflow-y-auto", "Inline widget must not use nested overflow-y-auto containers"),
+        (r"(?:text-\[(?:[0-9]|1[01])px\]|font-size\s*:\s*(?:[0-9]|1[01])px)", "Inline widget text must be >= 12px"),
+    )
+    for pat, msg in forbidden:
+        if re.search(pat, markup, re.IGNORECASE):
+            errors.append(msg)
+    if markup.count("data-holo-control-row") > 1:
+        errors.append("Inline widget must have at most 1 compact control row")
+    for raw_h in re.findall(r'(?:height=["\']?|h-\[|max-h-\[)(\d+)(?:px)?', markup, re.IGNORECASE):
+        if int(raw_h) > 450:
+            errors.append(f"Inline widget height {raw_h}px exceeds 450px cap")
+    if "<canvas" in markup and "themechange" not in markup:
+        errors.append("Inline widget canvas must listen for themechange events")
+    errors.extend(_check_script_tags_allowlisted(html_text, "tdq-hologram-widget-data"))
+    return errors
+
+
+def render_inline_widget_html(candidate: dict[str, Any], *, standalone_hint: str | None = None) -> str:
+    """Render Surface 1 strict generative_ui inline embed widget HTML (<= 450px)."""
+    norm = validate_hologram_data(candidate)
+    control_row, kpi_html = _build_widget_controls_and_kpis(norm)
+    hint_text = html.escape(standalone_hint or "Full interactive view available in standalone Hologram link below.")
+    payload_json = _serialize_script_json(norm)
+    detail_line = '<p id="holo-widget-detail" class="text-xs text-[var(--muted-foreground)] m-0 truncate"></p>' if norm.get("states") else ""
+    widget_html = (
+        f"<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
+        f"  <meta charset=\"utf-8\">\n"
+        f"  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+        f"  <title>{html.escape(norm['title'], quote=True)}</title>\n"
+        f"  <script src=\"{_TAILWIND_CDN_URL}\"></script>\n</head>\n"
+        f"<body class=\"bg-transparent text-[var(--foreground)] antialiased p-0 m-0\">\n"
+        f"  <div class=\"py-2 space-y-2 min-w-0\">\n"
+        f"    {control_row}\n"
+        f"    {kpi_html}\n"
+        f"    {detail_line}\n"
+        f"    <div class=\"w-full overflow-x-auto min-w-0\"><canvas id=\"holo-widget-canvas\" class=\"w-full block\" height=\"150\"></canvas></div>\n"
+        f"    <p class=\"text-xs text-[var(--muted-foreground)] border-t border-[var(--card-border)] pt-1.5 m-0\">{hint_text}</p>\n"
+        f"  </div>\n"
+        f"  <script id=\"tdq-hologram-widget-data\" type=\"application/json\">{payload_json}</script>\n"
+        f"  <script>{_WIDGET_JS}</script>\n</body>\n</html>\n"
+    )
+    errs = validate_inline_widget_html(widget_html)
+    if errs:
+        raise ValueError("Inline widget validation failed: " + "; ".join(errs))
+    return widget_html
+
+
+def _render_hologram_to_temp(
+    cand_path: Path,
+    temp_out: Path,
+    project_root: Path,
+    *,
+    widget_temp: Path | None = None,
+) -> FinalizeResult:
+    """Render Dual-Surface Hologram HTML files to temp paths without node."""
+    try:
+        candidate = json.loads(cand_path.read_text(encoding="utf-8"))
+        doc_lang = _read_doc_lang(project_root)
+        html_text = render_hologram_html(candidate, doc_lang=doc_lang)
+        temp_out.write_text(html_text, encoding="utf-8")
+        if widget_temp is not None:
+            widget_temp.parent.mkdir(parents=True, exist_ok=True)
+            widget_temp.write_text(render_inline_widget_html(candidate), encoding="utf-8")
+        _log(f"rendered hologram candidate={cand_path.name} bytes={len(html_text.encode('utf-8'))}")
+        return FinalizeResult(
+            status=True,
+            receipt={"ok": True, "status": "pass", "engine": "tdq-hologram", "diagram_type": "hologram"},
+        )
+    except (OSError, ValueError, TypeError) as exc:
+        temp_out.unlink(missing_ok=True)
+        if widget_temp is not None:
+            widget_temp.unlink(missing_ok=True)
+        _log(f"hologram render failed: {exc}")
+        sys.stderr.write(f"Error: Hologram render failed: {exc}\n")
+        return FinalizeResult(
+            status=False,
+            receipt={"ok": False, "status": "fail", "engine": "tdq-hologram", "diagram_type": "hologram", "error": str(exc)},
+        )
+
+
+def _prepare_widget_tx(
+    args: argparse.Namespace, project_root: Path,
+) -> tuple[Path | None, Path | None, Path | None, bool]:
+    """Validate optional --widget-out path and allocate staging/backup paths."""
+    raw_widget = getattr(args, "widget_out", None)
+    if not raw_widget:
+        return None, None, None, False
+    if args.type != "hologram":
+        raise ValueError("--widget-out is only supported with --type hologram")
+    widget_out = Path(raw_widget) if Path(raw_widget).is_absolute() else (project_root / raw_widget).resolve()
+    widget_out.parent.mkdir(parents=True, exist_ok=True)
+    token = uuid.uuid4().hex
+    widget_temp = widget_out.parent / f".tmp.{widget_out.stem}.{token}.html"
+    widget_backup = widget_out.parent / f".bak.{widget_out.stem}.{token}.html"
+    return widget_out, widget_temp, widget_backup, widget_out.is_file()
+
+
+def _promote_widget_tx(
+    widget_out: Path | None, widget_temp: Path | None, widget_backup: Path | None, had_widget: bool,
+) -> None:
+    """Back up existing widget file and atomically promote staged widget HTML."""
+    if widget_out is None or widget_temp is None or not widget_temp.is_file():
+        return
+    if had_widget and widget_backup is not None:
+        shutil.copy2(widget_out, widget_backup)
+    os.replace(widget_temp, widget_out)
+
+
+def _cleanup_or_rollback_widget(
+    widget_out: Path | None, widget_temp: Path | None, widget_backup: Path | None, had_widget: bool, *, ok: bool,
+) -> None:
+    """Prune widget backup on success or roll back widget file on failure."""
+    if widget_temp is not None:
+        widget_temp.unlink(missing_ok=True)
+    if ok:
+        if had_widget and widget_backup is not None and widget_backup.exists():
+            widget_backup.unlink()
+        return
+    if widget_out is not None and widget_backup is not None:
+        _restore_or_unlink(had_widget, widget_backup, widget_out)
+
+
 def _run_localized_finalize(
     diagram_type: str,
     cand_path: Path,
@@ -1929,8 +2736,11 @@ def _run_localized_finalize(
     project_root: Path,
     *,
     allow_shallow: bool = False,
+    widget_temp: Path | None = None,
 ) -> FinalizeResult:
-    """Dispatch drilldown to archify_portal or run finalize with explainer locale handling."""
+    """Dispatch hologram/drilldown locally or run finalize with explainer locale handling."""
+    if diagram_type == "hologram":
+        return _render_hologram_to_temp(cand_path, temp_out, project_root, widget_temp=widget_temp)
     if diagram_type == "drilldown":
         return _render_drilldown_to_temp(
             cand_path,
@@ -1968,35 +2778,37 @@ def _publish_render_outputs(
     receipt: dict,
     backups: tuple[Path, Path, Path],
     hads: tuple[bool, bool, bool],
+    widget_tx: tuple[Path | None, Path | None, Path | None, bool] = (None, None, None, False),
 ) -> dict[str, Any]:
     """Promote staged outputs, write receipt/manifest, bind document, and prune backups."""
     backup_out, backup_manifest, backup_receipt = backups
     had_out, had_manifest, had_receipt = hads
-    manifest_path = out_path.with_suffix(".manifest.json")
-    receipt_path = out_path.with_suffix(".receipt.json")
-    if had_out:
-        shutil.copy2(out_path, backup_out)
-    if had_manifest:
-        shutil.copy2(manifest_path, backup_manifest)
-    if had_receipt:
-        shutil.copy2(receipt_path, backup_receipt)
+    manifest_path, receipt_path = out_path.with_suffix(".manifest.json"), out_path.with_suffix(".receipt.json")
+    for had, src, bak in zip(hads, (out_path, manifest_path, receipt_path), backups, strict=True):
+        if had:
+            shutil.copy2(src, bak)
     _promote_staged_artifacts(temp_out, out_path)
+    _promote_widget_tx(*widget_tx)
     atomic_delivery(receipt_path, json.dumps(receipt, indent=2, ensure_ascii=False))
     response: dict[str, Any] = {
         **receipt, "published_artifact": str(out_path), "artifact_path": str(out_path), "receipt_path": str(receipt_path),
     }
+    if widget_tx[0] is not None:
+        response["widget_path"] = str(widget_tx[0])
     if not doc_path:
         response.update({"binding": "unbound", "binding_status": "artifact_unbound"})
         if had_out and backup_out.exists():
             backup_out.unlink()
+        _cleanup_or_rollback_widget(*widget_tx, ok=True)
         return response
     _deliver_render_manifest(
         project_root, doc_path, cand_path, out_path, manifest_path,
-        receipt, args.evidence_kind or "planned", args.request, args.lane,
+        receipt, args.evidence_kind or "planned", args.request, args.lane, widget_path=widget_tx[0],
     )
     for had, bpath in zip(hads, backups, strict=True):
         if had and bpath.exists():
             bpath.unlink()
+    _cleanup_or_rollback_widget(*widget_tx, ok=True)
     response.update({
         "binding": "bound", "binding_status": "registered", "manifest_path": str(manifest_path), "document_bound": str(doc_path),
     })
@@ -2007,6 +2819,7 @@ def handle_render(args: argparse.Namespace) -> int:
     """Handle CLI render sub-command with staging and transactional rollback."""
     try:
         project_root, cand_path, out_path, doc_path, doc_original_bytes = _prepare_render_paths(args)
+        widget_tx = _prepare_widget_tx(args, project_root)
     except FileNotFoundError as fnf:
         sys.stderr.write(f"Error: {fnf}\n")
         return 1
@@ -2015,34 +2828,32 @@ def handle_render(args: argparse.Namespace) -> int:
         return 1
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    manifest_path = out_path.with_suffix(".manifest.json")
-    receipt_path = out_path.with_suffix(".receipt.json")
-    temp_out = out_path.parent / f".tmp.{out_path.stem}.{uuid.uuid4().hex}.html"
+    manifest_path, receipt_path = out_path.with_suffix(".manifest.json"), out_path.with_suffix(".receipt.json")
+    tok = uuid.uuid4().hex
+    temp_out = out_path.parent / f".tmp.{out_path.stem}.{tok}.html"
     backups = (
-        out_path.parent / f".bak.{out_path.stem}.{uuid.uuid4().hex}.html",
-        out_path.parent / f".bak.{manifest_path.stem}.{uuid.uuid4().hex}.json",
-        out_path.parent / f".bak.{receipt_path.stem}.{uuid.uuid4().hex}.json",
+        out_path.parent / f".bak.{out_path.stem}.{tok}.html",
+        out_path.parent / f".bak.{manifest_path.stem}.{tok}.json",
+        out_path.parent / f".bak.{receipt_path.stem}.{tok}.json",
     )
     hads = (out_path.is_file(), manifest_path.is_file(), receipt_path.is_file())
-
     try:
-        allow_shallow = bool(getattr(args, "allow_shallow", False))
         result = _run_localized_finalize(
-            args.type, cand_path, temp_out, args.quality, project_root, allow_shallow=allow_shallow
+            args.type, cand_path, temp_out, args.quality, project_root,
+            allow_shallow=bool(getattr(args, "allow_shallow", False)), widget_temp=widget_tx[1],
         )
         if not result.status or not temp_out.is_file():
             temp_out.unlink(missing_ok=True)
+            _cleanup_or_rollback_widget(*widget_tx, ok=False)
             print(json.dumps(result.receipt if isinstance(result.receipt, dict) else {"ok": False}, indent=2))
             return 1
         receipt = dict(result.receipt) if isinstance(result.receipt, dict) else {}
-        response = _publish_render_outputs(args, project_root, cand_path, out_path, doc_path, temp_out, receipt, backups, hads)
+        response = _publish_render_outputs(args, project_root, cand_path, out_path, doc_path, temp_out, receipt, backups, hads, widget_tx)
         print(json.dumps(response, indent=2))
         return 0
     except (OSError, ValueError, RuntimeError, TypeError, subprocess.SubprocessError) as proc_exc:
-        _rollback_render_transaction(
-            hads[0], backups[0], out_path, hads[1], backups[1], manifest_path,
-            hads[2], backups[2], receipt_path, doc_path, doc_original_bytes, temp_out,
-        )
+        _rollback_render_transaction(hads[0], backups[0], out_path, hads[1], backups[1], manifest_path, hads[2], backups[2], receipt_path, doc_path, doc_original_bytes, temp_out)
+        _cleanup_or_rollback_widget(*widget_tx, ok=False)
         sys.stderr.write(f"Error during render publication: {proc_exc}\n")
         return 1
 
@@ -2559,9 +3370,10 @@ def handle_serve(args: argparse.Namespace) -> int:
 def _add_render_and_bridge_parsers(subparsers: Any) -> None:
     """Register render, open, bridge, and test-bridge subparsers."""
     rp = subparsers.add_parser("render", help="Render diagram to standalone HTML via finalize or drilldown portal")
-    rp.add_argument("--type", required=True, help="Diagram type (workflow, architecture, sequence, drilldown, ...)")
+    rp.add_argument("--type", required=True, help="Diagram type (workflow, architecture, sequence, drilldown, hologram, ...)")
     rp.add_argument("--candidate", required=True, help="Path to input candidate JSON")
     rp.add_argument("--out", required=True, help="Path to output HTML artifact")
+    rp.add_argument("--widget-out", default=None, help="Optional Surface 1 inline widget HTML output path (for --type hologram)")
     rp.add_argument("--quality", default="showcase", choices=["standard", "showcase"], help="Rendering quality")
     rp.add_argument("--repo-root", "--project", dest="repo_root", default=None, help="Root path of target repository")
     rp.add_argument("--document", default=None, help="Path to document to bind (markdown)")
