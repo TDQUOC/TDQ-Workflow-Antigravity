@@ -8,11 +8,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
-    "ast_symbol_sha256": "5d36c1dafcd3e640c49c23adeaf5c7163b6f44e8a2eb902d0b8c79fefc4829b6",
+    "ast_symbol_sha256": "691b84b963ca92540354fd346babe964e2d808849d965c3f9f0508bb43dc96f3",
     "span_binding": {
       "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
       "line": 1,
-      "end_line": 22
+      "end_line": 19
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -42,7 +42,7 @@
     {
       "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
       "line": 1,
-      "end_line": 22
+      "end_line": 19
     },
     {
       "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",

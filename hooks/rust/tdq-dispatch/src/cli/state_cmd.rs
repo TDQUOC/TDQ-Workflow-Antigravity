@@ -596,10 +596,399 @@ fn default_p0_runtime() -> Value {
     })
 }
 
+fn opt_trimmed_str(val: Option<&Value>) -> Option<String> {
+    val.and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn normalize_secondary_lenses(val: Option<&Value>) -> Vec<Value> {
+    let items: Vec<String> = match val {
+        Some(Value::String(s)) => s.split(',').map(|x| x.trim().to_string()).collect(),
+        Some(Value::Array(arr)) => arr
+            .iter()
+            .filter_map(|v| v.as_str().map(|x| x.trim().to_string()))
+            .collect(),
+        _ => return Vec::new(),
+    };
+    let mut seen = Vec::new();
+    for item in items {
+        if !item.is_empty() && !seen.iter().any(|s| s == &item) {
+            seen.push(item);
+            if seen.len() >= 2 {
+                break;
+            }
+        }
+    }
+    seen.into_iter().map(Value::String).collect()
+}
+
+fn embedded_domain_jsons() -> [&'static str; 12] {
+    [
+        include_str!("../../../../../plugins/tdq-workflow-agy/scripts/defaults/domains/ai-ml.json"),
+        include_str!("../../../../../plugins/tdq-workflow-agy/scripts/defaults/domains/code-build.json"),
+        include_str!("../../../../../plugins/tdq-workflow-agy/scripts/defaults/domains/cto.json"),
+        include_str!("../../../../../plugins/tdq-workflow-agy/scripts/defaults/domains/data-analytics.json"),
+        include_str!("../../../../../plugins/tdq-workflow-agy/scripts/defaults/domains/deep-research.json"),
+        include_str!("../../../../../plugins/tdq-workflow-agy/scripts/defaults/domains/designer.json"),
+        include_str!("../../../../../plugins/tdq-workflow-agy/scripts/defaults/domains/devops.json"),
+        include_str!("../../../../../plugins/tdq-workflow-agy/scripts/defaults/domains/finance-quant.json"),
+        include_str!("../../../../../plugins/tdq-workflow-agy/scripts/defaults/domains/hardware-iot.json"),
+        include_str!("../../../../../plugins/tdq-workflow-agy/scripts/defaults/domains/ops-checklist.json"),
+        include_str!("../../../../../plugins/tdq-workflow-agy/scripts/defaults/domains/pm-ba-content.json"),
+        include_str!("../../../../../plugins/tdq-workflow-agy/scripts/defaults/domains/security.json"),
+    ]
+}
+
+fn overlay_domain_dir(dir: &Path, packs: &mut BTreeMap<String, Value>, skip_legacy: bool) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+    paths.sort();
+    for path in paths {
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        if skip_legacy && path.file_name().and_then(|n| n.to_str()) == Some("research-rca.json") {
+            continue;
+        }
+        if let Ok(raw) = fs::read_to_string(&path) {
+            if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+                if let Some(id) = v.get("domain_id").and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+                    packs.insert(id.to_string(), v);
+                }
+            }
+        }
+    }
+}
+
+fn load_domain_packs_rs(root: &Path) -> BTreeMap<String, Value> {
+    let mut packs = BTreeMap::new();
+    for raw in embedded_domain_jsons() {
+        if let Ok(v) = serde_json::from_str::<Value>(raw) {
+            if let Some(id) = v.get("domain_id").and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+                packs.insert(id.to_string(), v);
+            }
+        }
+    }
+    overlay_domain_dir(&root.join("plugins/tdq-workflow-agy/scripts/defaults/domains"), &mut packs, true);
+    overlay_domain_dir(&root.join("scripts/defaults/domains"), &mut packs, true);
+    overlay_domain_dir(&root.join("docs/tdq/domains"), &mut packs, false);
+    packs
+}
+
+fn resolve_domain_alias_rs(packs: &BTreeMap<String, Value>, raw: &str) -> String {
+    let cleaned = raw.trim();
+    if cleaned.is_empty() {
+        return String::new();
+    }
+    let low = cleaned.to_ascii_lowercase();
+    for k in packs.keys() {
+        if k.to_ascii_lowercase() == low {
+            return k.clone();
+        }
+    }
+    for (k, pack) in packs {
+        if let Some(arr) = pack.get("aliases").and_then(|v| v.as_array()) {
+            if arr.iter().any(|a| a.as_str().is_some_and(|s| s.trim().to_ascii_lowercase() == low)) {
+                return k.clone();
+            }
+        }
+    }
+    cleaned.to_string()
+}
+
+fn pack_requires_escalation(pack: &Value) -> bool {
+    let def_kind = pack
+        .get("default_work_kind")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    pack.get("escalate_on_code_edit").and_then(|v| v.as_bool()) == Some(true)
+        || def_kind == "investigate"
+}
+
+fn domain_requires_escalation(root: &Path, state: &Value) -> bool {
+    let Some(dom) = opt_trimmed_str(state.get("domain_id")) else { return false };
+    let packs = load_domain_packs_rs(root);
+    let canon = resolve_domain_alias_rs(&packs, &dom);
+    packs.get(&canon).is_some_and(pack_requires_escalation)
+}
+
+fn compute_hat_rs(root: &Path, state: &Value) -> &'static str {
+    if effective_work_kind(state, false) != "build" || domain_requires_escalation(root, state) {
+        return "CONSULT";
+    }
+    let lane = effective_lane(state, false);
+    let approved = if lane == Some("quick") {
+        state.get("quick_approved").and_then(|v| v.as_bool()) == Some(true)
+    } else {
+        state.get("plan_approved").and_then(|v| v.as_bool()) == Some(true)
+    };
+    if approved || matches!(effective_phase(state, false), "implement" | "qc") {
+        "GON"
+    } else {
+        "CONSULT"
+    }
+}
+
+fn two_hat_banner_rs(root: &Path, state: &Value) -> String {
+    let dom = opt_trimmed_str(state.get("domain_id")).unwrap_or_else(|| {
+        if effective_work_kind(state, false) == "build" {
+            "code-build".to_string()
+        } else {
+            "investigate".to_string()
+        }
+    });
+    let base = match opt_trimmed_str(state.get("active_persona")) {
+        Some(pers) => format!("{}:{}", dom, pers),
+        None => dom,
+    };
+    let sec: Vec<&str> = state
+        .get("secondary_lenses")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str()).collect())
+        .unwrap_or_default();
+    let lens = if sec.is_empty() {
+        base
+    } else {
+        format!("{}(+{})", base, sec.join(","))
+    };
+    format!("[TDQ:{}|lens={}]", compute_hat_rs(root, state), lens)
+}
+
+fn append_persona_history_rs(state: &mut Value, persona: &str, source: &str, at_ts: Option<&str>) {
+    let clean = persona.trim();
+    if clean.is_empty() {
+        return;
+    }
+    let mut hist = state
+        .get("persona_history")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let same_last = hist
+        .last()
+        .and_then(|v| v.get("persona"))
+        .and_then(|v| v.as_str())
+        == Some(clean);
+    if !same_last {
+        let ts = at_ts.map(str::to_string).unwrap_or_else(now_iso_offset);
+        hist.push(json!({ "persona": clean, "at": ts, "source": source }));
+    }
+    if let Some(obj) = state.as_object_mut() {
+        obj.insert("persona_history".to_string(), Value::Array(hist));
+    }
+}
+
+fn resolve_memory_home_rs() -> Option<PathBuf> {
+    if let Ok(v) = std::env::var("TDQ_MEMORY_DIR") {
+        let t = v.trim();
+        if !t.is_empty() {
+            return Some(PathBuf::from(t));
+        }
+    }
+    if std::env::var("TDQ_KHONG_CHAM_MAY").as_deref().map(str::trim) == Ok("1") {
+        return None;
+    }
+    if let Ok(v) = std::env::var("GEMINI_CONFIG_DIR") {
+        let t = v.trim();
+        if !t.is_empty() {
+            let p = PathBuf::from(t);
+            let base = if p.file_name().and_then(|n| n.to_str()) == Some("config") {
+                p.parent().unwrap_or(&p).to_path_buf()
+            } else {
+                p
+            };
+            return Some(base.join("tdq-memory"));
+        }
+    }
+    let home = if cfg!(windows) {
+        std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
+    } else {
+        std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+    };
+    home.filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join(".gemini").join("tdq-memory"))
+}
+
+fn read_memory_digest_cfg(root: &Path) -> (bool, usize) {
+    let mut enabled = true;
+    let mut max_chars = 400usize;
+    for rel in ["plugins/tdq-workflow-agy/tdq-config.json", "tdq-config.json"] {
+        let Ok(raw) = fs::read_to_string(root.join(rel)) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(&raw) else { continue };
+        if let Some(mem) = v.get("memory").and_then(|x| x.as_object()) {
+            if let Some(b) = mem.get("enabled").and_then(|x| x.as_bool()) {
+                enabled = b;
+            }
+            if let Some(n) = mem.get("digest_max_chars").and_then(|x| x.as_i64()) {
+                if n > 0 {
+                    max_chars = n as usize;
+                }
+            }
+        }
+    }
+    if std::env::var("TDQ_MEMORY_ENABLED").as_deref() == Ok("0") {
+        enabled = false;
+    }
+    (enabled, max_chars)
+}
+
+fn parse_iso_epoch_tz_aware(raw: &str) -> Option<f64> {
+    let s = raw.trim();
+    let base = crate::storage::parse_iso_utc_epoch(s)? as i64;
+    let mut tail = &s[19..];
+    if tail.starts_with('.') {
+        let end = tail[1..].find(|c: char| !c.is_ascii_digit()).map(|i| i + 1).unwrap_or(tail.len());
+        tail = &tail[end..];
+    }
+    let offset_secs = if tail.is_empty() || tail.starts_with('Z') || tail.starts_with('z') {
+        0i64
+    } else if tail.len() >= 6 && (tail.starts_with('+') || tail.starts_with('-')) && &tail[3..4] == ":" {
+        let sign = if tail.starts_with('-') { -1 } else { 1 };
+        let hh = tail[1..3].parse::<i64>().ok()?;
+        let mm = tail[4..6].parse::<i64>().ok()?;
+        sign * (hh * 3600 + mm * 60)
+    } else {
+        0i64
+    };
+    Some((base - offset_secs) as f64)
+}
+
+fn score_memory_entry_rs(entry: &Map<String, Value>, now_epoch: f64) -> f64 {
+    let conf = entry.get("confidence").and_then(|v| v.as_f64()).unwrap_or(0.70);
+    let uc = entry.get("use_count").and_then(|v| v.as_i64()).unwrap_or(0).max(0);
+    let pinned = entry.get("pinned").and_then(|v| v.as_bool()).unwrap_or(false);
+    let ts_raw = if uc > 0 {
+        entry.get("last_used_at").and_then(|v| v.as_str()).or_else(|| entry.get("created_at").and_then(|v| v.as_str()))
+    } else {
+        entry.get("created_at").and_then(|v| v.as_str()).or_else(|| entry.get("last_used_at").and_then(|v| v.as_str()))
+    };
+    let age_days = ts_raw
+        .and_then(parse_iso_epoch_tz_aware)
+        .map(|ep| ((now_epoch - ep) / 86_400.0).max(0.0))
+        .unwrap_or(0.0);
+    conf * 0.5_f64.powf(age_days / 30.0) + ((uc.min(5)) as f64) * 0.08 + if pinned { 0.35 } else { 0.0 }
+}
+
+struct RankedMemItem {
+    scope_rank: u8,
+    exact_dom: u8,
+    score: f64,
+    key: String,
+    summary: String,
+}
+
+fn collect_scope_memory_items(
+    path: &Path,
+    scope_rank: u8,
+    dom: Option<&str>,
+    now_epoch: f64,
+    out: &mut Vec<RankedMemItem>,
+) {
+    let Ok(raw) = fs::read_to_string(path) else { return };
+    let Ok(val) = serde_json::from_str::<Value>(&raw) else { return };
+    let Some(entries) = val.get("entries").and_then(|v| v.as_array()) else { return };
+    for entry in entries {
+        let Some(obj) = entry.as_object() else { continue };
+        if !obj.get("superseded_by").is_none_or(|v| v.is_null()) {
+            continue;
+        }
+        let ent_dom = obj.get("domain_id").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty());
+        if let Some(d) = dom {
+            if ent_dom.is_some_and(|ed| ed != d) {
+                continue;
+            }
+        }
+        let exact_dom = u8::from(dom.is_some() && ent_dom == dom);
+        let key = obj.get("key").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let raw_sum = obj.get("summary").and_then(|v| v.as_str()).unwrap_or("");
+        let summary = raw_sum.split_whitespace().collect::<Vec<_>>().join(" ");
+        out.push(RankedMemItem {
+            scope_rank,
+            exact_dom,
+            score: score_memory_entry_rs(obj, now_epoch),
+            key,
+            summary,
+        });
+    }
+}
+
+fn memory_digest_for_state(root: &Path, state: &Value) -> Option<String> {
+    if std::env::var("TDQ_MEMORY_ENABLED").as_deref() == Ok("0") {
+        return None;
+    }
+    let proj_mem = root.join("docs/tdq/memory/project-memory.json");
+    let user_mem = resolve_memory_home_rs().map(|h| h.join("user-profile.json"));
+    if !proj_mem.is_file() && user_mem.as_ref().is_none_or(|p| !p.is_file()) {
+        return None;
+    }
+    let (enabled, max_chars) = read_memory_digest_cfg(root);
+    if !enabled || max_chars == 0 {
+        return None;
+    }
+    let now_epoch = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    let dom = opt_trimmed_str(state.get("domain_id"));
+    let mut ranked = Vec::new();
+    if proj_mem.is_file() {
+        collect_scope_memory_items(&proj_mem, 0, dom.as_deref(), now_epoch, &mut ranked);
+    }
+    if let Some(ref up) = user_mem {
+        if up.is_file() {
+            collect_scope_memory_items(up, 1, dom.as_deref(), now_epoch, &mut ranked);
+        }
+    }
+    if ranked.is_empty() {
+        return None;
+    }
+    ranked.sort_by(|a, b| {
+        a.scope_rank
+            .cmp(&b.scope_rank)
+            .then_with(|| b.exact_dom.cmp(&a.exact_dom))
+            .then_with(|| b.score.total_cmp(&a.score))
+    });
+    format_digest_items(&ranked, max_chars)
+}
+
+fn format_digest_items(items: &[RankedMemItem], max_chars: usize) -> Option<String> {
+    if items.is_empty() || max_chars == 0 {
+        return None;
+    }
+    let prefix = "[TDQ:MEM] ";
+    let p_len = prefix.chars().count();
+    if max_chars <= p_len {
+        return Some(prefix.chars().take(max_chars).collect());
+    }
+    let mut parts: Vec<String> = Vec::new();
+    let mut cur_len = p_len;
+    for item in items {
+        let piece = format!("{}: {}", item.key, item.summary);
+        let sep = if parts.is_empty() { 0 } else { 3 };
+        let piece_len = piece.chars().count();
+        if cur_len + sep + piece_len <= max_chars {
+            cur_len += sep + piece_len;
+            parts.push(piece);
+        } else if parts.is_empty() {
+            let avail = max_chars - p_len;
+            let clipped = if avail > 3 {
+                format!("{}...", piece.chars().take(avail - 3).collect::<String>())
+            } else {
+                piece.chars().take(avail).collect()
+            };
+            parts.push(clipped);
+            break;
+        } else {
+            break;
+        }
+    }
+    Some(format!("{}{}", prefix, parts.join(" | ")))
+}
+
 fn default_state_value() -> Value {
     let mut m = Map::new();
     let null_keys = [
-        "active_request", "previous_request", "domain_id", "escalated_from_investigate",
+        "active_request", "previous_request", "domain_id", "active_persona",
+        "origin_domain_id", "domain_source", "escalated_from_investigate",
         "lane", "brief_file", "spec_file", "spec_sha256", "spec_approved_at",
         "spec_descriptor", "spec_approved_by", "spec_bo_qua_do", "archify_bo_qua",
         "lsp_bo_qua", "plan_file", "plan_sha256", "plan_approved_at", "plan_approved_by",
@@ -619,6 +1008,8 @@ fn default_state_value() -> Value {
     m.insert("doc_lang".to_string(), json!("vi"));
     m.insert("muc_gat".to_string(), json!("full"));
     m.insert("muc_qc".to_string(), json!("full"));
+    m.insert("secondary_lenses".to_string(), Value::Array(Vec::new()));
+    m.insert("persona_history".to_string(), Value::Array(Vec::new()));
     m.insert("lech_spec".to_string(), Value::Array(Vec::new()));
     m.insert("phase_history".to_string(), Value::Array(Vec::new()));
     m.insert("p0_runtime".to_string(), default_p0_runtime());
@@ -640,6 +1031,26 @@ fn merge_section_defaults(raw: Option<&Value>, defaults: &Value) -> Value {
         }
     }
     Value::Object(out)
+}
+
+fn normalize_lens_fields_obj(state: &mut Map<String, Value>) {
+    for k in ["domain_id", "active_persona", "origin_domain_id", "domain_source"] {
+        let cleaned = opt_trimmed_str(state.get(k)).map(|s| json!(s)).unwrap_or(Value::Null);
+        state.insert(k.to_string(), cleaned);
+    }
+    let sec = normalize_secondary_lenses(state.get("secondary_lenses"));
+    state.insert("secondary_lenses".to_string(), Value::Array(sec));
+    let p_hist = state
+        .get("persona_history")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter(|x| x.as_object().is_some_and(|o| o.get("persona").and_then(|p| p.as_str()).is_some_and(|s| !s.trim().is_empty())))
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    state.insert("persona_history".to_string(), Value::Array(p_hist));
 }
 
 fn normalize_loaded_state(obj: Map<String, Value>) -> Value {
@@ -676,14 +1087,7 @@ fn normalize_loaded_state(obj: Map<String, Value>) -> Value {
         _ => false,
     };
     state.insert("downgrade_locked".to_string(), json!(dl));
-    let dom = state
-        .get("domain_id")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| json!(s))
-        .unwrap_or(Value::Null);
-    state.insert("domain_id".to_string(), dom);
+    normalize_lens_fields_obj(&mut state);
     Value::Object(state)
 }
 
@@ -1022,17 +1426,22 @@ fn py_repr(s: &str) -> String {
     out
 }
 
-fn echo_state(cmd: &str, state: &Value, want_json: bool) -> i32 {
+fn echo_state(cmd: &str, state: &Value, want_json: bool, root: &Path) -> i32 {
     if want_json {
         println!("{}", serde_json::to_string_pretty(state).unwrap_or_else(|_| "{}".to_string()));
     } else {
-        println!(
+        let mut line = format!(
             "✅ {}: request={} lane={} phase={}",
             cmd,
             py_val_or_none(state, "active_request"),
             py_val_or_none(state, "lane"),
             py_val_or_none(state, "phase")
         );
+        if active_req_str(state).is_some() {
+            line.push_str(" · ");
+            line.push_str(&two_hat_banner_rs(root, state));
+        }
+        println!("{}", line);
     }
     0
 }
@@ -1236,6 +1645,11 @@ fn render_next_output(cwd: &Path, default_root: &Path, state: &Value, brief: boo
     }
     if !pending.is_empty() {
         append_pending_deviations(&mut lines, &pending);
+    }
+    if !brief && active_req_str(state).is_some() && matches!(phase_key(state), "analyze" | "quick_analyze") {
+        if let Some(mem_line) = memory_digest_for_state(cwd, state) {
+            lines.push(mem_line);
+        }
     }
     lenh_cho_project(&lines.join("\n"), cwd, default_root)
 }
@@ -1463,10 +1877,11 @@ fn dir_has_lsp_source_files(root: &Path) -> bool {
         .git_ignore(true)
         .filter_entry(|e| {
             let name = e.file_name().to_string_lossy();
-            !matches!(
-                name.as_ref(),
-                "node_modules" | "__pycache__" | "dist" | "build" | "target" | ".venv" | "venv"
-            )
+            !(e.depth() == 1 && name.as_ref() == "docs")
+                && !matches!(
+                    name.as_ref(),
+                    "node_modules" | "__pycache__" | "dist" | "build" | "target" | ".venv" | "venv"
+                )
         })
         .build();
     for ent in walk.flatten() {
@@ -1490,8 +1905,51 @@ struct InitFlags {
     want_json: bool,
     doc_lang: String,
     work_kind: &'static str,
+    kind_explicit: bool,
+    domain_raw: Option<String>,
+    persona_raw: Option<String>,
     bo_qua_lsp: Option<String>,
     positional: Vec<String>,
+}
+
+fn take_init_opt_flag(args: &[String], idx: &mut usize, flags: &mut InitFlags) -> Result<bool, i32> {
+    match args[*idx].as_str() {
+        "--json" => flags.want_json = true,
+        "--lang" => {
+            let val = args.get(*idx + 1).ok_or_else(|| fail_syntax("Missing the language code after --lang (example: --lang en)."))?;
+            flags.doc_lang = normalize_doc_lang(val).ok_or_else(|| fail_syntax(&format!("Invalid language code: {} (expected the shape vi|en|ja|pt-br).", val)))?;
+            *idx += 1;
+        }
+        "--kind" => {
+            let val = args.get(*idx + 1).ok_or_else(|| fail_syntax("Missing work kind after --kind (expected build|investigate)."))?;
+            let norm = val.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
+            if !matches!(norm.as_str(), "build" | "code" | "dev" | "feature" | "investigate" | "research" | "analysis" | "audit" | "debug-rca" | "rca" | "report" | "phan-tich" | "dieu-tra" | "nghien-cuu") {
+                return Err(fail_syntax(&format!("Invalid --kind: {:?} (expected build|investigate).", val)));
+            }
+            flags.work_kind = normalize_work_kind_val(Some(&json!(norm)), false);
+            flags.kind_explicit = true;
+            *idx += 1;
+        }
+        "--domain" | "--persona" => {
+            let flag = args[*idx].as_str();
+            let val = args.get(*idx + 1).map(|s| s.trim()).unwrap_or("");
+            if val.is_empty() {
+                return Err(fail_syntax(&format!("Missing value after {}.", flag)));
+            }
+            if flag == "--domain" { flags.domain_raw = Some(val.to_string()); } else { flags.persona_raw = Some(val.to_string()); }
+            *idx += 1;
+        }
+        "--bo-qua-lsp" => {
+            let val = args.get(*idx + 1).map(|s| s.trim()).unwrap_or("");
+            if val.is_empty() || val.starts_with("--") {
+                return Err(fail_syntax("--bo-qua-lsp needs a reason: --bo-qua-lsp \"<why this request runs without proven LSP>\""));
+            }
+            flags.bo_qua_lsp = Some(val.chars().take(BY_MAX).collect());
+            *idx += 1;
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
 }
 
 fn parse_init_flags(args: &[String]) -> Result<InitFlags, i32> {
@@ -1499,40 +1957,134 @@ fn parse_init_flags(args: &[String]) -> Result<InitFlags, i32> {
         want_json: false,
         doc_lang: "vi".to_string(),
         work_kind: "build",
+        kind_explicit: false,
+        domain_raw: None,
+        persona_raw: None,
         bo_qua_lsp: None,
         positional: Vec::new(),
     };
     let mut i = 0;
     while i < args.len() {
-        match args[i].as_str() {
-            "--json" => flags.want_json = true,
-            "--lang" => {
-                let val = args.get(i + 1).ok_or_else(|| fail_syntax("Missing the language code after --lang (example: --lang en)."))?;
-                flags.doc_lang = normalize_doc_lang(val).ok_or_else(|| fail_syntax(&format!("Invalid language code: {} (expected the shape vi|en|ja|pt-br).", val)))?;
-                i += 1;
-            }
-            "--kind" => {
-                let val = args.get(i + 1).ok_or_else(|| fail_syntax("Missing work kind after --kind (expected build|investigate)."))?;
-                let norm = val.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
-                if !matches!(norm.as_str(), "build" | "code" | "dev" | "feature" | "investigate" | "research" | "analysis" | "audit" | "debug-rca" | "rca" | "report" | "phan-tich" | "dieu-tra" | "nghien-cuu") {
-                    return Err(fail_syntax(&format!("Invalid --kind: {:?} (expected build|investigate).", val)));
-                }
-                flags.work_kind = normalize_work_kind_val(Some(&json!(norm)), false);
-                i += 1;
-            }
-            "--bo-qua-lsp" => {
-                let val = args.get(i + 1).map(|s| s.trim()).unwrap_or("");
-                if val.is_empty() || val.starts_with("--") {
-                    return Err(fail_syntax("--bo-qua-lsp needs a reason: --bo-qua-lsp \"<why this request runs without proven LSP>\""));
-                }
-                flags.bo_qua_lsp = Some(val.chars().take(BY_MAX).collect());
-                i += 1;
-            }
-            other => flags.positional.push(other.to_string()),
+        if !take_init_opt_flag(args, &mut i, &mut flags)? {
+            flags.positional.push(args[i].clone());
         }
         i += 1;
     }
     Ok(flags)
+}
+
+fn muc_qc_rank(s: &str) -> u8 {
+    match s {
+        "off" => 0,
+        "lite" => 1,
+        "full" => 2,
+        "ultra" => 3,
+        _ => 2,
+    }
+}
+
+fn higher_muc_qc<'a>(cur: &'a str, cand: Option<&str>) -> &'a str {
+    let Some(c) = cand else { return cur };
+    match c {
+        "off" if muc_qc_rank(c) > muc_qc_rank(cur) => "off",
+        "lite" if muc_qc_rank(c) > muc_qc_rank(cur) => "lite",
+        "full" if muc_qc_rank(c) > muc_qc_rank(cur) => "full",
+        "ultra" if muc_qc_rank(c) > muc_qc_rank(cur) => "ultra",
+        _ => cur,
+    }
+}
+
+struct InitDomainDefaults {
+    work_kind: &'static str,
+    domain_id: Option<String>,
+    domain_source: Option<&'static str>,
+    persona: Option<String>,
+    muc_qc: &'static str,
+}
+
+fn resolve_init_domain_persona(root: &Path, flags: &InitFlags) -> Result<InitDomainDefaults, i32> {
+    let mut out = InitDomainDefaults {
+        work_kind: flags.work_kind,
+        domain_id: None,
+        domain_source: None,
+        persona: flags.persona_raw.as_ref().map(|s| s.chars().take(80).collect::<String>()),
+        muc_qc: "full",
+    };
+    if flags.domain_raw.is_none() && out.persona.is_none() {
+        return Ok(out);
+    }
+    let packs = load_domain_packs_rs(root);
+    if let Some(ref raw_dom) = flags.domain_raw {
+        let canon = resolve_domain_alias_rs(&packs, raw_dom);
+        let Some(pack) = packs.get(&canon) else {
+            return Err(fail_syntax(&format!("Unknown domain_id '{}'.", raw_dom)));
+        };
+        out.domain_id = Some(canon);
+        out.domain_source = Some("explicit_user");
+        out.muc_qc = higher_muc_qc(out.muc_qc, pack.get("default_muc_qc").and_then(|v| v.as_str()));
+        if !flags.kind_explicit {
+            if let Some(dk) = pack.get("default_work_kind").and_then(|v| v.as_str()) {
+                match dk.trim().to_ascii_lowercase().as_str() {
+                    "build" => out.work_kind = "build",
+                    "investigate" => out.work_kind = "investigate",
+                    _ => {}
+                }
+            }
+        }
+    }
+    if let Some(ref p_str) = out.persona {
+        let p_canon = resolve_domain_alias_rs(&packs, p_str);
+        if let Some(pack) = packs.get(&p_canon) {
+            out.muc_qc = higher_muc_qc(out.muc_qc, pack.get("default_muc_qc").and_then(|v| v.as_str()));
+        }
+    }
+    Ok(out)
+}
+
+fn is_unfinished_state(old: &Value) -> bool {
+    !matches!(effective_phase(old, false), "idle" | "report") || any_approved(old)
+}
+
+fn warn_overwrite_unfinished(old: &Option<Value>, old_slug: &Option<String>, new_slug: &str) {
+    if let (Some(ref os), Some(ref old_val)) = (old_slug, old) {
+        if os != new_slug && is_unfinished_state(old_val) {
+            warn_log(&format!(
+                "Overwriting request '{}' (lane {}, phase {}) — every approval state of that request is erased.",
+                os,
+                py_val_or_none(old_val, "lane"),
+                py_val_or_none(old_val, "phase")
+            ));
+        }
+    }
+}
+
+fn build_init_state(
+    root: &Path,
+    slug: &str,
+    old_slug: Option<&str>,
+    lane: Option<&'static str>,
+    flags: &InitFlags,
+) -> Result<Value, i32> {
+    let resolved = resolve_init_domain_persona(root, flags)?;
+    let mut state = default_state_value();
+    let started = now_iso_offset();
+    if let Some(obj) = state.as_object_mut() {
+        obj.insert("active_request".to_string(), json!(slug));
+        obj.insert("previous_request".to_string(), old_slug.map(|s| json!(s)).unwrap_or(Value::Null));
+        obj.insert("started_at".to_string(), json!(started));
+        obj.insert("lane".to_string(), lane.map(|l| json!(l)).unwrap_or(Value::Null));
+        obj.insert("work_kind".to_string(), json!(resolved.work_kind));
+        obj.insert("domain_id".to_string(), resolved.domain_id.as_deref().map(|s| json!(s)).unwrap_or(Value::Null));
+        obj.insert("domain_source".to_string(), resolved.domain_source.map(|s| json!(s)).unwrap_or(Value::Null));
+        obj.insert("active_persona".to_string(), resolved.persona.as_deref().map(|s| json!(s)).unwrap_or(Value::Null));
+        obj.insert("muc_qc".to_string(), json!(resolved.muc_qc));
+        obj.insert("doc_lang".to_string(), json!(flags.doc_lang));
+    }
+    if let Some(ref p) = resolved.persona {
+        append_persona_history_rs(&mut state, p, "init", Some(&started));
+    }
+    ghi_moc_phase(&mut state, "idle", Some(&started));
+    Ok(state)
 }
 
 fn cmd_init(args: &[String], root: &Path, default_root: &Path) -> i32 {
@@ -1560,24 +2112,26 @@ fn cmd_init(args: &[String], root: &Path, default_root: &Path) -> i32 {
         Ok(o) => o,
         Err(rc) => return rc,
     };
-    if old.as_ref().and_then(active_req_str).is_some() || dir_has_lsp_source_files(root) {
+    let old_slug = old.as_ref().and_then(active_req_str).map(str::to_string);
+    if (old_slug.is_some() && root.join("docs/tdq/.tdq-timing.jsonl").is_file()) || dir_has_lsp_source_files(root) {
         return DELEGATE_EXIT;
     }
     let _ = flags.bo_qua_lsp;
-    let mut state = default_state_value();
-    let started = now_iso_offset();
-    if let Some(obj) = state.as_object_mut() {
-        obj.insert("active_request".to_string(), json!(slug));
-        obj.insert("started_at".to_string(), json!(started));
-        obj.insert("lane".to_string(), lane.map(|l| json!(l)).unwrap_or(Value::Null));
-        obj.insert("work_kind".to_string(), json!(flags.work_kind));
-        obj.insert("doc_lang".to_string(), json!(flags.doc_lang));
-    }
-    ghi_moc_phase(&mut state, "idle", Some(&started));
+    let mut state = match build_init_state(root, slug, old_slug.as_deref(), lane, &flags) {
+        Ok(s) => s,
+        Err(rc) => return rc,
+    };
+    warn_overwrite_unfinished(&old, &old_slug, slug);
     if let Err(rc) = save_state(root, default_root, &mut state) {
         return rc;
     }
-    echo_state("init", &state, flags.want_json)
+    let rc = echo_state("init", &state, flags.want_json, root);
+    if !flags.want_json {
+        if let Some(mem_line) = memory_digest_for_state(root, &state) {
+            println!("{}", mem_line);
+        }
+    }
+    rc
 }
 
 fn parse_set_value(raw: &str) -> Value {
@@ -1673,16 +2227,22 @@ fn verify_report_sections(rep_path: &Path, rep_rel: &str) -> i32 {
         return fail_syntax(&format!("Cannot read report file {}", rep_rel));
     };
     let lower = raw.trim_start_matches('\u{feff}').to_lowercase();
-    let reqs = [
-        ("trước request", "before request", "Trước request / Before request"),
-        ("sau request", "after request", "Sau request / After request"),
-        ("đã test", "what was tested", "Đã test / What was tested"),
-        ("kết quả test", "test result", "Kết quả test / Test result"),
+    let reqs: [(&[&str], &str); 4] = [
+        (&["trước request", "before request"], "Trước request / Before request"), // i18n-allow
+        (&["sau request", "after request"], "Sau request / After request"), // i18n-allow
+        (
+            &["đã test", "what was tested", "phương pháp kiểm chứng", "verification method"], // i18n-allow
+            "Đã test / What was tested", // i18n-allow
+        ),
+        (
+            &["kết quả test", "test result", "kết quả kiểm chứng", "verification result", "phát hiện chi tiết", "detailed findings"], // i18n-allow
+            "Kết quả test / Test result", // i18n-allow
+        ),
     ];
     let missing: Vec<&str> = reqs
         .iter()
-        .filter(|(vi, en, _)| !lower.contains(vi) && !lower.contains(en))
-        .map(|(_, _, lbl)| *lbl)
+        .filter(|(aliases, _)| !aliases.iter().any(|a| lower.contains(a)))
+        .map(|(_, lbl)| *lbl)
         .collect();
     if missing.is_empty() {
         0
@@ -1808,6 +2368,78 @@ fn check_r15_plan_gate(cwd: &Path, plan_rel: &str, lane: Option<&str>) -> Result
     Ok(())
 }
 
+fn effective_domain_for_transition(state: &Value) -> Option<String> {
+    if let Some(cur) = opt_trimmed_str(state.get("domain_id")) {
+        return Some(cur);
+    }
+    if active_req_str(state).is_none() || effective_work_kind(state, false) != "build" {
+        return None;
+    }
+    let ph = effective_phase(state, false);
+    if matches!(ph, "spec" | "plan" | "mode" | "implement" | "qc" | "report") || any_approved(state) {
+        Some("code-build".to_string())
+    } else {
+        None
+    }
+}
+
+fn validate_domain_id_set(cwd: &Path, state: &Value, raw_val: &Value) -> Result<String, i32> {
+    let Some(new_raw) = opt_trimmed_str(Some(raw_val)) else {
+        return Err(fail_syntax("Invalid domain_id: expected a non-empty domain pack identifier."));
+    };
+    let packs = load_domain_packs_rs(root_or_cwd(cwd));
+    let to_id = resolve_domain_alias_rs(&packs, &new_raw);
+    let Some(to_pack) = packs.get(&to_id) else {
+        return Err(fail_syntax(&format!("Unknown target domain: {:?}", new_raw)));
+    };
+    let to_non_code = pack_requires_escalation(to_pack);
+    let from_raw = effective_domain_for_transition(state);
+    let from_id = from_raw.as_deref().map(|f| resolve_domain_alias_rs(&packs, f)).unwrap_or_default();
+    if from_id != to_id {
+        if is_downgrade_locked(state) && to_non_code {
+            return Err(fail_syntax(&format!("Zero-downgrade lock active: cannot switch to {:?}", to_id)));
+        }
+        if !from_id.is_empty() {
+            let from_pack = packs.get(&from_id);
+            let from_code = from_id == "code-build" || from_pack.is_some_and(|p| !pack_requires_escalation(p));
+            let allow_down = from_pack.and_then(|p| p.get("allow_downgrade")).and_then(|v| v.as_bool()) == Some(true);
+            if from_code && to_non_code && !allow_down {
+                return Err(fail_syntax(&format!("Downgrade blocked: cannot move from {:?} to {:?}", from_id, to_id)));
+            }
+        }
+    }
+    if state.get("domain_id").and_then(|v| v.as_str()) != Some(new_raw.as_str()) {
+        let prev = state.get("domain_id").and_then(|v| v.as_str()).unwrap_or("none");
+        info_log(&format!("domain_id: {} -> {}", prev, new_raw));
+    }
+    Ok(new_raw)
+}
+
+fn root_or_cwd(cwd: &Path) -> &Path {
+    cwd
+}
+
+fn validate_set_lens_field(cwd: &Path, state: &Value, key: &str, val: Value) -> Result<Value, i32> {
+    match key {
+        "domain_id" => Ok(json!(validate_domain_id_set(cwd, state, &val)?)),
+        "active_persona" => {
+            if !val.is_null() && !val.is_string() {
+                return Err(fail_syntax("Invalid active_persona (expected string or null)."));
+            }
+            Ok(opt_trimmed_str(Some(&val))
+                .map(|s| json!(s.chars().take(80).collect::<String>()))
+                .unwrap_or(Value::Null))
+        }
+        "secondary_lenses" => {
+            if !val.is_null() && !val.is_string() && !val.is_array() {
+                return Err(fail_syntax("Invalid secondary_lenses (expected comma-separated string or null)."));
+            }
+            Ok(Value::Array(normalize_secondary_lenses(Some(&val))))
+        }
+        _ => Ok(val),
+    }
+}
+
 fn validate_set_field(cwd: &Path, state: &Value, key: &str, mut val: Value) -> Result<Value, i32> {
     match key {
         "lane" if !val.is_null() && !matches!(val.as_str(), Some("quick" | "full")) => {
@@ -1829,7 +2461,7 @@ fn validate_set_field(cwd: &Path, state: &Value, key: &str, mut val: Value) -> R
             val = json!(new_m);
         }
         "work_kind" => val = json!(validate_work_kind_set(state, &val)?),
-        "domain_id" => return Err(DELEGATE_EXIT),
+        "domain_id" | "active_persona" | "secondary_lenses" => val = validate_set_lens_field(cwd, state, key, val)?,
         "downgrade_locked" => {
             let Some(b) = val.as_bool() else {
                 return Err(fail_syntax("Invalid downgrade_locked (expected true|false)."));
@@ -1863,8 +2495,19 @@ fn apply_set_pair(cwd: &Path, state: &mut Value, pair: &str) -> Result<(), i32> 
         return Err(fail_syntax(&format!("Key does not exist in the schema: {}", key)));
     }
     let val = validate_set_field(cwd, state, key, parse_set_value(raw))?;
+    let prev_pers = opt_trimmed_str(state.get("active_persona"));
     if let Some(obj) = state.as_object_mut() {
-        obj.insert(key.to_string(), val);
+        obj.insert(key.to_string(), val.clone());
+        if key == "domain_id" {
+            obj.insert("domain_source".to_string(), json!("explicit_user"));
+        }
+    }
+    if key == "active_persona" {
+        if let Some(p) = val.as_str() {
+            if prev_pers.as_deref() != Some(p) {
+                append_persona_history_rs(state, p, "set", None);
+            }
+        }
     }
     if key == "phase" {
         if let Some(ph) = state.get("phase").and_then(|v| v.as_str()).map(str::to_string) {
@@ -1895,7 +2538,7 @@ fn cmd_set(args: &[String], root: &Path, default_root: &Path) -> i32 {
     if let Err(rc) = save_state(root, default_root, &mut state) {
         return rc;
     }
-    echo_state("set", &state, want_json)
+    echo_state("set", &state, want_json, root)
 }
 
 struct ApproveArgs {
@@ -2485,13 +3128,22 @@ fn cmd_approve(args: &[String], root: &Path, default_root: &Path) -> i32 {
     if let Err(rc) = save_state(root, default_root, &mut state) {
         return rc;
     }
-    let extra = settled_mode.map(|m| format!(", mode {}", m)).unwrap_or_default();
-    if reapproved {
-        println!("✅ {} changed since the previous approval — recorded the user's re-approval at {}{}, sha256 updated.", parsed.target, now, extra);
-    } else {
-        println!("✅ Recorded the user's approval of {} at {}{}.", parsed.target, now, extra);
-    }
+    print_approve_confirmation(root, &state, &parsed.target, &now, settled_mode, reapproved);
     0
+}
+
+fn print_approve_confirmation(root: &Path, state: &Value, target: &str, now: &str, settled_mode: Option<&str>, reapproved: bool) {
+    let extra = settled_mode.map(|m| format!(", mode {}", m)).unwrap_or_default();
+    let banner = if active_req_str(state).is_some() {
+        format!(" · {}", two_hat_banner_rs(root, state))
+    } else {
+        String::new()
+    };
+    if reapproved {
+        println!("✅ {} changed since the previous approval — recorded the user's re-approval at {}{}, sha256 updated.{}", target, now, extra, banner);
+    } else {
+        println!("✅ Recorded the user's approval of {} at {}{}.{}", target, now, extra, banner);
+    }
 }
 
 fn parse_flag_pairs(args: &[String], allowed: &[&str], cmd: &str) -> Result<BTreeMap<String, String>, i32> {
@@ -2527,7 +3179,7 @@ fn cmd_pause_resume(cmd: &str, args: &[String], root: &Path, default_root: &Path
             return rc;
         }
         info_log("implement pause cleared — the Stop gate is armed again");
-        return echo_state("resume", &state, want_json);
+        return echo_state("resume", &state, want_json, root);
     }
     let flags = match parse_flag_pairs(&rest, &["--loai", "--ly-do"], "pause") {
         Ok(f) => f,
@@ -2549,7 +3201,7 @@ fn cmd_pause_resume(cmd: &str, args: &[String], root: &Path, default_root: &Path
     if let Err(rc) = save_state(root, default_root, &mut state) {
         return rc;
     }
-    echo_state("pause", &state, want_json)
+    echo_state("pause", &state, want_json, root)
 }
 
 fn cmd_lech_list(tail: &[String], items: &[Value], want_json: bool) -> i32 {
@@ -2692,6 +3344,60 @@ fn cmd_lech(args: &[String], root: &Path, default_root: &Path) -> i32 {
     }
 }
 
+fn escalate_preserve_lenses_rs(root: &Path, state: &mut Value, prev_domain: Option<&str>, esc_ts: &str) {
+    let Some(raw) = prev_domain.map(str::trim).filter(|s| !s.is_empty()) else { return };
+    let packs = load_domain_packs_rs(root);
+    let canon = resolve_domain_alias_rs(&packs, raw);
+    if canon == "code-build" {
+        return;
+    }
+    if opt_trimmed_str(state.get("origin_domain_id")).is_none() {
+        if let Some(obj) = state.as_object_mut() {
+            obj.insert("origin_domain_id".to_string(), json!(canon));
+        }
+    }
+    if opt_trimmed_str(state.get("active_persona")).is_none() {
+        if let Some(obj) = state.as_object_mut() {
+            obj.insert("active_persona".to_string(), json!(canon));
+        }
+        append_persona_history_rs(state, &canon, "escalate", Some(esc_ts));
+    }
+    let mut lenses = state
+        .get("secondary_lenses")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    if !lenses.iter().any(|v| v.as_str() == Some(canon.as_str())) {
+        lenses.push(json!(canon));
+    }
+    let norm = normalize_secondary_lenses(Some(&Value::Array(lenses)));
+    if let Some(obj) = state.as_object_mut() {
+        obj.insert("secondary_lenses".to_string(), Value::Array(norm));
+    }
+}
+
+fn escalate_reset_for_replan_rs(state: &mut Value) {
+    let lane = effective_lane(state, false);
+    let cur_phase = effective_phase(state, false).to_string();
+    if lane == Some("full") {
+        if state.get("plan_approved").and_then(|v| v.as_bool()) == Some(true) {
+            state.as_object_mut().unwrap().insert("plan_approved".to_string(), json!(false));
+        }
+        if matches!(cur_phase.as_str(), "mode" | "implement" | "qc") {
+            state.as_object_mut().unwrap().insert("phase".to_string(), json!("plan"));
+            ghi_moc_phase(state, "plan", None);
+        }
+    } else if lane == Some("quick") {
+        if state.get("quick_approved").and_then(|v| v.as_bool()) == Some(true) {
+            state.as_object_mut().unwrap().insert("quick_approved".to_string(), json!(false));
+        }
+        if matches!(cur_phase.as_str(), "mode" | "implement" | "qc") {
+            state.as_object_mut().unwrap().insert("phase".to_string(), json!("analyze"));
+            ghi_moc_phase(state, "analyze", None);
+        }
+    }
+}
+
 fn cmd_escalate_to_build(args: &[String], root: &Path, default_root: &Path) -> i32 {
     let (rest, want_json) = pop_bool_flag(args, "--json");
     let (rest, inline_fix) = pop_bool_flag(&rest, "--inline-fix");
@@ -2708,35 +3414,35 @@ fn cmd_escalate_to_build(args: &[String], root: &Path, default_root: &Path) -> i
         Ok(_) => return fail_syntax("No active TDQ request — run init first before escalate-to-build."),
         Err(rc) => return rc,
     };
-    if state.get("domain_id").and_then(|v| v.as_str()).is_some_and(|d| !d.is_empty() && d != "code-build") {
-        return DELEGATE_EXIT;
+    if inline_fix && !matches!(effective_phase(&state, false), "implement" | "qc") {
+        return fail_syntax("escalate-to-build --inline-fix is only allowed when phase is implement or qc.");
     }
-    if effective_work_kind(&state, false) == "build" {
+    let cu = effective_work_kind(&state, false);
+    let domain_blocked = domain_requires_escalation(root, &state);
+    if cu == "build" && !domain_blocked {
         warn_log("Request is already work_kind='build' — no escalation applied.");
-        return echo_state("escalate-to-build", &state, want_json);
+        return echo_state("escalate-to-build", &state, want_json, root);
     }
+    let prev_domain = opt_trimmed_str(state.get("domain_id"));
+    let esc_ts = now_iso_offset();
+    escalate_preserve_lenses_rs(root, &mut state, prev_domain.as_deref(), &esc_ts);
     let by_cut: String = by.chars().take(BY_MAX).collect();
-    let lane = effective_lane(&state, false);
-    let obj = state.as_object_mut().unwrap();
-    obj.insert("work_kind".to_string(), json!("build"));
-    obj.insert("domain_id".to_string(), json!("code-build"));
-    obj.insert("downgrade_locked".to_string(), json!(true));
-    obj.insert("escalated_from_investigate".to_string(), json!({ "by": by_cut, "at": now_iso_offset(), "inline_fix": inline_fix }));
-    if !inline_fix && lane == Some("full") {
-        if obj.get("plan_approved").and_then(|v| v.as_bool()) == Some(true) {
-            obj.insert("plan_approved".to_string(), json!(false));
-        }
-        if matches!(effective_phase(&state, false), "mode" | "implement" | "qc") {
-            state.as_object_mut().unwrap().insert("phase".to_string(), json!("plan"));
-            ghi_moc_phase(&mut state, "plan", None);
-        }
+    {
+        let obj = state.as_object_mut().unwrap();
+        obj.insert("work_kind".to_string(), json!("build"));
+        obj.insert("domain_id".to_string(), json!("code-build"));
+        obj.insert("downgrade_locked".to_string(), json!(true));
+        obj.insert("escalated_from_investigate".to_string(), json!({ "by": by_cut, "at": esc_ts, "inline_fix": inline_fix }));
+    }
+    if !inline_fix {
+        escalate_reset_for_replan_rs(&mut state);
     }
     if let Err(rc) = save_state(root, default_root, &mut state) {
         return rc;
     }
     let slug_str = state.get("active_request").and_then(|v| v.as_str()).unwrap_or("");
     state_iso_log(&format!("escalate-to-build: slug={} inline_fix={}", slug_str, inline_fix));
-    echo_state("escalate-to-build", &state, want_json)
+    echo_state("escalate-to-build", &state, want_json, root)
 }
 
 fn cmd_eval_enable(args: &[String], root: &Path, default_root: &Path) -> i32 {
@@ -2808,7 +3514,7 @@ fn cmd_hotfix(args: &[String], root: &Path, default_root: &Path) -> i32 {
     if let Err(rc) = save_state(root, default_root, &mut state) {
         return rc;
     }
-    echo_state("hotfix", &state, want_json)
+    echo_state("hotfix", &state, want_json, root)
 }
 
 fn cmd_reset(args: &[String], root: &Path, default_root: &Path) -> i32 {
@@ -2817,7 +3523,7 @@ fn cmd_reset(args: &[String], root: &Path, default_root: &Path) -> i32 {
     if let Err(rc) = save_state(root, default_root, &mut state) {
         return rc;
     }
-    echo_state("reset", &state, want_json)
+    echo_state("reset", &state, want_json, root)
 }
 
 fn cmd_reset_breaker(args: &[String], root: &Path, default_root: &Path) -> i32 {

@@ -5,7 +5,7 @@ import shutil
 import stat
 import sys
 from collections.abc import Iterable
-from pathlib import Path
+from pathlib import Path, PurePath
 
 EXCLUDED_SCRIPTS = {
     "build_portable.py",
@@ -28,13 +28,21 @@ EXCLUDED_AGY_HOOKS = {
 }
 
 
+def _ensure_writable(target: Path | str, *, executable: bool = False) -> None:
+    """Add owner write (and optional execute) permission without clearing existing bits."""
+    mode = os.stat(target).st_mode | stat.S_IWRITE
+    if executable:
+        mode |= stat.S_IXUSR
+    os.chmod(target, mode)
+
+
 def force_writable_rmtree(path: Path) -> None:
     """Remove directory tree safely on Windows even when read-only bits exist."""
     if not path.exists():
         return
 
     def _on_exc(func, target, _exc):
-        os.chmod(target, stat.S_IWRITE)
+        _ensure_writable(target, executable=os.path.isdir(target))
         func(target)
 
     shutil.rmtree(path, onexc=_on_exc)
@@ -50,7 +58,7 @@ def _cleanup_old_exe_backups(directory: Path, base_name: str) -> None:
     for entry in directory.iterdir():
         if entry.name.startswith(prefix) and entry.is_file():
             try:
-                os.chmod(entry, stat.S_IWRITE)
+                _ensure_writable(entry)
                 entry.unlink()
             except OSError:
                 pass
@@ -63,7 +71,9 @@ def _copy_file_inplace(src_file: Path, dst_file: Path) -> Path | None:
         _cleanup_old_exe_backups(dst_file.parent, dst_file.name)
     if dst_file.exists():
         try:
-            os.chmod(dst_file, stat.S_IWRITE)
+            _ensure_writable(dst_file)
+            if os.name != "nt" and dst_file.parent.name == "bin":
+                dst_file.unlink()
         except OSError:
             pass
     try:
@@ -82,23 +92,24 @@ def _copy_file_inplace(src_file: Path, dst_file: Path) -> Path | None:
 
 def _remove_stale_entries(dst: Path, expected_files: set, expected_dirs: set) -> None:
     """Delete files and directories in `dst` absent from `expected_*` (including stale caches)."""
+    path_cls = type(dst) if isinstance(dst, PurePath) else Path
     for root, _dirs, files in os.walk(dst, topdown=False):
-        rel_root = Path(root).relative_to(dst)
+        rel_root = path_cls(root).relative_to(dst)
         for name in files:
-            rel_file = rel_root / name if rel_root != Path(".") else Path(name)
+            rel_file = rel_root / name if rel_root != path_cls(".") else path_cls(name)
             if rel_file in expected_files:
                 continue
-            stale = Path(root) / name
+            stale = path_cls(root) / name
             try:
-                os.chmod(stale, stat.S_IWRITE)
+                _ensure_writable(stale)
                 stale.unlink()
             except PermissionError:
                 if ".old." not in name:
                     raise
-        if rel_root != Path(".") and rel_root not in expected_dirs:
-            stale_dir = Path(root)
+        if rel_root != path_cls(".") and rel_root not in expected_dirs:
+            stale_dir = path_cls(root)
             try:
-                os.chmod(stale_dir, stat.S_IWRITE)
+                _ensure_writable(stale_dir, executable=True)
                 stale_dir.rmdir()
             except OSError:
                 pass
@@ -106,25 +117,26 @@ def _remove_stale_entries(dst: Path, expected_files: set, expected_dirs: set) ->
 
 def sync_tree_inplace(src: Path, dst: Path) -> int:
     """Sync src into dst without removing dst itself, excluding caches and rotating locked .exe."""
+    path_cls = type(src) if isinstance(src, PurePath) else Path
     dst.mkdir(parents=True, exist_ok=True)
     expected_files = set()
     expected_dirs = set()
     count = 0
     for root, dirs, files in os.walk(src):
         dirs[:] = sorted(d for d in dirs if d not in _SYNC_SKIP_DIRS)
-        rel_root = Path(root).relative_to(src)
-        if rel_root != Path("."):
+        rel_root = path_cls(root).relative_to(src)
+        if rel_root != path_cls("."):
             expected_dirs.add(rel_root)
         out_dir = dst / rel_root
         out_dir.mkdir(parents=True, exist_ok=True)
         for d in dirs:
-            expected_dirs.add(rel_root / d if rel_root != Path(".") else Path(d))
+            expected_dirs.add(rel_root / d if rel_root != path_cls(".") else path_cls(d))
         for name in sorted(files):
             if name.endswith(_SYNC_SKIP_SUFFIXES):
                 continue
-            rel_file = rel_root / name if rel_root != Path(".") else Path(name)
+            rel_file = rel_root / name if rel_root != path_cls(".") else path_cls(name)
             expected_files.add(rel_file)
-            rotated = _copy_file_inplace(Path(root) / name, out_dir / name)
+            rotated = _copy_file_inplace(path_cls(root) / name, out_dir / name)
             if rotated is not None:
                 expected_files.add(rotated.relative_to(dst))
             count += 1
@@ -173,28 +185,38 @@ def replace_exact(path: Path, old: str, new: str, *, label: str = "", sentinel: 
     write_utf8(path, updated)
 
 
+def _future_header_end_line(text: str) -> int:
+    """Return 1-based line number of the last leading module docstring or __future__ import."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return 0
+    last = 0
+    for idx, node in enumerate(tree.body):
+        is_doc = (
+            idx == 0
+            and isinstance(node, ast.Expr)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+        )
+        is_future = isinstance(node, ast.ImportFrom) and node.module == "__future__"
+        if is_doc or is_future:
+            last = max(last, node.end_lineno or node.lineno)
+        else:
+            break
+    return last
+
+
 def ensure_utf8_import(path: Path) -> bool:
-    """Ensure a Python module imports utf8_io when executed directly on Windows."""
+    """Ensure a Python module imports utf8_io after shebang, docstring, and __future__ imports."""
     text = read_utf8(path)
     if "import utf8_io" in text:
         return False
     lines = text.splitlines()
-    insert_at = 0
-    if lines and lines[0].startswith("#!"):
-        insert_at = 1
+    insert_at = _future_header_end_line(text)
     while insert_at < len(lines) and (
-        not lines[insert_at].strip() or lines[insert_at].startswith('"""') or lines[insert_at].startswith("'''")
+        not lines[insert_at].strip() or lines[insert_at].lstrip().startswith("#")
     ):
-        if lines[insert_at].startswith(('"""', "'''")):
-            quote = lines[insert_at][:3]
-            if lines[insert_at].count(quote) >= 2 and len(lines[insert_at].strip()) > 3:
-                insert_at += 1
-                break
-            insert_at += 1
-            while insert_at < len(lines) and quote not in lines[insert_at]:
-                insert_at += 1
-            insert_at += 1
-            break
         insert_at += 1
     snippet = (
         "import os as _tdq_os, sys as _tdq_sys\n"
@@ -211,13 +233,15 @@ def ensure_utf8_import(path: Path) -> bool:
 
 
 def verify_all_py_ast(root: Path) -> tuple[int, list[str]]:
-    """Parse every .py file under root with Python AST to catch syntax/escape faults."""
+    """Parse and compile every .py file under root to catch syntax, escape, and __future__ faults."""
     checked = 0
     errors: list[str] = []
     for path in sorted(root.rglob("*.py")):
         checked += 1
         try:
-            ast.parse(read_utf8(path), filename=str(path))
+            src = read_utf8(path)
+            ast.parse(src, filename=str(path))
+            compile(src, str(path), "exec")
         except SyntaxError as exc:
             errors.append(f"{path}:{exc.lineno}:{exc.offset}: {exc.msg}")
     return checked, errors

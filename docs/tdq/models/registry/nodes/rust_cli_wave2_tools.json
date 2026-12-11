@@ -11,8 +11,8 @@
     "ast_symbol_sha256": "db6ebc79606c6638b1e7e127299be148cb0676f4b84589a8c764d1c69fdd6558",
     "span_binding": {
       "path": "hooks/rust/tdq-dispatch/src/cli/scanners.rs",
-      "line": 1177,
-      "end_line": 1179
+      "line": 1877,
+      "end_line": 1879
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/scanners.rs",
-      "line": 1177,
-      "end_line": 1179
+      "line": 1877,
+      "end_line": 1879
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/ccr_hash.rs",

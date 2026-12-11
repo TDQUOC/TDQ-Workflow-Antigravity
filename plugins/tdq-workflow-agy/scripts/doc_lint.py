@@ -470,6 +470,21 @@ LANE_RE = re.compile(r"Lane:\s*(full|quick)", re.IGNORECASE)
 WORK_KIND_RE = re.compile(
     r"\bWork\s+kind\*{0,2}\s*:\s*\*{0,2}`?(build|investigate)\b", re.IGNORECASE
 )
+_DOMAIN_HEADER_RE = re.compile(
+    r"(?:^|[\s\u00b7|*])Domain\*{0,2}\s*:\s*\*{0,2}`?([A-Za-z0-9][A-Za-z0-9_:-]*)`?",
+    re.IGNORECASE,
+)
+_SOFTWARE_R20_DOMAINS = frozenset({"code-build", "devops", "ai-ml", "hardware-iot"})
+_NON_CODE_STAT_DOMAINS = frozenset({
+    "data-analytics", "finance-quant", "ai-ml", "deep-research", "security",
+})
+_R14_EXEMPT_STAT_DOMAINS = frozenset({
+    "data-analytics", "finance-quant", "designer", "deep-research",
+})
+_PRODUCT_UI_R19_DOMAINS = frozenset({"code-build", "designer", "hardware-iot", "ai-ml"})
+_R10_DOMAIN_2B_KEYS = (
+    "pipeline", "dataset", "strategy", "ui states", "components", "outline", "data model",
+)
 R10_HEADING = "2b. ranh giới module"  # i18n-allow
 R10_HEADINGS = (R10_HEADING, "2b. module boundaries")  # i18n-allow
 
@@ -488,6 +503,18 @@ def _first_15_with_fences(doc_or_lines):
         else:
             out.append((line, fenced))
     return out
+
+
+def _doc_domain(doc_or_lines):
+    """Return normalized lowercase `Domain:` value from first 15 non-fenced lines, or None."""
+    for line, is_fenced in _first_15_with_fences(doc_or_lines):
+        if is_fenced:
+            continue
+        m = _DOMAIN_HEADER_RE.search(line)
+        if m:
+            val = m.group(1).strip().lower()
+            return "deep-research" if val == "research-rca" else val
+    return None
 
 
 def _is_investigate_doc(doc_or_lines):
@@ -510,23 +537,41 @@ def _lane_cua_spec(doc):
     return None
 
 
+def _r10_non_software_2b_ok(doc, start_idx, title):
+    """Return True when a non-software spec §2b heading or table matches domain equivalents."""
+    if not (title.startswith("2b.") or title.startswith("2b ")):
+        return False
+    if any(k in title for k in _R10_DOMAIN_2B_KEYS):
+        return True
+    for i in range(start_idx + 1, len(doc.lines)):
+        if doc.in_fence[i]:
+            continue
+        if HEADING.match(doc.lines[i]):
+            break
+        s = doc.lines[i].strip()
+        if s.startswith("|") and any(k in s.lower() for k in _R10_DOMAIN_2B_KEYS):
+            return True
+    return False
+
+
 def rule_r10(doc, out):
     """A lane-full spec needs `## 2b. Ranh giới module` — the plan cuts tasks along it."""  # i18n-allow
     if os.path.basename(os.path.dirname(os.path.abspath(doc.path))) != "spec":
         return
-    if _lane_cua_spec(doc) != "full":
+    if _lane_cua_spec(doc) != "full" or _is_investigate_doc(doc):
         return
-    if _is_investigate_doc(doc):
+    if any((f := ALLOW.search(l)) and f.group(1) == "R10" for l in doc.lines):
         return
-    for line in doc.lines:
-        found = ALLOW.search(line)
-        if found and found.group(1) == "R10":
-            return          # FILE-level exemption — for specs written before this rule
+    dom = _doc_domain(doc)
+    non_sw = dom is not None and dom not in _SOFTWARE_R20_DOMAINS
     for i, line in enumerate(doc.lines):
         if doc.in_fence[i]:
             continue
         m = HEADING.match(line)
-        if m and m.group(2).strip().lower().startswith(R10_HEADINGS):
+        if not m:
+            continue
+        title = m.group(2).strip().lower()
+        if title.startswith(R10_HEADINGS) or (non_sw and _r10_non_software_2b_ok(doc, i, title)):
             return
     out.append(f"{doc.path}:1: [R10] lane-full spec is missing the section "
                "`## 2b. Ranh giới module` — the plan has no cut line to split tasks")  # i18n-allow
@@ -1247,6 +1292,8 @@ _TDQ_EXTRA_FLAGS = {
     "state": {"--cwd", "--json", "--expect-version", "--help", "--version"},
     "mcp": {"--cwd", "--json", "--schema-json", "--profile", "--help", "--version"},
     "budget": {"--kiem", "--goc", "--help", "--version"},
+    "domains": {"--prompt", "--explicit", "--json", "--persona", "--cwd", "--role", "--help", "--version"},
+    "domains-route": {"--prompt", "--explicit", "--json", "--persona", "--cwd", "--role", "--help", "--version"},
 }
 _CLI_FLAG_RE = re.compile(r"^(--[A-Za-z0-9][A-Za-z0-9-]*)(?:=.*)?$")
 _CLI_FLAG_SCAN_RE = re.compile(r"--[A-Za-z0-9][A-Za-z0-9-]*")
@@ -1603,30 +1650,37 @@ def _plan_contracts(lines):
 
 
 def pair(spec_path, plan_path):
-    """Every DÙNG row of spec §3b needs a full contract block in the plan."""  # i18n-allow
+    """Every DÙNG row of spec §3b needs a contract block and §1c M<k> needs Plan Req mapping."""  # i18n-allow
     _log(f"pairing {os.path.basename(spec_path)} ↔ {os.path.basename(plan_path)}")
     try:
         spec = Doc(spec_path)
-        with open(plan_path, encoding="utf-8") as f:
-            plan_lines = f.read().splitlines()
+        plan_doc = Doc(plan_path)
     except OSError as exc:
         print(f"--pair: cannot read the file ({exc})", file=sys.stderr)
         return 1
-    plan_doc = Doc(plan_path)
     rows = _spec3b_rows(spec)
-    if not rows:
+    sec_1c = _parse_spec_1c_slices(spec.lines)
+    has_1c_inc = bool(sec_1c and any(s["status"] == "included" for s in sec_1c["slices"]))
+    if not rows and not has_1c_inc:
         print(f"{spec_path}:1: [R8] the spec has no §3b table to pair against")
         return 1
-    blocks = _plan_contracts(plan_lines)
+    blocks = _plan_contracts(plan_doc.lines)
+    problems = _check_pair_3b_problems(plan_doc.lines, plan_path, rows or [], blocks)
+    problems.extend(r15_loi(plan_doc, check_dir=False))
+    problems.extend(_check_spec_1c_traceability(spec.lines, plan_doc, plan_path))
+    for problem in problems:
+        print(problem)
+    return 1 if problems else 0
+
+
+def _check_pair_3b_problems(plan_lines, plan_path, rows, blocks):
+    """Validate `## Cụm song song` and §3b DÙNG/USE contract blocks in plan."""  # i18n-allow
     problems = []
-    # The parallel-cluster section is MANDATORY in every plan, every mode: modularity is a
-    # property of the DOCUMENT, not of the run mode. Without it `tdq_team.py` has nothing to
-    # read, and the plan loses its parallel cut lines altogether.
-    if not any(l.strip().lower().startswith("## cụm song song") for l in plan_lines):  # i18n-allow
-        problems.append(f"{plan_path}:1: [R8] plan missing the section `## Cụm song song` "  # i18n-allow
-                        "— mandatory in every plan; \"một cụm vì <lý do>\" is still valid")  # i18n-allow
-    for i, cells in rows:
-        if cells[2].replace("*", "").strip() not in ("DÙNG", "USE"):  # i18n-allow
+    if not any(l.strip().lower().startswith("## c\u1ee5m song song") for l in plan_lines):
+        problems.append(f"{plan_path}:1: [R8] plan missing the section `## C\u1ee5m song song` "
+                        "\u2014 mandatory in every plan; \"m\u1ed9t c\u1ee5m v\u00ec <l\u00fd do>\" is still valid")
+    for _, cells in rows:
+        if cells[2].replace("*", "").strip() not in ("D\u00d9NG", "USE"):
             continue
         skill = cells[0].replace("*", "").strip().strip("`")
         if skill not in blocks:
@@ -1636,10 +1690,7 @@ def pair(spec_path, plan_path):
         for field in CONTRACT_FIELDS:
             if field not in fields:
                 problems.append(f"{plan_path}:{line_no + 1}: [R8] skill {skill} missing the field {field}")
-    problems.extend(r15_loi(plan_doc, check_dir=False))
-    for problem in problems:
-        print(problem)
-    return 1 if problems else 0
+    return problems
 
 
 
@@ -1749,15 +1800,31 @@ R14_SO_DON_VI = re.compile(R14_SO + r"\s*" + R14_DON_VI)
 R14_RONG = {"", "—", "-", "–"}
 
 
-def _r14_nguong(cell):
+_R14_EXEMPT_PVAL_RE = re.compile(
+    r"\bp(?:[-_]?val(?:ue)?|[-_]?adj)?\s*(?:<=|\u2264|<)\s*0?\.\d+\b",
+    re.IGNORECASE,
+)
+_R14_EXEMPT_RATIO_RE = re.compile(
+    r"(?:(?:>=|\u2265|<=|\u2264|<|>)\s*)?(?:4\.5|3\.0)\s*:\s*1\b",
+)
+
+
+def _r14_mask_stat_ratios(cell):
+    """Mask statistical p-values and WCAG contrast ratios on non-code domains."""
+    masked = _R14_EXEMPT_PVAL_RE.sub(" ", cell)
+    return _R14_EXEMPT_RATIO_RE.sub(" ", masked)
+
+
+def _r14_nguong(cell, allow_stat_exempt=False):
     """True when a PASS cell states a numeric threshold, not a presence/absence check.
 
     A bare 0 or 1 is a presence check (`≥ 1 test`, `0 failure`), never a threshold. Inline code
     counts like any other text: exempting it let a threshold dodge R14 just by being wrapped
     in backticks (`≤ 200 MB`).
     """
+    target = _r14_mask_stat_ratios(cell) if allow_stat_exempt else cell
     for mau in (R14_SO_SANH, R14_GIOI_TU, R14_SO_DON_VI):
-        for m in mau.finditer(cell):
+        for m in mau.finditer(target):
             if m.group(1) not in ("0", "1"):
                 return True
     return False
@@ -1781,12 +1848,12 @@ def _r14_cot(header, ten):
     return None
 
 
-def _check_r14_row(line_no, cells, cols):
+def _check_r14_row(line_no, cells, cols, allow_stat_exempt=False):
     """Validate one `| Qn |` row of spec §6; return error message or None."""
     c_pass, c_do, c_du = cols
     if not cells or not re.fullmatch(r"Q\d+", cells[0]):
         return None
-    if c_pass >= len(cells) or not _r14_nguong(cells[c_pass]):
+    if c_pass >= len(cells) or not _r14_nguong(cells[c_pass], allow_stat_exempt):
         return None
     if c_do is None or c_du is None:
         return (f"{cells[0]} states a numeric threshold but the §6 table lacks "
@@ -1837,6 +1904,7 @@ def r14_loi(text, ten_file):
     lines = text.splitlines()
     if _is_investigate_doc(lines):
         return []
+    allow_stat_exempt = _doc_domain(lines) in _R14_EXEMPT_STAT_DOMAINS
     loi = []
     cols = (2, None, None)
     for line_no, line in _r14_section6_lines(lines):
@@ -1849,7 +1917,7 @@ def r14_loi(text, ten_file):
         if re.match(r"^\s*\|?\s*:?-{3,}", nxt):
             cols = _r14_header_cols(line)
             continue
-        msg = _check_r14_row(line_no, _r14_o(line), cols)
+        msg = _check_r14_row(line_no, _r14_o(line), cols, allow_stat_exempt)
         if msg:
             loi.append((line_no, msg))
     return loi
@@ -1873,6 +1941,7 @@ R16_MAX_CALLOUT_WORDS = 120
 R16_MAX_SENTENCE_WORDS = 35
 R16_MAX_BACKTICKS_PER_100 = 6
 R16_MAX_MIDDLE_DOTS = 2
+R16_MAX_META_MIDDLE_DOTS = 5
 _R16_SCOPE_RE = re.compile(r"(?:^|/)docs/tdq/(?:spec|plan|reports)/[^/]+$")
 _R16_LAYER2_RE = re.compile(
     r"^##\s+(?:1(?:\.|\s|$)|mục\s+lục\b|table\s+of\s+contents\b|p1\b|phân\s+bổ\b|thời\s+gian\b)",  # i18n-allow
@@ -1886,7 +1955,26 @@ _R16_BOLD_LABEL_RE = re.compile(r"^\*\*[^*]+:\*\*")
 _R16_PATH_RE = re.compile(
     r"(?<![A-Za-z0-9_:/.-])[A-Za-z0-9_.-]+(?:[/\\][A-Za-z0-9_.-]+)+\.[A-Za-z][A-Za-z0-9]{0,7}(?![A-Za-z0-9_/.-])"
 )
-_R16_LINE_REF_RE = re.compile(r"(?<!\d):\d+\b")
+_R16_EXT_LREF_RE = re.compile(
+    r"[\w./-]+\.(?:rs|py|ts|tsx|js|jsx|go|java|kt|sql|md|json|ya?ml|toml|sh|html|css|c|cpp|h|hpp|cs|swift|lua):\d+\b",
+    re.IGNORECASE,
+)
+_R16_BARE_LREF_RE = re.compile(r":\d+\b")
+_R16_META_DOT_RE = re.compile(
+    r"^(?:\*\*)?(?:domain|persona|secondary\s+lenses|work\s+kind|lane|ng\u00e0y|date|soul)(?:\*\*)?\s*:",
+    re.IGNORECASE,
+)
+
+
+def _r16_has_line_ref(text):
+    """Return True for file-ext:line references or standalone `:line` tokens, ignoring CVSS/ratios."""
+    if _R16_EXT_LREF_RE.search(text):
+        return True
+    for m in _R16_BARE_LREF_RE.finditer(text):
+        idx = m.start()
+        if idx == 0 or text[idx - 1].isspace() or text[idx - 1] in "([`'\"":
+            return True
+    return False
 
 
 def _r16_in_scope(ten_file):
@@ -1982,26 +2070,24 @@ def _r16_check_callout(lines, start_idx, body, loi):
         ))
     if _R16_PATH_RE.search(clean_body):
         loi.append((line_no, "summary callout contains raw file path — move paths to Layer 2"))
-    if _R16_LINE_REF_RE.search(clean_body):
+    if _r16_has_line_ref(clean_body):
         loi.append((line_no, "summary callout contains raw `:line` reference — move references to Layer 2"))
 
 
 def _r16_check_middle_dots(lines, opening, loi):
-    """Flag non-table/non-blockquote/non-Soul opening lines packing >= 3 middle-dots (`·`)."""
+    """Flag opening lines exceeding middle-dot caps (<= 5 on header metadata, <= 2 otherwise)."""
     for idx, line, in_fence in opening:
         if in_fence:
             continue
         stripped = line.strip()
         if not stripped or stripped.startswith(("|", ">", "<!--")):
             continue
-        low = stripped.lower()
-        if low.startswith(("soul:", "**soul:**")):
-            continue
-        dots = line.count("·")
-        if dots > R16_MAX_MIDDLE_DOTS and not _r16_line_allowed(lines, idx):
+        max_dots = R16_MAX_META_MIDDLE_DOTS if _R16_META_DOT_RE.match(stripped) else R16_MAX_MIDDLE_DOTS
+        dots = line.count("\u00b7")
+        if dots > max_dots and not _r16_line_allowed(lines, idx):
             loi.append((
                 idx + 1,
-                f"Layer-1 opening line packs {dots} middle-dots (`·`) — keep <= {R16_MAX_MIDDLE_DOTS}",
+                f"Layer-1 opening line packs {dots} middle-dots (`\u00b7`) \u2014 keep <= {max_dots}",
             ))
 
 
@@ -2056,9 +2142,16 @@ _R18_CALLOUT_RE = re.compile(
     re.IGNORECASE,
 )
 _R18_REPORT_L2_RE = re.compile(
-    r"^(?:#{2,3}\s+(?:[34]\.(?:\s|$)|đã\s+test\s+gì\b|what\s+was\s+tested\b|"  # i18n-allow
-    r"chi\s+tiết\s+kỹ\s+thuật\b|technical\s+details\b|thời\s+gian\b|timing\b)"  # i18n-allow
-    r"|\*\*(?:đã\s+test\s+gì|what\s+was\s+tested)\b)",  # i18n-allow
+    r"^(?:#{2,3}\s+(?:[34]\.(?:\s|$)|(?:\d+\.\s+)?"
+    r"(?:\u0111\u00e3\s+test\s+g\u00ec|what\s+was\s+tested|"
+    r"chi\s+ti\u1ebft\s+k\u1ef9\s+thu\u1eadt|technical\s+details|th\u1eddi\s+gian|timing|"
+    r"ph\u01b0\u01a1ng\s+ph\u00e1p\s+ki\u1ec3m\s+ch\u1ee9ng|verification\s+method|"
+    r"k\u1ebft\s+qu\u1ea3\s+ki\u1ec3m\s+ch\u1ee9ng|verification\s+result|"
+    r"ph\u00e1t\s+hi\u1ec7n\s+chi\s+ti\u1ebft|detailed\s+findings)\b)"
+    r"|\*\*(?:\u0111\u00e3\s+test\s+g\u00ec|what\s+was\s+tested|"
+    r"ph\u01b0\u01a1ng\s+ph\u00e1p\s+ki\u1ec3m\s+ch\u1ee9ng|verification\s+method|"
+    r"k\u1ebft\s+qu\u1ea3\s+ki\u1ec3m\s+ch\u1ee9ng|verification\s+result|"
+    r"ph\u00e1t\s+hi\u1ec7n\s+chi\u1ebft|detailed\s+findings)\b)",
     re.IGNORECASE,
 )
 _R18_SPEC_ZONE1_H2_RE = re.compile(
@@ -2066,17 +2159,22 @@ _R18_SPEC_ZONE1_H2_RE = re.compile(
     re.IGNORECASE,
 )
 _R18_PLAN_ZONE1_H2_RE = re.compile(
-    r"^##\s+(?:thiết\s+kế\s+trước\s+vs\s+sau|trước\s+vs\s+sau|before\s+(?:vs\.?|&)\s+after)\b",  # i18n-allow
+    r"^##\s+(?:thi\u1ebft\s+k\u1ebf\s+tr\u01b0\u1edbc\s+vs\s+sau|tr\u01b0\u1edbc\s+vs\s+sau|before\s+(?:vs\.?|&)\s+after)\b",
     re.IGNORECASE,
 )
 _R18_META_LINE_RE = re.compile(
     r"^(?:[-*]\s+)?(?:\*\*)?"
-    r"(?:ngày|date|soul|lane|work\s+kind|mode\s+thực\s+thi|execution\s+mode|"  # i18n-allow
-    r"trạng\s+thái(?:\s+plan|\s+spec)?|status|req|request|mã\s+yêu\s+cầu|"  # i18n-allow
-    r"nhánh|branch|gói\s+cài\s+đặt(?:\s+cục\s+bộ)?|tệp\s+liên\s+quan|related\s+files)"  # i18n-allow
+    r"(?:ng\u00e0y|date|soul|lane|work\s+kind|domain|persona|secondary\s+lenses|dataset|confidence|"
+    r"mode\s+th\u1ef1c\s+thi|execution\s+mode|"
+    r"tr\u1ea1ng\s+th\u00e1i(?:\s+plan|\s+spec)?|status|req|request|m\u00e3\s+y\u00eau\s+c\u1ea7u|"
+    r"nh\u00e1nh|branch|g\u00f3i\s+c\u00e0i\s+\u0111\u1eb7t(?:\s+c\u1ee5c\s+b\u1ed9)?|t\u1ec7p\s+li\u00ean\s+quan|related\s+files)"
     r"(?:\*\*)?\s*:",
     re.IGNORECASE,
 )
+_R18_STAT_CALL_NAMES = frozenset({
+    "p_value", "p_adj", "sharpe_ratio", "sortino_ratio",
+    "max_drawdown", "cagr", "var_95", "ci_95",
+})
 _R18_MD_LINK_RE = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 _R18_LIST_PREFIX_RE = re.compile(r"^(?:[-*]|\d+\.)\s+")
 _R18_RAW_PATH_RE = re.compile(
@@ -2281,7 +2379,20 @@ def _r18_check_callout_vague(lines, callout, loi):
                 ))
 
 
-def _r18_check_raw_tech(text, line_no, loi):
+def _r18_find_raw_func(text, allow_stat_calls):
+    """Return first non-exempt snake_case() function call string in `text`, else None."""
+    bt_spans = [(m.start(), m.end()) for m in INLINE_CODE.finditer(text)] if allow_stat_calls else ()
+    for m in _R18_FUNC_CALL_RE.finditer(text):
+        if allow_stat_calls:
+            fname = m.group(0).split("(", 1)[0]
+            in_bt = any(bs <= m.start() and m.end() <= be for bs, be in bt_spans)
+            if fname in _R18_STAT_CALL_NAMES and not in_bt:
+                continue
+        return m.group(0)
+    return None
+
+
+def _r18_check_raw_tech(text, line_no, loi, allow_stat_calls=False):
     """Check (c): flag raw multi-segment paths, snake_case() calls, and --cli-flags."""
     m_path = _R18_RAW_PATH_RE.search(text)
     if m_path:
@@ -2289,11 +2400,11 @@ def _r18_check_raw_tech(text, line_no, loi):
             line_no,
             f"Zone-1 prose contains raw file path `{m_path.group(0)}` — move paths to Zone 2",
         ))
-    m_func = _R18_FUNC_CALL_RE.search(text)
-    if m_func:
+    raw_func = _r18_find_raw_func(text, allow_stat_calls)
+    if raw_func:
         loi.append((
             line_no,
-            f"Zone-1 prose contains raw function call `{m_func.group(0)}` — describe behavior in plain prose",
+            f"Zone-1 prose contains raw function call `{raw_func}` — describe behavior in plain prose",
         ))
     m_flag = _R18_CLI_FLAG_RE.search(text)
     if m_flag:
@@ -2360,17 +2471,17 @@ def _r18_group_zone1_items(lines, clean_lines, callout_used, indices):
 
 def _r18_check_zone1_items(lines, clean_lines, callout, indices, loi):
     """Run Checks (a) wall-of-text, (b) backtick density, and (c) raw identifiers on Zone 1."""
-    total_words = 0
-    total_bt = 0
+    total_words = total_bt = 0
     first_idx = None
     callout_used = callout[2] if callout else set()
+    allow_stat = _is_investigate_doc(lines) or (_doc_domain(lines) in _NON_CODE_STAT_DOMAINS)
 
     if callout is not None and not _r18_line_allowed(lines, callout[0]):
         first_idx = callout[0]
         c_sanitized = _R18_MD_LINK_RE.sub(r"\1", callout[1]).strip()
         total_words += len(c_sanitized.replace("`", "").split())
         total_bt += len(INLINE_CODE.findall(c_sanitized))
-        _r18_check_raw_tech(c_sanitized, callout[0] + 1, loi)
+        _r18_check_raw_tech(c_sanitized, callout[0] + 1, loi, allow_stat)
 
     for start_idx, block in _r18_group_zone1_items(lines, clean_lines, callout_used, indices):
         if first_idx is None:
@@ -2383,7 +2494,7 @@ def _r18_check_zone1_items(lines, clean_lines, callout, indices, loi):
                 start_idx + 1,
                 f"Zone-1 item has {words} words (> {R18_MAX_ITEM_WORDS}) — split wall-of-text into shorter points",
             ))
-        _r18_check_raw_tech(block, start_idx + 1, loi)
+        _r18_check_raw_tech(block, start_idx + 1, loi, allow_stat)
 
     _r18_check_density(lines, first_idx, total_words, total_bt, loi)
 
@@ -2426,6 +2537,10 @@ _R19_H2_1B_RE = re.compile(r"^##\s+1b(?:\.|\s|$)", re.IGNORECASE)
 _R19_H2_7_RE = re.compile(r"^##\s+7(?:\.|\s|$)")
 _R19_RESEARCH_RE = re.compile(r"^research(?:\s+web)?$", re.IGNORECASE)
 _R19_INTERVIEW_RE = re.compile(r"^interview$", re.IGNORECASE)
+_R19_GROUNDING_RE = re.compile(
+    r"^(?:dataset\s+audit|source\s+triangulation|threat\s+(?:scope|model)|baseline\s+run)$",
+    re.IGNORECASE,
+)
 _R19_VALID_STATUSES = frozenset({"c\u00f3", "b\u1ecf", "yes", "skip"})
 _R19_BACKTICK_RE = re.compile(r"``(?:[^`]|`[^`])*``|`[^`]*`")
 _R19_PLACEHOLDER_REASONS = frozenset({
@@ -2527,8 +2642,16 @@ def _r19_validate_1b_row(label, row_idx, cells, lines, fenced, loi):
         ))
 
 
+def _r19_allows_domain_grounding(lines):
+    """Return True when §1b accepts domain grounding rows alongside/in place of Interview."""
+    if _is_investigate_doc(lines):
+        return True
+    dom = _doc_domain(lines)
+    return dom is not None and dom not in _PRODUCT_UI_R19_DOMAINS
+
+
 def _r19_check_1b(lines, clean_lines, fenced, loi):
-    """Check \u00a71b section exists and contains valid Research and Interview table rows."""
+    """Check §1b section exists and contains valid Research/Interview or domain grounding rows."""
     sec = _r19_find_h2_section(clean_lines, fenced, _R19_H2_1B_RE)
     if sec is None:
         loi.append((1, "spec missing required `\u00a71b` (`## 1b.`) roadmap section"))
@@ -2536,7 +2659,9 @@ def _r19_check_1b(lines, clean_lines, fenced, loi):
     sec_start, sec_end = sec
     if _r19_line_allowed(lines, fenced, sec_start):
         return
+    allow_grounding = _r19_allows_domain_grounding(lines)
     seen_research = seen_interview = False
+    grounding_count = 0
     for idx in range(sec_start + 1, sec_end):
         stripped = clean_lines[idx].strip()
         if fenced[idx] or not stripped.startswith("|"):
@@ -2551,10 +2676,19 @@ def _r19_check_1b(lines, clean_lines, fenced, loi):
         elif _R19_INTERVIEW_RE.match(col0):
             seen_interview = True
             _r19_validate_1b_row("Interview", idx, cells, lines, fenced, loi)
-    if not seen_research:
-        loi.append((sec_start + 1, "\u00a71b roadmap table missing `Research` row"))
-    if not seen_interview:
-        loi.append((sec_start + 1, "\u00a71b roadmap table missing `Interview` row"))
+        elif allow_grounding and _R19_GROUNDING_RE.match(col0):
+            grounding_count += 1
+            _r19_validate_1b_row(col0, idx, cells, lines, fenced, loi)
+    if not allow_grounding:
+        if not seen_research:
+            loi.append((sec_start + 1, "\u00a71b roadmap table missing `Research` row"))
+        if not seen_interview:
+            loi.append((sec_start + 1, "\u00a71b roadmap table missing `Interview` row"))
+    elif grounding_count < 2:
+        if not seen_research:
+            loi.append((sec_start + 1, "\u00a71b roadmap table missing `Research` row"))
+        if not seen_interview and grounding_count == 0:
+            loi.append((sec_start + 1, "\u00a71b roadmap table missing `Interview` row"))
 
 
 def _r19_is_empty_7_line(clean_line):
@@ -2612,6 +2746,351 @@ def rule_r19(doc, out):
         _report(out, doc, so_dong - 1, "R19", msg)
 
 
+# --------------------- R20: Archetype-aware MVP completeness & §1c <-> Plan 1-1 traceability
+
+R20_JARVIS_MOC = "2026-12-12"
+_R20_H2_1C_RE = re.compile(r"^##\s+1c(?:\.|\s|$)", re.IGNORECASE)
+_R20_ARCH_RE = re.compile(r"^(?:[-*]\s+)?(?:\*\*)?archetype(?:\*\*)?\s*:\s*(.+)$", re.IGNORECASE)
+_R20_MID_RE = re.compile(r"^M\d+$")
+_R20_ALLOW_RE = re.compile(
+    r"<!--\s*(?:(?:doc-lint:\s*)?allow\s+R20|spec-skip-r20)\s*:\s*([^>]+?)-->",
+    re.IGNORECASE,
+)
+_R20_ALLOW_A5_RE = re.compile(r"<!--\s*r20-allow-a5\s*:\s*([^>]+?)-->", re.IGNORECASE)
+_R20_INC_STATUSES = frozenset({"b\u1eaft bu\u1ed9c", "c\u00f3", "\u0111\u00e3 \u0111\u1ee7", "included", "mvp", "yes"})
+_R20_DEF_STATUSES = frozenset({"tr\u00ec ho\u00e3n", "ho\u00e3n", "deferred", "no-go", "kh\u00f4ng c\u1ea7n", "p1", "p2"})
+_R20_NA_STATUSES = frozenset({"kh\u00f4ng \u00e1p d\u1ee5ng", "n/a", "not applicable"})
+_R20_BANNED_NA_REASONS = _R19_PLACEHOLDER_REASONS | frozenset({
+    "skip", "not needed", "kh\u00f4ng c\u1ea7n", "kh\u00f4ng d\u00f9ng", "kh\u00f4ng c\u00f3",
+})
+_R20_SURFACE_RES = (
+    ("UI", re.compile(
+        r"(?:\b(?:ui|ux|frontend|screen|modal|button|form|dashboard|toast|joystick|canvas|viewport|dialog|sidebar)\b"
+        r"|\.(?:tsx|jsx|vue|svelte|html)\b|giao\s+di\u1ec7n|m\u00e0n\s+h\u00ecnh|n\u00fat\s+b\u1ea5m|bi\u1ec3u\s+m\u1eabu"
+        r"|(?:^|[\s`'(])(?:src/)?(?:app|pages|components|views|ui|frontend|web)/)",
+        re.IGNORECASE,
+    )),
+    ("API", re.compile(
+        r"(?:(?:^|[\s`'(])/api/|\b(?:endpoint|rest\s+api|graphql|websocket|ws://|wss://|webhook|http\s+route|grpc)\b"
+        r"|c\u1ed5ng\s+api|\u0111i\u1ec3m\s+cu\u1ed1i)",
+        re.IGNORECASE,
+    )),
+    ("AUTH", re.compile(
+        r"(?:\b(?:auth|authentication|authorization|login|signup|oauth|jwt|rbac|permission|stripe|billing|checkout|payment|subscription|invoice|audit\s+log)\b"
+        r"|\u0111\u0103ng\s+nh\u1eadp|ph\u00e2n\s+quy\u1ec1n|thanh\s+to\u00e1n|g\u00f3i\s+pro|h\u00f3a\s+\u0111\u01a1n)",
+        re.IGNORECASE,
+    )),
+    ("REALTIME", re.compile(
+        r"(?:\b(?:webrtc|realtime|real-time|telemetry|heartbeat|watchdog|e-?stop|emergency\s+stop|dead-?man|streaming|mediarecorder|joystick|actuator|motor|robot)\b"
+        r"|\u0111i\u1ec1u\s+khi\u1ec3n\s+robot|th\u1eddi\u0020gian\s+th\u1ef1c|m\u1ea5t\s+k\u1ebft\s+n\u1ed1i|d\u1eebng\s+kh\u1ea9n\s+c\u1ea5p)",
+        re.IGNORECASE,
+    )),
+)
+_R20_SAFETY_RES = {
+    "A1": re.compile(
+        r"(?:manage|list|edit|update|delete|cascade|recover|recovery|restore|empty|error|quota|playback|retention|lifecycle|crud"
+        r"|qu\u1ea3n\s+l\u00fd|danh\s+s\u00e1ch|ch\u1ec9nh\s+s\u1eeda|c\u1eadp\s+nh\u1eadt|x\u00f3a|xo\u00e1|kh\u00f4i\s+ph\u1ee5c|tr\u1ea1ng\s+th\u00e1i|h\u1ea1n\s+m\u1ee9c|l\u01b0u\s+tr\u1eef)",
+        re.IGNORECASE,
+    ),
+    "A2": re.compile(
+        r"(?:watchdog|heartbeat|e-?stop|emergency\s*stop|safe[-_\s]?zero|zero[-_\s]?torque|dead[-_\s]?man|deadman|lease|disconnect|reconnect|fail[-_\s]?safe|clamp|safety|recover|recovery|wal"
+        r"|an\s+to\u00e0n|v\u1ec1\s+0|d\u1eebng\s+kh\u1ea9n|m\u1ea5t\s+k\u1ebft\s+n\u1ed1i|k\u1ebft\s+n\u1ed1i\s+l\u1ea1i|nh\u1ecbp\s+tim|kh\u00f4i\s+ph\u1ee5c)",
+        re.IGNORECASE,
+    ),
+    "A3": re.compile(
+        r"(?:idempoten|retry|backoff|eval|dry[-_\s]?run|budget|timeout|cost|exit\s*code|rollback|checkpoint|dedup|leakage|conservation|guardrail"
+        r"|t\u00e1i\s+l\u1eadp|th\u1eed\s+l\u1ea1i|\u0111\u00e1nh\s+gi\u00e1|ch\u1ea1y\s+th\u1eed|ng\u00e2n\s+s\u00e1ch|chi\s+ph\u00ed|m\u00e3\s+tho\u00e1t|ho\u00e0n\s+t\u00e1c)",
+        re.IGNORECASE,
+    ),
+    "A4": re.compile(
+        r"(?:webhook|idempoten|auth|rbac|permission|tenant|audit|signature|signed|hmac|state\s*machine|rollback|reconcil|ledger|lock|rate[-_\s]?limit|2fa|3ds"
+        r"|x\u00e1c\s+th\u1ef1c|ph\u00e2n\s+quy\u1ec1n|ki\u1ec3m\s+to\u00e1n|nh\u1eadt\s+k\u00fd|ch\u1eef\s+k\u00fd|thanh\s+to\u00e1n|\u0111\u1ed1i\s+so\u00e1t|ch\u1ed1ng\s+tr\u00f9ng)",
+        re.IGNORECASE,
+    ),
+}
+_R20_REQ_LINE_RE = re.compile(r"^\s*[-*]\s*(?:\*\*)?req(?:\*\*)?\s*:\s*(.+)$", re.IGNORECASE)
+_R20_REQ_OOS_SPLIT_RE = re.compile(
+    r"\u00b7\s*(?:\*\*)?(?:ngo\u00e0i\s+ph\u1ea1m\s+vi|ngoai\s+pham\s+vi|out\s+of\s+scope|gi\u1eef\s+nguy\u00ean)\b",
+    re.IGNORECASE,
+)
+_R20_EXPLICIT_1C_M_RE = re.compile(r"\u00a7\s*1c\s*[#:]\s*(M\d+)\b", re.IGNORECASE)
+_R20_BARE_M_RE = re.compile(r"\b(M\d+)\b", re.IGNORECASE)
+_R20_OTHER_SEC_PFX_RE = re.compile(r"\u00a7\s*[2-9][A-Za-z]?\s*[#:]\s*$")
+
+
+def _r20_normalize_archetype(raw):
+    """Map Archetype header value to canonical A1..A5, or None if invalid."""
+    s = raw.replace("*", "").strip("` ").strip().lower()
+    for code, aliases in (
+        ("A1", ("stateful-crudl", "crudl", "crudl+")),
+        ("A2", ("realtime-control", "rt-fsm", "realtime")),
+        ("A3", ("pipeline-cli", "pipe-cli")),
+        ("A4", ("transactional-auth", "txn-sec")),
+        ("A5", ("internal-refactor", "int-maint")),
+    ):
+        if re.match(rf"^{code.lower()}(?:$|[\s:(-])", s) or s in aliases:
+            return code
+    return None
+
+
+def _r20_status_kind(raw):
+    """Normalize §1c status cell to 'included' | 'deferred' | 'na' | 'unknown'."""
+    low = raw.replace("*", "").strip("` ").strip().lower()
+    if low in _R20_INC_STATUSES:
+        return "included"
+    if low in _R20_DEF_STATUSES:
+        return "deferred"
+    if low in _R20_NA_STATUSES:
+        return "na"
+    return "unknown"
+
+
+def _parse_spec_1c_slices(lines):
+    """Parse Spec `## 1c.` Archetype and `M<k>` rows, or return None if `## 1c.` is absent."""
+    fenced, clean_lines = _r18_fenced_and_clean(lines)
+    sec = _r19_find_h2_section(clean_lines, fenced, _R20_H2_1C_RE)
+    if sec is None:
+        return None
+    sec_start, sec_end = sec
+    arch = None
+    slices = []
+    for idx in range(sec_start + 1, sec_end):
+        if fenced[idx]:
+            continue
+        stripped = clean_lines[idx].strip()
+        if not stripped:
+            continue
+        m_arch = _R20_ARCH_RE.match(stripped)
+        if m_arch and arch is None:
+            arch = _r20_normalize_archetype(m_arch.group(1))
+            continue
+        if not stripped.startswith("|"):
+            continue
+        cells = _r14_o(stripped)
+        if not cells or set(cells[0]) <= set("-: "):
+            continue
+        nxt = clean_lines[idx + 1] if idx + 1 < sec_end else ""
+        if re.match(r"^\s*\|?\s*:?-{3,}", nxt) or cells[0].strip("`* ").lower() in ("id", "#", "m\u00e3"):
+            continue
+        sid = cells[0].replace("*", "").strip("` ").strip().upper()
+        title = cells[1].strip() if len(cells) >= 2 else ""
+        raw_st = cells[2].replace("*", "").strip("` ").strip() if len(cells) >= 3 else ""
+        reason = cells[3].strip() if len(cells) >= 4 else ""
+        ref_col = cells[4].strip() if len(cells) >= 5 else ""
+        slices.append({
+            "idx": idx, "id": sid, "title": title, "raw_status": raw_st,
+            "status": _r20_status_kind(raw_st), "reason": reason, "ref": ref_col,
+        })
+    return {"sec_start": sec_start, "sec_end": sec_end, "archetype": arch, "slices": slices}
+
+
+def spec_1c_included_hints(lines):
+    """Return [(id, title, ref_col)] for included rows in Spec §1c."""
+    summary = _parse_spec_1c_slices(lines)
+    if not summary:
+        return []
+    return [
+        (s["id"], s["title"], s["ref"])
+        for s in summary["slices"]
+        if s["status"] == "included" and _R20_MID_RE.match(s["id"])
+    ]
+
+
+def _r20_in_scope(file_path, lines, clean_lines, fenced):
+    """Trigger R20 only on Work kind: build software Specs >= R20_JARVIS_MOC or with `## 1c.`."""
+    norm = file_path.replace("\\", "/")
+    ten = posixpath.basename(norm)
+    if not ten.endswith(".md"):
+        return False
+    parent_dir = posixpath.dirname(norm)
+    if not parent_dir:
+        if not _r19_bare_is_spec(lines):
+            return False
+    elif "docs/tdq/" in norm:
+        if not _R19_SCOPE_RE.search(norm):
+            return False
+    elif posixpath.basename(parent_dir) != "spec":
+        return False
+    if _is_investigate_doc(lines):
+        return False
+    dom = _doc_domain(lines)
+    if dom is not None and dom not in _SOFTWARE_R20_DOMAINS:
+        return False
+    has_1c = _r19_find_h2_section(clean_lines, fenced, _R20_H2_1C_RE) is not None
+    slug_ok = bool(re.match(r"^\d{4}-\d{2}-\d{2}", ten)) and ten[:10] >= R20_JARVIS_MOC
+    return slug_ok or has_1c
+
+
+def _r20_has_file_waiver(lines, fenced):
+    """Return True when a non-fenced reasoned R20 waiver comment is present."""
+    for idx, line in enumerate(lines):
+        if fenced[idx]:
+            continue
+        clean = _R19_BACKTICK_RE.sub(" ", line)
+        m = _R20_ALLOW_RE.search(clean)
+        if m and len(m.group(1).strip()) >= 8:
+            return True
+    return False
+
+
+def _r20_has_allow_a5(lines, fenced):
+    """Return True when a non-fenced `<!-- r20-allow-a5: <reason> -->` waiver is present."""
+    for idx, line in enumerate(lines):
+        if fenced[idx]:
+            continue
+        clean = _R19_BACKTICK_RE.sub(" ", line)
+        m = _R20_ALLOW_A5_RE.search(clean)
+        if m and len(m.group(1).strip()) >= 5:
+            return True
+    return False
+
+
+def _r20_detect_surface_signals(clean_lines, fenced, sec1c_range, sec7_range):
+    """Detect UI, API, AUTH, and REALTIME surface signals outside §1c and §7."""
+    found = []
+    for label, rx in _R20_SURFACE_RES:
+        for idx, line in enumerate(clean_lines):
+            if fenced[idx]:
+                continue
+            if sec1c_range[0] <= idx < sec1c_range[1]:
+                continue
+            if sec7_range and sec7_range[0] <= idx < sec7_range[1]:
+                continue
+            if rx.search(line):
+                found.append(label)
+                break
+    return found
+
+
+def _r20_check_rows(summary, loi):
+    """Validate R20-1 IDs/statuses and R20-4 non-placeholder reasons in §1c rows."""
+    seen = set()
+    for row in summary["slices"]:
+        ln = row["idx"] + 1
+        sid = row["id"]
+        if not _R20_MID_RE.match(sid) or sid in seen:
+            loi.append((ln, f"R20-1: invalid or duplicate `\u00a71c` ID `{sid}` (expected unique `M<k>`)"))
+        seen.add(sid)
+        if not row["title"]:
+            loi.append((ln, f"R20-1: `\u00a71c` row `{sid}` is missing slice description"))
+        if row["status"] == "unknown":
+            loi.append((
+                ln,
+                f"R20-1: `\u00a71c` row `{sid}` has invalid status {row['raw_status']!r} "
+                "(expected INCLUDED/C\u00d3, DEFERRED/TR\u00cc HO\u00c3N, or N/A/KH\u00d4NG \u00c1P D\u1ee4NG)",
+            ))
+        clean_reason = row["reason"].strip("`* ").strip().lower()
+        banned = _R20_BANNED_NA_REASONS if row["status"] == "na" else _R19_PLACEHOLDER_REASONS
+        if clean_reason in banned or _R19_ANGLE_PLACEHOLDER_RE.match(clean_reason):
+            loi.append((ln, f"R20-4: `\u00a71c` row `{sid}` needs a concrete reason in column 4"))
+
+
+def _r20_check_counts_and_safety(summary, lines, clean_lines, fenced, loi):
+    """Enforce R20-2 row floor, R20-3/4 N/A caps, R20-5 A5 spoofing, and R20-6 archetype safety."""
+    arch = summary["archetype"]
+    slices = summary["slices"]
+    ln = summary["sec_start"] + 1
+    if arch is None:
+        loi.append((ln, "R20-1: `\u00a71c` missing valid `Archetype:` (`A1`..`A5`)"))
+        return
+    if not slices or (arch != "A5" and len(slices) < 3):
+        loi.append((ln, f"R20-2: `\u00a71c` for Archetype {arch} requires >= 3 `M<k>` rows (found {len(slices)})"))
+    inc_rows = [s for s in slices if s["status"] == "included"]
+    na_count = sum(1 for s in slices if s["status"] == "na")
+    if slices and (na_count == len(slices) or not inc_rows):
+        loi.append((ln, "R20-3: `\u00a71c` cannot mark 100% N/A or have 0 INCLUDED/C\u00d3 rows"))
+    elif arch != "A5" and slices and na_count * 100 > len(slices) * 40:
+        loi.append((ln, f"R20-4: `\u00a71c` N/A ratio {na_count}/{len(slices)} exceeds 40% cap for Archetype {arch}"))
+    if arch == "A5" and not _r20_has_allow_a5(lines, fenced):
+        sec7 = _r19_find_h2_section(clean_lines, fenced, _R19_H2_7_RE)
+        sigs = _r20_detect_surface_signals(clean_lines, fenced, (summary["sec_start"], summary["sec_end"]), sec7)
+        if len(sigs) >= 2:
+            loi.append((
+                ln,
+                f"R20-5: spec shows {len(sigs)} surface signals ({', '.join(sigs)}) "
+                "\u2014 cannot claim `A5` internal-refactor without `<!-- r20-allow-a5: <reason> -->`",
+            ))
+    safety_rx = _R20_SAFETY_RES.get(arch)
+    if safety_rx and inc_rows:
+        if not any(safety_rx.search(f"{r['title']} {r['reason']}") for r in inc_rows):
+            loi.append((ln, f"R20-6: Archetype {arch} requires >= 1 INCLUDED/C\u00d3 row covering core safety/recovery dimension"))
+
+
+def r20_loi(lines_or_text, ten_file):
+    """-> [(line_number, message)] for R20-1..6 MVP completeness gate."""
+    lines = lines_or_text.splitlines() if isinstance(lines_or_text, str) else list(lines_or_text)
+    fenced, clean_lines = _r18_fenced_and_clean(lines)
+    if not _r20_in_scope(ten_file, lines, clean_lines, fenced):
+        return []
+    if _r20_has_file_waiver(lines, fenced):
+        return []
+    summary = _parse_spec_1c_slices(lines)
+    if summary is None:
+        return [(1, "R20-1: build spec is missing required `## 1c.` MVP completeness section")]
+    loi = []
+    _r20_check_rows(summary, loi)
+    _r20_check_counts_and_safety(summary, lines, clean_lines, fenced, loi)
+    return loi
+
+
+def rule_r20(doc, out):
+    """Enforce Archetype-aware R20-1..6 completeness gate on docs/tdq/spec/."""
+    abs_norm = os.path.abspath(doc.path).replace("\\", "/")
+    if not _R19_SCOPE_RE.search(abs_norm):
+        return
+    loi = r20_loi(doc.lines, doc.path)
+    _log(f"R20 {os.path.basename(doc.path)} -> {len(loi)} finding(s)")
+    for so_dong, msg in loi:
+        _report(out, doc, so_dong - 1, "R20", msg)
+
+
+def _extract_req_m_ids(req_body):
+    """Return (explicit_1c_ids, all_req_m_ids) parsed from a Plan task `Req:` segment."""
+    req_part = _R20_REQ_OOS_SPLIT_RE.split(req_body, maxsplit=1)[0]
+    explicit_1c = [m.group(1).upper() for m in _R20_EXPLICIT_1C_M_RE.finditer(req_part)]
+    all_ids = list(explicit_1c)
+    for m in _R20_BARE_M_RE.finditer(req_part):
+        if _R20_OTHER_SEC_PFX_RE.search(req_part[:m.start()]):
+            continue
+        mid = m.group(1).upper()
+        if mid not in all_ids:
+            all_ids.append(mid)
+    return explicit_1c, all_ids
+
+
+def _check_spec_1c_traceability(spec_lines, plan_doc, plan_path):
+    """Verify 1-1 traceability between Spec §1c INCLUDED M<k> rows and Plan `Req:` lines."""
+    if _is_investigate_doc(spec_lines):
+        return []
+    summary = _parse_spec_1c_slices(spec_lines)
+    if summary is None:
+        return []
+    included = [(s["id"], s["title"]) for s in summary["slices"] if s["status"] == "included" and _R20_MID_RE.match(s["id"])]
+    if not included:
+        return []
+    all_ids = {s["id"] for s in summary["slices"] if _R20_MID_RE.match(s["id"])}
+    bad_status = {s["id"]: s["raw_status"] for s in summary["slices"] if s["status"] in ("deferred", "na")}
+    mapped = set()
+    errs = []
+    for _, task_id, _, body, _ in _extract_plan_tasks(plan_doc):
+        for ln_idx, ln in body:
+            m_req = _R20_REQ_LINE_RE.match(ln)
+            if not m_req:
+                continue
+            exp_ids, req_ids = _extract_req_m_ids(m_req.group(1))
+            for mid in exp_ids:
+                if mid not in all_ids:
+                    errs.append(f"{plan_path}:{ln_idx + 1}: [R20] task {task_id} `Req:` references unknown Spec `\u00a71c` slice `{mid}`")
+            for mid in req_ids:
+                mapped.add(mid)
+                if mid in bad_status:
+                    errs.append(f"{plan_path}:{ln_idx + 1}: [R20] task {task_id} `Req:` references {bad_status[mid]} Spec `\u00a71c` slice `{mid}`")
+    for mid, title in included:
+        if mid not in mapped:
+            errs.append(f"{plan_path}:1: [R20] Spec `\u00a71c` INCLUDED slice `{mid}` ({title}) is unmapped in Plan task `Req:` lines")
+    return errs
+
+
 def lint_file(path):
     doc = Doc(path)
     out = []
@@ -2622,7 +3101,7 @@ def lint_file(path):
     abs_path = os.path.abspath(path)
     is_output = any(f"{os.sep}{d}{os.sep}" in abs_path for d in OUTPUT_DIRS)
     if is_output:
-        for rule in (rule_r8, rule_r10, rule_r11, rule_r12, rule_r14, rule_r15, rule_r16, rule_r18, rule_r19, rule_cli_docs):
+        for rule in (rule_r8, rule_r10, rule_r11, rule_r12, rule_r14, rule_r15, rule_r16, rule_r18, rule_r19, rule_r20, rule_cli_docs):
             rule(doc, out)
     else:
         for rule in RULES:

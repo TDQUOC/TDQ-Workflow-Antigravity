@@ -8,7 +8,7 @@ Copy the block into `docs/tdq/spec/<slug>.md` and fill in every section (for `Wo
 
 Ngày: YYYY-MM-DD · Bản: 1.0 · Brief: ../brief/<slug>.md
 Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/references/soul.md
-Lane: full · Work kind: build | investigate · Trạng thái: CHỜ DUYỆT
+Lane: full · Work kind: build | investigate · Domain: <id> · Trạng thái: CHỜ DUYỆT
 
 > **Tóm tắt dễ hiểu:** <2–3 câu (<= 120 từ, <= 35 từ/câu, 0 bọc code quanh số hay đường dẫn): trước vướng gì → nay sửa gì → kết quả thật>.
 
@@ -16,6 +16,7 @@ Lane: full · Work kind: build | investigate · Trạng thái: CHỜ DUYỆT
 
 - 1. Mục tiêu & phạm vi
 - 1b. Lộ trình
+- 1c. Hoàn chỉnh MVP
 - 2. Đầu ra cụ thể
 - 2b. Ranh giới module
 - 2c. Luồng hoạt động & Sơ đồ kiến trúc
@@ -40,6 +41,12 @@ Lane: full · Work kind: build | investigate · Trạng thái: CHỜ DUYỆT
 | Interview | CÓ/BỎ | <lý do> |
 | QC độc lập (agent) | CÓ/BỎ | <lý do> |
 
+## 1c. Hoàn chỉnh MVP
+Archetype: <A1..A5 | non-code: domain-contract>
+| ID | Hạng mục | Trạng thái | Lý do / Tiêu chí | Đối chiếu |
+|---|---|---|---|---|
+| M1 | <lõi + phục hồi/an toàn> | BẮT BUỘC | <tiêu chí> | §2#1 |
+
 ## 2. Đầu ra cụ thể
 | # | Đầu ra | Đường dẫn/vị trí | Đo "xong" bằng |
 |---|---|---|---|
@@ -48,7 +55,7 @@ Lane: full · Work kind: build | investigate · Trạng thái: CHỜ DUYỆT
 ## 2b. Ranh giới module
 | Module | Vùng file | Phụ thuộc module | Đầu ra §2 nào <!-- i18n-allow: canonical spec section names --> |
 |---|---|---|---|
-| <tên ngắn> | `<đường/dẫn>` | <tên module khác, hoặc "không"> | <số ở §2> <!-- i18n-allow: canonical spec section names --> |
+| <tên ngắn> | `<đường/dẫn | bảng/màn hình>` | <tên module khác, hoặc "không"> | <số ở §2> <!-- i18n-allow: canonical spec section names --> |
 
 ## 2c. Luồng hoạt động & Sơ đồ kiến trúc
 
@@ -86,7 +93,7 @@ Phán quyết chỉ nhận `DÙNG` / `KHÔNG` (+ 1 trong 4 lý do đóng) / `N�
 
 ## 3c. Giải thuật & Xử lý cốt lõi
 - **Từng bước (Step-by-step):** 1) Khởi tạo & đọc đầu vào; 2) Xử lý chính & rẽ nhánh; 3) Tổng hợp & trả kết quả.
-- **Độ phức tạp:** Time $O(\dots)$, Space $O(\dots)$.
+- **Độ phức tạp / Hợp đồng:** Time $O(\dots)$, Space $O(\dots)$ (phi code: Grain/JOIN | 5 UI states | FSM timing).
 - **Ca góc hiểm:** <đầu vào rỗng/null, timeout/lỗi dữ liệu & phục hồi an toàn>.
 
 ## 3d. Mental Model cho Fresher Dev
@@ -119,6 +126,6 @@ DoD: <điều kiện đủ để tuyên bố xong; thêm `tdq_vision_diff.py` n�
 
 ## Mode Notes
 - **Chat Presentation Gate:** When presenting the approved-ready spec in chat, follow `../../tdq-qc-report/references/presentation-standards.md` (`TDQ-PRES-1..6`: BLUF lead, jargon-free Layer 1, Mermaid diagram, 3–5 numbered expansion topics above Layer 3 links, and two-layer drill-down on follow-up).
-- `build`: scaffold compact `L1–L2` BA preview via `tdq archify scaffold --from-spec` and render `--type drilldown` ([archify-ba.md](archify-ba.md)); `investigate`: keep `§1b`, `§3b`, `§6`, and empty `§7`, waiving `§2b`, Archify preview, and R14 numeric baselines.
+- `build` software specs (`>= 2026-12-12` or `## 1c.`): enforce `§1c` `R20` (`A1..A5`, safety row, never CRUDL on `A2..A4`) + `ba-preview` ([archify-ba.md](archify-ba.md)); `0 (greenfield)` counts as R14 baseline; non-code/`investigate` waives CRUDL & accepts domain `§1b`/`§2b`/`§1c`.
 - Ground `§2b` via `LSP` / `Grep` / `Graphify` and measure R14 baselines first; `R19` requires `§1b` (`Research` and `Interview` rows with `CÓ`/`BỎ` <!-- i18n-allow --> + concrete reason) and empty `§7` (disambiguate open items in `analyze` before presenting).
 - Present a natural Zone-1 summary + Mermaid diagram + clickable `file:///` AND live Tailscale/LAN HTTP URL (`tdq doc url`) side by side for every `.md`/`.html` file in a plain chat turn (zero `ask_question` popup).

@@ -538,10 +538,11 @@ def _sync_agy_guard_ghim(duong, goc=None):
         write_utf8(lsp_path, text_l)
 
 
-def _patch_remaining_a(scripts_dir: Path) -> None:
-    """NEW-07..NEW-14: codex_mcp, harvest, knowledge, devtool, archify, vision, team, doc_lint."""
-    # NEW-07: tdq_codex_mcp.py
+def _patch_codex_mcp(scripts_dir: Path) -> None:
+    """NEW-07: Add Antigravity mcp_config.json fallback to tdq_codex_mcp.py when present."""
     cm_path = scripts_dir / "tdq_codex_mcp.py"
+    if not cm_path.is_file():
+        return
     replace_exact(
         cm_path,
         '    if not isinstance(muc, dict) or not muc.get("command"):\n'
@@ -560,66 +561,67 @@ def _patch_remaining_a(scripts_dir: Path) -> None:
         sentinel='"mcp_config.json"',
     )
 
-    # NEW-08: tdq_harvest.py --project flag (on both root parser and every subparser)
+
+def _patch_tdq_harvest(scripts_dir: Path) -> None:
+    """NEW-08: Add --project flag to tdq_harvest.py parser and subparsers."""
     hv_path = scripts_dir / "tdq_harvest.py"
-    if '"--project"' not in read_utf8(hv_path):
-        replace_exact(
-            hv_path,
-            '    parser.add_argument("--verbose", "-v", action="store_true", help="Enable verbose debug logs with timestamps.")',
-            '    parser.add_argument("--verbose", "-v", action="store_true", help="Enable verbose debug logs with timestamps.")\n'
-            '    parser.add_argument("--project", default=os.environ.get("TDQ_PROJECT_DIR", "."), help="Project root directory")',
-            label="NEW-08 tdq_harvest --project",
-        )
-        replace_exact(
-            hv_path,
-            '    sub_scan.add_argument("--verbose", "-v", action="store_true", help="Verbose output")',
-            '    sub_scan.add_argument("--verbose", "-v", action="store_true", help="Verbose output")\n'
-            '    sub_scan.add_argument("--project", default=argparse.SUPPRESS, help="Project root directory")',
-            label="NEW-08 tdq_harvest scan --project",
-        )
-        replace_exact(
-            hv_path,
-            '    sub_list.add_argument("--verbose", "-v", action="store_true", help="Verbose output")',
-            '    sub_list.add_argument("--verbose", "-v", action="store_true", help="Verbose output")\n'
-            '    sub_list.add_argument("--project", default=argparse.SUPPRESS, help="Project root directory")',
-            label="NEW-08 tdq_harvest list --project",
-        )
-        replace_exact(
-            hv_path,
-            '    sub_app.add_argument("--verbose", "-v", action="store_true", help="Verbose output")',
-            '    sub_app.add_argument("--verbose", "-v", action="store_true", help="Verbose output")\n'
-            '    sub_app.add_argument("--project", default=argparse.SUPPRESS, help="Project root directory")',
-            label="NEW-08 tdq_harvest approve --project",
-        )
-        replace_exact(
-            hv_path,
-            '    sub_rej.add_argument("--verbose", "-v", action="store_true", help="Verbose output")',
-            '    sub_rej.add_argument("--verbose", "-v", action="store_true", help="Verbose output")\n'
-            '    sub_rej.add_argument("--project", default=argparse.SUPPRESS, help="Project root directory")',
-            label="NEW-08 tdq_harvest reject --project",
-        )
-        replace_exact(
-            hv_path,
-            '    if args.command == "scan":\n        return cmd_scan(args)\n    elif args.command == "list":\n        return cmd_list(args)\n    elif args.command == "approve":\n        return cmd_approve(args)\n    elif args.command == "reject":\n        return cmd_reject(args)',
-            '    root = Path(getattr(args, "project", ".") or ".").resolve()\n'
-            '    if args.command == "scan":\n        return cmd_scan(args, project_root=root)\n    elif args.command == "list":\n        return cmd_list(args, project_root=root)\n    elif args.command == "approve":\n        return cmd_approve(args, project_root=root)\n    elif args.command == "reject":\n        return cmd_reject(args, project_root=root)',
-            label="NEW-08 tdq_harvest pass project_root",
-        )
-
-    # NEW-09: tdq_knowledge.py accept harvest status alias
-    kn_path = scripts_dir / "tdq_knowledge.py"
-    ensure_utf8_import(kn_path)
+    if not hv_path.is_file() or '"--project"' in read_utf8(hv_path):
+        return
     replace_exact(
-        kn_path,
-        '    trang_thai = metadata.get("trang_thai")',
-        '    trang_thai = metadata.get("trang_thai") or metadata.get("status")\n'
-        '    if trang_thai == "approved":\n        trang_thai = "reviewed"',
-        label="NEW-09 tdq_knowledge status compat",
-        sentinel='metadata.get("status")',
+        hv_path,
+        '    parser.add_argument("--verbose", "-v", action="store_true", help="Enable verbose debug logs with timestamps.")',
+        '    parser.add_argument("--verbose", "-v", action="store_true", help="Enable verbose debug logs with timestamps.")\n'
+        '    parser.add_argument("--project", default=os.environ.get("TDQ_PROJECT_DIR", "."), help="Project root directory")',
+        label="NEW-08 tdq_harvest --project",
     )
+    for sub_name, sub_label in (("sub_scan", "scan"), ("sub_list", "list"), ("sub_app", "approve"), ("sub_rej", "reject")):
+        replace_exact(
+            hv_path,
+            f'    {sub_name}.add_argument("--verbose", "-v", action="store_true", help="Verbose output")',
+            f'    {sub_name}.add_argument("--verbose", "-v", action="store_true", help="Verbose output")\n'
+            f'    {sub_name}.add_argument("--project", default=argparse.SUPPRESS, help="Project root directory")',
+            label=f"NEW-08 tdq_harvest {sub_label} --project",
+        )
+    old_dispatch = "\n".join([
+        '    if args.command == "scan":',
+        '        return cmd_scan(args)',
+        '    elif args.command == "list":',
+        '        return cmd_list(args)',
+        '    elif args.command == "approve":',
+        '        return cmd_approve(args)',
+        '    elif args.command == "reject":',
+        '        return cmd_reject(args)',
+    ])
+    new_dispatch = "\n".join([
+        '    root = Path(getattr(args, "project", ".") or ".").resolve()',
+        '    if args.command == "scan":',
+        '        return cmd_scan(args, project_root=root)',
+        '    elif args.command == "list":',
+        '        return cmd_list(args, project_root=root)',
+        '    elif args.command == "approve":',
+        '        return cmd_approve(args, project_root=root)',
+        '    elif args.command == "reject":',
+        '        return cmd_reject(args, project_root=root)',
+    ])
+    replace_exact(hv_path, old_dispatch, new_dispatch, label="NEW-08 tdq_harvest pass project_root")
 
-    # NEW-11..NEW-13: devtool MCP AGY awareness & utf8_io
+
+def _patch_knowledge_and_devtool(scripts_dir: Path) -> None:
+    """NEW-09..NEW-13: Patch tdq_knowledge.py status alias and tdq_devtool_mcp.py AGY config."""
+    kn_path = scripts_dir / "tdq_knowledge.py"
+    if kn_path.is_file():
+        ensure_utf8_import(kn_path)
+        replace_exact(
+            kn_path,
+            '    trang_thai = metadata.get("trang_thai")',
+            '    trang_thai = metadata.get("trang_thai") or metadata.get("status")\n'
+            '    if trang_thai == "approved":\n        trang_thai = "reviewed"',
+            label="NEW-09 tdq_knowledge status compat",
+            sentinel='metadata.get("status")',
+        )
     dt_path = scripts_dir / "tdq_devtool_mcp.py"
+    if not dt_path.is_file():
+        return
     dt_text = read_utf8(dt_path)
     if "plugin_mcp" not in dt_text:
         dt_text = dt_text.replace(
@@ -644,32 +646,43 @@ def _patch_remaining_a(scripts_dir: Path) -> None:
         )
         write_utf8(dt_path, dt_text)
 
-    # NEW-14: tdq_team.py longpaths & rules/ + doc_lint.py
+def _patch_team_and_doc_lint(scripts_dir: Path) -> None:
+    """NEW-14: Patch tdq_team.py longpaths/rules prefixes and doc_lint.py py -3 recognition."""
     tm_path = scripts_dir / "tdq_team.py"
-    ensure_utf8_import(tm_path)
-    replace_exact(
-        tm_path,
-        'TIEN_TO_FILE_LUAT = ("skills/", "hooks/", "agents/", ".claude/", ".codex/",\n                     "CLAUDE.md", "AGENTS.md")',
-        'TIEN_TO_FILE_LUAT = ("skills/", "hooks/", "agents/", "rules/", ".claude/", ".codex/", ".agents/",\n                     "CLAUDE.md", "AGENTS.md")',
-        label="NEW-14 tdq_team rules prefix",
-        sentinel='".agents/"',
-    )
-    replace_exact(
-        tm_path,
-        'tdq_ten_lenh.chay_subprocess(["git", "-C", cwd, *args],',
-        'tdq_ten_lenh.chay_subprocess(["git", "-c", "core.longpaths=true", "-C", cwd, *args],',
-        label="NEW-14 tdq_team git core.longpaths=true",
-        sentinel='"core.longpaths=true"',
-    )
-    dl_path = scripts_dir / "doc_lint.py"
-    ensure_utf8_import(dl_path)
-    dl_text = read_utf8(dl_path)
-    if '"py -3" not in stripped' not in dl_text:
-        dl_text = dl_text.replace(
-            'if "python3" not in stripped and "tdq_state.py" not in stripped:',
-            'if "python3" not in stripped and "py -3" not in stripped and "tdq_state.py" not in stripped:',
+    if tm_path.is_file():
+        ensure_utf8_import(tm_path)
+        replace_exact(
+            tm_path,
+            'TIEN_TO_FILE_LUAT = ("skills/", "hooks/", "agents/", ".claude/", ".codex/",\n                     "CLAUDE.md", "AGENTS.md")',
+            'TIEN_TO_FILE_LUAT = ("skills/", "hooks/", "agents/", "rules/", ".claude/", ".codex/", ".agents/",\n                     "CLAUDE.md", "AGENTS.md")',
+            label="NEW-14 tdq_team rules prefix",
+            sentinel='".agents/"',
         )
-        write_utf8(dl_path, dl_text)
+        replace_exact(
+            tm_path,
+            'tdq_ten_lenh.chay_subprocess(["git", "-C", cwd, *args],',
+            'tdq_ten_lenh.chay_subprocess(["git", "-c", "core.longpaths=true", "-C", cwd, *args],',
+            label="NEW-14 tdq_team git core.longpaths=true",
+            sentinel='"core.longpaths=true"',
+        )
+    dl_path = scripts_dir / "doc_lint.py"
+    if dl_path.is_file():
+        ensure_utf8_import(dl_path)
+        dl_text = read_utf8(dl_path)
+        if '"py -3" not in stripped' not in dl_text:
+            dl_text = dl_text.replace(
+                'if "python3" not in stripped and "tdq_state.py" not in stripped:',
+                'if "python3" not in stripped and "py -3" not in stripped and "tdq_state.py" not in stripped:',
+            )
+            write_utf8(dl_path, dl_text)
+
+
+def _patch_remaining_a(scripts_dir: Path) -> None:
+    """NEW-07..NEW-14: codex_mcp, harvest, knowledge, devtool, team, and doc_lint."""
+    _patch_codex_mcp(scripts_dir)
+    _patch_tdq_harvest(scripts_dir)
+    _patch_knowledge_and_devtool(scripts_dir)
+    _patch_team_and_doc_lint(scripts_dir)
 
 
 def apply_all(scripts_dir: Path) -> None:

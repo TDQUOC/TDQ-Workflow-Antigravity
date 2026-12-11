@@ -1,6 +1,6 @@
-# Hồ sơ kiến trúc — TDQ Workflow (`AGY-Native v2.4.2`)
+# Hồ sơ kiến trúc — TDQ Workflow (`AGY-Native v2.5.0`)
 
-Trạng thái: **Đã chốt — kiến trúc AGY-Native v2.4.2** (cập nhật từ gốc 2026-08-15 lên thuần Antigravity v2.4.2 ngày 2026-12-08).
+Trạng thái: **Đã chốt — kiến trúc AGY-Native v2.5.0** (cập nhật từ gốc 2026-08-15 lên thuần Antigravity v2.5.0 ngày 2026-12-11).
 
 Nguồn sinh: cây thư mục repo · `plugins/tdq-workflow-agy/` · `hooks/rust/tdq-dispatch/` · `tdq-config.json`.
 
@@ -25,7 +25,7 @@ Nguồn sinh: cây thư mục repo · `plugins/tdq-workflow-agy/` · `hooks/rust
 
 ## Hub
 
-Các điểm nút liên kết nhiều nhất trong kiến trúc AGY-Native v2.4.2 — sửa các module này phải khai báo ở `Chạm:` và kiểm parity Rust/Python:
+Các điểm nút liên kết nhiều nhất trong kiến trúc AGY-Native v2.5.0 — sửa các module này phải khai báo ở `Chạm:` và kiểm parity Rust/Python:
 
 | # | Module / Ký hiệu | Vai trò trung tâm |
 |---|---|---|
@@ -49,3 +49,4 @@ Các điểm nút liên kết nhiều nhất trong kiến trúc AGY-Native v2.4.
 - 2026-10-14 (yêu cầu 1713): mô hình 2 nhánh `dev` (phát triển đầy đủ `docs/`, `tests/`) và `main` (release sạch).
 - 2026-11-29 (yêu cầu 2036): chuyển sang kiến trúc thuần Antigravity **`AGY-Native v2.0.0`** và gỡ bỏ 100% adapter đa-host (`.claude-plugin/`, `.codex-plugin/`, `.opencode/`, `.agents/`, `hooks/scripts/*.py`, `build_portable.py`, `tdq-conventions`). Toàn bộ đóng gói gọn trong `plugins/tdq-workflow-agy/` với 5 skills, 4 agents (`tdq-reviewer.md` chỉ đọc) và 5 hook entries chạy Rust `tdq-dispatch`.
 - 2026-12-08 (v2.4.1 → v2.4.2): bổ sung chuẩn trình bày tự nhiên (`presentation-standards.md`, `TDQ-PRES-1..6`, 3–5 chủ đề mở rộng 2 tầng) và thống nhất tìm kiếm `LSP -> Grep -> Graphify`. Gộp mặc định `Mode thực thi:` ở `approve plan`, miễn `--type flow` cho `approve quick` (kèm `R14` nhẹ), và thêm `tdq archify scaffold --from-spec` cùng `tdq plan --check-all`.
+- 2026-12-11 (v2.4.2 → v2.5.0): nâng cấp kiến trúc TDQ-JARVIS đa miền 12+1 gói với quy chế Hai Chiếc Mũ (`TDQ:CONSULT` / `TDQ:GON`) và luật khám phá `R20-1..6`. Bổ sung trí nhớ làm việc 2 tầng (`tdq memory`, `0 B` khi rảnh), 13 hồ sơ QC và bản vẽ Hologram hai nền.

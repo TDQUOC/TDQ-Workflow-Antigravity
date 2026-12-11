@@ -11,8 +11,8 @@
     "ast_symbol_sha256": "78fc72c829c9fd7e801fff7ff00d567532db29605ea77a92391b3e95636fd86a",
     "span_binding": {
       "path": "scripts/doc_lint.py",
-      "line": 2654,
-      "end_line": 2689
+      "line": 3133,
+      "end_line": 3168
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "scripts/doc_lint.py",
-      "line": 2654,
-      "end_line": 2689
+      "line": 3133,
+      "end_line": 3168
     },
     {
       "path": "scripts/tdq_plan_scaffold.py",

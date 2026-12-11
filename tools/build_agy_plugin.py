@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile TDQ-Workflow v2.4.2 source into plugins/tdq-workflow-agy/."""
+"""Compile TDQ-Workflow v2.5.0 source into plugins/tdq-workflow-agy/."""
 import argparse
 import hashlib
 import json
@@ -523,29 +523,89 @@ def _check_node_scripts(stage: Path) -> int:
     return len(mjs_files)
 
 
+def check_domain_pack_defaults(root: Path) -> tuple[int, list[str]]:
+    """Validate staged scripts/defaults/domains/*.json files are pure-ASCII LF JSON objects."""
+    domains_dir = root / "scripts" / "defaults" / "domains"
+    if not domains_dir.is_dir():
+        return 0, []
+    packs = sorted(domains_dir.glob("*.json"))
+    if not packs:
+        return 0, ["scripts/defaults/domains: no domain pack JSON files found"]
+    violations: list[str] = []
+    for path in packs:
+        rel = path.relative_to(root).as_posix()
+        raw = path.read_bytes()
+        if b"\r" in raw:
+            violations.append(f"{rel}: CRLF or CR line endings detected (expected LF)")
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            violations.append(f"{rel}: invalid UTF-8 ({exc})")
+            continue
+        if not text.isascii():
+            violations.append(f"{rel}: non-ASCII character detected")
+            continue
+        try:
+            data = json.loads(text)
+        except ValueError as exc:
+            violations.append(f"{rel}: invalid JSON ({exc})")
+            continue
+        if not isinstance(data, dict):
+            violations.append(f"{rel}: root JSON value must be an object")
+    return len(packs), violations
+
+
+def _check_readonly_reviewer(stage: Path) -> list[str]:
+    """Ensure staged tdq-reviewer.md declares zero write or command tools."""
+    reviewer = stage / "agents" / "tdq-reviewer.md"
+    if not reviewer.is_file():
+        return []
+    text = reviewer.read_text(encoding="utf-8")
+    for line in text.splitlines():
+        if line.startswith("tools:"):
+            for banned in ("edit_file", "write_file", "run_command", "Edit", "Write", "Bash"):
+                if banned in line:
+                    return [f"agents/tdq-reviewer.md: forbidden write/command tool {banned!r}"]
+            break
+    return []
+
+
 def _copy_upstream_assets(upstream: Path, stage: Path) -> dict[str, int]:
-    """Copy runtime scripts, hooks, skills, agents, and config from upstream into stage."""
+    """Copy runtime scripts, domain defaults, hooks, skills, agents, and config into stage."""
     n_scripts = common_utils.copy_clean_tree(
         upstream / "scripts", stage / "scripts", exclude_names=common_utils.EXCLUDED_SCRIPTS
     )
-    n_hooks = common_utils.copy_clean_tree(
-        upstream / "hooks" / "scripts",
-        stage / "hooks" / "scripts",
-        exclude_names=common_utils.EXCLUDED_AGY_HOOKS,
+    domains_src = upstream / "scripts" / "defaults" / "domains"
+    if not domains_src.is_dir():
+        alt = upstream / "plugins" / "tdq-workflow-agy" / "scripts" / "defaults" / "domains"
+        if alt.is_dir():
+            domains_src = alt
+    domains_dst = stage / "scripts" / "defaults" / "domains"
+    n_domains = common_utils.copy_clean_tree(domains_src, domains_dst) if domains_src.is_dir() else 0
+    hooks_src = upstream / "hooks" / "scripts"
+    n_hooks = (
+        common_utils.copy_clean_tree(
+            hooks_src, stage / "hooks" / "scripts", exclude_names=common_utils.EXCLUDED_AGY_HOOKS
+        )
+        if hooks_src.is_dir()
+        else 0
     )
     n_skills = common_utils.copy_clean_tree(upstream / "skills", stage / "skills")
-    cp_skill = upstream / "portable_src" / "skills" / "tdq-checkportable"
-    if cp_skill.is_dir():
-        n_skills += common_utils.copy_clean_tree(cp_skill, stage / "skills" / "tdq-checkportable")
     n_agents = common_utils.copy_clean_tree(upstream / "agents", stage / "agents")
     config_src = upstream / "tdq-config.json"
     if config_src.is_file():
         shutil.copy2(config_src, stage / "tdq-config.json")
-    return {"scripts": n_scripts, "hooks": n_hooks, "skills_files": n_skills, "agents": n_agents}
+    return {
+        "scripts": n_scripts,
+        "domain_packs": n_domains,
+        "hooks": n_hooks,
+        "skills_files": n_skills,
+        "agents": n_agents,
+    }
 
 
-def _verify_staged_bundle(stage: Path) -> tuple[int, int, int, int]:
-    """Run AST, Node ESM syntax, markdown budget, and portability checks before syncing."""
+def _verify_staged_bundle(stage: Path) -> tuple[int, int, int, int, int]:
+    """Run compile/AST, Node ESM syntax, markdown budget, domain, and portability checks."""
     py_count, ast_errors = common_utils.verify_all_py_ast(stage)
     if ast_errors:
         raise RuntimeError("Python AST errors:\n" + "\n".join(ast_errors))
@@ -556,10 +616,40 @@ def _verify_staged_bundle(stage: Path) -> tuple[int, int, int, int]:
     ref_count, ref_violations = check_reference_md_budgets(stage)
     if ref_violations:
         raise RuntimeError("Reference markdown byte budget exceeded:\n" + "\n".join(ref_violations))
+    dom_count, dom_violations = check_domain_pack_defaults(stage)
+    if dom_violations:
+        raise RuntimeError("Domain pack defaults validation failed:\n" + "\n".join(dom_violations))
+    reviewer_errors = _check_readonly_reviewer(stage)
+    if reviewer_errors:
+        raise RuntimeError("Reviewer permission errors:\n" + "\n".join(reviewer_errors))
     portability_errors = check_bundle_portability(stage)
     if portability_errors:
         raise RuntimeError("Bundle portability errors:\n" + "\n".join(portability_errors))
-    return py_count, mjs_count, md_count, ref_count
+    return py_count, mjs_count, md_count, ref_count, dom_count
+
+
+def _apply_stage_transforms(upstream: Path, stage: Path) -> None:
+    """Apply CLI patches, manifests, legacy M01-M20 transforms, launchers, and token lock."""
+    cli_fixes_a.apply_all(stage / "scripts")
+    cli_fixes_b.apply_all(stage / "scripts")
+    agy_manifests.generate_plugin_json(stage)
+    agy_manifests.generate_logo_svg(stage)
+    agy_manifests.generate_hooks_json(stage)
+    agy_manifests.generate_mcp_config(stage)
+    agy_manifests.generate_two_tier_rules(stage)
+    is_legacy_upstream = (
+        (upstream / "hooks" / "scripts").is_dir()
+        or (upstream / ".claude-plugin").is_dir()
+    )
+    if is_legacy_upstream:
+        skills_and_agents.transform_skills(stage)
+        skills_and_agents.transform_agents(stage)
+    hooks_stage = stage / "hooks" / "scripts"
+    if hooks_stage.is_dir():
+        agy_hooks.apply_all(hooks_stage)
+        agy_dispatch.apply_dispatch(hooks_stage)
+    skills_and_agents.relock_token_budget(stage, repo_root=upstream)
+    agy_launchers.generate_launchers(stage)
 
 
 def build(
@@ -576,32 +666,17 @@ def build(
     with tempfile.TemporaryDirectory() as tmpdir:
         stage = Path(tmpdir)
         copied = _copy_upstream_assets(upstream, stage)
-        cli_fixes_a.apply_all(stage / "scripts")
-        cli_fixes_b.apply_all(stage / "scripts")
-        agy_manifests.generate_plugin_json(stage)
-        agy_manifests.generate_logo_svg(stage)
-        agy_manifests.generate_hooks_json(stage)
-        agy_manifests.generate_mcp_config(stage)
-        agy_manifests.generate_two_tier_rules(stage)
-        skills_and_agents.transform_skills(stage)
-        skills_and_agents.transform_agents(stage)
-        agy_hooks.apply_all(stage / "hooks" / "scripts")
-        agy_dispatch.apply_dispatch(stage / "hooks" / "scripts")
-        skills_and_agents.relock_token_budget(stage)
-        agy_launchers.generate_launchers(stage)
+        _apply_stage_transforms(upstream, stage)
         _stage_rust_binaries(
-            upstream,
-            stage / "bin",
-            output / "bin",
-            allow_host_only_skew=allow_host_only_skew,
+            upstream, stage / "bin", output / "bin", allow_host_only_skew=allow_host_only_skew
         )
         agy_manifests.generate_manifest_and_readme(stage, sha)
-        py_count, mjs_count, md_count, ref_count = _verify_staged_bundle(stage)
+        py_count, mjs_count, md_count, ref_count, dom_count = _verify_staged_bundle(stage)
         common_utils.sync_tree_inplace(stage, output)
 
     _log(
         f"build ok sha={sha} py={py_count} mjs={mjs_count} "
-        f"md={md_count} ref_md={ref_count}"
+        f"md={md_count} ref_md={ref_count} domains={dom_count}"
     )
     return {
         "upstream": str(upstream),
@@ -612,12 +687,13 @@ def build(
         "mjs_checked": mjs_count,
         "md_checked_budget": md_count,
         "ref_md_checked_budget": ref_count,
+        "domain_packs_verified": dom_count,
         "status": "OK",
     }
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Compile TDQ-Workflow v2.4.2 into Antigravity plugin.")
+    ap = argparse.ArgumentParser(description="Compile TDQ-Workflow v2.5.0 into Antigravity plugin.")
     ap.add_argument("--upstream", type=Path, default=DEFAULT_UPSTREAM, help="Source TDQ-Workflow directory.")
     ap.add_argument("--output", type=Path, default=PLUGIN_OUT, help="Destination compiled plugin directory.")
     ap.add_argument(

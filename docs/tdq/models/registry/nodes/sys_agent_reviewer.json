@@ -8,7 +8,7 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "plugins/tdq-workflow-agy/agents/tdq-reviewer.md:tdq-reviewer",
-    "ast_symbol_sha256": "5d197691615e43272af6e8c72ad3068f1ab125bd00e214dc11163024200f10c4",
+    "ast_symbol_sha256": "f0f3c742f17ca96d500a77a940d7df3ac6431a48feab90b8ceb0d3941b04fc69",
     "span_binding": {
       "path": "plugins/tdq-workflow-agy/agents/tdq-reviewer.md",
       "line": 1,

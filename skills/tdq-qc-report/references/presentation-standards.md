@@ -5,7 +5,7 @@
 
 ## When it applies
 
-Apply this standard automatically before sending ANY chat message in these 5 TDQ contexts (plus follow-up turns when the user picks an expansion number):
+Apply this standard automatically before sending ANY chat message in these TDQ contexts (`quick`, `spec`, `plan`, `report`, `investigate`, plus `pitch` turns and numbered follow-ups):
 
 1. **Express (`quick`) gate:** presenting a brief + mini-plan for chat approval.
 2. **Spec (`spec`) gate:** presenting a specification + Archify BA preview for chat approval.
@@ -63,6 +63,7 @@ Place the expansion block right above the `---` divider and Layer 3 links. Match
 **Two-layer drill-down rules on follow-up:**
 - **`Layer 2a` (default on `"1"`, `"mục 2"`, `"explain #3"`):** Explain the cause, trade-offs, and concrete effect in natural everyday language (`<= 5` bullets, still avoiding raw code dumps). End with: *"Need the exact files, line numbers, or commands? Just ask for technical details."* (translated to `doc_lang`). <!-- i18n-allow: Vietnamese example trigger -->
 - **`Layer 2b` (only when user asks for code/technical proof):** Provide exact `file:line` citations, symbols, commands, and raw metrics from Zone 2.
+- **Zone-1 Metrics & Dual-Surface Links:** Keep numbers, currencies (`$1.42M`), metrics (`Sharpe 1.42`), and `[Verified/Inferred/Disputed]` tags unbackticked in Zone 1 (`R18`); pair inline `<agent-embed>` micro-widgets (`<= 450px`, `0` `:root`) with standalone Hologram URLs in Layer 3.
 
 ### 5. Per-Context Chat Structure (`quick`, `spec`, `plan`, `report`, `investigate`)
 

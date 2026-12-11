@@ -1,6 +1,6 @@
 # The plan shape
 <!-- muc-luc-dong:
-  The minute estimate `(eNm)`=58
+  Planning & Mode Notes=103
 -->
 
 Copy into `docs/tdq/plan/<slug>.md`. Keep **Zone 1** (`Tóm tắt dễ hiểu` and `Thiết kế Trước vs Sau`) in natural user-friendly prose (`R18`: `<= 60` words/item, `<= 3` backticks/100w, `0` raw paths/flags/functions) <!-- i18n-allow --> and keep **Zone 2** tasks `<= 30` lines (cap `35`) with `(eNm)` estimates for `tdq bench mo-phong`.
@@ -39,7 +39,7 @@ Trạng thái plan: CHỜ DUYỆT
 
 ## Quy tắc thi hành (áp cho mọi task)
 1. Đúng thứ tự phụ thuộc `Cần:`; tick `[~]` đang làm · `[>]` giao subagent (`Workspace: branch`) · `[x]` xong ngay sau test đỏ → code → test xanh.
-2. Chạy `tdq test vung-cham` mỗi task (trọn bộ ở QC); không sót `.pyc`; test chạm state dùng `TDQ_PROJECT_DIR=<tmp>`; QC FAIL thêm `QCn.1` (tối đa 3 vòng), không tự commit/push.
+2. Chạy `tdq test vung-cham` mỗi task (nếu sửa code sản phẩm; phi lập trình chạy lệnh kiểm script/URL); không sót `.pyc`; QC FAIL thêm `QCn.1` (tối đa 3 vòng).
 3. Đổi module lõi/CLI/hook/rule/skill bắt buộc có task `tdq archify sync-master` (`0 coverage_gaps`, `0 spine_errors` trước QC PASS).
 
 ## Thiết kế Trước vs Sau
@@ -57,11 +57,11 @@ Trạng thái plan: CHỜ DUYỆT
 ## P1 — <tên phase>
 <!-- i18n-allow: mẫu Per-Task Mini-Spec (tối đa 30 dòng/task, cứng 35) -->
 - [ ] **T1.1** (e10m) <việc cụ thể> — Test: `<lệnh test thật, cấm true/:/echo/exit 0>`
-  - Req: `<§mục spec>` · Ngoài phạm vi: `GIỮ NGUYÊN` `<bất biến>`
-  - Chạm: `<src/file.py>`
+  - Req: `<§1c#M1 | §mục spec>` · Ngoài phạm vi: `GIỮ NGUYÊN` `<bất biến>`
+  - Chạm / Sinh ra: `<src/file.py | docs/tdq/artifacts/<slug>/...>`
   - Cần: `<mã task hoặc Không>`
   - Giao tiếp: Consumes: `<input>` | Produces: `<output>`
-  - Neo & Công cụ: `Edit` trên `<file>` tại `<hàm()>` (`Write` nếu tạo file mới)
+  - Neo & Công cụ: Edit/Write trên `<file>` tại `<hàm()>` (hoặc Run/Browser phi code)
   - Trước → Sau: `<cũ> → <mới>`
   - Tiêu chí chấp nhận (EARS): KHI `<điều kiện>`, HỆ THỐNG PHẢI `<kết quả>`
   - Logic cốt lõi: <1–2 gạch đầu dòng>
@@ -75,13 +75,13 @@ Trạng thái plan: CHỜ DUYỆT
 **Xong P1 khi**: <điều kiện đo được>
 
 ## Cụm song song
-(BẮT BUỘC; ưu tiên DAG `Cần:` và tách hợp đồng vào Đợt 1 tới trần `team.max_parallel_branches`, ép `Workspace: branch` cho subagent.)
+(BẮT BUỘC; ép `Workspace: branch` cho writer song song; dùng `no_worktree + evidence` cho `investigate` chỉ đọc.)
 
 ## Luật file nóng (một file, nhiều task chạm)
 (File có `>= 2` task ở `Chạm:` phải lên đợt sớm hoặc gán một chủ ghi duy nhất.)
 
 ## Px — Log & test bắt buộc
-(Không có runtime code → ghi `Log: BỎ — <lý do>`.)
+(Không có code sản phẩm → ghi `Log & Unit test: BỎ — <lý do>`.)
 
 - [ ] **Tx.1** (e6m) Log service bật mặc định (`TDQ_LOG=0` tắt được) — Test: `<lệnh>`
 - [ ] **Tx.2** (e8m) Unit test cho từng thành phần — Test: `<lệnh>`
@@ -101,6 +101,6 @@ Liệt kê từng hạng mục §6 Spec + lệnh kiểm:
 Mark `[x]` as each item PASSes with evidence in `docs/tdq/qc/<slug>.md`.
 
 ## Planning & Mode Notes
-- **Pass-1 Scaffolder & Unified Check:** Run `tdq plan --emit-cards --summary --files <targets> --from-spec <spec>` (`Interface:` and `Giao tiếp:` both supported) before Pass-2. Verify in one call via `tdq plan --check-all <plan> --from-spec <spec>` (`--verify-plan` + `--check-wave` cycle/contract check + `--pair`), rejecting dummy `Test:` commands and unmapped `Ownership Map` IDs. <!-- i18n-allow -->
+- **Pass-1 Scaffolder & Unified Check:** Run `tdq plan --emit-cards --summary --files <targets> --from-spec <spec>` (`Interface:`/`Giao tiếp:` and `§1c#M1..Mn` hints) before Pass-2. Verify via `tdq plan --check-all <plan> --from-spec <spec>` (`--verify-plan` + `--check-wave` + `--pair` `§1c` `1-1` trace), rejecting dummy `Test:` commands and unmapped `M<k>`/`Ownership Map` IDs. <!-- i18n-allow -->
 - **Ready-Queue DAG & Mode Settlement:** Express true dependencies with `Cần:` <!-- i18n-allow --> (cycles exit `1` in `--check-wave`) and isolate shared interfaces in Wave 1 up to `team.max_parallel_branches` (`6`). Run `tdq team assign`/`wave` only when `subagent` is selected or under evaluation; `approve plan --by "<choice>"` uses Plan's `Mode thực thi:` automatically unless overridden by `--mode`, entering `phase="mode"` (`tdq state modes --json`) only if omitted everywhere.
 - **Chat Presentation & Protected Ops:** Follow `../../tdq-qc-report/references/presentation-standards.md` (`TDQ-PRES-1..6`) in plain chat. List closed keys (`git:worktree-clean`, `git:worktree-reset`, `git:repo-clean`, `git:repo-reset`, `git:push`, `mcp:<server>`) in `## Quyền lệnh bảo vệ` <!-- i18n-allow --> (`## Protected Operations` in English); users can trim via `--exclude-op` or `--no-preapprove`. In Swarm runs, keep `.system_generated/swarm/plan.json` updated via `swarm_pane`.

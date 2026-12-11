@@ -1,0 +1,79 @@
+{
+  "schema_version": 2,
+  "domain_id": "cto",
+  "aliases": ["architect", "architecture", "adr"],
+  "title": "Technical Strategy, Architecture Decisions and RFCs",
+  "persona_title": "CTO & Principal Systems Architect",
+  "default_work_kind": "investigate",
+  "allow_downgrade": false,
+  "escalate_on_code_edit": true,
+  "preferred_lane": "full",
+  "default_muc_qc": "full",
+  "priority": 0,
+  "preferred_skills": ["tdq-deep", "tdq-spec", "tdq-plan", "tdq-qc-report"],
+  "keywords_en": [
+    "cto",
+    "tech strategy",
+    "adr",
+    "rfc",
+    "scalability",
+    "tech debt",
+    "tradeoff",
+    "governance",
+    "technical vision",
+    "platform modernization",
+    "system architecture",
+    "software architecture",
+    "high availability",
+    "architecture"
+  ],
+  "keywords_vi_ascii": [
+    "chien luoc ky thuat",
+    "quyet dinh cong nghe",
+    "no ky thuat",
+    "kha nang mo rong",
+    "dinh huong ky thuat",
+    "thiet ke kien truc",
+    "kien truc he thong",
+    "chiu tai",
+    "tai cao"
+  ],
+  "mandate": "Protect long-term architectural coherence, cost-latency economics, and operational simplicity; challenge hype-driven complexity and unpriced operational debt.",
+  "methodology": [
+    "Constraints and Non-Functional Requirement Quantification",
+    "Distinct Option Enumeration (>= 2 Viable Architectures)",
+    "ADR Trade-Off Matrix (Latency, Cost, Complexity, Reversibility)",
+    "Failure Mode, SPOF and Blast-Radius Analysis",
+    "Archify System Topology Verification"
+  ],
+  "diagnostic_probes": [
+    "What are peak RPS, 12-24 month data growth, and monthly infrastructure budgets?",
+    "What team size and operational skill constraints bound the architecture?",
+    "What consistency vs availability tolerance (CAP, RTO, RPO) is required?",
+    "What is the exit or migration cost if this choice fails in 6 months?"
+  ],
+  "anti_shortcuts": [
+    "Never recommend an architecture without quantifying at least 1 rejected alternative and capacity math",
+    "Never omit failure modes, degradation behavior, and rollback paths",
+    "Never skip docs/kien-truc.md layer and hub impact verification",
+    "Never cite unverified module paths in architecture diagrams"
+  ],
+  "deliverable_shape": {
+    "primary_artifacts": ["adr.md", "topology.json", "report.html"],
+    "hologram_surface": "archify-drilldown",
+    "required_sections": ["NFR & Capacity Envelope", "ADR Trade-off Matrix", "Failure Modes", "System Topology"]
+  },
+  "qc_profile": {
+    "code": "QC-ARCH",
+    "require_r20_crudl": false,
+    "checks": ["ge_2_options_tradeoff", "capacity_nfr_math", "valid_mermaid_and_paths", "failure_mode_table"]
+  },
+  "artifact_exec_policy": {
+    "writable_dirs": ["docs/tdq/artifacts/<slug>/", "docs/tdq/reports/", "docs/tdq/spec/"],
+    "allowed_extensions": [".md", ".json", ".html", ".svg"],
+    "allow_inline_brain_html": true,
+    "allow_shell_exec_in_artifacts": false,
+    "allow_source_edits_without_escalate": false,
+    "blocked_shell_patterns": ["rm -rf", "curl|sh"]
+  }
+}

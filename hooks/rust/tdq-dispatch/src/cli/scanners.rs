@@ -2,18 +2,20 @@
 
 use crate::cli::{cli_log, resolve_cli_cwd, DELEGATE_EXIT};
 use crate::events::pre_tool_use::{
-    evaluate_mcp_policy_decision, merge_domain_pack_dir, merge_domain_pack_obj, read_json_object,
-    read_p1_flag_from_json, v2_policy, EMBEDDED_DOMAIN_PACKS, EMBEDDED_MCP_POLICY_JSON,
+    evaluate_mcp_policy_decision, read_json_object, read_p1_flag_from_json, v2_policy,
+    EMBEDDED_MCP_POLICY_JSON,
 };
 use crate::lock::{acquire_sidecar_lock, atomic_write_file};
 use crate::storage::now_iso_utc;
 use ignore::WalkBuilder;
 use memchr::memchr;
+use regex::Regex;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -791,19 +793,71 @@ pub fn fold_vietnamese_ascii(text: &str) -> String {
     out
 }
 
-const STOP_WORDS: &[&str] = &[
-    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "has", "have", "how",
-    "i", "in", "is", "it", "its", "of", "on", "or", "that", "the", "to", "was", "what",
-    "when", "where", "which", "who", "will", "with", "you", "your", "this", "these",
-    "those", "do", "does", "can", "could", "should", "would", "if", "then", "than",
-    "there", "here", "s", "bi", "boi", "ca", "cac", "cai", "cho", "chua", "chuc", "co",
-    "con", "cua", "cung", "da", "dang", "de", "den", "di", "do", "doi", "duoc", "dung",
-    "gi", "gia", "giup", "hay", "hoac", "khi", "khong", "la", "lai", "lam", "len", "luc",
-    "ma", "moi", "mot", "muon", "nao", "nay", "nen", "ngay", "nhu", "nhung", "no",
-    "o", "phai", "qua", "ra", "rang", "rat", "roi", "sau", "se", "so", "ta", "thi",
-    "tren", "tu", "tuy", "va", "vao", "ve", "vi", "voi", "vua", "xong", "y", "toi",
-    "ban", "minh", "chung", "ho", "nhieu", "it", "hon", "nua", "lan", "cach", "kieu", "duoi",
+static EMBEDDED_DOMAIN_PACKS_V2: &[&str] = &[
+    include_str!("../../../../../scripts/defaults/domains/code-build.json"),
+    include_str!("../../../../../scripts/defaults/domains/data-analytics.json"),
+    include_str!("../../../../../scripts/defaults/domains/deep-research.json"),
+    include_str!("../../../../../scripts/defaults/domains/designer.json"),
+    include_str!("../../../../../scripts/defaults/domains/security.json"),
+    include_str!("../../../../../scripts/defaults/domains/cto.json"),
+    include_str!("../../../../../scripts/defaults/domains/devops.json"),
+    include_str!("../../../../../scripts/defaults/domains/pm-ba-content.json"),
+    include_str!("../../../../../scripts/defaults/domains/ops-checklist.json"),
+    include_str!("../../../../../scripts/defaults/domains/ai-ml.json"),
+    include_str!("../../../../../scripts/defaults/domains/finance-quant.json"),
+    include_str!("../../../../../scripts/defaults/domains/hardware-iot.json"),
 ];
+
+const NEG_OR_COND_TOKENS: &[&str] = &[
+    "khong", "dung", "chua", "tranh", "not", "never", "dont", "no", "neu", "if", "when",
+    "suppose", "test", "fixture", "example", "mock",
+];
+
+const YOU_ARE_ROLE_WORDS: &[&str] = &[
+    "expert", "specialist", "architect", "auditor", "analyst", "engineer", "designer",
+    "researcher", "scientist", "strategist", "reviewer", "advisor", "lawyer", "consultant",
+    "commander", "lead", "developer", "officer", "chuyen", "kien", "kiem", "nha", "ky", "luat",
+];
+
+const CUSTOM_MARKER_TOKENS: &[&str] = &[
+    "lawyer", "attorney", "legal", "gdpr", "compliance", "ccpa", "hipaa", "bioinformatics",
+    "epidemiology", "clinical", "medical", "physician", "doctor", "nurse", "pharma",
+    "pharmacist", "accountant", "tax", "payroll", "curriculum", "teacher", "professor", "supply",
+    "logistics", "procurement", "recruiter", "hr", "economist",
+];
+
+const CUSTOM_MARKER_PHRASES: &[&[&str]] = &[
+    &["luat", "su"], &["tuan", "thu"], &["nghi", "dinh"], &["bac", "si"], &["y", "te"],
+    &["sinh", "tin"], &["game", "economy"], &["kinh", "te", "game"], &["ke", "toan"],
+    &["nhan", "su"], &["chuoi", "cung", "ung"],
+];
+
+const BUILD_SINGLES: &[&str] = &[
+    "code", "implement", "refactor", "build", "coding", "develop", "patch",
+];
+
+const BUILD_PHRASES: &[&[&str]] = &[
+    &["viet", "code"], &["sua", "loi"], &["va", "loi"], &["lap", "trinh"], &["write", "code"],
+    &["fix", "bug"], &["xay", "dung"], &["xay", "he", "thong"], &["xay", "pipeline"],
+    &["xay", "ung", "dung"], &["xay", "app"], &["xay", "api"], &["xay", "tinh", "nang"],
+    &["xay", "chuc", "nang"], &["xay", "web"], &["xay", "bot"],
+];
+
+fn extract_alnum_tokens(folded_lower: &str) -> Vec<String> {
+    let mut toks = Vec::new();
+    let mut cur = String::new();
+    for b in folded_lower.bytes() {
+        if b.is_ascii_lowercase() || b.is_ascii_digit() {
+            cur.push(b as char);
+        } else if !cur.is_empty() {
+            toks.push(std::mem::take(&mut cur));
+        }
+    }
+    if !cur.is_empty() {
+        toks.push(cur);
+    }
+    toks
+}
 
 fn tokenize_ascii_routing(text: &str) -> Vec<String> {
     let folded = fold_vietnamese_ascii(text);
@@ -813,46 +867,198 @@ fn tokenize_ascii_routing(text: &str) -> Vec<String> {
         if let Some(p) = i.checked_sub(1).map(|k| chars[k]) {
             let next = chars.get(i + 1).copied();
             if ((p.is_ascii_lowercase() || p.is_ascii_digit()) && c.is_ascii_uppercase())
-                || (p.is_ascii_uppercase() && c.is_ascii_uppercase() && next.is_some_and(|n| n.is_ascii_lowercase()))
+                || (p.is_ascii_uppercase()
+                    && c.is_ascii_uppercase()
+                    && next.is_some_and(|n| n.is_ascii_lowercase()))
             {
                 spaced.push(' ');
             }
         }
         spaced.push(c.to_ascii_lowercase());
     }
-    let mut toks = Vec::new();
-    let mut cur = String::new();
-    for b in spaced.bytes() {
-        if b.is_ascii_lowercase() || b.is_ascii_digit() {
-            cur.push(b as char);
-        } else if !cur.is_empty() {
-            toks.push(std::mem::take(&mut cur));
+    extract_alnum_tokens(&spaced)
+}
+
+fn is_str_array(val: &Value) -> bool {
+    val.as_array().is_some_and(|arr| arr.iter().all(|v| v.is_string()))
+}
+
+fn is_enum_str(val: &Value, allowed: &[&str]) -> bool {
+    val.as_str()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .is_some_and(|low| allowed.contains(&low.as_str()))
+}
+
+fn is_valid_domain_pack_obj(obj: &Map<String, Value>) -> bool {
+    let Some(did) = obj.get("domain_id").and_then(|v| v.as_str()).map(str::trim) else {
+        return false;
+    };
+    if did.is_empty() {
+        return false;
+    }
+    if obj.get("schema_version").is_some_and(|v| v.as_i64().is_none_or(|n| n < 1)) {
+        return false;
+    }
+    if obj.get("priority").is_some_and(|v| v.as_i64().is_none()) {
+        return false;
+    }
+    if ["allow_downgrade", "escalate_on_code_edit"].iter().any(|k| obj.get(*k).is_some_and(|v| !v.is_boolean())) {
+        return false;
+    }
+    if obj.get("default_work_kind").is_some_and(|v| !is_enum_str(v, &["build", "investigate"]))
+        || obj.get("preferred_lane").is_some_and(|v| !is_enum_str(v, &["quick", "full"]))
+        || obj.get("default_muc_qc").is_some_and(|v| !is_enum_str(v, &["lite", "standard", "full", "ultra", "off"]))
+    {
+        return false;
+    }
+    is_valid_domain_pack_v2_fields(obj)
+}
+
+fn is_valid_domain_pack_v2_fields(obj: &Map<String, Value>) -> bool {
+    if obj.get("title").is_some_and(|v| !v.is_string()) {
+        return false;
+    }
+    for key in ["persona_title", "mandate"] {
+        if obj.get(key).is_some_and(|v| v.as_str().is_none_or(|s| s.trim().is_empty())) {
+            return false;
         }
     }
-    if !cur.is_empty() { toks.push(cur); }
-    toks
+    for key in ["preferred_skills", "keywords_en", "keywords_vi_ascii", "aliases", "methodology", "diagnostic_probes", "anti_shortcuts"] {
+        if obj.get(key).is_some_and(|v| !is_str_array(v)) {
+            return false;
+        }
+    }
+    ["deliverable_shape", "qc_profile", "artifact_exec_policy"]
+        .iter()
+        .all(|k| obj.get(*k).is_none_or(|v| v.is_object()))
+}
+
+fn merge_validated_pack_obj(
+    packs: &mut HashMap<String, Map<String, Value>>,
+    val: &Value,
+    alias_map: Option<&HashMap<String, String>>,
+) {
+    let Some(obj) = val.as_object() else { return; };
+    if !is_valid_domain_pack_obj(obj) {
+        return;
+    }
+    let raw_did = obj.get("domain_id").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let did = alias_map
+        .and_then(|m| m.get(&raw_did.to_ascii_lowercase()))
+        .map(String::as_str)
+        .unwrap_or(raw_did);
+    let entry = packs.entry(did.to_string()).or_default();
+    for (k, v) in obj {
+        entry.insert(k.clone(), v.clone());
+    }
+    entry.insert("domain_id".to_string(), Value::String(did.to_string()));
+}
+
+fn build_alias_map(packs: &HashMap<String, Map<String, Value>>) -> HashMap<String, String> {
+    let mut aliases = HashMap::new();
+    let mut keys: Vec<&String> = packs.keys().collect();
+    keys.sort();
+    for did in keys {
+        if let Some(arr) = packs[did].get("aliases").and_then(|v| v.as_array()) {
+            for item in arr.iter().filter_map(|v| v.as_str()) {
+                let key = item.trim().to_ascii_lowercase();
+                if !key.is_empty() && !packs.contains_key(&key) {
+                    aliases.entry(key).or_insert_with(|| did.clone());
+                }
+            }
+        }
+    }
+    if packs.contains_key("deep-research") && !packs.contains_key("research-rca") {
+        aliases.entry("research-rca".to_string()).or_insert_with(|| "deep-research".to_string());
+    }
+    for did in packs.keys() {
+        aliases.insert(did.to_ascii_lowercase(), did.clone());
+    }
+    aliases
+}
+
+fn resolve_domain_alias(packs: &HashMap<String, Map<String, Value>>, raw_id: &str) -> String {
+    let cleaned = raw_id.trim();
+    if cleaned.is_empty() || packs.contains_key(cleaned) {
+        return cleaned.to_string();
+    }
+    build_alias_map(packs)
+        .get(&cleaned.to_ascii_lowercase())
+        .cloned()
+        .unwrap_or_else(|| cleaned.to_string())
+}
+
+fn fold_legacy_default_packs(packs: &mut HashMap<String, Map<String, Value>>) {
+    let aliases_rca = packs
+        .get("deep-research")
+        .and_then(|p| p.get("aliases"))
+        .and_then(|v| v.as_array())
+        .is_some_and(|arr| arr.iter().filter_map(|v| v.as_str()).any(|s| s.trim().eq_ignore_ascii_case("research-rca")));
+    if aliases_rca {
+        packs.remove("research-rca");
+    }
+}
+
+fn embedded_v2_packs() -> &'static HashMap<String, Map<String, Value>> {
+    static CACHE: OnceLock<HashMap<String, Map<String, Value>>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        let mut packs = HashMap::new();
+        for raw in EMBEDDED_DOMAIN_PACKS_V2 {
+            if let Ok(v) = serde_json::from_str::<Value>(raw) {
+                merge_validated_pack_obj(&mut packs, &v, None);
+            }
+        }
+        fold_legacy_default_packs(&mut packs);
+        packs
+    })
+}
+
+fn merge_validated_pack_dir(
+    dir: &Path,
+    packs: &mut HashMap<String, Map<String, Value>>,
+    alias_map: Option<&HashMap<String, String>>,
+    skip_legacy_rca: bool,
+) {
+    let Ok(entries) = fs::read_dir(dir) else { return; };
+    let mut paths: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json") && p.is_file())
+        .collect();
+    paths.sort();
+    for path in paths {
+        if skip_legacy_rca && path.file_name().and_then(|n| n.to_str()) == Some("research-rca.json") {
+            continue;
+        }
+        if let Ok(Some(val)) = read_json_object(&path) {
+            merge_validated_pack_obj(packs, &val, alias_map);
+        } else {
+            cli_log("domains-route", &format!("WARN unreadable domain pack at {}", path.display()));
+        }
+    }
 }
 
 fn load_all_domain_packs(root: &Path) -> HashMap<String, Map<String, Value>> {
-    let mut packs = HashMap::new();
-    for raw in EMBEDDED_DOMAIN_PACKS {
-        if let Ok(v) = serde_json::from_str::<Value>(raw) {
-            merge_domain_pack_obj(&mut packs, &v);
-        }
+    let mut packs = embedded_v2_packs().clone();
+    if std::env::var("TDQ_DEV_REPO").as_deref() == Ok("1") {
+        let skip_rca = packs.contains_key("deep-research");
+        merge_validated_pack_dir(&root.join("scripts").join("defaults").join("domains"), &mut packs, None, skip_rca);
+        fold_legacy_default_packs(&mut packs);
     }
-    merge_domain_pack_dir(&root.join("scripts").join("defaults").join("domains"), &mut packs);
-    merge_domain_pack_dir(&root.join("docs").join("tdq").join("domains"), &mut packs);
+    let alias_map = build_alias_map(&packs);
+    merge_validated_pack_dir(&root.join("docs").join("tdq").join("domains"), &mut packs, Some(&alias_map), false);
     packs
 }
 
-fn score_domain_pack(pack: &Map<String, Value>, padded: &str, raw_set: &HashSet<String>, filtered: &HashSet<String>) -> i32 {
+fn extract_pack_keywords(pack: &Map<String, Value>) -> (Vec<Vec<String>>, HashSet<String>) {
     let mut phrases: Vec<Vec<String>> = Vec::new();
     let mut singles: HashSet<String> = HashSet::new();
+    let mut seen: HashSet<Vec<String>> = HashSet::new();
     for field in ["keywords_en", "keywords_vi_ascii"] {
         if let Some(arr) = pack.get(field).and_then(|v| v.as_array()) {
             for kw in arr.iter().filter_map(|v| v.as_str()) {
                 let words = tokenize_ascii_routing(kw);
-                if words.len() > 1 && !phrases.contains(&words) {
+                if words.len() > 1 && seen.insert(words.clone()) {
                     phrases.push(words);
                 } else if words.len() == 1 {
                     singles.insert(words[0].clone());
@@ -860,14 +1066,35 @@ fn score_domain_pack(pack: &Map<String, Value>, padded: &str, raw_set: &HashSet<
             }
         }
     }
-    let (mut score, mut matched_pt, mut unmatched_pt) = (0, HashSet::new(), HashSet::new());
+    phrases.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    (phrases, singles)
+}
+
+fn score_pack_spans(pack: &Map<String, Value>, raw_tokens: &[String], blocked: &[bool]) -> (i32, Vec<bool>) {
+    let (phrases, singles) = extract_pack_keywords(pack);
+    let n = raw_tokens.len();
+    let mut used = vec![false; n];
+    let mut score = 0i32;
     for pw in &phrases {
-        let target = if padded.contains(&format!(" {} ", pw.join(" "))) { score += 2; &mut matched_pt } else { &mut unmatched_pt };
-        for w in pw { target.insert(w.clone()); }
+        let m = pw.len();
+        if n < m { continue; }
+        for i in 0..=n - m {
+            if (i..i + m).any(|k| blocked.get(k).copied().unwrap_or(false) || used[k]) {
+                continue;
+            }
+            if raw_tokens[i..i + m] == pw[..] {
+                score += 2 + (m as i32);
+                used[i..i + m].fill(true);
+            }
+        }
     }
-    score += singles.iter().filter(|t| raw_set.contains(*t)).count() as i32;
-    score += unmatched_pt.iter().filter(|t| !singles.contains(*t) && !matched_pt.contains(*t) && filtered.contains(*t)).count() as i32;
-    score
+    for (i, tok) in raw_tokens.iter().enumerate() {
+        if !blocked.get(i).copied().unwrap_or(false) && !used[i] && singles.contains(tok) {
+            score += 1;
+            used[i] = true;
+        }
+    }
+    (score, used)
 }
 
 fn domain_router_enabled(root: &Path) -> bool {
@@ -886,6 +1113,81 @@ fn domain_router_enabled(root: &Path) -> bool {
         .unwrap_or(true)
 }
 
+fn pack_priority(pack: &Map<String, Value>) -> i64 {
+    pack.get("priority").and_then(|v| v.as_i64()).unwrap_or(0)
+}
+
+fn requires_code_escalation(pack: &Map<String, Value>) -> bool {
+    if pack.get("escalate_on_code_edit").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return true;
+    }
+    pack.get("default_work_kind").and_then(|v| v.as_str()).is_some_and(|w| w.trim().eq_ignore_ascii_case("investigate"))
+}
+
+fn break_domain_tie(
+    packs: &HashMap<String, Map<String, Value>>,
+    leaders: &[String],
+    top_score: i32,
+) -> (String, String, Vec<String>) {
+    let max_p = leaders.iter().map(|id| pack_priority(&packs[id])).max().unwrap_or(0);
+    let mut p_leaders: Vec<String> = leaders.iter().filter(|id| pack_priority(&packs[*id]) == max_p).cloned().collect();
+    p_leaders.sort();
+    if p_leaders.len() == 1 {
+        return (p_leaders[0].clone(), "priority_tie_break".into(), Vec::new());
+    }
+    if top_score < 4 || p_leaders.iter().any(|d| d == "code-build") {
+        return ("code-build".into(), "ambiguous_tie_fallback".into(), Vec::new());
+    }
+    p_leaders.sort_by(|a, b| (!requires_code_escalation(&packs[a])).cmp(&(!requires_code_escalation(&packs[b]))).then_with(|| a.cmp(b)));
+    let winner = p_leaders[0].clone();
+    let extra = p_leaders[1..].to_vec();
+    (winner, "multi_domain_tie".into(), extra)
+}
+
+fn has_explicit_build_intent(raw_tokens: &[String], blocked: &[bool]) -> bool {
+    for (i, tok) in raw_tokens.iter().enumerate() {
+        if !blocked.get(i).copied().unwrap_or(false) && BUILD_SINGLES.contains(&tok.as_str()) {
+            return true;
+        }
+    }
+    let n = raw_tokens.len();
+    for pw in BUILD_PHRASES {
+        let m = pw.len();
+        if n < m { continue; }
+        for i in 0..=n - m {
+            if !(i..i + m).any(|k| blocked.get(k).copied().unwrap_or(false))
+                && raw_tokens[i..i + m].iter().map(String::as_str).eq(pw.iter().copied())
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn compute_secondary_lenses(
+    packs: &HashMap<String, Map<String, Value>>,
+    raw_tokens: &[String],
+    winner: &str,
+    winner_used: &[bool],
+    extra_tied: &[String],
+) -> Vec<String> {
+    let tied_set: HashSet<&str> = extra_tied.iter().map(String::as_str).collect();
+    let mut keys: Vec<&String> = packs.keys().collect();
+    keys.sort();
+    let mut cands: Vec<(i32, i64, String)> = Vec::new();
+    for did in keys {
+        if did == winner { continue; }
+        let (d_score, _) = score_pack_spans(&packs[did], raw_tokens, winner_used);
+        if d_score >= 4 || tied_set.contains(did.as_str()) {
+            cands.push((-d_score, -pack_priority(&packs[did]), did.clone()));
+        }
+    }
+    cands.sort();
+    cands.into_iter().take(2).map(|(_, _, d)| d).collect()
+}
+
+#[cfg(test)]
 fn select_domain_route(
     packs: &HashMap<String, Map<String, Value>>,
     prompt: &str,
@@ -896,73 +1198,471 @@ fn select_domain_route(
         return ("code-build".into(), "router_disabled".into(), BTreeMap::new());
     }
     if let Some(exp) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
-        return if packs.contains_key(exp) {
-            (exp.to_string(), "explicit".into(), BTreeMap::new())
+        let res = resolve_domain_alias(packs, exp);
+        return if packs.contains_key(&res) {
+            (res, "explicit".into(), BTreeMap::new())
         } else {
             ("code-build".into(), "unknown_explicit_fallback".into(), BTreeMap::new())
         };
     }
+    let (winner, reason, scores, _, _) = select_best_pack_v2(packs, prompt);
+    (winner, reason, scores)
+}
+
+fn select_best_pack_v2(
+    packs: &HashMap<String, Map<String, Value>>,
+    prompt: &str,
+) -> (String, String, BTreeMap<String, i32>, Vec<String>, bool) {
     let raw_tokens = tokenize_ascii_routing(prompt);
     if raw_tokens.is_empty() {
-        return ("code-build".into(), "empty_prompt_fallback".into(), BTreeMap::new());
+        return ("code-build".into(), "empty_prompt_fallback".into(), BTreeMap::new(), Vec::new(), false);
     }
-    let padded = format!(" {} ", raw_tokens.join(" "));
-    let raw_set: HashSet<String> = raw_tokens.iter().cloned().collect();
-    let filtered: HashSet<String> = raw_tokens.iter().filter(|t| !STOP_WORDS.contains(&t.as_str())).cloned().collect();
-    let scores: BTreeMap<String, i32> = packs.iter().map(|(id, p)| (id.clone(), score_domain_pack(p, &padded, &raw_set, &filtered))).collect();
+    let no_block = vec![false; raw_tokens.len()];
+    let mut scored: BTreeMap<String, (i32, Vec<bool>)> = BTreeMap::new();
+    for (id, p) in packs {
+        scored.insert(id.clone(), score_pack_spans(p, &raw_tokens, &no_block));
+    }
+    let scores: BTreeMap<String, i32> = scored.iter().map(|(k, (s, _))| (k.clone(), *s)).collect();
     let top = scores.values().copied().max().unwrap_or(0);
     if top <= 0 {
-        return ("code-build".into(), "no_keyword_match_fallback".into(), scores);
+        return ("code-build".into(), "no_keyword_match_fallback".into(), scores, Vec::new(), false);
     }
-    let leaders: Vec<&String> = scores.iter().filter(|(_, &v)| v == top).map(|(k, _)| k).collect();
-    if leaders.len() == 1 {
-        return (leaders[0].clone(), format!("keyword_score={}", top), scores);
-    }
-    let prio = |id: &str| packs.get(id).and_then(|p| p.get("priority")).and_then(|v| v.as_i64()).unwrap_or(0);
-    let max_p = leaders.iter().map(|id| prio(id)).max().unwrap_or(0);
-    let p_leaders: Vec<&String> = leaders.iter().copied().filter(|id| prio(id) == max_p).collect();
-    if p_leaders.len() == 1 {
-        (p_leaders[0].clone(), "priority_tie_break".into(), scores)
+    let leaders: Vec<String> = scores.iter().filter(|(_, &v)| v == top).map(|(k, _)| k.clone()).collect();
+    let (winner, reason, extra_tied) = if leaders.len() == 1 {
+        (leaders[0].clone(), format!("keyword_score={}", top), Vec::new())
     } else {
-        ("code-build".into(), "ambiguous_tie_fallback".into(), scores)
+        break_domain_tie(packs, &leaders, top)
+    };
+    let winner_used = &scored[&winner].1;
+    let lenses = compute_secondary_lenses(packs, &raw_tokens, &winner, winner_used, &extra_tied);
+    let empty_block = vec![false; raw_tokens.len()];
+    let code_block = if winner == "code-build" { &empty_block[..] } else { winner_used.as_slice() };
+    let code_intent = has_explicit_build_intent(&raw_tokens, code_block);
+    (winner, reason, scores, lenses, code_intent)
+}
+
+fn compiled_re<'a>(slot: &'a OnceLock<Regex>, pat: &str) -> &'a Regex {
+    slot.get_or_init(|| Regex::new(pat).expect("valid static regex"))
+}
+
+fn mask_quoted_and_code(text: &str) -> String {
+    static R_FENCE: OnceLock<Regex> = OnceLock::new();
+    static R_TICK: OnceLock<Regex> = OnceLock::new();
+    static R_DQ: OnceLock<Regex> = OnceLock::new();
+    static R_SQ: OnceLock<Regex> = OnceLock::new();
+    let s1 = compiled_re(&R_FENCE, r"```[\s\S]*?```").replace_all(text, " ");
+    let s2 = compiled_re(&R_TICK, r"`[^`\n]+`").replace_all(&s1, " ");
+    let s3 = compiled_re(&R_DQ, r#""[^"\n]*""#).replace_all(&s2, " ");
+    compiled_re(&R_SQ, r"(?:^|\s)'[^'\n]{1,120}'(?:\s|[.,;!?]|$)").replace_all(&s3, " ").into_owned()
+}
+
+fn has_neg_or_cond_prefix(folded: &str, start: usize) -> bool {
+    let prefix: String = folded[..start].chars().rev().take(24).collect::<Vec<_>>().into_iter().rev().collect();
+    let toks = extract_alnum_tokens(&prefix.replace('\'', ""));
+    if toks.iter().any(|t| NEG_OR_COND_TOKENS.contains(&t.as_str())) {
+        return true;
+    }
+    toks.windows(2).any(|w| w[0] == "gia" && w[1] == "su")
+}
+
+fn trim_role_clause(raw_clause: &str) -> String {
+    static R_TRIM: OnceLock<Regex> = OnceLock::new();
+    let re = compiled_re(
+        &R_TRIM,
+        r"\s+(?:de|hay|giup|to|for|who|that|and\s+(?:fix|write|check|build|review|analyze|backtest|audit|design)|reviewing|analyzing|building)\b",
+    );
+    let cut = re.find(raw_clause.trim()).map(|m| m.start()).unwrap_or(raw_clause.trim().len());
+    let mut trimmed = raw_clause.trim()[..cut].trim().to_string();
+    for art in ["a ", "an ", "the ", "mot "] {
+        if let Some(rest) = trimmed.strip_prefix(art) {
+            trimmed = rest.trim().to_string();
+            break;
+        }
+    }
+    trimmed
+}
+
+fn latch_regexes() -> [(&'static str, &'static Regex); 5] {
+    static R0: OnceLock<Regex> = OnceLock::new();
+    static R1: OnceLock<Regex> = OnceLock::new();
+    static R2: OnceLock<Regex> = OnceLock::new();
+    static R3: OnceLock<Regex> = OnceLock::new();
+    static R4: OnceLock<Regex> = OnceLock::new();
+    [
+        ("vi_identity", compiled_re(&R0, r"\b(?:ban|jarvis|he\s+thong)\s+(?:la|hay\s+la|se\s+la)\s+(?:mot\s+)?([^,.;:!?\n]{3,80})")),
+        ("vi_role", compiled_re(&R1, r"\b(?:hay\s+)?(?:dong\s+vai|nhan\s+vai|vao\s+vai|giu\s+vai|lam\s+vai|voi\s+tu\s+cach|duoi\s+goc\s+nhin(?:\s+cua)?|tu\s+goc\s+nhin(?:\s+cua)?)\s+(?:mot\s+|la\s+)?([^,.;:!?\n]{2,80})")),
+        ("vi_switch", compiled_re(&R2, r"\b(?:chuyen\s+sang|them)\s+(?:vai(?:\s+tro)?|chuyen\s+gia|goc\s+nhin)\s+(?:cua\s+)?([^,.;:!?\n]{2,80})")),
+        ("en_act", compiled_re(&R3, r"\b(?:act|behave|respond|think|review|audit|design|analyze)\s+as\s+(?:an?\s+)?([^,.;:!?\n]{2,80})")),
+        ("en_you_are", compiled_re(&R4, r"\b(?:you\s+are|you're|assume\s+the\s+role\s+of|take\s+the\s+persona\s+of|switch\s+(?:role|persona)\s+to|put\s+on\s+the\s+hat\s+of)\s+(?:an?\s+)?([^,.;:!?\n]{2,80})")),
+    ]
+}
+
+fn extract_persona_latch(prompt: &str) -> (&'static str, String) {
+    static R_RESET: OnceLock<Regex> = OnceLock::new();
+    let masked = mask_quoted_and_code(prompt);
+    let folded = fold_vietnamese_ascii(&masked).to_ascii_lowercase();
+    let reset_re = compiled_re(&R_RESET, r"^(?:hay\s+)?(?:bo\s+vai\s+tro|huy\s+vai\s+tro|reset\s+persona|clear\s+persona|stop\s+acting\s+as|quay\s+ve\s+mac\s+dinh)\b");
+    if reset_re.is_match(folded.trim_start()) {
+        return ("clear", String::new());
+    }
+    for (kind, re) in latch_regexes() {
+        for cap in re.captures_iter(&folded) {
+            let (Some(full), Some(grp)) = (cap.get(0), cap.get(1)) else { continue; };
+            if has_neg_or_cond_prefix(&folded, full.start()) { continue; }
+            let clause = trim_role_clause(grp.as_str());
+            if clause.is_empty() { continue; }
+            if kind == "en_you_are" && !extract_alnum_tokens(&clause).iter().any(|w| YOU_ARE_ROLE_WORDS.contains(&w.as_str())) {
+                continue;
+            }
+            return ("set", clause);
+        }
+    }
+    ("none", String::new())
+}
+
+fn is_custom_role_phrase(role_tokens: &[String]) -> bool {
+    if role_tokens.iter().any(|t| CUSTOM_MARKER_TOKENS.contains(&t.as_str())) {
+        return true;
+    }
+    let n = role_tokens.len();
+    for ph in CUSTOM_MARKER_PHRASES {
+        let m = ph.len();
+        if n >= m && (0..=n - m).any(|i| role_tokens[i..i + m].iter().map(String::as_str).eq(ph.iter().copied())) {
+            return true;
+        }
+    }
+    false
+}
+
+fn match_single_role(role_text: &str, packs: &HashMap<String, Map<String, Value>>) -> Option<String> {
+    let tokens = tokenize_ascii_routing(role_text);
+    if tokens.is_empty() { return None; }
+    let alias_map = build_alias_map(packs);
+    let fillers = ["chuyen", "gia", "expert", "specialist", "senior", "principal", "staff", "lead"];
+    let core: Vec<String> = tokens.iter().filter(|t| !fillers.contains(&t.as_str())).cloned().collect();
+    let core_ref = if core.is_empty() { &tokens } else { &core };
+    for cand in [tokens.join(" "), tokens.join("-"), core_ref.join(" "), core_ref.join("-")] {
+        if let Some(hit) = alias_map.get(&cand) { return Some(hit.clone()); }
+    }
+    if is_custom_role_phrase(&tokens) { return None; }
+    let no_block = vec![false; tokens.len()];
+    let mut keys: Vec<&String> = packs.keys().collect();
+    keys.sort();
+    let (mut best_did, mut best_score) = (None, 0i32);
+    let joined = tokens.join(" ");
+    for did in keys {
+        let (mut sc, _) = score_pack_spans(&packs[did], &tokens, &no_block);
+        if tokens.iter().any(|t| t == did) || joined.contains(&did.replace('-', " ")) { sc += 4; }
+        if sc > best_score { best_did = Some(did.clone()); best_score = sc; }
+    }
+    if best_score >= 4 { best_did } else { None }
+}
+
+fn slugify_role(role_text: &str) -> String {
+    let folded = fold_vietnamese_ascii(role_text).to_ascii_lowercase();
+    let mut slug = String::new();
+    let mut prev_dash = true;
+    for b in folded.bytes() {
+        if b.is_ascii_lowercase() || b.is_ascii_digit() {
+            slug.push(b as char);
+            prev_dash = false;
+        } else if !prev_dash {
+            slug.push('-');
+            prev_dash = true;
+        }
+    }
+    let trimmed = slug.trim_matches('-');
+    let capped = &trimmed[..trimmed.len().min(48)];
+    let final_slug = capped.trim_matches('-');
+    if final_slug.is_empty() { "specialist".to_string() } else { final_slug.to_string() }
+}
+
+fn pick_safety_anchor(role_tokens: &[String], packs: &HashMap<String, Map<String, Value>>) -> String {
+    let joined = role_tokens.join(" ");
+    let tset: HashSet<&str> = role_tokens.iter().map(String::as_str).collect();
+    let rules: &[(&str, &[&str])] = &[
+        ("security", &["privacy", "gdpr", "ccpa", "hipaa", "compliance", "tuan thu", "nghi dinh", "bao mat", "cyber", "security", "fraud"]),
+        ("data-analytics", &["bioinformatics", "sinh tin", "epidemiology", "game economy", "kinh te game", "actuarial", "economist", "statistics", "thong ke", "biostatistics", "analytics"]),
+        ("finance-quant", &["tax", "thue", "accountant", "ke toan", "financial", "valuation", "portfolio", "credit", "treasury", "fintech"]),
+        ("designer", &["ui", "ux", "brand", "visual", "game design", "industrial design"]),
+        ("pm-ba-content", &["curriculum", "pedagogy", "copywriter", "content", "product", "hr", "recruiter"]),
+        ("hardware-iot", &["mechanical", "electrical", "robotics", "aerospace", "automotive", "pcb", "thermal", "physics", "cad", "sensor"]),
+        ("ai-ml", &["nlp", "computer vision", "reinforcement", "neural", "llm", "ai", "ml"]),
+    ];
+    for (anchor, needles) in rules {
+        if packs.contains_key(*anchor)
+            && needles.iter().any(|n| if n.contains(' ') { joined.contains(n) } else { tset.contains(n) })
+        {
+            return (*anchor).to_string();
+        }
+    }
+    if packs.contains_key("deep-research") { "deep-research".into() } else { "code-build".into() }
+}
+
+fn build_custom_contract(title: &str, active_persona: &str, anchor: &str, role_tokens: &[String]) -> Value {
+    let reg_words = [
+        "lawyer", "attorney", "legal", "luat", "gdpr", "compliance", "nghi", "medical",
+        "clinical", "doctor", "bac", "physician", "pharmacist", "financial", "investment", "tax", "accountant",
+    ];
+    let boundary = if role_tokens.iter().any(|t| reg_words.contains(&t.as_str())) {
+        "Technical and framework analysis only; not licensed legal, medical, or financial advice."
+    } else {
+        "Evidence-grounded domain advisory; separate verified facts from assumptions and require explicit sign-off for high-stakes actions."
+    };
+    serde_json::json!({
+        "identity_mandate": {
+            "role": title,
+            "active_persona": active_persona,
+            "safety_anchor_domain": anchor,
+            "mandate": format!("Protect domain rigor, stakeholder outcomes, and assumption validation as {}.", title),
+            "epistemic_boundary": boundary,
+        },
+        "methodology": [
+            "Scope, stakeholder objective, and domain constraints framing",
+            "Evidence and primary-source verification against domain standards",
+            "Structured risk, edge-case, and sensitivity evaluation",
+            format!("Deliverable synthesis anchored to {} governance", anchor),
+        ],
+        "diagnostic_probes": [
+            "What regulatory, operational, or technical constraints bound this decision?",
+            "Which baseline metrics, assumptions, or edge cases remain unverified?",
+            "What failure mode carries the highest irreversible downside?",
+        ],
+        "anti_shortcuts": [
+            "Never fabricate domain metrics, statutory citations, or unverified claims",
+            "Tag every major conclusion as [Verified], [Inferred], or [Disputed]",
+            format!("Respect {} write-lock and artifact execution boundaries", anchor),
+        ],
+        "deliverable_qc": {
+            "qc_code": "QC-CUSTOM",
+            "require_r20_crudl": false,
+            "deliverable_shape": "Structured domain brief, evidence matrix, and reproducible artifacts in docs/tdq/",
+            "checks": ["domain_rubric_criteria_ge_3_verified", "epistemic_tags_and_provenance_present", "zero_pii_or_secret_leakage"],
+        }
+    })
+}
+
+fn synthesize_custom_persona_val(role_text: &str, packs: &HashMap<String, Map<String, Value>>) -> Map<String, Value> {
+    let cleaned = role_text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let slug = slugify_role(&cleaned);
+    let tokens = tokenize_ascii_routing(&cleaned);
+    let anchor = pick_safety_anchor(&tokens, packs);
+    let anchor_pack = packs.get(&anchor).or_else(|| packs.get("code-build"));
+    let esc = anchor_pack.and_then(|p| p.get("escalate_on_code_edit")).and_then(|v| v.as_bool()).unwrap_or(true);
+    let muc = anchor_pack.and_then(|p| p.get("default_muc_qc")).and_then(|v| v.as_str()).unwrap_or("ultra");
+    let active_persona = format!("custom:{}", slug);
+    let folded = fold_vietnamese_ascii(&cleaned);
+    let title = if folded.is_empty() { slug.replace('-', " ") } else { folded };
+    let mut out = Map::new();
+    out.insert("active_persona".into(), Value::String(active_persona.clone()));
+    out.insert("custom_domain_id".into(), Value::String(active_persona.clone()));
+    out.insert("domain_id".into(), Value::String(anchor.clone()));
+    out.insert("safety_anchor_domain".into(), Value::String(anchor.clone()));
+    out.insert("persona_title".into(), Value::String(title.clone()));
+    out.insert("escalate_on_code_edit".into(), Value::Bool(esc));
+    out.insert("default_muc_qc".into(), Value::String(muc.to_string()));
+    out.insert("qc_code".into(), Value::String("QC-CUSTOM".into()));
+    out.insert("contract_skeleton".into(), build_custom_contract(&title, &active_persona, &anchor, &tokens));
+    out
+}
+
+struct RoleResolution {
+    domain_id: String,
+    active_persona: String,
+    persona_title: String,
+    secondary_lenses: Vec<String>,
+    reason: String,
+    matched_via: String,
+    custom_contract: Option<Value>,
+}
+
+fn resolve_role_assignment(role_text: &str, packs: &HashMap<String, Map<String, Value>>, source_tag: &str) -> RoleResolution {
+    static R_SPLIT: OnceLock<Regex> = OnceLock::new();
+    let split_re = compiled_re(&R_SPLIT, r"\s*(?:\+|&|,|\bva\b|\band\b|\bhoi\s+dong\b)\s*");
+    let folded = fold_vietnamese_ascii(role_text).to_ascii_lowercase();
+    let raw_parts: Vec<&str> = split_re.split(&folded).map(str::trim).filter(|s| !s.is_empty()).collect();
+    let parts: Vec<&str> = if raw_parts.len() > 1 { raw_parts } else { vec![role_text] };
+    let mut matched: Vec<String> = Vec::new();
+    for part in parts {
+        if let Some(hit) = match_single_role(part, packs) {
+            if !matched.contains(&hit) { matched.push(hit); }
+        }
+    }
+    if matched.len() >= 2 {
+        matched.sort_by(|a, b| (!requires_code_escalation(&packs[a])).cmp(&(!requires_code_escalation(&packs[b]))).then_with(|| a.cmp(b)));
+        let primary = matched[0].clone();
+        let title = packs[&primary].get("persona_title").or_else(|| packs[&primary].get("title")).and_then(|v| v.as_str()).unwrap_or(&primary).to_string();
+        return RoleResolution { domain_id: primary.clone(), active_persona: primary, persona_title: title, secondary_lenses: matched.into_iter().skip(1).take(2).collect(), reason: "council".into(), matched_via: "council".into(), custom_contract: None };
+    }
+    if let Some(did) = matched.into_iter().next() {
+        let title = packs[&did].get("persona_title").or_else(|| packs[&did].get("title")).and_then(|v| v.as_str()).unwrap_or(&did).to_string();
+        return RoleResolution { domain_id: did.clone(), active_persona: did, persona_title: title, secondary_lenses: Vec::new(), reason: source_tag.into(), matched_via: source_tag.into(), custom_contract: None };
+    }
+    let syn = synthesize_custom_persona_val(role_text, packs);
+    RoleResolution {
+        domain_id: syn["safety_anchor_domain"].as_str().unwrap_or("deep-research").to_string(),
+        active_persona: syn["active_persona"].as_str().unwrap_or("custom:specialist").to_string(),
+        persona_title: syn["persona_title"].as_str().unwrap_or("Specialist").to_string(),
+        secondary_lenses: Vec::new(),
+        reason: "custom_synthesizer".into(),
+        matched_via: "custom_synthesizer".into(),
+        custom_contract: syn.get("contract_skeleton").cloned(),
     }
 }
 
-/// Execute `domains route ...` with full Vietnamese Unicode accent-folding.
+#[allow(clippy::too_many_arguments)]
+fn insert_route_meta(
+    obj: &mut Map<String, Value>,
+    pack: &Map<String, Value>,
+    reason: String,
+    enabled: bool,
+    scores: BTreeMap<String, i32>,
+    matched_via: String,
+    res_opt: Option<&RoleResolution>,
+    lenses: Vec<String>,
+    code_intent: bool,
+) {
+    let did = pack.get("domain_id").and_then(|v| v.as_str()).unwrap_or("code-build");
+    let def_title = pack.get("persona_title").or_else(|| pack.get("title")).and_then(|v| v.as_str()).unwrap_or(did);
+    obj.insert("route_reason".into(), Value::String(reason));
+    obj.insert("router_enabled".into(), Value::Bool(enabled));
+    obj.insert("scores".into(), serde_json::json!(scores));
+    obj.insert("canonical_domain_id".into(), Value::String(did.to_string()));
+    obj.insert("matched_via".into(), Value::String(matched_via.clone()));
+    obj.insert("active_persona".into(), Value::String(res_opt.map_or_else(|| did.to_string(), |r| r.active_persona.clone())));
+    obj.insert("persona_title".into(), Value::String(res_opt.map_or_else(|| def_title.to_string(), |r| r.persona_title.clone())));
+    obj.insert("secondary_lenses".into(), serde_json::json!(lenses));
+    obj.insert("code_intent_detected".into(), Value::Bool(code_intent));
+    obj.insert("council_recommended".into(), Value::Bool(!lenses.is_empty() || matched_via == "council"));
+    obj.insert("custom_contract".into(), res_opt.and_then(|r| r.custom_contract.clone()).unwrap_or(Value::Null));
+}
+
+fn compute_route_output(
+    packs: &HashMap<String, Map<String, Value>>,
+    prompt: &str,
+    explicit: Option<&str>,
+    persona: Option<&str>,
+    enabled: bool,
+) -> Option<(String, String, Map<String, Value>)> {
+    if !enabled {
+        let mut obj = packs.get("code-build")?.clone();
+        insert_route_meta(&mut obj, packs.get("code-build")?, "router_disabled".into(), false, BTreeMap::new(), "router_disabled".into(), None, Vec::new(), false);
+        return Some(("code-build".into(), "router_disabled".into(), obj));
+    }
+    if let Some(exp) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+        let res = resolve_domain_alias(packs, exp);
+        let (did, reason, via) = if packs.contains_key(&res) {
+            (res.clone(), "explicit".to_string(), if res != exp { "explicit_alias" } else { "explicit" }.to_string())
+        } else {
+            ("code-build".to_string(), "unknown_explicit_fallback".to_string(), "fallback".to_string())
+        };
+        let mut obj = packs.get(&did)?.clone();
+        insert_route_meta(&mut obj, packs.get(&did)?, reason.clone(), true, BTreeMap::new(), via, None, Vec::new(), false);
+        return Some((did, reason, obj));
+    }
+    compute_prompt_or_persona_route(packs, prompt, persona)
+}
+
+fn compute_prompt_or_persona_route(
+    packs: &HashMap<String, Map<String, Value>>,
+    prompt: &str,
+    persona: Option<&str>,
+) -> Option<(String, String, Map<String, Value>)> {
+    let raw_tokens = tokenize_ascii_routing(prompt);
+    let no_block = vec![false; raw_tokens.len()];
+    let scores: BTreeMap<String, i32> = if raw_tokens.is_empty() {
+        BTreeMap::new()
+    } else {
+        packs.iter().map(|(id, p)| (id.clone(), score_pack_spans(p, &raw_tokens, &no_block).0)).collect()
+    };
+    let role_res = if let Some(per) = persona.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(resolve_role_assignment(per, packs, "explicit_persona"))
+    } else {
+        let (action, clause) = extract_persona_latch(prompt);
+        if action == "clear" {
+            let mut obj = packs.get("code-build")?.clone();
+            insert_route_meta(&mut obj, packs.get("code-build")?, "clear_persona".into(), true, scores, "clear_persona".into(), None, Vec::new(), false);
+            return Some(("code-build".into(), "clear_persona".into(), obj));
+        }
+        if action == "set" { Some(resolve_role_assignment(&clause, packs, "nl_latch")) } else { None }
+    };
+    if let Some(rr) = role_res {
+        let pack = packs.get(&rr.domain_id)?;
+        let used = if raw_tokens.is_empty() { Vec::new() } else { score_pack_spans(pack, &raw_tokens, &no_block).1 };
+        let lenses = if !rr.secondary_lenses.is_empty() { rr.secondary_lenses.clone() } else if !raw_tokens.is_empty() { compute_secondary_lenses(packs, &raw_tokens, &rr.domain_id, &used, &[]) } else { Vec::new() };
+        let code_block = if rr.domain_id == "code-build" { &no_block[..] } else { used.as_slice() };
+        let code_intent = !raw_tokens.is_empty() && has_explicit_build_intent(&raw_tokens, code_block);
+        let mut obj = pack.clone();
+        insert_route_meta(&mut obj, pack, rr.reason.clone(), true, scores, rr.matched_via.clone(), Some(&rr), lenses, code_intent);
+        return Some((rr.domain_id.clone(), rr.reason.clone(), obj));
+    }
+    let (did, reason, scores_auto, lenses, code_intent) = select_best_pack_v2(packs, prompt);
+    let via = if reason.ends_with("_fallback") { "fallback" } else { "auto_route" }.to_string();
+    let mut obj = packs.get(&did)?.clone();
+    insert_route_meta(&mut obj, packs.get(&did)?, reason.clone(), true, scores_auto, via, None, lenses, code_intent);
+    Some((did, reason, obj))
+}
+
+fn run_domains_synthesize(args: &[String], default_root: &Path) -> i32 {
+    let mut parser = lexopt::Parser::from_args(args);
+    let (mut role_arg, mut cwd_arg, mut as_json) = (None, None, false);
+    while let Ok(Some(arg)) = parser.next() {
+        match arg {
+            lexopt::Arg::Long("role") => { let Ok(v) = read_lexopt_val(&mut parser) else { return DELEGATE_EXIT; }; role_arg = Some(v); }
+            lexopt::Arg::Long("cwd") => { let Ok(v) = read_lexopt_val(&mut parser) else { return DELEGATE_EXIT; }; cwd_arg = Some(v); }
+            lexopt::Arg::Long("json") => as_json = true,
+            _ => return DELEGATE_EXIT,
+        }
+    }
+    let Some(role_text) = role_arg.filter(|s| !s.trim().is_empty()) else {
+        eprintln!("error: synthesize requires non-empty --role <text>");
+        return 2;
+    };
+    let root = resolve_cli_cwd(cwd_arg.as_deref(), default_root);
+    let packs = load_all_domain_packs(&root);
+    let result = synthesize_custom_persona_val(&role_text, &packs);
+    cli_log("domains-synthesize", &format!("persona={} anchor={}", result["active_persona"].as_str().unwrap_or(""), result["safety_anchor_domain"].as_str().unwrap_or("")));
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&Value::Object(result)).unwrap_or_default());
+    } else {
+        println!("{} (anchor={}, qc={}, title={})", result["active_persona"].as_str().unwrap_or(""), result["safety_anchor_domain"].as_str().unwrap_or(""), result["qc_code"].as_str().unwrap_or("QC-CUSTOM"), result["persona_title"].as_str().unwrap_or(""));
+    }
+    0
+}
+
+/// Execute `domains route|synthesize ...` with full Vietnamese Unicode accent-folding.
 pub fn run_domains_route(args: &[String], default_root: &Path) -> i32 {
-    if args.first().map(String::as_str) != Some("route") {
-        return DELEGATE_EXIT;
+    match args.first().map(String::as_str) {
+        Some("synthesize") => return run_domains_synthesize(&args[1..], default_root),
+        Some("route") => {}
+        _ => return DELEGATE_EXIT,
     }
     let mut parser = lexopt::Parser::from_args(&args[1..]);
-    let (mut prompt_val, mut cwd_arg, mut explicit, mut as_json) = (None, None, None, false);
+    let (mut prompt_val, mut cwd_arg, mut explicit, mut persona, mut as_json) = (None, None, None, None, false);
     while let Ok(Some(arg)) = parser.next() {
         match arg {
             lexopt::Arg::Long("prompt") => { let Ok(v) = read_lexopt_val(&mut parser) else { return DELEGATE_EXIT; }; prompt_val = Some(v); }
             lexopt::Arg::Long("cwd") => { let Ok(v) = read_lexopt_val(&mut parser) else { return DELEGATE_EXIT; }; cwd_arg = Some(v); }
             lexopt::Arg::Long("explicit") => { let Ok(v) = read_lexopt_val(&mut parser) else { return DELEGATE_EXIT; }; explicit = Some(v); }
+            lexopt::Arg::Long("persona") => { let Ok(v) = read_lexopt_val(&mut parser) else { return DELEGATE_EXIT; }; persona = Some(v); }
             lexopt::Arg::Long("json") => as_json = true,
             lexopt::Arg::Value(v) if prompt_val.is_none() => prompt_val = Some(v.to_string_lossy().into_owned()),
             _ => return DELEGATE_EXIT,
         }
     }
-    if prompt_val.is_none() && explicit.is_none() {
-        eprintln!("error: route requires --prompt <text>, positional prompt, or --explicit");
+    if prompt_val.is_none() && explicit.is_none() && persona.is_none() {
+        eprintln!("error: route requires --prompt <text>, positional prompt, --explicit, or --persona");
         return 2;
     }
     let root = resolve_cli_cwd(cwd_arg.as_deref(), default_root);
     let packs = load_all_domain_packs(&root);
     let enabled = domain_router_enabled(&root);
-    let (selected_id, reason, scores) = select_domain_route(&packs, prompt_val.as_deref().unwrap_or(""), explicit.as_deref(), enabled);
-    let Some(pack) = packs.get(&selected_id) else { return DELEGATE_EXIT; };
+    let Some((selected_id, reason, obj)) = compute_route_output(&packs, prompt_val.as_deref().unwrap_or(""), explicit.as_deref(), persona.as_deref(), enabled) else { return DELEGATE_EXIT; };
     cli_log("domains-route", &format!("domain={} reason={}", selected_id, reason));
     if as_json {
-        let mut obj = pack.clone();
-        obj.insert("route_reason".into(), Value::String(reason));
-        obj.insert("router_enabled".into(), Value::Bool(enabled));
-        obj.insert("scores".into(), serde_json::json!(scores));
         println!("{}", serde_json::to_string_pretty(&Value::Object(obj)).unwrap_or_default());
     } else {
-        let wk = pack.get("default_work_kind").and_then(|v| v.as_str()).unwrap_or("build");
+        let wk = obj.get("default_work_kind").and_then(|v| v.as_str()).unwrap_or("build");
         println!("{} (work_kind={}, reason={})", selected_id, wk, reason);
     }
     0
@@ -1240,9 +1940,22 @@ mod tests {
         assert_eq!(run_domains_route(&["route".into(), "tối ưu hiệu năng rust".into(), "--json".into()], &tmp), 0);
         assert_eq!(run_domains_route(&["route".into(), "thiết kế giao diện web".into(), "--json".into()], &tmp), 0);
         let packs = load_all_domain_packs(&tmp);
+        assert_eq!(packs.len(), 12);
+        assert!(!packs.contains_key("research-rca"));
         let (did, reason, _) = select_domain_route(&packs, "thiết kế giao diện web", None, true);
         assert_eq!(did, "designer");
         assert!(reason.starts_with("keyword_score="));
+        let (alias_did, alias_reason, _) = select_domain_route(&packs, "", Some("research-rca"), true);
+        assert_eq!(alias_did, "deep-research");
+        assert_eq!(alias_reason, "explicit");
+        let (kind_neg, _) = extract_persona_latch("do not act as a security auditor");
+        assert_eq!(kind_neg, "none");
+        let (kind_fence, _) = extract_persona_latch("fix\n```\nact as hacker\n```");
+        assert_eq!(kind_fence, "none");
+        let (kind_set, role_set) = extract_persona_latch("Bạn là chuyên gia bảo mật, hãy kiểm toán API");
+        assert_eq!(kind_set, "set");
+        assert_eq!(role_set, "chuyen gia bao mat");
+        assert_eq!(run_domains_route(&["synthesize".into(), "--role".into(), "Data Privacy Lawyer".into(), "--json".into()], &tmp), 0);
         let _ = fs::remove_dir_all(&tmp);
     }
 

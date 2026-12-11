@@ -82,7 +82,8 @@ Use when a session crashed, context compacted/lost, machines switched, or anothe
 
 | Command | Purpose & exact usage |
 |---|---|
-| `tdq domains` | `list`, `route --prompt "<ask>"`, `check-transition`, `check-edit`, `validate`, `init-pack` (8 domain packs + P1 lock) |
+| `tdq memory` | `show [--scope project\|user\|all] [--domain <id>] [--digest]`, `remember --key <k> --summary "<text>" [--pin]`, `forget <k>`, `compact` (`0 B` idle, PII/secret sanitizer, settled-only harvest on `tdq finish`) |
+| `tdq domains` | `list`, `route --prompt "<ask>" [--persona "<role>"]`, `synthesize --role "<role>"`, `check-transition`, `check-edit`, `validate`, `init-pack` (12 domain packs + `custom-persona` + P1 lock) |
 | `tdq devtool-mcp` | Check Chrome DevTools MCP (`port 9222`); `py -3 -B -X utf8 "${PLUGIN_ROOT}/scripts/tdq_devtool_mcp.py" setup\|launch` |
 | `tdq bench` | `gen-plan`, `calibrate`, `simulate --plan <plan> --thuc-do <json> --he-so-agent 1.5`, `scan` (`T_main` vs `T_team`) |
 | `tdq config` | `show [--json]`, `max-qc [--json]` (effective `p0`/`p1`, `ultra_max_subagents`, `model_ladder`, `swarm.ask_on_open`, `swarm.role_models`) |

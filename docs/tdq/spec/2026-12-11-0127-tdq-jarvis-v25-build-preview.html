@@ -1,0 +1,938 @@
+<!doctype html>
+<html lang="vi" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Triển khai Toàn diện Kiến trúc Đa Miền TDQ-JARVIS (v2.5.0)</title>
+<style>
+:root,[data-theme="dark"]{
+  --bg:#060c18;--panel:#0f172a;--panel-alt:#162035;--panel-border:#24324b;
+  --text:#f1f5f9;--text-muted:#94a3b8;--text-dim:#64748b;--text-faint:#7d8da1;
+  --grid:#172338;--lane-fill:rgba(15,23,42,.32);--lane-stroke:#334155;--mask:#0f172a;
+  --frontend-fill:rgba(8,51,68,.45);--frontend-stroke:#22d3ee;
+  --backend-fill:rgba(6,78,59,.45);--backend-stroke:#34d399;
+  --database-fill:rgba(76,29,149,.45);--database-stroke:#a78bfa;
+  --cloud-fill:rgba(120,53,15,.35);--cloud-stroke:#fbbf24;
+  --security-fill:rgba(136,19,55,.45);--security-stroke:#fb7185;
+  --messagebus-fill:rgba(251,146,60,.3);--messagebus-stroke:#fb923c;
+  --external-fill:rgba(30,41,59,.55);--external-stroke:#94a3b8;
+  --arrow:#94a3b8;--arrow-emphasis:#34d399;--accent:#38bdf8;--accent-soft:rgba(56,189,248,.14);
+}
+[data-theme="light"]{
+  --bg:#f4f6f9;--panel:#ffffff;--panel-alt:#f8fafc;--panel-border:#dbe2ea;
+  --text:#0f172a;--text-muted:#475569;--text-dim:#94a3b8;--text-faint:#64748b;
+  --grid:#e6ebf2;--lane-fill:rgba(241,245,249,.7);--lane-stroke:#cbd5e1;--mask:#ffffff;
+  --frontend-fill:rgba(34,211,238,.15);--frontend-stroke:#0891b2;
+  --backend-fill:rgba(52,211,153,.18);--backend-stroke:#059669;
+  --database-fill:rgba(167,139,250,.2);--database-stroke:#7c3aed;
+  --cloud-fill:rgba(251,191,36,.18);--cloud-stroke:#d97706;
+  --security-fill:rgba(251,113,133,.15);--security-stroke:#e11d48;
+  --messagebus-fill:rgba(251,146,60,.15);--messagebus-stroke:#ea580c;
+  --external-fill:rgba(148,163,184,.18);--external-stroke:#64748b;
+  --arrow:#64748b;--arrow-emphasis:#059669;--accent:#2563eb;--accent-soft:#eff6ff;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+button,input{font:inherit;color:inherit}
+[hidden]{display:none!important}
+.portal-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;background:var(--panel);border-bottom:1px solid var(--panel-border)}
+.portal-title-wrap{display:flex;align-items:center;gap:10px;min-width:0}
+.portal-dot{width:10px;height:10px;border-radius:50%;background:var(--accent);flex:none}
+.portal-title{margin:0;font-size:1.1rem;font-weight:700;letter-spacing:-.01em}
+.portal-controls{display:flex;align-items:center;gap:8px;position:relative}
+.portal-search{width:240px;max-width:52vw;padding:6px 10px;border:1px solid var(--panel-border);border-radius:8px;background:var(--panel-alt)}
+.portal-btn{padding:6px 10px;border:1px solid var(--panel-border);border-radius:8px;background:var(--panel-alt);cursor:pointer;font-size:12.5px}
+.portal-btn:hover{border-color:var(--accent)}
+.portal-btn.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:600}
+.portal-search-menu{position:absolute;top:calc(100% + 6px);left:0;width:310px;max-height:280px;overflow:auto;background:var(--panel);border:1px solid var(--panel-border);border-radius:10px;padding:4px;z-index:30;box-shadow:0 10px 28px rgba(0,0,0,.28)}
+.portal-search-item{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:7px 10px;border:0;border-radius:6px;background:none;cursor:pointer}
+.portal-search-item:hover{background:var(--panel-alt)}
+.portal-nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 20px;background:var(--panel-alt);border-bottom:1px solid var(--panel-border)}
+.portal-flows,.portal-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.portal-crumb-sep{color:var(--text-dim);font-size:12px}
+.portal-main{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(320px,1fr);gap:16px;padding:16px 20px;max-width:1540px;margin:0 auto;align-items:start}
+@media(max-width:960px){.portal-main{grid-template-columns:1fr}}
+.portal-card{background:var(--panel);border:1px solid var(--panel-border);border-radius:12px;overflow:hidden}
+.stage-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-bottom:1px solid var(--panel-border);background:var(--panel-alt)}
+.stage-viewport{padding:16px;min-height:320px;overflow:auto;display:flex;align-items:center;justify-content:center}
+.portal-svg-stage{width:100%;transform-origin:top left;transition:transform .14s ease}
+.portal-svg-stage>svg{width:100%;height:auto;max-width:100%;display:block;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.drawer-body{padding:16px;display:flex;flex-direction:column;gap:14px}
+.drawer-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.drawer-title{margin:0;font-size:1.15rem;font-weight:700}
+.drawer-tabs{display:inline-flex;gap:4px;background:var(--panel-alt);padding:3px;border-radius:10px;border:1px solid var(--panel-border)}
+.drawer-tab{padding:4px 10px;border-radius:7px;border:1px solid transparent;background:transparent;font-size:12px}
+.drawer-panel{display:flex;flex-direction:column;gap:12px}
+.drawer-cta-wrap{margin-top:2px}
+.drawer-cta{width:100%;padding:8px 12px;font-weight:600;text-align:center}
+.badge-row{display:flex;flex-wrap:wrap;gap:6px}
+.badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid var(--panel-border);background:var(--panel-alt)}
+.badge-planned{border-color:var(--cloud-stroke);color:var(--cloud-stroke);background:var(--cloud-fill)}
+.badge-working{border-color:var(--frontend-stroke);color:var(--frontend-stroke);background:var(--frontend-fill)}
+.badge-committed{border-color:var(--backend-stroke);color:var(--backend-stroke);background:var(--backend-fill)}
+.badge-reuse{border-color:var(--database-stroke);color:var(--database-stroke);background:var(--database-fill)}
+.tech-chip{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid var(--frontend-stroke);background:var(--frontend-fill);color:var(--frontend-stroke)}
+.cycle-card{padding:12px;border-radius:10px;border:1px solid var(--cloud-stroke);background:var(--cloud-fill);display:flex;flex-direction:column;gap:8px}
+.cycle-card strong{color:var(--cloud-stroke)}
+.drawer-sec{border-top:1px solid var(--panel-border);padding-top:10px}
+.drawer-sec h3{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted)}
+.drawer-kv{margin:4px 0;font-size:13.5px}
+.drawer-kv b{color:var(--text)}
+.drawer-list{margin:4px 0 0;padding-left:18px;font-size:13px;color:var(--text-muted)}
+.mini-flow-box{border:1px solid var(--panel-border);border-radius:8px;padding:8px;background:var(--panel-alt);overflow-x:auto}
+.mini-flow-box svg{width:100%;height:auto;display:block}
+.source-chip{display:inline-block;padding:2px 8px;border-radius:6px;background:var(--panel-alt);border:1px solid var(--panel-border);font:12px/1.5 ui-monospace,monospace;margin:2px 4px 2px 0}
+.portal-defs{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
+.c-grid{stroke:var(--grid);fill:none}.c-mask{fill:var(--mask);stroke:none}.c-lane{fill:var(--lane-fill);stroke:var(--lane-stroke)}
+.c-lane-rule{stroke:var(--lane-stroke);fill:none}.c-lane-wash{fill:var(--lane-fill);stroke:none}
+.c-security-group{fill:none;stroke:var(--security-stroke);stroke-dasharray:4 3}
+.c-region{fill:none;stroke:var(--cloud-stroke)}
+.c-frontend{fill:var(--frontend-fill);stroke:var(--frontend-stroke)}.c-backend{fill:var(--backend-fill);stroke:var(--backend-stroke)}
+.c-database{fill:var(--database-fill);stroke:var(--database-stroke)}.c-cloud{fill:var(--cloud-fill);stroke:var(--cloud-stroke)}
+.c-security{fill:var(--security-fill);stroke:var(--security-stroke)}.c-messagebus{fill:var(--messagebus-fill);stroke:var(--messagebus-stroke)}
+.c-external{fill:var(--external-fill);stroke:var(--external-stroke)}
+.t-primary{fill:var(--text)}.t-muted{fill:var(--text-muted)}.t-dim{fill:var(--text-dim)}
+.t-frontend{fill:var(--frontend-stroke)}.t-backend{fill:var(--backend-stroke)}.t-database{fill:var(--database-stroke)}
+.t-cloud{fill:var(--cloud-stroke)}.t-security{fill:var(--security-stroke)}.t-messagebus{fill:var(--messagebus-stroke)}.t-external{fill:var(--external-stroke)}
+.t-edge-default{fill:var(--arrow)}.t-edge-emphasis{fill:var(--arrow-emphasis)}.t-edge-security{fill:var(--security-stroke)}.t-edge-dashed{fill:var(--database-stroke)}
+.a-default{stroke:var(--arrow);fill:none}.a-emphasis{stroke:var(--arrow-emphasis);fill:none}
+.a-security{stroke:var(--security-stroke);fill:none;stroke-dasharray:5,3}.a-dashed{stroke:var(--database-stroke);fill:none;stroke-dasharray:5,3}
+.a-arrow-head{fill:var(--arrow-emphasis)}
+.c-edge-pill{fill:var(--panel);stroke:var(--panel-border);stroke-width:1}
+.t-edge-pill{fill:var(--text-muted);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-weight:500}
+.c-tech-pill{fill:var(--panel);stroke:var(--panel-border);stroke-width:1;opacity:.92}
+.c-drill-pill{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1}
+.t-drill-pill{fill:var(--accent);font-weight:600}
+.c-info-pill{fill:var(--panel-alt);stroke:var(--panel-border);stroke-width:1}
+.m-default{fill:var(--arrow)}.m-emphasis{fill:var(--arrow-emphasis)}.m-security{fill:var(--security-stroke)}.m-dashed{fill:var(--database-stroke)}
+svg .portal-step-card text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+svg .semantic-sigil{fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+svg .semantic-sigil .sigil-fill{fill:currentColor;stroke:none}
+svg .s-frontend{color:var(--frontend-stroke)}svg .s-backend{color:var(--backend-stroke)}svg .s-database{color:var(--database-stroke)}
+svg .s-cloud{color:var(--cloud-stroke)}svg .s-security{color:var(--security-stroke)}svg .s-messagebus{color:var(--messagebus-stroke)}svg .s-external{color:var(--external-stroke)}
+svg [data-node-id],svg [data-cycle-back],svg [data-leaf-step-id]{cursor:pointer}
+svg [data-node-id]:hover,svg [data-leaf-step-id]:hover{filter:drop-shadow(0 0 6px var(--accent))}
+svg [data-node-id].portal-selected>rect:not(.c-mask),svg [data-leaf-step-id].portal-selected>rect:not(.c-mask){stroke-width:2.5px;filter:drop-shadow(0 0 8px var(--accent))}
+</style>
+</head>
+<body>
+<svg class="portal-defs" width="0" height="0" aria-hidden="true"><defs><marker id="tdq-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" class="a-arrow-head"/></marker></defs></svg><header class="portal-header"><div class="portal-title-wrap"><span class="portal-dot" aria-hidden="true"></span><h1 class="portal-title">Triển khai Toàn diện Kiến trúc Đa Miền TDQ-JARVIS (v2.5.0)</h1></div><div id="portal-view-groups" class="portal-flows" hidden></div><div class="portal-controls"><input id="portal-search" class="portal-search" type="search" placeholder="Tìm bước, node ID, symbol…" aria-label="Tìm bước, node ID, symbol…"><div id="portal-search-results" class="portal-search-menu" hidden></div><button id="portal-theme-btn" class="portal-btn" type="button">Sáng / Tối</button></div></header><nav class="portal-nav" aria-label="Navigation"><div id="portal-flows" class="portal-flows"></div><div id="portal-breadcrumb" class="portal-crumbs"></div></nav><main class="portal-main"><section class="portal-card"><div class="stage-bar"><span class="badge">Archify Drill-Down Portal</span><div class="portal-controls"><button id="portal-zoom-out" class="portal-btn" type="button">-</button><button id="portal-zoom-reset" class="portal-btn" type="button">Vừa khung <span id="portal-zoom-pct">100%</span></button><button id="portal-zoom-in" class="portal-btn" type="button">+</button></div></div><div class="stage-viewport"><div id="portal-svg-stage" class="portal-svg-stage"></div></div></section><aside id="portal-drawer" class="portal-card drawer-body"><div class="drawer-head"><h2 id="drawer-title" class="drawer-title"></h2><div id="drawer-tabs" class="drawer-tabs" role="tablist"><button type="button" class="portal-btn drawer-tab active" data-drawer-tab="user" role="tab" aria-selected="true">Người dùng</button><button type="button" class="portal-btn drawer-tab" data-drawer-tab="dev" role="tab" aria-selected="false">Dev</button></div></div><div id="drawer-badges" class="badge-row"></div><div id="portal-cycle-banner" class="cycle-card" hidden></div><p id="portal-empty" class="drawer-kv">Chọn một khối trên sơ đồ để xem giải thích tự nhiên và đi sâu.</p><div id="drawer-panel-user" class="drawer-panel" role="tabpanel"><div id="drawer-explanation" class="drawer-sec"></div><div id="drawer-drill-wrap" class="drawer-cta-wrap" hidden><button id="drawer-drill-btn" type="button" class="portal-btn active drawer-cta">Đi sâu vào luồng bên trong →</button></div><div class="drawer-sec"><h3>Sơ đồ bước con</h3><div id="drawer-mini-flow" class="mini-flow-box"></div></div></div><div id="drawer-panel-dev" class="drawer-panel" role="tabpanel" hidden><div id="drawer-tech" class="drawer-sec" hidden></div><div id="drawer-algorithm" class="drawer-sec" hidden></div><div id="drawer-io" class="drawer-sec"><h3>Hợp đồng Vào / Ra</h3></div><div class="drawer-sec"><h3>Bằng chứng mã nguồn</h3><div id="drawer-sources"></div></div></div></aside></main>
+<script id="tdq-portal-bootstrap" type="application/json">{"mode":"embedded","index":{"schema_version":"1.0","max_depth":4,"root_flows":["flow-overview"],"node_count":6,"cycles_detected":[],"nodes":[{"node_id":"flow-overview","title":"Triển khai Toàn diện Kiến trúc Đa Miền TDQ-JARVIS (v2.5.0)","depth":1,"node_kind":"flow_root","hydration_tier":"eager_l1_l2","evidence_kind":"planned","symbol_ref":"","sub_flow_slice_id":"slice-flow-overview","reused_by":["flow-overview"],"cache_status":"clean","span_binding":null,"has_subflow":true,"subflow_step_count":5,"view_group":"after","tech_stack":["Rust","Python 3","Markdown","Archify","Tailscale"]},{"node_id":"mod-cli-and-state-peers","title":"Working Memory, Hologram Hai Bề Mặt, 13 Cổng QC \u0026 Đóng Gói v2.5.0","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","symbol_ref":"","sub_flow_slice_id":null,"reused_by":["flow-overview"],"cache_status":"clean","span_binding":null,"has_subflow":false,"subflow_step_count":0,"view_group":"after","tech_stack":["Rust","Python 3","HTML/CSS","Tailscale"]},{"node_id":"mod-domain-persona-engine","title":"Domain Engine v2, 12 Gói ASCII \u0026 Custom Persona Synthesizer","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","symbol_ref":"","sub_flow_slice_id":null,"reused_by":["flow-overview"],"cache_status":"clean","span_binding":null,"has_subflow":false,"subflow_step_count":0,"view_group":"after","tech_stack":["Rust","Python 3","JSON Schema v2"]},{"node_id":"mod-progressive-skills","title":"Sổ Tay Nạp Lười Đa Miền \u0026 Khóa Ngân Sách R13","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","symbol_ref":"","sub_flow_slice_id":null,"reused_by":["flow-overview"],"cache_status":"clean","span_binding":null,"has_subflow":false,"subflow_step_count":0,"view_group":"after","tech_stack":["Markdown","Tokenizer Lock"]},{"node_id":"mod-rules-and-soul","title":"Luật Gốc Hai Chiếc Mũ \u0026 Quy Tắc Nền (\u003c= 2,468 B)","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","symbol_ref":"","sub_flow_slice_id":null,"reused_by":["flow-overview"],"cache_status":"clean","span_binding":null,"has_subflow":false,"subflow_step_count":0,"view_group":"after","tech_stack":["Markdown","Python 3"]},{"node_id":"mod-rust-hook-guards","title":"Cổng Bảo Vệ Rust, Mở Khóa Tạo Tác \u0026 Giao Thức Hai Mũ","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","symbol_ref":"","sub_flow_slice_id":null,"reused_by":["flow-overview"],"cache_status":"clean","span_binding":null,"has_subflow":false,"subflow_step_count":0,"view_group":"after","tech_stack":["Rust"]}]},"slices":{},"nodes":{"flow-overview":{"node_id":"flow-overview","title":"Triển khai Toàn diện Kiến trúc Đa Miền TDQ-JARVIS (v2.5.0)","depth":1,"node_kind":"flow_root","hydration_tier":"eager_l1_l2","evidence_kind":"planned","view_group":"after","tech_stack":["Rust","Python 3","Markdown","Archify","Tailscale"],"natural_explanation":{"summary":"Nâng cấp TDQ-Workflow lên trợ lý đa năng v2.5.0: Hai Chiếc Mũ (Tư vấn 360 độ -\u003e Code tinh gọn), 12+1 gói chuyên gia chuẩn O(1), Trí nhớ liên phiên 0-byte lúc nghỉ, Giao diện Hologram hai bề mặt và 13 cổng QC đa miền.","what_goes_where":"Kết nối 5 cụm kiến trúc từ luật gốc, sổ tay nạp lười, bộ định tuyến 12 miền, cổng bảo vệ Rust đến máy trạng thái, trí nhớ và Archify.","why_it_exists":"Khắc phục triệt để 17 bẫy mã nguồn (chia vụn âm tiết tiếng Việt, chặn biểu đồ tương tác, xóa mất vai trò chuyên gia khi vá lỗi) mà vẫn giữ quy tắc nền \u003c= 2,468 byte.","edge_cases":["L0 Fast Path giữ 0ms thủ tục trạng thái","Máy chủ Ubuntu từ xa offline được dự phòng minh bạch"]},"io_contract":{"inputs":["Yêu cầu lập trình, dữ liệu/định lượng, thiết kế, tra cứu, bảo mật hoặc câu gán vai trò"],"outputs":["Sản phẩm đã nghiệm thu theo 13 cổng QC + Hologram HTML hai bề mặt + bản cài v2.5.0"],"side_effects":[]},"sources":[{"path":"skills/tdq-deep/references/soul.md","line":1,"end_line":40},{"path":"plugins/tdq-workflow-agy/rules/AGENTS.md","line":1,"end_line":22}],"reused_by":["flow-overview"],"sub_flow":{"slice_id":"slice-flow-overview","max_cols":5,"steps":[{"step_id":"st-1","label":"Luật Gốc Hai Mũ \u0026 Quy Tắc Nền","col":0,"lane":"main","summary":"Tách mũ Tư vấn 360 độ khỏi mũ Tối giản mã nguồn trong \u003c= 2,468 byte.","target_node_id":"mod-rules-and-soul"},{"step_id":"st-2","label":"12+1 Chuyên Gia \u0026 Bộ Định Tuyến","col":1,"lane":"main","summary":"Chấm cụm từ không chồng lấn 10/10 câu mẫu và tự sinh khung chuyên gia động.","target_node_id":"mod-domain-persona-engine"},{"step_id":"st-3","label":"Cổng Bảo Vệ Rust \u0026 Giao Thức","col":2,"lane":"main","summary":"Mở khóa an toàn vùng tạo tác dữ liệu/widget hội thoại và bảo toàn RTK.","target_node_id":"mod-rust-hook-guards"},{"step_id":"st-4","label":"Sổ Tay Kỹ Năng \u0026 Ngân Sách R13","col":3,"lane":"main","summary":"Bổ sung sổ tay khám phá sản phẩm và 12+1 chuyên gia dưới trần 3,500 token.","target_node_id":"mod-progressive-skills"},{"step_id":"st-5","label":"Trí Nhớ, Hologram, QC \u0026 Phát Hành","col":4,"lane":"main","summary":"Vận hành Working Memory 2 tầng, Hologram hai bề mặt, 13 cổng QC và đóng gói v2.5.0.","target_node_id":"mod-cli-and-state-peers"}],"edges":[{"from":"st-1","to":"st-2","label":"2-Axis Route"},{"from":"st-2","to":"st-3","label":"5-Part Policy"},{"from":"st-3","to":"st-4","label":"Lazy Handbooks"},{"from":"st-4","to":"st-5","label":"Verify \u0026 Ship v2.5.0"}]}},"mod-rules-and-soul":{"node_id":"mod-rules-and-soul","title":"Luật Gốc Hai Chiếc Mũ \u0026 Quy Tắc Nền (\u003c= 2,468 B)","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","view_group":"after","tech_stack":["Markdown","Python 3"],"natural_explanation":{"summary":"Cập nhật soul.md sang Hai Chiếc Mũ (giữ nguyên cặp thẻ luat-gon) và cô đọng AGENTS.md \u003c= 2,468 byte cho bộ điều phối 2 trục.","what_goes_where":"Đồng bộ giữa skills/tdq-deep/references/soul.md, plugins/tdq-workflow-agy/rules/AGENTS.md và tools/patches/agy_manifests.py.","why_it_exists":"Ngăn luật tối giản bóp nghẹt giai đoạn tư vấn sản phẩm mà không làm phình ngữ cảnh nền hay chậm tác vụ L0.","edge_cases":[]},"io_contract":{"inputs":["Quyết định duyệt đổi soul.md từ người dùng"],"outputs":["AGENTS.md \u003c= 2,468 B và khối Hai Chiếc Mũ tương thích Rust parser"],"side_effects":[]},"sources":[{"path":"skills/tdq-deep/references/soul.md","line":1,"end_line":175},{"path":"plugins/tdq-workflow-agy/rules/AGENTS.md","line":1,"end_line":22}],"reused_by":["flow-overview"]},"mod-progressive-skills":{"node_id":"mod-progressive-skills","title":"Sổ Tay Nạp Lười Đa Miền \u0026 Khóa Ngân Sách R13","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","view_group":"after","tech_stack":["Markdown","Tokenizer Lock"],"natural_explanation":{"summary":"Thêm product-discovery.md và expert-personas.md (\u003c= 2,800 token/tệp), nâng cấp 5 SKILL.md và tái khóa đồng bộ 3 bản token-budget.json.","what_goes_where":"Nằm trong skills/{tdq-deep,tdq-spec,tdq-plan,tdq-qc-report} và bản sao LF trong plugins/tdq-workflow-agy/skills.","why_it_exists":"Cung cấp phương pháp luận sâu cho cả 5 nhóm phần mềm lẫn 12+1 vai trò chuyên gia mà không tốn 1 byte Always-On.","edge_cases":[]},"io_contract":{"inputs":["Ống kính chuyên gia được chọn ở pha phân tích/đặc tả/nghiệm thu"],"outputs":["14 tệp tham chiếu đạt \u003c= 3,500 token và 0 lỗi i18n"],"side_effects":[]},"sources":[{"path":"skills/tdq-deep/SKILL.md","line":1,"end_line":30},{"path":"scripts/token_budget.py","line":1,"end_line":120}],"reused_by":["flow-overview"]},"mod-domain-persona-engine":{"node_id":"mod-domain-persona-engine","title":"Domain Engine v2, 12 Gói ASCII \u0026 Custom Persona Synthesizer","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","view_group":"after","tech_stack":["Rust","Python 3","JSON Schema v2"],"natural_explanation":{"summary":"Sửa lỗi rò âm tiết tiếng Việt bằng thuật toán cụm từ không chồng lấn (2+m), nhúng 12 gói chuyên gia chuẩn kèm alias research-rca và bộ tổng hợp vai trò động.","what_goes_where":"Triển khai song hành trong hooks/rust/tdq-dispatch/src/cli/scanners.rs, scripts/tdq_domains.py và 12 tệp defaults/domains/*.json.","why_it_exists":"Nâng độ chính xác định tuyến từ 2/10 lên 10/10 câu mẫu trong \u003c 15ms và cho phép nhập vai chuyên gia bất kỳ không giới hạn.","edge_cases":[]},"io_contract":{"inputs":["Câu lệnh tiếng Việt/Anh hoặc cờ --domain / --persona"],"outputs":["domain_id, active_persona, secondary_lenses và hợp đồng thực thi 5 phần"],"side_effects":[]},"sources":[{"path":"scripts/tdq_domains.py","line":1,"end_line":90},{"path":"hooks/rust/tdq-dispatch/src/cli/scanners.rs","line":889,"end_line":969}],"reused_by":["flow-overview"]},"mod-rust-hook-guards":{"node_id":"mod-rust-hook-guards","title":"Cổng Bảo Vệ Rust, Mở Khóa Tạo Tác \u0026 Giao Thức Hai Mũ","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","view_group":"after","tech_stack":["Rust"],"natural_explanation":{"summary":"Mở khóa an toàn \u003cbrain\u003e/*.html|md và scripts phân tích trong docs/tdq/artifacts/\u003cactive_slug\u003e/, gộp inject_steps+overwrite và khóa trực tiếp tệp Working Memory.","what_goes_where":"Cập nhật trong pre_tool_use.rs, session_start.rs, command_parser.rs, storage.rs và protocol.rs.","why_it_exists":"Cho phép chạy phân tích dữ liệu Python/SQL và vẽ widget tương tác mà vẫn khóa chặt thư mục mã nguồn sản phẩm src/.","edge_cases":[]},"io_contract":{"inputs":["Sự kiện PreToolUse / SessionStart và trạng thái phiên"],"outputs":["Quyết định cho phép/chặn O(1) kèm nhắc ngữ cảnh Hai Mũ không mất RTK"],"side_effects":[]},"sources":[{"path":"hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs","line":200,"end_line":420},{"path":"hooks/rust/tdq-dispatch/src/protocol.rs","line":314,"end_line":357}],"reused_by":["flow-overview"]},"mod-cli-and-state-peers":{"node_id":"mod-cli-and-state-peers","title":"Working Memory, Hologram Hai Bề Mặt, 13 Cổng QC \u0026 Đóng Gói v2.5.0","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","view_group":"after","tech_stack":["Rust","Python 3","HTML/CSS","Tailscale"],"natural_explanation":{"summary":"Xây dựng tdq memory 2 tầng, giữ ống kính khi escalate-to-build, sửa doc_lint R10-R20-6 đa miền, thêm --type hologram tương thích Tailscale và phát hành v2.5.0.","what_goes_where":"Trải qua state_cmd.rs, doc_lint_cmd.rs, tdq_memory.py, tdq_archify.py, tdq_doc_server.py, Master Registry và build_agy_plugin.py.","why_it_exists":"Hoàn thiện chu trình từ trí nhớ dự án, kiểm định chuyên ngành, hiển thị trực quan đến cài đặt thực tế cho người dùng.","edge_cases":[]},"io_contract":{"inputs":["Tạo tác phiên làm việc, dữ liệu hologram-data.json và 19 điểm phiên bản"],"outputs":["Trí nhớ đã lọc bí mật, báo cáo Hologram HTTP 200, Master Registry current và bản cài v2.5.0"],"side_effects":[]},"sources":[{"path":"hooks/rust/tdq-dispatch/src/cli/state_cmd.rs","line":2710,"end_line":2735},{"path":"hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs","line":1015,"end_line":1150},{"path":"tools/build_agy_plugin.py","line":530,"end_line":620}],"reused_by":["flow-overview"]}}}</script>
+<script id="tdq-portal-ui" type="application/json">{"brand":"Archify Drill-Down Portal","search_placeholder":"Tìm bước, node ID, symbol…","theme_toggle":"Sáng / Tối","flows_label":"Luồng gốc","home":"Tổng quan","level":"Tầng","fit":"Vừa khung","empty_hint":"Chọn một khối trên sơ đồ để xem giải thích tự nhiên và đi sâu.","summary":"Tóm tắt","what_goes_where":"Dữ liệu đi đâu","why_it_exists":"Vì sao tồn tại","edge_cases":"Trường hợp biên","io_title":"Hợp đồng Vào / Ra","inputs":"Đầu vào","outputs":"Đầu ra","side_effects":"Tác động phụ","mini_flow":"Sơ đồ bước con","sources":"Bằng chứng mã nguồn","used_in_prefix":"Dùng ở","used_in_suffix":"luồng","cycle_prefix":"↺ Quay về","cycle_desc":"Phát hiện chu trình quay lại nút đã mở; không sinh thêm tầng lặp.","cycle_jump":"Nhảy về tầng này","ev_planned":"Dự kiến (planned)","ev_working":"Mã hiện hành (working-tree)","ev_committed":"Đã chốt (committed)","no_results":"Không tìm thấy nút phù hợp","no_subflow":"Nút lá — không có tầng con sâu hơn.","tab_user":"Người dùng","tab_dev":"Dev","vg_all":"Tất cả","vg_before":"Trước","vg_after":"Sau","steps_unit":"bước","step_details":"Mô tả","drill_cta":"Đi sâu vào luồng bên trong →","tech_stack":"Công nghệ","algorithm":"Thuật toán","alg_steps":"Các bước","complexity":"Độ phức tạp","leaf_step_badge":"Bước lá","parent_context":"Thuộc luồng","no_dev_meta":"Chưa có siêu dữ liệu kỹ thuật bổ sung.","leaf_fallback":"Bước xử lý chi tiết trong luồng hiện tại."}</script>
+<script>window.__TDQ_ARCHIFY_REGISTRY__ = {"mode":"embedded","index":{"schema_version":"1.0","max_depth":4,"root_flows":["flow-overview"],"node_count":6,"cycles_detected":[],"nodes":[{"node_id":"flow-overview","title":"Triển khai Toàn diện Kiến trúc Đa Miền TDQ-JARVIS (v2.5.0)","depth":1,"node_kind":"flow_root","hydration_tier":"eager_l1_l2","evidence_kind":"planned","symbol_ref":"","sub_flow_slice_id":"slice-flow-overview","reused_by":["flow-overview"],"cache_status":"clean","span_binding":null,"has_subflow":true,"subflow_step_count":5,"view_group":"after","tech_stack":["Rust","Python 3","Markdown","Archify","Tailscale"]},{"node_id":"mod-cli-and-state-peers","title":"Working Memory, Hologram Hai Bề Mặt, 13 Cổng QC \u0026 Đóng Gói v2.5.0","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","symbol_ref":"","sub_flow_slice_id":null,"reused_by":["flow-overview"],"cache_status":"clean","span_binding":null,"has_subflow":false,"subflow_step_count":0,"view_group":"after","tech_stack":["Rust","Python 3","HTML/CSS","Tailscale"]},{"node_id":"mod-domain-persona-engine","title":"Domain Engine v2, 12 Gói ASCII \u0026 Custom Persona Synthesizer","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","symbol_ref":"","sub_flow_slice_id":null,"reused_by":["flow-overview"],"cache_status":"clean","span_binding":null,"has_subflow":false,"subflow_step_count":0,"view_group":"after","tech_stack":["Rust","Python 3","JSON Schema v2"]},{"node_id":"mod-progressive-skills","title":"Sổ Tay Nạp Lười Đa Miền \u0026 Khóa Ngân Sách R13","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","symbol_ref":"","sub_flow_slice_id":null,"reused_by":["flow-overview"],"cache_status":"clean","span_binding":null,"has_subflow":false,"subflow_step_count":0,"view_group":"after","tech_stack":["Markdown","Tokenizer Lock"]},{"node_id":"mod-rules-and-soul","title":"Luật Gốc Hai Chiếc Mũ \u0026 Quy Tắc Nền (\u003c= 2,468 B)","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","symbol_ref":"","sub_flow_slice_id":null,"reused_by":["flow-overview"],"cache_status":"clean","span_binding":null,"has_subflow":false,"subflow_step_count":0,"view_group":"after","tech_stack":["Markdown","Python 3"]},{"node_id":"mod-rust-hook-guards","title":"Cổng Bảo Vệ Rust, Mở Khóa Tạo Tác \u0026 Giao Thức Hai Mũ","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","symbol_ref":"","sub_flow_slice_id":null,"reused_by":["flow-overview"],"cache_status":"clean","span_binding":null,"has_subflow":false,"subflow_step_count":0,"view_group":"after","tech_stack":["Rust"]}]},"slices":{},"nodes":{"flow-overview":{"node_id":"flow-overview","title":"Triển khai Toàn diện Kiến trúc Đa Miền TDQ-JARVIS (v2.5.0)","depth":1,"node_kind":"flow_root","hydration_tier":"eager_l1_l2","evidence_kind":"planned","view_group":"after","tech_stack":["Rust","Python 3","Markdown","Archify","Tailscale"],"natural_explanation":{"summary":"Nâng cấp TDQ-Workflow lên trợ lý đa năng v2.5.0: Hai Chiếc Mũ (Tư vấn 360 độ -\u003e Code tinh gọn), 12+1 gói chuyên gia chuẩn O(1), Trí nhớ liên phiên 0-byte lúc nghỉ, Giao diện Hologram hai bề mặt và 13 cổng QC đa miền.","what_goes_where":"Kết nối 5 cụm kiến trúc từ luật gốc, sổ tay nạp lười, bộ định tuyến 12 miền, cổng bảo vệ Rust đến máy trạng thái, trí nhớ và Archify.","why_it_exists":"Khắc phục triệt để 17 bẫy mã nguồn (chia vụn âm tiết tiếng Việt, chặn biểu đồ tương tác, xóa mất vai trò chuyên gia khi vá lỗi) mà vẫn giữ quy tắc nền \u003c= 2,468 byte.","edge_cases":["L0 Fast Path giữ 0ms thủ tục trạng thái","Máy chủ Ubuntu từ xa offline được dự phòng minh bạch"]},"io_contract":{"inputs":["Yêu cầu lập trình, dữ liệu/định lượng, thiết kế, tra cứu, bảo mật hoặc câu gán vai trò"],"outputs":["Sản phẩm đã nghiệm thu theo 13 cổng QC + Hologram HTML hai bề mặt + bản cài v2.5.0"],"side_effects":[]},"sources":[{"path":"skills/tdq-deep/references/soul.md","line":1,"end_line":40},{"path":"plugins/tdq-workflow-agy/rules/AGENTS.md","line":1,"end_line":22}],"reused_by":["flow-overview"],"sub_flow":{"slice_id":"slice-flow-overview","max_cols":5,"steps":[{"step_id":"st-1","label":"Luật Gốc Hai Mũ \u0026 Quy Tắc Nền","col":0,"lane":"main","summary":"Tách mũ Tư vấn 360 độ khỏi mũ Tối giản mã nguồn trong \u003c= 2,468 byte.","target_node_id":"mod-rules-and-soul"},{"step_id":"st-2","label":"12+1 Chuyên Gia \u0026 Bộ Định Tuyến","col":1,"lane":"main","summary":"Chấm cụm từ không chồng lấn 10/10 câu mẫu và tự sinh khung chuyên gia động.","target_node_id":"mod-domain-persona-engine"},{"step_id":"st-3","label":"Cổng Bảo Vệ Rust \u0026 Giao Thức","col":2,"lane":"main","summary":"Mở khóa an toàn vùng tạo tác dữ liệu/widget hội thoại và bảo toàn RTK.","target_node_id":"mod-rust-hook-guards"},{"step_id":"st-4","label":"Sổ Tay Kỹ Năng \u0026 Ngân Sách R13","col":3,"lane":"main","summary":"Bổ sung sổ tay khám phá sản phẩm và 12+1 chuyên gia dưới trần 3,500 token.","target_node_id":"mod-progressive-skills"},{"step_id":"st-5","label":"Trí Nhớ, Hologram, QC \u0026 Phát Hành","col":4,"lane":"main","summary":"Vận hành Working Memory 2 tầng, Hologram hai bề mặt, 13 cổng QC và đóng gói v2.5.0.","target_node_id":"mod-cli-and-state-peers"}],"edges":[{"from":"st-1","to":"st-2","label":"2-Axis Route"},{"from":"st-2","to":"st-3","label":"5-Part Policy"},{"from":"st-3","to":"st-4","label":"Lazy Handbooks"},{"from":"st-4","to":"st-5","label":"Verify \u0026 Ship v2.5.0"}]}},"mod-rules-and-soul":{"node_id":"mod-rules-and-soul","title":"Luật Gốc Hai Chiếc Mũ \u0026 Quy Tắc Nền (\u003c= 2,468 B)","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","view_group":"after","tech_stack":["Markdown","Python 3"],"natural_explanation":{"summary":"Cập nhật soul.md sang Hai Chiếc Mũ (giữ nguyên cặp thẻ luat-gon) và cô đọng AGENTS.md \u003c= 2,468 byte cho bộ điều phối 2 trục.","what_goes_where":"Đồng bộ giữa skills/tdq-deep/references/soul.md, plugins/tdq-workflow-agy/rules/AGENTS.md và tools/patches/agy_manifests.py.","why_it_exists":"Ngăn luật tối giản bóp nghẹt giai đoạn tư vấn sản phẩm mà không làm phình ngữ cảnh nền hay chậm tác vụ L0.","edge_cases":[]},"io_contract":{"inputs":["Quyết định duyệt đổi soul.md từ người dùng"],"outputs":["AGENTS.md \u003c= 2,468 B và khối Hai Chiếc Mũ tương thích Rust parser"],"side_effects":[]},"sources":[{"path":"skills/tdq-deep/references/soul.md","line":1,"end_line":175},{"path":"plugins/tdq-workflow-agy/rules/AGENTS.md","line":1,"end_line":22}],"reused_by":["flow-overview"]},"mod-progressive-skills":{"node_id":"mod-progressive-skills","title":"Sổ Tay Nạp Lười Đa Miền \u0026 Khóa Ngân Sách R13","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","view_group":"after","tech_stack":["Markdown","Tokenizer Lock"],"natural_explanation":{"summary":"Thêm product-discovery.md và expert-personas.md (\u003c= 2,800 token/tệp), nâng cấp 5 SKILL.md và tái khóa đồng bộ 3 bản token-budget.json.","what_goes_where":"Nằm trong skills/{tdq-deep,tdq-spec,tdq-plan,tdq-qc-report} và bản sao LF trong plugins/tdq-workflow-agy/skills.","why_it_exists":"Cung cấp phương pháp luận sâu cho cả 5 nhóm phần mềm lẫn 12+1 vai trò chuyên gia mà không tốn 1 byte Always-On.","edge_cases":[]},"io_contract":{"inputs":["Ống kính chuyên gia được chọn ở pha phân tích/đặc tả/nghiệm thu"],"outputs":["14 tệp tham chiếu đạt \u003c= 3,500 token và 0 lỗi i18n"],"side_effects":[]},"sources":[{"path":"skills/tdq-deep/SKILL.md","line":1,"end_line":30},{"path":"scripts/token_budget.py","line":1,"end_line":120}],"reused_by":["flow-overview"]},"mod-domain-persona-engine":{"node_id":"mod-domain-persona-engine","title":"Domain Engine v2, 12 Gói ASCII \u0026 Custom Persona Synthesizer","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","view_group":"after","tech_stack":["Rust","Python 3","JSON Schema v2"],"natural_explanation":{"summary":"Sửa lỗi rò âm tiết tiếng Việt bằng thuật toán cụm từ không chồng lấn (2+m), nhúng 12 gói chuyên gia chuẩn kèm alias research-rca và bộ tổng hợp vai trò động.","what_goes_where":"Triển khai song hành trong hooks/rust/tdq-dispatch/src/cli/scanners.rs, scripts/tdq_domains.py và 12 tệp defaults/domains/*.json.","why_it_exists":"Nâng độ chính xác định tuyến từ 2/10 lên 10/10 câu mẫu trong \u003c 15ms và cho phép nhập vai chuyên gia bất kỳ không giới hạn.","edge_cases":[]},"io_contract":{"inputs":["Câu lệnh tiếng Việt/Anh hoặc cờ --domain / --persona"],"outputs":["domain_id, active_persona, secondary_lenses và hợp đồng thực thi 5 phần"],"side_effects":[]},"sources":[{"path":"scripts/tdq_domains.py","line":1,"end_line":90},{"path":"hooks/rust/tdq-dispatch/src/cli/scanners.rs","line":889,"end_line":969}],"reused_by":["flow-overview"]},"mod-rust-hook-guards":{"node_id":"mod-rust-hook-guards","title":"Cổng Bảo Vệ Rust, Mở Khóa Tạo Tác \u0026 Giao Thức Hai Mũ","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","view_group":"after","tech_stack":["Rust"],"natural_explanation":{"summary":"Mở khóa an toàn \u003cbrain\u003e/*.html|md và scripts phân tích trong docs/tdq/artifacts/\u003cactive_slug\u003e/, gộp inject_steps+overwrite và khóa trực tiếp tệp Working Memory.","what_goes_where":"Cập nhật trong pre_tool_use.rs, session_start.rs, command_parser.rs, storage.rs và protocol.rs.","why_it_exists":"Cho phép chạy phân tích dữ liệu Python/SQL và vẽ widget tương tác mà vẫn khóa chặt thư mục mã nguồn sản phẩm src/.","edge_cases":[]},"io_contract":{"inputs":["Sự kiện PreToolUse / SessionStart và trạng thái phiên"],"outputs":["Quyết định cho phép/chặn O(1) kèm nhắc ngữ cảnh Hai Mũ không mất RTK"],"side_effects":[]},"sources":[{"path":"hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs","line":200,"end_line":420},{"path":"hooks/rust/tdq-dispatch/src/protocol.rs","line":314,"end_line":357}],"reused_by":["flow-overview"]},"mod-cli-and-state-peers":{"node_id":"mod-cli-and-state-peers","title":"Working Memory, Hologram Hai Bề Mặt, 13 Cổng QC \u0026 Đóng Gói v2.5.0","depth":2,"node_kind":"decision_branch","hydration_tier":"eager_l1_l2","evidence_kind":"planned","view_group":"after","tech_stack":["Rust","Python 3","HTML/CSS","Tailscale"],"natural_explanation":{"summary":"Xây dựng tdq memory 2 tầng, giữ ống kính khi escalate-to-build, sửa doc_lint R10-R20-6 đa miền, thêm --type hologram tương thích Tailscale và phát hành v2.5.0.","what_goes_where":"Trải qua state_cmd.rs, doc_lint_cmd.rs, tdq_memory.py, tdq_archify.py, tdq_doc_server.py, Master Registry và build_agy_plugin.py.","why_it_exists":"Hoàn thiện chu trình từ trí nhớ dự án, kiểm định chuyên ngành, hiển thị trực quan đến cài đặt thực tế cho người dùng.","edge_cases":[]},"io_contract":{"inputs":["Tạo tác phiên làm việc, dữ liệu hologram-data.json và 19 điểm phiên bản"],"outputs":["Trí nhớ đã lọc bí mật, báo cáo Hologram HTTP 200, Master Registry current và bản cài v2.5.0"],"side_effects":[]},"sources":[{"path":"hooks/rust/tdq-dispatch/src/cli/state_cmd.rs","line":2710,"end_line":2735},{"path":"hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs","line":1015,"end_line":1150},{"path":"tools/build_agy_plugin.py","line":530,"end_line":620}],"reused_by":["flow-overview"]}}};</script>
+<script>
+(function () {
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  }
+  function svgEl(tag, attrs) {
+    var n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, String(attrs[k])); });
+    return n;
+  }
+  function clipChars(text, limit) {
+    var chars = Array.from(String(text || ""));
+    return chars.length > limit ? chars.slice(0, limit - 1).join("") + "…" : chars.join("");
+  }
+  function wrapLabel(text, maxChars, maxLines) {
+    maxChars = maxChars || 24;
+    maxLines = maxLines || 2;
+    var clean = String(text || "").trim().replace(/\s+/g, " ");
+    if (!clean) return [""];
+    var words = clean.split(" ");
+    var lines = [];
+    var curr = "";
+    function cut(s) {
+      var chars = Array.from(String(s || ""));
+      return chars.length > maxChars ? chars.slice(0, maxChars - 1).join("") + "…" : chars.join("");
+    }
+    for (var i = 0; i < words.length; i += 1) {
+      var w = words[i];
+      var cand = curr ? curr + " " + w : w;
+      if (Array.from(cand).length <= maxChars) { curr = cand; continue; }
+      if (curr) {
+        lines.push(curr);
+        if (lines.length === maxLines - 1) {
+          lines.push(cut(words.slice(i).join(" ")));
+          return lines;
+        }
+        curr = w;
+      } else {
+        lines.push(cut(w));
+        if (lines.length === maxLines) return lines;
+        curr = "";
+      }
+    }
+    if (curr && lines.length < maxLines) lines.push(curr);
+    return lines.length ? lines : [clean];
+  }
+
+  var bootNode = document.getElementById("tdq-portal-bootstrap");
+  var boot = bootNode ? JSON.parse(bootNode.textContent || "{}") : {};
+  var uiNode = document.getElementById("tdq-portal-ui");
+  var UI = uiNode ? JSON.parse(uiNode.textContent || "{}") : {};
+  var bundle = window.__TDQ_ARCHIFY_REGISTRY__ || null;
+  var index = (boot.index && boot.index.nodes ? boot.index : null) || (bundle && bundle.index) || { root_flows: [], nodes: [], cycles_detected: [] };
+  var state = {
+    index: index,
+    indexMap: {},
+    nodeCache: Object.assign({}, (bundle && bundle.nodes) || {}, boot.nodes || {}),
+    sliceCache: Object.assign({}, boot.slices || {}),
+    breadcrumb: [],
+    activeId: null,
+    activeLeafStep: null,
+    activeNode: null,
+    mountedOwnerId: null,
+    drawerTab: "user",
+    viewGroup: "all",
+    zoom: 1,
+  };
+  (index.nodes || []).forEach(function (entry) { state.indexMap[entry.node_id] = entry; });
+  var isFileProto = typeof window !== "undefined" && window.location && window.location.protocol === "file:";
+  var isEmbedded = boot.mode === "embedded";
+  var stage = document.getElementById("portal-svg-stage");
+  var miniBox = document.getElementById("drawer-mini-flow");
+
+  function setTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme);
+    try { localStorage.setItem("archify-portal-theme", theme); } catch (_) {}
+  }
+  (function initTheme() {
+    var saved = null;
+    try { saved = localStorage.getItem("archify-portal-theme"); } catch (_) {}
+    if (saved !== "light" && saved !== "dark") {
+      saved = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    }
+    setTheme(saved);
+  })();
+  document.getElementById("portal-theme-btn").addEventListener("click", function () {
+    var curr = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+    setTheme(curr === "light" ? "dark" : "light");
+  });
+
+  function setDrawerTab(tab) {
+    state.drawerTab = tab === "dev" ? "dev" : "user";
+    var isUser = state.drawerTab === "user";
+    document.querySelectorAll("#drawer-tabs [data-drawer-tab]").forEach(function (btn) {
+      var active = btn.getAttribute("data-drawer-tab") === state.drawerTab;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    document.getElementById("drawer-panel-user").hidden = !isUser;
+    document.getElementById("drawer-panel-dev").hidden = isUser;
+  }
+  document.getElementById("drawer-tabs").addEventListener("click", function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest("[data-drawer-tab]") : null;
+    if (btn) setDrawerTab(btn.getAttribute("data-drawer-tab"));
+  });
+
+  function applyZoom() {
+    stage.style.transform = "scale(" + state.zoom.toFixed(2) + ")";
+    document.getElementById("portal-zoom-pct").textContent = Math.round(state.zoom * 100) + "%";
+  }
+  document.getElementById("portal-zoom-out").addEventListener("click", function () { state.zoom = Math.max(0.5, state.zoom - 0.15); applyZoom(); });
+  document.getElementById("portal-zoom-in").addEventListener("click", function () { state.zoom = Math.min(2.2, state.zoom + 0.15); applyZoom(); });
+  document.getElementById("portal-zoom-reset").addEventListener("click", function () { state.zoom = 1; applyZoom(); });
+
+  function bundleRef() { return window.__TDQ_ARCHIFY_REGISTRY__ || bundle; }
+
+  async function loadNode(nodeId) {
+    if (state.nodeCache[nodeId]) return state.nodeCache[nodeId];
+    var b = bundleRef();
+    if ((isFileProto || isEmbedded) && b && b.nodes && b.nodes[nodeId]) {
+      state.nodeCache[nodeId] = b.nodes[nodeId];
+      return state.nodeCache[nodeId];
+    }
+    var knownInIndex = !Object.keys(state.indexMap).length || Boolean(state.indexMap[nodeId]);
+    if (!isFileProto && !isEmbedded && knownInIndex && typeof fetch === "function") {
+      try {
+        var r = await fetch("nodes/" + encodeURIComponent(nodeId) + ".json");
+        if (r.ok) {
+          var parsed = await r.json();
+          state.nodeCache[nodeId] = parsed;
+          return parsed;
+        }
+      } catch (_) {}
+    }
+    if (b && b.nodes && b.nodes[nodeId]) {
+      state.nodeCache[nodeId] = b.nodes[nodeId];
+      return state.nodeCache[nodeId];
+    }
+    return state.indexMap[nodeId] || null;
+  }
+
+  async function loadSlice(sliceId) {
+    if (!sliceId) return null;
+    if (state.sliceCache[sliceId]) return state.sliceCache[sliceId];
+    var b = bundleRef();
+    if ((isFileProto || isEmbedded) && b && b.slices && b.slices[sliceId]) {
+      state.sliceCache[sliceId] = b.slices[sliceId];
+      return state.sliceCache[sliceId];
+    }
+    if (!isFileProto && !isEmbedded && typeof fetch === "function") {
+      try {
+        var r = await fetch("slices/" + encodeURIComponent(sliceId) + ".svg");
+        if (r.ok) {
+          var txt = await r.text();
+          state.sliceCache[sliceId] = txt;
+          return txt;
+        }
+      } catch (_) {}
+    }
+    if (b && b.slices && b.slices[sliceId]) {
+      state.sliceCache[sliceId] = b.slices[sliceId];
+      return state.sliceCache[sliceId];
+    }
+    return null;
+  }
+
+  function sanitizeSvg(markup) {
+    var tpl = document.createElement("template");
+    tpl.innerHTML = String(markup || "");
+    var svg = tpl.content.querySelector("svg");
+    if (!svg) return null;
+    svg.querySelectorAll("script,foreignObject").forEach(function (n) { n.remove(); });
+    svg.querySelectorAll("*").forEach(function (n) {
+      Array.prototype.slice.call(n.attributes).forEach(function (a) {
+        var nm = a.name.toLowerCase();
+        if (nm.indexOf("on") === 0 || (a.value || "").trim().toLowerCase().indexOf("javascript:") === 0) {
+          n.removeAttribute(a.name);
+        }
+      });
+    });
+    return svg;
+  }
+
+  function computeEdgeGeom(p1, p2, cardW, cardH, colPitch) {
+    var x1 = p1.x + cardW;
+    var y1 = p1.y + cardH / 2;
+    var x2 = p2.x;
+    var y2 = p2.y + cardH / 2;
+    if (p2.x === p1.x && p2.y !== p1.y) {
+      var sx = p1.x + cardW / 2;
+      var sy = p2.y > p1.y ? p1.y + cardH : p1.y;
+      var ey = p2.y > p1.y ? p2.y : p2.y + cardH;
+      return { d: "M " + sx + " " + sy + " L " + sx + " " + ey, mx: sx, my: (sy + ey) / 2, bottom: Math.max(sy, ey) };
+    }
+    if (p2.x < p1.x) {
+      var bx1 = p1.x + cardW / 2;
+      var by1 = p1.y + cardH;
+      var bx2 = p2.x + cardW / 2;
+      var by2 = p2.y + cardH;
+      var bowY = Math.max(p1.y, p2.y) + cardH + 26;
+      return {
+        d: "M " + bx1 + " " + by1 + " C " + bx1 + " " + bowY + ", " + bx2 + " " + bowY + ", " + bx2 + " " + by2,
+        mx: (bx1 + bx2) / 2, my: bowY - 4, bottom: bowY + 14,
+      };
+    }
+    if (p2.y === p1.y && p2.x - p1.x > colPitch + 4) {
+      var jx1 = p1.x + cardW - 24;
+      var jy1 = p1.y;
+      var jx2 = p2.x + 24;
+      var arcY = Math.max(8, p1.y - 22);
+      return {
+        d: "M " + jx1 + " " + jy1 + " Q " + ((jx1 + jx2) / 2) + " " + arcY + " " + jx2 + " " + p2.y,
+        mx: (jx1 + jx2) / 2, my: arcY + 4, bottom: p1.y + cardH,
+      };
+    }
+    if (p2.y !== p1.y && p2.x - p1.x > colPitch + 4) {
+      var tx = p2.x + cardW / 2;
+      var ty = p2.y > p1.y ? p2.y : p2.y + cardH;
+      var cy2 = y1 + (ty - y1) * 0.25;
+      return {
+        d: "M " + x1 + " " + y1 + " C " + tx + " " + y1 + ", " + tx + " " + cy2 + ", " + tx + " " + ty,
+        mx: x1 + (tx - x1) * 0.62, my: y1 - 12, bottom: Math.max(p1.y, p2.y) + cardH,
+      };
+    }
+    if (p2.y !== p1.y) {
+      var midX = (x1 + x2) / 2;
+      return {
+        d: "M " + x1 + " " + y1 + " C " + midX + " " + y1 + ", " + midX + " " + y2 + ", " + x2 + " " + y2,
+        mx: midX, my: (y1 + y2) / 2, bottom: Math.max(p1.y, p2.y) + cardH,
+      };
+    }
+    return { d: "M " + x1 + " " + y1 + " L " + x2 + " " + y2, mx: (x1 + x2) / 2, my: y1 - 13, bottom: p1.y + cardH };
+  }
+
+  function buildSubflowSvg(node, highlightId) {
+    var sf = node && node.sub_flow;
+    if (!sf || !Array.isArray(sf.steps) || !sf.steps.length) return null;
+    var CARD_W = 220;
+    var CARD_H = 84;
+    var COL_PITCH = 268;
+    var ROW_PITCH = 116;
+    var PAD = 24;
+    var laneIdx = { main: 0, branch: 1, error: 2 };
+    var pos = {};
+    var stepMap = {};
+    var occupied = {};
+    var maxCol = 0;
+    var maxRow = 0;
+    sf.steps.forEach(function (st, idx) {
+      var col = typeof st.col === "number" ? st.col : idx;
+      var row = Object.prototype.hasOwnProperty.call(laneIdx, st.lane) ? laneIdx[st.lane] : 0;
+      while (occupied[col + ":" + row]) row += 1;
+      occupied[col + ":" + row] = true;
+      pos[st.step_id] = { x: PAD + col * COL_PITCH, y: PAD + row * ROW_PITCH };
+      stepMap[st.step_id] = st;
+      if (col > maxCol) maxCol = col;
+      if (row > maxRow) maxRow = row;
+    });
+    var w = Math.max(460, PAD * 2 + maxCol * COL_PITCH + CARD_W);
+    var h = Math.max(150, PAD * 2 + maxRow * ROW_PITCH + CARD_H + 12);
+    var svg = svgEl("svg", { viewBox: "0 0 " + w + " " + h, role: "img" });
+    var edgePills = [];
+    (sf.edges || []).forEach(function (ed) {
+      var p1 = pos[ed.from];
+      var p2 = pos[ed.to];
+      if (!p1 || !p2) return;
+      var geom = computeEdgeGeom(p1, p2, CARD_W, CARD_H, COL_PITCH);
+      if (geom.bottom + 14 > h) {
+        h = Math.ceil(geom.bottom + 14);
+        svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+      }
+      var fromSt = stepMap[ed.from];
+      var toSt = stepMap[ed.to];
+      var isAlt = (toSt && (toSt.lane === "branch" || toSt.lane === "error")) || (fromSt && (fromSt.lane === "branch" || fromSt.lane === "error"));
+      var eCls = (toSt && toSt.lane === "error") ? "a-security" : (isAlt ? "a-dashed" : "a-emphasis");
+      var pathAttrs = { d: geom.d, class: eCls, "stroke-width": 1.8, fill: "none", "marker-end": "url(#tdq-arrow)" };
+      if (isAlt) pathAttrs["stroke-dasharray"] = "5 3";
+      svg.appendChild(svgEl("path", pathAttrs));
+      if (ed.label && String(ed.label).trim()) {
+        edgePills.push({ mx: geom.mx, my: geom.my, label: clipChars(String(ed.label).trim(), 24) });
+      }
+    });
+
+    sf.steps.forEach(function (st) {
+      var p = pos[st.step_id];
+      var attrs = { tabindex: 0, role: "button", class: "portal-step-card" };
+      if (st.cycle_back_to) {
+        attrs["data-cycle-back"] = st.cycle_back_to;
+      } else if (st.target_node_id) {
+        attrs["data-node-id"] = st.target_node_id;
+      } else {
+        attrs["data-leaf-step-id"] = st.step_id;
+        attrs["data-owner-node-id"] = node.node_id;
+      }
+      var cls = st.lane === "error" ? "c-security" : (st.lane === "branch" ? "c-cloud" : "c-backend");
+      var g = svgEl("g", attrs);
+      if (highlightId && st.target_node_id === highlightId) g.classList.add("portal-selected");
+      if (state.activeLeafStep && !st.target_node_id && st.step_id === state.activeLeafStep) g.classList.add("portal-selected");
+      g.appendChild(svgEl("rect", { x: p.x, y: p.y, width: CARD_W, height: CARD_H, rx: 10, class: cls, "stroke-width": 1.6 }));
+
+      var titleLines = wrapLabel((st.cycle_back_to ? "↺ " : "") + (st.label || st.step_id), 24, 2);
+      var baseY = titleLines.length === 1 ? p.y + 31 : p.y + 24;
+      titleLines.forEach(function (ln, li) {
+        var t = svgEl("text", { x: p.x + 12, y: baseY + li * 16, class: "t-primary", "font-size": 12, "font-weight": 600 });
+        t.textContent = ln;
+        g.appendChild(t);
+      });
+
+      var targetNode = st.target_node_id ? (state.nodeCache[st.target_node_id] || state.indexMap[st.target_node_id] || null) : null;
+      var techTxt = st.tech_badge || "";
+      if (!techTxt && targetNode) {
+        if (Array.isArray(targetNode.tech_stack) && targetNode.tech_stack.length) techTxt = String(targetNode.tech_stack[0]);
+        else if (targetNode.subtitle) techTxt = String(targetNode.subtitle);
+      }
+      if (techTxt) {
+        var shortTech = clipChars(techTxt, 15);
+        var tw = Math.min(108, Math.max(40, Array.from(shortTech).length * 6.2 + 12));
+        g.appendChild(svgEl("rect", { x: p.x + 10, y: p.y + 57, width: tw.toFixed(1), height: 18, rx: 5, class: "c-tech-pill" }));
+        var tt = svgEl("text", { x: p.x + 16, y: p.y + 69.5, class: "t-muted", "font-size": 10 });
+        tt.textContent = shortTech;
+        g.appendChild(tt);
+      }
+
+      var childSteps = 0;
+      if (targetNode) {
+        if (targetNode.sub_flow && Array.isArray(targetNode.sub_flow.steps)) childSteps = targetNode.sub_flow.steps.length;
+        else if (typeof targetNode.subflow_step_count === "number") childSteps = targetNode.subflow_step_count;
+      }
+      var isDrill = childSteps > 0;
+      var pillTxt = isDrill ? ("▶ " + childSteps + " " + (UI.steps_unit || "steps")) : ("i " + (UI.step_details || "Details"));
+      var pw = Math.min(92, Math.max(54, Array.from(pillTxt).length * 6.1 + 14));
+      var px = p.x + CARD_W - pw - 10;
+      g.appendChild(svgEl("rect", { x: px.toFixed(1), y: p.y + 57, width: pw.toFixed(1), height: 18, rx: 9, class: isDrill ? "c-drill-pill" : "c-info-pill" }));
+      var pt = svgEl("text", { x: (px + pw / 2).toFixed(1), y: p.y + 69.5, class: isDrill ? "t-drill-pill" : "t-muted", "font-size": 10, "text-anchor": "middle" });
+      pt.textContent = pillTxt;
+      g.appendChild(pt);
+      svg.appendChild(g);
+    });
+
+    edgePills.forEach(function (ep) {
+      var pw = Math.max(44, Array.from(ep.label).length * 6.2 + 14);
+      var eg = svgEl("g", { class: "edge-label-pill" });
+      eg.appendChild(svgEl("rect", { x: (ep.mx - pw / 2).toFixed(1), y: (ep.my - 9).toFixed(1), width: pw.toFixed(1), height: 18, rx: 9, class: "c-edge-pill" }));
+      var et = svgEl("text", { x: ep.mx.toFixed(1), y: (ep.my + 3.5).toFixed(1), class: "t-edge-pill", "font-size": 10, "text-anchor": "middle" });
+      et.textContent = ep.label;
+      eg.appendChild(et);
+      svg.appendChild(eg);
+    });
+    return svg;
+  }
+
+  function highlightStageNode(nodeId, leafStepId) {
+    stage.querySelectorAll("[data-node-id]").forEach(function (elNode) {
+      elNode.classList.toggle("portal-selected", Boolean(nodeId) && elNode.getAttribute("data-node-id") === nodeId);
+    });
+    stage.querySelectorAll("[data-leaf-step-id]").forEach(function (elLeaf) {
+      elLeaf.classList.toggle("portal-selected", Boolean(leafStepId) && elLeaf.getAttribute("data-leaf-step-id") === leafStepId);
+    });
+  }
+
+  function showCycleAnchor(targetId, label, targetIdx) {
+    var box = document.getElementById("portal-cycle-banner");
+    box.replaceChildren();
+    box.hidden = false;
+    var lvl = targetIdx >= 0 ? " (" + UI.level + " " + (targetIdx + 1) + ")" : "";
+    var titleEl = el("strong", "", UI.cycle_prefix + ' "' + (label || targetId) + '"' + lvl);
+    var descEl = el("div", "", UI.cycle_desc);
+    var btn = el("button", "portal-btn active", UI.cycle_jump);
+    btn.type = "button";
+    btn.addEventListener("click", function () {
+      box.hidden = true;
+      if (targetIdx >= 0) jumpToBreadcrumb(targetIdx);
+      else selectNode(targetId, { replaceAll: true });
+    });
+    box.appendChild(titleEl);
+    box.appendChild(descEl);
+    box.appendChild(btn);
+  }
+
+  function hideCycleAnchor() {
+    var box = document.getElementById("portal-cycle-banner");
+    box.hidden = true;
+    box.replaceChildren();
+  }
+
+  function getAllRootIds() {
+    return (state.index.root_flows || []).length
+      ? state.index.root_flows
+      : (state.index.nodes[0] ? [state.index.nodes[0].node_id] : []);
+  }
+
+  function getVisibleRootIds() {
+    var allRoots = getAllRootIds();
+    if (state.viewGroup === "all") return allRoots;
+    var filtered = allRoots.filter(function (rid) {
+      var entry = state.indexMap[rid] || state.nodeCache[rid] || {};
+      var vg = entry.view_group || "both";
+      return vg === "both" || vg === state.viewGroup;
+    });
+    return filtered.length ? filtered : allRoots;
+  }
+
+  function renderViewGroups() {
+    var box = document.getElementById("portal-view-groups");
+    if (!box) return;
+    var nodesList = state.index.nodes || [];
+    var hasBefore = nodesList.some(function (n) { return n.view_group === "before"; });
+    var hasAfter = nodesList.some(function (n) { return n.view_group === "after"; });
+    if (!(hasBefore && hasAfter)) { box.hidden = true; box.replaceChildren(); return; }
+    box.hidden = false;
+    box.replaceChildren();
+    [["all", UI.vg_all || "All"], ["before", UI.vg_before || "Before"], ["after", UI.vg_after || "After"]].forEach(function (pair) {
+      var b = el("button", "portal-btn", pair[1]);
+      b.type = "button";
+      b.setAttribute("data-view-group", pair[0]);
+      if (state.viewGroup === pair[0]) b.classList.add("active");
+      b.addEventListener("click", function () {
+        state.viewGroup = pair[0];
+        renderViewGroups();
+        var visible = getVisibleRootIds();
+        if (visible.length) selectNode(visible[0], { replaceAll: true });
+      });
+      box.appendChild(b);
+    });
+  }
+
+  function renderFlowsAndCrumbs() {
+    renderViewGroups();
+    var flowsBox = document.getElementById("portal-flows");
+    flowsBox.replaceChildren();
+    getVisibleRootIds().forEach(function (rid) {
+      var entry = state.indexMap[rid];
+      var b = el("button", "portal-btn", entry ? entry.title : rid);
+      b.type = "button";
+      if (state.breadcrumb[0] && state.breadcrumb[0].nodeId === rid) b.classList.add("active");
+      b.addEventListener("click", function () { selectNode(rid, { replaceAll: true }); });
+      flowsBox.appendChild(b);
+    });
+    var crumbsBox = document.getElementById("portal-breadcrumb");
+    crumbsBox.replaceChildren();
+    var homeBtn = el("button", "portal-btn", UI.home);
+    homeBtn.type = "button";
+    homeBtn.addEventListener("click", function () {
+      if (state.breadcrumb.length) jumpToBreadcrumb(0);
+    });
+    crumbsBox.appendChild(homeBtn);
+    state.breadcrumb.forEach(function (crumb, idx) {
+      crumbsBox.appendChild(el("span", "portal-crumb-sep", "›"));
+      var cBtn = el("button", "portal-btn", UI.level + " " + (idx + 1) + ": " + crumb.title);
+      cBtn.type = "button";
+      if (idx === state.breadcrumb.length - 1) cBtn.classList.add("active");
+      cBtn.addEventListener("click", function () { jumpToBreadcrumb(idx); });
+      crumbsBox.appendChild(cBtn);
+    });
+  }
+
+  function appendList(parent, label, items) {
+    if (!items || !items.length) return;
+    var p = el("div", "drawer-kv");
+    p.appendChild(el("b", "", label + ": "));
+    parent.appendChild(p);
+    var ul = el("ul", "drawer-list");
+    items.forEach(function (it) { ul.appendChild(el("li", "", it)); });
+    parent.appendChild(ul);
+  }
+
+  function renderDevTab(node, extraTech) {
+    var techEl = document.getElementById("drawer-tech");
+    var algEl = document.getElementById("drawer-algorithm");
+    var ioEl = document.getElementById("drawer-io");
+    var srcEl = document.getElementById("drawer-sources");
+    techEl.replaceChildren();
+    algEl.replaceChildren();
+    ioEl.replaceChildren();
+    srcEl.replaceChildren();
+    var anyDev = false;
+
+    var stack = Array.isArray(node && node.tech_stack) && node.tech_stack.length ? node.tech_stack : (extraTech || []);
+    if (stack.length) {
+      anyDev = true;
+      techEl.hidden = false;
+      techEl.appendChild(el("h3", "", UI.tech_stack || "Tech Stack"));
+      var row = el("div", "badge-row");
+      stack.forEach(function (item) { row.appendChild(el("span", "tech-chip", item)); });
+      techEl.appendChild(row);
+    } else {
+      techEl.hidden = true;
+    }
+
+    var alg = node && node.algorithm;
+    if (typeof alg === "string" && alg.trim()) {
+      anyDev = true;
+      algEl.hidden = false;
+      algEl.appendChild(el("h3", "", UI.algorithm || "Algorithm"));
+      algEl.appendChild(el("p", "drawer-kv", alg));
+    } else if (alg && typeof alg === "object" && (alg.summary || alg.complexity || (Array.isArray(alg.steps) && alg.steps.length))) {
+      anyDev = true;
+      algEl.hidden = false;
+      algEl.appendChild(el("h3", "", UI.algorithm || "Algorithm"));
+      if (alg.summary) algEl.appendChild(el("p", "drawer-kv", alg.summary));
+      if (alg.complexity) {
+        var cp = el("p", "drawer-kv");
+        cp.appendChild(el("b", "", (UI.complexity || "Complexity") + ": "));
+        cp.appendChild(el("span", "source-chip", alg.complexity));
+        algEl.appendChild(cp);
+      }
+      appendList(algEl, UI.alg_steps || "Steps", alg.steps);
+    } else {
+      algEl.hidden = true;
+    }
+
+    var io = (node && node.io_contract) || {};
+    var hasIo = Boolean((io.inputs && io.inputs.length) || (io.outputs && io.outputs.length) || (io.side_effects && io.side_effects.length));
+    ioEl.appendChild(el("h3", "", UI.io_title));
+    if (hasIo) {
+      anyDev = true;
+      appendList(ioEl, UI.inputs, io.inputs);
+      appendList(ioEl, UI.outputs, io.outputs);
+      appendList(ioEl, UI.side_effects, io.side_effects);
+    }
+
+    ((node && node.sources) || []).forEach(function (src) {
+      anyDev = true;
+      var rng = src.end_line && src.end_line !== src.line ? src.line + "-" + src.end_line : String(src.line);
+      srcEl.appendChild(el("span", "source-chip", src.path + ":" + rng));
+    });
+    if (node && node.fingerprint && node.fingerprint.symbol_ref) {
+      anyDev = true;
+      srcEl.appendChild(el("span", "source-chip", node.fingerprint.symbol_ref));
+    } else if (node && node.symbol_ref) {
+      anyDev = true;
+      srcEl.appendChild(el("span", "source-chip", node.symbol_ref));
+    }
+    if (!anyDev) {
+      techEl.hidden = false;
+      techEl.appendChild(el("p", "drawer-kv", UI.no_dev_meta || "No additional technical metadata."));
+    }
+  }
+
+  function updateDrillCta(node) {
+    var wrap = document.getElementById("drawer-drill-wrap");
+    var steps = node && node.sub_flow && Array.isArray(node.sub_flow.steps) ? node.sub_flow.steps : [];
+    var hasDrillTarget = steps.some(function (st) { return Boolean(st.target_node_id && !st.cycle_back_to); });
+    var canDrill = Boolean(steps.length && (state.mountedOwnerId !== node.node_id || hasDrillTarget));
+    wrap.hidden = !canDrill;
+  }
+
+  document.getElementById("drawer-drill-btn").addEventListener("click", function () {
+    var node = state.activeNode;
+    if (!node || !node.sub_flow || !Array.isArray(node.sub_flow.steps) || !node.sub_flow.steps.length) return;
+    if (state.mountedOwnerId !== node.node_id) {
+      selectNode(node.node_id, { fromSubFlowStep: false });
+      return;
+    }
+    var nextStep = node.sub_flow.steps.find(function (st) { return Boolean(st.target_node_id && !st.cycle_back_to); });
+    if (nextStep && nextStep.target_node_id) {
+      selectNode(nextStep.target_node_id, { fromSubFlowStep: true });
+    } else {
+      selectLeafStep(node.node_id, node.sub_flow.steps[0].step_id);
+    }
+  });
+
+  function renderDrawer(node, domFallback) {
+    state.activeNode = node || null;
+    document.getElementById("portal-empty").hidden = true;
+    var titleEl = document.getElementById("drawer-title");
+    var badgesEl = document.getElementById("drawer-badges");
+    var expEl = document.getElementById("drawer-explanation");
+    badgesEl.replaceChildren();
+    expEl.replaceChildren();
+    miniBox.replaceChildren();
+
+    if (!node) {
+      titleEl.textContent = (domFallback && domFallback.label) || state.activeId || "";
+      badgesEl.appendChild(el("span", "badge badge-working", UI.leaf_step_badge || "Step"));
+      if (domFallback && domFallback.sublabel) expEl.appendChild(el("p", "drawer-kv", domFallback.sublabel));
+      var parentNode = state.mountedOwnerId ? state.nodeCache[state.mountedOwnerId] : null;
+      if (parentNode && parentNode.natural_explanation && parentNode.natural_explanation.summary) {
+        var pParent = el("p", "drawer-kv");
+        pParent.appendChild(el("b", "", (UI.parent_context || "Parent flow") + ": "));
+        pParent.appendChild(document.createTextNode(parentNode.title + " — " + parentNode.natural_explanation.summary));
+        expEl.appendChild(pParent);
+      }
+      miniBox.appendChild(el("span", "", UI.no_subflow));
+      document.getElementById("drawer-drill-wrap").hidden = true;
+      renderDevTab(parentNode || null, []);
+      setDrawerTab(state.drawerTab);
+      return;
+    }
+    titleEl.textContent = node.title || node.node_id;
+    var ev = node.evidence_kind || "working-tree";
+    var evCls = ev === "planned" ? "badge-planned" : (ev === "committed" ? "badge-committed" : "badge-working");
+    var evTxt = ev === "planned" ? UI.ev_planned : (ev === "committed" ? UI.ev_committed : UI.ev_working);
+    badgesEl.appendChild(el("span", "badge " + evCls, evTxt));
+    if (node.node_kind) badgesEl.appendChild(el("span", "badge", node.node_kind));
+    var reused = Array.isArray(node.reused_by) ? node.reused_by : [];
+    if (reused.length) {
+      badgesEl.appendChild(el("span", "badge badge-reuse", UI.used_in_prefix + " " + reused.length + " " + UI.used_in_suffix + " (" + reused.join(", ") + ")"));
+    }
+    var ne = node.natural_explanation || {};
+    [["summary", UI.summary], ["what_goes_where", UI.what_goes_where], ["why_it_exists", UI.why_it_exists]].forEach(function (pair) {
+      if (!ne[pair[0]]) return;
+      var line = el("p", "drawer-kv");
+      line.appendChild(el("b", "", pair[1] + ": "));
+      line.appendChild(document.createTextNode(String(ne[pair[0]])));
+      expEl.appendChild(line);
+    });
+    appendList(expEl, UI.edge_cases, ne.edge_cases);
+    var sfSvg = buildSubflowSvg(node, null);
+    if (sfSvg) miniBox.appendChild(sfSvg);
+    else miniBox.appendChild(el("span", "", UI.no_subflow));
+    updateDrillCta(node);
+    renderDevTab(node, []);
+    setDrawerTab(state.drawerTab);
+  }
+
+  async function selectLeafStep(ownerId, stepId) {
+    hideCycleAnchor();
+    var owner = ownerId ? await loadNode(ownerId) : null;
+    var steps = owner && owner.sub_flow && Array.isArray(owner.sub_flow.steps) ? owner.sub_flow.steps : [];
+    var st = steps.find(function (item) { return item.step_id === stepId; });
+    if (!st) return;
+    state.activeLeafStep = stepId;
+    state.activeNode = null;
+    highlightStageNode(null, stepId);
+    document.getElementById("portal-empty").hidden = true;
+    document.getElementById("drawer-title").textContent = st.label || st.step_id;
+    var badgesEl = document.getElementById("drawer-badges");
+    badgesEl.replaceChildren();
+    badgesEl.appendChild(el("span", "badge badge-working", UI.leaf_step_badge || "Leaf step"));
+    if (st.tech_badge) badgesEl.appendChild(el("span", "tech-chip", st.tech_badge));
+    if (st.lane) badgesEl.appendChild(el("span", "badge", st.lane));
+
+    var expEl = document.getElementById("drawer-explanation");
+    expEl.replaceChildren();
+    var sumTxt = st.summary || (owner && owner.natural_explanation && owner.natural_explanation.summary) || UI.leaf_fallback;
+    var pSum = el("p", "drawer-kv");
+    pSum.appendChild(el("b", "", UI.summary + ": "));
+    pSum.appendChild(document.createTextNode(String(sumTxt)));
+    expEl.appendChild(pSum);
+    var crumbPath = state.breadcrumb.map(function (b) { return b.title; }).join(" › ");
+    var pCtx = el("p", "drawer-kv");
+    pCtx.appendChild(el("b", "", (UI.parent_context || "Parent flow") + ": "));
+    pCtx.appendChild(document.createTextNode((owner && owner.title) || crumbPath || ownerId || ""));
+    expEl.appendChild(pCtx);
+
+    document.getElementById("drawer-drill-wrap").hidden = true;
+    miniBox.replaceChildren();
+    miniBox.appendChild(el("span", "", UI.no_subflow));
+    renderDevTab(owner, st.tech_badge ? [st.tech_badge] : []);
+    setDrawerTab(state.drawerTab);
+  }
+
+  async function mountActiveStage(highlightId) {
+    var ownerCrumb = null;
+    for (var i = state.breadcrumb.length - 1; i >= 0; i -= 1) {
+      if (state.breadcrumb[i].hasChild) { ownerCrumb = state.breadcrumb[i]; break; }
+    }
+    if (!ownerCrumb) ownerCrumb = state.breadcrumb[0];
+    if (!ownerCrumb) return;
+    state.mountedOwnerId = ownerCrumb.nodeId;
+    var ownerNode = await loadNode(ownerCrumb.nodeId);
+    var hasStructuredSteps = Boolean(ownerNode && ownerNode.sub_flow && Array.isArray(ownerNode.sub_flow.steps) && ownerNode.sub_flow.steps.length);
+    var svgElNode = hasStructuredSteps ? buildSubflowSvg(ownerNode, highlightId) : null;
+    if (!svgElNode) {
+      var sliceId = ownerCrumb.sliceId || (ownerNode && ownerNode.sub_flow && ownerNode.sub_flow.slice_id) || (ownerNode && ownerNode.sub_flow_slice_id);
+      var svgText = sliceId ? await loadSlice(sliceId) : null;
+      svgElNode = svgText ? sanitizeSvg(svgText) : null;
+    }
+    stage.replaceChildren();
+    if (svgElNode) stage.appendChild(svgElNode);
+    highlightStageNode(highlightId, state.activeLeafStep);
+  }
+
+  async function jumpToBreadcrumb(idx) {
+    if (idx < 0 || idx >= state.breadcrumb.length) return;
+    hideCycleAnchor();
+    state.activeLeafStep = null;
+    state.breadcrumb = state.breadcrumb.slice(0, idx + 1);
+    var target = state.breadcrumb[idx];
+    state.activeId = target.nodeId;
+    var node = await loadNode(target.nodeId);
+    renderFlowsAndCrumbs();
+    await mountActiveStage(target.nodeId);
+    renderDrawer(node, null);
+  }
+
+  async function selectNode(nodeId, opts) {
+    opts = opts || {};
+    if (opts.cycleBackTo) {
+      var backIdx = state.breadcrumb.findIndex(function (b) { return b.nodeId === opts.cycleBackTo; });
+      var backTitle = (state.indexMap[opts.cycleBackTo] && state.indexMap[opts.cycleBackTo].title) || opts.cycleBackTo;
+      showCycleAnchor(opts.cycleBackTo, backTitle, backIdx);
+      return;
+    }
+    if (!opts.replaceAll) {
+      var existingIdx = state.breadcrumb.findIndex(function (b) { return b.nodeId === nodeId; });
+      if (existingIdx >= 0 && (existingIdx < state.breadcrumb.length - 1 || opts.fromSubFlowStep)) {
+        showCycleAnchor(nodeId, state.breadcrumb[existingIdx].title, existingIdx);
+        return;
+      }
+    }
+    hideCycleAnchor();
+    state.activeLeafStep = null;
+    var node = await loadNode(nodeId);
+    if (!node) {
+      var curOwner = state.mountedOwnerId ? await loadNode(state.mountedOwnerId) : null;
+      var curSteps = curOwner && curOwner.sub_flow && Array.isArray(curOwner.sub_flow.steps) ? curOwner.sub_flow.steps : [];
+      if (curSteps.some(function (st) { return st && st.step_id === nodeId; })) {
+        await selectLeafStep(state.mountedOwnerId, nodeId);
+        return;
+      }
+      state.activeId = nodeId;
+      highlightStageNode(nodeId, null);
+      renderDrawer(null, opts.domFallback || { label: nodeId });
+      return;
+    }
+    var sliceId = (node.sub_flow && node.sub_flow.slice_id) || node.sub_flow_slice_id || null;
+    var hasChild = Boolean(sliceId || (node.sub_flow && node.sub_flow.steps && node.sub_flow.steps.length));
+    var crumb = { nodeId: nodeId, title: node.title || nodeId, sliceId: sliceId, hasChild: hasChild };
+    if (opts.replaceAll || !state.breadcrumb.length) {
+      state.breadcrumb = [crumb];
+    } else {
+      var top = state.breadcrumb[state.breadcrumb.length - 1];
+      if (top.nodeId === nodeId) {
+        state.breadcrumb[state.breadcrumb.length - 1] = crumb;
+      } else {
+        if (!top.hasChild) state.breadcrumb.pop();
+        state.breadcrumb.push(crumb);
+      }
+    }
+    state.activeId = nodeId;
+    renderFlowsAndCrumbs();
+    await mountActiveStage(nodeId);
+    renderDrawer(node, null);
+  }
+
+  function handleContainerEvent(container, isSubFlow) {
+    container.addEventListener("click", function (ev) {
+      var cyc = ev.target && ev.target.closest ? ev.target.closest("[data-cycle-back]") : null;
+      if (cyc && container.contains(cyc)) {
+        selectNode(cyc.getAttribute("data-cycle-back"), { cycleBackTo: cyc.getAttribute("data-cycle-back") });
+        return;
+      }
+      var targetEl = ev.target && ev.target.closest ? ev.target.closest("[data-node-id]") : null;
+      if (targetEl && container.contains(targetEl)) {
+        var nid = targetEl.getAttribute("data-node-id");
+        if (nid) {
+          selectNode(nid, {
+            fromSubFlowStep: isSubFlow,
+            domFallback: { label: targetEl.getAttribute("data-node-label"), sublabel: targetEl.getAttribute("data-node-sublabel") },
+          });
+        }
+        return;
+      }
+      var leafEl = ev.target && ev.target.closest ? ev.target.closest("[data-leaf-step-id]") : null;
+      if (leafEl && container.contains(leafEl)) {
+        var lsid = leafEl.getAttribute("data-leaf-step-id");
+        var ownerId = leafEl.getAttribute("data-owner-node-id");
+        if (lsid) selectLeafStep(ownerId, lsid);
+      }
+    });
+    container.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      var targetEl = ev.target && ev.target.closest ? ev.target.closest("[data-cycle-back],[data-node-id],[data-leaf-step-id]") : null;
+      if (!targetEl || !container.contains(targetEl)) return;
+      ev.preventDefault();
+      targetEl.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+  }
+  handleContainerEvent(stage, false);
+  handleContainerEvent(miniBox, true);
+
+  (function initSearch() {
+    var input = document.getElementById("portal-search");
+    var menu = document.getElementById("portal-search-results");
+    input.addEventListener("input", function () {
+      var q = input.value.trim().toLowerCase();
+      menu.replaceChildren();
+      if (!q) { menu.hidden = true; return; }
+      var hits = (state.index.nodes || []).filter(function (n) {
+        return (n.node_id + " " + (n.title || "") + " " + (n.symbol_ref || "")).toLowerCase().indexOf(q) >= 0;
+      }).slice(0, 12);
+      if (!hits.length) {
+        menu.appendChild(el("div", "portal-search-item", UI.no_results));
+      } else {
+        hits.forEach(function (h) {
+          var b = el("button", "portal-search-item");
+          b.type = "button";
+          b.appendChild(el("span", "", h.title || h.node_id));
+          b.appendChild(el("small", "", "L" + (h.depth || 1)));
+          b.addEventListener("click", function () {
+            menu.hidden = true;
+            input.value = "";
+            selectNode(h.node_id, { replaceAll: h.depth === 1 });
+          });
+          menu.appendChild(b);
+        });
+      }
+      menu.hidden = false;
+    });
+    document.addEventListener("click", function (ev) {
+      if (!menu.contains(ev.target) && ev.target !== input) menu.hidden = true;
+    });
+  })();
+
+  var initialRoot = getVisibleRootIds()[0];
+  if (initialRoot) selectNode(initialRoot, { replaceAll: true });
+})();
+</script>
+</body>
+</html>

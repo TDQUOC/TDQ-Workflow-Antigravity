@@ -81,8 +81,17 @@ def _make_sample_plugin_src(tmp_path: Path, *, bin_placeholder: str | None = Non
     (src / "scripts" / "sample.py").write_text("VALUE = 1\n", encoding="utf-8")
     (src / "scripts" / "__pycache__" / "foo.pyc").write_bytes(b"\x00pyc-junk")
     real_win_bin = PLUGIN_SRC / "bin" / "tdq-dispatch.exe"
+    real_mac_arm = PLUGIN_SRC / "bin" / "tdq-dispatch-darwin-arm64"
+    real_mac_x64 = PLUGIN_SRC / "bin" / "tdq-dispatch-darwin-x64"
+    real_lin_x64 = PLUGIN_SRC / "bin" / "tdq-dispatch-linux-x86_64"
     if os.name == "nt" and real_win_bin.is_file():
         shutil.copy2(real_win_bin, src / "bin" / "tdq-dispatch.exe")
+    elif sys.platform == "darwin" and real_mac_arm.is_file():
+        shutil.copy2(real_mac_arm, src / "bin" / "tdq-dispatch-darwin-arm64")
+        if real_mac_x64.is_file():
+            shutil.copy2(real_mac_x64, src / "bin" / "tdq-dispatch-darwin-x64")
+    elif sys.platform.startswith("linux") and real_lin_x64.is_file():
+        shutil.copy2(real_lin_x64, src / "bin" / "tdq-dispatch-linux-x86_64")
     else:
         (src / "bin" / ("tdq-dispatch.exe" if os.name == "nt" else "tdq-dispatch")).write_bytes(b"stub")
     return src
@@ -150,8 +159,8 @@ def test_sync_tree_inplace_rotates_locked_windows_exe(
 
 
 def test_agy_manifests_v2_plugin_and_hooks_json(tmp_path: Path) -> None:
-    """agy_manifests generates v2.4.2 plugin.json and strictly 5 hooks across 3 events."""
-    assert agy_manifests.PLUGIN_VERSION == "2.4.2"
+    """agy_manifests generates v2.5.0 plugin.json and strictly 5 hooks across 3 events."""
+    assert agy_manifests.PLUGIN_VERSION == "2.5.0"
 
     agy_manifests.generate_plugin_json(tmp_path)
     plugin_data = json.loads((tmp_path / "plugin.json").read_text(encoding="utf-8"))

@@ -11,8 +11,8 @@
     "ast_symbol_sha256": "b573c209cb091b4ceeae4f8681b1033b24e92bb36f6971063504fade3469b96d",
     "span_binding": {
       "path": "hooks/rust/tdq-dispatch/src/cli/mod.rs",
-      "line": 111,
-      "end_line": 149
+      "line": 112,
+      "end_line": 150
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -51,8 +51,8 @@
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/mod.rs",
-      "line": 111,
-      "end_line": 149
+      "line": 112,
+      "end_line": 150
     }
   ],
   "reused_by": [

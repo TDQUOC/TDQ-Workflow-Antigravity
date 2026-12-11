@@ -2,7 +2,7 @@
 
 use crate::cli::cli_log;
 use crate::cli::config_cmd::load_team_config;
-use crate::cli::doc_lint_cmd::lint_pair_paths;
+use crate::cli::doc_lint_cmd::{lint_pair_paths, spec_1c_included_hints};
 use crate::cli::team_cmd::{extract_task_mutated_symbols_from_lines, symbol_tcas_collision};
 use regex::Regex;
 use serde_json::Value;
@@ -1602,11 +1602,65 @@ struct CardRenderCtx<'a> {
     summary: bool,
 }
 
+fn load_spec_1c_hints(spec_path: Option<&str>, root: &Path) -> Vec<(String, String, String)> {
+    let Some(sp) = spec_path else { return Vec::new(); };
+    let abs_spec = resolve_path(sp, root);
+    let Ok(raw) = fs::read_to_string(&abs_spec) else { return Vec::new(); };
+    let lines: Vec<String> = raw.lines().map(String::from).collect();
+    spec_1c_included_hints(&lines)
+}
+
+fn prefill_1c_req(
+    task_idx: usize,
+    total_tasks: usize,
+    targets: &[String],
+    hints: &[(String, String, String)],
+) -> String {
+    if hints.is_empty() {
+        return "  - Req: <spec §req>".to_string();
+    }
+    let mut needles = Vec::new();
+    for p in targets {
+        let norm_p = norm_rel(p).to_lowercase();
+        let base = norm_p.rsplit('/').next().unwrap_or(&norm_p).to_string();
+        if base.len() >= 3 && base != norm_p {
+            needles.push(base);
+        }
+        needles.push(norm_p);
+    }
+    let mut chosen: Vec<&str> = hints
+        .iter()
+        .filter(|(_, title, ref_col)| {
+            let hay = format!("{} {}", ref_col, title).to_lowercase();
+            needles.iter().any(|n| hay.contains(n.as_str()))
+        })
+        .map(|(id, _, _)| id.as_str())
+        .collect();
+    if chosen.is_empty() {
+        if total_tasks <= 1 {
+            chosen = hints.iter().map(|(id, _, _)| id.as_str()).collect();
+        } else {
+            if let Some((id, _, _)) = hints.get(task_idx) {
+                chosen.push(id.as_str());
+            }
+            if task_idx + 1 == total_tasks && hints.len() > total_tasks {
+                chosen.extend(hints[total_tasks..].iter().map(|(id, _, _)| id.as_str()));
+            }
+            if chosen.is_empty() {
+                chosen.push(hints[task_idx % hints.len()].0.as_str());
+            }
+        }
+    }
+    let joined = chosen.iter().map(|id| format!("§1c#{}", id)).collect::<Vec<_>>().join(", ");
+    format!("  - Req: {}", joined)
+}
+
 fn render_task_card(
     task: &Task,
     ref_list: &[String],
     ctx: &CardRenderCtx<'_>,
     task_skills: &[&UseSkillEntry],
+    req_line: &str,
 ) -> Result<String, String> {
     if task.vung_file.is_empty() {
         return Err(format!("Task {} has no target files (Chạm:) and no --files provided.", task.ma));
@@ -1626,7 +1680,7 @@ fn render_task_card(
     let oos = if ctx.doc_lang.starts_with("vi") { "Ngoài phạm vi" } else { "Out of scope" };
     let mut lines = vec![
         format!("- [{}] **{}** {}", task.trang_thai, task.ma, header_rest),
-        "  - Req: <spec §req>".to_string(),
+        req_line.to_string(),
         format!("  - {}: <keep existing behavior unchanged>", oos),
         format!("  - Chạm: {}", cham_str),
     ];
@@ -1698,13 +1752,15 @@ fn emit_cards(
     let tasks = collect_cards_tasks(plan_path, files, root)?;
     let target_files: Vec<String> = tasks.iter().flat_map(|t| t.vung_file.iter().cloned()).collect();
     let (contracts, use_skills) = load_contracts_or_fail(spec_path, root, &target_files, allow_empty_3c)?;
+    let hints_1c = load_spec_1c_hints(spec_path, root);
     let doc_lang = read_doc_lang(root);
     let ctx = CardRenderCtx { root, spec_path, contracts: &contracts, doc_lang: &doc_lang, summary };
     let mut cards = Vec::with_capacity(tasks.len());
     for (idx, t) in tasks.iter().enumerate() {
         let merged_refs = merge_unique_paths(&t.tham_chieu, refs);
         let sks = skills_for_task(t, idx, &use_skills, &tasks);
-        cards.push(render_task_card(t, &merged_refs, &ctx, &sks)?);
+        let req_line = prefill_1c_req(idx, tasks.len(), &t.vung_file, &hints_1c);
+        cards.push(render_task_card(t, &merged_refs, &ctx, &sks, &req_line)?);
     }
     cli_log("plan", &format!("emit_cards -> {} card(s), contracts={}", cards.len(), contracts.len()));
     Ok(format!("{}\n", cards.join("\n\n")))

@@ -1,0 +1,65 @@
+{
+  "node_id": "sys_working_memory",
+  "title": "Trí Nhớ Làm Việc JARVIS 2 Tầng",
+  "subtitle": "Nạp lười [TDQ:MEM], tự lọc Secret/PII và khóa sửa tay",
+  "depth": 3,
+  "node_kind": "storage_io",
+  "hydration_tier": "lazy_l3_plus",
+  "evidence_kind": "working-tree",
+  "fingerprint": {
+    "symbol_ref": "scripts/tdq_memory.py:resolve_memory_home",
+    "ast_symbol_sha256": "d1beb2c352f63eec2feae3c088bfcb106b5e96d7449b8e1189844a99ce7cecea",
+    "span_binding": {
+      "path": "scripts/tdq_memory.py",
+      "line": 146,
+      "end_line": 163
+    },
+    "render_slice_sha256": null,
+    "cache_status": "clean",
+    "hash_mode": "tree_sitter_ast"
+  },
+  "natural_explanation": {
+    "summary": "Quản lý hai tầng trí nhớ làm việc (user-profile.json <= 24 mục và project-memory.json <= 2,600 B), giữ 0 B khi rảnh và nạp lười [TDQ:MEM] khi mở hoặc phân tích request.",
+    "what_goes_where": "tdq_memory.py xử lý đọc/ghi nguyên tử, cắt tỉa theo độ ưu tiên (pinned -> confidence -> updated_at) và thanh lọc khóa bí mật, email, SĐT hoặc chuỗi tiêm lệnh mà không làm hỏng slug ngày tháng.",
+    "why_it_exists": "Giúp agent nhớ sở thích và quyết định đã chốt của dự án qua nhiều phiên mà không phình context đầu phiên hay rò rỉ dữ liệu nhạy cảm.",
+    "edge_cases": [
+      "Khi TDQ_KHONG_CHAM_MAY=1 và không đặt TDQ_MEMORY_DIR, tầng user-profile tự trả None để cô lập hoàn toàn môi trường kiểm thử.",
+      "Hook PreToolUse chặn mọi thao tác sửa tay memory/*.json; tdq finish chỉ tự thu hoạch quyết định đã chốt, bỏ qua mục [Disputed]."
+    ]
+  },
+  "io_contract": {
+    "inputs": [
+      "Lệnh tdq memory (show, remember, forget, prune, clear) hoặc sự kiện tdq finish chốt pha"
+    ],
+    "outputs": [
+      "Bản tóm tắt [TDQ:MEM] <= 400 ký tự và kho JSON 2 tầng đã khử thông tin nhạy cảm"
+    ],
+    "side_effects": [
+      "Ghi nguyên tử vào docs/tdq/memory/project-memory.json hoặc ~/.gemini/tdq-memory/user-profile.json"
+    ]
+  },
+  "sources": [
+    {
+      "path": "scripts/tdq_memory.py",
+      "line": 1,
+      "end_line": 959
+    }
+  ],
+  "reused_by": [
+    "flow_system_overview"
+  ],
+  "tech_stack": [
+    "Python 3",
+    "Atomic JSON",
+    "PII/Secret Sanitizer"
+  ],
+  "algorithm": {
+    "summary": "Thanh lọc chuỗi đầu vào bằng biểu thức chính quy an toàn slug, ghi nguyên tử và cắt tỉa theo ngân sách byte/mục.",
+    "steps": [
+      "Phân giải đường dẫn tầng user/project qua resolve_memory_home() có ưu tiên cô lập test",
+      "Quét và loại bỏ khóa bí mật, PII hoặc mẫu prompt injection trước khi lưu",
+      "Cắt tỉa mục cũ theo TTL 60 ngày và trần 2,600 B rồi xuất tóm tắt <= 400 ký tự"
+    ],
+    "complexity": "O(M log M)"
+  }
+}

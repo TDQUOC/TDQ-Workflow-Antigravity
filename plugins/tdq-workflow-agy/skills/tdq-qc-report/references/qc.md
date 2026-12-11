@@ -1,7 +1,8 @@
 # QC — quality control
 <!-- muc-luc-dong:
-  The QC level=10-28 · Execution steps & What to run=29-62 ·
-  120s Cap & Investigate Mode=63-74 · Recording the result=75-110
+  The QC level — what each level runs=10-26 · Execution steps & What to run=27-37 ·
+  Domain QC Matrix (13 Profiles)=38-57 · 120s Cap & Investigate Mode=58-62 ·
+  Recording the result (`docs/tdq/qc/<slug>.md`)=63
 -->
 
 QC means running things for real and pasting fresh evidence. Never mark "probably fine".
@@ -25,13 +26,34 @@ tdq state get muc_qc
 
 ## Execution steps & What to run
 
-1. Run **one fresh CLI check per DoD line (`Q1..Qn`)** plus fixed items `QC-F1..F4`. Follow the **5-step Fresh Evidence Gate**: identify the exact flow claim, run a fresh check after final edits, inspect exit code and output, cite fresh counts, and record risk.
-   - `QC-F1`: Run `tdq test tron-bo` (`lite`: `tdq test vung-cham`) and `tdq test smoke-e2e --changed` (`< 60s` on `full`/`ultra`; run `vung-cham` per fix round and `tron-bo` + `smoke-e2e --changed` after final fix). Also run `py -3 -B -X utf8 scripts/tdq_meta_gate.py`, `cargo test --locked` when Rust changed, `agy plugin validate --strict`, and confirm `0 .pyc`.
+1. Run **one fresh CLI or script check per DoD line (`Q1..Qn`)** plus universal gates `QC-F1..F5` and active domain profile(s). Follow the **5-step Fresh Evidence Gate**: identify the exact claim, run a fresh check after final edits, inspect exit code and output, cite fresh counts, and record risk.
+   - `QC-F1`: Run `tdq test tron-bo` (`lite`: `tdq test vung-cham`) and `tdq test smoke-e2e --changed` (`< 60s` on `full`/`ultra`; run `vung-cham` per fix round and `tron-bo` + `smoke-e2e --changed` after final fix), plus `py -3 -B -X utf8 scripts/tdq_meta_gate.py`, `cargo test --locked` when Rust changed, `agy plugin validate --strict`, and confirm `0 .pyc`.
    - `QC-F2`: Touched-area regression for every `Chạm:` module (`KHÔNG CÓ TEST: <node>` if uncovered — never count as PASS). <!-- i18n-allow -->
    - `QC-F3`: Verify every architectural constraint line in Spec `§5` holds against final diff. **Archify Master Coverage Gate:** whenever core modules, CLI, hooks, rules, skills, or workflow stages changed, verify `tdq archify status` reports `status=current` with `0` `spine_errors` and `0` `coverage_gaps` (`master_pipeline_flow` as `root_flows[0]`).
    - `QC-F4`: Clean Code & Log audit (`<= 50` LOC/fn, shallow nesting, fail-closed checks, `TDQ_LOG=1/0` stderr vs pure JSON stdout, zero `ANTI-1/2/5/6`, Skill contract `Kiểm` & `Ra` checks). Without source edits: `KHÔNG ÁP DỤNG — không sửa file code`. <!-- i18n-allow -->
-   - **UI Accessibility-First & Visual Diff:** Whenever UI or HTML changed, verify Accessibility Tree (`chrome-devtools` `take_snapshot` + `uid`), `list_console_messages` (`0` errors), `list_network_requests` (`0` 4xx/5xx), and desktop/mobile layout (`tdq devtool-mcp`) BEFORE running `py -3 -B -X utf8 "${PLUGIN_ROOT}/scripts/tdq_vision_diff.py" --source <ref.png> --dist <actual.png> --out-dir docs/tdq/artifacts/<slug>` (`<= 3` rounds; stop early on `< 0.2%` improvement plateau; exit `3` triggers `pause --loai dau-vao-user`).
-2. FAIL -> append `- [ ] **QCn.1** <work> — Test: <cmd>` under `## QC vòng N — fix` using compact 5-field `R15-Compact` cards (`Chạm:`, `Vị trí neo:`, `Trước → Sau:`, `Logic:`, `Tiêu chí:`) without re-approval (cap **3 rounds**; over cap run `pause --loai tran-qc`). Run `tdq test vung-cham` per fix round, then `tdq test tron-bo` + `smoke-e2e --changed` after the final fix. Missed numeric threshold -> record `tdq state lech add` and mark `PASS (lệch, chờ duyệt)`. <!-- i18n-allow -->
+   - `QC-F5`: Verify Spec `§1c` `INCLUDED` rows (`M1..Mn`, `tdq plan --check-all`) and active persona / `secondary_lenses` deliverable contracts end-to-end (`R20-1..6`; never force CRUDL onto `A2..A5` or non-code specs).
+   - **UI Accessibility-First & Visual Diff:** Whenever UI/HTML changed, check WCAG 2.2 AA (`take_snapshot`, `0` console/network errors, `360px` + `1280px` via `tdq devtool-mcp`) BEFORE `tdq_vision_diff.py --source <ref.png> --dist <actual.png> --out-dir docs/tdq/artifacts/<slug>` (`<= 3` rounds, `< 0.2%` plateau, exit `3` pause).
+2. FAIL -> append `- [ ] **QCn.1** <work> — Test: <cmd>` under `## QC vòng N — fix` using compact 5-field `R15-Compact` cards (`Chạm:`, `Vị trí neo:`, `Trước → Sau:`, `Logic:`, `Tiêu chí:`) without re-approval (cap **3 rounds**; over cap run `pause --loai tran-qc`). Missed numeric threshold -> `tdq state lech add` and mark `PASS (lệch, chờ duyệt)`. <!-- i18n-allow -->
+
+## Domain QC Matrix (13 Profiles)
+
+Select by `domain_id` union `active_persona` union `secondary_lenses` (`escalate-to-build` runs `QC-CODE` plus the origin domain checks):
+
+| Profile | Domain(s) | Mandatory Machine-Verifiable Checks & Thresholds |
+|---|---|---|
+| **`QC-CODE`** | `code-build` | `R20-1..6` (`§1c` <-> Plan `1-1`), TDD red->green, `<= 50` LOC/fn, `tron-bo` + `smoke-e2e` exit `0`, Archify `current` |
+| **`QC-DATA`** | `data-analytics` | `analytical-contract.json`, `profile.json`, reproducible `.py`/`.sql` exit `0`, JOIN row/sum conservation, `metrics.json` (`N`, 95% CI, BH/FDR if `k>=2`), Hologram HTTP `200` |
+| **`QC-QUANT`** | `finance-quant` | All `QC-DATA` + `metrics.json` (`gross_return`, `net_return`, non-zero `fee_bps`+`slippage_bps`, Sharpe, Sortino/Calmar, MaxDD%, `N`, Win%, Expectancy, `Decimal` ledger `<= 1e-8`, `+1` bar Shift Test, `2x` friction stress, `>= 3` sensitivity grid, audit `OOS Sharpe > 2.5`, PIT/survivorship note) |
+| **`QC-AIML`** | `ai-ml` | `eval-contract.json`, `leakage_report.json` (`train & val == empty`, temporal split), `eval_harness.py` -> `eval_report.json` (`>= 20` stratified cases, baseline delta, `p95`, cost/1k, `>= 3` error slices, injection guardrail + fallback) |
+| **`QC-IOT`** | `hardware-iot` | Safety FSM (`BOOT..ESTOP/FAULT` latch across reconnect), Watchdog+Dead-Man+Hard Clamps, Bus/CRC timing (`<= 70%`), 5-fault Mock HIL (`hil_sim.py` -> `hil_report.json`); **PCB Addendum** (ONLY if PCB/GPIO/power in scope: `3.3V`/`5V` match, `I_peak`/`I_sleep`/battery math, `0` pin conflicts) |
+| **`QC-RES`** | `deep-research` | `sources.jsonl` (title/url/origin/dates), `>= 2` Tier-1/2 independent origins per external claim, Contradiction Table, `100%` claims tagged `[Verified/Inferred/Disputed]`, `0` dead links |
+| **`QC-DES`** | `designer` | Breadboard `0` dead ends, 5 UI states (`Empty/Loading/Populated/Degraded/Error`), WCAG 2.2 AA (`4.5:1` text, `3.0:1` UI, `>= 24x24px`/`44x44px` mobile, `:focus-visible`, `360px`), `chrome-devtools` `0` console/network errors, HTTP `200` prototype |
+| **`QC-SEC`** | `security` | `STRIDE`/`OWASP` mapping, `[Severity + CVSS/CWE]`, verified `file:line` or safe PoC, `0` leaked secrets; union `QC-CODE` + attack regression test if escalated |
+| **`QC-ARCH`** | `cto` | `>= 2` options trade-off matrix, NFR/capacity math, valid Mermaid + verified repo paths (`0` phantom symbols), SPOF/rollback modes |
+| **`QC-OPS`** | `devops` | Static/dry-run validation (`validate`/`lint`) exit `0`, executable rollback + RTO/RPO, `0` plaintext secrets, idempotency + health probes |
+| **`QC-DOC`** | `pm-ba-content` | `doc_lint` exit `0`, every CLI flag/endpoint/symbol verified in repo, `0` dead links, prerequisites + quickstart + troubleshooting |
+| **`QC-RUN`** | `ops-checklist` | Observed stdout receipts per step, clean git tree (`0` `.pyc`), cross-OS parity verified, backup/rollback triggers |
+| **`QC-CUSTOM`** | `custom-persona` | `>= 3` confirmed criteria + `1:1` Evidence Matrix, `[Verified/Inferred/Disputed]` tags, `0` PII/secret leaks, unioned with `secondary_lenses` (never CRUDL) |
 
 ## 120s Cap & Investigate Mode
 

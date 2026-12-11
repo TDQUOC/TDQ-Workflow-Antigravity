@@ -333,6 +333,51 @@ fn can_run_rust_session_start(payload: &HookPayload, workspace_root: &Path, host
     !workspace_root.join("docs/tdq/test-ledger.json").is_file()
 }
 
+fn build_session_law_text(
+    workspace_root: &Path,
+    sid: &str,
+    state: &crate::storage::TdqState,
+    pkey: &str,
+    muc: &str,
+    than: &str,
+) -> (Option<&'static str>, String, usize) {
+    let hat = crate::storage::compute_hat(state);
+    let lens = crate::storage::format_active_lens(state);
+    if hat == "CONSULT" {
+        if already_reminded(workspace_root, sid, "TDQ:CONSULT") {
+            return (None, String::new(), 0);
+        }
+        let wait = crate::storage::cong_dang_cho(state).unwrap_or("phase_gate");
+        let msg = format!(
+            "[TDQ:CONSULT] Two-Hat=CONSULT (phase={}, wait={}) \u{00b7} lens={} \u{2014} diagnose/spec strictly through active domain lens; do not edit code or bypass gates.",
+            pkey, wait, lens
+        );
+        return (Some("TDQ:CONSULT"), msg, 1);
+    }
+    if than.is_empty() || already_reminded(workspace_root, sid, "TDQ:GON") {
+        return (None, String::new(), 0);
+    }
+    if state.work_kind.as_deref() == Some("investigate") {
+        let msg = format!(
+            "[TDQ:GON] muc_gat={} \u{00b7} lens={} \u{00b7} investigate mode: cite file:line or URL+ts per claim.\nWrite ONLY inside assigned artifact shard; never edit source files.\nSynthesize via evidence shards.",
+            muc, lens
+        );
+        return (Some("TDQ:GON"), msg, 1);
+    }
+    if pkey == "implement" {
+        let msg = format!(
+            "[TDQ:GON] The build-less-than-asked law (muc_gat={}, lens={}) \u{2014} climb this ladder before you create anything:\n{}",
+            muc, lens, than
+        );
+        return (Some("TDQ:GON"), msg, than.lines().count());
+    }
+    let msg = format!(
+        "[TDQ:GON] The build-less-than-asked law (muc_gat={}, lens={}) \u{2014} full ladder loads during phase implement (see skills/tdq-deep/references/soul.md).",
+        muc, lens
+    );
+    (Some("TDQ:GON"), msg, 1)
+}
+
 /// Handle `SessionStart` cleanly in Rust when setup/readiness/tool checks are already green.
 pub fn handle_session_start(
     payload: &HookPayload,
@@ -356,28 +401,18 @@ pub fn handle_session_start(
         return RouteOutcome::DelegatePython;
     };
     let head = render_compact_head(workspace_root, &state);
-    let need_gon = !than.is_empty() && !already_reminded(workspace_root, &sid, "TDQ:GON");
-    let nap_day_du = pkey == "implement" && state.work_kind.as_deref() != Some("investigate");
-    let law_text = if !need_gon {
-        String::new()
-    } else if state.work_kind.as_deref() == Some("investigate") {
-        format!("[TDQ:GON] muc_gat={} \u{00b7} investigate mode: cite file:line or URL+ts per claim.\nWrite ONLY inside assigned artifact shard; never edit source files.\nSynthesize via evidence shards.", muc)
-    } else if nap_day_du {
-        format!("[TDQ:GON] The build-less-than-asked law (muc_gat={}) \u{2014} climb this ladder before you create anything:\n{}", muc, than)
-    } else {
-        format!("[TDQ:GON] The build-less-than-asked law (muc_gat={}) \u{2014} full ladder loads during phase implement (see skills/tdq-deep/references/soul.md).", muc)
-    };
+    let (remind_code, law_text, so_dong) =
+        build_session_law_text(workspace_root, &sid, &state, pkey, muc, &than);
     let combined = if law_text.is_empty() { head } else { format!("{}\n\n{}", head, law_text) };
     let rewritten = rewrite_project_script_paths(&combined, workspace_root, &plugin_root);
     let final_out = cap_lines_and_chars(&rewritten, FULL_MAX_LINES, FULL_MAX_CHARS);
-    if need_gon {
-        let so_dong = if nap_day_du { than.lines().count() } else { 1 };
+    if let Some(code) = remind_code {
         append_turn_row(
             workspace_root,
             &sid,
             &serde_json::json!({
                 "ts": now_iso_utc(), "kind": "remind", "event": "remind", "session": sid,
-                "code": "TDQ:GON", "source_event": "SessionStart", "muc_gat": muc, "so_dong": so_dong
+                "code": code, "source_event": "SessionStart", "muc_gat": muc, "so_dong": so_dong
             }),
         );
     }
@@ -410,10 +445,13 @@ fn handle_session_start_silent_on_idle(workspace_root: &Path) -> RouteOutcome {
         .filter(|s| !s.is_empty())
         .map(|p| format!(" \u{00b7} plan {}", p))
         .unwrap_or_default();
+    let hat = crate::storage::compute_hat(&state);
+    let lens = crate::storage::format_active_lens(&state);
     let line = format!(
-        "[TDQ:NEXT] {} \u{00b7} lane {} \u{00b7} phase {}{}",
-        req, lane, phase, plan_part
-    );
+        "[TDQ:NEXT] {} \u{00b7} lane {} \u{00b7} phase {}{} \u{00b7} hat:{} \u{00b7} lens:{}",
+        req, lane, phase, plan_part, hat, lens
+    )
+    .replace(['\r', '\n'], " ");
     RouteOutcome::Decided(HookDecision::inject(line, None))
 }
 
@@ -603,6 +641,62 @@ mod tests {
             RouteOutcome::DelegatePython => panic!("unexpected delegation"),
         }
         assert!(fs::read_to_string(&streak_path).unwrap().contains("\"count\":0"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_session_start_two_hat_and_silent_on_idle_lens() {
+        let tmp = std::env::temp_dir().join(format!("tdq_ss_2hat_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq")).unwrap();
+        let p = HookPayload::default();
+
+        // Phase analyze -> CONSULT hat + security:appsec-auditor lens, strictly single-line
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-2h","lane":"full","phase":"analyze","domain_id":"security","active_persona":"appsec-auditor"}"#,
+        )
+        .unwrap();
+        let consult_out = match handle_session_start_v2(&p, &tmp, HostKind::Agy, true) {
+            RouteOutcome::Decided(dec) => dec.to_json_string(),
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        };
+        assert!(consult_out.contains("hat:CONSULT"), "{consult_out}");
+        assert!(
+            consult_out.contains("lens:security:appsec-auditor"),
+            "{consult_out}"
+        );
+        assert!(!consult_out.contains("\\n"), "must stay single-line: {consult_out}");
+
+        // Approved implement phase -> GON hat + finance-quant:quant-researcher lens
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-2h","lane":"full","phase":"implement","spec_approved":true,"plan_approved":true,"domain_id":"finance-quant","active_persona":"quant-researcher"}"#,
+        )
+        .unwrap();
+        let gon_out = match handle_session_start_v2(&p, &tmp, HostKind::Agy, true) {
+            RouteOutcome::Decided(dec) => dec.to_json_string(),
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        };
+        assert!(gon_out.contains("hat:GON"), "{gon_out}");
+        assert!(
+            gon_out.contains("lens:finance-quant:quant-researcher"),
+            "{gon_out}"
+        );
+
+        // Unapproved implement gate -> CONSULT hat
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-2h","lane":"full","phase":"implement","spec_approved":false,"domain_id":"code-build"}"#,
+        )
+        .unwrap();
+        let wait_out = match handle_session_start_v2(&p, &tmp, HostKind::Agy, true) {
+            RouteOutcome::Decided(dec) => dec.to_json_string(),
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        };
+        assert!(wait_out.contains("hat:CONSULT"), "{wait_out}");
+        assert!(wait_out.contains("lens:code-build"), "{wait_out}");
 
         let _ = fs::remove_dir_all(&tmp);
     }

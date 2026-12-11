@@ -52,6 +52,7 @@ _TAILSCALE_TIMEOUT_S = 2
 _HEALTH_PROBE_TIMEOUT_S = 0.5
 _STARTUP_WAIT_S = 3.0
 _LOOPBACK_IP = "127.0.0.1"
+_MACOS_TAILSCALE_EXE = Path("/Applications/Tailscale.app/Contents/MacOS/Tailscale")
 _WINDOWS_TAILSCALE_EXE = Path(r"C:\Program Files\Tailscale\tailscale.exe")
 
 _TAILSCALE_NET = ipaddress.IPv4Network("100.64.0.0/10")
@@ -61,7 +62,7 @@ _RFC1918_NETS = (
     ipaddress.IPv4Network("192.168.0.0/16"),
 )
 _ALLOWED_ROOT_FILES = frozenset({"README.md", "CHANGELOG.md"})
-_ALLOWED_DOC_URL_EXTS = frozenset({".html", ".htm", ".md"})
+_ALLOWED_DOC_URL_EXTS = frozenset({".html", ".htm", ".md", ".csv", ".tsv", ".webp"})
 _ALLOWED_EXTENSIONS = frozenset({
     ".html",
     ".htm",
@@ -70,10 +71,13 @@ _ALLOWED_EXTENSIONS = frozenset({
     ".js",
     ".mjs",
     ".json",
+    ".csv",
+    ".tsv",
     ".svg",
     ".png",
     ".jpg",
     ".jpeg",
+    ".webp",
     ".ico",
     ".txt",
 })
@@ -85,10 +89,13 @@ _MIME_TYPES: dict[str, str] = {
     ".js": "application/javascript; charset=utf-8",
     ".mjs": "application/javascript; charset=utf-8",
     ".json": "application/json; charset=utf-8",
+    ".csv": "text/csv; charset=utf-8",
+    ".tsv": "text/tab-separated-values; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
     ".ico": "image/x-icon",
     ".txt": "text/plain; charset=utf-8",
 }
@@ -237,11 +244,14 @@ def validate_bind_host(host: str) -> str:
 
 
 def _find_tailscale_exe() -> str | None:
-    """Locate the tailscale CLI binary on PATH or Windows standard install directory."""
+    """Locate the tailscale CLI binary on PATH or macOS/Windows install directories."""
     found = shutil.which("tailscale")
     if found:
         return found
-    if platform.system() == "Windows" and _WINDOWS_TAILSCALE_EXE.is_file():
+    sys_name = platform.system()
+    if sys_name == "Darwin" and _MACOS_TAILSCALE_EXE.is_file():
+        return str(_MACOS_TAILSCALE_EXE)
+    if sys_name == "Windows" and _WINDOWS_TAILSCALE_EXE.is_file():
         return str(_WINDOWS_TAILSCALE_EXE)
     return None
 
@@ -1164,8 +1174,112 @@ def server_status(repo_root: str | Path) -> dict[str, Any]:
     }
 
 
+def _norm_host_cmp(host: str) -> str:
+    """Normalize hostnames so localhost and 127.0.0.1 compare identically."""
+    cleaned = host.strip().lower()
+    return _LOOPBACK_IP if cleaned == "localhost" else cleaned
+
+
+def _parse_proxy_target(raw_proxy: Any) -> tuple[str, int, str] | None:
+    """Parse Tailscale Serve Proxy URL into (host, port, trimmed_path)."""
+    if not isinstance(raw_proxy, str) or not raw_proxy.strip():
+        return None
+    parsed = urllib.parse.urlsplit(raw_proxy.strip())
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https") or not parsed.hostname:
+        return None
+    try:
+        port = parsed.port or (443 if scheme == "https" else 80)
+    except ValueError:
+        return None
+    return _norm_host_cmp(parsed.hostname), port, parsed.path.strip("/")
+
+
+def _parse_serve_https_origin(web_host: str, tcp_map: Mapping[str, Any]) -> str | None:
+    """Validate an HTTPS Web key from `tailscale serve status --json` into an https:// origin."""
+    raw = web_host.strip()
+    if not raw:
+        return None
+    dns_name, sep, port_raw = raw.rpartition(":")
+    if sep and port_raw.isdigit() and dns_name:
+        port_str = port_raw
+    else:
+        dns_name, port_str = raw, "443"
+    if not dns_name:
+        return None
+    if tcp_map:
+        tcp_cfg = tcp_map.get(port_str)
+        if not isinstance(tcp_cfg, Mapping) or tcp_cfg.get("HTTPS") is not True:
+            return None
+    elif port_str != "443":
+        return None
+    return f"https://{dns_name}" if port_str == "443" else f"https://{dns_name}:{port_str}"
+
+
+def _detect_tailscale_serve_mounts(base_url: str, *, strict_host: bool) -> list[tuple[str, str, str]]:
+    """Query active Tailscale Serve HTTPS mounts matching the preview server port/host."""
+    base_split = urllib.parse.urlsplit(base_url)
+    base_host = _norm_host_cmp(base_split.hostname or "")
+    try:
+        base_port = base_split.port or 80
+    except ValueError:
+        return []
+    exe = _find_tailscale_exe()
+    if exe is None:
+        return []
+    proc = _run_tailscale_cmd([exe, "serve", "status", "--json"])
+    if proc is None or proc.returncode != 0 or not proc.stdout.strip():
+        return []
+    try:
+        data = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(data, dict):
+        return []
+    tcp_map = data.get("TCP") if isinstance(data.get("TCP"), dict) else {}
+    web_map = data.get("Web") if isinstance(data.get("Web"), dict) else {}
+    mounts: list[tuple[str, str, str]] = []
+    for web_host, web_cfg in web_map.items():
+        origin = _parse_serve_https_origin(str(web_host), tcp_map)
+        handlers = web_cfg.get("Handlers") if isinstance(web_cfg, dict) else None
+        if origin is None or not isinstance(handlers, dict):
+            continue
+        for mount_key, handler_cfg in handlers.items():
+            proxy = _parse_proxy_target(handler_cfg.get("Proxy") if isinstance(handler_cfg, dict) else None)
+            if proxy is None or proxy[1] != base_port:
+                continue
+            if strict_host and proxy[0] != base_host:
+                continue
+            mount_clean = str(mount_key).strip("/")
+            mount_norm = f"/{mount_clean}" if mount_clean else ""
+            mounts.append((origin, mount_norm, proxy[2]))
+    return mounts
+
+
+def _match_tailscale_serve_url(rel_posix: str, mounts: Sequence[tuple[str, str, str]]) -> str | None:
+    """Resolve the most specific active Tailscale HTTPS URL covering rel_posix, if any."""
+    candidates: list[tuple[int, int, str, str, str]] = []
+    for origin, mount_norm, proxy_prefix in mounts:
+        if proxy_prefix == "":
+            suffix = rel_posix
+        elif rel_posix == proxy_prefix:
+            suffix = ""
+        elif rel_posix.startswith(proxy_prefix + "/"):
+            suffix = rel_posix[len(proxy_prefix) + 1 :]
+        else:
+            continue
+        candidates.append((len(proxy_prefix), len(mount_norm), origin, mount_norm, suffix))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (-item[0], -item[1], item[2], item[3]))
+    _, _, origin, mount_norm, suffix = candidates[0]
+    encoded_suffix = "/".join(urllib.parse.quote(seg, safe="") for seg in suffix.split("/") if seg)
+    base_mount = f"{origin}{mount_norm}"
+    return f"{base_mount}/{encoded_suffix}" if encoded_suffix else base_mount
+
+
 def _validate_doc_url_target(root: Path, raw_path: str | Path) -> tuple[Path, str]:
-    """Validate that raw_path is an allowed .html/.htm/.md path under docs/ or root allowlist."""
+    """Validate that raw_path is an allowed doc/static path under docs/ or root allowlist."""
     candidate = Path(raw_path)
     if not candidate.is_absolute():
         candidate = root / candidate
@@ -1214,26 +1328,31 @@ def build_doc_urls(
     ensure: bool = True,
     base_url: str | None = None,
 ) -> list[dict[str, str]]:
-    """Build file_uri, http_url, source, and markdown_pair entries for allowed doc files."""
+    """Build file_uri, http_url, optional tailscale_url, and markdown_pair entries."""
     root = _validate_repo_root(repo_root)
     validated = [_validate_doc_url_target(root, item) for item in file_paths]
     if not validated:
         return []
     resolved_base, source = _resolve_base_for_urls(root, ensure=ensure, base_url=base_url)
+    serve_mounts = _detect_tailscale_serve_mounts(resolved_base, strict_host=(base_url is not None))
     results: list[dict[str, str]] = []
     for resolved_path, rel_posix in validated:
         encoded_rel = "/".join(urllib.parse.quote(seg, safe="") for seg in rel_posix.split("/"))
         file_uri = resolved_path.as_uri()
         http_url = f"{resolved_base}/{encoded_rel}"
+        ts_url = _match_tailscale_serve_url(rel_posix, serve_mounts)
         pair = f"[{resolved_path.name}]({file_uri}) \u00b7 [URL]({http_url})"
-        results.append({
+        entry: dict[str, str] = {
             "path": str(resolved_path),
             "relative_path": rel_posix,
             "file_uri": file_uri,
             "http_url": http_url,
             "source": source,
-            "markdown_pair": pair,
-        })
+            "markdown_pair": f"{pair} \u00b7 [Tailscale]({ts_url})" if ts_url else pair,
+        }
+        if ts_url:
+            entry["tailscale_url"] = ts_url
+        results.append(entry)
     return results
 
 
@@ -1369,8 +1488,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--host", default=None, help="Optional validated private/Tailscale/loopback IPv4.")
     p_serve.add_argument("--port", type=int, default=DEFAULT_PORT_START, help="Preferred TCP port.")
 
-    p_url = sub.add_parser("url", help="Resolve paired file:/// and HTTP URLs for document files.")
-    p_url.add_argument("paths", nargs="+", help="Document paths (.html, .htm, .md).")
+    p_url = sub.add_parser("url", help="Resolve paired file:///, HTTP, and Tailscale HTTPS URLs for document files.")
+    p_url.add_argument("paths", nargs="+", help="Document paths (.html, .htm, .md, .csv, .tsv, .webp).")
     p_url.add_argument("--root", default=None, help="Repository root directory.")
     p_url.add_argument("--no-start", action="store_true", help="Do not start daemon if stopped.")
     p_url.add_argument("--json", action="store_true", help="Output JSON.")
