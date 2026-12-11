@@ -12,6 +12,10 @@ tdq archify scaffold --from-spec "docs/tdq/spec/<slug>.md" --out "docs/tdq/artif
 
 Keep candidates and receipts outside the spec Markdown namespace under `docs/tdq/artifacts/<slug>/`. Label existing responsibilities from evidence (`sources` with `path`, `line`, `end_line`), proposed behavior as `evidence_kind: "planned"`, and unresolved claims as unknown. Never invent a repository URL or committed source lines for planned code. Optional `meta.legend.entries` and `meta.translations` customize domain labels; `archify_portal.render_drilldown_standalone` only requires `meta.title`.
 
+### 3-Bucket `ba-preview` & Domain `§2c` Alignment (`sub_flow.steps <= 6`)
+- Map `B3` **Core Ask**, **MVP+ Recommended**, and **Deferred** scopes cleanly across `<= 6` `sub_flow.steps` (`<= 6` nodes, `max_depth <= 2`) without inflating node budget.
+- Match non-coding domain `§2c` flows naturally: Data Lineage (`Raw -> Profile -> JOIN -> Stats -> Hologram`) for Data/Quant/ML, UX Breadboard (`Places -> Affordances`, `0` dead ends) for Design, and Safety FSM (`BOOT -> STANDBY -> ARMED -> ESTOP`) for IoT. Use `tdq archify render --type hologram` when interactive dashboards replace static drill-downs.
+
 ### Canonical Minimal L1–L2 `preview-drilldown.json` Schema (`ba-preview`)
 
 ```json

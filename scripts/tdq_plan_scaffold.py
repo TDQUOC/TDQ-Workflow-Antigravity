@@ -725,6 +725,45 @@ def _format_anchor_summary(inspected: Sequence[Dict[str, Any]]) -> Tuple[str, st
     return "; ".join(parts) or "`Edit` <target>", "; ".join(details[:2])
 
 
+def _load_spec_1c_hints(spec_path: Optional[str], root: str) -> List[Tuple[str, str, str]]:
+    """Load Spec §1c INCLUDED (id, title, ref_col) hints when `spec_path` exists."""
+    if not spec_path:
+        return []
+    abs_spec = _resolve_path(spec_path, root)
+    if not os.path.isfile(abs_spec):
+        return []
+    import doc_lint
+    with open(abs_spec, encoding="utf-8") as fh:
+        return doc_lint.spec_1c_included_hints(fh.read().splitlines())
+
+
+def _prefill_1c_req(
+    task_idx: int, total_tasks: int, targets: Sequence[str], hints: Sequence[Tuple[str, str, str]]
+) -> str:
+    """Build `Req:` line pre-filled with matching Spec §1c#M<k> IDs when available."""
+    if not hints:
+        return "  - Req: <spec \u00a7req>"
+    needles = []
+    for p in targets:
+        norm_p = _norm(p).lower()
+        base = os.path.basename(norm_p)
+        needles.append(norm_p)
+        if len(base) >= 3 and base != norm_p:
+            needles.append(base)
+    chosen = [sid for sid, title, ref_col in hints if any(n in f"{ref_col} {title}".lower() for n in needles)]
+    if not chosen:
+        if total_tasks <= 1:
+            chosen = [sid for sid, _, _ in hints]
+        else:
+            if task_idx < len(hints):
+                chosen.append(hints[task_idx][0])
+            if task_idx + 1 == total_tasks and len(hints) > total_tasks:
+                chosen.extend(h[0] for h in hints[total_tasks:])
+            if not chosen:
+                chosen.append(hints[task_idx % len(hints)][0])
+    return "  - Req: " + ", ".join(f"\u00a71c#{sid}" for sid in chosen)
+
+
 def _render_task_card(
     task: tdq_team.Task,
     ref_list: Sequence[str],
@@ -734,6 +773,7 @@ def _render_task_card(
     doc_lang: str = "vi",
     summary: bool = False,
     task_skills: Sequence[Dict[str, Any]] = (),
+    req_line: str = "  - Req: <spec \u00a7req>",
 ) -> str:
     targets = list(task.vung_file)
     if not targets:
@@ -749,7 +789,7 @@ def _render_task_card(
     oos_label = "Ngoài phạm vi" if doc_lang.startswith("vi") else "Out of scope"  # i18n-allow
     lines = [
         f"- [{task.trang_thai}] **{task.ma}** {header_rest}",
-        "  - Req: <spec §req>",
+        req_line,
         f"  - {oos_label}: <keep existing behavior unchanged>",
         f"  - Chạm: {cham_str}",  # i18n-allow
     ]
@@ -820,6 +860,7 @@ def emit_cards(
     tasks = _collect_cards_tasks(plan_path, files, root)
     target_files = [f for t in tasks for f in t.vung_file]
     contracts, use_skills = _load_contracts_or_fail(spec_path, root, target_files, allow_empty_3c)
+    hints_1c = _load_spec_1c_hints(spec_path, root)
     doc_lang = _read_doc_lang(root)
     cards = [
         _render_task_card(
@@ -831,6 +872,7 @@ def emit_cards(
             doc_lang=doc_lang,
             summary=summary,
             task_skills=_skills_for_task(t, idx, use_skills, tasks),
+            req_line=_prefill_1c_req(idx, len(tasks), t.vung_file, hints_1c),
         )
         for idx, t in enumerate(tasks)
     ]
