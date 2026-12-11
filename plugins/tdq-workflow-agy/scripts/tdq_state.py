@@ -208,20 +208,17 @@ def muc_gat_hieu_luc(state):
     return normalize_muc_gat((state or {}).get("muc_gat"))
 
 
-# Mức QC của request (2026-09-23). Dùng CHUNG bộ từ với `muc_gat` để user chỉ phải nhớ một
-# thang, nhưng là khoá rời: `muc_gat` lọc luật tinh gọn lúc implement, `muc_qc` quyết phase `qc`
-# chạy bao nhiêu phép kiểm. Bảng mức → loại kiểm nằm ở skills/tdq-qc-report/references/qc.md.
+# Request QC level (2026-09-23). Shares vocabulary with `muc_gat`, while remaining a
+# separate key: `muc_gat` filters lean rules during implement, and `muc_qc` governs how
+# many checks run during `qc` (see skills/tdq-qc-report/references/qc.md).
 VALID_MUC_QC = ("lite", "full", "ultra", "off")
 MUC_QC_MAC_DINH = "full"
 
 
 def normalize_muc_qc(raw):
-    """Mức QC chuẩn hoá. Mọi thứ không hợp lệ đều ra `full`.
+    """Normalize QC level; any invalid value fails closed to `full`.
 
-    Fail-closed như `muc_gat`, và ở đây lý do còn gắt hơn: một giá trị rác im lặng hạ mức QC
-    xuống thấp nhất nghĩa là request tuyên bố "xong" mà chưa chạy trọn suite. Rơi về mức an
-    toàn thì tệ nhất cũng chỉ là chạy thừa. `off` tồn tại nhưng chỉ đến từ tay user
-    (`set muc_qc=off`) — luồng hỏi không bao giờ bày nó ra.
+    `off` is accepted only when explicitly set by the user (`set muc_qc=off`).
     """
     if not isinstance(raw, str):
         return MUC_QC_MAC_DINH
@@ -230,7 +227,7 @@ def normalize_muc_qc(raw):
 
 
 def muc_qc_hieu_luc(state):
-    """Mức QC đọc từ state (state None hay khoá thiếu → `full`)."""
+    """Effective QC level read from state (None or missing key -> `full`)."""
     return normalize_muc_qc((state or {}).get("muc_qc"))
 
 
@@ -337,100 +334,32 @@ def _normalize_p1_domain_fields(state):
     ] if isinstance(raw_hist, list) else []
 
 
+# Schema v6 default state dictionary:
+# - active_request / previous_request / work_kind / lane / phase / brief_file
+# - Axis-2 lenses: domain_id, active_persona, secondary_lenses, origin_domain_id,
+#   domain_source, persona_history, downgrade_locked, escalated_from_investigate
+# - Approvals & bypasses: spec_*, plan_*, quick_*, archify_bo_qua, lsp_bo_qua
+# - Execution & deviations: implement_mode, implement_pause, lech_spec, muc_gat, muc_qc
+# - Lifecycle & runtime: loai_request, nhanh_goc, nhanh_request, eval_*, phase_history, p0_runtime
 def default_state():
     return {
-        "schema_version": 6,
-        "active_request": None,
-        # slug of the request replaced at the last init (trace/log only)
-        "previous_request": None,
-        "work_kind": WORK_KIND_MAC_DINH,
-        "domain_id": None,
-        "active_persona": None,
-        "secondary_lenses": [],
-        "origin_domain_id": None,
-        "domain_source": None,
-        "persona_history": [],
-        "downgrade_locked": False,
-        "escalated_from_investigate": None,
-        "lane": None,
-        "phase": "idle",
-        # Sản phẩm của bước phân tích. Cả hai lane đều đẻ ra brief ngay ở intake, nhưng
-        # trước 2026-09-01 không đâu ghi lại đường dẫn — khác hẳn spec_file/plan_file.
-        "brief_file": None,
-        "spec_file": None,
-        "spec_approved": False,
-        "spec_sha256": None,
-        "spec_approved_at": None,
-        "spec_descriptor": None,
-        # the user's approval sentence verbatim (cut at 200 chars) — the only
-        # trace left after the hard gate was dropped, must be checkable against
-        # the transcript
-        "spec_approved_by": None,
-        # The user approved the spec past the R14 gate (doc_lint: a numeric threshold in §6
-        # without a prior measurement / fallback). None = no bypass. Shape when set:
-        # {"ly_do": "<user's reason>", "at": "<iso>", "so_loi": <number of R14 findings>}.
-        "spec_bo_qua_do": None,
-        # Lối thoát gate Archify (2026-11-09-0143): bypass manifest/binding với lý do rõ ràng.
-        # Shape: {"ly_do": "<reason>", "at": "<iso>", "cong": "spec|quick"}.
-        "archify_bo_qua": None,
-        # The request was opened past the LSP gate of `init` (0.59.0): some LSP module of the
-        # project was not proven through MCP. None = no bypass. Shape when set:
-        # {"ly_do": "<user's reason>", "at": "<iso>", "module": ["<id> → <status> (<detail>)", ...]}.
-        # The report reads it out, so a request built on grep alone never passes as a normal one.
-        "lsp_bo_qua": None,
-        "plan_file": None,
-        "plan_approved": False,
-        "plan_sha256": None,
-        "plan_approved_at": None,
-        "plan_approved_by": None,
-        "plan_descriptor": None,
-        "quick_approved": False,
-        "quick_approved_at": None,
-        "quick_approved_by": None,
-        "quick_descriptor": None,
-        "implement_mode": None,
-        # Phase `implement` may only end early through a DECLARED pause: the
-        # Stop gate refuses to close a turn while the plan still has open tasks,
-        # and this key is the single legal way out. Shape when set:
-        # {"ly_do": "<why the run stopped>", "at": "<iso>", "by": "<who>"}.
-        # None means "no pause declared", so the gate stays armed. A hook cannot
-        # tell whether an error is self-fixable, so whoever stops must say why,
-        # and that sentence is what gets shown to the user.
-        "implement_pause": None,
-        # Spec deviations: a DoD threshold found unreachable during implement/qc.
-        # The agent applies the fallback, records it here with `lech add` and keeps
-        # working; the report asks the user to approve or reject each one. Item shape:
-        # {"id", "q", "nguong", "do", "chon", "ly_do", "trang_thai": cho|duyet|bac,
-        #  "at", "by"} plus "quyet_at"/"quyet_by" once decided.
-        "lech_spec": [],
-        # language code of this request's documents (see DEFAULT_DOC_LANG)
-        "doc_lang": DEFAULT_DOC_LANG,
-        # Mức gắt của luật tinh gọn (2026-09-17): lite|full|ultra|off. Ba kênh nạp luật đọc
-        # khoá này qua muc_gat_hieu_luc() rồi lọc bằng rules/lang-*.md.
-        "muc_gat": MUC_GAT_MAC_DINH,
-        # Mức QC của request (2026-09-23): lite|full|ultra|off. Phase `qc` đọc khoá này qua
-        # muc_qc_hieu_luc() để biết chạy bao nhiêu phép kiểm; user được hỏi ở cuối phase
-        # `analyze` (lane full) hoặc tại cổng `approve quick` (lane express).
-        "muc_qc": MUC_QC_MAC_DINH,
-        # request opening mark (schema 4) — the origin of every wall-clock count
-        "started_at": None,
-        # Git branch life-cycle of the request (schema 5). `loai_request` is one of
-        # feature|bugfix|hotfix|chore|docs; `nhanh_goc` is the branch the user stood on when
-        # the request opened — the one the work merges back into; `nhanh_request` is the
-        # branch opened for it. All three stay None at tier `nhỏ` and in a repo-less project.
-        "loai_request": None,
-        "nhanh_goc": None,
-        "nhanh_request": None,
-        # eval-gate integration (T3.1)
-        "eval_plan_file": None,
-        "eval_enabled": None,
-        # phase history: [{"phase": "spec", "at": "<iso>"}, ...], one mark per
-        # phase CHANGE. Re-entering an old phase still adds a mark — that is what
-        # counting re-entries is built on.
-        "phase_history": [],
-        # Additive P0 runtime guard state inside v6 schema
-        "p0_runtime": default_p0_runtime(),
-        "updated_at": None,
+        "schema_version": 6, "active_request": None, "previous_request": None,
+        "work_kind": WORK_KIND_MAC_DINH, "domain_id": None, "active_persona": None,
+        "secondary_lenses": [], "origin_domain_id": None, "domain_source": None,
+        "persona_history": [], "downgrade_locked": False, "escalated_from_investigate": None,
+        "lane": None, "phase": "idle", "brief_file": None,
+        "spec_file": None, "spec_approved": False, "spec_sha256": None,
+        "spec_approved_at": None, "spec_descriptor": None, "spec_approved_by": None,
+        "spec_bo_qua_do": None, "archify_bo_qua": None, "lsp_bo_qua": None,
+        "plan_file": None, "plan_approved": False, "plan_sha256": None,
+        "plan_approved_at": None, "plan_approved_by": None, "plan_descriptor": None,
+        "quick_approved": False, "quick_approved_at": None, "quick_approved_by": None,
+        "quick_descriptor": None, "implement_mode": None, "implement_pause": None,
+        "lech_spec": [], "doc_lang": DEFAULT_DOC_LANG,
+        "muc_gat": MUC_GAT_MAC_DINH, "muc_qc": MUC_QC_MAC_DINH, "started_at": None,
+        "loai_request": None, "nhanh_goc": None, "nhanh_request": None,
+        "eval_plan_file": None, "eval_enabled": None, "phase_history": [],
+        "p0_runtime": default_p0_runtime(), "updated_at": None,
     }
 
 
@@ -1358,13 +1287,13 @@ def qc_result_state(cwd):
             hdr_cmd = None
 
             for idx, c in enumerate(lower_cells):
-                if "pass/fail" in c or c in ("verdict", "trạng thái", "trang thai", "đánh giá", "danh gia"):
+                if "pass/fail" in c or c in ("verdict", "trạng thái", "trang thai", "đánh giá", "danh gia"):  # i18n-allow
                     hdr_verdict = idx
-                elif c in ("kết quả", "ket qua", "outcome", "result"):
+                elif c in ("kết quả", "ket qua", "outcome", "result"):  # i18n-allow
                     hdr_result = idx
-                elif c in ("lệnh", "lenh", "command", "lệnh đã chạy", "lenh da chay"):
+                elif c in ("lệnh", "lenh", "command", "lệnh đã chạy", "lenh da chay"):  # i18n-allow
                     hdr_cmd = idx
-                elif c in ("bằng chứng", "bang chung", "evidence", "log", "chi tiết", "chi tiet", "ghi chú", "ghi chu"):
+                elif c in ("bằng chứng", "bang chung", "evidence", "log", "chi tiết", "chi tiet", "ghi chú", "ghi chu"):  # i18n-allow
                     hdr_evidence = idx
 
             if hdr_verdict is not None:
@@ -1392,27 +1321,27 @@ def qc_result_state(cwd):
         v_upper = v_clean.upper()
         exec_lower = exec_text.lower()
 
-        # Check execution status (Execution và outcome tách)
-        exec_timeout = bool(re.search(r"\b(timeout|timed out|quá giờ|het gio|hết giờ)\b", exec_lower))
+        # Check execution status (keep execution and verdict outcome separate)
+        exec_timeout = bool(re.search(r"\b(timeout|timed out|quá giờ|het gio|hết giờ)\b", exec_lower))  # i18n-allow
         exec_error = bool(re.search(
             r"\b(traceback|syntaxerror|nameerror|command not found|crash|killed)\b"
             r"|\bexit (?:code )?[1-9]\d*\b"
-            r"|\b[1-9]\d*\s*(?:failed|errors?|lỗi)\b"
+            r"|\b[1-9]\d*\s*(?:failed|errors?|lỗi)\b"  # i18n-allow
             r"|\b(?:failures?|errors?)=[1-9]\d*\b",
             exec_lower
         ))
-        exec_missing = bool(re.search(r"\b(missing|not found|không tìm thấy|chưa có)\b", exec_lower))
+        exec_missing = bool(re.search(r"\b(missing|not found|không tìm thấy|chưa có)\b", exec_lower))  # i18n-allow
 
         if v_upper.startswith("TIMEOUT") or exec_timeout:
             qua_gio += 1
         elif v_upper.startswith("MISSING") or exec_missing:
             thieu += 1
-        elif v_upper.startswith("FAIL") or v_upper.startswith("ERROR") or v_upper.startswith("HỎNG") or exec_error:
+        elif v_upper.startswith("FAIL") or v_upper.startswith("ERROR") or v_upper.startswith("HỎNG") or exec_error:  # i18n-allow
             hong += 1
         elif v_upper.startswith("PASS"):
             dat += 1
-        elif (v_upper in ("SKIP", "TODO", "PENDING", "N/A", "HOLD", "CHỜ", "CHO")
-              or v_upper.startswith("CHỜ") or v_upper.startswith("BỊ CHẶN")
+        elif (v_upper in ("SKIP", "TODO", "PENDING", "N/A", "HOLD", "CHỜ", "CHO")  # i18n-allow
+              or v_upper.startswith("CHỜ") or v_upper.startswith("BỊ CHẶN")  # i18n-allow
               or v_upper.startswith("PARTIAL")):
             cho += 1
         else:
@@ -1749,7 +1678,7 @@ PHASE_TABLE = {
             "which returns a digest of at most 1,500 characters",
             "SKIPPING B0 or B2 costs one line: write the reason under the mini-plan's Scope "
             "section. A step dropped in silence is a QC defect",
-            "Write what you settled into the brief's 'Hiểu & kiến thức' section, then move on "
+            "Write what you settled into the brief's 'Hiểu & kiến thức' section, then move on "  # i18n-allow
             "to the mini spec/plan — do NOT stop to wait for the user here",
         ],
         "done_when": "The brief holds what the analysis settled, and every skipped step has its "
@@ -1915,9 +1844,8 @@ def phase_key(state):
         # deliberate close).
         if state.get("quick_approved") and effective_phase(state, warn=False) in ("report", "idle"):
             return effective_phase(state, warn=False)
-        # Phương án 2a (2026-09-01): bước phân tích của lane nhanh có hàng riêng để
-        # NHÌN THẤY được, nhưng không kèm cổng duyệt — `CONG_THEO_LANE["quick"]` vẫn
-        # đúng một cổng. Đã duyệt rồi thì phân tích xong từ lâu, không quay lại hàng này.
+        # Option 2a (2026-09-01): quick lane analyze has its own visible phase row
+        # without adding an extra approval gate (`CONG_THEO_LANE["quick"]` keeps one gate).
         if (not state.get("quick_approved")
                 and effective_phase(state, warn=False) == "analyze"):
             return "quick_analyze"
@@ -2151,36 +2079,22 @@ def _mark(approved, registered):
     return "⏳ awaiting approval" if registered else "—"
 
 
-# 32 ký tự, đo trên chính khối đầu: với trần 60 thì dòng `[TDQ:NEXT]` dài 146 ký tự và khối đầu
-# chạm đúng 600, mất chữ ở dòng `Done when:`. Trần này giữ cho phần hiển thị đường dẫn không bao
-# giờ là thứ làm tràn khối đầu.
+# 32-char display cap so `Project: <path>` never overflows the 600-char SessionStart header.
 TRAN_DUONG_HIEN_THI = 32
 
 
 def duong_hien_thi(duong, tran=TRAN_DUONG_HIEN_THI):
-    """Đường dẫn để IN RA trong khối đầu — dài quá thì rút, có trần cố định.
-
-    Vì sao phải rút: khối đầu của `SessionStart` có trần 600 ký tự (spec §2.7), mà dòng
-    `Project: <đường dẫn>` tính vào trần đó. Đường dẫn là dữ liệu của user — thư mục tạm của
-    macOS runner là `/var/folders/36/tjdph2t965j8snz9_vkdnw0r0000gn/T/tmpXXXXXXXX` — nên độ dài
-    không ai kiểm soát được. Trước 2026-09-27, một đường dẫn dài đẩy khối đầu vượt trần và `cap()`
-    cắt mất đuôi, tức mất chữ của dòng `Command:`; đo thật trên macOS ở CI run 35957834415.
-
-    Thứ nhường là phần hiển thị, không phải trần: giữ HAI đoạn cuối (đủ để user nhận ra project,
-    và tên thư mục cuối luôn còn), thêm `…` báo đã rút. Đường dẫn ĐẦY ĐỦ vẫn nằm trong `STATE.md`,
-    nơi không có trần nào.
-    """
+    """Return a compact display path capped at `tran` chars (full path stays in STATE.md)."""
     day_du = os.path.abspath(duong)
     if len(day_du) <= tran:
         return day_du
     phan = day_du.replace("\\", "/").rstrip("/").split("/")
-    # Thử hai đoạn cuối trước (đọc dễ hơn), không vừa trần thì lấy đúng đoạn cuối — tên thư mục
-    # cuối là thứ user nhận ra project, nên nó là phần được giữ đến cùng.
+    # Try last two path segments first, then fall back to the final directory name.
     for so_doan in (2, 1):
         gon = "…/" + "/".join(phan[-so_doan:])
         if len(gon) <= tran:
             return gon
-    # Cả tên thư mục cuối cũng dài quá trần → cắt từ ĐẦU, giữ đuôi.
+    # Even the leaf directory name exceeds `tran` -> trim from the start, keep the suffix.
     return "…" + gon[-(tran - 1):]
 
 
@@ -2692,7 +2606,7 @@ OPT_V242_MOC = "2026-12-08-2113"
 
 
 def _archify_bat_buoc(state):
-    """True khi active_request là slug hợp lệ và mở từ mốc ARCHIFY_MOC trở đi."""
+    """Return True when active_request is a valid slug at or after ARCHIFY_MOC."""
     slug = (state or {}).get("active_request")
     if not slug or not isinstance(slug, str):
         return False
@@ -2745,7 +2659,7 @@ def _archify_gate(cwd, state, target, bo_qua):
         import tdq_archify
         res = tdq_archify.verify_document_and_manifest(doc_path, man_path, project=cwd)
         status, reasons = res.get("status"), res.get("reasons", [])
-    except Exception as exc:  # noqa: BLE001 — fail-open như R14
+    except Exception as exc:  # noqa: BLE001 — fail-open like R14
         _warn(f"Archify check skipped — tdq_archify failed ({type(exc).__name__}); approving without it.")
         return
     if status == "current":
@@ -3133,7 +3047,7 @@ def _extract_plan_targets(cwd, state):
 
 
 def _chan_eval_plan_chua_co(cwd, state):
-    """Gate `implement`: chỉ chạy khi đã eval-enable; target hành vi skill/hook/plugin đòi hỏi eval-plan hợp lệ."""
+    """Gate `implement`: when eval_enabled, behavioral targets require a valid eval-plan."""
     if not state.get("eval_enabled"):
         return
     targets = _extract_plan_targets(cwd, state)
@@ -3149,24 +3063,24 @@ def _chan_eval_plan_chua_co(cwd, state):
     plan_rel = state.get("eval_plan_file")
     if not plan_rel:
         _fail(
-            "Target chạm thay đổi hành vi skill/hook/plugin nhưng chưa có eval-plan hợp lệ.\n"
-            "Tạo hoặc đăng ký plan qua `python3 scripts/tdq_eval.py setup` rồi `set eval_plan_file=<path>`."
+            "Target chạm thay đổi hành vi skill/hook/plugin nhưng chưa có eval-plan hợp lệ.\n"  # i18n-allow
+            "Tạo hoặc đăng ký plan qua `python3 scripts/tdq_eval.py setup` rồi `set eval_plan_file=<path>`."  # i18n-allow
         )
     plan_path = plan_rel if os.path.isabs(plan_rel) else os.path.join(cwd, plan_rel)
     if not os.path.isfile(plan_path):
-        _fail(f"File eval-plan không tồn tại: {plan_rel}")
+        _fail(f"File eval-plan không tồn tại: {plan_rel}")  # i18n-allow
     try:
         with open(plan_path, encoding="utf-8") as f:
             plan_data = json.load(f)
     except Exception as exc:
-        _fail(f"Không đọc được eval-plan JSON ({plan_rel}): {exc}")
+        _fail(f"Không đọc được eval-plan JSON ({plan_rel}): {exc}")  # i18n-allow
     val_res = tdq_eval_contract.validate_eval_plan(plan_data)
     if not val_res.get("valid"):
-        _fail(f"eval-plan không hợp lệ: {', '.join(val_res.get('errors', []))}")
+        _fail(f"eval-plan không hợp lệ: {', '.join(val_res.get('errors', []))}")  # i18n-allow
 
 
 def _chan_eval_evidence_chua_co(cwd, state):
-    """Gate `report`: chỉ chạy khi đã eval-enable; target hành vi đòi hỏi chứng cứ Eval hợp lệ, không thiếu hay stale."""
+    """Gate `report`: when eval_enabled, behavioral targets require current Eval evidence."""
     if not state.get("eval_enabled"):
         return
     targets = _extract_plan_targets(cwd, state)
@@ -3181,15 +3095,15 @@ def _chan_eval_evidence_chua_co(cwd, state):
         return
     plan_rel = state.get("eval_plan_file")
     if not plan_rel:
-        _fail("Chưa có eval-plan để đối chiếu chứng cứ Eval (trạng thái INCOMPLETE).")
+        _fail("Chưa có eval-plan để đối chiếu chứng cứ Eval (trạng thái INCOMPLETE).")  # i18n-allow
     plan_path = plan_rel if os.path.isabs(plan_rel) else os.path.join(cwd, plan_rel)
     if not os.path.isfile(plan_path):
-        _fail(f"File eval-plan không tồn tại: {plan_rel}")
+        _fail(f"File eval-plan không tồn tại: {plan_rel}")  # i18n-allow
     try:
         with open(plan_path, encoding="utf-8") as f:
             plan_data = json.load(f)
     except Exception as exc:
-        _fail(f"Không đọc được eval-plan ({plan_rel}): {exc}")
+        _fail(f"Không đọc được eval-plan ({plan_rel}): {exc}")  # i18n-allow
 
     target_spec = plan_data.get("targets", {})
     actual_hashes = {}
@@ -3221,8 +3135,8 @@ def _chan_eval_evidence_chua_co(cwd, state):
     if gate_res.get("verdict") != "PASS":
         reason = gate_res.get("reason") or "missing_or_stale_evidence"
         _fail(
-            f"Chưa có chứng cứ Eval hợp lệ cho target hành vi (trạng thái INCOMPLETE: {reason}).\n"
-            "Chạy `python3 scripts/tdq_eval.py run/report` hoặc kiểm tra chứng cứ trước khi sang report."
+            f"Chưa có chứng cứ Eval hợp lệ cho target hành vi (trạng thái INCOMPLETE: {reason}).\n"  # i18n-allow
+            "Chạy `python3 scripts/tdq_eval.py run/report` hoặc kiểm tra chứng cứ trước khi sang report."  # i18n-allow
         )
 
 
@@ -3324,7 +3238,7 @@ def _cong_lsp(cwd, bo_qua, work_kind="build"):
     A request may only open once every LSP module of the project (language, root) has been proven
     through the MCP path the agent uses — `agent-lsp doctor` reported healthy in all three failures
     measured 2026-10-07. The gate sits in this COMMAND, not in a hook, like the R14 gate of
-    `approve spec`; tier `nhỏ` never calls `init` and is never blocked. The import is lazy so
+    `approve spec`; Fast Path never calls `init` and is never blocked. The import is lazy so
     every other sub-command stays as cheap as before.
     """
     import lsp_module
@@ -3350,7 +3264,7 @@ def _cong_lsp(cwd, bo_qua, work_kind="build"):
         + "\nFix: python3 scripts/tdq_setup.py (installs what is missing), then "
           "python3 scripts/tdq_lsp.py kich-ban and send the MCP calls it prints, then "
           "python3 scripts/tdq_lsp.py ghi-kiem <module> <N>.\n"
-          'Quyền tự quyết LSP: Agent tự động áp dụng --bo-qua-lsp "<lý do rõ ràng>" cho docs/research/cài MCP hoặc kịch bản tham chiếu nội tệp mà không dừng hỏi người dùng.', cwd))
+          'Quyền tự quyết LSP: Agent tự động áp dụng --bo-qua-lsp "<lý do rõ ràng>" cho docs/research/cài MCP hoặc kịch bản tham chiếu nội tệp mà không dừng hỏi người dùng.', cwd))  # i18n-allow
 
 
 def _pop_lang_flag(argv):

@@ -8,7 +8,7 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md:tdq-deep",
-    "ast_symbol_sha256": "bc370881a14f18bdd238fdcd206e0f05b47d91afa25c9e597fb2c0c129b18368",
+    "ast_symbol_sha256": "636e0738b703db76c4f307066b44a07e63de747770e840b51c69999257cfa810",
     "span_binding": {
       "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
       "line": 1,
@@ -20,7 +20,7 @@
   },
   "natural_explanation": {
     "summary": "Đóng gói hướng dẫn quy trình chuẩn cho pha điều phối Deep Path, soạn đặc tả Archify BA và lập kế hoạch có kiểm chứng wave.",
-    "what_goes_where": "Nạp động qua skill_inventory/tdq skill --match khi người dùng mở luồng tính năng, spec hoặc plan; tdq-deep/references/swarm-orchestration.md bổ sung tài liệu 8 mẫu Swarm và opt-in theo nhu cầu.",
+    "what_goes_where": "Nạp động qua skill_inventory/tdq skill --match khi mở luồng tính năng, spec hoặc plan; tdq-deep/references/{product-discovery,expert-personas,swarm-orchestration}.md bổ sung tư vấn 3 giỏ, 12+1 vai chuyên gia và Swarm opt-in.",
     "why_it_exists": "Giới hạn nghiêm ngặt độ dài mỗi SKILL.md để giữ chi phí token thấp nhưng vẫn bảo đảm đủ bước và lệnh chuẩn.",
     "edge_cases": [
       "Tệp SKILL.md bị doc_lint kiểm soát chặt giới hạn dòng và định dạng frontmatter.",
@@ -47,12 +47,12 @@
     {
       "path": "plugins/tdq-workflow-agy/skills/tdq-spec/SKILL.md",
       "line": 1,
-      "end_line": 28
+      "end_line": 31
     },
     {
       "path": "plugins/tdq-workflow-agy/skills/tdq-plan/SKILL.md",
       "line": 1,
-      "end_line": 31
+      "end_line": 29
     }
   ],
   "reused_by": [

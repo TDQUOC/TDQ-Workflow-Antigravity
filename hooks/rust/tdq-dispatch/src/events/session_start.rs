@@ -333,28 +333,6 @@ fn can_run_rust_session_start(payload: &HookPayload, workspace_root: &Path, host
     !workspace_root.join("docs/tdq/test-ledger.json").is_file()
 }
 
-/// Handle `SessionStart` cleanly in Rust when setup/readiness/tool checks are already green.
-pub fn handle_session_start(
-    payload: &HookPayload,
-    workspace_root: &Path,
-    host: HostKind,
-) -> RouteOutcome {
-    let sid = payload.canonical_session_id();
-    if !can_run_rust_session_start(payload, workspace_root, host, &sid) {
-        return RouteOutcome::DelegatePython;
-    }
-    let Some(plugin_root) = resolve_plugin_root(workspace_root) else {
-        return RouteOutcome::DelegatePython;
-    };
-    let state = read_tdq_state(workspace_root).unwrap_or_default();
-    let pkey = phase_key_str(&state);
-    if matches!(pkey, "qc" | "report") {
-        return RouteOutcome::DelegatePython;
-    }
-    let muc = state.muc_gat.as_deref().filter(|m| matches!(*m, "lite" | "full" | "ultra" | "off")).unwrap_or("full");
-    let Some(than) = filter_gon_law_body(&plugin_root, muc) else {
-        return RouteOutcome::DelegatePython;
-    };
 fn build_session_law_text(
     workspace_root: &Path,
     sid: &str,
@@ -386,8 +364,7 @@ fn build_session_law_text(
         );
         return (Some("TDQ:GON"), msg, 1);
     }
-    let nap_day_du = pkey == "implement" && state.work_kind.as_deref() != Some("investigate");
-    if nap_day_du {
+    if pkey == "implement" {
         let msg = format!(
             "[TDQ:GON] The build-less-than-asked law (muc_gat={}, lens={}) \u{2014} climb this ladder before you create anything:\n{}",
             muc, lens, than
@@ -401,6 +378,28 @@ fn build_session_law_text(
     (Some("TDQ:GON"), msg, 1)
 }
 
+/// Handle `SessionStart` cleanly in Rust when setup/readiness/tool checks are already green.
+pub fn handle_session_start(
+    payload: &HookPayload,
+    workspace_root: &Path,
+    host: HostKind,
+) -> RouteOutcome {
+    let sid = payload.canonical_session_id();
+    if !can_run_rust_session_start(payload, workspace_root, host, &sid) {
+        return RouteOutcome::DelegatePython;
+    }
+    let Some(plugin_root) = resolve_plugin_root(workspace_root) else {
+        return RouteOutcome::DelegatePython;
+    };
+    let state = read_tdq_state(workspace_root).unwrap_or_default();
+    let pkey = phase_key_str(&state);
+    if matches!(pkey, "qc" | "report") {
+        return RouteOutcome::DelegatePython;
+    }
+    let muc = state.muc_gat.as_deref().filter(|m| matches!(*m, "lite" | "full" | "ultra" | "off")).unwrap_or("full");
+    let Some(than) = filter_gon_law_body(&plugin_root, muc) else {
+        return RouteOutcome::DelegatePython;
+    };
     let head = render_compact_head(workspace_root, &state);
     let (remind_code, law_text, so_dong) =
         build_session_law_text(workspace_root, &sid, &state, pkey, muc, &than);

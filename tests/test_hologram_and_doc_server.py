@@ -470,6 +470,11 @@ class TestDocServerStaticAndTailscale:
 
 class TestCleanCodeParityAndHygiene:
     def test_clean_code_functions_le_50_loc_and_i18n_and_sync(self) -> None:
+        rendered = tdq_archify.render_hologram_html(_make_analytics_candidate())
+        tampered = rendered.replace("</body>", '<iframe src="https://evil.example/frame"></iframe></body>')
+        errs = tdq_archify.validate_hologram_html(tampered)
+        assert any("iframe" in e.lower() for e in errs)
+
         targets = (
             PLUGIN_SCRIPTS / "tdq_archify.py",
             PLUGIN_SCRIPTS / "tdq_doc_server.py",

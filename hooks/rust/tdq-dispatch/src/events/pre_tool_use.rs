@@ -389,8 +389,20 @@ fn has_brain_ext(name: &str, allowed: &[&str]) -> bool {
     !stem.trim().is_empty() && !stem.starts_with('.') && allowed.iter().any(|e| ext.eq_ignore_ascii_case(e))
 }
 
+fn is_uuid_conv_id(seg: &str) -> bool {
+    let b = seg.as_bytes();
+    b.len() == 36
+        && b.iter().enumerate().all(|(idx, ch)| {
+            if matches!(idx, 8 | 13 | 18 | 23) {
+                *ch == b'-'
+            } else {
+                ch.is_ascii_hexdigit()
+            }
+        })
+}
+
 fn is_allowed_brain_rel_segs(segs: &[&str]) -> bool {
-    if segs.is_empty() || matches!(segs[0], "" | "." | "..") {
+    if segs.is_empty() || !is_uuid_conv_id(segs[0]) {
         return false;
     }
     match segs.len() {
@@ -5719,7 +5731,10 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
         let ws = tmp.join("ws");
         let gem = tmp.join("gem");
-        let conv = gem.join("antigravity").join("brain").join("conv-ui-1");
+        let conv = gem
+            .join("antigravity")
+            .join("brain")
+            .join("74dc2c56-e1d9-490e-a2a8-3fcebe4165f9");
         let scratch = conv.join("scratch");
         let swarm_dir = conv.join(".system_generated").join("swarm");
         let other_sys = conv.join(".system_generated").join("other");
@@ -5765,6 +5780,7 @@ mod tests {
             scratch.join("tool.py"),
             scratch.join("mod.ts"),
             other_sys.join("secret.json"),
+            gem.join("antigravity").join("brain").join("not-a-uuid").join("widget.html"),
         ] {
             let p = HookPayload {
                 tool_name: Some("write_to_file".to_string()),
@@ -7233,8 +7249,9 @@ mod tests {
         let ws = tmp.join("ws");
         let gem = tmp.join("gem");
         let brain = gem.join("antigravity").join("brain");
-        let swarm_dir = brain.join("conv-123").join(".system_generated").join("swarm");
-        let logs_dir = brain.join("conv-123").join(".system_generated").join("logs");
+        let valid_uuid = "3b9ddf2b-58ed-4fbd-86f1-72cd99655459";
+        let swarm_dir = brain.join(valid_uuid).join(".system_generated").join("swarm");
+        let logs_dir = brain.join(valid_uuid).join(".system_generated").join("logs");
         let outside = tmp.join("outside");
         fs::create_dir_all(ws.join("docs/tdq")).unwrap();
         fs::create_dir_all(&swarm_dir).unwrap();

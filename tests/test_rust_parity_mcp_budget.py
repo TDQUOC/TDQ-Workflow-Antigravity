@@ -24,7 +24,7 @@ def _resolve_release_binary() -> Path | None:
     candidates: list[Path] = []
     env_bin = os.environ.get("TDQ_RUST_BIN", "").strip()
     if env_bin:
-        candidates.append(Path(env_bin))
+        candidates.append(Path(env_bin).resolve())
     cargo_target = os.environ.get("CARGO_TARGET_DIR", "").strip()
     if cargo_target:
         candidates.append(Path(cargo_target) / "release" / bin_name)

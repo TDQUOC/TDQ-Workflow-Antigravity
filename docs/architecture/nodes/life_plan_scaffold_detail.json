@@ -11,8 +11,8 @@
     "ast_symbol_sha256": "bf2918716fdbcfdafe8cf3cb6333d9b732eb6e03d62cd14dcf4d4dbf22389d8e",
     "span_binding": {
       "path": "scripts/tdq_plan_scaffold.py",
-      "line": 1450,
-      "end_line": 1482
+      "line": 1492,
+      "end_line": 1524
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "scripts/tdq_plan_scaffold.py",
-      "line": 1450,
-      "end_line": 1482
+      "line": 1492,
+      "end_line": 1524
     },
     {
       "path": "scripts/tdq_vungfile.py",

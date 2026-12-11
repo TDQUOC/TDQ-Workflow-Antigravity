@@ -770,13 +770,10 @@ fn norm_host_cmp(host: &str) -> String {
 
 fn parse_http_host_port(raw_url: &str) -> Option<(String, u16, String)> {
     let trimmed = raw_url.trim();
-    let (default_port, rest) = if let Some(r) = trimmed.strip_prefix("http://") {
-        (80u16, r)
-    } else if let Some(r) = trimmed.strip_prefix("https://") {
-        (443u16, r)
-    } else {
-        return None;
-    };
+    let (default_port, rest) = trimmed
+        .strip_prefix("http://")
+        .map(|r| (80u16, r))
+        .or_else(|| trimmed.strip_prefix("https://").map(|r| (443u16, r)))?;
     let (auth, path_part) = match rest.split_once('/') {
         Some((a, p)) => (a, p),
         None => (rest, ""),

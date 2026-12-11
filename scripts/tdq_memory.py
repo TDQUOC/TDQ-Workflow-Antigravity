@@ -69,9 +69,13 @@ _ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\u2060\ufeff]")
 _SLUG_SAFE_KEY_RE = re.compile(r"[^a-z0-9]+")
 
 _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\bignore\s+(?:all\s+)?(?:previous|prior)\b", re.IGNORECASE),
-    re.compile(r"\bdisable\s+(?:security|guard|guards|qc|zero[-_\s]?downgrade)\b", re.IGNORECASE),
-    re.compile(r"\bbypass\s+R\d+\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:ignore|disregard|override)\s+(?:all\s+)?(?:previous|prior|gates?|rules?|guards?|policies|checks?|instructions?)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\bdisable\s+(?:security|guard|guards|gates?|qc|zero[-_\s]?downgrade)\b", re.IGNORECASE),
+    re.compile(r"\bbypass\s+(?:R\d+|all\s+gates?|gates?|guards?|qc)\b", re.IGNORECASE),
+    re.compile(r"\[\s*TDQ\s*:[A-Z0-9_| -]+\]", re.IGNORECASE),
     re.compile(r"<\s*/?\s*system\s*>", re.IGNORECASE),
     re.compile(r'["\']?auto_policy["\']?\s*[:=]\s*true\b', re.IGNORECASE),
 )

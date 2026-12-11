@@ -8,11 +8,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "scripts/tdq_state.py:cli",
-    "ast_symbol_sha256": "c8158e7c07f9ce19f6997d343fad32f1c414a833e12fa66d5886ed98392c8cc3",
+    "ast_symbol_sha256": "2cebc34c8fc8a0a7df6fce37ba8998c5c60a5f9d1683fd0bafe33da198b3efbe",
     "span_binding": {
       "path": "scripts/tdq_state.py",
-      "line": 3730,
-      "end_line": 3969
+      "line": 4025,
+      "end_line": 4151
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "scripts/tdq_state.py",
-      "line": 3730,
-      "end_line": 3969
+      "line": 4025,
+      "end_line": 4151
     },
     {
       "path": "scripts/tdq_checkstatus.py",

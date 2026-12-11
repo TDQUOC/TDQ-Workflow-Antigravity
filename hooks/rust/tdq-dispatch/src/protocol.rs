@@ -1067,4 +1067,61 @@ mod tests {
         assert_eq!(hso2["additionalContext"], "[TDQ:NEXT] r");
         assert_eq!(hso2["updatedInput"]["command"], "rtk status");
     }
+
+    #[test]
+    fn test_decode_file_uri_localhost_and_percent_encoding() {
+        assert_eq!(
+            decode_file_uri("file://localhost/tmp/my%20doc.md"),
+            "/tmp/my doc.md"
+        );
+        assert_eq!(decode_file_uri("/plain/path.rs"), "/plain/path.rs");
+    }
+
+    #[test]
+    fn test_claude_stop_inject_steps_without_block() {
+        let dec = HookDecision::allow_inject("[TDQ:STOP] log reminder");
+        let parsed: Value = serde_json::from_str(&dec.to_claude_json("Stop")).unwrap();
+        assert_eq!(parsed["hookSpecificOutput"]["hookEventName"], "Stop");
+        assert_eq!(
+            parsed["hookSpecificOutput"]["additionalContext"],
+            "[TDQ:STOP] log reminder"
+        );
+    }
+
+    #[test]
+    fn test_claude_session_start_inject_omits_permission_decision() {
+        let dec = HookDecision::allow_inject("[TDQ:CONSULT|lens=cto]");
+        let parsed: Value = serde_json::from_str(&dec.to_claude_json("SessionStart")).unwrap();
+        let hso = &parsed["hookSpecificOutput"];
+        assert_eq!(hso["hookEventName"], "SessionStart");
+        assert!(hso.get("permissionDecision").is_none());
+        assert_eq!(hso["additionalContext"], "[TDQ:CONSULT|lens=cto]");
+    }
+
+    #[test]
+    fn test_to_json_for_host_agy_vs_claude_parity() {
+        let dec = HookDecision::deny("Policy lock");
+        let agy: Value = serde_json::from_str(&dec.to_json_for_host(HostKind::Agy, "PreToolUse")).unwrap();
+        let cl: Value = serde_json::from_str(&dec.to_json_for_host(HostKind::Claude, "PreToolUse")).unwrap();
+        assert_eq!(agy["decision"], "deny");
+        assert_eq!(cl["hookSpecificOutput"]["permissionDecision"], "deny");
+    }
+
+    #[test]
+    fn test_claude_inject_no_decide_with_overwrite_preserves_rtk() {
+        let dec = HookDecision::inject_no_decide("[TDQ:CONSULT|lens=data-analytics]")
+            .with_overwrite(serde_json::json!({ "CommandLine": "rtk pytest -q" }));
+        let cl: Value = serde_json::from_str(&dec.to_claude_json("PreToolUse")).unwrap();
+        let hso = &cl["hookSpecificOutput"];
+        assert_eq!(hso["permissionDecision"], "allow");
+        assert_eq!(hso["additionalContext"], "[TDQ:CONSULT|lens=data-analytics]");
+        assert_eq!(hso["updatedInput"]["command"], "rtk pytest -q");
+    }
+
+    #[test]
+    fn test_claude_whitespace_only_inject_returns_empty_object() {
+        let dec = HookDecision::allow_inject("   ");
+        assert_eq!(dec.to_claude_json("PreToolUse"), "{}");
+        assert_eq!(dec.to_claude_json("Stop"), "{}");
+    }
 }

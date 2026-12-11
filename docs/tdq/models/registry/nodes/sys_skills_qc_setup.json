@@ -8,11 +8,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "plugins/tdq-workflow-agy/skills/tdq-qc-report/SKILL.md:tdq-qc-report",
-    "ast_symbol_sha256": "d9342ac33efbecb114217a4efb8a3113472be3c484398c74d83c54d227e45fd0",
+    "ast_symbol_sha256": "0deecb12b539e1965ff201d367f5938ef30a657fd0c7b61af49be65cc4b3fb1d",
     "span_binding": {
       "path": "plugins/tdq-workflow-agy/skills/tdq-qc-report/SKILL.md",
       "line": 1,
-      "end_line": 32
+      "end_line": 27
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -42,7 +42,7 @@
     {
       "path": "plugins/tdq-workflow-agy/skills/tdq-qc-report/SKILL.md",
       "line": 1,
-      "end_line": 32
+      "end_line": 27
     },
     {
       "path": "plugins/tdq-workflow-agy/skills/tdq-qc-report/references/presentation-standards.md",

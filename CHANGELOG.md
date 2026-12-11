@@ -2,6 +2,14 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 2.5.0 — 2026-12-11
+
+Phát hành kiến trúc đa miền **TDQ-JARVIS (`AGY-Native v2.5.0`)** với bộ định tuyến 2 trục `12+1` gói chuyên gia và quy chế Hai Chiếc Mũ (`2026-12-11-0127-tdq-jarvis-v25-build`). Bản phát hành đồng thời bổ sung trí nhớ làm việc 2 tầng và chuẩn trình diễn Hologram hai nền.
+
+- **Định tuyến 2 trục `12+1` miền & Hai Chiếc Mũ (`tdq_domains*`, `pre_tool_use.rs`, `session_start.rs`, `soul.md`, `rules/`):** Nâng cấp 12 gói `schema_version=2` nhúng Rust O(1) kèm `tdq domains synthesize`, alias `research-rca` và bộ chấm điểm đạt `10/10` benchmark. Tách bạch mũ tư vấn `TDQ:CONSULT` (`AGENTS.md = 2,421 B`) với mũ thi công `TDQ:GON`, mở khóa `docs/tdq/artifacts/<slug>/` và giữ ống kính khi `escalate-to-build`.
+- **Trí nhớ làm việc 2 tầng, `doc_lint` R20-1..6 & 13 hồ sơ QC (`tdq_memory.py`, `state_cmd.rs`, `finish_cmd.rs`, `doc_lint*`, `plan_cmd.rs`, `qc.md`):** Ra mắt `tdq memory` (`user-profile <= 24` mục, `project-memory <= 2,600 B`, `0 B` khi rảnh) tự lọc Secret/PII và khóa sửa trực tiếp. Lệnh `tdq finish` tự thu hoạch quyết định đã chốt, đồng thời bổ sung kiểm chuẩn `R20-1..6` (`A1..A5`, `§1c#M<k>`) cùng 13 hồ sơ `QC-CODE`..`QC-CUSTOM`.
+- **Bản vẽ Hologram hai nền, Tailscale macOS & Khóa phát hành (`archify_delivery.py`, `doc_cmd.rs`, `tdq_doc_server.py`, `tools/`):** Bổ sung `tdq archify render --type hologram` dùng biến CSS `:where(:root)` kèm manifest 3 phần tương thích `archify verify`. Hệ thống tự nhận diện Tailscale macOS, vá 5 bẫy `build_agy_plugin.py`, khóa 14 tệp dưới `3,500` token, đồng bộ Master Registry `124/124` và phát hành `tdq-dispatch 2.5.0`.
+
 ## 2.4.2 — 2026-12-08
 
 Triển khai trọn bộ 3 đợt tối ưu pha `analyze`, `spec` và `plan` (`P0-1`..`P2-1`) trên lõi Rust, Python CLI, bộ luật/kỹ năng và Swarm (`2026-12-08-2113-optimize-analyze-spec-plan-p0-p2`). Toàn bộ quy tắc kiểm tra chặt hơn đi sau mốc `2026-12-08-2113` để giữ xanh 100% tài liệu cũ.

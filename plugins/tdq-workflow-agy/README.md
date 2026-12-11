@@ -1,9 +1,10 @@
-# TDQ Workflow (`tdq-workflow-agy`) — Google Antigravity Native Plugin (`v2.4.2`)
+# TDQ Workflow (`tdq-workflow-agy`) — Google Antigravity Native Plugin (`v2.5.0`)
 
-Spec-driven engineering workflow built exclusively for Google Antigravity (`agy`).
+Spec-driven engineering workflow compiled exclusively for Google Antigravity (`agy`).
+Forked and improved from upstream [TDQ-Workflow](https://github.com/TDQUOC/TDQ-Workflow.git). Details: `UPSTREAM-TRACE.md`.
 
-- **Hooks (`O(1)` Rust `tdq-dispatch 2.4.2`):** `hooks.json` at plugin root (`SessionStart --silent-on-idle`, 3 `PreToolUse` guards, `Stop --deep-only`). Zero Node wrapper, zero legacy multi-host events.
-- **Rules (`<= 5,000 B` always-on):** `rules/AGENTS.md` + `rules/domain-*.md` (`model_decision`) + 7 `rules/lang-*.md` (`glob`).
-- **Skills (5 progressive skills):** `tdq-deep`, `tdq-spec`, `tdq-plan`, `tdq-qc-report`, `tdq-setup`. Includes Plain Chat Turn Approval gates (`0` popup occlusion) and 4-root Antigravity Auto-Skill detection (`skill_inventory.py --match`).
-- **Subagents (4 clean agents, `mainAgent: false`):** `tdq-explorer` (`model: flash`), `tdq-implementer`, `tdq-qc-tester`, `tdq-reviewer` (host-enforced read-only).
-- **MCP & Add-ons:** `lsp` (`agent-lsp`), `chrome-devtools`, `tavily-primary`, plus Archify, Graphify, RTK, Caveman Node ESM shrink, and Vision Diff.
+- **Hooks (`O(1)` Rust `tdq-dispatch`):** `hooks.json` at plugin root (`SessionStart`, `PreToolUse`, `Stop`).
+- **Rules:** 2-tier `rules/AGENTS.md` (`<= 2,500 B`) + `rules/lang-*.md` (`glob`) + `rules/domain-*.md` (`model_decision`).
+- **Skills (5):** tdq-deep, tdq-plan, tdq-qc-report, tdq-setup, tdq-spec.
+- **Subagents (4):** tdq-explorer.md, tdq-implementer.md, tdq-qc-tester.md, tdq-reviewer.md.
+- **MCP:** `lsp` (`agent-lsp`), `chrome-devtools`, `tavily-primary`.

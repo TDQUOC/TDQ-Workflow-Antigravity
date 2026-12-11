@@ -136,22 +136,16 @@ fn default_config_value() -> Value {
         },
         "agents": default_agents_value(),
         "p0": {
-            "lease_enabled": true,
-            "lease_ttl_sec": 300,
-            "breaker_enabled": true,
-            "breaker_consecutive_failures": 3,
-            "mcp_quarantine_enabled": true,
-            "mcp_mode": "balanced",
-            "enforcement_profile": "guided",
-            "oldest_dispatch_share": 4,
+            "lease_enabled": true, "lease_ttl_sec": 300,
+            "breaker_enabled": true, "breaker_consecutive_failures": 3,
+            "mcp_quarantine_enabled": true, "mcp_mode": "balanced",
+            "enforcement_profile": "guided", "oldest_dispatch_share": 4,
             "budget_caps": {"soft_warn_ratio": 0.8, "hard_stop_tokens": Value::Null, "hard_stop_usd": Value::Null}
         },
         "p1": {"domain_router_enabled": true, "zero_downgrade_enabled": true},
         "paperclip_bridge": {"enabled": false},
         "swarm": {
-            "ask_on_open": true,
-            "ask_lanes": ["full"],
-            "strict_opt_in": true,
+            "ask_on_open": true, "ask_lanes": ["full"], "strict_opt_in": true,
             "role_models": {
                 "worker": "gemini-4-hydrogen-high", "worker_complex": "gemini-4-hydrogen-xhigh",
                 "explorer": "gemini-4-hydrogen-high", "integrator": "gemini-4-hydrogen-xhigh",
@@ -161,20 +155,12 @@ fn default_config_value() -> Value {
             "workspace_policy": {"concurrent_writers": "branch", "readers_verifiers_integrator": "inherit"}
         },
         "team": {
-            "max_parallel_branches": DEFAULT_TEAM_MAX_PARALLEL,
-            "allow_doc_only_file_luat": true,
-            "tcas_mode": DEFAULT_TEAM_TCAS_MODE,
-            "reuse_check_cache": true,
-            "worktree_pool_default": false
+            "max_parallel_branches": DEFAULT_TEAM_MAX_PARALLEL, "allow_doc_only_file_luat": true,
+            "tcas_mode": DEFAULT_TEAM_TCAS_MODE, "reuse_check_cache": true, "worktree_pool_default": false
         },
         "memory": {
-            "enabled": true,
-            "auto_harvest_on_finish": true,
-            "digest_max_chars": 400,
-            "project_max_bytes": 2600,
-            "project_max_entries": 40,
-            "user_max_entries": 24,
-            "ttl_days": 60
+            "enabled": true, "auto_harvest_on_finish": true, "digest_max_chars": 400,
+            "project_max_bytes": 2600, "project_max_entries": 40, "user_max_entries": 24, "ttl_days": 60
         }
     })
 }

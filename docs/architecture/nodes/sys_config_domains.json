@@ -8,19 +8,19 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "scripts/tdq_domains.py:route_domain",
-    "ast_symbol_sha256": "4c909b91c3200748a538950ecfacdc9f82a48fedc060a4e040311cd285d9795c",
+    "ast_symbol_sha256": "9d5994b5791d92c5b0e14a5cfe95cb6c157d3c4b0bf5e6f62510f5ce0ec45c8e",
     "span_binding": {
       "path": "scripts/tdq_domains.py",
-      "line": 351,
-      "end_line": 363
+      "line": 817,
+      "end_line": 827
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
     "hash_mode": "tree_sitter_ast"
   },
   "natural_explanation": {
-    "summary": "Nạp gói tên miền (auth, payment, schema, public-api...), áp khóa zero-downgrade và quản lý bật/tắt tầng plugin.",
-    "what_goes_where": "tdq_domains.py định tuyến văn bản tiếng Việt/Anh sang gói domain; tdq_config.py cung cấp enforcement profile, model_ladder, khối swarm (ask_on_open, role_models) và khối team (max_parallel_branches=6, allow_doc_only_file_luat, tcas_mode, reuse_check_cache, worktree_pool_default); plugin_tiers.py quản lý tầng plugin.",
+    "summary": "Nạp 12+1 gói chuyên gia schema_version=2 (code, data, research, design, security, quant, iot...), chấm điểm cụm từ Việt/Anh, áp khóa không hạ làn và quản lý tầng plugin.",
+    "what_goes_where": "tdq_domains.py định tuyến 2 trục (12 gói + custom-persona synthesize + alias research-rca -> deep-research); tdq_config.py cung cấp enforcement profile, model_ladder, swarm, team và memory; plugin_tiers.py quản lý tầng plugin.",
     "why_it_exists": "Bảo vệ các thay đổi rủi ro cao khỏi bị hạ nhầm về Fast Path và hỗ trợ mở rộng luật theo từng lĩnh vực nghiệp vụ.",
     "edge_cases": [
       "Khi domain đã khóa Deep Path thì can_transition_domain chặn mọi chuyển đổi hạ làn.",
@@ -41,13 +41,13 @@
   "sources": [
     {
       "path": "scripts/tdq_domains.py",
-      "line": 351,
-      "end_line": 363
+      "line": 817,
+      "end_line": 827
     },
     {
       "path": "scripts/tdq_config.py",
       "line": 1,
-      "end_line": 861
+      "end_line": 943
     },
     {
       "path": "scripts/plugin_tiers.py",
@@ -74,7 +74,7 @@
   },
   "sub_flow": {
     "slice_id": "slice-sys-config-domains",
-    "max_cols": 2,
+    "max_cols": 3,
     "steps": [
       {
         "step_id": "st_know",
@@ -84,9 +84,16 @@
         "target_node_id": "sys_knowledge_debt"
       },
       {
+        "step_id": "st_memory",
+        "label": "Trí Nhớ JARVIS 2 Tầng",
+        "col": 1,
+        "lane": "main",
+        "target_node_id": "sys_working_memory"
+      },
+      {
         "step_id": "st_markers",
         "label": "Marker Nợ & Nhãn Luật",
-        "col": 1,
+        "col": 2,
         "lane": "branch",
         "target_node_id": "sys_debt_markers"
       }
@@ -94,6 +101,10 @@
     "edges": [
       {
         "from": "st_know",
+        "to": "st_memory"
+      },
+      {
+        "from": "st_memory",
         "to": "st_markers"
       }
     ]

@@ -11,8 +11,8 @@
     "ast_symbol_sha256": "3d2290f7c16af9b27d44483737b7c0e20be6b23c9d165a4b9ceef2f9cd09ac72",
     "span_binding": {
       "path": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
-      "line": 3530,
-      "end_line": 3560
+      "line": 3586,
+      "end_line": 3616
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
-      "line": 3530,
-      "end_line": 3560
+      "line": 3586,
+      "end_line": 3616
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/timing_cmd.rs",

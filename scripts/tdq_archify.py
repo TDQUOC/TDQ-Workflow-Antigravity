@@ -2476,8 +2476,11 @@ def _check_hologram_css_vars(html_text: str) -> list[str]:
 
 
 def _check_script_tags_allowlisted(html_text: str, data_script_id: str) -> list[str]:
-    """Validate script/stylesheet external URLs and inline JSON payload escaping."""
+    """Validate script/stylesheet/frame tags and inline JSON payload escaping."""
     errors: list[str] = []
+    markup = _strip_json_scripts(html_text)
+    if re.search(r"<(?:iframe|object|embed|applet)\b", markup, re.IGNORECASE):
+        errors.append("Embedded frame/object tag (<iframe/<object/<embed>) disallowed")
     for src in re.findall(r'<script\b[^>]*\bsrc=["\']([^"\']+)["\']', html_text, re.IGNORECASE):
         if src not in _HOLOGRAM_ALLOWED_SCRIPTS:
             errors.append(f"External script URL outside allowlist: {src}")

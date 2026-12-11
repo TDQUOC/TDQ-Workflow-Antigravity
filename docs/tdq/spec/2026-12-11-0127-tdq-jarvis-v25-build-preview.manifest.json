@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "request": "2026-12-11-0127-tdq-jarvis-v25-build",
+  "lane": "full",
+  "evidence_kind": "planned",
+  "revision": null,
+  "document_path": "docs/tdq/spec/2026-12-11-0127-tdq-jarvis-v25-build.md",
+  "document_digest": "d2f7c75e3ae76d1d007c17ad1d62c96b5da18b3bb540057df7d65e95a0ef77c8",
+  "candidate_path": "docs/tdq/artifacts/2026-12-11-0127-tdq-jarvis-v25-build/preview-drilldown.json",
+  "candidate_digest": "3902cf63d6942a2da0a4cecc3478d23df7792bcf15dd83d8c97d8d9a33a7e4b3",
+  "artifact_path": "docs/tdq/spec/2026-12-11-0127-tdq-jarvis-v25-build-preview.html",
+  "artifact_digest": "f0e332f7599a21ec2adb262f78cc11fe569de268952f906913032639f7891916",
+  "source_paths": [
+    "docs/tdq/artifacts/2026-12-11-0127-tdq-jarvis-v25-build/preview-drilldown.json",
+    "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs",
+    "hooks/rust/tdq-dispatch/src/cli/scanners.rs",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+    "hooks/rust/tdq-dispatch/src/protocol.rs",
+    "plugins/tdq-workflow-agy/rules/AGENTS.md",
+    "scripts/tdq_domains.py",
+    "scripts/token_budget.py",
+    "skills/tdq-deep/SKILL.md",
+    "skills/tdq-deep/references/soul.md",
+    "tools/build_agy_plugin.py"
+  ],
+  "source_files": {
+    "docs/tdq/artifacts/2026-12-11-0127-tdq-jarvis-v25-build/preview-drilldown.json": "3902cf63d6942a2da0a4cecc3478d23df7792bcf15dd83d8c97d8d9a33a7e4b3",
+    "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs": "9462242871eb69f2c1711a80d052eca0eeabc5a2e111cf6648807bcf03cf2569",
+    "hooks/rust/tdq-dispatch/src/cli/scanners.rs": "c9ce26b154b30d95c4844c7c69681fe4551fbec06a02675977f6d20a161da430",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs": "31f792ef27845d851b233103d12c91c5b6653aa81ced0f289cb23bb270bd02a0",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs": "bd97c3774a1ae692fa14f9dd961fdd76653d8a6e58c98cd34ed67d9872e4dfda",
+    "hooks/rust/tdq-dispatch/src/protocol.rs": "8b2513342da95a37aaed067ce8a868bf2894085ad73d9fb0bd48c6ac09454395",
+    "plugins/tdq-workflow-agy/rules/AGENTS.md": "5d36c1dafcd3e640c49c23adeaf5c7163b6f44e8a2eb902d0b8c79fefc4829b6",
+    "scripts/tdq_domains.py": "92dfcb41b9f5b8f61f037ddd02ada926cc2f5dfecf6e80832e38cde6f68f92f6",
+    "scripts/token_budget.py": "0b992614ea3ff5c66eec9c52815e994b771524d5f7ff3a56d1c2bd6cf12a66f4",
+    "skills/tdq-deep/SKILL.md": "bc370881a14f18bdd238fdcd206e0f05b47d91afa25c9e597fb2c0c129b18368",
+    "skills/tdq-deep/references/soul.md": "fe4573ec2cc718df563044b924ce292eb3f950087b16ffe4bc73a42a3e6d7fc9",
+    "tools/build_agy_plugin.py": "b9fe275184827568335f5c5372278aa6aec325deeb7cee28382d08506426ce47"
+  },
+  "coverage": {},
+  "engine": "archify-portal",
+  "receipt": {
+    "ok": true,
+    "status": "pass",
+    "engine": "archify-portal",
+    "diagram_type": "drilldown"
+  }
+}

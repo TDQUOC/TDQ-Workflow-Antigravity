@@ -38,7 +38,7 @@ def _exe_names() -> tuple[str, ...]:
 def _resolve_rust_bin() -> Path | None:
     env_bin = os.environ.get("TDQ_RUST_BIN", "").strip()
     if env_bin and Path(env_bin).is_file():
-        return Path(env_bin)
+        return Path(env_bin).resolve()
     if os.environ.get("TDQ_RUST_CLI", "").strip() == "0":
         return None
     candidates: list[Path] = []

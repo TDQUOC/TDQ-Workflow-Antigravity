@@ -1084,7 +1084,7 @@ fn score_pack_spans(pack: &Map<String, Value>, raw_tokens: &[String], blocked: &
             }
             if raw_tokens[i..i + m] == pw[..] {
                 score += 2 + (m as i32);
-                for k in i..i + m { used[k] = true; }
+                used[i..i + m].fill(true);
             }
         }
     }
@@ -1510,6 +1510,7 @@ fn resolve_role_assignment(role_text: &str, packs: &HashMap<String, Map<String, 
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn insert_route_meta(
     obj: &mut Map<String, Value>,
     pack: &Map<String, Value>,

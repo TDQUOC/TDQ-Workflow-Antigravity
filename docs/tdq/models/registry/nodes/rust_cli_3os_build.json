@@ -11,8 +11,8 @@
     "ast_symbol_sha256": "4ae25c3c2e5538713bd1f80d2e3edefe932b99cf776f4f9b030bc94c4fa36563",
     "span_binding": {
       "path": "scripts/tdq_rust_cli.py",
-      "line": 285,
-      "end_line": 295
+      "line": 290,
+      "end_line": 300
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "scripts/tdq_rust_cli.py",
-      "line": 285,
-      "end_line": 295
+      "line": 290,
+      "end_line": 300
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/lib.rs",

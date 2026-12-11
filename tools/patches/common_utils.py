@@ -72,6 +72,8 @@ def _copy_file_inplace(src_file: Path, dst_file: Path) -> Path | None:
     if dst_file.exists():
         try:
             _ensure_writable(dst_file)
+            if os.name != "nt" and dst_file.parent.name == "bin":
+                dst_file.unlink()
         except OSError:
             pass
     try:

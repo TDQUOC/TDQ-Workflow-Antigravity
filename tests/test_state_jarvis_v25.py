@@ -23,7 +23,7 @@ EXE_NAME = "tdq-dispatch.exe" if sys.platform.startswith("win") else "tdq-dispat
 def _resolve_rust_bin() -> Path:
     env_bin = os.environ.get("TDQ_RUST_BIN", "").strip()
     if env_bin and Path(env_bin).is_file():
-        return Path(env_bin)
+        return Path(env_bin).resolve()
     crate_rel = ROOT / "hooks" / "rust" / "tdq-dispatch" / "target" / "release" / EXE_NAME
     if crate_rel.is_file():
         return crate_rel

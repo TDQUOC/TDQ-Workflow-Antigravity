@@ -1,0 +1,603 @@
+{
+  "schema_version": 1,
+  "title": "Triển khai Toàn diện Kiến trúc Đa Miền TDQ-JARVIS (v2.5.0)",
+  "request": "2026-12-11-0127-tdq-jarvis-v25-build",
+  "evidence_kind": "working-tree",
+  "max_depth": 3,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "meta": {
+    "title": "Triển khai Toàn diện Kiến trúc Đa Miền TDQ-JARVIS (v2.5.0)",
+    "request": "2026-12-11-0127-tdq-jarvis-v25-build",
+    "reusable_node_ids": [
+      "flow-overview",
+      "mod-rules-and-soul",
+      "mod-progressive-skills",
+      "mod-domain-persona-engine",
+      "mod-rust-hook-guards",
+      "mod-cli-and-state-peers"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Kiến Trúc Đa Miền TDQ-JARVIS v2.5.0 Đã Triển Khai & Nghiệm Thu",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "both",
+      "tech_stack": [
+        "Rust",
+        "Python 3",
+        "Archify Hologram",
+        "Markdown Rules",
+        "Tailscale Serve"
+      ],
+      "natural_explanation": {
+        "summary": "Hoàn tất nâng cấp TDQ-Workflow lên trợ lý đa miền TDQ-JARVIS v2.5.0 với bộ định tuyến 2 trục 12+1 gói chuyên gia, quy chế Hai Chiếc Mũ, Trí nhớ làm việc 2 tầng 0-byte lúc rảnh và chuẩn Hologram hai bề mặt.",
+        "what_goes_where": "Liên kết đồng bộ 6 bề mặt từ quy tắc nền AGENTS.md (2,421 B), sổ tay nạp lười, lõi Rust tdq-dispatch 2.5.0, kho Working Memory đến cổng Master Registry 124/124.",
+        "why_it_exists": "Giải quyết triệt để bài toán tư vấn sản phẩm chủ động 360 độ kết hợp thi công tinh gọn trên cả lập trình, dữ liệu, định lượng, thiết kế, nghiên cứu, bảo mật và nhúng."
+      },
+      "io_contract": {
+        "inputs": [
+          "Ý tưởng tính năng, bài toán phân tích số liệu/thiết kế/tra cứu hoặc câu lệnh gán vai trò chuyên gia"
+        ],
+        "outputs": [
+          "Sản phẩm phần mềm hoặc báo cáo/giao diện Hologram đạt chuẩn 13 hồ sơ QC kèm liên kết Tailscale HTTPS 200"
+        ]
+      },
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "Hai Chiếc Mũ & Luật Nền 2,421 B",
+            "col": 0,
+            "lane": "main",
+            "summary": "Tách mũ Tư vấn 360 độ (CONSULT) khỏi mũ Tối giản (GON) dưới trần 2,468 byte.",
+            "target_node_id": "mod-rules-and-soul"
+          },
+          {
+            "step_id": "st-2",
+            "label": "12+1 Chuyên Gia & Định Tuyến O(1)",
+            "col": 1,
+            "lane": "main",
+            "summary": "Khớp 10/10 câu mẫu Việt/Anh trong 6.5ms và tổng hợp vai trò chuyên gia động.",
+            "target_node_id": "mod-domain-persona-engine"
+          },
+          {
+            "step_id": "st-3",
+            "label": "Cổng Bảo Vệ Rust & Khóa UUID",
+            "col": 2,
+            "lane": "main",
+            "summary": "Mở khóa an toàn tạo tác phân tích/widget UUID, khóa memory và bảo toàn RTK.",
+            "target_node_id": "mod-rust-hook-guards"
+          },
+          {
+            "step_id": "st-4",
+            "label": "Sổ Tay Nạp Lười & Khóa 3,500 Tok",
+            "col": 3,
+            "lane": "branch",
+            "summary": "Đóng gói product-discovery.md, expert-personas.md và 13 hồ sơ QC khớp 3 bản khóa.",
+            "target_node_id": "mod-progressive-skills"
+          },
+          {
+            "step_id": "st-5",
+            "label": "Memory, Hologram & Bản Cài v2.5.0",
+            "col": 4,
+            "lane": "main",
+            "summary": "Lọc Secret/PII/Injection, xuất Hologram hai nền, đồng bộ 124/124 Registry và cài v2.5.0.",
+            "target_node_id": "mod-cli-and-state-peers"
+          }
+        ],
+        "edges": [
+          {
+            "from": "st-1",
+            "to": "st-2",
+            "label": "2-Axis Route"
+          },
+          {
+            "from": "st-2",
+            "to": "st-3",
+            "label": "Lens + Guards"
+          },
+          {
+            "from": "st-3",
+            "to": "st-4",
+            "label": "Lazy Handbooks"
+          },
+          {
+            "from": "st-4",
+            "to": "st-5",
+            "label": "Ultra QC PASS"
+          }
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
+          "line": 1,
+          "end_line": 19
+        },
+        {
+          "path": "skills/tdq-deep/references/soul.md",
+          "line": 1,
+          "end_line": 50
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-rules-and-soul": {
+      "node_id": "mod-rules-and-soul",
+      "title": "Luật Gốc Hai Chiếc Mũ & Quy Tắc Nền (2,421 / 2,468 B)",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "before",
+      "tech_stack": [
+        "Markdown",
+        "Python Patchers"
+      ],
+      "natural_explanation": {
+        "summary": "Đặt quy chế Hai Chiếc Mũ phía trên khối luat-gon nguyên bản trong soul.md và giữ AGENTS.md ở mức 2,421 byte (tổng Always-On 3,497 / 5,000 byte).",
+        "what_goes_where": "Đồng bộ từng byte giữa plugins/tdq-workflow-agy/rules/AGENTS.md, domain-deep-workflow.md và tools/patches/agy_manifests.py.",
+        "why_it_exists": "Bảo đảm giai đoạn tư vấn mở rộng toàn diện bức tranh MVP trong khi giai đoạn lập trình vẫn giữ kỷ luật tối giản mã nguồn."
+      },
+      "io_contract": {
+        "inputs": [
+          "Ngữ cảnh pha hiện tại (analyze/spec so với plan/implement/qc)"
+        ],
+        "outputs": [
+          "Nhãn điều hướng [TDQ:CONSULT] hoặc [TDQ:GON] gắn kèm ống kính chuyên gia"
+        ]
+      },
+      "sub_flow": {
+        "slice_id": "slice-rules-soul",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "rs-1",
+            "label": "Two-Hat Soul & Always-On Rules",
+            "col": 0,
+            "lane": "main",
+            "summary": "Giữ nguyên thẻ luat-gon cho bộ lọc Rust SessionStart và đạt 14/14 chuỗi hợp đồng CI.",
+            "target_node_id": "det-two-hat-rules"
+          }
+        ],
+        "edges": []
+      },
+      "sources": [
+        {
+          "path": "skills/tdq-deep/references/soul.md",
+          "line": 1,
+          "end_line": 120
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
+          "line": 1,
+          "end_line": 19
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-domain-persona-engine": {
+      "node_id": "mod-domain-persona-engine",
+      "title": "Domain Engine v2, 12 Gói ASCII Nhúng & Custom Persona",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Python 3",
+        "JSON Schema v2"
+      ],
+      "natural_explanation": {
+        "summary": "Chấm điểm cụm từ không chồng lấn 2+m đạt 10/10 câu mẫu Việt/Anh trong 6.52ms, nhúng 12 gói chuyên gia kèm alias research-rca và lệnh synthesize vai trò động.",
+        "what_goes_where": "Khớp điểm 100% giữa hooks/rust/tdq-dispatch/src/cli/scanners.rs, scripts/tdq_domains.py và 12 tệp defaults/domains/*.json.",
+        "why_it_exists": "Loại bỏ hoàn toàn lỗi rò âm tiết tiếng Việt và cho phép người dùng gán bất kỳ vai trò chuyên gia nào mà vẫn neo chặt khóa an toàn."
+      },
+      "io_contract": {
+        "inputs": [
+          "Câu yêu cầu tự nhiên tiếng Việt/Anh hoặc cờ --domain / --persona"
+        ],
+        "outputs": [
+          "domain_id, active_persona, secondary_lenses và khung hợp đồng 5 phần"
+        ]
+      },
+      "sub_flow": {
+        "slice_id": "slice-domain-engine",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "de-1",
+            "label": "Bộ Chấm Điểm Cụm Từ & Synthesize",
+            "col": 0,
+            "lane": "main",
+            "summary": "Khớp cụm dài nhất không chồng lấn, cắt tiền tố phủ định 24 ký tự và tổng hợp QC-CUSTOM.",
+            "target_node_id": "det-domain-scorer"
+          }
+        ],
+        "edges": []
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_domains.py",
+          "line": 1,
+          "end_line": 120
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/scanners.rs",
+          "line": 900,
+          "end_line": 1020
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-rust-hook-guards": {
+      "node_id": "mod-rust-hook-guards",
+      "title": "Cổng Bảo Vệ Rust O(1), Khóa UUID Brain & Giao Thức RTK",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "both",
+      "tech_stack": [
+        "Rust"
+      ],
+      "natural_explanation": {
+        "summary": "Mở khóa có kiểm soát cho tệp giao diện <brain>/<uuid>/* và kịch bản phân tích docs/tdq/artifacts/<slug>/, khóa ghi trực tiếp memory/*.json và gộp inject_steps với RTK overwrite.",
+        "what_goes_where": "Triển khai trong pre_tool_use.rs, session_start.rs, command_parser.rs, storage.rs và protocol.rs (191 bài test Rust PASS, 0 cảnh báo clippy).",
+        "why_it_exists": "Cho phép các miền phi lập trình chạy tính toán thật và xuất biểu đồ tương tác mà không mở hở mã nguồn sản phẩm hay mất nén lệnh RTK."
+      },
+      "io_contract": {
+        "inputs": [
+          "Payload công cụ PreToolUse / SessionStart và trạng thái phiên schema 6"
+        ],
+        "outputs": [
+          "Quyết định allow/deny O(1) kèm chuỗi nhắc Hai Chiếc Mũ và RTK updatedInput"
+        ]
+      },
+      "sub_flow": {
+        "slice_id": "slice-rust-guards",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "rg-1",
+            "label": "UUID Brain Guard & RTK Merge",
+            "col": 0,
+            "lane": "error",
+            "summary": "Kiểm tra UUID 36 ký tự cho thư mục hội thoại, chặn sửa tay memory và giữ nguyên RTK.",
+            "target_node_id": "det-rust-guards"
+          }
+        ],
+        "edges": []
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+          "line": 385,
+          "end_line": 445
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/protocol.rs",
+          "line": 318,
+          "end_line": 375
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-progressive-skills": {
+      "node_id": "mod-progressive-skills",
+      "title": "Sổ Tay Khám Phá Sản Phẩm, 13 Hồ Sơ QC & Khóa R13",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Markdown",
+        "Anthropic Tokenizer"
+      ],
+      "natural_explanation": {
+        "summary": "Bổ sung product-discovery.md (2,339 tok) và expert-personas.md (2,698 tok), nâng cấp doc_lint R20-1..6 theo 5 Archetype A1..A5 và khóa 14 tệp tham chiếu dưới 3,500 token.",
+        "what_goes_where": "Đồng bộ LF 0-drift giữa skills/** và plugins/tdq-workflow-agy/skills/** cùng 3 bản token-budget.json và doc_lint_cmd.rs.",
+        "why_it_exists": "Cưỡng chế rà soát bức tranh MVP 3 giỏ và ánh xạ 1-1 §1c#M<k> sang kế hoạch mà không ép bảng CRUDL giả lên firmware, CLI hay thư viện."
+      },
+      "io_contract": {
+        "inputs": [
+          "Đặc tả Spec §1c theo Archetype A1..A5 hoặc bảng miền chuyên sâu"
+        ],
+        "outputs": [
+          "Kiểm chứng R20-1..6, truy vết 1-1 Plan §1c#M<k> và 13 hồ sơ nghiệm thu QC-CODE..QC-CUSTOM"
+        ]
+      },
+      "sub_flow": {
+        "slice_id": "slice-skills-r20",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "sk-1",
+            "label": "Kiểm Chuẩn R20-1..6 & Truy Vết §1c",
+            "col": 0,
+            "lane": "main",
+            "summary": "Tách riêng phần mềm A1..A5 khỏi miền phi lập trình và kiểm khớp từng dòng M1..Mn sang Plan.",
+            "target_node_id": "det-r20-doclint"
+          }
+        ],
+        "edges": []
+      },
+      "sources": [
+        {
+          "path": "skills/tdq-deep/references/product-discovery.md",
+          "line": 1,
+          "end_line": 90
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs",
+          "line": 1020,
+          "end_line": 1120
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-cli-and-state-peers": {
+      "node_id": "mod-cli-and-state-peers",
+      "title": "Working Memory 2 Tầng, Hologram Hai Nền & Phát Hành v2.5.0",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3",
+        "Rust CLI",
+        "HTML/CSS",
+        "Tailscale"
+      ],
+      "natural_explanation": {
+        "summary": "Vận hành tdq memory tự lọc Secret/PII/Injection [TDQ:*], giữ ống kính khi escalate-to-build, xuất --type hologram chặn iframe ngoại lai và cài đặt tdq-dispatch 2.5.0.",
+        "what_goes_where": "Kết nối tdq_memory.py, state_cmd.rs, tdq_archify.py, tdq_doc_server.py, Master Registry 124/124 và gói user-level ~/.gemini/config/plugins/tdq-workflow-agy.",
+        "why_it_exists": "Đem lại trí nhớ liên phiên an toàn 0-byte khi nghỉ và báo cáo tương tác xem được ngay trên cả khung chat lẫn mạng nội bộ Tailscale."
+      },
+      "io_contract": {
+        "inputs": [
+          "Quyết định đã chốt cuối pha, dữ liệu hologram.json và lệnh đóng gói phát hành"
+        ],
+        "outputs": [
+          "Kho memory <= 2,600 B, trang Hologram status=current, Tailscale HTTP 200 và bản cài v2.5.0"
+        ]
+      },
+      "sub_flow": {
+        "slice_id": "slice-memory-hologram",
+        "max_cols": 3,
+        "steps": [
+          {
+            "step_id": "mh-1",
+            "label": "Working Memory & Hologram CSP",
+            "col": 0,
+            "lane": "main",
+            "summary": "Lọc khóa bí mật/PII/marker giả mạo mà không hỏng slug, kiểm CSP Hologram và nối Tailscale macOS.",
+            "target_node_id": "det-memory-hologram"
+          }
+        ],
+        "edges": []
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_memory.py",
+          "line": 71,
+          "end_line": 165
+        },
+        {
+          "path": "scripts/tdq_archify.py",
+          "line": 2475,
+          "end_line": 2525
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "det-two-hat-rules": {
+      "node_id": "det-two-hat-rules",
+      "title": "Tách Bạch Mũ Tư Vấn CONSULT & Mũ Thi Công GON",
+      "depth": 3,
+      "node_kind": "leaf_detail",
+      "hydration_tier": "lazy",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Markdown",
+        "Rust SessionStart"
+      ],
+      "natural_explanation": {
+        "summary": "Giữ nguyên khối luat-gon cho trình đọc Rust ở cả 3 mức lite/full/ultra, đồng thời gói gọn toàn bộ bộ điều phối 2 trục trong 2,421 byte AGENTS.md.",
+        "what_goes_where": "Nằm tại skills/tdq-deep/references/soul.md và plugins/tdq-workflow-agy/rules/AGENTS.md.",
+        "why_it_exists": "Loại bỏ xung đột giữa yêu cầu tư vấn chủ động và kỷ luật chống viết thừa mã nguồn."
+      },
+      "io_contract": {
+        "inputs": [
+          "Mức gắt muc_gat và pha làm việc hiện tại"
+        ],
+        "outputs": [
+          "Chuỗi hướng dẫn đúng vai trò dưới ngưỡng 5,000 B Always-On"
+        ]
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
+          "line": 1,
+          "end_line": 19
+        }
+      ],
+      "reused_by": [
+        "mod-rules-and-soul"
+      ]
+    },
+    "det-domain-scorer": {
+      "node_id": "det-domain-scorer",
+      "title": "Thuật Toán Cụm Từ Không Chồng Lấn 2+m & Khóa Vai Trò",
+      "depth": 3,
+      "node_kind": "leaf_detail",
+      "hydration_tier": "lazy",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Chấm 2+m điểm cho cụm dài nhất không chồng lấn, bỏ qua mẫu nằm trong cặp dấu code hoặc sau từ phủ định 24 ký tự, đạt 10/10 câu benchmark.",
+        "what_goes_where": "Cài đặt đối xứng tại hooks/rust/tdq-dispatch/src/cli/scanners.rs và scripts/tdq_domains.py.",
+        "why_it_exists": "Khắc phục triệt để lỗi chia âm tiết tiếng Việt khiến câu lệnh dữ liệu hoặc kiến trúc bị trôi sai gói."
+      },
+      "io_contract": {
+        "inputs": [
+          "Chuỗi văn bản đầu vào tiếng Việt hoặc tiếng Anh"
+        ],
+        "outputs": [
+          "Điểm số đồng nhất 100% giữa Rust và Python trong 6.52ms"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_domains.py",
+          "line": 815,
+          "end_line": 865
+        }
+      ],
+      "reused_by": [
+        "mod-domain-persona-engine"
+      ]
+    },
+    "det-rust-guards": {
+      "node_id": "det-rust-guards",
+      "title": "Khóa UUID Thư Mục Brain, Bảo Vệ Memory & Giữ RTK",
+      "depth": 3,
+      "node_kind": "leaf_detail",
+      "hydration_tier": "lazy",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust"
+      ],
+      "natural_explanation": {
+        "summary": "Hàm is_uuid_conv_id bắt buộc đoạn đầu dưới brain/ là UUID 36 ký tự hex, chặn tệp thực thi .py/.sh trong brain và giữ updatedInput của RTK khi đi kèm nhắc Hai Mũ.",
+        "what_goes_where": "Nằm tại hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs và src/protocol.rs.",
+        "why_it_exists": "Đã vượt qua toàn bộ phép thử tấn công vượt rào đường dẫn và ghi lén của Red-Team vòng 2."
+      },
+      "io_contract": {
+        "inputs": [
+          "Đường dẫn tệp đích và vai trò agent trong PreToolUse"
+        ],
+        "outputs": [
+          "Cho phép tạo tác hợp lệ hoặc chặn fail-closed tức thì"
+        ]
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+          "line": 392,
+          "end_line": 425
+        }
+      ],
+      "reused_by": [
+        "mod-rust-hook-guards"
+      ]
+    },
+    "det-r20-doclint": {
+      "node_id": "det-r20-doclint",
+      "title": "Luật R20-1..6 Theo Archetype A1..A5 & Truy Vết 1-1 Plan",
+      "depth": 3,
+      "node_kind": "leaf_detail",
+      "hydration_tier": "lazy",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Kiểm tra chiều an toàn theo đúng bản chất Archetype (A1 CRUDL, A2 CLI/Firmware, A3 Pipeline, A4 UI, A5 Micro-change) và đối chiếu 1-1 từng mã §1c#M<k> sang kế hoạch.",
+        "what_goes_where": "Cài đặt đồng bộ trong doc_lint_cmd.rs, doc_lint.py, plan_cmd.rs và tdq_plan_scaffold.py.",
+        "why_it_exists": "Ngăn bỏ sót lát cắt MVP quan trọng mà không gây lỗi giả trên dự án nhúng, dữ liệu hay nghiên cứu."
+      },
+      "io_contract": {
+        "inputs": [
+          "Cặp tệp Spec và Plan của yêu cầu phần mềm hoặc đa miền"
+        ],
+        "outputs": [
+          "Kết quả kiểm chuẩn 0 lỗi lệch hoặc danh sách mã M<k> bị bỏ sót"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/doc_lint.py",
+          "line": 1,
+          "end_line": 95
+        }
+      ],
+      "reused_by": [
+        "mod-progressive-skills"
+      ]
+    },
+    "det-memory-hologram": {
+      "node_id": "det-memory-hologram",
+      "title": "Bộ Lọc Trí Nhớ An Toàn Slug & Kiểm Định Hologram CSP",
+      "depth": 3,
+      "node_kind": "leaf_detail",
+      "hydration_tier": "lazy",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3",
+        "HTML/CSS",
+        "Tailscale"
+      ],
+      "natural_explanation": {
+        "summary": "Chặn tiêm marker [TDQ:*]/ignore gates, khử khóa bí mật và email/SĐT mà vẫn giữ nguyên slug ngày tháng, đồng thời chặn thẻ iframe/script ngoại lai trong trang Hologram.",
+        "what_goes_where": "Nằm tại scripts/tdq_memory.py, scripts/tdq_archify.py và scripts/tdq_doc_server.py.",
+        "why_it_exists": "Bảo đảm an toàn tuyệt đối chống nhiễm độc trí nhớ liên phiên và chống XSS trên báo cáo trực quan."
+      },
+      "io_contract": {
+        "inputs": [
+          "Chuỗi ghi nhớ người dùng/dự án và tệp ứng viên hologram.json"
+        ],
+        "outputs": [
+          "Bản tóm tắt [TDQ:MEM] <= 400 ký tự và tệp HTML hai nền kèm manifest 3 phần"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_memory.py",
+          "line": 71,
+          "end_line": 120
+        },
+        {
+          "path": "scripts/tdq_archify.py",
+          "line": 2478,
+          "end_line": 2522
+        }
+      ],
+      "reused_by": [
+        "mod-cli-and-state-peers"
+      ]
+    }
+  }
+}

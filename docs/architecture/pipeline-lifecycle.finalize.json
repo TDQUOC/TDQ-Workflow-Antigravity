@@ -3,18 +3,18 @@
   "ok": true,
   "command": "finalize",
   "status": "pass",
-  "type": "workflow",
+  "type": "lifecycle",
   "quality": "showcase",
-  "startedAt": "2026-12-08T16:26:24.715Z",
+  "startedAt": "2026-12-10T21:17:58.353Z",
   "specification": {
-    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/hooks-and-gates.json",
-    "sha256": "e0c2991e67d1414ede9d95c82b67814339bb0543ef9585d9cc0e068a9efe2614",
-    "bytes": 4900
+    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/pipeline-lifecycle.json",
+    "sha256": "15c8bdede572f4eebed294b93d2c2a3545c85d87b9811dd1305b8bf4d2574bc1",
+    "bytes": 4128
   },
   "artifact": {
-    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.html",
-    "sha256": "a2ce0e4b78ac4e56a49fab5f3c8c35bc64e635c2c1275ab8fb7e667e7f412aaa",
-    "bytes": 933829
+    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
+    "sha256": "57ff95234957e67d10ca25440fbe788d70a575d86c1638f7bda7b21856393b78",
+    "bytes": 935525
   },
   "stages": {
     "validate": {
@@ -26,9 +26,9 @@
         "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
         "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "deliver",
-        "workflow",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/hooks-and-gates.json",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.html",
+        "lifecycle",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/pipeline-lifecycle.json",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
         "--quality",
         "showcase",
         "--repo-root",
@@ -40,8 +40,8 @@
         "ok": true,
         "command": "validate",
         "specification": {
-          "sha256": "e0c2991e67d1414ede9d95c82b67814339bb0543ef9585d9cc0e068a9efe2614",
-          "bytes": 4900
+          "sha256": "15c8bdede572f4eebed294b93d2c2a3545c85d87b9811dd1305b8bf4d2574bc1",
+          "bytes": 4128
         },
         "validation": {
           "checksPassed": 9,
@@ -56,14 +56,14 @@
     "deliver": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 453,
+      "durationMs": 202,
       "command": [
         "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
         "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "deliver",
-        "workflow",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/hooks-and-gates.json",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.html",
+        "lifecycle",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/pipeline-lifecycle.json",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
         "--quality",
         "showcase",
         "--repo-root",
@@ -72,19 +72,19 @@
       ],
       "receipt": {
         "schemaVersion": 1,
-        "receiptId": "d2c7e399-7b2e-4676-bf87-c23e498ae829",
+        "receiptId": "cea91364-9e84-43f7-847f-ab041a97531d",
         "ok": true,
         "command": "deliver",
-        "type": "workflow",
-        "input": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/hooks-and-gates.json",
-        "output": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.html",
+        "type": "lifecycle",
+        "input": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/pipeline-lifecycle.json",
+        "output": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
         "specification": {
-          "sha256": "e0c2991e67d1414ede9d95c82b67814339bb0543ef9585d9cc0e068a9efe2614",
-          "bytes": 4900
+          "sha256": "15c8bdede572f4eebed294b93d2c2a3545c85d87b9811dd1305b8bf4d2574bc1",
+          "bytes": 4128
         },
         "artifact": {
-          "sha256": "a2ce0e4b78ac4e56a49fab5f3c8c35bc64e635c2c1275ab8fb7e667e7f412aaa",
-          "bytes": 933829
+          "sha256": "57ff95234957e67d10ca25440fbe788d70a575d86c1638f7bda7b21856393b78",
+          "bytes": 935525
         },
         "validation": {
           "checksPassed": 9,
@@ -110,20 +110,20 @@
     "check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 192,
+      "durationMs": 97,
       "command": [
         "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
         "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "check",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
         "--require-provenance"
       ],
       "receipt": {
         "ok": true,
-        "file": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.html",
+        "file": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
         "artifact": {
-          "sha256": "a2ce0e4b78ac4e56a49fab5f3c8c35bc64e635c2c1275ab8fb7e667e7f412aaa",
-          "bytes": 933829
+          "sha256": "57ff95234957e67d10ca25440fbe788d70a575d86c1638f7bda7b21856393b78",
+          "bytes": 935525
         },
         "checks": [
           {
@@ -190,18 +190,18 @@
             "containerBorderRuns": 0,
             "labelRouteClearanceIssues": 0,
             "labelCanvasOverflowIssues": 0,
-            "minLabelRouteClearance": null,
+            "minLabelRouteClearance": 32,
             "desktopReadabilityIssues": 0,
             "viewportHeightIssues": 0,
-            "minProjectedNodeTextPx": 7.5,
-            "maxBends": 0,
+            "minProjectedNodeTextPx": 6.145374449339207,
+            "maxBends": 2,
             "routesOverSuggestedBends": 0,
             "maxStretch": 1,
             "routesOverSuggestedStretch": 0,
-            "minSegmentPx": 8,
-            "minInteriorSegmentPx": null,
-            "shortSegmentCount": 4,
-            "shortEndpointSegmentCount": 4,
+            "minSegmentPx": 34,
+            "minInteriorSegmentPx": 93,
+            "shortSegmentCount": 0,
+            "shortEndpointSegmentCount": 0,
             "shortInteriorSegmentCount": 0,
             "microSegmentCount": 0
           },
@@ -231,27 +231,27 @@
             "hardFloorMet": true,
             "minimumOwner": {
               "kind": "node",
-              "id": "hk_pre_gates"
+              "id": "intake"
             },
-            "minimumSourceTextPx": 7.5,
-            "minimumProjectedTextPx": 7.5,
-            "semanticTextCount": 18
+            "minimumSourceTextPx": 9,
+            "minimumProjectedTextPx": 6.145374449339207,
+            "semanticTextCount": 29
           },
           "issues": []
         },
         "provenance": "current",
-        "deliveryReceiptId": "d2c7e399-7b2e-4676-bf87-c23e498ae829"
+        "deliveryReceiptId": "cea91364-9e84-43f7-847f-ab041a97531d"
       }
     },
     "browser-check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 2132,
+      "durationMs": 1285,
       "command": [
         "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
         "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "browser-check",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
         "--json",
         "--require-provenance"
       ],
@@ -264,11 +264,11 @@
         "status": "pass",
         "visualReview": "not-requested",
         "provenance": "current",
-        "deliveryReceiptId": "d2c7e399-7b2e-4676-bf87-c23e498ae829",
+        "deliveryReceiptId": "cea91364-9e84-43f7-847f-ab041a97531d",
         "artifact": {
-          "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.html",
-          "sha256": "a2ce0e4b78ac4e56a49fab5f3c8c35bc64e635c2c1275ab8fb7e667e7f412aaa",
-          "bytes": 933829
+          "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
+          "sha256": "57ff95234957e67d10ca25440fbe788d70a575d86c1638f7bda7b21856393b78",
+          "bytes": 935525
         },
         "state": {
           "detail": "read",
@@ -297,68 +297,27 @@
               "overflowDisposition": "contained",
               "readerLayout": "adaptive",
               "readerOverflow": null,
-              "readerFit": null,
+              "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1235,
-              "diagramWidth": 1205,
+              "readerWidth": 1376,
+              "diagramWidth": 1346,
               "pageComposition": {
                 "bodyPaddingPx": 12,
                 "headerPx": 78,
                 "diagramChromePx": 78,
-                "svgPx": 720,
+                "svgPx": 322,
                 "cardsPx": 0,
-                "viewBoxHeight": 490
+                "viewBoxHeight": 326
               },
-              "viewBoxWidth": 820,
-              "workflowLanes": [
-                {
-                  "frameId": "lane-0",
-                  "heightPx": 156,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ev_start",
-                    "ev_pretool",
-                    "ev_stop"
-                  ],
-                  "nodeSpanPx": 76,
-                  "spaceAboveNodesPx": 62,
-                  "spaceBelowNodesPx": 18
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 156,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "hk_context",
-                    "hk_pre_gates",
-                    "hk_stop_gate"
-                  ],
-                  "nodeSpanPx": 100,
-                  "spaceAboveNodesPx": 50,
-                  "spaceBelowNodesPx": 6
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 156,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "baseline_sha",
-                    "hk_observers",
-                    "state_ledger"
-                  ],
-                  "nodeSpanPx": 100,
-                  "spaceAboveNodesPx": 50,
-                  "spaceBelowNodesPx": 6
-                }
-              ],
-              "minimumProjectedNodeTextPx": 7.5,
-              "minimumProjectedNonEdgeTextPx": 7.5,
-              "minimumProjectedEdgeTextPx": null,
-              "minimumProjectedNodeText": "command_gate · lsp · edit · ask",
+              "viewBoxWidth": 1362,
+              "minimumProjectedNodeTextPx": 8.894273127753305,
+              "minimumProjectedNonEdgeTextPx": 8.894273127753305,
+              "minimumProjectedEdgeTextPx": 9.882525697503672,
+              "minimumProjectedNodeText": "3-tier search",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "hk_pre_gates"
+                "id": "intake"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -388,68 +347,27 @@
               "overflowDisposition": "contained",
               "readerLayout": "adaptive",
               "readerOverflow": null,
-              "readerFit": null,
+              "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1292,
-              "diagramWidth": 1262,
+              "readerWidth": 1536,
+              "diagramWidth": 1506,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 86,
                 "diagramChromePx": 84,
-                "svgPx": 754,
+                "svgPx": 360,
                 "cardsPx": 0,
-                "viewBoxHeight": 490
+                "viewBoxHeight": 326
               },
-              "viewBoxWidth": 820,
-              "workflowLanes": [
-                {
-                  "frameId": "lane-0",
-                  "heightPx": 163,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ev_start",
-                    "ev_pretool",
-                    "ev_stop"
-                  ],
-                  "nodeSpanPx": 80,
-                  "spaceAboveNodesPx": 65,
-                  "spaceBelowNodesPx": 18
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 163,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "hk_context",
-                    "hk_pre_gates",
-                    "hk_stop_gate"
-                  ],
-                  "nodeSpanPx": 105,
-                  "spaceAboveNodesPx": 52,
-                  "spaceBelowNodesPx": 6
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 163,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "baseline_sha",
-                    "hk_observers",
-                    "state_ledger"
-                  ],
-                  "nodeSpanPx": 105,
-                  "spaceAboveNodesPx": 52,
-                  "spaceBelowNodesPx": 6
-                }
-              ],
-              "minimumProjectedNodeTextPx": 7.5,
-              "minimumProjectedNonEdgeTextPx": 7.5,
-              "minimumProjectedEdgeTextPx": null,
-              "minimumProjectedNodeText": "command_gate · lsp · edit · ask",
+              "viewBoxWidth": 1362,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-tier search",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "hk_pre_gates"
+                "id": "intake"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -479,68 +397,27 @@
               "overflowDisposition": "contained",
               "readerLayout": "adaptive",
               "readerOverflow": null,
-              "readerFit": null,
+              "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1426,
-              "diagramWidth": 1396,
+              "readerWidth": 1856,
+              "diagramWidth": 1826,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 86,
                 "diagramChromePx": 84,
-                "svgPx": 834,
+                "svgPx": 437,
                 "cardsPx": 0,
-                "viewBoxHeight": 490
+                "viewBoxHeight": 326
               },
-              "viewBoxWidth": 820,
-              "workflowLanes": [
-                {
-                  "frameId": "lane-0",
-                  "heightPx": 180,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ev_start",
-                    "ev_pretool",
-                    "ev_stop"
-                  ],
-                  "nodeSpanPx": 89,
-                  "spaceAboveNodesPx": 72,
-                  "spaceBelowNodesPx": 20
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 180,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "hk_context",
-                    "hk_pre_gates",
-                    "hk_stop_gate"
-                  ],
-                  "nodeSpanPx": 116,
-                  "spaceAboveNodesPx": 58,
-                  "spaceBelowNodesPx": 7
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 180,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "baseline_sha",
-                    "hk_observers",
-                    "state_ledger"
-                  ],
-                  "nodeSpanPx": 116,
-                  "spaceAboveNodesPx": 58,
-                  "spaceBelowNodesPx": 7
-                }
-              ],
-              "minimumProjectedNodeTextPx": 7.5,
-              "minimumProjectedNonEdgeTextPx": 7.5,
-              "minimumProjectedEdgeTextPx": null,
-              "minimumProjectedNodeText": "command_gate · lsp · edit · ask",
+              "viewBoxWidth": 1362,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-tier search",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "hk_pre_gates"
+                "id": "intake"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -570,68 +447,27 @@
               "overflowDisposition": "contained",
               "readerLayout": "adaptive",
               "readerOverflow": null,
-              "readerFit": null,
+              "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1818,
-              "diagramWidth": 1768,
+              "readerWidth": 1920,
+              "diagramWidth": 1870,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 94,
                 "diagramChromePx": 94,
-                "svgPx": 1056,
+                "svgPx": 448,
                 "cardsPx": 0,
-                "viewBoxHeight": 490
+                "viewBoxHeight": 326
               },
-              "viewBoxWidth": 820,
-              "workflowLanes": [
-                {
-                  "frameId": "lane-0",
-                  "heightPx": 229,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ev_start",
-                    "ev_pretool",
-                    "ev_stop"
-                  ],
-                  "nodeSpanPx": 112,
-                  "spaceAboveNodesPx": 91,
-                  "spaceBelowNodesPx": 26
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 229,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "hk_context",
-                    "hk_pre_gates",
-                    "hk_stop_gate"
-                  ],
-                  "nodeSpanPx": 147,
-                  "spaceAboveNodesPx": 73,
-                  "spaceBelowNodesPx": 9
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 229,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "baseline_sha",
-                    "hk_observers",
-                    "state_ledger"
-                  ],
-                  "nodeSpanPx": 147,
-                  "spaceAboveNodesPx": 73,
-                  "spaceBelowNodesPx": 9
-                }
-              ],
-              "minimumProjectedNodeTextPx": 7.5,
-              "minimumProjectedNonEdgeTextPx": 7.5,
-              "minimumProjectedEdgeTextPx": null,
-              "minimumProjectedNodeText": "command_gate · lsp · edit · ask",
+              "viewBoxWidth": 1362,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-tier search",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "hk_pre_gates"
+                "id": "intake"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -714,68 +550,27 @@
               "overflowDisposition": "contained",
               "readerLayout": "adaptive",
               "readerOverflow": null,
-              "readerFit": null,
+              "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1235,
-              "diagramWidth": 1205,
+              "readerWidth": 1376,
+              "diagramWidth": 1346,
               "pageComposition": {
                 "bodyPaddingPx": 12,
                 "headerPx": 78,
                 "diagramChromePx": 78,
-                "svgPx": 720,
+                "svgPx": 322,
                 "cardsPx": 0,
-                "viewBoxHeight": 490
+                "viewBoxHeight": 326
               },
-              "viewBoxWidth": 820,
-              "workflowLanes": [
-                {
-                  "frameId": "lane-0",
-                  "heightPx": 156,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ev_start",
-                    "ev_pretool",
-                    "ev_stop"
-                  ],
-                  "nodeSpanPx": 76,
-                  "spaceAboveNodesPx": 62,
-                  "spaceBelowNodesPx": 18
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 156,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "hk_context",
-                    "hk_pre_gates",
-                    "hk_stop_gate"
-                  ],
-                  "nodeSpanPx": 100,
-                  "spaceAboveNodesPx": 50,
-                  "spaceBelowNodesPx": 6
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 156,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "baseline_sha",
-                    "hk_observers",
-                    "state_ledger"
-                  ],
-                  "nodeSpanPx": 100,
-                  "spaceAboveNodesPx": 50,
-                  "spaceBelowNodesPx": 6
-                }
-              ],
-              "minimumProjectedNodeTextPx": 7.5,
-              "minimumProjectedNonEdgeTextPx": 7.5,
-              "minimumProjectedEdgeTextPx": null,
-              "minimumProjectedNodeText": "command_gate · lsp · edit · ask",
+              "viewBoxWidth": 1362,
+              "minimumProjectedNodeTextPx": 8.894273127753305,
+              "minimumProjectedNonEdgeTextPx": 8.894273127753305,
+              "minimumProjectedEdgeTextPx": 9.882525697503672,
+              "minimumProjectedNodeText": "3-tier search",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "hk_pre_gates"
+                "id": "intake"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -805,68 +600,27 @@
               "overflowDisposition": "contained",
               "readerLayout": "adaptive",
               "readerOverflow": null,
-              "readerFit": null,
+              "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1292,
-              "diagramWidth": 1262,
+              "readerWidth": 1536,
+              "diagramWidth": 1506,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 86,
                 "diagramChromePx": 84,
-                "svgPx": 754,
+                "svgPx": 360,
                 "cardsPx": 0,
-                "viewBoxHeight": 490
+                "viewBoxHeight": 326
               },
-              "viewBoxWidth": 820,
-              "workflowLanes": [
-                {
-                  "frameId": "lane-0",
-                  "heightPx": 163,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ev_start",
-                    "ev_pretool",
-                    "ev_stop"
-                  ],
-                  "nodeSpanPx": 80,
-                  "spaceAboveNodesPx": 65,
-                  "spaceBelowNodesPx": 18
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 163,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "hk_context",
-                    "hk_pre_gates",
-                    "hk_stop_gate"
-                  ],
-                  "nodeSpanPx": 105,
-                  "spaceAboveNodesPx": 52,
-                  "spaceBelowNodesPx": 6
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 163,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "baseline_sha",
-                    "hk_observers",
-                    "state_ledger"
-                  ],
-                  "nodeSpanPx": 105,
-                  "spaceAboveNodesPx": 52,
-                  "spaceBelowNodesPx": 6
-                }
-              ],
-              "minimumProjectedNodeTextPx": 7.5,
-              "minimumProjectedNonEdgeTextPx": 7.5,
-              "minimumProjectedEdgeTextPx": null,
-              "minimumProjectedNodeText": "command_gate · lsp · edit · ask",
+              "viewBoxWidth": 1362,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-tier search",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "hk_pre_gates"
+                "id": "intake"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -896,68 +650,27 @@
               "overflowDisposition": "contained",
               "readerLayout": "adaptive",
               "readerOverflow": null,
-              "readerFit": null,
+              "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1426,
-              "diagramWidth": 1396,
+              "readerWidth": 1856,
+              "diagramWidth": 1826,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 86,
                 "diagramChromePx": 84,
-                "svgPx": 834,
+                "svgPx": 437,
                 "cardsPx": 0,
-                "viewBoxHeight": 490
+                "viewBoxHeight": 326
               },
-              "viewBoxWidth": 820,
-              "workflowLanes": [
-                {
-                  "frameId": "lane-0",
-                  "heightPx": 180,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ev_start",
-                    "ev_pretool",
-                    "ev_stop"
-                  ],
-                  "nodeSpanPx": 89,
-                  "spaceAboveNodesPx": 72,
-                  "spaceBelowNodesPx": 20
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 180,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "hk_context",
-                    "hk_pre_gates",
-                    "hk_stop_gate"
-                  ],
-                  "nodeSpanPx": 116,
-                  "spaceAboveNodesPx": 58,
-                  "spaceBelowNodesPx": 7
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 180,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "baseline_sha",
-                    "hk_observers",
-                    "state_ledger"
-                  ],
-                  "nodeSpanPx": 116,
-                  "spaceAboveNodesPx": 58,
-                  "spaceBelowNodesPx": 7
-                }
-              ],
-              "minimumProjectedNodeTextPx": 7.5,
-              "minimumProjectedNonEdgeTextPx": 7.5,
-              "minimumProjectedEdgeTextPx": null,
-              "minimumProjectedNodeText": "command_gate · lsp · edit · ask",
+              "viewBoxWidth": 1362,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-tier search",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "hk_pre_gates"
+                "id": "intake"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -987,68 +700,27 @@
               "overflowDisposition": "contained",
               "readerLayout": "adaptive",
               "readerOverflow": null,
-              "readerFit": null,
+              "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1818,
-              "diagramWidth": 1768,
+              "readerWidth": 1920,
+              "diagramWidth": 1870,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 94,
                 "diagramChromePx": 94,
-                "svgPx": 1056,
+                "svgPx": 448,
                 "cardsPx": 0,
-                "viewBoxHeight": 490
+                "viewBoxHeight": 326
               },
-              "viewBoxWidth": 820,
-              "workflowLanes": [
-                {
-                  "frameId": "lane-0",
-                  "heightPx": 229,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ev_start",
-                    "ev_pretool",
-                    "ev_stop"
-                  ],
-                  "nodeSpanPx": 112,
-                  "spaceAboveNodesPx": 91,
-                  "spaceBelowNodesPx": 26
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 229,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "hk_context",
-                    "hk_pre_gates",
-                    "hk_stop_gate"
-                  ],
-                  "nodeSpanPx": 147,
-                  "spaceAboveNodesPx": 73,
-                  "spaceBelowNodesPx": 9
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 229,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "baseline_sha",
-                    "hk_observers",
-                    "state_ledger"
-                  ],
-                  "nodeSpanPx": 147,
-                  "spaceAboveNodesPx": 73,
-                  "spaceBelowNodesPx": 9
-                }
-              ],
-              "minimumProjectedNodeTextPx": 7.5,
-              "minimumProjectedNonEdgeTextPx": 7.5,
-              "minimumProjectedEdgeTextPx": null,
-              "minimumProjectedNodeText": "command_gate · lsp · edit · ask",
+              "viewBoxWidth": 1362,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-tier search",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "hk_pre_gates"
+                "id": "intake"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -1083,68 +755,27 @@
               "overflowDisposition": "contained",
               "readerLayout": "adaptive",
               "readerOverflow": null,
-              "readerFit": null,
+              "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1235,
-              "diagramWidth": 1205,
+              "readerWidth": 1376,
+              "diagramWidth": 1346,
               "pageComposition": {
                 "bodyPaddingPx": 12,
                 "headerPx": 78,
                 "diagramChromePx": 78,
-                "svgPx": 720,
+                "svgPx": 322,
                 "cardsPx": 0,
-                "viewBoxHeight": 490
+                "viewBoxHeight": 326
               },
-              "viewBoxWidth": 820,
-              "workflowLanes": [
-                {
-                  "frameId": "lane-0",
-                  "heightPx": 156,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ev_start",
-                    "ev_pretool",
-                    "ev_stop"
-                  ],
-                  "nodeSpanPx": 76,
-                  "spaceAboveNodesPx": 62,
-                  "spaceBelowNodesPx": 18
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 156,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "hk_context",
-                    "hk_pre_gates",
-                    "hk_stop_gate"
-                  ],
-                  "nodeSpanPx": 100,
-                  "spaceAboveNodesPx": 50,
-                  "spaceBelowNodesPx": 6
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 156,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "baseline_sha",
-                    "hk_observers",
-                    "state_ledger"
-                  ],
-                  "nodeSpanPx": 100,
-                  "spaceAboveNodesPx": 50,
-                  "spaceBelowNodesPx": 6
-                }
-              ],
-              "minimumProjectedNodeTextPx": 7.5,
-              "minimumProjectedNonEdgeTextPx": 7.5,
-              "minimumProjectedEdgeTextPx": null,
-              "minimumProjectedNodeText": "command_gate · lsp · edit · ask",
+              "viewBoxWidth": 1362,
+              "minimumProjectedNodeTextPx": 8.894273127753305,
+              "minimumProjectedNonEdgeTextPx": 8.894273127753305,
+              "minimumProjectedEdgeTextPx": 9.882525697503672,
+              "minimumProjectedNodeText": "3-tier search",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "hk_pre_gates"
+                "id": "intake"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -1174,68 +805,27 @@
               "overflowDisposition": "contained",
               "readerLayout": "adaptive",
               "readerOverflow": null,
-              "readerFit": null,
+              "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1292,
-              "diagramWidth": 1262,
+              "readerWidth": 1536,
+              "diagramWidth": 1506,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 86,
                 "diagramChromePx": 84,
-                "svgPx": 754,
+                "svgPx": 360,
                 "cardsPx": 0,
-                "viewBoxHeight": 490
+                "viewBoxHeight": 326
               },
-              "viewBoxWidth": 820,
-              "workflowLanes": [
-                {
-                  "frameId": "lane-0",
-                  "heightPx": 163,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ev_start",
-                    "ev_pretool",
-                    "ev_stop"
-                  ],
-                  "nodeSpanPx": 80,
-                  "spaceAboveNodesPx": 65,
-                  "spaceBelowNodesPx": 18
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 163,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "hk_context",
-                    "hk_pre_gates",
-                    "hk_stop_gate"
-                  ],
-                  "nodeSpanPx": 105,
-                  "spaceAboveNodesPx": 52,
-                  "spaceBelowNodesPx": 6
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 163,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "baseline_sha",
-                    "hk_observers",
-                    "state_ledger"
-                  ],
-                  "nodeSpanPx": 105,
-                  "spaceAboveNodesPx": 52,
-                  "spaceBelowNodesPx": 6
-                }
-              ],
-              "minimumProjectedNodeTextPx": 7.5,
-              "minimumProjectedNonEdgeTextPx": 7.5,
-              "minimumProjectedEdgeTextPx": null,
-              "minimumProjectedNodeText": "command_gate · lsp · edit · ask",
+              "viewBoxWidth": 1362,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-tier search",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "hk_pre_gates"
+                "id": "intake"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -1265,68 +855,27 @@
               "overflowDisposition": "contained",
               "readerLayout": "adaptive",
               "readerOverflow": null,
-              "readerFit": null,
+              "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1426,
-              "diagramWidth": 1396,
+              "readerWidth": 1856,
+              "diagramWidth": 1826,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 86,
                 "diagramChromePx": 84,
-                "svgPx": 834,
+                "svgPx": 437,
                 "cardsPx": 0,
-                "viewBoxHeight": 490
+                "viewBoxHeight": 326
               },
-              "viewBoxWidth": 820,
-              "workflowLanes": [
-                {
-                  "frameId": "lane-0",
-                  "heightPx": 180,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ev_start",
-                    "ev_pretool",
-                    "ev_stop"
-                  ],
-                  "nodeSpanPx": 89,
-                  "spaceAboveNodesPx": 72,
-                  "spaceBelowNodesPx": 20
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 180,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "hk_context",
-                    "hk_pre_gates",
-                    "hk_stop_gate"
-                  ],
-                  "nodeSpanPx": 116,
-                  "spaceAboveNodesPx": 58,
-                  "spaceBelowNodesPx": 7
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 180,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "baseline_sha",
-                    "hk_observers",
-                    "state_ledger"
-                  ],
-                  "nodeSpanPx": 116,
-                  "spaceAboveNodesPx": 58,
-                  "spaceBelowNodesPx": 7
-                }
-              ],
-              "minimumProjectedNodeTextPx": 7.5,
-              "minimumProjectedNonEdgeTextPx": 7.5,
-              "minimumProjectedEdgeTextPx": null,
-              "minimumProjectedNodeText": "command_gate · lsp · edit · ask",
+              "viewBoxWidth": 1362,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-tier search",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "hk_pre_gates"
+                "id": "intake"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -1356,68 +905,27 @@
               "overflowDisposition": "contained",
               "readerLayout": "adaptive",
               "readerOverflow": null,
-              "readerFit": null,
+              "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1818,
-              "diagramWidth": 1768,
+              "readerWidth": 1920,
+              "diagramWidth": 1870,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 94,
                 "diagramChromePx": 94,
-                "svgPx": 1056,
+                "svgPx": 448,
                 "cardsPx": 0,
-                "viewBoxHeight": 490
+                "viewBoxHeight": 326
               },
-              "viewBoxWidth": 820,
-              "workflowLanes": [
-                {
-                  "frameId": "lane-0",
-                  "heightPx": 229,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ev_start",
-                    "ev_pretool",
-                    "ev_stop"
-                  ],
-                  "nodeSpanPx": 112,
-                  "spaceAboveNodesPx": 91,
-                  "spaceBelowNodesPx": 26
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 229,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "hk_context",
-                    "hk_pre_gates",
-                    "hk_stop_gate"
-                  ],
-                  "nodeSpanPx": 147,
-                  "spaceAboveNodesPx": 73,
-                  "spaceBelowNodesPx": 9
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 229,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "baseline_sha",
-                    "hk_observers",
-                    "state_ledger"
-                  ],
-                  "nodeSpanPx": 147,
-                  "spaceAboveNodesPx": 73,
-                  "spaceBelowNodesPx": 9
-                }
-              ],
-              "minimumProjectedNodeTextPx": 7.5,
-              "minimumProjectedNonEdgeTextPx": 7.5,
-              "minimumProjectedEdgeTextPx": null,
-              "minimumProjectedNodeText": "command_gate · lsp · edit · ask",
+              "viewBoxWidth": 1362,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
+              "minimumProjectedNodeText": "3-tier search",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "hk_pre_gates"
+                "id": "intake"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -1441,7 +949,7 @@
           "contactSheet": null
         },
         "sidecars": {
-          "receipt": "hooks-and-gates.browser-check.json",
+          "receipt": "pipeline-lifecycle.browser-check.json",
           "files": []
         }
       }
@@ -1453,9 +961,9 @@
   },
   "diagnostics": [],
   "evidence": {
-    "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.finalize.json",
-    "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.finalize-summary.json",
-    "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.d6cbb639125a4d2ca2feef93de110eef/hooks-and-gates.browser-check.json"
+    "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.finalize.json",
+    "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.finalize-summary.json",
+    "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.browser-check.json"
   },
   "visualReview": "not-requested",
   "repositoryReferences": {
@@ -1463,8 +971,8 @@
     "count": 0,
     "guidance": "For a repository diagram, pin meta.repository and cite the source ranges on its primary elements, then rerun finalize."
   },
-  "finishedAt": "2026-12-08T16:26:27.644Z",
-  "durationMs": 2929,
+  "finishedAt": "2026-12-10T21:18:00.040Z",
+  "durationMs": 1687,
   "update": {
     "status": "unavailable",
     "installedVersion": null,
