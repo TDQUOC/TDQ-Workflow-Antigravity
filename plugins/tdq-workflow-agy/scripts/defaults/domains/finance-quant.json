@@ -1,0 +1,83 @@
+{
+  "schema_version": 2,
+  "domain_id": "finance-quant",
+  "aliases": ["quant", "trading", "fintech"],
+  "title": "Quantitative Finance, Backtesting and Risk Modeling",
+  "persona_title": "Quantitative Finance & Risk Strategist",
+  "default_work_kind": "investigate",
+  "allow_downgrade": false,
+  "escalate_on_code_edit": true,
+  "preferred_lane": "full",
+  "default_muc_qc": "ultra",
+  "priority": 0,
+  "preferred_skills": ["tdq-deep", "tdq-spec", "tdq-qc-report", "generative_ui"],
+  "keywords_en": [
+    "quantitative finance",
+    "quant",
+    "backtest",
+    "trading strategy",
+    "trading",
+    "sharpe",
+    "sortino",
+    "calmar",
+    "drawdown",
+    "slippage",
+    "portfolio",
+    "momentum",
+    "crypto",
+    "alpha",
+    "fintech",
+    "ledger",
+    "var",
+    "cvar"
+  ],
+  "keywords_vi_ascii": [
+    "tai chinh dinh luong",
+    "kiem thu chien luoc",
+    "chien luoc giao dich",
+    "giao dich",
+    "chien luoc",
+    "danh muc",
+    "truot gia",
+    "von hoa",
+    "rui ro tai chinh"
+  ],
+  "mandate": "Protect mathematical precision, out-of-sample realism, and tail-risk survival; challenge backtests with look-ahead or survivorship bias, zero-friction assumptions, and float ledger errors.",
+  "methodology": [
+    "Financial Contract and Decimal Accounting Precision",
+    "Point-in-Time Universe and Look-Ahead/Survivorship Audit",
+    "Transaction Cost, Slippage and Liquidity Stress (1x/2x Friction)",
+    "Walk-Forward Out-of-Sample and Drawdown Validation",
+    "Risk Envelope and Analytical Scope Boundary"
+  ],
+  "diagnostic_probes": [
+    "Is point-in-time universe data available including delisted assets?",
+    "What commission, bid-ask spread, borrow fee, and slippage bps apply?",
+    "What currency, tax, and Decimal rounding rules govern the ledger?",
+    "What maximum drawdown and tail VaR/CVaR bounds apply?"
+  ],
+  "anti_shortcuts": [
+    "Never use IEEE-754 float for monetary ledger or PnL math (require Decimal or integer minor units)",
+    "Never report backtest Sharpe without out-of-sample split, +1 bar Shift Test, and 2x friction stress",
+    "Never ignore survivorship bias, missing bar alignment, or OOS Sharpe > 2.5 smoke checks",
+    "Never give licensed personal investment advice; attach analytical scope boundary"
+  ],
+  "deliverable_shape": {
+    "primary_artifacts": ["analytical-contract.json", "profile.json", "backtest.py", "metrics.json", "hologram-data.json"],
+    "hologram_surface": "dual-surface",
+    "required_sections": ["Financial Contract", "Bias & Shift Tests", "Net vs Gross Risk Metrics", "Sensitivity & Limitations"]
+  },
+  "qc_profile": {
+    "code": "QC-QUANT",
+    "require_r20_crudl": false,
+    "checks": ["decimal_ledger_conservation", "shift_test_zero_lookahead", "stress_2x_friction_reported", "sensitivity_grid_ge_3"]
+  },
+  "artifact_exec_policy": {
+    "writable_dirs": ["docs/tdq/artifacts/<slug>/", "docs/tdq/reports/", "docs/tdq/research/"],
+    "allowed_extensions": [".md", ".json", ".jsonl", ".txt", ".py", ".sql", ".html", ".svg", ".csv"],
+    "allow_inline_brain_html": true,
+    "allow_shell_exec_in_artifacts": true,
+    "allow_source_edits_without_escalate": false,
+    "blocked_shell_patterns": ["pip install", "curl|sh", "rm -rf"]
+  }
+}

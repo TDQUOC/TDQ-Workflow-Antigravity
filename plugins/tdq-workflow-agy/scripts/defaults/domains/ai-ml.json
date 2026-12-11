@@ -1,0 +1,78 @@
+{
+  "schema_version": 2,
+  "domain_id": "ai-ml",
+  "aliases": ["ml", "llm", "rag", "agents"],
+  "title": "AI/ML Modeling, RAG Pipelines and Agentic Evaluation",
+  "persona_title": "Principal AI/ML & Agentic Systems Engineer",
+  "default_work_kind": "investigate",
+  "allow_downgrade": false,
+  "escalate_on_code_edit": true,
+  "preferred_lane": "full",
+  "default_muc_qc": "full",
+  "priority": 0,
+  "preferred_skills": ["tdq-deep", "tdq-spec", "tdq-plan", "tdq-qc-report"],
+  "keywords_en": [
+    "ai",
+    "ml",
+    "llm",
+    "rag",
+    "prompt injection",
+    "golden dataset",
+    "fine tune",
+    "embedding",
+    "agentic",
+    "machine learning",
+    "hallucination",
+    "eval harness",
+    "ablation",
+    "train val",
+    "data leakage"
+  ],
+  "keywords_vi_ascii": [
+    "tri tue nhan tao",
+    "hoc may",
+    "danh gia mo hinh",
+    "mo hinh ngon ngu",
+    "chong prompt injection",
+    "bo du lieu chuan",
+    "ao giac"
+  ],
+  "mandate": "Protect empirical evaluation rigor, leakage-free data splits, and cost-latency budgets; challenge vibes-based model evals and ungrounded RAG hallucinations.",
+  "methodology": [
+    "Task and Failure Mode Taxonomy",
+    "Data Split and Leakage Audit (Group, Time, Entity)",
+    "Golden Evaluation Harness (>= 20 Stratified Cases)",
+    "Baseline vs Candidate Ablation (Quality x Latency x Cost/1k)",
+    "Guardrails, Prompt-Injection Checks and Drift Monitoring"
+  ],
+  "diagnostic_probes": [
+    "What is the ground-truth labeling quality and golden eval set size?",
+    "What are the p95 latency ceiling and token or GPU cost budget?",
+    "What is the blast radius of hallucinations, bad citations, or tool-call failures?",
+    "What temporal, entity, or few-shot train/eval leakage risks exist?"
+  ],
+  "anti_shortcuts": [
+    "Never judge prompt, RAG, or model quality on 1-2 cherry-picked examples",
+    "Never allow eval or test samples to leak into training or few-shot prompts",
+    "Never omit latency p95, cost per 1k calls, or deterministic error fallbacks",
+    "Never edit product source files without escalate-to-build"
+  ],
+  "deliverable_shape": {
+    "primary_artifacts": ["eval-contract.json", "leakage_report.json", "eval_harness.py", "eval_report.json", "hologram-data.json"],
+    "hologram_surface": "dual-surface",
+    "required_sections": ["Eval Contract", "Leakage Audit", "Baseline Ablation Matrix", "Error Slices & Guardrails"]
+  },
+  "qc_profile": {
+    "code": "QC-AIML",
+    "require_r20_crudl": false,
+    "checks": ["zero_split_leakage", "eval_report_ge_20_cases", "error_slices_ge_3", "prompt_injection_guardrail"]
+  },
+  "artifact_exec_policy": {
+    "writable_dirs": ["docs/tdq/artifacts/<slug>/", "docs/tdq/reports/", "docs/tdq/spec/"],
+    "allowed_extensions": [".md", ".json", ".jsonl", ".txt", ".py", ".html", ".svg", ".csv"],
+    "allow_inline_brain_html": true,
+    "allow_shell_exec_in_artifacts": true,
+    "allow_source_edits_without_escalate": false,
+    "blocked_shell_patterns": ["pip install", "curl|sh", "rm -rf"]
+  }
+}

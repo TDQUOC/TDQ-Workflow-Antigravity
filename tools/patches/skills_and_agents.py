@@ -1,4 +1,5 @@
 """Transform the 5 AGY-Native skills, 4 clean subagents (strictly read-only reviewer), and relock token budgets."""
+import importlib.util
 import os
 import subprocess
 import sys
@@ -152,20 +153,58 @@ def transform_agents(plugin_root: Path) -> int:
     return converted
 
 
-def relock_token_budget(plugin_root: Path) -> int:
-    """Run token_budget.py against plugin_root so docs/tdq/token-budget.json is exact."""
+def _resolve_tokens_python(repo_root: Path | None = None) -> str | None:
+    """Resolve python with anthropic_tokenizer from env, .venv-tokens, or sys.executable."""
+    env_venv = os.environ.get("TDQ_TOKENS_VENV", "").strip()
+    if env_venv:
+        return env_venv if Path(env_venv).is_file() else None
+    root = repo_root if repo_root is not None else Path(__file__).resolve().parents[2]
+    for rel in (".venv-tokens/bin/python", ".venv-tokens/Scripts/python.exe"):
+        cand = root / rel
+        if cand.is_file():
+            return str(cand)
+    if importlib.util.find_spec("anthropic_tokenizer") is not None:
+        return sys.executable
+    return None
+
+
+def _sync_and_prune_token_lock(plugin_root: Path) -> None:
+    """Copy generated lock to scripts/defaults/token-budget.json and remove stray docs lock."""
+    stray_lock = plugin_root / "docs" / "tdq" / "token-budget.json"
+    defaults_lock = plugin_root / "scripts" / "defaults" / "token-budget.json"
+    if stray_lock.is_file():
+        write_utf8(defaults_lock, read_utf8(stray_lock))
+        stray_lock.unlink()
+    for folder in (plugin_root / "docs" / "tdq", plugin_root / "docs"):
+        if folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
+
+
+def relock_token_budget(plugin_root: Path, repo_root: Path | None = None) -> int:
+    """Relock token budgets cleanly into scripts/defaults/token-budget.json without stray docs/."""
     tb_script = plugin_root / "scripts" / "token_budget.py"
     env = dict(os.environ)
-    up_venv = Path(r"C:\Users\admin\Documents\Projects\ForAgentCode\TDQ-Workflow\.venv-tokens\Scripts\python.exe")
-    if up_venv.is_file() and "TDQ_TOKENS_VENV" not in env:
-        env["TDQ_TOKENS_VENV"] = str(up_venv)
-    kw = {"capture_output": True, "text": True, "encoding": "utf-8", "timeout": 60, "env": env}
+    resolved_py = _resolve_tokens_python(repo_root)
+    if resolved_py:
+        env["TDQ_TOKENS_VENV"] = resolved_py
+    kw: dict[str, object] = {
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "timeout": 60,
+        "env": env,
+    }
     if os.name == "nt":
         kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-    res = subprocess.run([sys.executable, "-X", "utf8", str(tb_script), "--goc", str(plugin_root)], **kw)
-    if res.returncode != 0:
+    res = subprocess.run([sys.executable, "-B", "-X", "utf8", str(tb_script), "--goc", str(plugin_root)], **kw)
+    if res.returncode == 0:
+        _sync_and_prune_token_lock(plugin_root)
+    elif res.returncode != 3 or not (plugin_root / "scripts" / "defaults" / "token-budget.json").is_file():
         raise RuntimeError(f"token_budget.py failed ({res.returncode}): {res.stderr or res.stdout}")
-    check = subprocess.run([sys.executable, "-X", "utf8", str(tb_script), "--kiem", "--goc", str(plugin_root)], **kw)
+    check = subprocess.run(
+        [sys.executable, "-B", "-X", "utf8", str(tb_script), "--kiem", "--goc", str(plugin_root)],
+        **kw,
+    )
     if check.returncode != 0:
         raise RuntimeError(f"token_budget --kiem failed:\n{check.stdout}\n{check.stderr}")
     return 0

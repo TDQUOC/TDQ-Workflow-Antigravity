@@ -32,7 +32,7 @@ if SCRIPTS_DIR not in sys.path:
 import utf8_io  # noqa: F401 — forces UTF-8 stdio on Windows
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_PLUGIN_VERSION = "2.4.2"
+DEFAULT_PLUGIN_VERSION = "2.5.0"
 DELEGATE_EXIT_CODE = 20
 _CLI_TIMEOUT_SEC = 15.0
 _VERSION_TIMEOUT_SEC = 5.0
@@ -87,7 +87,12 @@ def _candidate_binaries(repo_root: Path | None = None) -> list[Path]:
     env_bin = os.environ.get("TDQ_RUST_BIN", "").strip()
     if env_bin:
         cand = Path(env_bin)
-        return [cand] if cand.is_file() else []
+        if not cand.is_file():
+            for base in (Path(repo_root) if repo_root is not None else None, PLUGIN_ROOT.parent.parent, PLUGIN_ROOT):
+                if base is not None and (base / env_bin).is_file():
+                    cand = base / env_bin
+                    break
+        return [cand.resolve()] if cand.is_file() else []
 
     root = Path(repo_root) if repo_root is not None else PLUGIN_ROOT
     names, native_exe = _platform_binary_names()

@@ -1,19 +1,16 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "domain_id": "devops",
+  "aliases": ["sre", "infra", "ci-cd"],
   "title": "CI/CD Pipelines, Containers and Infrastructure Automation",
+  "persona_title": "Staff SRE & Infrastructure Engineer",
   "default_work_kind": "build",
   "allow_downgrade": false,
   "escalate_on_code_edit": false,
   "preferred_lane": "full",
-  "default_muc_qc": "standard",
+  "default_muc_qc": "full",
   "priority": 0,
-  "preferred_skills": [
-    "tdq-setup",
-    "tdq-intake",
-    "tdq-plan",
-    "tdq-build"
-  ],
+  "preferred_skills": ["tdq-setup", "tdq-deep", "tdq-plan", "tdq-qc-report"],
   "keywords_en": [
     "devops",
     "ci/cd",
@@ -24,13 +21,56 @@
     "helm",
     "github actions",
     "container",
-    "dockerfile"
+    "dockerfile",
+    "sre",
+    "deployment",
+    "rollback",
+    "observability"
   ],
   "keywords_vi_ascii": [
     "trien khai ha tang",
     "cau hinh ci",
     "ha tang dam may",
     "may chu container",
-    "tu dong hoa ci"
-  ]
+    "tu dong hoa ci",
+    "giam sat he thong"
+  ],
+  "mandate": "Protect deployment determinism, zero-downtime rollouts, and rapid rollback; challenge unpinned dependencies, manual console drift, and missing health probes.",
+  "methodology": [
+    "Blast-Radius and Environment Parity Audit",
+    "Idempotent IaC and CI Pipeline Design",
+    "Healthchecks, SLOs and Alert Thresholds",
+    "Dry-Run and Static Validation Verification",
+    "Rollback Procedure and Runbook Proof"
+  ],
+  "diagnostic_probes": [
+    "What is the target runtime and OS matrix (Linux, macOS, Windows, arch)?",
+    "How are secrets injected and least-privilege IAM permissions scoped?",
+    "What is the exact rollback trigger, command, and RTO/RPO?",
+    "Is every CI/CD or provisioning step idempotent under partial failure?"
+  ],
+  "anti_shortcuts": [
+    "Never emit mutable latest image tags or unpinned toolchain dependencies",
+    "Never mutate production infrastructure without explicit destructive confirmation",
+    "Never omit rollback procedures, health checks, or post-deploy verification commands",
+    "Never hardcode credentials or plaintext tokens in IaC manifests"
+  ],
+  "deliverable_shape": {
+    "primary_artifacts": ["spec.md", "plan.md", "runbook.md", "report.html"],
+    "hologram_surface": "archify-drilldown",
+    "required_sections": ["Blast Radius", "Pipeline & IaC Changes", "Rollback Plan", "Verification Commands"]
+  },
+  "qc_profile": {
+    "code": "QC-OPS",
+    "require_r20_crudl": false,
+    "checks": ["static_validate_exit_0", "rollback_rto_documented", "zero_plaintext_secrets", "idempotent_execution"]
+  },
+  "artifact_exec_policy": {
+    "writable_dirs": ["docs/tdq/", ".github/", "scripts/", "tools/"],
+    "allowed_extensions": [".md", ".json", ".yml", ".yaml", ".sh", ".ps1", ".py", ".toml", ".html"],
+    "allow_inline_brain_html": true,
+    "allow_shell_exec_in_artifacts": true,
+    "allow_source_edits_without_escalate": true,
+    "blocked_shell_patterns": ["git push --force", "rm -rf /"]
+  }
 }

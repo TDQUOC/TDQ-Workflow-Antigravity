@@ -13,8 +13,8 @@ Run Tier 1 before Tier 2 on both `full` and `quick` lanes whenever **at least on
 
 ### How to Execute Tier 1
 
-- **Scope areas:** Select **3–5 relevant dimensions** (merge neighbors if `>= 6`, omit already-settled dimensions). Ask via `ask_question` with multi-select enabled, showing each consequence (`<area> — spec includes <output>`) plus a "core flow only" exit choice.
-- **Numeric context (abstract labels BANNED):** Never ask whether the user wants "minimal, just enough, or fully professional". Ask up to 4 concrete context questions with numbers or milestones from 5 groups:
+- **Scope & Opinionated B3 Pitch:** Infer context from repo (`Cargo.toml`, `package.json`, `docs/kien-truc.md`) and memory (`Prompt > kien-truc > Spec > project-memory > user-profile`) in 1 confirmation line. Run silent `B3` ([product-discovery.md](product-discovery.md)) + active persona probes ([expert-personas.md](expert-personas.md)), pitching **3–5 concrete Bucket 2 MVP additions** with `[Impact|Effort|Risk]` defaults first in `ask_question` plus a "core flow only" exit choice.
+- **Numeric context (abstract labels BANNED):** Never ask whether the user wants "minimal, just enough, or fully professional". Ask ONLY unresolved concrete context questions from 5 groups:
 
 | Group | Concrete question focus | Example numeric/milestone options |
 |---|---|---|
@@ -47,9 +47,9 @@ Walk the **7 axes** and ask only questions whose answers change the resulting be
 
 ## 3. Karpathy Push-Back & Zero-Guessing Loop
 
-- **Karpathy Push-back:** State technical assumptions explicitly before drafting. When a simpler design solves the user's real goal with less code or lower risk, push back politely and place that simpler Option A first with effort and tradeoff notes.
+- **Karpathy Push-back:** State technical assumptions upfront. Propose the leanest safe default Option A for over-engineered requests, without stripping `B3` Bucket 2 lifecycle or safety slices.
 - **Zero-Guessing Loop:** Repeat 1 or more `ask_question` rounds until **0 outcome-changing questions remain**. Never fill a missing product decision with an assumption. Record every round in Brief `## Hỏi đáp` <!-- i18n-allow --> with timestamp and verbatim user choice.
-- **Exit Gate (`analyze -> spec`):** Confirm final scope, required installs/dependencies, and `muc_qc` are settled, then `tdq state set phase=spec`.
+- **Exit Gate (`analyze -> spec`):** Confirm final scope, required installs/dependencies, and `muc_qc` (`ultra` auto-set for `security`/money/PII and triggers `tdq-reviewer` `PRE-SPEC-UX-AUDIT` before Spec approval on `L3`), then `tdq state set phase=spec`.
 - **Back-edge from `spec` or `plan`:** If drafting Spec `§7` (`Câu hỏi còn mở` <!-- i18n-allow -->) or Plan `Chạm:`/`Cần:` <!-- i18n-allow --> uncovers a new product ambiguity, stop drafting, disambiguate via `ask_question`, update Brief `## Hỏi đáp` <!-- i18n-allow -->, and empty Spec `§7` before presenting.
 
 ### Opt-In Antigravity Swarm Trigger

@@ -12,6 +12,8 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
@@ -20,8 +22,11 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const DEFAULT_PORT_START: u16 = 18470;
 const HEALTH_TIMEOUT: Duration = Duration::from_millis(250);
+const TAILSCALE_CMD_TIMEOUT: Duration = Duration::from_secs(2);
+const MACOS_TAILSCALE_EXE: &str = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+const WINDOWS_TAILSCALE_EXE: &str = r"C:\Program Files\Tailscale\tailscale.exe";
 const ALLOWED_ROOT_FILES: &[&str] = &["README.md", "CHANGELOG.md"];
-const ALLOWED_DOC_URL_EXTS: &[&str] = &["html", "htm", "md"];
+const ALLOWED_DOC_URL_EXTS: &[&str] = &["html", "htm", "md", "csv", "tsv", "webp"];
 
 #[derive(Debug, Serialize)]
 struct DocUrlEntry {
@@ -31,6 +36,15 @@ struct DocUrlEntry {
     http_url: String,
     source: String,
     markdown_pair: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tailscale_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ServeMount {
+    origin: String,
+    mount_norm: String,
+    proxy_prefix: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -116,7 +130,148 @@ fn probe_udp_local_ip(target: &str) -> Option<Ipv4Addr> {
     }
 }
 
+fn is_executable_file(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        fs::metadata(path)
+            .map(|m| (m.permissions().mode() & 0o111) != 0)
+            .unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+fn find_tailscale_exe_with(
+    path_var: Option<&std::ffi::OsStr>,
+    macos_fallback: &Path,
+    windows_fallback: &Path,
+) -> Option<PathBuf> {
+    if let Some(raw_path) = path_var {
+        let names: &[&str] = if cfg!(windows) {
+            &["tailscale.exe", "tailscale.cmd", "tailscale"]
+        } else {
+            &["tailscale"]
+        };
+        for dir in env::split_paths(raw_path) {
+            for name in names {
+                let cand = dir.join(name);
+                if is_executable_file(&cand) {
+                    return Some(cand);
+                }
+            }
+        }
+    }
+    if cfg!(target_os = "macos") && macos_fallback.is_file() {
+        return Some(macos_fallback.to_path_buf());
+    }
+    if cfg!(windows) && windows_fallback.is_file() {
+        return Some(windows_fallback.to_path_buf());
+    }
+    None
+}
+
+fn find_tailscale_exe() -> Option<PathBuf> {
+    let path_var = env::var_os("PATH");
+    find_tailscale_exe_with(
+        path_var.as_deref(),
+        Path::new(MACOS_TAILSCALE_EXE),
+        Path::new(WINDOWS_TAILSCALE_EXE),
+    )
+}
+
+fn run_tailscale_cmd(exe: &Path, args: &[&str]) -> Option<String> {
+    let mut cmd = Command::new(exe);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(exc) => {
+            cli_log("doc", &format!("Tailscale probe failed ({}): {}", args.first().copied().unwrap_or(""), exc));
+            return None;
+        }
+    };
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if start.elapsed() >= TAILSCALE_CMD_TIMEOUT => {
+                let _ = child.kill();
+                let _ = child.wait();
+                cli_log("doc", "Tailscale probe timed out");
+                return None;
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(15)),
+            Err(_) => return None,
+        }
+    }
+    let out = child.wait_with_output().ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn tailscale_ip_from_status(exe: &Path) -> (Option<String>, bool) {
+    let Some(raw) = run_tailscale_cmd(exe, &["status", "--json"]) else {
+        return (None, false);
+    };
+    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&raw) else {
+        return (None, false);
+    };
+    if let Some(state) = map.get("BackendState").and_then(Value::as_str) {
+        if state != "Running" {
+            return (None, true);
+        }
+        let ips = map
+            .get("Self")
+            .and_then(Value::as_object)
+            .and_then(|s| s.get("TailscaleIPs"))
+            .and_then(Value::as_array);
+        if let Some(arr) = ips {
+            for val in arr {
+                if let Some(ip) = val.as_str().and_then(|s| s.trim().parse::<Ipv4Addr>().ok()) {
+                    if is_tailscale_ipv4(ip) {
+                        return (Some(ip.to_string()), true);
+                    }
+                }
+            }
+        }
+        return (None, false);
+    }
+    (None, false)
+}
+
+fn tailscale_ip_from_cli(exe: &Path) -> Option<String> {
+    let raw = run_tailscale_cmd(exe, &["ip", "-4"])?;
+    for line in raw.lines() {
+        if let Ok(ip) = line.trim().parse::<Ipv4Addr>() {
+            if is_tailscale_ipv4(ip) {
+                return Some(ip.to_string());
+            }
+        }
+    }
+    None
+}
+
 fn detect_tailscale_ipv4() -> Option<String> {
+    if let Some(exe) = find_tailscale_exe() {
+        let (ip_opt, handled) = tailscale_ip_from_status(&exe);
+        if ip_opt.is_some() {
+            return ip_opt;
+        }
+        if handled {
+            return None;
+        }
+        return tailscale_ip_from_cli(&exe);
+    }
     if let Some(ip) = probe_udp_local_ip("100.100.100.100:80").filter(|ip| is_tailscale_ipv4(*ip)) {
         return Some(ip.to_string());
     }
@@ -608,8 +763,141 @@ fn resolve_url_base(root: &Path, port_opt: Option<u16>, no_start: bool) -> BaseU
     }
 }
 
+fn norm_host_cmp(host: &str) -> String {
+    let cleaned = host.trim().to_ascii_lowercase();
+    if cleaned == "localhost" { "127.0.0.1".to_string() } else { cleaned }
+}
+
+fn parse_http_host_port(raw_url: &str) -> Option<(String, u16, String)> {
+    let trimmed = raw_url.trim();
+    let (default_port, rest) = trimmed
+        .strip_prefix("http://")
+        .map(|r| (80u16, r))
+        .or_else(|| trimmed.strip_prefix("https://").map(|r| (443u16, r)))?;
+    let (auth, path_part) = match rest.split_once('/') {
+        Some((a, p)) => (a, p),
+        None => (rest, ""),
+    };
+    let (host, port) = match auth.rsplit_once(':') {
+        Some((h, p)) if !h.is_empty() => (h, p.parse::<u16>().ok()?),
+        _ => (auth, default_port),
+    };
+    if host.is_empty() {
+        return None;
+    }
+    Some((norm_host_cmp(host), port, path_part.trim_matches('/').to_string()))
+}
+
+fn parse_serve_https_origin(web_host: &str, tcp_map: Option<&Map<String, Value>>) -> Option<String> {
+    let raw = web_host.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let (dns_name, port_str) = match raw.rsplit_once(':') {
+        Some((d, p)) if !d.is_empty() && !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => (d, p),
+        _ => (raw, "443"),
+    };
+    if let Some(tcp) = tcp_map {
+        let is_https = tcp
+            .get(port_str)
+            .and_then(Value::as_object)
+            .and_then(|o| o.get("HTTPS"))
+            .and_then(Value::as_bool)
+            == Some(true);
+        if !is_https {
+            return None;
+        }
+    } else if port_str != "443" {
+        return None;
+    }
+    Some(if port_str == "443" {
+        format!("https://{}", dns_name)
+    } else {
+        format!("https://{}:{}", dns_name, port_str)
+    })
+}
+
+fn parse_tailscale_serve_mounts_json(raw_json: &str, base_port: u16) -> Vec<ServeMount> {
+    let Ok(Value::Object(root)) = serde_json::from_str::<Value>(raw_json) else {
+        return Vec::new();
+    };
+    let tcp_map = root.get("TCP").and_then(Value::as_object);
+    let Some(web_map) = root.get("Web").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut mounts = Vec::new();
+    for (web_host, web_cfg) in web_map {
+        let Some(origin) = parse_serve_https_origin(web_host, tcp_map) else { continue };
+        let Some(handlers) = web_cfg.get("Handlers").and_then(Value::as_object) else { continue };
+        for (mount_key, handler_cfg) in handlers {
+            let Some(proxy_str) = handler_cfg.get("Proxy").and_then(Value::as_str) else { continue };
+            let Some((_, proxy_port, proxy_prefix)) = parse_http_host_port(proxy_str) else { continue };
+            if proxy_port != base_port {
+                continue;
+            }
+            let mount_clean = mount_key.trim_matches('/');
+            let mount_norm = if mount_clean.is_empty() { String::new() } else { format!("/{}", mount_clean) };
+            mounts.push(ServeMount { origin: origin.clone(), mount_norm, proxy_prefix });
+        }
+    }
+    mounts
+}
+
+fn detect_tailscale_serve_mounts(base_url: &str) -> Vec<ServeMount> {
+    let Some((_, base_port, _)) = parse_http_host_port(base_url) else {
+        return Vec::new();
+    };
+    let Some(exe) = find_tailscale_exe() else {
+        return Vec::new();
+    };
+    let Some(stdout) = run_tailscale_cmd(&exe, &["serve", "status", "--json"]) else {
+        return Vec::new();
+    };
+    parse_tailscale_serve_mounts_json(&stdout, base_port)
+}
+
+fn match_tailscale_serve_url(rel_posix: &str, mounts: &[ServeMount]) -> Option<String> {
+    let mut best: Option<(usize, usize, &ServeMount, &str)> = None;
+    for m in mounts {
+        let suffix = if m.proxy_prefix.is_empty() {
+            rel_posix
+        } else if rel_posix == m.proxy_prefix {
+            ""
+        } else if let Some(rest) = rel_posix.strip_prefix(&format!("{}/", m.proxy_prefix)) {
+            rest
+        } else {
+            continue;
+        };
+        let key = (m.proxy_prefix.len(), m.mount_norm.len());
+        let replace = match best {
+            None => true,
+            Some((bp, bm, b_mount, _)) => {
+                key > (bp, bm)
+                    || (key == (bp, bm) && (&m.origin, &m.mount_norm) < (&b_mount.origin, &b_mount.mount_norm))
+            }
+        };
+        if replace {
+            best = Some((key.0, key.1, m, suffix));
+        }
+    }
+    let (_, _, m, suffix) = best?;
+    let encoded_suffix = suffix
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(encode_uri_segment)
+        .collect::<Vec<_>>()
+        .join("/");
+    let base_mount = format!("{}{}", m.origin, m.mount_norm);
+    Some(if encoded_suffix.is_empty() {
+        base_mount
+    } else {
+        format!("{}/{}", base_mount, encoded_suffix)
+    })
+}
+
 fn build_url_entries(validated: Vec<(PathBuf, String)>, base_url: &str, source: &str) -> Vec<DocUrlEntry> {
     let trimmed_base = base_url.trim_end_matches('/');
+    let serve_mounts = detect_tailscale_serve_mounts(trimmed_base);
     validated
         .into_iter()
         .map(|(resolved_path, rel_posix)| {
@@ -617,13 +905,20 @@ fn build_url_entries(validated: Vec<(PathBuf, String)>, base_url: &str, source: 
             let file_uri = path_to_file_uri(&resolved_path);
             let http_url = format!("{}/{}", trimmed_base, encoded_rel);
             let basename = resolved_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            let base_pair = format!("[{}]({}) \u{00b7} [URL]({})", basename, file_uri, http_url);
+            let tailscale_url = match_tailscale_serve_url(&rel_posix, &serve_mounts);
+            let markdown_pair = match &tailscale_url {
+                Some(ts_url) => format!("{} \u{00b7} [Tailscale]({})", base_pair, ts_url),
+                None => base_pair,
+            };
             DocUrlEntry {
                 path: resolved_path.to_string_lossy().into_owned(),
                 relative_path: rel_posix,
-                file_uri: file_uri.clone(),
-                http_url: http_url.clone(),
+                file_uri,
+                http_url,
                 source: source.to_string(),
-                markdown_pair: format!("[{}]({}) \u{00b7} [URL]({})", basename, file_uri, http_url),
+                markdown_pair,
+                tailscale_url,
             }
         })
         .collect()
@@ -791,6 +1086,70 @@ mod tests {
         let root = validate_repo_root(&tmp).unwrap();
         assert!(validate_doc_url_target(&root, "docs/a.md").is_ok());
         assert!(validate_doc_url_target(&root, ".env").is_err());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_allowed_csv_tsv_webp_targets() {
+        let tmp = env::temp_dir().join(format!("tdq_doc_cmd_exts_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq").join("artifacts")).unwrap();
+        for name in ["metrics.csv", "rows.tsv", "chart.webp"] {
+            fs::write(tmp.join("docs").join("tdq").join("artifacts").join(name), "ok\n").unwrap();
+        }
+        fs::write(tmp.join("root.csv"), "nope\n").unwrap();
+        let root = validate_repo_root(&tmp).unwrap();
+        for rel in [
+            "docs/tdq/artifacts/metrics.csv",
+            "docs/tdq/artifacts/rows.tsv",
+            "docs/tdq/artifacts/chart.webp",
+        ] {
+            assert!(validate_doc_url_target(&root, rel).is_ok(), "expected ok for {}", rel);
+        }
+        assert!(validate_doc_url_target(&root, "root.csv").is_err());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_find_tailscale_exe_fallback_and_serve_matching() {
+        let tmp = env::temp_dir().join(format!("tdq_doc_cmd_ts_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let fake_mac = tmp.join("Tailscale");
+        let fake_win = tmp.join("tailscale.exe");
+        fs::write(&fake_mac, "#!/bin/sh\n").unwrap();
+        fs::write(&fake_win, "stub").unwrap();
+        let found = find_tailscale_exe_with(Some(std::ffi::OsStr::new("")), &fake_mac, &fake_win);
+        if cfg!(target_os = "macos") {
+            assert_eq!(found.as_deref(), Some(fake_mac.as_path()));
+        } else if cfg!(windows) {
+            assert_eq!(found.as_deref(), Some(fake_win.as_path()));
+        }
+
+        let serve_json = r#"{
+            "TCP": { "443": { "HTTPS": true } },
+            "Web": {
+                "box.tail99896.ts.net:443": {
+                    "Handlers": {
+                        "/tdq-workflow-reports": { "Proxy": "http://192.168.1.92:18470/docs/tdq/reports" },
+                        "/tdq-workflow-spec": { "Proxy": "http://192.168.1.92:18470/docs/tdq/spec" },
+                        "/docs": { "Proxy": "http://192.168.1.92:18470/docs" }
+                    }
+                }
+            }
+        }"#;
+        let mounts = parse_tailscale_serve_mounts_json(serve_json, 18470);
+        assert_eq!(mounts.len(), 3);
+        assert_eq!(
+            match_tailscale_serve_url("docs/tdq/reports/my report.html", &mounts).as_deref(),
+            Some("https://box.tail99896.ts.net/tdq-workflow-reports/my%20report.html")
+        );
+        assert_eq!(
+            match_tailscale_serve_url("docs/tdq/artifacts/demo/out.csv", &mounts).as_deref(),
+            Some("https://box.tail99896.ts.net/docs/tdq/artifacts/demo/out.csv")
+        );
+        assert_eq!(match_tailscale_serve_url("README.md", &mounts), None);
+        assert!(parse_tailscale_serve_mounts_json(serve_json, 19999).is_empty());
         let _ = fs::remove_dir_all(&tmp);
     }
 }

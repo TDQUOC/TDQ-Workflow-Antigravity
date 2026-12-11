@@ -1,8 +1,8 @@
 {
   "name": "tdq-workflow-agy",
-  "version": "2.4.2",
+  "version": "2.5.0",
   "host": "antigravity",
-  "upstream_commit": "442da74e",
+  "upstream_commit": "9b3186d7",
   "scripts": [
     "archify_artifacts.py",
     "archify_delivery.py",
@@ -25,6 +25,7 @@
     "tdq_ccr.py",
     "tdq_config.py",
     "tdq_devtool_mcp.py",
+    "tdq_doc_server.py",
     "tdq_domains.py",
     "tdq_eval_contract.py",
     "tdq_finish.py",
@@ -33,6 +34,7 @@
     "tdq_lsp.py",
     "tdq_mcp_launcher.mjs",
     "tdq_mcp_shrink.py",
+    "tdq_memory.py",
     "tdq_no.py",
     "tdq_plan_scaffold.py",
     "tdq_readiness.py",

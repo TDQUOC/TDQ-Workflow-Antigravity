@@ -23,6 +23,22 @@ const R16_MOC: &str = "2026-11-21-1819";
 const R18_MOC: &str = "2026-11-30-1607";
 const R19_MOC: &str = "2026-12-01-1546";
 const OPT_V242_MOC: &str = "2026-12-08-2113";
+#[allow(dead_code)]
+pub(crate) const R20_JARVIS_MOC: &str = "2026-12-12";
+const SOFTWARE_R20_DOMAINS: &[&str] = &["code-build", "devops", "ai-ml", "hardware-iot"];
+const NON_CODE_STAT_DOMAINS: &[&str] = &[
+    "data-analytics", "finance-quant", "ai-ml", "deep-research", "security",
+];
+const R14_EXEMPT_STAT_DOMAINS: &[&str] = &[
+    "data-analytics", "finance-quant", "designer", "deep-research",
+];
+const PRODUCT_UI_R19_DOMAINS: &[&str] = &["code-build", "designer", "hardware-iot", "ai-ml"];
+const R10_DOMAIN_2B_KEYS: &[&str] = &[
+    "pipeline", "dataset", "strategy", "ui states", "components", "outline", "data model",
+];
+const R18_STAT_CALL_NAMES: &[&str] = &[
+    "p_value", "p_adj", "sharpe_ratio", "sortino_ratio", "max_drawdown", "cagr", "var_95", "ci_95",
+];
 const R19_PLACEHOLDER_REASONS: &[&str] = &[
     "", "-", "\u{2014}", "\u{2013}", "...", "\u{2026}", "tbd", "todo", "n/a", "none",
 ];
@@ -691,6 +707,34 @@ fn lane_of_spec(doc: &Doc) -> Option<String> {
     None
 }
 
+fn doc_domain(lines: &[String], in_fence: Option<&[bool]>) -> Option<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let dom_re = re_slot(
+        &RE,
+        r"(?i)(?:^|[\s·|*])Domain\*{0,2}\s*:\s*\*{0,2}`?([A-Za-z0-9][A-Za-z0-9_:-]*)`?",
+    );
+    let fence_re = re_fence();
+    let mut fenced = false;
+    for (i, line) in lines.iter().take(15).enumerate() {
+        let is_f = if let Some(flags) = in_fence {
+            flags.get(i).copied().unwrap_or(false)
+        } else if fence_re.is_match(line) {
+            fenced = !fenced;
+            true
+        } else {
+            fenced
+        };
+        if is_f {
+            continue;
+        }
+        if let Some(cap) = dom_re.captures(line) {
+            let val = cap[1].trim().to_lowercase();
+            return Some(if val == "research-rca" { "deep-research".to_string() } else { val });
+        }
+    }
+    None
+}
+
 fn is_investigate_doc(lines: &[String], in_fence: Option<&[bool]>) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
     let wk_re = re_slot(
@@ -718,32 +762,54 @@ fn is_investigate_doc(lines: &[String], in_fence: Option<&[bool]>) -> bool {
     false
 }
 
-fn rule_r10(doc: &Doc, out: &mut Vec<String>) {
-    if parent_dir_name(&lexical_abs_path(Path::new(&doc.path))) != "spec" {
-        return;
+fn r10_non_software_2b_ok(doc: &Doc, start_idx: usize, title: &str) -> bool {
+    if !(title.starts_with("2b.") || title.starts_with("2b ")) {
+        return false;
     }
-    if lane_of_spec(doc).as_deref() != Some("full") {
-        return;
-    }
-    if is_investigate_doc(&doc.lines, Some(&doc.in_fence)) {
-        return;
-    }
-    let allow_re = re_allow();
-    if doc.lines.iter().any(|l| {
-        allow_re
-            .captures(l)
-            .is_some_and(|c| c.get(1).is_some_and(|m| m.as_str() == "R10"))
-    }) {
-        return;
+    if R10_DOMAIN_2B_KEYS.iter().any(|k| title.contains(k)) {
+        return true;
     }
     let hd_re = re_heading();
-    for (i, line) in doc.lines.iter().enumerate() {
+    for i in (start_idx + 1)..doc.lines.len() {
         if doc.in_fence[i] {
             continue;
         }
+        if hd_re.is_match(&doc.lines[i]) {
+            break;
+        }
+        let s = doc.lines[i].trim();
+        if s.starts_with('|') {
+            let low = s.to_lowercase();
+            if R10_DOMAIN_2B_KEYS.iter().any(|k| low.contains(k)) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn rule_r10(doc: &Doc, out: &mut Vec<String>) {
+    if parent_dir_name(&lexical_abs_path(Path::new(&doc.path))) != "spec"
+        || lane_of_spec(doc).as_deref() != Some("full")
+        || is_investigate_doc(&doc.lines, Some(&doc.in_fence))
+    {
+        return;
+    }
+    let allow_re = re_allow();
+    if doc.lines.iter().any(|l| allow_re.captures(l).is_some_and(|c| c.get(1).is_some_and(|m| m.as_str() == "R10"))) {
+        return;
+    }
+    let dom = doc_domain(&doc.lines, Some(&doc.in_fence));
+    let non_sw = dom.as_deref().is_some_and(|d| !SOFTWARE_R20_DOMAINS.contains(&d));
+    let hd_re = re_heading();
+    for (i, line) in doc.lines.iter().enumerate() {
+        if doc.in_fence[i] { continue; }
         if let Some(cap) = hd_re.captures(line) {
             let h = cap[2].trim().to_lowercase();
-            if h.starts_with("2b. ranh giới module") || h.starts_with("2b. module boundaries") {
+            if h.starts_with("2b. ranh giới module")
+                || h.starts_with("2b. module boundaries")
+                || (non_sw && r10_non_software_2b_ok(doc, i, &h))
+            {
                 return;
             }
         }
@@ -1039,21 +1105,37 @@ fn r14_match_cmp(cell: &str) -> bool {
     false
 }
 
-fn r14_has_threshold(cell: &str) -> bool {
+fn r14_mask_stat_ratios(cell: &str) -> String {
+    static RE_PVAL: OnceLock<Regex> = OnceLock::new();
+    static RE_RATIO: OnceLock<Regex> = OnceLock::new();
+    let pval_re = re_slot(&RE_PVAL, r"(?i)\bp(?:[-_]?val(?:ue)?|[-_]?adj)?\s*(?:<=|≤|<)\s*0?\.\d+\b");
+    let ratio_re = re_slot(&RE_RATIO, r"(?:(?:>=|≥|<=|≤|<|>)\s*)?(?:4\.5|3\.0)\s*:\s*1\b");
+    let step1 = pval_re.replace_all(cell, " ");
+    ratio_re.replace_all(&step1, " ").into_owned()
+}
+
+fn r14_has_threshold(cell: &str, allow_stat_exempt: bool) -> bool {
     static RE_PREP: OnceLock<Regex> = OnceLock::new();
     static RE_UNIT: OnceLock<Regex> = OnceLock::new();
-    if r14_match_cmp(cell) {
+    let masked;
+    let target = if allow_stat_exempt {
+        masked = r14_mask_stat_ratios(cell);
+        masked.as_str()
+    } else {
+        cell
+    };
+    if r14_match_cmp(target) {
         return true;
     }
     let prep_re = re_slot(
         &RE_PREP,
         r"(?i)(?:trên|dưới)\s*~?\s*(\d+(?:[.,]\d+)*)\s*(MB|GB|KB|%|ms|giây|phút|token|ký tự|dòng|s)",
     );
-    for cap in prep_re.captures_iter(cell) {
+    for cap in prep_re.captures_iter(target) {
         let (full, num, unit) = (cap.get(0).unwrap(), cap.get(1).unwrap(), cap.get(2).unwrap());
-        if !prev_char(cell, full.start()).is_some_and(is_word_char)
-            && r14_num_bounds_ok(cell, num.start(), num.end())
-            && r14_unit_ok(cell, unit.end())
+        if !prev_char(target, full.start()).is_some_and(is_word_char)
+            && r14_num_bounds_ok(target, num.start(), num.end())
+            && r14_unit_ok(target, unit.end())
             && !matches!(num.as_str(), "0" | "1")
         {
             return true;
@@ -1063,10 +1145,10 @@ fn r14_has_threshold(cell: &str) -> bool {
         &RE_UNIT,
         r"(\d+(?:[.,]\d+)*)\s*(MB|GB|KB|%|ms|giây|phút|token|ký tự|dòng|s)",
     );
-    unit_re.captures_iter(cell).any(|cap| {
+    unit_re.captures_iter(target).any(|cap| {
         let (num, unit) = (cap.get(1).unwrap(), cap.get(2).unwrap());
-        r14_num_bounds_ok(cell, num.start(), num.end())
-            && r14_unit_ok(cell, unit.end())
+        r14_num_bounds_ok(target, num.start(), num.end())
+            && r14_unit_ok(target, unit.end())
             && !matches!(num.as_str(), "0" | "1")
     })
 }
@@ -1113,14 +1195,18 @@ fn r14_header_cols(line: &str) -> (usize, Option<usize>, Option<usize>) {
     (c_pass.unwrap_or(2), c_do, c_du)
 }
 
-fn check_r14_row(cells: &[String], cols: (usize, Option<usize>, Option<usize>)) -> Option<String> {
+fn check_r14_row(
+    cells: &[String],
+    cols: (usize, Option<usize>, Option<usize>),
+    allow_stat_exempt: bool,
+) -> Option<String> {
     static RE_Q: OnceLock<Regex> = OnceLock::new();
     let q_re = re_slot(&RE_Q, r"^Q\d+$");
     let (c_pass, c_do, c_du) = cols;
     if cells.is_empty() || !q_re.is_match(&cells[0]) {
         return None;
     }
-    if c_pass >= cells.len() || !r14_has_threshold(&cells[c_pass]) {
+    if c_pass >= cells.len() || !r14_has_threshold(&cells[c_pass], allow_stat_exempt) {
         return None;
     }
     let (Some(i_do), Some(i_du)) = (c_do, c_du) else {
@@ -1178,6 +1264,9 @@ fn r14_loi(lines: &[String], file_name: &str) -> Vec<(usize, String)> {
         return Vec::new();
     }
     let sep_re = re_slot(&RE_SEP, r"^\s*\|?\s*:?-{3,}");
+    let allow_stat_exempt = doc_domain(lines, None)
+        .as_deref()
+        .is_some_and(|d| R14_EXEMPT_STAT_DOMAINS.contains(&d));
     let mut cols = (2usize, None, None);
     let mut loi = Vec::new();
     for (line_no, line) in r14_section6_lines(lines) {
@@ -1193,7 +1282,7 @@ fn r14_loi(lines: &[String], file_name: &str) -> Vec<(usize, String)> {
             cols = r14_header_cols(line);
             continue;
         }
-        if let Some(msg) = check_r14_row(&r14_split_row(line), cols) {
+        if let Some(msg) = check_r14_row(&r14_split_row(line), cols, allow_stat_exempt) {
             loi.push((line_no, msg));
         }
     }
@@ -2045,9 +2134,25 @@ fn r16_line_allowed(lines: &[String], idx: usize) -> bool {
     })
 }
 
+fn r16_has_line_ref(text: &str) -> bool {
+    static RE_EXT: OnceLock<Regex> = OnceLock::new();
+    static RE_BARE: OnceLock<Regex> = OnceLock::new();
+    let ext_re = re_slot(
+        &RE_EXT,
+        r"(?i)[\w./-]+\.(?:rs|py|ts|tsx|js|jsx|go|java|kt|sql|md|json|ya?ml|toml|sh|html|css|c|cpp|h|hpp|cs|swift|lua):\d+\b",
+    );
+    if ext_re.is_match(text) {
+        return true;
+    }
+    let bare_re = re_slot(&RE_BARE, r":\d+\b");
+    find_with_bounds(bare_re, text, |s, st, _| {
+        prev_char(s, st).is_none_or(|c| c.is_whitespace() || matches!(c, '(' | '[' | '`' | '\'' | '"'))
+    })
+    .is_some()
+}
+
 fn r16_check_callout(lines: &[String], start_idx: usize, body: &str, loi: &mut Vec<(usize, String)>) {
     static RE_PATH: OnceLock<Regex> = OnceLock::new();
-    static RE_LREF: OnceLock<Regex> = OnceLock::new();
     if r16_line_allowed(lines, start_idx) {
         return;
     }
@@ -2080,10 +2185,7 @@ fn r16_check_callout(lines: &[String], start_idx: usize, body: &str, loi: &mut V
     }).is_some() {
         loi.push((line_no, "summary callout contains raw file path — move paths to Layer 2".to_string()));
     }
-    let lref_re = re_slot(&RE_LREF, r":\d+\b");
-    if find_with_bounds(lref_re, &clean_body, |s, st, _| {
-        !prev_char(s, st).is_some_and(char::is_numeric)
-    }).is_some() {
+    if r16_has_line_ref(&clean_body) {
         loi.push((line_no, "summary callout contains raw `:line` reference — move references to Layer 2".to_string()));
     }
 }
@@ -2129,6 +2231,7 @@ fn r16_extract_callout(opening: &[(usize, &str, bool)]) -> Option<(usize, String
 }
 
 fn r16_loi(lines: &[String], file_path: &str) -> Vec<(usize, String)> {
+    static RE_META_DOT: OnceLock<Regex> = OnceLock::new();
     if !r16_in_scope(file_path) {
         return Vec::new();
     }
@@ -2142,15 +2245,18 @@ fn r16_loi(lines: &[String], file_path: &str) -> Vec<(usize, String)> {
         }
         Some((st, body)) => r16_check_callout(lines, st, &body, &mut loi),
     }
+    let meta_dot_re = re_slot(
+        &RE_META_DOT,
+        r"(?i)^(?:\*\*)?(?:domain|persona|secondary\s+lenses|work\s+kind|lane|ngày|date|soul)(?:\*\*)?\s*:",
+    );
     for &(idx, line, is_f) in &opening {
         if is_f { continue; }
         let s = line.trim();
         if s.is_empty() || s.starts_with('|') || s.starts_with('>') || s.starts_with("<!--") { continue; }
-        let low = s.to_lowercase();
-        if low.starts_with("soul:") || low.starts_with("**soul:**") { continue; }
+        let max_dots = if meta_dot_re.is_match(s) { 5 } else { 2 };
         let dots = line.matches('·').count();
-        if dots > 2 && !r16_line_allowed(lines, idx) {
-            loi.push((idx + 1, format!("Layer-1 opening line packs {} middle-dots (`·`) — keep <= 2", dots)));
+        if dots > max_dots && !r16_line_allowed(lines, idx) {
+            loi.push((idx + 1, format!("Layer-1 opening line packs {} middle-dots (`·`) — keep <= {}", dots, max_dots)));
         }
     }
     loi
@@ -2344,7 +2450,7 @@ fn tdq_group_extra_flags(group: &str) -> &'static [&'static str] {
         "state" | "state-get" | "state-next" => &["--cwd", "--json", "--expect-version", "--help", "--version"],
         "mcp" | "mcp-policy" => &["--cwd", "--json", "--schema-json", "--profile", "--help", "--version"],
         "budget" | "token-budget" => &["--kiem", "--goc", "--help", "--version"],
-        "domains" | "domains-route" => &["--prompt", "--explicit", "--json", "--help", "--version"],
+        "domains" | "domains-route" => &["--prompt", "--explicit", "--json", "--persona", "--cwd", "--role", "--help", "--version"],
         "i18n-check" => &["--kind", "--json", "--help", "--version"],
         _ => &["--cwd", "--json", "--expect-version", "--help", "--version"],
     }
@@ -2639,7 +2745,10 @@ fn r18_zone1_indices(clean_lines: &[String], fenced: &[bool], kind: &str) -> (us
     static RE_SPEC_H2: OnceLock<Regex> = OnceLock::new();
     static RE_PLAN_H2: OnceLock<Regex> = OnceLock::new();
     if kind == "reports" {
-        let l2_re = re_slot(&RE_L2_REP, r"(?i)^(?:#{2,3}\s+(?:[34]\.(?:\s|$)|đã\s+test\s+gì\b|what\s+was\s+tested\b|chi\s+tiết\s+kỹ\s+thuật\b|technical\s+details\b|thời\s+gian\b|timing\b)|\*\*(?:đã\s+test\s+gì|what\s+was\s+tested)\b)");
+        let l2_re = re_slot(
+            &RE_L2_REP,
+            r"(?i)^(?:#{2,3}\s+(?:[34]\.(?:\s|$)|(?:\d+\.\s+)?(?:đã\s+test\s+gì|what\s+was\s+tested|chi\s+tiết\s+kỹ\s+thuật|technical\s+details|thời\s+gian|timing|phương\s+pháp\s+kiểm\s+chứng|verification\s+method|kết\s+quả\s+kiểm\s+chứng|verification\s+result|phát\s+hiện\s+chi\s+tiết|detailed\s+findings)\b)|\*\*(?:đã\s+test\s+gì|what\s+was\s+tested|phương\s+pháp\s+kiểm\s+chứng|verification\s+method|kết\s+quả\s+kiểm\s+chứng|verification\s+result|phát\s+hiện\s+chi\s+tiết|detailed\s+findings)\b)",
+        );
         let start = clean_lines.iter().enumerate().find(|(i, l)| !fenced[*i] && l.starts_with("# ")).map_or(0, |(i, _)| i + 1);
         let mut indices = Vec::new();
         let mut stop = clean_lines.len();
@@ -2672,9 +2781,32 @@ fn r18_zone1_indices(clean_lines: &[String], fenced: &[bool], kind: &str) -> (us
     (stop, indices)
 }
 
-fn r18_check_raw_tech(text: &str, line_no: usize, loi: &mut Vec<(usize, String)>) {
-    static RE_PATH: OnceLock<Regex> = OnceLock::new();
+fn r18_find_raw_func(text: &str, allow_stat_calls: bool) -> Option<&str> {
     static RE_FUNC: OnceLock<Regex> = OnceLock::new();
+    let func_re = re_slot(&RE_FUNC, r"_?[a-z][a-z0-9]*(?:_[a-z0-9]+)+\([^)\n]*\)");
+    let bt_spans: Vec<(usize, usize)> = if allow_stat_calls {
+        re_inline_code().find_iter(text).map(|m| (m.start(), m.end())).collect()
+    } else {
+        Vec::new()
+    };
+    for m in func_re.find_iter(text) {
+        if prev_char(text, m.start()).is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
+            continue;
+        }
+        if allow_stat_calls {
+            let fname = m.as_str().split('(').next().unwrap_or("");
+            let in_bt = bt_spans.iter().any(|&(bs, be)| bs <= m.start() && m.end() <= be);
+            if R18_STAT_CALL_NAMES.contains(&fname) && !in_bt {
+                continue;
+            }
+        }
+        return Some(m.as_str());
+    }
+    None
+}
+
+fn r18_check_raw_tech(text: &str, line_no: usize, loi: &mut Vec<(usize, String)>, allow_stat_calls: bool) {
+    static RE_PATH: OnceLock<Regex> = OnceLock::new();
     static RE_FLAG: OnceLock<Regex> = OnceLock::new();
     let path_re = re_slot(&RE_PATH, r"(?:(?:[A-Za-z0-9_.-]+[/\\])+[A-Za-z0-9_.-]*[A-Za-z0-9_-]\.[A-Za-z][A-Za-z0-9]{0,7}|[a-z_][a-z0-9_-]*(?:/[a-z0-9_.-]+)+/)");
     if let Some(m) = find_with_bounds(path_re, text, |s, st, en| {
@@ -2685,11 +2817,8 @@ fn r18_check_raw_tech(text: &str, line_no: usize, loi: &mut Vec<(usize, String)>
     }) {
         loi.push((line_no, format!("Zone-1 prose contains raw file path `{}` — move paths to Zone 2", m.as_str())));
     }
-    let func_re = re_slot(&RE_FUNC, r"_?[a-z][a-z0-9]*(?:_[a-z0-9]+)+\([^)\n]*\)");
-    if let Some(m) = find_with_bounds(func_re, text, |s, st, _| {
-        !prev_char(s, st).is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
-    }) {
-        loi.push((line_no, format!("Zone-1 prose contains raw function call `{}` — describe behavior in plain prose", m.as_str())));
+    if let Some(raw_fn) = r18_find_raw_func(text, allow_stat_calls) {
+        loi.push((line_no, format!("Zone-1 prose contains raw function call `{}` — describe behavior in plain prose", raw_fn)));
     }
     let flag_re = re_slot(&RE_FLAG, r"--[a-z][a-z0-9-]+");
     if let Some(m) = find_with_bounds(flag_re, text, |s, st, en| {
@@ -2780,7 +2909,7 @@ fn r18_group_zone1_items(lines: &[String], clean: &[String], callout_used: &Hash
     static RE_LPFX: OnceLock<Regex> = OnceLock::new();
     static RE_BSTART: OnceLock<Regex> = OnceLock::new();
     let md_re = re_slot(&RE_MD, r"!?\[([^\]]*)\]\([^)]*\)");
-    let meta_re = re_slot(&RE_META, r"(?i)^(?:[-*]\s+)?(?:\*\*)?(?:ngày|date|soul|lane|work\s+kind|mode\s+thực\s+thi|execution\s+mode|trạng\s+thái(?:\s+plan|\s+spec)?|status|req|request|mã\s+yêu\s+cầu|nhánh|branch|gói\s+cài\s+đặt(?:\s+cục\s+bộ)?|tệp\s+liên\s+quan|related\s+files)(?:\*\*)?\s*:");
+    let meta_re = re_slot(&RE_META, r"(?i)^(?:[-*]\s+)?(?:\*\*)?(?:ngày|date|soul|lane|work\s+kind|domain|persona|secondary\s+lenses|dataset|confidence|mode\s+thực\s+thi|execution\s+mode|trạng\s+thái(?:\s+plan|\s+spec)?|status|req|request|mã\s+yêu\s+cầu|nhánh|branch|gói\s+cài\s+đặt(?:\s+cục\s+bộ)?|tệp\s+liên\s+quan|related\s+files)(?:\*\*)?\s*:");
     let (rule_re, lpfx_re, bstart_re) = (re_slot(&RE_RULE, r"^[-*_]{3,}$"), re_slot(&RE_LPFX, r"^(?:[-*]|\d+\.)\s+"), re_slot(&RE_BSTART, r"^\s*(?:[-*+]|\d+[.)])\s+"));
     let mut groups: Vec<(usize, String)> = Vec::new();
     let (mut cur_st, mut cur_parts, mut prev_idx): (Option<usize>, Vec<String>, Option<usize>) = (None, Vec::new(), None);
@@ -2817,6 +2946,8 @@ fn r18_loi(lines: &[String], file_path: &str) -> Vec<(usize, String)> {
         r18_check_callout_vague(lines, st, body, &mut loi);
     }
     let (mut total_words, mut total_bt, mut first_idx) = (0usize, 0usize, None);
+    let allow_stat = is_investigate_doc(lines, Some(&fenced))
+        || doc_domain(lines, Some(&fenced)).as_deref().is_some_and(|d| NON_CODE_STAT_DOMAINS.contains(&d));
     let callout_used = callout.as_ref().map(|c| c.2.clone()).unwrap_or_default();
     if let Some((st, ref body, _)) = callout {
         if !r18_line_allowed(lines, st) {
@@ -2824,7 +2955,7 @@ fn r18_loi(lines: &[String], file_path: &str) -> Vec<(usize, String)> {
             let c_san = re_slot(&RE_MD, r"!?\[([^\]]*)\]\([^)]*\)").replace_all(body, "$1").trim().to_string();
             total_words += c_san.replace('`', "").split_whitespace().count();
             total_bt += re_inline_code().find_iter(&c_san).count();
-            r18_check_raw_tech(&c_san, st + 1, &mut loi);
+            r18_check_raw_tech(&c_san, st + 1, &mut loi, allow_stat);
         }
     }
     for (st, block) in r18_group_zone1_items(lines, &clean, &callout_used, &indices) {
@@ -2835,7 +2966,7 @@ fn r18_loi(lines: &[String], file_path: &str) -> Vec<(usize, String)> {
         if words > 60 {
             loi.push((st + 1, format!("Zone-1 item has {} words (> 60) — split wall-of-text into shorter points", words)));
         }
-        r18_check_raw_tech(&block, st + 1, &mut loi);
+        r18_check_raw_tech(&block, st + 1, &mut loi, allow_stat);
     }
     if let Some(fi) = first_idx {
         if total_words >= 20 && total_bt * 100 > 3 * total_words && !r18_line_allowed(lines, fi) {
@@ -3027,10 +3158,20 @@ fn r19_validate_1b_row(
     }
 }
 
+fn r19_allows_domain_grounding(lines: &[String], fenced: &[bool]) -> bool {
+    if is_investigate_doc(lines, Some(fenced)) {
+        return true;
+    }
+    doc_domain(lines, Some(fenced))
+        .as_deref()
+        .is_some_and(|d| !PRODUCT_UI_R19_DOMAINS.contains(&d))
+}
+
 fn r19_check_1b(lines: &[String], clean_lines: &[String], fenced: &[bool], loi: &mut Vec<(usize, String)>) {
     static RE_1B: OnceLock<Regex> = OnceLock::new();
     static RE_RES: OnceLock<Regex> = OnceLock::new();
     static RE_INT: OnceLock<Regex> = OnceLock::new();
+    static RE_GRD: OnceLock<Regex> = OnceLock::new();
     let Some((sec_start, sec_end)) = r19_find_h2_section(clean_lines, fenced, re_slot(&RE_1B, r"(?i)^##\s+1b(?:\.|\s|$)")) else {
         loi.push((1, "spec missing required `\u{00a7}1b` (`## 1b.`) roadmap section".to_string()));
         return;
@@ -3038,8 +3179,10 @@ fn r19_check_1b(lines: &[String], clean_lines: &[String], fenced: &[bool], loi: 
     if r19_line_allowed(lines, fenced, sec_start) {
         return;
     }
+    let allow_grounding = r19_allows_domain_grounding(lines, fenced);
     let (res_re, int_re) = (re_slot(&RE_RES, r"(?i)^research(?:\s+web)?$"), re_slot(&RE_INT, r"(?i)^interview$"));
-    let (mut seen_research, mut seen_interview) = (false, false);
+    let grd_re = re_slot(&RE_GRD, r"(?i)^(?:dataset\s+audit|source\s+triangulation|threat\s+(?:scope|model)|baseline\s+run)$");
+    let (mut seen_research, mut seen_interview, mut grounding_count) = (false, false, 0usize);
     for idx in (sec_start + 1)..sec_end {
         let stripped = clean_lines[idx].trim();
         if fenced[idx] || !stripped.starts_with('|') { continue; }
@@ -3053,10 +3196,17 @@ fn r19_check_1b(lines: &[String], clean_lines: &[String], fenced: &[bool], loi: 
         } else if int_re.is_match(col0) {
             seen_interview = true;
             r19_validate_1b_row("Interview", idx, &cells, lines, fenced, loi);
+        } else if allow_grounding && grd_re.is_match(col0) {
+            grounding_count += 1;
+            r19_validate_1b_row(col0, idx, &cells, lines, fenced, loi);
         }
     }
-    if !seen_research { loi.push((sec_start + 1, "\u{00a7}1b roadmap table missing `Research` row".to_string())); }
-    if !seen_interview { loi.push((sec_start + 1, "\u{00a7}1b roadmap table missing `Interview` row".to_string())); }
+    if !allow_grounding || grounding_count < 2 {
+        if !seen_research { loi.push((sec_start + 1, "\u{00a7}1b roadmap table missing `Research` row".to_string())); }
+        if !seen_interview && (!allow_grounding || grounding_count == 0) {
+            loi.push((sec_start + 1, "\u{00a7}1b roadmap table missing `Interview` row".to_string()));
+        }
+    }
 }
 
 fn r19_is_empty_7_line(clean_line: &str) -> bool {
@@ -3127,6 +3277,356 @@ fn rule_r19(doc: &Doc, out: &mut Vec<String>) {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum R20Status {
+    Included,
+    Deferred,
+    NotApplicable,
+    Unknown,
+}
+
+struct R20Slice {
+    idx: usize,
+    id: String,
+    title: String,
+    raw_status: String,
+    status: R20Status,
+    reason: String,
+    ref_col: String,
+}
+
+struct Spec1cSummary {
+    sec_start: usize,
+    sec_end: usize,
+    archetype: Option<&'static str>,
+    slices: Vec<R20Slice>,
+}
+
+fn r20_normalize_archetype(raw: &str) -> Option<&'static str> {
+    let cleaned = raw.replace('*', "");
+    let s = cleaned.trim_matches(|c: char| c == '`' || c == ' ').trim().to_lowercase();
+    let table: &[(&str, &[&str])] = &[
+        ("A1", &["stateful-crudl", "crudl", "crudl+"]),
+        ("A2", &["realtime-control", "rt-fsm", "realtime"]),
+        ("A3", &["pipeline-cli", "pipe-cli"]),
+        ("A4", &["transactional-auth", "txn-sec"]),
+        ("A5", &["internal-refactor", "int-maint"]),
+    ];
+    for &(code, aliases) in table {
+        let low_code = code.to_lowercase();
+        let prefix_ok = s == low_code
+            || s.strip_prefix(&low_code)
+                .is_some_and(|rest| rest.starts_with(|c: char| c.is_whitespace() || matches!(c, ':' | '(' | '-')));
+        if prefix_ok || aliases.contains(&s.as_str()) {
+            return Some(code);
+        }
+    }
+    None
+}
+
+fn r20_status_kind(raw: &str) -> R20Status {
+    let cleaned = raw.replace('*', "");
+    let low = cleaned.trim_matches(|c: char| c == '`' || c == ' ').trim().to_lowercase();
+    if matches!(
+        low.as_str(),
+        "bắt buộc" | "có" | "đã đủ" | "included" | "mvp" | "yes"
+    ) {
+        R20Status::Included
+    } else if matches!(
+        low.as_str(),
+        "trì hoãn" | "hoãn" | "deferred" | "no-go" | "không cần" | "p1" | "p2"
+    ) {
+        R20Status::Deferred
+    } else if matches!(low.as_str(), "không áp dụng" | "n/a" | "not applicable") {
+        R20Status::NotApplicable
+    } else {
+        R20Status::Unknown
+    }
+}
+
+fn parse_spec_1c_slices(lines: &[String]) -> Option<Spec1cSummary> {
+    static RE_1C: OnceLock<Regex> = OnceLock::new();
+    static RE_ARCH: OnceLock<Regex> = OnceLock::new();
+    static RE_SEP: OnceLock<Regex> = OnceLock::new();
+    let (fenced, clean_lines) = r18_fenced_and_clean(lines);
+    let (sec_start, sec_end) = r19_find_h2_section(&clean_lines, &fenced, re_slot(&RE_1C, r"(?i)^##\s+1c(?:\.|\s|$)"))?;
+    let arch_re = re_slot(&RE_ARCH, r"(?i)^(?:[-*]\s+)?(?:\*\*)?archetype(?:\*\*)?\s*:\s*(.+)$");
+    let sep_re = re_slot(&RE_SEP, r"^\s*\|?\s*:?-{3,}");
+    let (mut archetype, mut slices) = (None, Vec::new());
+    for idx in (sec_start + 1)..sec_end {
+        if fenced[idx] { continue; }
+        let stripped = clean_lines[idx].trim();
+        if stripped.is_empty() { continue; }
+        if archetype.is_none() {
+            if let Some(cap) = arch_re.captures(stripped) {
+                archetype = r20_normalize_archetype(&cap[1]);
+                continue;
+            }
+        }
+        if !stripped.starts_with('|') { continue; }
+        let cells = r14_split_row(stripped);
+        if cells.is_empty() || cells[0].chars().all(|c| matches!(c, '-' | ':' | ' ')) { continue; }
+        let nxt = clean_lines.get(idx + 1).map(String::as_str).unwrap_or("");
+        let h0 = cells[0].trim_matches(|c: char| matches!(c, '`' | '*' | ' ')).to_lowercase();
+        if sep_re.is_match(nxt) || matches!(h0.as_str(), "id" | "#" | "mã") { continue; }
+        let sid = cells[0].replace('*', "").trim_matches(|c: char| c == '`' || c == ' ').trim().to_uppercase();
+        let title = cells.get(1).map(|s| s.trim().to_string()).unwrap_or_default();
+        let raw_st = cells.get(2).map(|s| s.replace('*', "")).unwrap_or_default().trim_matches(|c: char| c == '`' || c == ' ').trim().to_string();
+        let reason = cells.get(3).map(|s| s.trim().to_string()).unwrap_or_default();
+        let ref_col = cells.get(4).map(|s| s.trim().to_string()).unwrap_or_default();
+        let status = r20_status_kind(&raw_st);
+        slices.push(R20Slice { idx, id: sid, title, raw_status: raw_st, status, reason, ref_col });
+    }
+    Some(Spec1cSummary { sec_start, sec_end, archetype, slices })
+}
+
+pub(crate) fn spec_1c_included_hints(lines: &[String]) -> Vec<(String, String, String)> {
+    static RE_MID: OnceLock<Regex> = OnceLock::new();
+    let mid_re = re_slot(&RE_MID, r"^M\d+$");
+    let Some(summary) = parse_spec_1c_slices(lines) else {
+        return Vec::new();
+    };
+    summary.slices.into_iter()
+        .filter(|s| s.status == R20Status::Included && mid_re.is_match(&s.id))
+        .map(|s| (s.id, s.title, s.ref_col))
+        .collect()
+}
+
+fn r20_in_scope(file_path: &str, lines: &[String], clean_lines: &[String], fenced: &[bool]) -> bool {
+    static RE_SLUG: OnceLock<Regex> = OnceLock::new();
+    static RE_1C: OnceLock<Regex> = OnceLock::new();
+    let norm = file_path.replace('\\', "/");
+    let ten = norm.rsplit('/').next().unwrap_or(&norm);
+    if !ten.ends_with(".md") { return false; }
+    match norm.rsplit_once('/') {
+        None => if !r19_bare_is_spec(lines) { return false; },
+        Some(_) if norm.contains("docs/tdq/") => if !re_slot(&RE_SLUG, r"(?:^|/)docs/tdq/spec/[^/]+$").is_match(&norm) { return false; },
+        Some((p, _)) => if p.rsplit('/').next() != Some("spec") { return false; },
+    }
+    if is_investigate_doc(lines, Some(fenced)) { return false; }
+    if doc_domain(lines, Some(fenced)).as_deref().is_some_and(|d| !SOFTWARE_R20_DOMAINS.contains(&d)) { return false; }
+    let has_1c = r19_find_h2_section(clean_lines, fenced, re_slot(&RE_1C, r"(?i)^##\s+1c(?:\.|\s|$)")).is_some();
+    let slug_ok = ten.len() >= 10 && ten.as_bytes()[..4].iter().all(u8::is_ascii_digit)
+        && ten.as_bytes()[4] == b'-' && &ten[..10] >= R20_JARVIS_MOC;
+    slug_ok || has_1c
+}
+
+fn r20_has_file_waiver(lines: &[String], fenced: &[bool]) -> bool {
+    static RE_WAIVE: OnceLock<Regex> = OnceLock::new();
+    let waive_re = re_slot(&RE_WAIVE, r"(?i)<!--\s*(?:(?:doc-lint:\s*)?allow\s+R20|spec-skip-r20)\s*:\s*([^>]+?)-->");
+    for (idx, line) in lines.iter().enumerate() {
+        if fenced[idx] { continue; }
+        let clean = r19_strip_inline_code(line);
+        if waive_re.captures(&clean).is_some_and(|c| c[1].trim().len() >= 8) {
+            return true;
+        }
+    }
+    false
+}
+
+fn r20_has_allow_a5(lines: &[String], fenced: &[bool]) -> bool {
+    static RE_A5: OnceLock<Regex> = OnceLock::new();
+    let a5_re = re_slot(&RE_A5, r"(?i)<!--\s*r20-allow-a5\s*:\s*([^>]+?)-->");
+    for (idx, line) in lines.iter().enumerate() {
+        if fenced[idx] { continue; }
+        let clean = r19_strip_inline_code(line);
+        if a5_re.captures(&clean).is_some_and(|c| c[1].trim().len() >= 5) {
+            return true;
+        }
+    }
+    false
+}
+
+fn r20_detect_surface_signals(clean_lines: &[String], fenced: &[bool], sec1c: (usize, usize), sec7: Option<(usize, usize)>) -> Vec<&'static str> {
+    static RE_UI: OnceLock<Regex> = OnceLock::new();
+    static RE_API: OnceLock<Regex> = OnceLock::new();
+    static RE_AUTH: OnceLock<Regex> = OnceLock::new();
+    static RE_RT: OnceLock<Regex> = OnceLock::new();
+    let checks: [(&str, &Regex); 4] = [
+        ("UI", re_slot(&RE_UI, r"(?i)(?:\b(?:ui|ux|frontend|screen|modal|button|form|dashboard|toast|joystick|canvas|viewport|dialog|sidebar)\b|\.(?:tsx|jsx|vue|svelte|html)\b|giao\s+diện|màn\s+hình|nút\s+bấm|biểu\s+mẫu|(?:^|[\s`'(])(?:src/)?(?:app|pages|components|views|ui|frontend|web)/)")),
+        ("API", re_slot(&RE_API, r"(?i)(?:(?:^|[\s`'(])/api/|\b(?:endpoint|rest\s+api|graphql|websocket|ws://|wss://|webhook|http\s+route|grpc)\b|cổng\s+api|điểm\s+cuối)")),
+        ("AUTH", re_slot(&RE_AUTH, r"(?i)(?:\b(?:auth|authentication|authorization|login|signup|oauth|jwt|rbac|permission|stripe|billing|checkout|payment|subscription|invoice|audit\s+log)\b|đăng\s+nhập|phân\s+quyền|thanh\s+toán|gói\s+pro|hóa\s+đơn)")),
+        ("REALTIME", re_slot(&RE_RT, r"(?i)(?:\b(?:webrtc|realtime|real-time|telemetry|heartbeat|watchdog|e-?stop|emergency\s+stop|dead-?man|streaming|mediarecorder|joystick|actuator|motor|robot)\b|điều\s+khiển\s+robot|thời\s+gian\s+thực|mất\s+kết\s+nối|dừng\s+khẩn\s+cấp)")),
+    ];
+    let mut found = Vec::new();
+    for (label, rx) in checks {
+        for (idx, line) in clean_lines.iter().enumerate() {
+            if fenced[idx] || (idx >= sec1c.0 && idx < sec1c.1) || sec7.is_some_and(|(s, e)| idx >= s && idx < e) {
+                continue;
+            }
+            if rx.is_match(line) {
+                found.push(label);
+                break;
+            }
+        }
+    }
+    found
+}
+
+fn r20_check_rows(summary: &Spec1cSummary, loi: &mut Vec<(usize, String)>) {
+    static RE_MID: OnceLock<Regex> = OnceLock::new();
+    static RE_ANGLE: OnceLock<Regex> = OnceLock::new();
+    let mid_re = re_slot(&RE_MID, r"^M\d+$");
+    let angle_re = re_slot(&RE_ANGLE, r"^<[^>]+>$");
+    let mut seen = HashSet::new();
+    for row in &summary.slices {
+        let ln = row.idx + 1;
+        if !mid_re.is_match(&row.id) || !seen.insert(row.id.as_str()) {
+            loi.push((ln, format!("R20-1: invalid or duplicate `§1c` ID `{}` (expected unique `M<k>`)", row.id)));
+        }
+        if row.title.is_empty() {
+            loi.push((ln, format!("R20-1: `§1c` row `{}` is missing slice description", row.id)));
+        }
+        if row.status == R20Status::Unknown {
+            loi.push((ln, format!("R20-1: `§1c` row `{}` has invalid status {} (expected INCLUDED/CÓ, DEFERRED/TRÌ HOÃN, or N/A/KHÔNG ÁP DỤNG)", row.id, py_repr(&row.raw_status))));
+        }
+        let clean = row.reason.trim_matches(|c: char| matches!(c, '`' | '*' | ' ')).trim().to_lowercase();
+        let banned_na = matches!(clean.as_str(), "skip" | "not needed" | "không cần" | "không dùng" | "không có");
+        if R19_PLACEHOLDER_REASONS.contains(&clean.as_str()) || (row.status == R20Status::NotApplicable && banned_na) || angle_re.is_match(&clean) {
+            loi.push((ln, format!("R20-4: `§1c` row `{}` needs a concrete reason in column 4", row.id)));
+        }
+    }
+}
+
+fn r20_safety_regex(arch: &str) -> Option<&'static Regex> {
+    static RE_A1: OnceLock<Regex> = OnceLock::new();
+    static RE_A2: OnceLock<Regex> = OnceLock::new();
+    static RE_A3: OnceLock<Regex> = OnceLock::new();
+    static RE_A4: OnceLock<Regex> = OnceLock::new();
+    match arch {
+        "A1" => Some(re_slot(&RE_A1, r"(?i)(?:manage|list|edit|update|delete|cascade|recover|recovery|restore|empty|error|quota|playback|retention|lifecycle|crud|quản\s+lý|danh\s+sách|chỉnh\s+sửa|cập\s+nhật|xóa|xoá|khôi\s+phục|trạng\s+thái|hạn\s+mức|lưu\s+trữ)")),
+        "A2" => Some(re_slot(&RE_A2, r"(?i)(?:watchdog|heartbeat|e-?stop|emergency\s*stop|safe[-_\s]?zero|zero[-_\s]?torque|dead[-_\s]?man|deadman|lease|disconnect|reconnect|fail[-_\s]?safe|clamp|safety|recover|recovery|wal|an\s+toàn|về\s+0|dừng\s+khẩn|mất\s+kết\s+nối|kết\s+nối\s+lại|nhịp\s+tim|khôi\s+phục)")),
+        "A3" => Some(re_slot(&RE_A3, r"(?i)(?:idempoten|retry|backoff|eval|dry[-_\s]?run|budget|timeout|cost|exit\s*code|rollback|checkpoint|dedup|leakage|conservation|guardrail|tái\s+lập|thử\s+lại|đánh\s+giá|chạy\s+thử|ngân\s+sách|chi\s+phí|mã\s+thoát|hoàn\s+tác)")),
+        "A4" => Some(re_slot(&RE_A4, r"(?i)(?:webhook|idempoten|auth|rbac|permission|tenant|audit|signature|signed|hmac|state\s*machine|rollback|reconcil|ledger|lock|rate[-_\s]?limit|2fa|3ds|xác\s+thực|phân\s+quyền|kiểm\s+toán|nhật\s+ký|chữ\s+ký|thanh\s+toán|đối\s+soát|chống\s+trùng)")),
+        _ => None,
+    }
+}
+
+fn r20_check_counts_and_safety(summary: &Spec1cSummary, lines: &[String], clean_lines: &[String], fenced: &[bool], loi: &mut Vec<(usize, String)>) {
+    static RE_7: OnceLock<Regex> = OnceLock::new();
+    let ln = summary.sec_start + 1;
+    let Some(arch) = summary.archetype else {
+        loi.push((ln, "R20-1: `§1c` missing valid `Archetype:` (`A1`..`A5`)".to_string()));
+        return;
+    };
+    let total = summary.slices.len();
+    if total == 0 || (arch != "A5" && total < 3) {
+        loi.push((ln, format!("R20-2: `§1c` for Archetype {} requires >= 3 `M<k>` rows (found {})", arch, total)));
+    }
+    let inc_rows: Vec<&R20Slice> = summary.slices.iter().filter(|s| s.status == R20Status::Included).collect();
+    let na_count = summary.slices.iter().filter(|s| s.status == R20Status::NotApplicable).count();
+    if total > 0 && (na_count == total || inc_rows.is_empty()) {
+        loi.push((ln, "R20-3: `§1c` cannot mark 100% N/A or have 0 INCLUDED/CÓ rows".to_string()));
+    } else if arch != "A5" && total > 0 && na_count * 100 > total * 40 {
+        loi.push((ln, format!("R20-4: `§1c` N/A ratio {}/{} exceeds 40% cap for Archetype {}", na_count, total, arch)));
+    }
+    if arch == "A5" && !r20_has_allow_a5(lines, fenced) {
+        let sec7 = r19_find_h2_section(clean_lines, fenced, re_slot(&RE_7, r"^##\s+7(?:\.|\s|$)"));
+        let sigs = r20_detect_surface_signals(clean_lines, fenced, (summary.sec_start, summary.sec_end), sec7);
+        if sigs.len() >= 2 {
+            loi.push((ln, format!("R20-5: spec shows {} surface signals ({}) — cannot claim `A5` internal-refactor without `<!-- r20-allow-a5: <reason> -->`", sigs.len(), sigs.join(", "))));
+        }
+    }
+    if let Some(safety_rx) = r20_safety_regex(arch).filter(|_| !inc_rows.is_empty()) {
+        if !inc_rows.iter().any(|r| safety_rx.is_match(&format!("{} {}", r.title, r.reason))) {
+            loi.push((ln, format!("R20-6: Archetype {} requires >= 1 INCLUDED/CÓ row covering core safety/recovery dimension", arch)));
+        }
+    }
+}
+
+fn r20_loi(lines: &[String], file_path: &str) -> Vec<(usize, String)> {
+    let (fenced, clean_lines) = r18_fenced_and_clean(lines);
+    if !r20_in_scope(file_path, lines, &clean_lines, &fenced) || r20_has_file_waiver(lines, &fenced) {
+        return Vec::new();
+    }
+    let Some(summary) = parse_spec_1c_slices(lines) else {
+        return vec![(1, "R20-1: build spec is missing required `## 1c.` MVP completeness section".to_string())];
+    };
+    let mut loi = Vec::new();
+    r20_check_rows(&summary, &mut loi);
+    r20_check_counts_and_safety(&summary, lines, &clean_lines, &fenced, &mut loi);
+    loi
+}
+
+fn rule_r20(doc: &Doc, out: &mut Vec<String>) {
+    static RE_SCOPE: OnceLock<Regex> = OnceLock::new();
+    let abs_norm = lexical_abs_path(Path::new(&doc.path)).to_string_lossy().replace('\\', "/");
+    if !re_slot(&RE_SCOPE, r"(?:^|/)docs/tdq/spec/[^/]+$").is_match(&abs_norm) {
+        return;
+    }
+    let loi = r20_loi(&doc.lines, &doc.path);
+    log_msg(&format!("R20 {} -> {} finding(s)", file_name_str(Path::new(&doc.path)), loi.len()));
+    for (so_dong, msg) in loi {
+        report(out, doc, so_dong - 1, "R20", &msg);
+    }
+}
+
+fn extract_req_m_ids(req_body: &str) -> (Vec<String>, Vec<String>) {
+    static RE_OOS: OnceLock<Regex> = OnceLock::new();
+    static RE_EXP: OnceLock<Regex> = OnceLock::new();
+    static RE_BARE: OnceLock<Regex> = OnceLock::new();
+    static RE_OPFX: OnceLock<Regex> = OnceLock::new();
+    let oos_re = re_slot(&RE_OOS, r"(?i)·\s*(?:\*\*)?(?:ngoài\s+phạm\s+vi|ngoai\s+pham\s+vi|out\s+of\s+scope|giữ\s+nguyên)\b");
+    let req_part = oos_re.split(req_body).next().unwrap_or(req_body);
+    let exp_re = re_slot(&RE_EXP, r"(?i)§\s*1c\s*[#:]\s*(M\d+)\b");
+    let bare_re = re_slot(&RE_BARE, r"(?i)\b(M\d+)\b");
+    let opfx_re = re_slot(&RE_OPFX, r"§\s*[2-9][A-Za-z]?\s*[#:]\s*$");
+    let explicit: Vec<String> = exp_re.captures_iter(req_part).map(|c| c[1].to_uppercase()).collect();
+    let mut all_ids = explicit.clone();
+    for cap in bare_re.captures_iter(req_part) {
+        let m = cap.get(1).unwrap();
+        if opfx_re.is_match(&req_part[..m.start()]) {
+            continue;
+        }
+        let mid = m.as_str().to_uppercase();
+        if !all_ids.contains(&mid) {
+            all_ids.push(mid);
+        }
+    }
+    (explicit, all_ids)
+}
+
+fn check_spec_1c_traceability(spec_lines: &[String], plan_doc: &Doc, plan_path: &str) -> Vec<String> {
+    static RE_MID: OnceLock<Regex> = OnceLock::new();
+    static RE_REQ: OnceLock<Regex> = OnceLock::new();
+    if is_investigate_doc(spec_lines, None) { return Vec::new(); }
+    let Some(summary) = parse_spec_1c_slices(spec_lines) else { return Vec::new(); };
+    let mid_re = re_slot(&RE_MID, r"^M\d+$");
+    let included: Vec<(&str, &str)> = summary.slices.iter()
+        .filter(|s| s.status == R20Status::Included && mid_re.is_match(&s.id))
+        .map(|s| (s.id.as_str(), s.title.as_str())).collect();
+    if included.is_empty() { return Vec::new(); }
+    let all_ids: HashSet<&str> = summary.slices.iter().filter(|s| mid_re.is_match(&s.id)).map(|s| s.id.as_str()).collect();
+    let bad_status: HashMap<&str, &str> = summary.slices.iter()
+        .filter(|s| matches!(s.status, R20Status::Deferred | R20Status::NotApplicable))
+        .map(|s| (s.id.as_str(), s.raw_status.as_str())).collect();
+    let req_re = re_slot(&RE_REQ, r"(?i)^\s*[-*]\s*(?:\*\*)?req(?:\*\*)?\s*:\s*(.+)$");
+    let (mut mapped, mut errs) = (HashSet::new(), Vec::new());
+    for task in extract_plan_tasks(plan_doc) {
+        for (ln_idx, ln) in task.body {
+            let Some(cap) = req_re.captures(ln) else { continue; };
+            let (exp_ids, req_ids) = extract_req_m_ids(&cap[1]);
+            for mid in &exp_ids {
+                if !all_ids.contains(mid.as_str()) {
+                    errs.push(format!("{}:{}: [R20] task {} `Req:` references unknown Spec `§1c` slice `{}`", plan_path, ln_idx + 1, task.id, mid));
+                }
+            }
+            for mid in req_ids {
+                if let Some(st) = bad_status.get(mid.as_str()) {
+                    errs.push(format!("{}:{}: [R20] task {} `Req:` references {} Spec `§1c` slice `{}`", plan_path, ln_idx + 1, task.id, st, mid));
+                }
+                mapped.insert(mid);
+            }
+        }
+    }
+    for (mid, title) in included {
+        if !mapped.contains(mid) {
+            errs.push(format!("{}:1: [R20] Spec `§1c` INCLUDED slice `{}` ({}) is unmapped in Plan task `Req:` lines", plan_path, mid, title));
+        }
+    }
+    errs
+}
+
 fn is_output_path(path: &Path) -> bool {
     let abs = lexical_abs_path(path).to_string_lossy().into_owned();
     let s = std::path::MAIN_SEPARATOR;
@@ -3150,6 +3650,7 @@ fn lint_doc(doc: &Doc) -> Vec<String> {
         rule_r16(doc, &mut out);
         rule_r18(doc, &mut out);
         rule_r19(doc, &mut out);
+        rule_r20(doc, &mut out);
         rule_cli_docs(doc, &mut out);
     } else {
         rule_r1(doc, &mut out);
@@ -3220,8 +3721,8 @@ fn check_pair_contracts(spec: &Doc, plan_doc: &Doc, plan_path: &str, rows: &[(us
             }
         }
     }
-    let _ = spec;
     problems.extend(r15_loi(plan_doc, false));
+    problems.extend(check_spec_1c_traceability(&spec.lines, plan_doc, plan_path));
     problems
 }
 
@@ -3232,10 +3733,12 @@ pub(crate) fn lint_pair_paths(spec_path: &Path, plan_path: &Path) -> Result<(), 
     let plan_str = plan_path.to_string_lossy();
     let spec = Doc::load(&spec_str).map_err(|e| vec![format!("--pair: cannot read the file ({})", e)])?;
     let plan_doc = Doc::load(&plan_str).map_err(|e| vec![format!("--pair: cannot read the file ({})", e)])?;
-    let Some(rows) = spec3b_rows(&spec).filter(|r| !r.is_empty()) else {
+    let rows = spec3b_rows(&spec).filter(|r| !r.is_empty());
+    let has_1c_inc = !spec_1c_included_hints(&spec.lines).is_empty();
+    if rows.is_none() && !has_1c_inc {
         return Err(vec![format!("{}:1: [R8] the spec has no §3b table to pair against", spec_str)]);
-    };
-    let problems = check_pair_contracts(&spec, &plan_doc, &plan_str, &rows);
+    }
+    let problems = check_pair_contracts(&spec, &plan_doc, &plan_str, rows.as_deref().unwrap_or(&[]));
     if problems.is_empty() {
         Ok(())
     } else {
@@ -3255,11 +3758,13 @@ fn run_pair(spec_path: &str, plan_path: &str) -> i32 {
     let Ok(plan_doc) = Doc::load(plan_path).map_err(|e| eprintln!("--pair: cannot read the file ({})", e)) else {
         return 1;
     };
-    let Some(rows) = spec3b_rows(&spec).filter(|r| !r.is_empty()) else {
+    let rows = spec3b_rows(&spec).filter(|r| !r.is_empty());
+    let has_1c_inc = !spec_1c_included_hints(&spec.lines).is_empty();
+    if rows.is_none() && !has_1c_inc {
         println!("{}:1: [R8] the spec has no §3b table to pair against", spec_path);
         return 1;
-    };
-    let problems = check_pair_contracts(&spec, &plan_doc, plan_path, &rows);
+    }
+    let problems = check_pair_contracts(&spec, &plan_doc, plan_path, rows.as_deref().unwrap_or(&[]));
     for p in &problems {
         println!("{}", p);
     }
@@ -3601,5 +4106,32 @@ mod tests {
         )).unwrap();
         assert!(lint_pair_paths(&spec_p, &ok_plan).is_ok());
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_r20_multidomain_and_1c_traceability() {
+        assert_eq!(R20_JARVIS_MOC, "2026-12-12");
+        assert!(tdq_group_extra_flags("domains").contains(&"--persona"));
+        assert!(tdq_group_extra_flags("domains").contains(&"--cwd"));
+        assert!(tdq_group_extra_flags("domains").contains(&"--role"));
+
+        let r16_ok = "# R\nDomain: security · Persona: AppSec · Lane: full · Work kind: investigate · Date: 2026-12-12 · Tag: v1\n> **Plain summary:** Found CVSS:9.8 and CWE:89 across N:5000 split 1:10 safely.\n## 3. Timing\nDone.\n";
+        let r16_lines: Vec<String> = r16_ok.lines().map(str::to_string).collect();
+        assert!(r16_loi(&r16_lines, "docs/tdq/reports/2026-12-12-0000-ok.md").is_empty());
+
+        let r18_ok = "# R\nDomain: finance-quant\nDataset: bars.parquet\nConfidence: High\n> **Plain summary:** Strategy achieved sharpe_ratio(1.85) and p_value(0.02) on sample.\n**Phương pháp kiểm chứng:**\n- Ran `scripts/bt.py` with `--strict`.\n";
+        let r18_lines: Vec<String> = r18_ok.lines().map(str::to_string).collect();
+        assert!(r18_loi(&r18_lines, "docs/tdq/reports/2026-12-12-0000-q.md").is_empty());
+
+        let a2_ok = "# SPEC\nDate: 2026-12-12 · Domain: hardware-iot · Lane: full\nWork kind: build\n## 1c. MVP\nArchetype: A2\n| ID | Slice | Status | Reason |\n|---|---|---|---|\n| M1 | Control | INCLUDED | Single lease |\n| M2 | Watchdog & E-Stop | CÓ | Safe-zero latch |\n| M3 | Telemetry | DEFERRED | Backlog P2 |\n";
+        let a2_lines: Vec<String> = a2_ok.lines().map(str::to_string).collect();
+        assert!(r20_loi(&a2_lines, "docs/tdq/spec/2026-12-12-0000-a2.md").is_empty());
+
+        let a5_spoof = "# SPEC\nDate: 2026-12-12 · Lane: full\nWork kind: build\n## 1. Goal\n- Build React modal and /api/checkout webhook.\n## 1c. MVP\nArchetype: A5\n| ID | Slice | Status | Reason |\n|---|---|---|---|\n| M1 | Cleanup | INCLUDED | Refactor helper |\n";
+        let spoof_lines: Vec<String> = a5_spoof.lines().map(str::to_string).collect();
+        assert!(r20_loi(&spoof_lines, "docs/tdq/spec/2026-12-12-0000-a5.md").iter().any(|(_, m)| m.contains("R20-5")));
+
+        let waive_lines: Vec<String> = "<!-- doc-lint: allow R20: legacy opt-out -->\n# SPEC\nDate: 2026-12-12\nWork kind: build\n".lines().map(str::to_string).collect();
+        assert!(r20_loi(&waive_lines, "docs/tdq/spec/2026-12-12-0000-w.md").is_empty());
     }
 }

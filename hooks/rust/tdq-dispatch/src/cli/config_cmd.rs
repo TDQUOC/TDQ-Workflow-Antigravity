@@ -42,6 +42,7 @@ const BOOL_ENV_OVERRIDES: &[(&str, &str, &str)] = &[
     ("TDQ_ALLOW_DOC_ONLY_FILE_LUAT", "team", "allow_doc_only_file_luat"),
     ("TDQ_REUSE_CHECK_CACHE", "team", "reuse_check_cache"),
     ("TDQ_WORKTREE_POOL_DEFAULT", "team", "worktree_pool_default"),
+    ("TDQ_MEMORY_ENABLED", "memory", "enabled"),
     ("PAPERCLIP_BRIDGE_ENABLED", "paperclip_bridge", "enabled"),
     ("TDQ_PAPERCLIP_BRIDGE_ENABLED", "paperclip_bridge", "enabled"),
 ];
@@ -135,22 +136,16 @@ fn default_config_value() -> Value {
         },
         "agents": default_agents_value(),
         "p0": {
-            "lease_enabled": true,
-            "lease_ttl_sec": 300,
-            "breaker_enabled": true,
-            "breaker_consecutive_failures": 3,
-            "mcp_quarantine_enabled": true,
-            "mcp_mode": "balanced",
-            "enforcement_profile": "guided",
-            "oldest_dispatch_share": 4,
+            "lease_enabled": true, "lease_ttl_sec": 300,
+            "breaker_enabled": true, "breaker_consecutive_failures": 3,
+            "mcp_quarantine_enabled": true, "mcp_mode": "balanced",
+            "enforcement_profile": "guided", "oldest_dispatch_share": 4,
             "budget_caps": {"soft_warn_ratio": 0.8, "hard_stop_tokens": Value::Null, "hard_stop_usd": Value::Null}
         },
         "p1": {"domain_router_enabled": true, "zero_downgrade_enabled": true},
         "paperclip_bridge": {"enabled": false},
         "swarm": {
-            "ask_on_open": true,
-            "ask_lanes": ["full"],
-            "strict_opt_in": true,
+            "ask_on_open": true, "ask_lanes": ["full"], "strict_opt_in": true,
             "role_models": {
                 "worker": "gemini-4-hydrogen-high", "worker_complex": "gemini-4-hydrogen-xhigh",
                 "explorer": "gemini-4-hydrogen-high", "integrator": "gemini-4-hydrogen-xhigh",
@@ -160,11 +155,12 @@ fn default_config_value() -> Value {
             "workspace_policy": {"concurrent_writers": "branch", "readers_verifiers_integrator": "inherit"}
         },
         "team": {
-            "max_parallel_branches": DEFAULT_TEAM_MAX_PARALLEL,
-            "allow_doc_only_file_luat": true,
-            "tcas_mode": DEFAULT_TEAM_TCAS_MODE,
-            "reuse_check_cache": true,
-            "worktree_pool_default": false
+            "max_parallel_branches": DEFAULT_TEAM_MAX_PARALLEL, "allow_doc_only_file_luat": true,
+            "tcas_mode": DEFAULT_TEAM_TCAS_MODE, "reuse_check_cache": true, "worktree_pool_default": false
+        },
+        "memory": {
+            "enabled": true, "auto_harvest_on_finish": true, "digest_max_chars": 400,
+            "project_max_bytes": 2600, "project_max_entries": 40, "user_max_entries": 24, "ttl_days": 60
         }
     })
 }
@@ -330,13 +326,42 @@ fn normalize_team_layer(cfg: &mut Map<String, Value>, prev_team: &Map<String, Va
     }
 }
 
+fn parse_positive_int_val(raw: &Value, label: &str) -> Option<i64> {
+    let n = match raw {
+        Value::Number(num) => num.as_i64(),
+        Value::String(s) => s.trim().parse::<i64>().ok(),
+        _ => None,
+    };
+    if let Some(val) = n {
+        if val >= 1 {
+            return Some(val);
+        }
+    }
+    emit_log("tdq_config", &format!("WARN invalid positive int {}={}; ignoring override", label, raw), false);
+    None
+}
+
+fn normalize_memory_layer(cfg: &mut Map<String, Value>, prev_mem: &Map<String, Value>, layer: &Map<String, Value>) {
+    let Some(Value::Object(lmem)) = layer.get("memory") else { return };
+    let Some(Value::Object(mem)) = cfg.get_mut("memory") else { return };
+    for key in ["digest_max_chars", "project_max_bytes", "project_max_entries", "user_max_entries", "ttl_days"] {
+        let Some(raw_val) = lmem.get(key) else { continue };
+        if let Some(parsed) = parse_positive_int_val(raw_val, &format!("memory.{}", key)) {
+            mem.insert(key.to_string(), Value::from(parsed));
+        } else if let Some(prev) = prev_mem.get(key) {
+            mem.insert(key.to_string(), prev.clone());
+        }
+    }
+}
+
 fn merge_config_layer(cfg: &mut Map<String, Value>, layer: &Map<String, Value>) {
-    let sec_keys: [(&str, &[&str]); 5] = [
+    let sec_keys: [(&str, &[&str]); 6] = [
         ("p0", &["mcp_quarantine_enabled"]),
         ("p1", &["domain_router_enabled", "zero_downgrade_enabled"]),
         ("paperclip_bridge", &["enabled"]),
         ("swarm", &["ask_on_open", "strict_opt_in"]),
         ("team", &["allow_doc_only_file_luat", "reuse_check_cache", "worktree_pool_default"]),
+        ("memory", &["enabled", "auto_harvest_on_finish"]),
     ];
     let prevs: HashMap<&str, Map<String, Value>> = sec_keys
         .iter()
@@ -363,6 +388,7 @@ fn merge_config_layer(cfg: &mut Map<String, Value>, layer: &Map<String, Value>) 
         }
     }
     normalize_team_layer(cfg, &prevs["team"], layer);
+    normalize_memory_layer(cfg, &prevs["memory"], layer);
     apply_flat_p1_fallback(cfg, layer);
 }
 
@@ -1819,6 +1845,25 @@ mod tests {
         assert!(!files.keys().any(|k| k.starts_with("plugins") || k.starts_with("docs/architecture") || k.starts_with("docs/tdq/artifacts") || k.starts_with("docs/tdq/cache")));
         assert!(is_skipped_rel_path("plugins/tdq-workflow-agy"));
         assert!(!is_skipped_rel_path("plugins_extra/foo"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_memory_config_defaults_override_and_env() {
+        let _g = EnvVarGuard::set("TDQ_MEMORY_ENABLED", None);
+        let tmp = env::temp_dir().join(format!("tdq_mem_cfg_rs_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq")).unwrap();
+        fs::write(tmp.join("tdq-config.json"), "{}").unwrap();
+        let def = default_config_value();
+        assert_eq!(def["memory"], json!({"enabled": true, "auto_harvest_on_finish": true, "digest_max_chars": 400, "project_max_bytes": 2600, "project_max_entries": 40, "user_max_entries": 24, "ttl_days": 60}));
+        let proj_cfg = tmp.join("docs").join("tdq").join("config.json");
+        fs::write(&proj_cfg, r#"{"memory":{"enabled":true,"ttl_days":90,"digest_max_chars":0}}"#).unwrap();
+        let ov = load_effective_config(&tmp, &tmp);
+        assert_eq!(ov["memory"]["ttl_days"], 90);
+        assert_eq!(ov["memory"]["digest_max_chars"], 400);
+        env::set_var("TDQ_MEMORY_ENABLED", "0");
+        assert_eq!(load_effective_config(&tmp, &tmp)["memory"]["enabled"], false);
         let _ = fs::remove_dir_all(&tmp);
     }
 }
