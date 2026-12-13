@@ -8,7 +8,7 @@ description: Ground and convert an approved TDQ spec into a verified 1-1 §1c ch
 ## Steps
 1. **Ground Before Drafting & Research Anytime:**
    - Read approved Spec (`§1c`, `§2b`, `§3b`, `§3c`, `§5`, `§6`). Run `LSP` `find_references` (plus `Grep` / `Graphify`) on target code symbols before listing `Chạm:` <!-- i18n-allow --> paths; never guess symbols or call-sites.
-   - Use `tavily-primary` / `search_web` (or read-only `tdq-explorer`) for unfamiliar external APIs; disambiguate new product unknowns via `ask_question` and update Brief/Spec before presenting.
+   - Use `tavily-primary` / `search_web` (or read-only `tdq-explorer`) for unfamiliar external APIs; disambiguate new product unknowns directly in plain chat (never call `ask_question`) and update Brief/Spec before presenting.
 2. **Two-Pass Draft** `docs/tdq/plan/<slug>.md` via [plan-template.md](references/plan-template.md):
    - **Pass 1:** Draft `> **Tóm tắt dễ hiểu:**` <!-- i18n-allow -->, `Mode thực thi:` (`main|subagent`) <!-- i18n-allow -->, `## Phân bổ Model & Effort` <!-- i18n-allow -->, Before vs After, `Ownership Map`, and task DAG (`Chạm:`/`Cần:`/`Test:`, `(eNm)`). Run `tdq plan --emit-cards --summary --files <targets> --from-spec <spec>` to prefill `§1c#M1..Mn` hints.
    - **Pass 2:** Populate tasks (`<= 30` lines/task, cap `35`, EARS, real `Test:` assertions, `Interface:` / `Giao tiếp:` <!-- i18n-allow -->, `Dùng:` <!-- i18n-allow --> contracts, `## Cụm song song` <!-- i18n-allow -->, `## Luật file nóng` <!-- i18n-allow -->, `- [ ] Q1..Qn`). Ensure every Spec `§1c` `INCLUDED` row `M<k>` maps 1-to-1 to at least one Plan task `Req: §1c#M<k>` line (never cite phantom or `DEFERRED`/`N/A` IDs).

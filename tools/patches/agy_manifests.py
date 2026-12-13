@@ -5,20 +5,20 @@ from pathlib import Path
 
 from .common_utils import EXCLUDED_SCRIPTS, make_rule_markdown, write_utf8
 
-PLUGIN_VERSION = "2.5.0"
+PLUGIN_VERSION = "2.6.1"
 
 
 def generate_plugin_json(plugin_root: Path) -> None:
-    """Write Antigravity-native plugin.json at plugin root (AGY-Native v2.5.0)."""
+    """Write Antigravity-native plugin.json at plugin root (AGY-Native v2.6.1)."""
     payload = {
         "name": "tdq-workflow-agy",
         "displayName": "TDQ Workflow (Antigravity)",
         "version": PLUGIN_VERSION,
         "repository": "https://github.com/TDQUOC/TDQ-Workflow-Antigravity",
         "description": (
-            "AGY-Native v2.5.0 engineering workflow for Google Antigravity: zero-ceremony Fast Path, "
-            "guided Deep Path (analyze -> spec -> plan -> implement -> QC -> report), direct O(1) Rust hooks, "
-            "LSP-first search, and Archify deliverables."
+            "AGY-Native v2.6.1 engineering workflow for Google Antigravity: zero-ceremony Fast Path, "
+            "Plain-Chat Interview 2.0, guided Deep Path (analyze -> spec -> plan -> implement -> QC -> report), "
+            "direct O(1) Rust hooks, LSP-first search, and Archify deliverables."
         ),
         "logo": "assets/logo.svg",
         "suggestedPrompts": [
@@ -143,7 +143,7 @@ def generate_mcp_config(plugin_root: Path) -> None:
     write_utf8(plugin_root / "mcp_config.json", json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
 
 
-_AGENTS_MD_V2 = """# TDQ-JARVIS — AGY v2.5.0
+_AGENTS_MD_V2 = """# TDQ-JARVIS — AGY v2.6.1
 
 > Soul: **chất lượng > runtime > context cost** <!-- i18n-allow --> · Ref: `skills/tdq-deep/references/soul.md`
 
@@ -156,7 +156,7 @@ _AGENTS_MD_V2 = """# TDQ-JARVIS — AGY v2.5.0
 - **RIGHT:** `"ssh status"` / `"8L typo"` -> `L0`; `"act as quant"` -> `finance-quant` + `QC-QUANT`. **WRONG:** `"improve auth"` -> `L0`, or pitch on `"git push"`.
 
 ## 2. Core Invariants
-1. Never self-invoke `/plan`; on user `/plan`, consult first. Use `ask_question` for `analyze`/ambiguity; at `quick`/`spec`/`plan`/`commit` gates post summary + links in plain chat & STOP (never `ask_question` for approval). Run `implement`/`qc` E2E 1-turn; pause only via 4 `pause --loai` kinds.
+1. Never self-invoke `/plan`; on user `/plan`, consult first. Never call `ask_question` (blocked by `PreToolUse`); run `analyze` interviews (`tdq-deep/SKILL.md` Widget+Markdown), `/tdq-setup`, and `quick`/`spec`/`plan`/`commit` gates in plain chat & STOP. Run `implement`/`qc` E2E 1-turn; pause only via 4 `pause --loai` kinds.
 2. Mutate state/memory ONLY via `tdq state`/`tdq memory` (`scripts/tdq_state.py`); never edit `state.json`, `STATE.md`, `.tdq-runtime/**`, `memory/*.json`.
 3. Never `--force` push, AI branches (`claude`/`gemini`/`antigravity`/`codex`), or `Co-Authored-By:`.
 4. Clean code (`<= 50` LOC/fn, no swallowed errors, `TDQ_LOG=0`, real `red->green` tests); keep Clean Architecture.
@@ -167,12 +167,12 @@ _AGENTS_MD_V2 = """# TDQ-JARVIS — AGY v2.5.0
 _DOMAIN_DEEP_WORKFLOW_BODY = """# Domain Rule: TDQ Deep Path Lifecycle & Quality
 
 ## 1. Phase Sequence, 2-Axis Routing, Interview & E2E Execution
-- **Init, Analyze & 2-Axis Route:** After `tdq state init <slug> <full|quick>` and branch setup, run `tdq state set phase=analyze` (`quick_analyze` on `quick`); never stay `phase=idle`. Route Axis-2 via `tdq domains route --prompt "<ask>" [--explicit <id>] [--persona "<role>"] --json` across 12 packs (`research-rca` -> `deep-research`) or `tdq domains synthesize --role "<role>"` (`<= 4`-seat Multi-Expert Council; `tdq-deep/references/expert-personas.md`).
-- **Two-Hat & `R20-6` Isolation:** `TDQ:CONSULT` (`tdq-deep/references/product-discovery.md`) governs `analyze`/`spec` (`B3` inception, `L0..L3`, 3-Bucket Pitch) and `/plan`; `TDQ:GON` (`tdq-deep/references/soul.md`) governs `plan`/`implement`/`qc`. Enforce software `R20-1..6` (`§1c` `A1..A5`, `>= 3` rows except `A5`, safety row, `§1c#M<k>` 1-1 plan trace; NEVER CRUDL on `A2..A4`) strictly on `Work kind: build` software Specs (`>= 2026-12-12` or `## 1c.`); non-code/investigate specs use domain `§1c` tables.
-- **Lazy Working Memory (`tdq memory`):** Keep `0 B` idle; load `[TDQ:MEM]` (`<= 400` chars) lazily on `init`/`analyze` (`tdq memory show --digest`). Precedence: `Prompt > kien-truc > Spec > project-memory > user-profile`. Never hand-edit `memory/*.json` (`tdq memory remember` sanitizes secrets/PII); `tdq finish --phase report|idle` auto-harvests settled state/brief choices only (never `[Disputed]`).
+- **Init, Analyze & 2-Axis Route:** Route Axis-2 first via `tdq domains route --prompt "<ask>" [--explicit <id>] [--persona "<role>"] --json` across 12 packs (persisting `<= 3` probes into `.tdq-runtime/domain-probes.json`) or `tdq domains synthesize --role "<role>"` (`<= 4`-seat Multi-Expert Council; `tdq-deep/references/expert-personas.md`). Run `tdq state init <slug> <full|quick>` (opens directly in `phase=analyze`) and open branch.
+- **Two-Hat & `R20-6` Isolation:** `TDQ:CONSULT` (`tdq-deep/references/product-discovery.md`) governs `analyze`/`spec` (`B3` inception + plain-chat B3 Mirror, `L0..L3`, 3-Bucket Pitch) and `/plan`; `TDQ:GON` (`tdq-deep/references/soul.md`) governs `plan`/`implement`/`qc`. Enforce software `R20-1..6` (`§1c` `A1..A5`, `>= 3` rows except `A5`, safety row, `§1c#M<k>` 1-1 plan trace; NEVER CRUDL on `A2..A4`) strictly on `Work kind: build` software Specs (`>= 2026-12-12` or `## 1c.`); non-code/investigate specs use domain `§1c` tables.
+- **Lazy Working Memory (`tdq memory`):** Keep `0 B` idle; load `[TDQ:MEM]` (`<= 400` chars) lazily on `init`/`analyze` (`tdq memory show --digest`). Precedence: `Prompt > kien-truc > Spec > project-memory > user-profile`. Never hand-edit `memory/*.json` (`tdq memory remember` sanitizes secrets/PII); `tdq finish --phase report|idle` auto-harvests settled state/brief choices only (never `[Disputed]` or `interview-skip` briefs).
 - **Lanes & Non-Coding Execution:** Full runs `analyze -> spec -> [chat approve] -> plan -> [chat approve] -> implement -> qc -> report -> [chat commit]`; Express uses `# QUICK` (`<= 60` lines, lightweight `R14`). Non-software `investigate` domains (`data-analytics`, `finance-quant`, `ai-ml`, `hardware-iot`, `designer`, `deep-research`) run `.py`/`.sql`/`.html` scripts strictly inside `docs/tdq/artifacts/<slug>/` (`src/` locked until `escalate-to-build`, preserving `active_persona`/`secondary_lenses`) under adaptive QC (`QC-CODE` vs domain `QC-*`; `tdq-qc-report/references/qc.md`).
-- **Research & Plain-Chat Gates:** Run `tdq skill --match "<task>" --files ... --json` first (`tdq-deep/references/analyze-research.md`); search `LSP -> Grep -> Graphify` + MCP (`tdq-explorer`, `tavily-primary`, `search_web`, `chrome-devtools` -> `docs/tdq/research/<slug>.md`, `<= 1,500` chars). Use `ask_question` (`tdq-deep/references/interview.md`) for `analyze`/ambiguity; NEVER call `ask_question` at `quick`/`spec`/`plan`/`commit` gates — post summary + links in plain chat, STOP, then run `tdq state approve <target> --by "<reply>"`.
-- **Opt-In Antigravity Swarm Prompt:** At `analyze` (`full`) start, if `swarm.ask_on_open` is `true` (`swarm.ask_lanes` excludes `quick`) and no Swarm is active (NEVER ask on Fast Path `<= 2` files / `<= 30` LOC; skip if `/swarm` was already invoked), offer opt-in in `ask_question`; if declined, NEVER call any `swarm` tool; if accepted, follow `tdq-deep/references/swarm-orchestration.md`.
+- **Research & Plain-Chat Everywhere (0 `ask_question` UI):** Run `tdq skill --match "<task>" --files ... --json` first (`tdq-deep/references/analyze-research.md`); search `LSP -> Grep -> Graphify` + MCP (`tdq-explorer`, `tavily-primary`, `search_web`, `chrome-devtools` -> `docs/tdq/research/<slug>.md`, `<= 1,500` chars). MUST read `tdq-deep/references/interview.md` and `product-discovery.md` in `analyze`. NEVER call `ask_question` (hard-denied globally by Rust `PreToolUse`); present every discovery round directly in plain chat (B3 Mirror + inline `<agent-embed>` Question Card Widget + Visual Markdown Cards with Pro/Risk/Example, `0` Meta Qs) and STOP so `Stop` hook increments `analyze_chat_turns`. Both `set phase=spec` (`full`) and `approve quick` (`quick`) require Brief `R21` + `analyze_chat_turns >= 1` (`slug >= 2026-12-13-0000`) unless Verified Exemption (`--no-ask-reason prd|deterministic|followup`) applies. At `quick`/`spec`/`plan`/`commit` gates post summary + links in plain chat, STOP, then run `tdq state approve <target> --by "<reply>"`.
+- **Strict Explicit-Only Swarm (`swarm.ask_on_open = false`):** NEVER call `swarm` tools or prompt for Swarm unless the user explicitly invokes `/swarm` or asks for Swarm (or overrides `swarm.ask_on_open: true` in `docs/tdq/config.json` on `full` only, plain chat only); when active, follow `tdq-deep/references/swarm-orchestration.md`.
 - **Plan Mode Default & One-Turn E2E:** `approve plan --by "<reply>"` settles `implement_mode` from `--mode`, state, or Plan `Mode thực thi:` (`main|subagent`); only if unset everywhere does state enter `phase="mode"` (`tdq state modes --json`, plain chat, STOP, re-run `approve plan --mode`). Run `implement -> qc (<= 3 rounds) -> report` E2E (`tdq-deep/references/build-quality.md`), pausing ONLY via 4 `pause --loai` kinds (`mat-truy-cap`, `pha-huy`, `dau-vao-user`, `tran-qc`); run `tdq state lech add`, `escalate-to-build`, `reset-breaker`, and `tdq archify sync-master` + `tdq finish` cleanly. <!-- i18n-allow -->
 
 ## 2. Clean Code, Dual-Surface Hologram & Two-Zone Presentation

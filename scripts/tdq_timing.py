@@ -823,22 +823,49 @@ def tong_hop(state, ket_thuc, transcript_dir=None, *, project_dir=None, host="au
     roles = role_summary(resolved_dir, slug=state["active_request"])
     for reason in sorted(set(diagnostics)):
         _log(f"timing diagnostics: {reason}")
+    chat_turns, chat_wait = _read_analyze_chat_stats(resolved_dir, state["active_request"])
     payload = {
         "schema_version": 2, "slug": state["active_request"], "lane": state.get("lane"),
         "started_at": state.get("started_at"),
         "closed_at": ket_thuc.isoformat() if isinstance(ket_thuc, datetime.datetime) else ket_thuc,
-        "treo_tuong_giay": wall, "model_giay": None, "user_gate_seconds": user_gate_sec, "phases": phases,
-        "metrics": _metrics(intervals, wall, qualities),
-        "sources": compacted["sources"],
-        "rejected_counts": compacted["rejected_counts"],
-        "attribution": attribution,
+        "treo_tuong_giay": wall, "model_giay": None, "user_gate_seconds": user_gate_sec,
+        "analyze_chat_turns": chat_turns, "analyze_chat_wait_sec": chat_wait, "phases": phases,
+        "metrics": _metrics(intervals, wall, qualities), "sources": compacted["sources"],
+        "rejected_counts": compacted["rejected_counts"], "attribution": attribution,
         "current_phase": windows[-1][0] if windows else None,
-        "diagnostics": sorted(set(diagnostics)),
-        "role_telemetry": roles,
+        "diagnostics": sorted(set(diagnostics)), "role_telemetry": roles,
     }
     if "accepted_total" in compacted:
         payload["accepted_total"] = compacted["accepted_total"]
     return payload
+
+
+def _read_analyze_chat_stats(project_dir, slug):
+    """Aggregate plain-chat interview turns and wait seconds from .tdq-runtime/turn-meta-*.json."""
+    rt_dir = os.path.join(project_dir, "docs", "tdq", ".tdq-runtime")
+    if not slug or not os.path.isdir(rt_dir):
+        return 0, 0.0
+    turns, wait_sec = 0, 0.0
+    try:
+        names = sorted(os.listdir(rt_dir))
+    except OSError:
+        return 0, 0.0
+    for name in names:
+        if not (name.startswith("turn-meta-") and name.endswith(".json")):
+            continue
+        try:
+            with open(os.path.join(rt_dir, name), encoding="utf-8") as fh:
+                meta = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(meta, dict) and meta.get("analyze_request_slug") == slug:
+            t_val = meta.get("analyze_chat_turns", 0)
+            w_val = meta.get("analyze_chat_wait_sec", 0.0)
+            if isinstance(t_val, int) and not isinstance(t_val, bool) and t_val > 0:
+                turns += t_val
+            if isinstance(w_val, (int, float)) and not isinstance(w_val, bool) and w_val > 0:
+                wait_sec += float(w_val)
+    return turns, wait_sec
 
 
 def _legacy_markdown(data):
@@ -929,6 +956,10 @@ def bang_markdown(so_lieu):
     user_gate = so_lieu.get("user_gate_seconds")
     if isinstance(user_gate, (int, float)) and not isinstance(user_gate, bool) and user_gate > 0:
         lines.append(f"User gate wait (`ask_question`): {dinh_dang(user_gate)}")
+    chat_turns = so_lieu.get("analyze_chat_turns") or 0
+    chat_wait = so_lieu.get("analyze_chat_wait_sec") or 0.0
+    if chat_turns > 0 or (isinstance(chat_wait, (int, float)) and chat_wait > 0):
+        lines.append(f"Chat interview wait: {dinh_dang(chat_wait)} ({chat_turns} turn(s))")
     if so_lieu["diagnostics"]:
         lines.append("Phase diagnostics: " + ", ".join(so_lieu["diagnostics"]))
     lines.extend(_role_telemetry_markdown(so_lieu.get("role_telemetry") or []))

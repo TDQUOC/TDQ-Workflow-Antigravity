@@ -916,19 +916,47 @@ def _cmd_list(args: argparse.Namespace) -> int:
     return 0
 
 
+def _write_runtime_probes(cwd: Path, pack: dict[str, Any], meta: dict[str, Any] | None = None) -> list[str]:
+    """Persist up to 3 concise domain diagnostic probes in .tdq-runtime/domain-probes.json."""
+    raw = pack.get("diagnostic_probes")
+    probes = [str(p).strip() for p in raw if isinstance(p, str) and p.strip()][:3] if isinstance(raw, list) else []
+    if not probes:
+        return []
+    rt_dir = cwd / "docs" / "tdq" / ".tdq-runtime"
+    try:
+        rt_dir.mkdir(parents=True, exist_ok=True)
+        routed_persona = (meta or {}).get("active_persona") if isinstance(meta, dict) else None
+        payload = {
+            "domain_id": str(pack.get("domain_id") or ""),
+            "active_persona": str(routed_persona or pack.get("active_persona") or pack.get("domain_id") or ""),
+            "probes": probes,
+            "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        }
+        tmp = rt_dir / "domain-probes.json.tmp"
+        tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(tmp, rt_dir / "domain-probes.json")
+    except OSError as exc:
+        _log(f"WARN failed writing domain-probes.json: {exc}")
+    return probes
+
+
 def _cmd_route(args: argparse.Namespace) -> int:
     prompt_val = args.prompt if args.prompt is not None else args.prompt_pos
     if prompt_val is None and not args.explicit and not args.persona:
         raise ValueError("route requires --prompt <text>, positional prompt, --explicit, or --persona")
+    target_cwd = _resolve_cwd(args.cwd)
     pack, meta = _route_domain_v2(
-        prompt_val or "", _resolve_cwd(args.cwd), args.explicit, persona=args.persona
+        prompt_val or "", target_cwd, args.explicit, persona=args.persona
     )
+    probes = _write_runtime_probes(target_cwd, pack, meta)
     _log(f"route domain={pack['domain_id']} reason={meta['route_reason']}")
     if args.json:
         payload = {**pack, **meta}
         print(json.dumps(payload, indent=2, ensure_ascii=True))
     else:
         print(f"{pack['domain_id']} (work_kind={pack.get('default_work_kind')}, reason={meta['route_reason']})")
+        if probes:
+            print(f"Probes: {' ; '.join(probes)}")
     return 0
 
 

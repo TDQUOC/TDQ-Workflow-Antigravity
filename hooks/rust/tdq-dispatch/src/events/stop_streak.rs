@@ -275,6 +275,18 @@ fn is_deep_paused(state: &TdqState) -> bool {
     }
 }
 
+fn record_analyze_chat_turn(workspace_root: &Path, sid: &str, req: &str) {
+    let mut meta = crate::storage::read_turn_meta(workspace_root, sid).unwrap_or_default();
+    if meta.analyze_request_slug.as_deref() != Some(req) {
+        meta.analyze_request_slug = Some(req.to_string());
+        meta.analyze_chat_turns = 0;
+        meta.analyze_chat_wait_sec = 0.0;
+    }
+    meta.analyze_chat_turns = meta.analyze_chat_turns.saturating_add(1);
+    meta.last_analyze_stop_ts = Some(crate::storage::now_iso_utc());
+    let _ = crate::storage::write_turn_meta(workspace_root, sid, &meta);
+}
+
 fn handle_stop_deep_only(payload: &HookPayload, workspace_root: &Path) -> RouteOutcome {
     if is_terminal_stop(payload) {
         return RouteOutcome::Decided(HookDecision::empty_json());
@@ -288,6 +300,10 @@ fn handle_stop_deep_only(payload: &HookPayload, workspace_root: &Path) -> RouteO
     };
     let req = state.active_request.as_deref().map(str::trim).unwrap_or("");
     let phase = effective_phase(&state);
+    if !req.is_empty() && phase == "analyze" {
+        record_analyze_chat_turn(workspace_root, &sid, req);
+        return RouteOutcome::Decided(HookDecision::empty_json());
+    }
     if req.is_empty() || phase == "idle" || !matches!(phase, "implement" | "qc") || is_deep_paused(&state) {
         return RouteOutcome::Decided(HookDecision::empty_json());
     }

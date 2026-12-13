@@ -159,7 +159,12 @@ impl SourceState {
     }
 }
 
+static QUIET_TIMING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn timing_log(msg: &str) {
+    if QUIET_TIMING.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
     if env::var("TDQ_LOG").as_deref() != Ok("0") {
         cli_log("timing", msg);
     }
@@ -2024,10 +2029,13 @@ fn tong_hop(
     let top_metrics = compute_metrics_obj(&intervals, wall, &snap.qualities, &[]);
     let diag_list: Vec<String> = diagnostics.into_iter().collect::<BTreeSet<_>>().into_iter().collect();
     for d in &diag_list { timing_log(&format!("timing diagnostics: {}", d)); }
+    let (chat_turns, chat_wait_sec) = crate::storage::sum_analyze_chat_stats(project_dir, slug);
     let mut payload = json!({
         "schema_version": 2, "slug": slug, "lane": state.get("lane").cloned().unwrap_or(Value::Null),
         "started_at": state.get("started_at").cloned().unwrap_or(Value::Null), "closed_at": ket_thuc_iso,
-        "treo_tuong_giay": wall, "model_giay": Value::Null, "user_gate_seconds": user_gate_sec, "phases": phases, "metrics": top_metrics,
+        "treo_tuong_giay": wall, "model_giay": Value::Null, "user_gate_seconds": user_gate_sec,
+        "analyze_chat_turns": chat_turns, "analyze_chat_wait_sec": chat_wait_sec,
+        "phases": phases, "metrics": top_metrics,
         "sources": snap.compacted_sources, "rejected_counts": snap.rejected_counts,
         "attribution": if selected.is_empty() { "project_window" } else { "session" },
         "current_phase": windows.last().map(|w| Value::String(w.0.clone())).unwrap_or(Value::Null),
@@ -2167,6 +2175,11 @@ fn bang_markdown(so_lieu: &Value) -> String {
     if let Some(ug) = so_lieu.get("user_gate_seconds").and_then(|v| v.as_f64()).filter(|&g| g > 0.0) {
         lines.push(format!("User gate wait (`ask_question`): {}", dinh_dang(Some(ug))));
     }
+    let ct = so_lieu.get("analyze_chat_turns").and_then(|v| v.as_u64()).unwrap_or(0);
+    let cw = so_lieu.get("analyze_chat_wait_sec").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    if ct > 0 || cw > 0.0 {
+        lines.push(format!("Chat interview wait: {} ({} turn(s))", dinh_dang(Some(cw)), ct));
+    }
     if let Some(diags) = so_lieu["diagnostics"].as_array() {
         let strs: Vec<&str> = diags.iter().filter_map(|v| v.as_str()).collect();
         if !strs.is_empty() {
@@ -2262,6 +2275,30 @@ fn load_state_raw(project_dir: &Path) -> Option<Value> {
         val["phase"] = json!("spec");
     }
     Some(val)
+}
+
+/// Quietly close and record the active request's timing entry into `docs/tdq/timing.jsonl`.
+pub fn close_request_quiet(cwd: &Path) {
+    struct ResetQuiet(bool);
+    impl Drop for ResetQuiet {
+        fn drop(&mut self) {
+            QUIET_TIMING.store(self.0, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    let prev = QUIET_TIMING.swap(true, std::sync::atomic::Ordering::Relaxed);
+    let _guard = ResetQuiet(prev);
+    let Some(state_val) = load_state_raw(cwd) else { return; };
+    let active = state_val
+        .get("active_request")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty());
+    if active.is_none() {
+        return;
+    }
+    let Some(parsed) = parse_timing_args(&["close".to_string()]) else { return; };
+    let (ket_thuc_iso, ket_thuc_us) = now_utc_iso_and_us();
+    let so_lieu = tong_hop(&state_val, &ket_thuc_iso, ket_thuc_us, &parsed, cwd);
+    dong_so(cwd, &so_lieu);
 }
 
 /// Execute `tdq timing ...`, mirroring `tdq_timing.py` natively.

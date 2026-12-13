@@ -5,9 +5,9 @@
 ## When it applies
 
 - **L0 Zero Discovery (`<= 2` files / `<= 30` LOC or `A5` surgical fix):** Bypass `B3` (`0 ms` overhead). Run `LSP -> Grep -> Graphify` and regression tests only unless `find_references` shows a broken public contract.
-- **L1 Express (`quick_analyze`):** Run a silent 1-pass Archetype sanity check. Auto-escalate `full` (`L2`) if `>= 2` missing safety/lifecycle slices or money/auth/realtime hazard appear.
-- **L2 Standard (`full`, `A1`/`A3` features):** Run full `B3` after `B0`/`B1`, collapsing findings into 1 `ask_question` round.
-- **L3 High-Risk (`full`, `A2` realtime/hardware, `A4` auth/billing/PII, prod `A3` AI agents):** Run `B3` + `B2` web verification + failure FSM + pre-Spec skeptic check (`tdq-reviewer`).
+- **L1 Express (`quick`):** Run a 1-pass Archetype sanity check. Ask `1-3` focused Delta/Trap probes in plain chat if ambiguities exist, and auto-escalate `full` (`L2`) if `>= 2` missing safety/lifecycle slices or money/auth/realtime hazards appear.
+- **L2 Standard (`full`, `A1`/`A3` features):** Run full `B3` after `B0`/`B1`, surface a 3-5 line **B3 Mirror** in plain chat, and walk open decision branches over `1-3` adaptive discovery rounds (`<= 4` Qs/round).
+- **L3 High-Risk (`full`, `A2` realtime/hardware, `A4` auth/billing/PII, prod `A3` AI agents):** Run `B3` + `B2` web verification + failure FSM + `2-4` adaptive plain-chat discovery rounds + pre-Spec skeptic check (`tdq-reviewer`).
 
 ## What to do
 
@@ -16,12 +16,12 @@
 - **`TDQ:CONSULT` (`idle` feature asks, `/plan`, `analyze`, `spec`):** Challenge thin happy-path prompts. Surface lifecycle gaps, recovery paths, Day-2 ops, and Rabbit Holes before locking Spec Section 1c (`## 1c.`).
 - **`TDQ:GON` (`plan`, `mode`, `implement`, `qc`):** Implement only approved `M1..Mn` rows with minimal clean code (`<= 50` LOC/fn). Never shrink required product safety under the guise of simplicity.
 
-### 2. Step B3 -- 4-Step Silent Inception (Before `ask_question`)
+### 2. Step B3 -- 4-Step Inception & Plain-Chat B3 Mirror
 
 1. Classify **1 Primary Archetype** (+ max `1` Secondary for hybrids) from `A1..A5` below.
 2. Trace **User Story Backbone** (`Entry -> Core -> Manage -> Recover -> Ops`), **Service Blueprint** (Frontstage UI vs Backstage queues/WAL/watchdogs vs Support systems), and **Breadboard** (`Places -> Affordances -> Connections`, `0` dead ends).
 3. Probe **SVPG 4 Big Risks** (Value, Usability, Feasibility, Viability), **Rabbit Holes** (hidden failure traps and default patches), and **Day-2 Ops** (logging, retention GC, alerts, rollback).
-4. Score additions with `[Impact: H/M/L | Effort: S/M/L | Risk: H/M/L]`, triage into the **3-Bucket Pitch**, and present Option A (Opinionated Default) first in `ask_question`.
+4. Score additions with `[Impact: H/M/L | Effort: S/M/L | Risk: H/M/L]` and triage into the **3-Bucket Pitch**. Surface the 3-5 line **B3 Mirror** in plain chat, then present contrastive trade-offs (`1` line Pro + `1` line Risk + `1` concrete Example) via `<agent-embed>` + Visual Markdown cards (never call `ask_question`).
 
 ### 3. Five Software Archetypes (`A1..A5`) & Core Safety Dimensions (`R20-6`)
 
@@ -41,7 +41,7 @@ Never force CRUDL screens onto real-time robotics, AI pipelines, CLI tools, or p
   1. **Bucket 1 -- Core Ask (`Now`):** Minimum behavior the user asked for.
   2. **Bucket 2 -- MVP+ Recommended (`Now`):** Top `3-5` missing lifecycle, recovery, or safety slices annotated `[Impact | Effort | Risk]` with an Opinionated Default.
   3. **Bucket 3 -- Deferred & Rabbit Holes (`Next/Later`):** Explicit No-Gos and named traps mitigated upfront.
-- **Anti-Fatigue:** Confirm repo-inferred runtime/scale in 1 line. Never ask blind 20-question surveys or dump raw paths into `ask_question`.
+- **Anti-Fatigue:** Confirm repo-inferred runtime/scale in 1 line. Never ask blind 20-question surveys, dump raw paths into discovery cards, or call `ask_question` UI (disabled globally).
 - **Section 1c (`## 1c.`) Contract & `R20-1..6`:** Applies when `Work kind: build` software Specs (`Domain` unset or in `code-build|devops|ai-ml|hardware-iot`) have `slug >= 2026-12-12` OR explicitly declare `## 1c.`. Non-software/investigate Specs use domain-native Section 1c tables and never run CRUDL gates.
   - Require valid `Archetype: A1..A5`, unique `M1..Mn` rows (`>= 3` rows on `A1..A4`; `< 40%` `N/A`; zero `100% N/A`), concrete rationale + Section 2 ref on `INCLUDED`, deferral target on `DEFERRED`, `>= 20`-char non-boilerplate reason on `N/A`, and `>= 1` `INCLUDED` row hitting the Archetype `R20-6` core.
   - Every `INCLUDED` `M<k>` row MUST map 1-to-1 to at least one Plan task `Req:` line (`doc_lint --pair` / `tdq plan --check-all`).
@@ -55,6 +55,6 @@ Never force CRUDL screens onto real-time robotics, AI pipelines, CLI tools, or p
 
 ## Self-check
 
-- Did `B3` skip `L0`/`A5`, run silently before `ask_question`, and cap `L2`/`L3` interviews at `1-2` rounds?
+- Did `B3` skip `L0`/`A5`, surface a concise B3 Mirror in plain chat, and resolve open branches adaptively (`<= 4` Qs/round, `0` Meta Qs, `0` `ask_question` popups)?
 - Does Spec `## 1c.` declare `Archetype: A1..A5`, keep `<= 40%` `N/A`, include the `R20-6` core safety/recovery row, and map every `INCLUDED` `M<k>` to Plan?
 - Verify via `tdq lint docs/tdq/spec/<slug>.md` and `tdq plan --check-all docs/tdq/plan/<slug>.md --from-spec docs/tdq/spec/<slug>.md`.

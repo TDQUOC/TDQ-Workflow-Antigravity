@@ -2,6 +2,21 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 2.6.1 — 2026-12-13
+
+Bổ sung chuẩn **Đề xuất có căn cứ (Grounded Recommendation)** vào Plain-Chat Interview 2.0 (`2026-12-13-1817-grounded-rec-v261`) và phát hành đồng bộ `v2.6.1` (`main`, `release/antigravity`, tag `v2.6.1`, plugin user-level macOS & binary Windows).
+
+- **Đề xuất có căn cứ trên cả Widget & Visual Markdown (`skills/tdq-deep/{SKILL.md,references/interview.md}`, `evals/skill-quality/corpus.json`, `tests/test_doc_lint_r21_interview.py`):** Thay quy tắc cấm một chiều bằng nhãn `Đề xuất` kèm `Góc nhìn đề xuất` (`Vì sao đề xuất` + `Chỉ chọn phương án kia nếu`). Hệ thống cấm gắn nhãn suông (`unjustified_recommend_without_why`) và thêm `Mặc định an toàn` cho câu trung lập.
+- **Đồng bộ phát hành `v2.6.1` (`Cargo.toml`, `tdq-config.json`, `plugins/`, `README*.md`, `docs/tdq/.tdq-phat-hanh.json`, `token-budget.json`):** Khóa lại 4 bản `token-budget.json` (`interview.md` dưới `3,500` token) và biên dịch `tdq-dispatch 2.6.1` cho macOS `darwin-arm64` cùng Windows `x86_64` (giữ nguyên Linux `x86_64`). Đồng bộ 6 bề mặt, plugin user-level và Master Registry `124/124`.
+
+## 2.6.0 — 2026-12-13
+
+Nâng cấp toàn diện quy trình phân tích & phỏng vấn lên **Plain-Chat Interview 2.0 (`AGY-Native v2.6.0`)** (`2026-12-13-1633-interview-2-0-plain-chat`). Toàn bộ hỏi đáp chuyển 100% vào chat thường bằng thẻ tương tác nhúng kết hợp Visual Markdown, tắt cứng cửa sổ `ask_question` ở cấp Rust hook và dựng cổng kiểm chuẩn Brief `R21` cho cả `full` lẫn `quick`.
+
+- **Chặn cứng `ask_question` UI & Đo lường Chat Wait (`pre_tool_use.rs`, `stop_streak.rs`, `storage.rs`, `timing_cmd.rs`, `tdq_config.py`):** Thêm khối `"interview"` (`disable_ask_question_ui: true`, ưu tiên `env > docs/tdq/config.json > plugin > true`), chuyển `swarm.ask_on_open = false`, `role_models.worker = gemini-4-hydrogen-xhigh`, và `designer.preferred_lane = full`. Rust `PreToolUse` chặn `ask_question` toàn cục trước `stash_pending_ui_call`; `Stop` hook đếm `analyze_chat_turns` O(1) không thêm hook event mới và `timing` đo `analyze_chat_wait_sec`.
+- **Plain-Chat Interview 2.0 (`1B + 2B`) & Bộ đệm Domain Probes (`tdq-deep/`, `tdq-setup`, `tdq-spec`, `tdq-plan`, `AGENTS.md`, `tdq_domains.py`, `scanners.rs`):** Dỡ bỏ `Single-Round Collapse`, giới hạn `1-2` vòng và tách 0% câu Meta khỏi Discovery. Bổ sung B3 Mirror kèm Widget `<agent-embed>` WCAG 2.2 AA và Visual Markdown Cards (`Được · Vỡ nếu · Ví dụ`). Bổ sung High-Risk Echo Lock, Smart `muc_qc`, và cho `tdq domains route` ghi `<= 3` probes vào `.tdq-runtime/domain-probes.json` để tự bơm qua `consult_probes_sig`.
+- **Luật `R17`/`R21`/`R19`, Cổng State & Memory Guard (`doc_lint*`, `tdq_state.py`, `state_cmd.rs`, `tdq_memory.py`):** `R17` cấm chỉ dẫn tích cực gọi `ask_question` toàn repo; `R21` kiểm Brief mới (`>= 2026-12-13-0000`, `0` lỗi giả trên 268 Brief cũ); `R19` kiểm chéo Spec `Interview | CÓ` với Brief. `tdq state init` mở thẳng `phase=analyze`; `set phase=spec` và `approve quick` đòi Brief `R21` + `analyze_chat_turns >= 1` hoặc `--no-ask-reason prd|deterministic|followup` khớp `<!-- interview-skip -->`; `tdq_memory` bỏ qua Brief miễn trừ/nông.
+
 ## 2.5.0 — 2026-12-11
 
 Phát hành kiến trúc đa miền **TDQ-JARVIS (`AGY-Native v2.5.0`)** với bộ định tuyến 2 trục `12+1` gói chuyên gia và quy chế Hai Chiếc Mũ (`2026-12-11-0127-tdq-jarvis-v25-build`). Bản phát hành đồng thời bổ sung trí nhớ làm việc 2 tầng và chuẩn trình diễn Hologram hai nền.
@@ -469,27 +484,6 @@ Kế hoạch: `docs/tdq/plan/2026-10-18-1630-feasibility-enable-devtoolmcp.md`.
 - **Kỹ năng Cào Dữ liệu & Nghiên cứu Web Phòng thủ (`tdq-browser-research`).** Ra mắt skill trích xuất dữ liệu và Deep Research web chuyên sâu. Trang bị cơ chế Adaptive Polling và Exponential Backoff Timeout. Tự động phục hồi khi trang tải chậm hoặc SPA rendering phức tạp.
 - **Tài liệu Hướng dẫn & Tích hợp Setup.** Bổ sung cẩm nang `chrome-devtools-mcp-guide.md` tại `skills/tdq-setup/references/`. Tích hợp kiểm tra tự động vào quy trình `tdq_setup.py`.
 
-## 0.73.1 — 2026-10-18
-
-Bảo tồn tinh túy kiến trúc TDQ Workflow & Xác thực Đa nền tảng Cross-Platform.
-Kế hoạch: `docs/tdq/plan/2026-10-18-0056-kiem-thu-cross-platform.md`.
-
-- **Xác thực Đa nền tảng Thực tế (Cross-Platform Verification).** Kiểm thử trực tiếp qua SSH trên cả 3 môi trường phân tán: Windows 11 Host, macOS Sequoia Apple Silicon (ARM64) và Linux Ubuntu (x86_64). Đồng bộ mã nguồn, cache plugin, chạy 100% xanh bộ test suite cốt lõi (0.07s trên macOS, 0.18s trên Linux) và khởi tạo dự án mẫu thành công.
-- **Bản thiết kế Bất biến & 6 Trụ cột Tinh túy (`tinh-tuy-tdq-workflow.md`).** Chuẩn hóa văn bản kiến trúc bảo tồn vĩnh viễn các giá trị cốt lõi. Tài liệu bao gồm: Hiệu năng thực thi (Stop-Batching, NTFS Junctions), Kỷ luật ngữ cảnh (Strategic Compaction, Digest <= 1.500 chars), An toàn song song (TCAS AST Collision). Đồng thời quy định: Học tập có kiểm duyệt (Governed Harvest), Clean Code Invariants & Soul, và Đội ngũ 6 Subagents phân nhiệm theo Least Privilege.
-
-## 0.73.0 — 2026-10-18
-
-Nâng cấp toàn diện TDQ Workflow từ Master Blueprint chắt lọc tinh hoa Everything Claude Code (ECC).
-Kế hoạch: `docs/tdq/plan/2026-10-18-0009-nang-cap-toan-dien-tdq-workflow.md`.
-
-- **Stop-Batching Architecture (Tầng 2 Hook).** Chuyển đổi kiểm tra cú pháp và doc_lint sang ghi đệm buffer tạm (`stop_batch_checker.py`). Cơ chế chỉ chạy gộp một lần tại sự kiện `Stop`, giảm 99.6% độ trễ trên Windows 11 (0.26 ms vs 70.6 ms).
-- **Strategic Compaction Gate (Tầng 2 Hook).** Tích hợp bộ đếm trọng số tiêu thụ ngữ cảnh (`strategic_compact_gate.py`). Cảnh báo nén phát ra tại ranh giới tự nhiên (`spec_approved`, `plan_approved`, `wave_transition`), không đứt gãy mạch TDD.
-- **Document Placement Gate (Tầng 2 Hook).** Cưỡng chế kỷ luật không gian lưu trữ (`doc_file_gate.py`), chặn đứng tình trạng agent tự ý xả các tệp Markdown rác ngoài các thư mục quy định (`docs/tdq/`, `docs/workinglog/`, `skills/`, `agents/`, `tests/`).
-- **TCAS AST Import Collision Avoidance (Tầng 3 CLI).** Nâng cấp `tdq_team.py` bóc tách quan hệ import tĩnh bằng `ast.parse` (`detect_tcas_collision`). Tự động phân tách wave cho các task phụ thuộc ngầm nhằm triệt tiêu xung đột ngữ nghĩa.
-- **NTFS Directory Junction Sharing (Tầng 3 CLI).** Tự động chia sẻ `node_modules` và `.venv` từ repo gốc vào worktree qua `mklink /J` trên Windows 11, rút ngắn thời gian cấp phát worktree từ 120s xuống dưới 10 mili-giây.
-- **Governed Continuous Learning CLI (Tầng 3 CLI).** Ra mắt `scripts/tdq_harvest.py` với vùng cách ly `docs/tdq/knowledge/candidates/` và quy trình kiểm duyệt CLI thủ công ngăn ngừa 100% rủi ro Memory Poisoning.
-- **Đội Ngũ 6 Subagents Tinh Hoa & Clean Code Invariants (Tầng 1 Luật).** Chuẩn hóa JSON Schema `TDQ_HANDOFF_PAYLOAD` (< 200 tokens). Bổ sung 3 subagent mới (`tdq-security-reviewer`, `tdq-build-resolver`, `tdq-refactor-cleaner`). Tích hợp luật đối kháng `Adversarial Skeptic` (Fail-Closed >= 0.80) và Clean Code Invariants vào `soul.md`.
-
 ## Lịch sử cũ hơn
 
-Bản 0.72.0 đến 0.62.0: `docs/CHANGELOG-archive-4.md`; bản 0.61.0 đến 0.57.0: `docs/CHANGELOG-archive-3.md`; bản 0.56.0 đến 0.37.0: `docs/CHANGELOG-archive-2.md`; bản 0.36.0 trở xuống: `docs/CHANGELOG-archive.md`. Tách để giữ file chính dưới 500 dòng; chữ nghĩa giữ nguyên.
+Bản 0.73.1 đến 0.62.0: `docs/CHANGELOG-archive-4.md`; bản 0.61.0 đến 0.57.0: `docs/CHANGELOG-archive-3.md`; bản 0.56.0 đến 0.37.0: `docs/CHANGELOG-archive-2.md`; bản 0.36.0 trở xuống: `docs/CHANGELOG-archive.md`. Tách để giữ file chính dưới 500 dòng; chữ nghĩa giữ nguyên.
