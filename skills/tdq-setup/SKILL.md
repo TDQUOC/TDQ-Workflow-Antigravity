@@ -7,7 +7,7 @@ description: Check and configure Antigravity 3-tier search (LSP, Grep, Graphify)
 
 ## 1. Consent Rule & Dual-Entry Setup Modes
 - Inspect existing tools and host configuration before proposing installs.
-- Never install packages or edit outside files before user approval via `ask_question`.
+- Never install packages or edit outside files before explicit user approval in plain chat (never call `ask_question`).
 - Keep setup pure user-space (`0 sudo`). Never inject legacy `<!-- TDQ:TOOLS -->` blocks into `~/.gemini/GEMINI.md`.
 
 Two supported Antigravity setup modes exist:
@@ -18,7 +18,7 @@ Two supported Antigravity setup modes exist:
 2. **Standard `/tdq-setup`:** Scan first, approve once, then apply.
    - Run `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_setup.py" --scan-json`.
    - Print one concise manifest table (core rungs, add-ons, optional Tavily/Chrome).
-   - Ask ONCE via `ask_question`, then run `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_setup.py" --apply-manifest --json`.
+   - Ask ONCE in plain chat (numbered table: install all / pick item numbers / skip; never call `ask_question`), STOP for the user's reply, then run `py -3 -X utf8 "${PLUGIN_ROOT}/scripts/tdq_setup.py" --apply-manifest --json`.
 3. **Gate-0 on a fresh machine (no Python or Node yet):**
    - Clone or open the repository root and run `scripts/bootstrap.ps1` (Windows) or `scripts/bootstrap.sh` (macOS/Linux) first.
 
@@ -29,7 +29,7 @@ Run `tdq lsp check` to verify all seven search rungs:
 |---|---|---|
 | 1 | `agent-lsp` binary on `PATH` | Install user-level `agent-lsp` binary |
 | 2 | `lsp` MCP entry in Antigravity config | Register `agent-lsp` with language args |
-| 3 | Language server per active language (`>= 3` files) | Propose official user-level install via `ask_question` |
+| 3 | Language server per active language (`>= 3` files) | Propose official user-level install in plain chat & STOP for approval |
 | 4 | Non-interactive MCP launcher / allowlist | Verify `tdq_mcp_launcher.mjs` in host config |
 | 5 | Conflicting outside `PreToolUse` plugin hook | Report path and ask user before editing |
 | 6 | Import-root config (`pyrightconfig.json`, `tsconfig.json`, `luarc.json`, `compile_commands.json`) | Blocking for Python/TS/Lua/C++; warning for build manifests |

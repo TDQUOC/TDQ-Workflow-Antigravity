@@ -6,13 +6,11 @@
 
 Swarm is **strictly opt-in**. Never call `swarm` tools (`add`, `status`, `models`, `title`, `model`, `kill`) unprompted.
 
-1. **When to ask (`ask_question`):** Prompt ONLY during opening interview clarification of `analyze` (`full`) or `quick_analyze` (`quick`) when BOTH hold:
-   - `swarm.ask_on_open == true` in effective config (`tdq config show --json`), AND
-   - No Swarm is active yet in this conversation.
-2. **When NEVER to ask:**
+1. **Strict explicit-only trigger (`swarm.ask_on_open = false` default):** Never prompt for Swarm during discovery rounds unless `swarm.ask_on_open == true` is explicitly overridden in `docs/tdq/config.json`, on `full` (`analyze`) only, and when no Swarm is active yet. Never call `ask_question` — present any opt-in only in plain chat.
+2. **When NEVER to prompt:**
+   - Default configuration (`swarm.ask_on_open == false`) without an explicit user `/swarm` request.
    - `/swarm` is already active or the user explicitly asked for Swarm in chat (proceed directly).
-   - Fast Path (`<= 2` files / `<= 30` LOC) — never prompt for Swarm.
-   - `swarm.ask_on_open == false` (or unset) without an explicit `/swarm` request.
+   - Fast Path (`<= 2` files / `<= 30` LOC) or Express (`quick`) — never prompt for Swarm.
 3. **If declined:** Record the decision and never touch `swarm` tools; run standard single-agent or `invoke_subagent` execution.
 4. **Traceability & schema v6 compatibility:**
    - Record the user's verbatim Swarm answer in Brief `## Hỏi đáp` <!-- i18n-allow: canonical Brief section -->.
@@ -65,8 +63,8 @@ Inspect effective settings via `tdq config show --json` (backed by `tdq-config.j
 
 | Role key | Default `swarm` model policy | Notes |
 |---|---|---|
-| `worker`, `explorer`, `monitor` | `gemini-4-hydrogen-high` | Scale `low`/`medium` for light recon or `monitor` pings when appropriate |
-| `worker_complex`, `integrator` | `gemini-4-hydrogen-xhigh` | Complex refactors, Rust/3-OS builds, branch integration, multi-module QC fixes |
+| `worker`, `worker_complex`, `integrator` | `gemini-4-hydrogen-xhigh` | Primary Swarm workers (research, architecture, coding, deep QC) always default to `gemini-4-hydrogen-xhigh` |
+| `explorer`, `monitor` | `gemini-4-hydrogen-high` | Scale `low`/`medium` adaptively for light recon or `monitor` pings |
 | `planner`, `plan_verifier`, `qc_tester`, `redteam_reviewer` | `inherit` (omit `model`) | Inherits coordinator model; escalate (`neon` -> `carbon`) only after 2 consecutive failures or user approval |
 
 - **Precedence:** Explicit user model choices and Plan `## Phân bổ Model & Effort` <!-- i18n-allow: canonical Plan section --> override defaults.
