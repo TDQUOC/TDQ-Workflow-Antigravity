@@ -9,9 +9,27 @@ use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
 const EXIT_SYNTAX: i32 = 2;
+const MD_BLOAT_THRESHOLD: f64 = 2.5;
+const MD_CODE_EXTS: &[&str] = &[
+    ".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts",
+    ".go", ".rs", ".c", ".cc", ".cpp", ".h", ".hpp", ".cs", ".rb", ".php",
+    ".java", ".sh", ".ps1", ".sql", ".html", ".css", ".scss", ".svelte",
+    ".vue", ".kt", ".swift",
+];
+const MD_SKIP_PREFIXES: &[&str] = &[
+    "docs/tdq/", "docs/workinglog/", "docs/architecture/",
+    ".venv/", "target/", "node_modules/", ".tdq-worktrees/", ".tdq-runtime/",
+];
 const MAX_COMPACT_SOURCES: usize = 16;
 const TIMING_REL: &str = "docs/tdq/timing.jsonl";
 const TELEMETRY_REL: &str = "docs/tdq/.tdq-agent-telemetry.jsonl";
@@ -2030,6 +2048,7 @@ fn tong_hop(
     let diag_list: Vec<String> = diagnostics.into_iter().collect::<BTreeSet<_>>().into_iter().collect();
     for d in &diag_list { timing_log(&format!("timing diagnostics: {}", d)); }
     let (chat_turns, chat_wait_sec) = crate::storage::sum_analyze_chat_stats(project_dir, slug);
+    let md_to_code = collect_md_to_code(project_dir, state);
     let mut payload = json!({
         "schema_version": 2, "slug": slug, "lane": state.get("lane").cloned().unwrap_or(Value::Null),
         "started_at": state.get("started_at").cloned().unwrap_or(Value::Null), "closed_at": ket_thuc_iso,
@@ -2040,9 +2059,155 @@ fn tong_hop(
         "attribution": if selected.is_empty() { "project_window" } else { "session" },
         "current_phase": windows.last().map(|w| Value::String(w.0.clone())).unwrap_or(Value::Null),
         "diagnostics": diag_list, "role_telemetry": role_summary(project_dir, Some(slug)),
+        "md_to_code": md_to_code,
     });
     if let Some(tot) = snap.accepted_total { payload["accepted_total"] = json!(tot); }
     payload
+}
+
+pub(crate) fn compute_md_ratio(spec_lines: usize, plan_lines: usize, changed_code_lines: usize) -> Option<f64> {
+    if changed_code_lines == 0 {
+        return None;
+    }
+    let total_md = (spec_lines + plan_lines) as f64;
+    Some(((total_md / (changed_code_lines as f64)) * 100.0).round_ties_even() / 100.0)
+}
+
+fn build_md_to_code_telemetry(spec_lines: usize, plan_lines: usize, changed_code_lines: usize) -> Value {
+    let ratio = compute_md_ratio(spec_lines, plan_lines, changed_code_lines);
+    let bloat = ratio.is_some_and(|r| r > MD_BLOAT_THRESHOLD);
+    json!({
+        "spec_lines": spec_lines,
+        "plan_lines": plan_lines,
+        "changed_code_lines": changed_code_lines,
+        "ratio": ratio,
+        "bloat_warning": bloat,
+    })
+}
+
+fn is_code_rel_path(raw: &str) -> bool {
+    let mut norm = raw.replace('\\', "/").trim().to_string();
+    while let Some(rest) = norm.strip_prefix("./") {
+        norm = rest.to_string();
+    }
+    if norm.is_empty() || MD_SKIP_PREFIXES.iter().any(|pfx| norm.starts_with(pfx)) {
+        return false;
+    }
+    let ext = Path::new(&norm)
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| format!(".{}", s.to_ascii_lowercase()))
+        .unwrap_or_default();
+    MD_CODE_EXTS.contains(&ext.as_str())
+}
+
+fn normalize_numstat_path(raw: &str) -> String {
+    let cleaned = raw.trim();
+    if !cleaned.contains(" => ") {
+        return cleaned.to_string();
+    }
+    if let (Some(lbrace), Some(rbrace)) = (cleaned.find('{'), cleaned.find('}')) {
+        if lbrace < rbrace {
+            let inner = &cleaned[lbrace + 1..rbrace];
+            if let Some((_, rhs)) = inner.split_once(" => ") {
+                return format!("{}{}{}", &cleaned[..lbrace], rhs, &cleaned[rbrace + 1..]);
+            }
+        }
+    }
+    cleaned.split_once(" => ").map_or_else(|| cleaned.to_string(), |(_, rhs)| rhs.trim().to_string())
+}
+
+fn count_doc_lines(project_dir: &Path, raw_opt: Option<&str>, fallback_rel: Option<&str>) -> usize {
+    let pick = raw_opt.map(str::trim).filter(|s| !s.is_empty()).or(fallback_rel);
+    let Some(rel_or_abs) = pick else { return 0; };
+    let Ok(root_res) = project_dir.canonicalize() else { return 0; };
+    let cand = Path::new(rel_or_abs);
+    let target = if cand.is_absolute() { cand.to_path_buf() } else { root_res.join(cand) };
+    let Ok(resolved) = target.canonicalize() else { return 0; };
+    if !resolved.starts_with(&root_res) || !resolved.is_file() {
+        return 0;
+    }
+    fs::read(&resolved)
+        .map(|bytes| String::from_utf8_lossy(&bytes).lines().count())
+        .unwrap_or(0)
+}
+
+fn run_git_stdout(project_dir: &Path, args: &[&str]) -> Option<String> {
+    let mut cmd = Command::new("git");
+    cmd.args(args).current_dir(project_dir);
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let out = cmd.output().ok()?;
+    if out.status.success() {
+        Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        None
+    }
+}
+
+fn resolve_git_diff_base(project_dir: &Path, state: &Value) -> Option<String> {
+    let head = run_git_stdout(project_dir, &["rev-parse", "--verify", "HEAD"])?.trim().to_string();
+    let base_branch = state.get("nhanh_goc").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+    if !base_branch.is_empty() && !base_branch.starts_with('-') {
+        if let Some(mb) = run_git_stdout(project_dir, &["merge-base", base_branch, "HEAD"]) {
+            let mb_t = mb.trim();
+            if !mb_t.is_empty() && mb_t != head {
+                return Some(mb_t.to_string());
+            }
+        }
+    }
+    Some("HEAD".to_string())
+}
+
+fn parse_numstat_code_lines(raw: &str) -> (usize, HashSet<String>) {
+    let (mut total, mut seen) = (0usize, HashSet::new());
+    for line in raw.lines() {
+        let mut parts = line.splitn(3, '\t');
+        let (Some(a), Some(d), Some(p)) = (parts.next(), parts.next(), parts.next()) else { continue; };
+        if a == "-" || d == "-" { continue; }
+        let path = normalize_numstat_path(p);
+        if !is_code_rel_path(&path) { continue; }
+        if let (Ok(an), Ok(dn)) = (a.parse::<usize>(), d.parse::<usize>()) {
+            total += an + dn;
+            seen.insert(path.replace('\\', "/"));
+        }
+    }
+    (total, seen)
+}
+
+fn changed_code_lines_git(project_dir: &Path, state: &Value) -> usize {
+    if !project_dir.join(".git").exists() {
+        return 0;
+    }
+    let diff_out = match resolve_git_diff_base(project_dir, state) {
+        Some(base) => run_git_stdout(project_dir, &["-c", "core.quotePath=false", "diff", "--numstat", &base]),
+        None => run_git_stdout(project_dir, &["-c", "core.quotePath=false", "diff", "--cached", "--numstat"]),
+    };
+    let (mut total, seen) = parse_numstat_code_lines(diff_out.as_deref().unwrap_or(""));
+    let untracked = run_git_stdout(project_dir, &["-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard"]);
+    let Ok(root_res) = project_dir.canonicalize() else { return total; };
+    for raw in untracked.as_deref().unwrap_or("").lines() {
+        let norm_rel = raw.trim().replace('\\', "/");
+        if !is_code_rel_path(&norm_rel) || seen.contains(&norm_rel) { continue; }
+        if let Ok(resolved) = root_res.join(&norm_rel).canonicalize() {
+            if resolved.starts_with(&root_res) && resolved.is_file()
+                && fs::metadata(&resolved).is_ok_and(|m| m.len() <= 2_000_000)
+            {
+                total += fs::read(&resolved).map(|b| String::from_utf8_lossy(&b).lines().count()).unwrap_or(0);
+            }
+        }
+    }
+    total
+}
+
+fn collect_md_to_code(project_dir: &Path, state: &Value) -> Value {
+    let slug = state.get("active_request").and_then(|v| v.as_str()).unwrap_or("");
+    let spec_fb = (!slug.is_empty()).then(|| format!("docs/tdq/spec/{}.md", slug));
+    let plan_fb = (!slug.is_empty()).then(|| format!("docs/tdq/plan/{}.md", slug));
+    let spec_lines = count_doc_lines(project_dir, state.get("spec_file").and_then(|v| v.as_str()), spec_fb.as_deref());
+    let plan_lines = count_doc_lines(project_dir, state.get("plan_file").and_then(|v| v.as_str()), plan_fb.as_deref());
+    let changed_code = changed_code_lines_git(project_dir, state);
+    build_md_to_code_telemetry(spec_lines, plan_lines, changed_code)
 }
 
 fn build_phase_totals(
@@ -2184,6 +2349,19 @@ fn bang_markdown(so_lieu: &Value) -> String {
         let strs: Vec<&str> = diags.iter().filter_map(|v| v.as_str()).collect();
         if !strs.is_empty() {
             lines.push(format!("Phase diagnostics: {}", strs.join(", ")));
+        }
+    }
+    if let Some(md) = so_lieu.get("md_to_code").and_then(|v| v.as_object()) {
+        if let Some(ratio) = md.get("ratio").and_then(|v| v.as_f64()) {
+            let warn = if md.get("bloat_warning").and_then(|v| v.as_bool()).unwrap_or(false) || ratio > MD_BLOAT_THRESHOLD {
+                " [BLOAT > 2.5x]"
+            } else {
+                ""
+            };
+            let sl = md.get("spec_lines").and_then(|v| v.as_u64()).unwrap_or(0);
+            let pl = md.get("plan_lines").and_then(|v| v.as_u64()).unwrap_or(0);
+            let cl = md.get("changed_code_lines").and_then(|v| v.as_u64()).unwrap_or(0);
+            lines.push(format!("MD/Code ratio: {:.2}x (spec {}L + plan {}L / code {}L){}", ratio, sl, pl, cl, warn));
         }
     }
     lines.extend(role_telemetry_markdown(so_lieu["role_telemetry"].as_array().map(Vec::as_slice).unwrap_or(&[])));
@@ -2485,5 +2663,31 @@ mod tests {
         fs::write(&foreign, "{\"type\":\"USER_INPUT\",\"workspace_root\":\"/other/project\"}\n").unwrap();
         assert!(is_unrelated_agy_brain(&foreign, &normalize_project(&proj.to_string_lossy()), &HashSet::new(), &HashSet::new()));
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_compute_md_ratio_and_show_bloat_formatting() {
+        assert_eq!(compute_md_ratio(200, 200, 0), None);
+        assert_eq!(compute_md_ratio(200, 200, 100), Some(4.0));
+        assert_eq!(compute_md_ratio(100, 50, 100), Some(1.5));
+
+        let bloat = build_md_to_code_telemetry(180, 120, 100);
+        assert_eq!(bloat["ratio"], 3.0);
+        assert_eq!(bloat["bloat_warning"], true);
+        let payload = json!({
+            "schema_version": 2, "slug": "demo", "lane": "full",
+            "started_at": "2026-12-15T10:00:00Z", "treo_tuong_giay": 10.0,
+            "phases": [], "metrics": {
+                "api_request_seconds": {"seconds": null, "quality": "unavailable", "reason": "none"},
+                "tool_call_seconds": {"seconds": null, "quality": "unavailable", "reason": "none"},
+                "background_job_seconds": {"seconds": null, "quality": "unavailable", "reason": "none"},
+                "observed_union_seconds": {"seconds": null, "quality": "unavailable", "reason": "none"},
+                "unattributed_seconds": {"seconds": null, "quality": "unavailable", "reason": "none"},
+            },
+            "attribution": "project_window", "diagnostics": [], "role_telemetry": [],
+            "md_to_code": bloat,
+        });
+        let md = bang_markdown(&payload);
+        assert!(md.contains("MD/Code ratio: 3.00x (spec 180L + plan 120L / code 100L) [BLOAT > 2.5x]"));
     }
 }

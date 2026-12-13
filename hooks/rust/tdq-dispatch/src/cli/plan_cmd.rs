@@ -3,7 +3,9 @@
 use crate::cli::cli_log;
 use crate::cli::config_cmd::load_team_config;
 use crate::cli::doc_lint_cmd::{lint_pair_paths, spec_1c_included_hints};
-use crate::cli::team_cmd::{extract_task_mutated_symbols_from_lines, symbol_tcas_collision};
+use crate::cli::team_cmd::{
+    extract_task_mutated_symbols_from_lines, parse_py_nodes_and_assigns, symbol_tcas_collision,
+};
 use regex::Regex;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -796,177 +798,13 @@ fn extract_non_py_symbols(lines: &[String], ext: &str) -> Vec<SymInfo> {
     syms
 }
 
-fn py_decl_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    re_cache(&RE, r"^(?:async\s+def|def|class)\s+([A-Za-z_][A-Za-z0-9_]*)\b(.*)$")
-}
-
-fn py_assign_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    re_cache(&RE, r"^([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?=")
-}
-
-fn scan_py_triple_quote(line: &str, in_triple: &mut Option<&'static str>) -> bool {
-    let mut i = 0usize;
-    let bytes = line.as_bytes();
-    while i < bytes.len() {
-        if let Some(tq) = *in_triple {
-            if bytes[i..].starts_with(tq.as_bytes()) {
-                *in_triple = None;
-                i += 3;
-                continue;
-            }
-            if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                i += 2;
-                continue;
-            }
-            i += 1;
-            continue;
-        }
-        if bytes[i] == b'#' {
-            break;
-        }
-        if bytes[i..].starts_with(b"\"\"\"") {
-            *in_triple = Some("\"\"\"");
-            i += 3;
-            continue;
-        }
-        if bytes[i..].starts_with(b"'''") {
-            *in_triple = Some("'''");
-            i += 3;
-            continue;
-        }
-        if matches!(bytes[i], b'\'' | b'"') {
-            let q = bytes[i];
-            i += 1;
-            while i < bytes.len() {
-                if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                    i += 2;
-                } else if bytes[i] == q {
-                    i += 1;
-                    break;
-                } else {
-                    i += 1;
-                }
-            }
-            continue;
-        }
-        i += 1;
-    }
-    in_triple.is_some()
-}
-
-fn py_header_valid(lines: &[String], start_idx: usize) -> bool {
-    let mut depth = 0isize;
-    for line in &lines[start_idx..] {
-        for ch in line.chars() {
-            match ch {
-                '(' | '[' | '{' => depth += 1,
-                ')' | ']' | '}' => {
-                    depth -= 1;
-                    if depth < 0 {
-                        return false;
-                    }
-                }
-                '#' if depth == 0 => break,
-                _ => {}
-            }
-        }
-        if depth == 0 {
-            let code_part = line.split('#').next().unwrap_or("").trim_end();
-            return code_part.ends_with(':');
-        }
-    }
-    false
-}
-
-fn extract_py_signature(lines: &[String], start_idx: usize) -> (String, usize, bool) {
-    let (mut parts, mut depth, mut quote, mut esc) = (Vec::new(), 0isize, None::<char>, false);
-    for (off, line) in lines[start_idx..].iter().enumerate() {
-        let mut code_end = line.len();
-        for (bidx, ch) in line.char_indices() {
-            if esc { esc = false; continue; }
-            if ch == '\\' && quote.is_some() { esc = true; continue; }
-            if let Some(q) = quote { if ch == q { quote = None; } continue; }
-            if matches!(ch, '\'' | '"') { quote = Some(ch); continue; }
-            if ch == '#' && depth == 0 { code_end = bidx; break; }
-            match ch {
-                '(' | '[' | '{' => depth += 1,
-                ')' | ']' | '}' => depth -= 1,
-                ':' if depth == 0 => {
-                    parts.push(line[..=bidx].trim().to_string());
-                    let inline_body = !line[bidx + 1..].trim().is_empty() && !line[bidx + 1..].trim().starts_with('#');
-                    let sig = parts.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
-                    return (sig.replace("( ", "(").replace(" )", ")"), start_idx + off, inline_body);
-                }
-                _ => {}
-            }
-        }
-        parts.push(line[..code_end].trim().to_string());
-    }
-    let sig = parts.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
-    (sig.replace("( ", "(").replace(" )", ")"), start_idx, false)
-}
-
-fn find_py_block_end(lines: &[String], hdr_end_idx: usize, decl_indent: usize, inline_body: bool) -> usize {
-    if inline_body {
-        return hdr_end_idx + 1;
-    }
-    let (mut last_line, mut in_triple) = (hdr_end_idx + 1, None::<&'static str>);
-    for (idx, line) in lines.iter().enumerate().skip(hdr_end_idx + 1) {
-        let was_triple = in_triple.is_some();
-        let still_triple = scan_py_triple_quote(line, &mut in_triple);
-        if was_triple || still_triple {
-            last_line = idx + 1;
-            continue;
-        }
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        if line_indent(line) <= decl_indent {
-            break;
-        }
-        last_line = idx + 1;
-    }
-    last_line
-}
-
 fn extract_py_symbols_and_assigns(lines: &[String]) -> (Vec<SymInfo>, HashSet<String>) {
-    let (mut syms, mut assigns) = (Vec::new(), HashSet::new());
-    let mut scopes: Vec<(usize, String, bool)> = Vec::new();
-    let (mut in_triple, mut deco_line) = (None::<&'static str>, None::<(usize, usize)>);
-    for (idx, line) in lines.iter().enumerate() {
-        let was_triple = in_triple.is_some();
-        if scan_py_triple_quote(line, &mut in_triple) || was_triple { continue; }
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') { continue; }
-        let indent = line_indent(line);
-        while scopes.last().is_some_and(|(si, _, _)| indent <= *si) { scopes.pop(); }
-        if trimmed.starts_with('@') {
-            if deco_line.is_none_or(|(di, _)| di != indent) { deco_line = Some((indent, idx + 1)); }
-            continue;
-        }
-        if let Some(cap) = py_decl_re().captures(trimmed) {
-            if !py_header_valid(lines, idx) { return (Vec::new(), HashSet::new()); }
-            let start = deco_line.filter(|(di, _)| *di == indent).map_or(idx + 1, |(_, l)| l);
-            deco_line = None;
-            let (name, is_cls) = (cap[1].to_string(), trimmed.starts_with("class "));
-            if !scopes.iter().any(|(_, _, c)| !*c) {
-                let prefix: Vec<&str> = scopes.iter().map(|(_, n, _)| n.as_str()).collect();
-                let qual = if prefix.is_empty() { name.clone() } else { format!("{}.{}", prefix.join("."), name) };
-                let (sig, hdr_end, inline) = extract_py_signature(lines, idx);
-                let end = find_py_block_end(lines, hdr_end, indent, inline);
-                syms.push(SymInfo { name: name.clone(), qual, start, end, sig });
-            }
-            scopes.push((indent, name, is_cls));
-            continue;
-        }
-        deco_line = None;
-        if indent == 0 && scopes.is_empty() {
-            if let Some(cap) = py_assign_re().captures(trimmed) { assigns.insert(cap[1].to_string()); }
-        }
-    }
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let (nodes, assigns) = parse_py_nodes_and_assigns(&refs);
+    let syms = nodes
+        .into_iter()
+        .map(|n| SymInfo { name: n.name, qual: n.qual, start: n.start, end: n.end, sig: n.sig })
+        .collect();
     (syms, assigns)
 }
 
@@ -1600,6 +1438,170 @@ struct CardRenderCtx<'a> {
     contracts: &'a [ContractEntry],
     doc_lang: &'a str,
     summary: bool,
+    property_ids: &'a HashSet<String>,
+    emit_pbt: bool,
+}
+
+fn is_property_oracle(oracle: &str, reason: &str, title: &str) -> bool {
+    static RE_PROP: OnceLock<Regex> = OnceLock::new();
+    static RE_INLINE: OnceLock<Regex> = OnceLock::new();
+    let o_low = oracle.trim().to_ascii_lowercase();
+    if !o_low.is_empty() {
+        let placeholder = o_low.contains('/')
+            && o_low.contains("example-gwt")
+            && o_low.contains("property")
+            && o_low.contains("metric");
+        if !placeholder && re_cache(&RE_PROP, r"\bproperty\b").is_match(&o_low) {
+            return true;
+        }
+    }
+    let hay = format!("{} {}", reason, title);
+    re_cache(&RE_INLINE, r"(?i)\boracle\s*:\s*property\b").is_match(&hay)
+}
+
+fn load_spec_1c_property_ids(spec_path: Option<&str>, root: &Path) -> HashSet<String> {
+    static RE_1C: OnceLock<Regex> = OnceLock::new();
+    static RE_SEP: OnceLock<Regex> = OnceLock::new();
+    static RE_MID: OnceLock<Regex> = OnceLock::new();
+    let Some(sp) = spec_path else { return HashSet::new(); };
+    let Ok(raw) = fs::read_to_string(resolve_path(sp, root)) else { return HashSet::new(); };
+    let lines: Vec<String> = raw.lines().map(String::from).collect();
+    let (mut in_1c, mut fence, mut oracle_idx, mut out) = (false, None::<&'static str>, None::<usize>, HashSet::new());
+    for (idx, line) in lines.iter().enumerate() {
+        let (nf, toggled) = update_fence(fence, line);
+        fence = nf;
+        if toggled || fence.is_some() { continue; }
+        let s = line.trim();
+        if !in_1c { in_1c = re_cache(&RE_1C, r"(?i)^##\s+1c(?:\.|\s|$)").is_match(s); continue; }
+        if h2_heading_re().is_match(s) { break; }
+        if !s.starts_with('|') { continue; }
+        let cells: Vec<&str> = s.trim_matches('|').split('|').map(str::trim).collect();
+        if cells.is_empty() || cells[0].chars().all(|c| matches!(c, '-' | ':' | ' ')) { continue; }
+        let nxt = lines.get(idx + 1).map(String::as_str).unwrap_or("");
+        let h0 = cells[0].trim_matches(|c: char| matches!(c, '`' | '*' | ' ')).to_ascii_lowercase();
+        if re_cache(&RE_SEP, r"^\s*\|?\s*:?-{3,}").is_match(nxt) || matches!(h0.as_str(), "id" | "#" | "mã") {
+            oracle_idx = cells.iter().position(|c| c.to_ascii_lowercase().contains("oracle"));
+            continue;
+        }
+        let sid = cells[0].replace('*', "").trim_matches(|c: char| matches!(c, '`' | ' ')).to_ascii_uppercase();
+        let st = cells.get(2).map(|v| v.replace('*', "")).unwrap_or_default().trim_matches(|c: char| matches!(c, '`' | ' ')).to_ascii_lowercase();
+        if !re_cache(&RE_MID, r"^M\d+$").is_match(&sid) || !matches!(st.as_str(), "bắt buộc" | "có" | "đã đủ" | "included" | "mvp" | "yes") {
+            continue;
+        }
+        let oracle = oracle_idx.and_then(|oi| cells.get(oi).copied()).or_else(|| (cells.len() >= 6).then_some(cells[4])).unwrap_or("");
+        if is_property_oracle(oracle, cells.get(3).copied().unwrap_or(""), cells.get(1).copied().unwrap_or("")) {
+            out.insert(sid);
+        }
+    }
+    out
+}
+
+fn matching_property_ids(task: &Task, req_line: &str, property_ids: &HashSet<String>) -> Vec<String> {
+    static RE_REQ_LINE: OnceLock<Regex> = OnceLock::new();
+    static RE_MID: OnceLock<Regex> = OnceLock::new();
+    if property_ids.is_empty() { return Vec::new(); }
+    let req_re = re_cache(&RE_REQ_LINE, r"(?i)^\s*(?:[-*]\s*)?(?:\*\*)?req(?:\*\*)?\s*:");
+    let mid_re = re_cache(&RE_MID, r"(?i)\b(M\d+)\b");
+    let mut found = Vec::new();
+    for src in std::iter::once(req_line).chain(task.text.iter().skip(1).map(String::as_str).filter(|l| req_re.is_match(l))) {
+        for cap in mid_re.captures_iter(src) {
+            let mid = cap[1].to_ascii_uppercase();
+            if property_ids.contains(&mid) && !found.contains(&mid) {
+                found.push(mid);
+            }
+        }
+    }
+    found
+}
+
+fn pbt_framework_for_ext(ext: &str) -> Option<(&'static str, &'static str)> {
+    match ext {
+        ".py" => Some(("Hypothesis", "python")),
+        ".rs" => Some(("proptest", "rust")),
+        ".ts" | ".tsx" | ".mts" | ".cts" => Some(("fast-check", "ts")),
+        ".js" | ".jsx" | ".mjs" | ".cjs" => Some(("fast-check", "js")),
+        _ => None,
+    }
+}
+
+fn select_pbt_targets(targets: &[String]) -> Vec<(&'static str, &'static str, String)> {
+    let mut chosen: HashMap<&'static str, (&'static str, &'static str, String)> = HashMap::new();
+    let mut order: Vec<&'static str> = Vec::new();
+    for raw in targets {
+        let norm = norm_rel(raw);
+        let Some((fw, lang)) = pbt_framework_for_ext(&file_ext_lower(&norm)) else { continue; };
+        if let Some(prev) = chosen.get(fw) {
+            if is_test_path(&prev.2) && !is_test_path(&norm) {
+                chosen.insert(fw, (fw, lang, norm));
+            }
+        } else {
+            chosen.insert(fw, (fw, lang, norm));
+            order.push(fw);
+        }
+    }
+    order.into_iter().filter_map(|fw| chosen.remove(fw)).collect()
+}
+
+fn sanitize_prop_ident(rel_path: &str) -> String {
+    let stem = Path::new(rel_path).file_stem().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    let mut out = String::new();
+    let mut prev_us = false;
+    for ch in stem.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            out.push(ch);
+            prev_us = ch == '_';
+        } else if !prev_us {
+            out.push('_');
+            prev_us = true;
+        }
+    }
+    let trimmed = out.trim_matches('_');
+    if trimmed.is_empty() { "target".to_string() } else { trimmed.to_string() }
+}
+
+fn pbt_stub_lines(fw: &str, lang: &str, norm_path: &str, tag: &str, summary: bool) -> Vec<String> {
+    let id = sanitize_prop_ident(norm_path);
+    if fw == "Hypothesis" {
+        let head = format!("  - PBT (Hypothesis){}: `@given(...)` + `@settings(max_examples=100)` on `{}`", tag, norm_path);
+        if summary { return vec![head]; }
+        return vec![
+            head, "    ```python".into(), "    from hypothesis import given, settings, strategies as st".into(),
+            String::new(), "    @given(x=st.integers())".into(), "    @settings(max_examples=100)".into(),
+            format!("    def test_prop_{}(x: int) -> None:", id),
+            format!("        assert prop_{}(x) == prop_{}(x)", id, id), "    ```".into(),
+        ];
+    }
+    if fw == "proptest" {
+        let head = format!("  - PBT (proptest){}: `proptest! {{ #[test] fn prop_{}(...) }}` on `{}`", tag, id, norm_path);
+        if summary { return vec![head]; }
+        return vec![
+            head, "    ```rust".into(), "    proptest! {".into(), "        #[test]".into(),
+            format!("        fn prop_{}(x in any::<i64>()) {{", id),
+            format!("            prop_assert_eq!(prop_{}(x), prop_{}(x));", id, id),
+            "        }".into(), "    }".into(), "    ```".into(),
+        ];
+    }
+    let head = format!("  - PBT (fast-check){}: `fc.assert(fc.property(...), {{ numRuns: 100 }})` on `{}`", tag, norm_path);
+    if summary { return vec![head]; }
+    vec![
+        head, format!("    ```{}", lang), "    import fc from \"fast-check\";".into(), String::new(),
+        "    fc.assert(".into(), format!("      fc.property(fc.integer(), (x) => prop_{}(x) === prop_{}(x)),", id, id),
+        "      { numRuns: 100 }".into(), "    );".into(), "    ```".into(),
+    ]
+}
+
+fn append_pbt_stubs(lines: &mut Vec<String>, targets: &[String], matched_prop: &[String], emit_pbt: bool, summary: bool) {
+    if !emit_pbt && matched_prop.is_empty() { return; }
+    let selected = select_pbt_targets(targets);
+    if selected.is_empty() { return; }
+    let tag = if matched_prop.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", matched_prop.iter().map(|p| format!("§1c#{}", p)).collect::<Vec<_>>().join(", "))
+    };
+    for (fw, lang, norm_path) in selected {
+        lines.extend(pbt_stub_lines(fw, lang, &norm_path, &tag, summary));
+    }
 }
 
 fn load_spec_1c_hints(spec_path: Option<&str>, root: &Path) -> Vec<(String, String, String)> {
@@ -1691,6 +1693,8 @@ fn render_task_card(
     lines.push(format!("  - Cần: {}", extract_dep_text(task, ctx.doc_lang)));
     append_card_body(&mut lines, ctx.doc_lang, &anchor_line, &detail_line, conf, ctx.summary);
     append_skill_stubs(&mut lines, task_skills, ctx.summary);
+    let matched_prop = matching_property_ids(task, req_line, ctx.property_ids);
+    append_pbt_stubs(&mut lines, &task.vung_file, &matched_prop, ctx.emit_pbt, ctx.summary);
     Ok(lines.join("\n"))
 }
 
@@ -1740,30 +1744,63 @@ fn collect_cards_tasks(plan_path: Option<&str>, files: &[String], root: &Path) -
     Err("Provide a plan path or --files to emit cards.".to_string())
 }
 
-fn emit_cards(
-    plan_path: Option<&str>,
-    refs: &[String],
-    spec_path: Option<&str>,
-    files: &[String],
-    root: &Path,
+struct EmitCardsOpts<'a> {
+    plan_path: Option<&'a str>,
+    refs: &'a [String],
+    spec_path: Option<&'a str>,
+    files: &'a [String],
+    root: &'a Path,
     summary: bool,
     allow_empty_3c: bool,
-) -> Result<String, String> {
-    let tasks = collect_cards_tasks(plan_path, files, root)?;
+    emit_pbt: bool,
+}
+
+fn emit_cards(opts: &EmitCardsOpts<'_>) -> Result<String, String> {
+    let tasks = collect_cards_tasks(opts.plan_path, opts.files, opts.root)?;
     let target_files: Vec<String> = tasks.iter().flat_map(|t| t.vung_file.iter().cloned()).collect();
-    let (contracts, use_skills) = load_contracts_or_fail(spec_path, root, &target_files, allow_empty_3c)?;
-    let hints_1c = load_spec_1c_hints(spec_path, root);
-    let doc_lang = read_doc_lang(root);
-    let ctx = CardRenderCtx { root, spec_path, contracts: &contracts, doc_lang: &doc_lang, summary };
+    let (contracts, use_skills) = load_contracts_or_fail(opts.spec_path, opts.root, &target_files, opts.allow_empty_3c)?;
+    let hints_1c = load_spec_1c_hints(opts.spec_path, opts.root);
+    let property_ids = load_spec_1c_property_ids(opts.spec_path, opts.root);
+    let doc_lang = read_doc_lang(opts.root);
+    let ctx = CardRenderCtx {
+        root: opts.root, spec_path: opts.spec_path, contracts: &contracts,
+        doc_lang: &doc_lang, summary: opts.summary,
+        property_ids: &property_ids, emit_pbt: opts.emit_pbt,
+    };
     let mut cards = Vec::with_capacity(tasks.len());
     for (idx, t) in tasks.iter().enumerate() {
-        let merged_refs = merge_unique_paths(&t.tham_chieu, refs);
+        let merged_refs = merge_unique_paths(&t.tham_chieu, opts.refs);
         let sks = skills_for_task(t, idx, &use_skills, &tasks);
         let req_line = prefill_1c_req(idx, tasks.len(), &t.vung_file, &hints_1c);
         cards.push(render_task_card(t, &merged_refs, &ctx, &sks, &req_line)?);
     }
     cli_log("plan", &format!("emit_cards -> {} card(s), contracts={}", cards.len(), contracts.len()));
     Ok(format!("{}\n", cards.join("\n\n")))
+}
+
+fn emit_pbt_only(
+    plan_path: Option<&str>,
+    spec_path: Option<&str>,
+    files: &[String],
+    root: &Path,
+    summary: bool,
+) -> Result<String, String> {
+    if let Some(sp) = spec_path {
+        if !resolve_path(sp, root).is_file() {
+            return Err(format!("Spec file not found for --from-spec: {}", sp));
+        }
+    }
+    let tasks = collect_cards_tasks(plan_path, files, root)?;
+    let hints_1c = load_spec_1c_hints(spec_path, root);
+    let property_ids = load_spec_1c_property_ids(spec_path, root);
+    let mut out = Vec::new();
+    for (idx, t) in tasks.iter().enumerate() {
+        let req_line = prefill_1c_req(idx, tasks.len(), &t.vung_file, &hints_1c);
+        let matched = matching_property_ids(t, &req_line, &property_ids);
+        append_pbt_stubs(&mut out, &t.vung_file, &matched, true, summary);
+    }
+    cli_log("plan", &format!("emit_pbt -> {} task(s)", tasks.len()));
+    Ok(if out.is_empty() { String::new() } else { format!("{}\n", out.join("\n")) })
 }
 
 // ------------------------------------------------------------------ Python assert AST & ANTI-2
@@ -3515,6 +3552,7 @@ struct PlanCliOpts {
     wave_mode: bool,
     check_all_mode: bool,
     emit_mode: bool,
+    emit_pbt: bool,
     summary: bool,
     allow_empty_3c: bool,
     flag_plan: Option<String>,
@@ -3542,6 +3580,7 @@ fn plan_help_text() -> &'static str {
      \x20 --from-spec SPEC      path to approved spec markdown (§3c)\n\
      \x20 --root, --root-dir    project root dir\n\
      \x20 --emit-cards [PLAN]   emit Per-Task Mini-Spec cards\n\
+     \x20 --emit-pbt            emit property-based test scaffolding stubs\n\
      \x20 --verify-plan [PLAN]  verify symbols and asserts in plan\n\
      \x20 --check-wave [PLAN]   verify CONTRACT-DELTA across waves\n\
      \x20 --check-all [PLAN]    run --verify-plan, --check-wave, and lint --pair\n\
@@ -3626,6 +3665,7 @@ fn parse_plan_cli(args: &[String]) -> Result<Option<PlanCliOpts>, i32> {
         }
         if a == "--summary" { opts.summary = true; i += 1; }
         else if a == "--allow-empty-3c" { opts.allow_empty_3c = true; i += 1; }
+        else if a == "--emit-pbt" { opts.emit_pbt = true; i += 1; }
         else if let Some(v) = take_opt_val(args, &mut i, "--check-all") {
             opts.check_all_mode = true;
             if opts.flag_plan.is_none() { opts.flag_plan = v; }
@@ -3701,7 +3741,21 @@ pub fn run_plan_cmd(args: &[String], default_root: &Path) -> i32 {
     );
     if opts.emit_mode {
         let plan = opts.flag_plan.or(opts.plan_flag).or(opts.plan_pos);
-        return match emit_cards(plan.as_deref(), &opts.refs, opts.from_spec.as_deref(), &opts.files, &root, opts.summary, opts.allow_empty_3c) {
+        let eopts = EmitCardsOpts {
+            plan_path: plan.as_deref(), refs: &opts.refs, spec_path: opts.from_spec.as_deref(),
+            files: &opts.files, root: &root, summary: opts.summary,
+            allow_empty_3c: opts.allow_empty_3c, emit_pbt: opts.emit_pbt,
+        };
+        return match emit_cards(&eopts) {
+            Ok(out) => { print!("{}", out); 0 }
+            Err(e) => { eprintln!("Error: {}", e); 1 }
+        };
+    }
+    if opts.emit_pbt {
+        let plan = opts.plan_flag.or(opts.plan_pos);
+        return match emit_pbt_only(
+            plan.as_deref(), opts.from_spec.as_deref(), &opts.files, &root, opts.summary,
+        ) {
             Ok(out) => { print!("{}", out); 0 }
             Err(e) => { eprintln!("Error: {}", e); 1 }
         };
@@ -3719,6 +3773,7 @@ pub fn run_plan_cmd(args: &[String], default_root: &Path) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli::team_cmd::scan_py_triple_quote;
 
     fn write_f(root: &Path, rel: &str, text: &str) -> PathBuf {
         let p = root.join(rel);
@@ -3993,15 +4048,16 @@ mod tests {
             "docs/tdq/spec/2026-12-08-2113-demo.md",
             "# SPEC\n## 3b. Capabilities\n| Skill | Source | Verdict | Where used |\n|---|---|---|---|\n| `tdq-deep` | plugin | USE | Use in `src/a.py` |\n## 3c. Algo\n1. Prose only.\n## 4. Req\n",
         );
-        let cards = emit_cards(
-            None,
-            &[],
-            Some(&spec.to_string_lossy()),
-            &["src/a.py".into(), "src/b.py".into()],
-            &tmp,
-            false,
-            false,
-        )
+        let cards = emit_cards(&EmitCardsOpts {
+            plan_path: None,
+            refs: &[],
+            spec_path: Some(&spec.to_string_lossy()),
+            files: &["src/a.py".into(), "src/b.py".into()],
+            root: &tmp,
+            summary: false,
+            allow_empty_3c: false,
+            emit_pbt: false,
+        })
         .expect("emit cards succeeds post-cutoff on existing files");
         assert!(cards.contains("**T1.1**") && cards.contains("**T1.2**"));
         assert!(cards.contains("- Interface:") && cards.contains("Cần: None"));
@@ -4025,6 +4081,29 @@ mod tests {
         assert_eq!(rc_v, 1);
         let joined = errs_v.join("\n");
         assert!(joined.contains("trivial dummy Test command") && joined.contains("T9.9"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_pbt_scaffolding_oracle_property_for_py_rs_ts() {
+        let tmp = env::temp_dir().join(format!("tdq_plan_pbt_unit_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        write_f(&tmp, "src/a.py", "def f(x: int) -> int:\n    return x\n");
+        write_f(&tmp, "src/b.rs", "pub fn g(x: i64) -> i64 {\n    x\n}\n");
+        write_f(&tmp, "src/c.ts", "export function h(x: number): number {\n  return x;\n}\n");
+        let spec = write_f(
+            &tmp,
+            "docs/tdq/spec/2026-12-15-0100-pbt.md",
+            "# SPEC\n## 1c. MVP\n| ID | Item | Status | Criteria | Oracle | Ref |\n|---|---|---|---|---|---|\n| M1 | Py (`src/a.py`) | INCLUDED | KHI f -> PHAI ok | Property | §2#1 |\n| M2 | Rs (`src/b.rs`) | INCLUDED | KHI g -> PHAI ok | Property | §2#2 |\n| M3 | Ts (`src/c.ts`) | INCLUDED | KHI h -> PHAI ok | Property | §2#3 |\n## 3c. Contracts\n| `src/a.py` | `f(x: int) -> int` |\n",
+        );
+        let cards = emit_cards(&EmitCardsOpts {
+            plan_path: None, refs: &[], spec_path: Some(&spec.to_string_lossy()),
+            files: &["src/a.py".into(), "src/b.rs".into(), "src/c.ts".into()],
+            root: &tmp, summary: false, allow_empty_3c: false, emit_pbt: false,
+        }).unwrap();
+        assert!(cards.contains("Hypothesis") && cards.contains("@settings(max_examples=100)"));
+        assert!(cards.contains("proptest!") && cards.contains("fn prop_b"));
+        assert!(cards.contains("fast-check") && cards.contains("numRuns: 100"));
         let _ = fs::remove_dir_all(&tmp);
     }
 }

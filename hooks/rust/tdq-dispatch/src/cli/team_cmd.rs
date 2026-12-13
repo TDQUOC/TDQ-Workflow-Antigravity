@@ -3333,89 +3333,208 @@ fn clean_all_slug_worktrees(project: &Path, slug: &str) -> Result<i32, String> {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
-struct CodeNode {
-    name: String,
-    qual: String,
-    start: usize,
-    end: usize,
-    sig: String,
-    top: bool,
-    is_cls: bool,
+pub(crate) struct CodeNode {
+    pub name: String,
+    pub qual: String,
+    pub start: usize,
+    pub end: usize,
+    pub sig: String,
+    pub top: bool,
+    pub is_cls: bool,
 }
 
-fn py_decl_info(line: &str) -> Option<(usize, bool, String)> {
-    let trimmed = line.trim_start();
-    let indent = line_indent(line);
-    let after_async = trimmed.strip_prefix("async ").map(str::trim_start).unwrap_or(trimmed);
-    let (is_cls, rest) = if let Some(r) = after_async.strip_prefix("def ") {
-        (false, r)
-    } else {
-        (true, trimmed.strip_prefix("class ")?)
-    };
-    let name: String = rest.trim_start().chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
-    if name.is_empty() { None } else { Some((indent, is_cls, name)) }
+type PyScopeEntry = (usize, String, bool, Option<usize>);
+
+#[derive(Default)]
+struct PyScanState {
+    nodes: Vec<CodeNode>,
+    assigns: HashSet<String>,
+    stack: Vec<PyScopeEntry>,
+    in_triple: Option<&'static str>,
+    deco_line: Option<(usize, usize)>,
+    deco_depth: isize,
+    expr_depth: isize,
+    expr_quote: Option<char>,
+    expr_esc: bool,
+    last_code: usize,
+    skip_until: usize,
 }
 
-fn extract_py_sig(lines: &[&str], idx: usize) -> String {
-    let mut depth = 0i32;
-    let mut parts = Vec::new();
-    for line in lines.iter().skip(idx).take(12) {
-        let s = line.trim();
-        parts.push(s.to_string());
-        for ch in s.chars() {
-            if matches!(ch, '(' | '[' | '{') { depth += 1; } else if matches!(ch, ')' | ']' | '}') { depth -= 1; }
+fn py_decl_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_slot(&RE, r"^(?:async\s+def|def|class)\s+([A-Za-z_][A-Za-z0-9_]*)\b")
+}
+
+fn py_assign_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re_slot(&RE, r"^([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?=(.*)$")
+}
+
+pub(crate) fn scan_py_triple_quote(line: &str, in_triple: &mut Option<&'static str>) -> bool {
+    let (mut i, bytes) = (0usize, line.as_bytes());
+    while i < bytes.len() {
+        if let Some(tq) = *in_triple {
+            if bytes[i..].starts_with(tq.as_bytes()) {
+                *in_triple = None;
+                i += 3;
+            } else if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                i += 2;
+            } else {
+                i += 1;
+            }
+            continue;
         }
-        if depth <= 0 && s.ends_with(':') {
-            break;
+        if bytes[i] == b'#' { break; }
+        if bytes[i..].starts_with(b"\"\"\"") { *in_triple = Some("\"\"\""); i += 3; continue; }
+        if bytes[i..].starts_with(b"'''") { *in_triple = Some("'''"); i += 3; continue; }
+        if matches!(bytes[i], b'\'' | b'"') {
+            let q = bytes[i];
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' && i + 1 < bytes.len() { i += 2; }
+                else if bytes[i] == q { i += 1; break; }
+                else { i += 1; }
+            }
+            continue;
         }
+        i += 1;
     }
-    let joined = parts.join(" ");
-    joined.split_whitespace().collect::<Vec<_>>().join(" ").replace("( ", "(").replace(" )", ")")
+    in_triple.is_some()
 }
 
-fn close_py_stack(stack: &mut Vec<(usize, String, usize)>, nodes: &mut [CodeNode], indent_limit: usize, end_line: usize) {
-    while stack.last().is_some_and(|(ind, _, _)| *ind >= indent_limit) {
-        if let Some((_, _, n_idx)) = stack.pop() {
+fn scan_py_bracket_delta(line: &str, quote: &mut Option<char>, esc: &mut bool) -> isize {
+    let mut delta = 0isize;
+    for ch in line.chars() {
+        if *esc { *esc = false; continue; }
+        if ch == '\\' && quote.is_some() { *esc = true; continue; }
+        if let Some(q) = *quote { if ch == q { *quote = None; } continue; }
+        if matches!(ch, '\'' | '"') { *quote = Some(ch); continue; }
+        if ch == '#' { break; }
+        if matches!(ch, '(' | '[' | '{') { delta += 1; }
+        else if matches!(ch, ')' | ']' | '}') { delta -= 1; }
+    }
+    if !line.trim_end().ends_with('\\') { *quote = None; *esc = false; }
+    delta
+}
+
+fn parse_py_header(lines: &[&str], start_idx: usize) -> Option<(String, usize, bool)> {
+    let (mut parts, mut depth, mut quote, mut esc) = (Vec::new(), 0isize, None::<char>, false);
+    for (off, line) in lines[start_idx..].iter().enumerate() {
+        let mut code_end = line.len();
+        for (bidx, ch) in line.char_indices() {
+            if esc { esc = false; continue; }
+            if ch == '\\' && quote.is_some() { esc = true; continue; }
+            if let Some(q) = quote { if ch == q { quote = None; } continue; }
+            if matches!(ch, '\'' | '"') { quote = Some(ch); continue; }
+            if ch == '#' { code_end = bidx; break; }
+            match ch {
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => { depth -= 1; if depth < 0 { return None; } }
+                ':' if depth == 0 => {
+                    parts.push(line[..=bidx].trim().to_string());
+                    let tail = line[bidx + 1..].trim();
+                    let inline_body = !tail.is_empty() && !tail.starts_with('#');
+                    let sig = parts.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+                    return Some((sig.replace("( ", "(").replace(" )", ")"), start_idx + off, inline_body));
+                }
+                _ => {}
+            }
+        }
+        parts.push(line[..code_end].trim().to_string());
+    }
+    None
+}
+
+fn extract_py_assign_name(trimmed: &str) -> Option<String> {
+    const KW: &[&str] = &["return", "assert", "raise", "if", "elif", "while", "for", "with", "import", "from", "yield", "del", "global", "nonlocal"];
+    let cap = py_assign_re().captures(trimmed)?;
+    let name = &cap[1];
+    if cap[2].starts_with('=') || KW.contains(&name) {
+        return None;
+    }
+    Some(name.to_string())
+}
+
+fn close_py_stack(stack: &mut Vec<PyScopeEntry>, nodes: &mut [CodeNode], indent_limit: usize, end_line: usize) {
+    while stack.last().is_some_and(|(ind, _, _, _)| *ind >= indent_limit) {
+        if let Some((_, _, _, Some(n_idx))) = stack.pop() {
             nodes[n_idx].end = end_line.max(nodes[n_idx].start);
         }
     }
 }
 
-fn parse_py_nodes(lines: &[&str]) -> Vec<CodeNode> {
-    let mut nodes: Vec<CodeNode> = Vec::new();
-    let mut stack: Vec<(usize, String, usize)> = Vec::new();
-    let mut dec_start: Option<usize> = None;
-    let mut last_code = 1usize;
+fn handle_py_decl_line(lines: &[&str], idx: usize, raw: &str, trimmed: &str, st: &mut PyScanState) -> Result<bool, ()> {
+    let Some(cap) = py_decl_re().captures(trimmed) else { return Ok(false); };
+    let Some((sig, hdr_end, inline_body)) = parse_py_header(lines, idx) else { return Err(()); };
+    let (indent, is_cls, name) = (line_indent(raw), trimmed.starts_with("class "), cap[1].to_string());
+    close_py_stack(&mut st.stack, &mut st.nodes, indent, st.last_code.max(1));
+    let start = st.deco_line.filter(|(di, _)| *di == indent).map_or(idx + 1, |(_, l)| l);
+    st.deco_line = None;
+    st.deco_depth = 0;
+    let qual = st.stack.last().map(|(_, q, _, _)| format!("{}.{}", q, name)).unwrap_or_else(|| name.clone());
+    let in_fn = st.stack.iter().any(|(_, _, c, _)| !*c);
+    let node_opt = if in_fn {
+        None
+    } else {
+        let n_idx = st.nodes.len();
+        st.nodes.push(CodeNode { name, qual: qual.clone(), start, end: hdr_end + 1, sig, top: st.stack.is_empty(), is_cls });
+        Some(n_idx)
+    };
+    if !inline_body {
+        st.stack.push((indent, qual, is_cls, node_opt));
+    }
+    st.last_code = hdr_end + 1;
+    st.skip_until = hdr_end + 1;
+    Ok(true)
+}
+
+pub(crate) fn parse_py_nodes_and_assigns(lines: &[&str]) -> (Vec<CodeNode>, HashSet<String>) {
+    let mut st = PyScanState { last_code: 1, ..Default::default() };
     for (idx, raw) in lines.iter().enumerate() {
         let lineno = idx + 1;
+        let was_triple = st.in_triple.is_some();
+        let still_triple = scan_py_triple_quote(raw, &mut st.in_triple);
+        if was_triple || still_triple {
+            if lineno > st.skip_until { st.last_code = lineno; }
+            continue;
+        }
+        if lineno <= st.skip_until { continue; }
         let trimmed = raw.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
+        if trimmed.is_empty() || trimmed.starts_with('#') { continue; }
         let indent = line_indent(raw);
-        if trimmed.starts_with('@') {
-            close_py_stack(&mut stack, &mut nodes, indent, last_code);
-            if dec_start.is_none() { dec_start = Some(lineno); }
-            last_code = lineno;
+        if st.deco_depth > 0 {
+            st.deco_depth = (st.deco_depth + scan_py_bracket_delta(trimmed, &mut st.expr_quote, &mut st.expr_esc)).max(0);
+            st.last_code = lineno;
             continue;
         }
-        if let Some((d_ind, is_cls, name)) = py_decl_info(raw) {
-            close_py_stack(&mut stack, &mut nodes, d_ind, last_code);
-            let qual = stack.last().map(|(_, q, _)| format!("{}.{}", q, name)).unwrap_or_else(|| name.clone());
-            let top = stack.is_empty();
-            let start = dec_start.take().unwrap_or(lineno);
-            let n_idx = nodes.len();
-            nodes.push(CodeNode { name, qual: qual.clone(), start, end: start, sig: extract_py_sig(lines, idx), top, is_cls });
-            stack.push((d_ind, qual, n_idx));
-            last_code = lineno;
+        if st.expr_depth == 0 && trimmed.starts_with('@') {
+            close_py_stack(&mut st.stack, &mut st.nodes, indent, st.last_code);
+            if st.deco_line.is_none_or(|(di, _)| di != indent) { st.deco_line = Some((indent, lineno)); }
+            st.deco_depth = scan_py_bracket_delta(trimmed, &mut st.expr_quote, &mut st.expr_esc).max(0);
+            st.last_code = lineno;
             continue;
         }
-        dec_start = None;
-        close_py_stack(&mut stack, &mut nodes, indent, last_code);
-        last_code = lineno;
+        if st.expr_depth == 0 {
+            match handle_py_decl_line(lines, idx, raw, trimmed, &mut st) {
+                Ok(true) => continue,
+                Err(()) => return (Vec::new(), HashSet::new()),
+                Ok(false) => {}
+            }
+        }
+        st.deco_line = None;
+        if st.expr_depth == 0 { close_py_stack(&mut st.stack, &mut st.nodes, indent, st.last_code); }
+        if indent == 0 && st.stack.is_empty() && st.expr_depth == 0 {
+            if let Some(aname) = extract_py_assign_name(trimmed) { st.assigns.insert(aname); }
+        }
+        st.expr_depth = (st.expr_depth + scan_py_bracket_delta(trimmed, &mut st.expr_quote, &mut st.expr_esc)).max(0);
+        st.last_code = lineno;
     }
-    close_py_stack(&mut stack, &mut nodes, 0, last_code);
-    nodes
+    close_py_stack(&mut st.stack, &mut st.nodes, 0, st.last_code);
+    (st.nodes, st.assigns)
+}
+
+pub(crate) fn parse_py_nodes(lines: &[&str]) -> Vec<CodeNode> {
+    parse_py_nodes_and_assigns(lines).0
 }
 
 fn find_brace_end(lines: &[&str], start_idx: usize) -> usize {
@@ -5076,5 +5195,30 @@ mod tests {
         assert!(in_scope.join("payload.txt").is_file());
 
         let _ = fs::remove_dir_all(repo.parent().unwrap());
+    }
+
+    #[test]
+    fn test_unified_parse_py_nodes_and_assigns_multiline_deco_doc() {
+        let src = [
+            "\"\"\"Doc",
+            "def fake(): pass",
+            "\"\"\"",
+            "CONST = 10",
+            "TYPED: str = 'ok'",
+            "CMP = CONST == 10",
+            "class Svc:",
+            "    @dec(",
+            "        x=1",
+            "    )",
+            "    async def run(self, a: int = 1) -> int:",
+            "        def inner(): return a",
+            "        return inner()",
+        ];
+        let (nodes, assigns) = parse_py_nodes_and_assigns(&src);
+        assert_eq!(assigns, HashSet::from(["CONST".to_string(), "TYPED".to_string(), "CMP".to_string()]));
+        let quals: Vec<&str> = nodes.iter().map(|n| n.qual.as_str()).collect();
+        assert_eq!(quals, vec!["Svc", "Svc.run"]);
+        assert_eq!((nodes[1].start, nodes[1].end), (8, 13));
+        assert!(nodes[1].sig.starts_with("async def run(self, a: int = 1) -> int:"));
     }
 }
