@@ -2,6 +2,13 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 2.6.1 — 2026-12-13
+
+Bổ sung chuẩn **Đề xuất có căn cứ (Grounded Recommendation)** vào Plain-Chat Interview 2.0 (`2026-12-13-1817-grounded-rec-v261`) và phát hành đồng bộ `v2.6.1` (`main`, `release/antigravity`, tag `v2.6.1`, plugin user-level macOS & binary Windows).
+
+- **Đề xuất có căn cứ trên cả Widget & Visual Markdown (`skills/tdq-deep/{SKILL.md,references/interview.md}`, `evals/skill-quality/corpus.json`, `tests/test_doc_lint_r21_interview.py`):** Thay quy tắc cấm một chiều bằng nhãn `Đề xuất` kèm `Góc nhìn đề xuất` (`Vì sao đề xuất` + `Chỉ chọn phương án kia nếu`). Hệ thống cấm gắn nhãn suông (`unjustified_recommend_without_why`) và thêm `Mặc định an toàn` cho câu trung lập.
+- **Đồng bộ phát hành `v2.6.1` (`Cargo.toml`, `tdq-config.json`, `plugins/`, `README*.md`, `docs/tdq/.tdq-phat-hanh.json`, `token-budget.json`):** Khóa lại 4 bản `token-budget.json` (`interview.md` dưới `3,500` token) và biên dịch `tdq-dispatch 2.6.1` cho macOS `darwin-arm64` cùng Windows `x86_64` (giữ nguyên Linux `x86_64`). Đồng bộ 6 bề mặt, plugin user-level và Master Registry `124/124`.
+
 ## 2.6.0 — 2026-12-13
 
 Nâng cấp toàn diện quy trình phân tích & phỏng vấn lên **Plain-Chat Interview 2.0 (`AGY-Native v2.6.0`)** (`2026-12-13-1633-interview-2-0-plain-chat`). Toàn bộ hỏi đáp chuyển 100% vào chat thường bằng thẻ tương tác nhúng kết hợp Visual Markdown, tắt cứng cửa sổ `ask_question` ở cấp Rust hook và dựng cổng kiểm chuẩn Brief `R21` cho cả `full` lẫn `quick`.

@@ -3,7 +3,7 @@ name: tdq-deep
 description: Orchestrate TDQ Express/Deep requests across 12 expert packs, custom-persona, Two-Hat Plain-Chat Interview 2.0, lazy memory, and E2E execution.
 ---
 
-# TDQ Deep Path & Express Orchestrator (v2.6.0)
+# TDQ Deep Path & Express Orchestrator (v2.6.1)
 
 > Soul: **chất lượng > runtime > context cost** <!-- i18n-allow: canonical Soul line --> · Ref: `references/soul.md`
 
@@ -32,8 +32,8 @@ description: Orchestrate TDQ Express/Deep requests across 12 expert packs, custo
   - `L2 (full)`: `1-3` rounds (`<= 4` questions/round, soft cap `<= 10`). `L3 (A2/A4/security/multi-module)`: `2-4` rounds (`<= 4` questions/round, soft cap `<= 14`). Stop immediately when `0` outcome-changing branches remain.
 - **Visual Chat Card Standard (`1B + 2B`):** Every discovery round in chat MUST include:
   1. Distinct header separating discovery from approval gates (`### Phỏng vấn khám phá — Vòng <k> (chưa khóa Spec)` <!-- i18n-allow -->) + concise 3-5 line **B3 Mirror** (repo facts + core ask + top 2 pre-mortem risks).
-  2. **Interactive Inline `<agent-embed>` Question Card Widget** (`<brain>/<conv-id>/*-widget.html`, `<= 450px` tall, `bg-transparent`, `0` `:root`, `360px` wrap, `>= 44px` mobile tap targets, `>= 4.5:1` semantic contrast, tabbed per question, clickable options, note box, 1-click Copy + selectable copy-box fallback).
-  3. **Compact Visual Markdown Cards** right below as instant-read fallback: max `3-4` questions mixing **Contrastive Trade-off (`A/B`, NO automatic `(Recommended)` bias on hard trade-offs)**, **Assumption Challenge**, and **Open Pre-mortem Probe**. Every option carries **1 line Pro + 1 line Con/Risk + 1 short concrete Example (`2B`)** — zero dense paragraphs.
+  2. **Interactive Inline `<agent-embed>` Question Card Widget** (`<brain>/<conv-id>/*-widget.html`, `<= 450px` tall, `bg-transparent`, `0` `:root`, `360px` wrap, `>= 44px` mobile tap targets, `>= 4.5:1` semantic contrast, tabbed per question, clickable options with a visible `Đề xuất` / `Recommended` badge and concise rationale callout, note box, 1-click Copy + selectable copy-box fallback). <!-- i18n-allow -->
+  3. **Compact Visual Markdown Cards** right below as instant-read fallback: max `3-4` questions mixing **Contrastive Trade-off (`A/B` + Grounded Recommendation)**, **Assumption Challenge**, and **Open Pre-mortem Probe**. Every option carries **1 line Pro + 1 line Con/Risk + 1 short concrete Example (`2B`)** — zero dense paragraphs. On technical/architectural trade-offs, mark one option with `Đề xuất` / `Recommended` AND include 2 lines below (`Vì sao đề xuất` + `Chỉ chọn phương án kia nếu...`; NEVER emit a bare badge without rationale); on pure taste/equal-priority choices, stay neutral and add 1 line `Mặc định an toàn` if the user is unsure. <!-- i18n-allow -->
   4. **Quick-Reply Footer:** Shorthand reply syntax (`1A 2B 3...`) plus from Round 2 onward a safe-default escape option (`chốt mặc định` <!-- i18n-allow -->).
 - **High-Risk Echo Lock:** If the user replies briefly (e.g., *"pick the safest option"*), lock the safest default immediately and record the explicit trade-off risk under Brief `### Giả định & Bẫy` <!-- i18n-allow --> without forcing an extra blocking round.
 - **Stop-Turn Gate:** End your chat turn cleanly after posting each discovery round so the Rust `Stop` hook increments `analyze_chat_turns` and records chat wait timing.

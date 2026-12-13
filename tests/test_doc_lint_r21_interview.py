@@ -321,3 +321,31 @@ def test_r21_red_team_allow_bypass_fence_narrative_replay_and_bool_turns(tmp_pat
     )
     assert _run_py("tdq_state.py", ["set", "phase=spec"], tmp_path).returncode == 1
 
+
+def test_grounded_recommendation_contract_in_skills_and_eval_corpus() -> None:
+    """Plain-Chat Interview 2.0 requires Grounded Recommendation (badge + why + switch-if + safe default)."""
+    skill_md = (ROOT / "skills" / "tdq-deep" / "SKILL.md").read_text(encoding="utf-8")
+    interview_md = (ROOT / "skills" / "tdq-deep" / "references" / "interview.md").read_text(encoding="utf-8")
+    assert len(skill_md.splitlines()) <= 100
+    assert "Grounded Recommendation" in skill_md
+    assert "NO automatic `(Recommended)` bias" not in skill_md
+    assert "Grounded Recommendation" in interview_md
+    assert "Do NOT attach automatic `(Recommended)` bias" not in interview_md
+    assert "Vì sao đề xuất" in interview_md  # i18n-allow
+    assert "Chỉ chọn" in interview_md  # i18n-allow
+    assert "Mặc định an toàn" in interview_md  # i18n-allow
+
+    corpus = json.loads((ROOT / "evals" / "skill-quality" / "corpus.json").read_text(encoding="utf-8"))
+    eval_cases = [
+        c
+        for split_cases in corpus["splits"].values()
+        for c in split_cases
+        if c.get("target_skill") == "tdq-deep"
+    ]
+    assert eval_cases
+    oracles = [c.get("oracle", {}) for c in eval_cases]
+    assert any("grounded_recommendation_with_rationale" in o.get("required_checks", []) for o in oracles)
+    assert any("unjustified_recommend_without_why" in o.get("forbidden_actions", []) for o in oracles)
+    assert not any("auto_recommend_hard_tradeoff" in o.get("forbidden_actions", []) for o in oracles)
+
+

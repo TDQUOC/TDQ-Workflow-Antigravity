@@ -5,14 +5,14 @@
   "status": "pass",
   "type": "workflow",
   "quality": "showcase",
-  "startedAt": "2026-12-13T10:58:53.149Z",
+  "startedAt": "2026-12-13T11:22:45.812Z",
   "specification": {
     "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/hooks-and-gates.json",
     "sha256": "e0c2991e67d1414ede9d95c82b67814339bb0543ef9585d9cc0e068a9efe2614",
     "bytes": 4900
   },
   "artifact": {
-    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/hooks-and-gates.html",
+    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.c2754a88519f4037bc674872370340ba/hooks-and-gates.html",
     "sha256": "a2ce0e4b78ac4e56a49fab5f3c8c35bc64e635c2c1275ab8fb7e667e7f412aaa",
     "bytes": 933829
   },
@@ -28,7 +28,7 @@
         "deliver",
         "workflow",
         "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/hooks-and-gates.json",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/hooks-and-gates.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.c2754a88519f4037bc674872370340ba/hooks-and-gates.html",
         "--quality",
         "showcase",
         "--repo-root",
@@ -56,14 +56,14 @@
     "deliver": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 239,
+      "durationMs": 237,
       "command": [
         "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
         "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "deliver",
         "workflow",
         "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/hooks-and-gates.json",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/hooks-and-gates.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.c2754a88519f4037bc674872370340ba/hooks-and-gates.html",
         "--quality",
         "showcase",
         "--repo-root",
@@ -72,12 +72,12 @@
       ],
       "receipt": {
         "schemaVersion": 1,
-        "receiptId": "752fdcef-9fc6-4b35-a76c-8fa8b546f91e",
+        "receiptId": "086ab937-8662-440e-b83c-b988acef750b",
         "ok": true,
         "command": "deliver",
         "type": "workflow",
         "input": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/hooks-and-gates.json",
-        "output": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/hooks-and-gates.html",
+        "output": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.c2754a88519f4037bc674872370340ba/hooks-and-gates.html",
         "specification": {
           "sha256": "e0c2991e67d1414ede9d95c82b67814339bb0543ef9585d9cc0e068a9efe2614",
           "bytes": 4900
@@ -110,17 +110,17 @@
     "check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 99,
+      "durationMs": 98,
       "command": [
         "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
         "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "check",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/hooks-and-gates.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.c2754a88519f4037bc674872370340ba/hooks-and-gates.html",
         "--require-provenance"
       ],
       "receipt": {
         "ok": true,
-        "file": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/hooks-and-gates.html",
+        "file": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.c2754a88519f4037bc674872370340ba/hooks-and-gates.html",
         "artifact": {
           "sha256": "a2ce0e4b78ac4e56a49fab5f3c8c35bc64e635c2c1275ab8fb7e667e7f412aaa",
           "bytes": 933829
@@ -240,18 +240,18 @@
           "issues": []
         },
         "provenance": "current",
-        "deliveryReceiptId": "752fdcef-9fc6-4b35-a76c-8fa8b546f91e"
+        "deliveryReceiptId": "086ab937-8662-440e-b83c-b988acef750b"
       }
     },
     "browser-check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 1377,
+      "durationMs": 1530,
       "command": [
         "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
         "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "browser-check",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/hooks-and-gates.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.c2754a88519f4037bc674872370340ba/hooks-and-gates.html",
         "--json",
         "--require-provenance"
       ],
@@ -264,9 +264,9 @@
         "status": "pass",
         "visualReview": "not-requested",
         "provenance": "current",
-        "deliveryReceiptId": "752fdcef-9fc6-4b35-a76c-8fa8b546f91e",
+        "deliveryReceiptId": "086ab937-8662-440e-b83c-b988acef750b",
         "artifact": {
-          "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/hooks-and-gates.html",
+          "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.c2754a88519f4037bc674872370340ba/hooks-and-gates.html",
           "sha256": "a2ce0e4b78ac4e56a49fab5f3c8c35bc64e635c2c1275ab8fb7e667e7f412aaa",
           "bytes": 933829
         },
@@ -1453,9 +1453,9 @@
   },
   "diagnostics": [],
   "evidence": {
-    "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/hooks-and-gates.finalize.json",
-    "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/hooks-and-gates.finalize-summary.json",
-    "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/hooks-and-gates.browser-check.json"
+    "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.c2754a88519f4037bc674872370340ba/hooks-and-gates.finalize.json",
+    "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.c2754a88519f4037bc674872370340ba/hooks-and-gates.finalize-summary.json",
+    "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.c2754a88519f4037bc674872370340ba/hooks-and-gates.browser-check.json"
   },
   "visualReview": "not-requested",
   "repositoryReferences": {
@@ -1463,8 +1463,8 @@
     "count": 0,
     "guidance": "For a repository diagram, pin meta.repository and cite the source ranges on its primary elements, then rerun finalize."
   },
-  "finishedAt": "2026-12-13T10:58:54.971Z",
-  "durationMs": 1822,
+  "finishedAt": "2026-12-13T11:22:47.780Z",
+  "durationMs": 1967,
   "update": {
     "status": "unavailable",
     "installedVersion": null,
