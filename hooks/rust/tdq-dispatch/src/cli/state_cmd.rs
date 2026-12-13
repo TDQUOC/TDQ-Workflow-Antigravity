@@ -2865,9 +2865,19 @@ fn is_exec_approved(state: &Value) -> bool {
 
 fn check_git_diff_scope_state(cwd: &Path, state: &Value) -> i32 {
     let Some(slug) = active_req_str(state) else { return 0 };
-    let base_ref = state.get("nhanh_goc").and_then(Value::as_str).map(str::trim).unwrap_or("");
-    if base_ref.is_empty() || effective_work_kind(state, false) != "build" || !cwd.join(".git").exists() {
+    if effective_work_kind(state, false) != "build" || !cwd.join(".git").exists() {
         return 0;
+    }
+    let lpath = crate::storage::spec_ledger_path(cwd, slug);
+    if !(crate::storage::is_sdd2_slug(Some(slug)) || lpath.is_file()) {
+        return 0;
+    }
+    let base_ref = state.get("nhanh_goc").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    if !base_ref.is_empty() && !crate::storage::is_valid_git_commit_ref(cwd, base_ref) {
+        return refuse_gate(&format!(
+            "Invalid or unresolved nhanh_goc '{}' in git repository; cannot verify git diff scope.",
+            base_ref
+        ));
     }
     let typed: crate::storage::TdqState = serde_json::from_value(state.clone()).unwrap_or_default();
     let allowed = match crate::storage::read_plan_allowed_files_for_guard(cwd, &typed) {
@@ -2875,9 +2885,7 @@ fn check_git_diff_scope_state(cwd: &Path, state: &Value) -> i32 {
         Ok(None) => return 0,
         Err(err) => return refuse_gate(&err),
     };
-    if allowed.is_empty() && effective_lane(state, false) == Some("quick")
-        && !crate::storage::spec_ledger_path(cwd, slug).is_file()
-    {
+    if allowed.is_empty() && effective_lane(state, false) == Some("quick") && !lpath.is_file() {
         return 0;
     }
     let lech_targets = crate::storage::extract_lech_scope_targets(&typed.lech_spec);
@@ -3149,7 +3157,85 @@ fn check_post_approval_lock(state: &Value, key: &str) -> Result<(), i32> {
     if key == "lane" && (spec_ok || plan_ok || quick_ok) {
         return Err(refuse_gate("Cannot change lane after an approval has been recorded."));
     }
+    if key == "nhanh_goc" && (spec_ok || plan_ok || quick_ok) {
+        return Err(refuse_gate("Cannot change nhanh_goc after an approval has been recorded."));
+    }
     Ok(())
+}
+
+fn validate_nhanh_goc_set(cwd: &Path, state: &Value, val: Value) -> Result<Value, i32> {
+    if val.is_null() {
+        if effective_phase(state, false) == "idle" || active_req_str(state).is_none() {
+            return Ok(Value::Null);
+        }
+        return Err(refuse_gate("Cannot clear nhanh_goc=null while an active request is non-idle."));
+    }
+    let Some(raw) = val.as_str() else {
+        return Err(refuse_gate("Invalid nhanh_goc: expected a git branch/commit ref string or null."));
+    };
+    let s = raw.trim();
+    if s.is_empty()
+        || s.eq_ignore_ascii_case("null")
+        || s.eq_ignore_ascii_case("HEAD")
+        || s == "@"
+        || s.starts_with('-')
+    {
+        return Err(refuse_gate(&format!(
+            "Invalid nhanh_goc {:?}: must be a concrete git ref (not empty, null, HEAD, or @).",
+            s
+        )));
+    }
+    if cwd.join(".git").exists() && !crate::storage::is_valid_git_commit_ref(cwd, s) {
+        return Err(refuse_gate(&format!(
+            "Invalid nhanh_goc {:?}: ref failed git rev-parse --verify --quiet <ref>^{{commit}}.",
+            s
+        )));
+    }
+    Ok(json!(s))
+}
+
+fn is_protected_tdq_doc_rel(rel_low: &str) -> bool {
+    let clean = rel_low.trim_end_matches('/');
+    matches!(
+        clean,
+        "docs/tdq"
+            | "docs/tdq/state.json"
+            | "docs/tdq/state.md"
+            | "docs/tdq/mcp-policy.json"
+            | "docs/tdq/.tdq-runtime"
+            | "docs/tdq/memory"
+    ) || clean.starts_with("docs/tdq/.tdq-runtime/")
+        || clean.starts_with("docs/tdq/memory/")
+}
+
+fn validate_doc_path_set(cwd: &Path, state: &Value, key: &str, val: Value) -> Result<Value, i32> {
+    if val.is_null() {
+        return Ok(Value::Null);
+    }
+    let Some(raw) = val.as_str() else {
+        return Err(fail_syntax(&format!("Invalid {} (expected path string or null).", key)));
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(json!(""));
+    }
+    let cleaned = trimmed.replace('\\', "/");
+    if cleaned.contains('\0') || cleaned.split('/').any(|seg| seg == "..") {
+        return Err(refuse_gate(&format!("{} must not contain '..' or NUL (got: {}).", key, raw)));
+    }
+    let rel = crate::storage::resolve_rel_within_workspace(&cleaned, cwd).ok_or_else(|| {
+        refuse_gate(&format!("{} must resolve inside workspace docs/tdq/ (got: {}).", key, raw))
+    })?;
+    let rel_low = rel.to_ascii_lowercase();
+    if !rel_low.starts_with("docs/tdq/") || is_protected_tdq_doc_rel(&rel_low) {
+        return Err(refuse_gate(&format!("{} must point under docs/tdq/ (non-protected), got: {}.", key, raw)));
+    }
+    if key == "brief_file" {
+        check_brief_exists_for_set(cwd, state, &rel)?;
+    } else if key == "plan_file" {
+        check_r15_plan_gate(cwd, &rel, effective_lane(state, false))?;
+    }
+    Ok(json!(rel))
 }
 
 fn validate_muc_qc_value(state: &Value, val: &Value) -> Value {
@@ -3191,17 +3277,13 @@ fn validate_set_field(
                 return Err(fail_syntax("Cannot clear downgrade_locked once zero-downgrade lock is active."));
             }
         }
+        "nhanh_goc" => val = validate_nhanh_goc_set(cwd, state, val)?,
+        "brief_file" | "spec_file" | "plan_file" => val = validate_doc_path_set(cwd, state, key, val)?,
         "phase" => {
             let rc = check_phase_transition(cwd, state, val.as_str().unwrap_or(""), no_ask_reason, bo_qua_archify);
             if rc != 0 {
                 return Err(rc);
             }
-        }
-        "brief_file" if val.as_str().is_some_and(|s| !s.is_empty()) => {
-            check_brief_exists_for_set(cwd, state, val.as_str().unwrap_or(""))?;
-        }
-        "plan_file" if val.as_str().is_some_and(|s| !s.is_empty()) => {
-            check_r15_plan_gate(cwd, val.as_str().unwrap_or(""), effective_lane(state, false))?;
         }
         _ => {}
     }
@@ -3915,6 +3997,34 @@ fn sdd2_approve_spec_lint_gate(root: &Path, state: &Value, parsed: &ApproveArgs,
     Ok(())
 }
 
+fn mint_sdd2_ledger_for_approve(
+    root: &Path,
+    state: &Value,
+    slug: &str,
+    rel: &str,
+    plan_path: &Path,
+    actual_sha: Option<&str>,
+) -> Result<Option<String>, i32> {
+    if !plan_path.is_file() {
+        return Ok(None);
+    }
+    let Some(sha) = actual_sha else {
+        return Ok(None);
+    };
+    if effective_work_kind(state, false) != "investigate" && effective_lane(state, false) == Some("full") {
+        let plan_text = fs::read_to_string(plan_path).map_err(|e| refuse_gate(&e.to_string()))?;
+        let (_allowed, entries) = crate::storage::extract_plan_ledger_spec(&plan_text);
+        if entries.is_empty() {
+            return Err(refuse_gate(&format!(
+                "approve plan refused: build plan {} (>= SDD2_MOC) has 0 verification entries (`Req: M<k>` + `Test:` or DoD `Q<n>`).",
+                rel
+            )));
+        }
+    }
+    let (_lp, core_sha) = crate::storage::mint_spec_ledger(root, slug, rel, sha).map_err(|e| refuse_gate(&e))?;
+    Ok(Some(core_sha))
+}
+
 fn sdd2_approve_plan_gate(
     root: &Path,
     state: &Value,
@@ -3952,13 +4062,7 @@ fn sdd2_approve_plan_gate(
             return Err(refuse_gate(&format!("approve plan refused by SDD 2.0 check-all/§2b gate on {}.", rel)));
         }
     }
-    if plan_path.is_file() {
-        if let Some(sha) = actual_sha {
-            let (_lp, core_sha) = crate::storage::mint_spec_ledger(root, slug, rel, sha).map_err(|e| refuse_gate(&e))?;
-            return Ok(Some(core_sha));
-        }
-    }
-    Ok(None)
+    mint_sdd2_ledger_for_approve(root, state, slug, rel, &plan_path, actual_sha)
 }
 
 fn run_approve_gates(
@@ -4007,6 +4111,9 @@ fn cmd_approve(args: &[String], root: &Path, default_root: &Path) -> i32 {
         }
         Err(rc) => return rc,
     };
+    if parsed.legacy && crate::storage::is_sdd2_slug(active_req_str(&state)) {
+        return refuse_gate("--legacy is restricted to historical requests prior to SDD2_MOC (2026-12-14-0000) and cannot be used on this request.");
+    }
     let reapproved = state.get(format!("{}_approved", parsed.target)).and_then(|v| v.as_bool()) == Some(true);
     if let Some(rc) = handle_already_approved(root, default_root, &mut state, &parsed) {
         return rc;
@@ -4155,10 +4262,7 @@ fn build_lech_item(flags: &BTreeMap<String, String>, kind: &str, raw_target: &st
         return Ok((obj, raw_target.to_string()));
     }
     if kind == "scope" {
-        let norm_t = crate::storage::normalize_scope_path(raw_target, true);
-        if norm_t.is_empty() || norm_t.starts_with('/') || norm_t == ".." || norm_t.starts_with("../") {
-            return Err(fail_syntax("lech add --kind scope requires a workspace-relative --target <rel_path>."));
-        }
+        let norm_t = crate::storage::validate_lech_scope_target(raw_target).map_err(|m| fail_syntax(&m))?;
         if get("--ly-do").is_empty() {
             return Err(fail_syntax("lech add --kind scope requires --ly-do \"<reason>\"."));
         }

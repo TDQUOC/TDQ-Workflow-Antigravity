@@ -125,25 +125,7 @@ fn queue_remind_once(workspace_root: &Path, sid: &str, code: &str, detail: &str)
 }
 
 fn canonical_or_ancestor(path: &Path) -> Option<String> {
-    let mut tail: Vec<std::ffi::OsString> = Vec::new();
-    for anc in path.ancestors() {
-        if anc.exists() {
-            if let Ok(canon) = fs::canonicalize(anc) {
-                let mut full = canon;
-                for seg in tail.into_iter().rev() {
-                    full.push(seg);
-                }
-                let s = full.to_string_lossy().into_owned();
-                return Some(s.strip_prefix(r"\\?\").unwrap_or(&s).replace('\\', "/"));
-            }
-        }
-        let name = anc.file_name()?;
-        if name == ".." {
-            return None;
-        }
-        tail.push(name.to_os_string());
-    }
-    None
+    crate::storage::canonical_or_ancestor(path)
 }
 
 fn strip_worktree_rel_prefix(rel: String) -> String {
@@ -161,6 +143,9 @@ fn strip_worktree_rel_prefix(rel: String) -> String {
 }
 
 fn resolve_rel_in_project(raw_target: &str, workspace_root: &Path) -> Option<String> {
+    if raw_target.trim().is_empty() || raw_target.contains('\0') {
+        return None;
+    }
     let cleaned = if raw_target.starts_with(r"\\?\") {
         raw_target.to_string()
     } else {
@@ -3542,13 +3527,12 @@ fn apply_doc_code_and_tick_gates(
     rel_target: &str,
     allow_brain: bool,
 ) -> RouteOutcome {
+    if let Some(deny) = check_approved_doc_mutation_guard(workspace_root, sid, state, norm, rel_target) {
+        return deny;
+    }
     let phase = effective_phase(state);
     let in_docs = rel_target.eq_ignore_ascii_case("docs") || rel_target.to_ascii_lowercase().starts_with("docs/");
-    if in_docs {
-        if let Some(deny) = check_approved_doc_mutation_guard(workspace_root, sid, state, norm, rel_target) {
-            return deny;
-        }
-    } else if !allow_brain {
+    if !in_docs && !allow_brain {
         if let Some(deny) = check_code_edit_gates(workspace_root, sid, state, phase) {
             return deny;
         }
@@ -3597,9 +3581,21 @@ fn handle_edit_guard_v2(
     if let Some(outcome) = role_opt.and_then(|r| check_edit_role_scope(workspace_root, raw_target, r, active_req)) {
         return outcome;
     }
-    let rel_target = resolve_rel_in_project(raw_target, workspace_root)
-        .unwrap_or_else(|| raw_target.replace('\\', "/").trim_start_matches("./").to_string());
     let allow_brain = is_agy_brain_artifact_target(raw_target, role_opt);
+    let resolved = resolve_rel_in_project(raw_target, workspace_root);
+    if resolved.is_none() && !allow_brain {
+        if let Some(deny) = check_code_edit_gates(workspace_root, sid, state, effective_phase(state)) {
+            return deny;
+        }
+        return deny_with_block(
+            workspace_root,
+            sid,
+            "SCOPE",
+            "Target path escapes workspace or follows a symlink outside the project root.",
+        );
+    }
+    let rel_target = resolved
+        .unwrap_or_else(|| raw_target.replace('\\', "/").trim_start_matches("./").to_string());
     apply_doc_code_and_tick_gates(workspace_root, norm, sid, state, &rel_target, allow_brain)
 }
 

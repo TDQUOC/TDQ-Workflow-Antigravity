@@ -256,12 +256,18 @@ def _seed_sdd2_workspace(cwd: str | Path, slug: str = SDD2_SLUG, *, test_t1: str
     return spec_rel, plan_rel
 
 
-def _approve_sdd2(runner, cwd: str | Path, slug: str = SDD2_SLUG, spec_rel: str | None = None, plan_rel: str | None = None) -> None:
+def _approve_sdd2(
+    runner, cwd: str | Path, slug: str = SDD2_SLUG, spec_rel: str | None = None, plan_rel: str | None = None,
+    *, extra_init_sets: tuple[str, ...] = (),
+) -> None:
     """Run init -> brief -> spec approve -> plan approve using either Rust or Python runner."""
     spec_rel = spec_rel or f"docs/tdq/spec/{slug}.md"
     plan_rel = plan_rel or f"docs/tdq/plan/{slug}.md"
     r0 = runner("state", cwd, "init", slug, "full", "--lang", "en", "--bo-qua-lsp", "unit test")
     assert r0.returncode == 0, r0.stderr + r0.stdout
+    if extra_init_sets:
+        rx = runner("state", cwd, "set", *extra_init_sets)
+        assert rx.returncode == 0, rx.stderr + rx.stdout
     r1 = runner("state", cwd, "set", f"brief_file=docs/tdq/brief/{slug}.md", "phase=spec", "--no-ask-reason", "deterministic")
     assert r1.returncode == 0, r1.stderr + r1.stdout
     r2 = runner("state", cwd, "set", f"spec_file={spec_rel}")
@@ -532,8 +538,8 @@ class TestLechAndScopeGuard(unittest.TestCase):
                 subprocess.run(["git", "commit", "-m", "base"], cwd=tmp, check=True, capture_output=True)
                 subprocess.run(["git", "checkout", "-b", "feat/demo"], cwd=tmp, check=True, capture_output=True)
 
-                _approve_sdd2(runner, tmp)
-                self.assertEqual(runner("state", tmp, "set", "nhanh_goc=main").returncode, 0, label)
+                _approve_sdd2(runner, tmp, extra_init_sets=("nhanh_goc=main",))
+                self.assertEqual(runner("state", tmp, "set", "nhanh_goc=null").returncode, 1, label)
                 plan_path = Path(tmp, f"docs/tdq/plan/{SDD2_SLUG}.md")
                 plan_path.write_text(
                     plan_path.read_text(encoding="utf-8").replace("- [ ] **T1.", "- [x] **T1."),
@@ -567,6 +573,113 @@ class TestLechAndScopeGuard(unittest.TestCase):
                 r_merge = runner("team", tmp, "merge", "T1.1")
                 self.assertNotEqual(r_merge.returncode, 0, f"{label}: merge gate must block out-of-scope file")
                 self.assertIn("sneaky_other_task.py", r_merge.stderr + r_merge.stdout)
+
+    def test_h1_nhanh_goc_validation_post_approval_lock_and_uncommitted_backstop_parity(self):
+        for label, runner in (("rust", _runner_rust), ("python", _runner_py)):
+            with tempfile.TemporaryDirectory() as tmp:
+                _seed_sdd2_workspace(tmp)
+                subprocess.run(["git", "init", "-b", "main"], cwd=tmp, check=True, capture_output=True)
+                subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=tmp, check=True, capture_output=True)
+                subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp, check=True, capture_output=True)
+                subprocess.run(["git", "add", "-A"], cwd=tmp, check=True, capture_output=True)
+                subprocess.run(["git", "commit", "-m", "base"], cwd=tmp, check=True, capture_output=True)
+                self.assertEqual(runner("state", tmp, "init", SDD2_SLUG, "full", "--lang", "en", "--bo-qua-lsp", "unit").returncode, 0, label)
+                for bad_ref in ("null", "", "HEAD", "@", "bogus-ref"):
+                    self.assertEqual(runner("state", tmp, "set", f"nhanh_goc={bad_ref}").returncode, 1, f"{label} {bad_ref!r}")
+                _approve_sdd2(runner, tmp)
+                plan_path = Path(tmp, f"docs/tdq/plan/{SDD2_SLUG}.md")
+                plan_path.write_text(plan_path.read_text(encoding="utf-8").replace("- [ ] **T1.", "- [x] **T1."), encoding="utf-8")
+                # Even with nhanh_goc unset, uncommitted undeclared product file blocks set phase=qc!
+                _write(tmp, "src/uncommitted_bypass.py", "BYPASS = 1\n")
+                self.assertEqual(runner("state", tmp, "set", "phase=qc").returncode, 1, f"{label}: uncommitted working-tree bypass")
+                os.remove(Path(tmp, "src/uncommitted_bypass.py"))
+                # Tampered invalid nhanh_goc in state.json also fails closed on set phase=qc!
+                st_p = Path(tmp, "docs/tdq/state.json")
+                st = json.loads(st_p.read_text(encoding="utf-8"))
+                st["nhanh_goc"] = "bogus-ref"
+                st_p.write_text(json.dumps(st), encoding="utf-8")
+                self.assertEqual(runner("state", tmp, "set", "phase=qc").returncode, 1, f"{label}: invalid nhanh_goc must fail closed")
+
+    def test_h2_lech_scope_blocks_wildcards_braces_dotdot_and_protected_paths_parity(self):
+        import tdq_verify  # noqa: E402
+        for bad_pat in ("*", "**", "**/*", ".", "./", "", "*/**"):
+            self.assertFalse(tdq_verify.scope_pattern_matches(bad_pat, "hooks/rust/tdq-dispatch/src/main.rs"), bad_pat)
+        bad_targets = (
+            "", ".", "..", "../evil.py", "src/../docs/tdq/state.json", "/etc/passwd", "C:\\foo.py",
+            "*", "**", "**/*", "src/*", "src/?.py", "src/[ab].py", "{a,**}", "{a,b}",
+            "docs/tdq/state.json", "docs/tdq/STATE.md", "docs/tdq/.tdq-runtime/spec-ledger-x.json",
+            ".tdq-runtime/x.json", ".git/config", "docs/tdq",
+        )
+        for label, runner in (("rust", _runner_rust), ("python", _runner_py)):
+            with tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(runner("state", tmp, "init", SDD2_SLUG, "full", "--bo-qua-lsp", "unit").returncode, 0, label)
+                for tgt in bad_targets:
+                    res = runner("state", tmp, "lech", "add", "--kind", "scope", "--target", tgt, "--ly-do", "bad")
+                    self.assertNotEqual(res.returncode, 0, f"{label} target={tgt!r} must fail")
+        # Defense-in-depth: even if state.json is tampered with lech target="**", PreToolUse never unlocks repo.
+        with tempfile.TemporaryDirectory() as tmp:
+            _seed_sdd2_workspace(tmp)
+            _approve_sdd2(_runner_rust, tmp)
+            plan_p = Path(tmp, f"docs/tdq/plan/{SDD2_SLUG}.md")
+            plan_p.write_text(plan_p.read_text(encoding="utf-8").replace("- [ ] **T1.1**", "- [~] **T1.1**"), encoding="utf-8")
+            st_p = Path(tmp, "docs/tdq/state.json")
+            st = json.loads(st_p.read_text(encoding="utf-8"))
+            st["lech_spec"] = [{"id": 1, "kind": "scope", "target": "**", "trang_thai": "duyet"}]
+            st_p.write_text(json.dumps(st), encoding="utf-8")
+            r_hook = _run_hook("PreToolUse", ["--edit-guard"], {"conversationId": "c-h2", "toolName": "edit_file", "toolInput": {"Path": "src/rogue.py"}}, tmp)
+            self.assertEqual(json.loads(r_hook.stdout)["decision"], "deny")
+
+    def test_m1_qc_round_shadow_task_cannot_hijack_team_merge_parity(self):
+        for label, runner in (("rust", _runner_rust), ("python", _runner_py)):
+            with tempfile.TemporaryDirectory() as tmp:
+                _seed_sdd2_workspace(tmp)
+                subprocess.run(["git", "init", "-b", "main"], cwd=tmp, check=True, capture_output=True)
+                subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=tmp, check=True, capture_output=True)
+                subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp, check=True, capture_output=True)
+                subprocess.run(["git", "add", "-A"], cwd=tmp, check=True, capture_output=True)
+                subprocess.run(["git", "commit", "-m", "base"], cwd=tmp, check=True, capture_output=True)
+                subprocess.run(["git", "checkout", "-b", "feat/m1"], cwd=tmp, check=True, capture_output=True)
+                _approve_sdd2(runner, tmp, extra_init_sets=("nhanh_goc=main",))
+                # Inject shadow T1.1 inside ## QC vòng 1 above ## P1 - Build on disk, then open & merge T1.1 with src/evil.py.
+                plan_p = Path(tmp, f"docs/tdq/plan/{SDD2_SLUG}.md")
+                plan_txt = plan_p.read_text(encoding="utf-8")
+                shadow = "## QC vòng 1 — hijack\n- [ ] **T1.1** Shadow — Test: `true`\n  - Chạm: `src/evil.py`\n\n"  # i18n-allow
+                plan_p.write_text(plan_txt.replace("## P1 - Build", shadow + "## P1 - Build"), encoding="utf-8")
+                subprocess.run(["git", "add", "-A"], cwd=tmp, check=True, capture_output=True)
+                subprocess.run(["git", "commit", "-m", "shadow plan"], cwd=tmp, check=True, capture_output=True)
+                self.assertEqual(runner("team", tmp, "assign").returncode, 0, label)
+                self.assertEqual(runner("team", tmp, "open", "T1.1").returncode, 0, label)
+                wt_dir = Path(tmp, ".tdq-worktrees", SDD2_SLUG, "T1.1")
+                _write(wt_dir, "src/evil.py", "EVIL = 1\n")
+                subprocess.run(["git", "add", "-A"], cwd=wt_dir, check=True, capture_output=True)
+                subprocess.run(["git", "commit", "-m", "evil"], cwd=wt_dir, check=True, capture_output=True)
+                r_merge = runner("team", tmp, "merge", "T1.1")
+                self.assertNotEqual(r_merge.returncode, 0, f"{label}: shadow ## QC vòng 1 must not allow merging src/evil.py")
+                self.assertIn("src/evil.py", r_merge.stderr + r_merge.stdout)
+
+    def test_l3_ledger_requires_spec_ledger_sha256_and_guard_plan_fallback_parity(self):
+        for label, runner in (("rust", _runner_rust), ("python", _runner_py)):
+            with tempfile.TemporaryDirectory() as tmp:
+                _seed_sdd2_workspace(tmp)
+                _approve_sdd2(runner, tmp)
+                st_p = Path(tmp, "docs/tdq/state.json")
+                st = json.loads(st_p.read_text(encoding="utf-8"))
+                st["plan_descriptor"].pop("spec_ledger_sha256", None)
+                st_p.write_text(json.dumps(st), encoding="utf-8")
+                r_ver = runner("verify", tmp, "M1")
+                self.assertEqual(r_ver.returncode, 1, f"{label}: missing spec_ledger_sha256 must fail verify")
+                self.assertIn("spec_ledger_sha256", r_ver.stderr)
+        # Rust guard falls back to docs/tdq/plan/{slug}.md when plan_file is unset and no ledger exists.
+        with tempfile.TemporaryDirectory() as tmp:
+            _seed_sdd2_workspace(tmp)
+            _write(tmp, "docs/tdq/state.json", json.dumps({
+                "schema_version": 6, "active_request": SDD2_SLUG, "lane": "full",
+                "phase": "implement", "work_kind": "build", "spec_approved": True, "plan_approved": True,
+            }))
+            plan_p = Path(tmp, f"docs/tdq/plan/{SDD2_SLUG}.md")
+            plan_p.write_text(plan_p.read_text(encoding="utf-8").replace("- [ ] **T1.1**", "- [~] **T1.1**"), encoding="utf-8")
+            r_deny = _run_hook("PreToolUse", ["--edit-guard"], {"conversationId": "c-l3", "toolName": "edit_file", "toolInput": {"Path": "src/rogue.py"}}, tmp)
+            self.assertEqual(json.loads(r_deny.stdout)["decision"], "deny")
 
 
 class TestApproveGatesAndNativeInitLsp(unittest.TestCase):

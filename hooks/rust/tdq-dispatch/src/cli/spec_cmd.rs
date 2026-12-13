@@ -511,7 +511,12 @@ fn parse_living_spec(path: &Path) -> Option<LivingSpecDoc> {
         match sec_name.as_deref() {
             None => parse_living_header_line(ln, in_f, &mut doc),
             Some("behavioral contracts") => maybe_append_contract_row(ln, &mut doc.contracts, in_f),
-            Some("approved decisions") => if !ln.trim().is_empty() { doc.decisions.push(ln.to_string()); },
+            Some("approved decisions") => {
+                let t = ln.trim();
+                if !t.is_empty() && t != "- None recorded yet." {
+                    doc.decisions.push(ln.to_string());
+                }
+            }
             Some(_) => extra_buf.push(ln.to_string()),
         }
     }
@@ -580,6 +585,9 @@ fn merge_decisions(decisions: &mut Vec<String>, slug: &str, outcome: Option<&str
             decisions.push(line.clone());
             count += 1;
         }
+    }
+    if count > 0 {
+        decisions.retain(|ln| ln.trim() != "- None recorded yet.");
     }
     count
 }

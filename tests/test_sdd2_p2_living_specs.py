@@ -292,6 +292,33 @@ class TestLivingSpecSyncParity(unittest.TestCase):
                 self.assertNotEqual(runner(tmp, "sync", "--from", spec_rel, "--cap", "../evil").returncode, 0)
                 self.assertNotEqual(runner(tmp, "sync", "--from", "docs/tdq/spec/missing.md").returncode, 0)
 
+    def test_l2_placeholder_none_recorded_yet_stripped_when_real_decision_synced(self):
+        s_empty = "\n".join([
+            "# SPEC — L2 Cap", "Lane: full · Work kind: build · Status: APPROVED",
+            "## 1c. MVP Completeness", "| ID | Slice | Status | Criteria | Ref |", "|---|---|---|---|---|",
+            "| L1 | Init contract | ADDED | WHEN init runs, SYSTEM SHALL create doc (Oracle: Example-GWT) | §2#1 |",
+            "## 3. Approach", "- **Delta:** `NEW l2cap`",
+        ])
+        s_dec = "\n".join([
+            "# SPEC — L2 Cap v2", "Lane: full · Work kind: build · Status: APPROVED",
+            "## 1c. MVP Completeness", "| ID | Slice | Status | Criteria | Ref |", "|---|---|---|---|---|",
+            "| L2 | Decision row | ADDED | WHEN decision lands, SYSTEM SHALL drop placeholder (Oracle: Example-GWT) | §2#2 |",
+            "## 3. Approach", "- **Delta:** `MODIFIES l2cap`", "- **Outcome:** Adopt strict validation.",
+        ])
+        for label, runner in (("rust", _run_rust_cli), ("python", _run_py)):
+            with tempfile.TemporaryDirectory() as tmp:
+                _seed_kien_truc(tmp)
+                p1, p2 = "docs/tdq/spec/2026-12-15-0500-l2-a.md", "docs/tdq/spec/2026-12-16-0500-l2-b.md"
+                _write(tmp, p1, s_empty)
+                _write(tmp, p2, s_dec)
+                self.assertEqual(runner(tmp, "sync", "--from", p1).returncode, 0, label)
+                living1 = Path(tmp, "docs/tdq/specs/l2cap.md").read_text(encoding="utf-8")
+                self.assertIn("- None recorded yet.", living1, label)
+                self.assertEqual(runner(tmp, "sync", "--from", p2).returncode, 0, label)
+                living2 = Path(tmp, "docs/tdq/specs/l2cap.md").read_text(encoding="utf-8")
+                self.assertNotIn("- None recorded yet.", living2, label)
+                self.assertIn("Adopt strict validation.", living2, label)
+
 
 class TestSeededLivingSpecsAndQcTemplate(unittest.TestCase):
     """M9: Validate the 3 seeded Living Behavioral Specs and qc.md trace table."""

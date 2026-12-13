@@ -417,7 +417,7 @@ def _parse_living_spec(path: Path) -> LivingSpecDoc | None:
         elif sec_name == "behavioral contracts":
             _maybe_append_contract_row(ln, contracts, in_f)
         elif sec_name == "approved decisions":
-            if ln.strip():
+            if ln.strip() and ln.strip() != "- None recorded yet.":
                 decisions.append(ln)
         else:
             extra_buf.append(ln)
@@ -510,6 +510,8 @@ def _merge_decisions(
         if not any(f"`{slug}`" in ln and marker in ln for ln in decisions):
             decisions.append(line)
             added += 1
+    if added > 0:
+        decisions[:] = [ln for ln in decisions if ln.strip() != "- None recorded yet."]
     return added
 
 

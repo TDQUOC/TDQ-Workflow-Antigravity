@@ -197,6 +197,73 @@ def _glob_to_regex(pat: str) -> re.Pattern[str]:
     return re.compile("".join(parts), flags)
 
 
+def _is_bare_wildcard_scope_pattern(np: str) -> bool:
+    clean = np.rstrip("/")
+    if not clean or clean in (".", "..") or clean.startswith(("/", "../")):
+        return True
+    if len(clean) >= 2 and clean[0].isalpha() and clean[1] == ":":
+        return True
+    return all(seg in ("", ".", "*", "**") for seg in clean.split("/"))
+
+
+def _is_protected_scope_path(norm_rel: str) -> bool:
+    low = norm_rel.rstrip("/").lower()
+    protected_exact = (
+        "docs/tdq", "docs/tdq/state.json", "docs/tdq/state.md", "docs/tdq/mcp-policy.json",
+        "docs/tdq/.tdq-runtime", ".tdq-runtime", ".git", "docs/tdq/memory", ".gemini/tdq-memory",
+    )
+    protected_pfx = (
+        "docs/tdq/.tdq-runtime/", ".tdq-runtime/", ".git/", "docs/tdq/memory/", ".gemini/tdq-memory/",
+    )
+    return low in protected_exact or low.startswith(protected_pfx)
+
+
+def _has_balanced_braces(s: str) -> bool:
+    depth = 0
+    for ch in s:
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0
+
+
+def _is_valid_single_scope_target(raw_clean: str) -> bool:
+    t = raw_clean.strip()
+    while t.startswith("./"):
+        t = t[2:]
+    clean = t.rstrip("/")
+    if not clean or clean in (".", "..") or clean.startswith("/") or "\0" in clean:
+        return False
+    if len(clean) >= 2 and clean[0].isalpha() and clean[1] == ":":
+        return False
+    if any(ch in clean for ch in "*?[]") or ".." in clean.split("/"):
+        return False
+    norm = normalize_scope_path(clean)
+    return bool(norm) and not _is_bare_wildcard_scope_pattern(norm) and not _is_protected_scope_path(norm)
+
+
+def validate_lech_scope_target(raw_target: str) -> str:
+    """Validate and normalize `lech add --kind scope --target`; raise ValueError on invalid input."""
+    trimmed = str(raw_target or "").strip().replace("\\", "/")
+    while trimmed.startswith("./"):
+        trimmed = trimmed[2:]
+    if not trimmed or not _has_balanced_braces(trimmed):
+        raise ValueError("lech add --kind scope requires a valid workspace-relative --target <rel_path>.")
+    first_brace, first_slash = trimmed.find("{"), trimmed.find("/")
+    if first_brace >= 0 and (first_slash < 0 or first_brace < first_slash):
+        raise ValueError("lech add --kind scope rejects root-wide brace expansions.")
+    expanded = expand_brace_globs(trimmed)
+    if any(not _is_valid_single_scope_target(exp) for exp in expanded):
+        raise ValueError("lech add --kind scope rejects wildcards, '..', external paths, and protected TDQ/git paths.")
+    norm_t = normalize_scope_path(trimmed, keep_trailing_slash=True)
+    if not norm_t or _is_bare_wildcard_scope_pattern(norm_t) or _is_protected_scope_path(norm_t):
+        raise ValueError("lech add --kind scope requires a non-protected workspace-relative --target <rel_path>.")
+    return norm_t
+
+
 def _strip_glob_prefix(pat: str) -> str | None:
     if pat.endswith("/**"):
         return pat[:-3].rstrip("/")
@@ -215,9 +282,11 @@ def scope_pattern_matches(pattern: str, target: str) -> bool:
     t_cmp = _fold_case(norm_t)
     for exp in expand_brace_globs(pattern):
         np = normalize_scope_path(exp, keep_trailing_slash=True)
-        if not np:
+        if _is_bare_wildcard_scope_pattern(np):
             continue
         for var in mirror_variants(np):
+            if _is_bare_wildcard_scope_pattern(var):
+                continue
             dir_base = _strip_glob_prefix(var)
             if dir_base is not None:
                 if not dir_base:
@@ -396,9 +465,26 @@ def _collect_task_body(lines: list[str], start_idx: int, t_indent: int, fence: s
     return body, j, fence
 
 
+def _is_qc_round_heading(line: str) -> bool:
+    if not line.startswith("## "):
+        return False
+    low = line[3:].lstrip().lower()
+    if not low.startswith("qc") or not low[2:3].isspace():
+        return False
+    after_sp = low[2:].lstrip()
+    for kw in ("vòng", "vong", "round"):  # i18n-allow
+        if after_sp.startswith(kw) and after_sp[len(kw):len(kw) + 1].isspace():
+            tail = after_sp[len(kw):].lstrip()
+            digits = len(tail) - len(tail.lstrip("0123456789"))
+            if digits > 0:
+                nxt = tail[digits:digits + 1]
+                return not nxt or not nxt.isalnum()
+    return False
+
+
 def _iter_plan_tasks_and_dod(plan_text: str) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
     lines = plan_text.splitlines()
-    fence, in_dod, tasks, dod_items, i = None, False, [], [], 0
+    fence, in_dod, in_qc_round, tasks, dod_items, i = None, False, False, [], [], 0
     while i < len(lines):
         line = lines[i]
         fence, skip = _step_fence(fence, line)
@@ -407,6 +493,10 @@ def _iter_plan_tasks_and_dod(plan_text: str) -> tuple[list[dict[str, Any]], list
             continue
         if line.lstrip().startswith("## "):
             in_dod = bool(_DOD_HEADING_RE.match(line.strip()))
+            in_qc_round = _is_qc_round_heading(line.lstrip())
+            i += 1
+            continue
+        if in_qc_round:
             i += 1
             continue
         if in_dod:
@@ -517,6 +607,43 @@ def mint_spec_ledger(cwd: str | Path, slug: str, plan_rel: str, plan_sha256: str
     return out_path, compute_spec_ledger_core_sha256(ledger)
 
 
+def resolve_rel_within_workspace(raw_target: str, workspace_root: str | Path) -> str | None:
+    """Resolve `raw_target` inside `workspace_root` without following escaping/dangling symlinks."""
+    trimmed = str(raw_target or "").strip()
+    if not trimmed or "\0" in trimmed:
+        return None
+    cleaned = trimmed if trimmed.startswith("\\\\?\\") else trimmed.replace("\\", "/")
+    root = Path(workspace_root)
+    abs_p = Path(cleaned) if os.path.isabs(cleaned) else root / cleaned
+    if os.path.islink(abs_p) and not os.path.exists(abs_p):
+        return None
+    cur = abs_p
+    tail: list[str] = []
+    while True:
+        if os.path.lexists(cur):
+            if os.path.islink(cur) and not os.path.exists(cur):
+                return None
+            canon_anc = os.path.realpath(cur)
+            canon_full = os.path.join(canon_anc, *reversed(tail)) if tail else canon_anc
+            break
+        parent = cur.parent
+        if parent == cur or cur.name == "..":
+            return None
+        if cur.name and cur.name != ".":
+            tail.append(cur.name)
+        cur = parent
+    canon_root = os.path.realpath(str(root))
+    rel_norm = canon_full.replace("\\", "/")
+    root_norm = canon_root.replace("\\", "/").rstrip("/")
+    prefix = f"{root_norm}/"
+    if _CASE_INSENSITIVE:
+        if not rel_norm.lower().startswith(prefix.lower()):
+            return None
+    elif not rel_norm.startswith(prefix):
+        return None
+    return rel_norm[len(prefix):]
+
+
 def _resolve_plan_within_cwd(cwd: str | Path, state: dict[str, Any]) -> Path | None:
     rel = str(state.get("plan_file") or "").strip()
     if not rel:
@@ -530,6 +657,22 @@ def _resolve_plan_within_cwd(cwd: str | Path, state: dict[str, Any]) -> Path | N
     if rp == rc or not rp.startswith(rc + os.sep):
         return None
     return cand if cand.is_file() else None
+
+
+def _verify_ledger_core_hash(state: dict[str, Any], slug: str, ledger: dict[str, Any]) -> str | None:
+    plan_desc = state.get("plan_descriptor") or {}
+    raw_core = plan_desc.get("spec_ledger_sha256") if isinstance(plan_desc, dict) else None
+    expected_core = raw_core.strip() if isinstance(raw_core, str) else ""
+    require_core = (
+        is_sdd2_slug(slug)
+        and str(state.get("work_kind") or "build").strip().lower() != "investigate"
+        and str(state.get("lane") or "full").strip().lower() != "quick"
+    )
+    if require_core and not expected_core:
+        return "Missing plan_descriptor.spec_ledger_sha256 for >= SDD2_MOC build plan; re-approve plan."
+    if expected_core and compute_spec_ledger_core_sha256(ledger) != expected_core:
+        return "Spec ledger core hash mismatch with plan_descriptor.spec_ledger_sha256."
+    return None
 
 
 def verify_ledger_against_state_and_plan(cwd: str | Path, state: dict[str, Any], ledger: dict[str, Any]) -> str | None:
@@ -548,10 +691,9 @@ def verify_ledger_against_state_and_plan(cwd: str | Path, state: dict[str, Any],
     import tdq_state
     if tdq_state.canonical_plan_sha256(str(plan_path)) != st_sha:
         return "Approved plan_file drifted from canonical plan_sha256; re-approve plan."
-    plan_desc = state.get("plan_descriptor") or {}
-    expected_core = plan_desc.get("spec_ledger_sha256") if isinstance(plan_desc, dict) else None
-    if expected_core and compute_spec_ledger_core_sha256(ledger) != expected_core:
-        return "Spec ledger core hash mismatch with plan_descriptor.spec_ledger_sha256."
+    core_err = _verify_ledger_core_hash(state, slug, ledger)
+    if core_err:
+        return core_err
     expected_spec = extract_plan_ledger_spec(plan_path.read_text(encoding="utf-8"))
     exp_by_id = {e["id"]: e for e in expected_spec["entries"]}
     for entry in ledger.get("entries") or []:
@@ -631,23 +773,40 @@ def _git_lines(cwd: str | Path, args: list[str]) -> tuple[int, list[str]]:
     return proc.returncode, [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
 
 
+def is_valid_git_commit_ref(cwd: str | Path, raw_ref: str) -> bool:
+    """Return True when `raw_ref` is a concrete non-HEAD commit ref resolvable in git repo `cwd`."""
+    trimmed = str(raw_ref or "").strip()
+    if not trimmed or trimmed.lower() in ("null", "head", "@") or trimmed.startswith("-"):
+        return False
+    rc, lines = _git_lines(cwd, ["rev-parse", "--verify", "--quiet", f"{trimmed}^{{commit}}"])
+    return rc == 0 and bool(lines)
+
+
 def collect_git_changed_paths(cwd: str | Path, base_ref: str, head_ref: str = "HEAD", include_working_tree: bool = True) -> list[str]:
     """Collect changed paths from `<base_ref>...<head_ref>` and optional working tree."""
-    rc_v, _ = _git_lines(cwd, ["rev-parse", "--verify", "--quiet", base_ref])
     changed: list[str] = []
-    if rc_v == 0:
-        rc_d, lines = _git_lines(cwd, ["diff", "--name-only", f"{base_ref}...{head_ref}"])
-        if rc_d != 0:
-            _, lines = _git_lines(cwd, ["diff", "--name-only", f"{base_ref}..{head_ref}"])
-        for p in lines:
-            if p not in changed:
-                changed.append(p)
-    if include_working_tree:
-        for git_cmd in (["diff", "--name-only"], ["diff", "--cached", "--name-only"], ["ls-files", "--others", "--exclude-standard"]):
-            _, lines = _git_lines(cwd, git_cmd)
+    trimmed_base = str(base_ref or "").strip()
+    if trimmed_base:
+        rc_v, _ = _git_lines(cwd, ["rev-parse", "--verify", "--quiet", trimmed_base])
+        if rc_v == 0:
+            rc_d, lines = _git_lines(cwd, ["diff", "--name-only", f"{trimmed_base}...{head_ref}"])
+            if rc_d != 0:
+                _, lines = _git_lines(cwd, ["diff", "--name-only", f"{trimmed_base}..{head_ref}"])
             for p in lines:
                 if p not in changed:
                     changed.append(p)
+    if include_working_tree:
+        for git_cmd in (
+            ["diff", "--name-only"],
+            ["diff", "--cached", "--name-only"],
+            ["diff", "--name-only", "HEAD"],
+            ["ls-files", "--others", "--exclude-standard"],
+        ):
+            rc_w, lines = _git_lines(cwd, git_cmd)
+            if rc_w == 0:
+                for p in lines:
+                    if p not in changed:
+                        changed.append(p)
     return changed
 
 

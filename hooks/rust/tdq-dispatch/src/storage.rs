@@ -250,31 +250,55 @@ fn collapse_canonical_lines(kept: Vec<(String, bool)>) -> String {
     }
 }
 
-/// Canonical plan SHA-256 normalizing checkbox states (`[.]`) and stripping `## QC vòng <N>` blocks.
+fn flush_qc_round_buf(
+    qc_buf: &mut Vec<(String, bool, Option<String>)>,
+    non_qc_ids: &[String],
+    kept: &mut Vec<(String, bool)>,
+) {
+    let has_shadow = qc_buf.iter().any(|(_, _, tid_opt)| {
+        tid_opt.as_ref().is_some_and(|tid| {
+            !tid.to_ascii_lowercase().starts_with("qc")
+                || non_qc_ids.iter().any(|x| x.eq_ignore_ascii_case(tid))
+        })
+    });
+    for (text, raw_flag, _) in qc_buf.drain(..) {
+        if has_shadow {
+            kept.push((text, raw_flag));
+        }
+    }
+}
+
+/// Canonical plan SHA-256 normalizing checkbox states (`[.]`) and stripping safe trailing `## QC vòng <N>` blocks.
 pub fn canonical_plan_sha256_str(raw: &str) -> String {
     let norm = raw.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = norm.lines().collect();
     let start = lines.iter().position(|l| l.starts_with("## ")).unwrap_or(0);
-    let mut kept: Vec<(String, bool)> = Vec::new();
-    let mut fence: Option<char> = None;
-    let mut skipping_qc = false;
+    let (mut kept, mut qc_buf, mut non_qc_ids) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut fence, mut in_qc, mut seen_main_task) = (None, false, false);
     for &line in &lines[start..] {
         let (next_fence, in_fence) = step_fence_state(fence, line);
         let toggled = next_fence != fence;
         fence = next_fence;
-        if !in_fence && !toggled && line.starts_with("## ") {
-            skipping_qc = is_qc_round_heading(line);
+        let plain = !(in_fence || toggled);
+        if plain && line.starts_with("## ") {
+            if in_qc {
+                flush_qc_round_buf(&mut qc_buf, &non_qc_ids, &mut kept);
+            }
+            in_qc = seen_main_task && is_qc_round_heading(line);
         }
-        if skipping_qc {
+        let body = if plain { normalize_plan_checkbox_line(line) } else { line.to_string() };
+        let tid = if plain { parse_task_line(line).map(|(_, id, _)| id) } else { None };
+        if in_qc {
+            qc_buf.push((body, !plain, tid));
             continue;
         }
-        let body = if in_fence || toggled {
-            line.to_string()
-        } else {
-            normalize_plan_checkbox_line(line)
-        };
-        kept.push((body, in_fence || toggled));
+        if let Some(id) = tid {
+            seen_main_task = true;
+            non_qc_ids.push(id);
+        }
+        kept.push((body, !plain));
     }
+    flush_qc_round_buf(&mut qc_buf, &non_qc_ids, &mut kept);
     let canonical = collapse_canonical_lines(kept);
     format!("{:x}", Sha256::digest(canonical.as_bytes()))
 }
@@ -1907,6 +1931,109 @@ fn glob_to_regex(pat: &str) -> Option<Regex> {
     Regex::new(&rx).ok()
 }
 
+fn has_windows_drive_prefix(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
+}
+
+fn is_bare_wildcard_scope_pattern(np: &str) -> bool {
+    let clean = np.trim_end_matches('/');
+    if clean.is_empty()
+        || clean == "."
+        || clean == ".."
+        || clean.starts_with('/')
+        || clean.starts_with("../")
+        || has_windows_drive_prefix(clean)
+    {
+        return true;
+    }
+    clean.split('/').all(|seg| matches!(seg, "" | "." | "*" | "**"))
+}
+
+fn is_protected_scope_path(norm_rel: &str) -> bool {
+    let low = norm_rel.trim_end_matches('/').to_ascii_lowercase();
+    matches!(
+        low.as_str(),
+        "docs/tdq"
+            | "docs/tdq/state.json"
+            | "docs/tdq/state.md"
+            | "docs/tdq/mcp-policy.json"
+            | "docs/tdq/.tdq-runtime"
+            | ".tdq-runtime"
+            | ".git"
+            | "docs/tdq/memory"
+            | ".gemini/tdq-memory"
+    ) || low.starts_with("docs/tdq/.tdq-runtime/")
+        || low.starts_with(".tdq-runtime/")
+        || low.starts_with(".git/")
+        || low.starts_with("docs/tdq/memory/")
+        || low.starts_with(".gemini/tdq-memory/")
+}
+
+fn has_balanced_braces(s: &str) -> bool {
+    let mut depth = 0i32;
+    for ch in s.chars() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    depth == 0
+}
+
+fn is_valid_single_scope_target(raw_clean: &str) -> bool {
+    let mut t = raw_clean.trim();
+    while let Some(rest) = t.strip_prefix("./") {
+        t = rest;
+    }
+    let clean = t.trim_end_matches('/');
+    if clean.is_empty()
+        || clean == "."
+        || clean == ".."
+        || clean.starts_with('/')
+        || has_windows_drive_prefix(clean)
+        || clean.contains('\0')
+        || clean.chars().any(|c| matches!(c, '*' | '?' | '[' | ']'))
+        || clean.split('/').any(|seg| seg == "..")
+    {
+        return false;
+    }
+    let norm = normalize_scope_path(clean, false);
+    !norm.is_empty() && !is_bare_wildcard_scope_pattern(&norm) && !is_protected_scope_path(&norm)
+}
+
+/// Validate and normalize `tdq state lech add --kind scope --target <rel_path>`.
+pub fn validate_lech_scope_target(raw_target: &str) -> Result<String, String> {
+    let s = raw_target.trim().replace('\\', "/");
+    let mut trimmed = s.as_str();
+    while let Some(rest) = trimmed.strip_prefix("./") {
+        trimmed = rest;
+    }
+    if trimmed.is_empty() || !has_balanced_braces(trimmed) {
+        return Err("lech add --kind scope requires a valid workspace-relative --target <rel_path>.".into());
+    }
+    let first_brace = trimmed.find('{');
+    let first_slash = trimmed.find('/');
+    if first_brace.is_some_and(|bi| first_slash.is_none_or(|si| bi < si)) {
+        return Err("lech add --kind scope rejects root-wide brace expansions.".into());
+    }
+    let expanded = expand_brace_globs(trimmed, 256);
+    if expanded.iter().any(|exp| !is_valid_single_scope_target(exp)) {
+        return Err("lech add --kind scope rejects wildcards, '..', external paths, and protected TDQ/git paths.".into());
+    }
+    let norm_t = normalize_scope_path(trimmed, true);
+    if norm_t.is_empty() || is_bare_wildcard_scope_pattern(&norm_t) || is_protected_scope_path(&norm_t) {
+        return Err("lech add --kind scope requires a non-protected workspace-relative --target <rel_path>.".into());
+    }
+    Ok(norm_t)
+}
+
 /// Return true when target matches pattern after brace, mirror, prefix, and glob expansion.
 pub fn scope_pattern_matches(pattern: &str, target: &str) -> bool {
     let norm_t = normalize_scope_path(target, false);
@@ -1916,10 +2043,13 @@ pub fn scope_pattern_matches(pattern: &str, target: &str) -> bool {
     let t_cmp = fold_scope_case(&norm_t);
     for exp in expand_brace_globs(pattern, 256) {
         let np = normalize_scope_path(&exp, true);
-        if np.is_empty() {
+        if is_bare_wildcard_scope_pattern(&np) {
             continue;
         }
         for var in mirror_variants(&np) {
+            if is_bare_wildcard_scope_pattern(&var) {
+                continue;
+            }
             if let Some(dir_base) = strip_glob_prefix(&var) {
                 if dir_base.is_empty() {
                     continue;
@@ -2125,50 +2255,53 @@ fn expanded_indent(line: &str) -> usize {
     cols
 }
 
-fn parse_task_block(task_id: &str, header_rest: &str, body_lines: &[String]) -> ParsedPlanTask {
-    let mut files = Vec::new();
-    let mut m_ids = Vec::new();
-    let mut sec_kind: Option<&'static str> = None;
-    let mut sec_indent = 0usize;
-    for ln in body_lines {
-        let stripped = ln.trim();
-        if stripped.is_empty() {
-            sec_kind = None;
-            continue;
+fn push_unique_items(dst: &mut Vec<String>, items: Vec<String>) {
+    for item in items {
+        if !dst.contains(&item) {
+            dst.push(item);
         }
-        let indent = expanded_indent(ln);
-        if let Some(body) = stripped.strip_prefix("- ").or_else(|| stripped.strip_prefix("* ")) {
-            let body_t = body.trim();
-            let clean_low = body_t.replace("**", "").trim().to_lowercase();
-            sec_indent = indent;
-            if let Some(kind) = is_cham_or_sinh_ra_label(&clean_low) {
-                sec_kind = Some(kind);
-                let after_colon = body_t.split_once(':').map(|(_, r)| r).unwrap_or("");
-                for p in extract_paths_from_text(after_colon) {
-                    if !files.contains(&p) {
-                        files.push(p);
-                    }
-                }
-            } else if clean_low.starts_with("req:") {
-                sec_kind = Some("req");
-                let after_colon = body_t.split_once(':').map(|(_, r)| r).unwrap_or("");
-                for mid in extract_req_m_ids_ledger(after_colon) {
-                    if !m_ids.contains(&mid) {
-                        m_ids.push(mid);
-                    }
-                }
-            } else {
-                sec_kind = None;
-            }
-        } else if matches!(sec_kind, Some("cham" | "sinh_ra")) && indent > sec_indent {
-            for p in extract_paths_from_text(stripped) {
-                if !files.contains(&p) {
-                    files.push(p);
-                }
-            }
+    }
+}
+
+fn feed_task_block_line(
+    ln: &str,
+    files: &mut Vec<String>,
+    m_ids: &mut Vec<String>,
+    sec_kind: &mut Option<&'static str>,
+    sec_indent: &mut usize,
+) {
+    let stripped = ln.trim();
+    if stripped.is_empty() {
+        *sec_kind = None;
+        return;
+    }
+    let indent = expanded_indent(ln);
+    if let Some(body) = stripped.strip_prefix("- ").or_else(|| stripped.strip_prefix("* ")) {
+        let body_t = body.trim();
+        let clean_low = body_t.replace("**", "").trim().to_lowercase();
+        *sec_indent = indent;
+        let after_colon = body_t.split_once(':').map(|(_, r)| r).unwrap_or("");
+        if let Some(kind) = is_cham_or_sinh_ra_label(&clean_low) {
+            *sec_kind = Some(kind);
+            push_unique_items(files, extract_paths_from_text(after_colon));
+        } else if clean_low.starts_with("req:") {
+            *sec_kind = Some("req");
+            push_unique_items(m_ids, extract_req_m_ids_ledger(after_colon));
         } else {
-            sec_kind = None;
+            *sec_kind = None;
         }
+    } else if matches!(*sec_kind, Some("cham" | "sinh_ra")) && indent > *sec_indent {
+        push_unique_items(files, extract_paths_from_text(stripped));
+    } else {
+        *sec_kind = None;
+    }
+}
+
+fn parse_task_block(task_id: &str, header_rest: &str, body_lines: &[String]) -> ParsedPlanTask {
+    let (mut files, mut m_ids) = (Vec::new(), Vec::new());
+    let (mut sec_kind, mut sec_indent) = (None, 0usize);
+    for ln in body_lines {
+        feed_task_block_line(ln, &mut files, &mut m_ids, &mut sec_kind, &mut sec_indent);
     }
     ParsedPlanTask {
         id: task_id.to_string(),
@@ -2244,10 +2377,10 @@ fn collect_task_body(
     (body, j, fence)
 }
 
-/// Extract parsed Plan tasks and `(Qid, cmd)` DoD entries without skipping fenced blocks.
+/// Extract parsed Plan tasks and `(Qid, cmd)` DoD entries, skipping `## QC vòng N` blocks.
 pub fn iter_plan_tasks_and_dod(plan_text: &str) -> (Vec<ParsedPlanTask>, Vec<(String, String)>) {
     let lines: Vec<&str> = plan_text.lines().collect();
-    let (mut fence, mut in_dod) = (None, false);
+    let (mut fence, mut in_dod, mut in_qc_round) = (None, false, false);
     let (mut tasks, mut dod_items, mut i) = (Vec::new(), Vec::new(), 0usize);
     while i < lines.len() {
         let line = lines[i];
@@ -2259,6 +2392,11 @@ pub fn iter_plan_tasks_and_dod(plan_text: &str) -> (Vec<ParsedPlanTask>, Vec<(St
         }
         if line.trim_start().starts_with("## ") {
             in_dod = is_dod_heading(line);
+            in_qc_round = is_qc_round_heading(line.trim_start());
+            i += 1;
+            continue;
+        }
+        if in_qc_round {
             i += 1;
             continue;
         }
@@ -2409,8 +2547,54 @@ pub fn mint_spec_ledger(
     Ok((out_path, core_sha))
 }
 
-fn resolve_plan_within_cwd(workspace_root: &Path, state: &TdqState) -> Option<PathBuf> {
-    let rel = state.plan_file.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+/// Canonicalize `path` or its nearest existing ancestor without following dangling symlinks.
+pub fn canonical_or_ancestor(path: &Path) -> Option<String> {
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    for anc in path.ancestors() {
+        if fs::symlink_metadata(anc).is_ok() {
+            let canon = fs::canonicalize(anc).ok()?;
+            let mut full = canon;
+            for seg in tail.into_iter().rev() {
+                full.push(seg);
+            }
+            let s = full.to_string_lossy().into_owned();
+            return Some(s.strip_prefix(r"\\?\").unwrap_or(&s).replace('\\', "/"));
+        }
+        if matches!(anc.components().next_back(), Some(std::path::Component::CurDir)) {
+            continue;
+        }
+        let name = anc.file_name()?;
+        if name == ".." {
+            return None;
+        }
+        tail.push(name.to_os_string());
+    }
+    None
+}
+
+/// Resolve `raw_target` relative to `workspace_root` using `canonical_or_ancestor` (None if escaping).
+pub fn resolve_rel_within_workspace(raw_target: &str, workspace_root: &Path) -> Option<String> {
+    let trimmed = raw_target.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return None;
+    }
+    let cleaned = if trimmed.starts_with(r"\\?\") { trimmed.to_string() } else { trimmed.replace('\\', "/") };
+    let abs = if Path::new(&cleaned).is_absolute() { PathBuf::from(&cleaned) } else { workspace_root.join(&cleaned) };
+    let norm_root = canonical_or_ancestor(workspace_root)?;
+    let trim_root = norm_root.trim_end_matches('/');
+    let norm_abs = canonical_or_ancestor(&abs)?;
+    if cfg!(windows) {
+        let low_r = format!("{}/", trim_root.to_ascii_lowercase());
+        if norm_abs.to_ascii_lowercase().starts_with(&low_r) {
+            return Some(norm_abs[low_r.len()..].to_string());
+        }
+    } else if let Some(rest) = norm_abs.strip_prefix(&format!("{}/", trim_root)) {
+        return Some(rest.to_string());
+    }
+    None
+}
+
+fn resolve_rel_file_within_cwd(workspace_root: &Path, rel: &str) -> Option<PathBuf> {
     let p = Path::new(rel);
     let cand = if p.is_absolute() { p.to_path_buf() } else { workspace_root.join(p) };
     let rc = fs::canonicalize(workspace_root).ok()?;
@@ -2419,6 +2603,33 @@ fn resolve_plan_within_cwd(workspace_root: &Path, state: &TdqState) -> Option<Pa
         return None;
     }
     cand.is_file().then_some(cand)
+}
+
+fn resolve_plan_within_cwd(workspace_root: &Path, state: &TdqState) -> Option<PathBuf> {
+    let rel = state.plan_file.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+    resolve_rel_file_within_cwd(workspace_root, rel)
+}
+
+fn verify_ledger_core_hash(state: &TdqState, slug: &str, ledger: &SpecLedger) -> Result<(), String> {
+    let require_core = is_sdd2_slug(Some(slug))
+        && !state.work_kind.as_deref().is_some_and(|w| w.eq_ignore_ascii_case("investigate"))
+        && !state.lane.as_deref().is_some_and(|l| l.eq_ignore_ascii_case("quick"));
+    let exp_core = state
+        .plan_descriptor
+        .as_ref()
+        .and_then(|d| d.get("spec_ledger_sha256"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if require_core && exp_core.is_none() {
+        return Err("Missing plan_descriptor.spec_ledger_sha256 for >= SDD2_MOC build plan; re-approve plan.".to_string());
+    }
+    if let Some(ec) = exp_core {
+        if compute_spec_ledger_core_sha256(ledger) != ec {
+            return Err("Spec ledger core hash mismatch with plan_descriptor.spec_ledger_sha256.".to_string());
+        }
+    }
+    Ok(())
 }
 
 /// Verify ledger binding to approved `state.json` and `plan_file` on disk.
@@ -2440,20 +2651,10 @@ pub fn verify_ledger_against_state_and_plan(
     }
     let plan_path = resolve_plan_within_cwd(workspace_root, state)
         .ok_or_else(|| "Approved plan_file is missing or outside workspace.".to_string())?;
-    let disk_sha = canonical_plan_sha256(&plan_path).map_err(|e| e.to_string())?;
-    if disk_sha != st_sha {
+    if canonical_plan_sha256(&plan_path).map_err(|e| e.to_string())? != st_sha {
         return Err("Approved plan_file drifted from canonical plan_sha256; re-approve plan.".to_string());
     }
-    if let Some(exp_core) = state
-        .plan_descriptor
-        .as_ref()
-        .and_then(|d| d.get("spec_ledger_sha256"))
-        .and_then(Value::as_str)
-    {
-        if compute_spec_ledger_core_sha256(ledger) != exp_core {
-            return Err("Spec ledger core hash mismatch with plan_descriptor.spec_ledger_sha256.".to_string());
-        }
-    }
+    verify_ledger_core_hash(state, slug, ledger)?;
     let plan_text = fs::read_to_string(&plan_path).map_err(|e| e.to_string())?;
     let (_allowed, exp_entries) = extract_plan_ledger_spec(&plan_text);
     for entry in &ledger.entries {
@@ -2483,8 +2684,13 @@ pub fn read_plan_allowed_files_for_guard(workspace_root: &Path, state: &TdqState
     if !is_sdd2_slug(Some(slug)) {
         return Ok(None);
     }
-    if let Some(plan_path) = resolve_plan_within_cwd(workspace_root, state) {
-        let plan_text = fs::read_to_string(&plan_path).map_err(|e| e.to_string())?;
+    let plan_path = if state.plan_file.as_deref().map(str::trim).is_some_and(|s| !s.is_empty()) {
+        resolve_plan_within_cwd(workspace_root, state)
+    } else {
+        resolve_rel_file_within_cwd(workspace_root, &format!("docs/tdq/plan/{}.md", slug))
+    };
+    if let Some(path) = plan_path {
+        let plan_text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
         return Ok(Some(extract_plan_ledger_spec(&plan_text).0));
     }
     Ok(None)
@@ -2511,6 +2717,22 @@ pub fn read_git_head(cwd: &Path) -> String {
     if rc == 0 { lines.into_iter().next().unwrap_or_default() } else { String::new() }
 }
 
+/// Return true when `raw_ref` is a concrete non-HEAD commit ref resolvable in git repo `cwd`.
+pub fn is_valid_git_commit_ref(cwd: &Path, raw_ref: &str) -> bool {
+    let trimmed = raw_ref.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("null")
+        || trimmed.eq_ignore_ascii_case("HEAD")
+        || trimmed == "@"
+        || trimmed.starts_with('-')
+    {
+        return false;
+    }
+    let spec = format!("{}^{{commit}}", trimmed);
+    let (rc, lines) = git_cmd_lines(cwd, &["rev-parse", "--verify", "--quiet", &spec]);
+    rc == 0 && !lines.is_empty()
+}
+
 /// Collect changed paths across `<base_ref>...<head_ref>` and optional working tree.
 pub fn collect_git_changed_paths(
     cwd: &Path,
@@ -2519,31 +2741,30 @@ pub fn collect_git_changed_paths(
     include_working_tree: bool,
 ) -> Vec<String> {
     let mut changed = Vec::new();
-    let (rc_v, _) = git_cmd_lines(cwd, &["rev-parse", "--verify", "--quiet", base_ref]);
-    if rc_v == 0 {
-        let three = format!("{}...{}", base_ref, head_ref);
-        let (rc_d, lines) = git_cmd_lines(cwd, &["diff", "--name-only", &three]);
-        let diff_lines = if rc_d == 0 {
-            lines
-        } else {
-            git_cmd_lines(cwd, &["diff", "--name-only", &format!("{}..{}", base_ref, head_ref)]).1
-        };
-        for p in diff_lines {
-            if !changed.contains(&p) {
-                changed.push(p);
-            }
+    let trimmed_base = base_ref.trim();
+    if !trimmed_base.is_empty() {
+        let (rc_v, _) = git_cmd_lines(cwd, &["rev-parse", "--verify", "--quiet", trimmed_base]);
+        if rc_v == 0 {
+            let three = format!("{}...{}", trimmed_base, head_ref);
+            let (rc_d, lines) = git_cmd_lines(cwd, &["diff", "--name-only", &three]);
+            let diff_lines = if rc_d == 0 {
+                lines
+            } else {
+                git_cmd_lines(cwd, &["diff", "--name-only", &format!("{}..{}", trimmed_base, head_ref)]).1
+            };
+            push_unique_items(&mut changed, diff_lines);
         }
     }
     if include_working_tree {
         for args in [
             vec!["diff", "--name-only"],
             vec!["diff", "--cached", "--name-only"],
+            vec!["diff", "--name-only", "HEAD"],
             vec!["ls-files", "--others", "--exclude-standard"],
         ] {
-            for p in git_cmd_lines(cwd, &args).1 {
-                if !changed.contains(&p) {
-                    changed.push(p);
-                }
+            let (rc, lines) = git_cmd_lines(cwd, &args);
+            if rc == 0 {
+                push_unique_items(&mut changed, lines);
             }
         }
     }

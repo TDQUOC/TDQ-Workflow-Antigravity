@@ -511,16 +511,27 @@ fn finalize_tasks(tasks: &mut [Task]) {
     }
 }
 
+fn is_ignored_qc_round_task(in_qc_round: bool, tid: &str, existing: &[Task]) -> bool {
+    in_qc_round
+        && (!tid.to_ascii_lowercase().starts_with("qc")
+            || existing.iter().any(|t| t.ma.eq_ignore_ascii_case(tid)))
+}
+
 fn doc_plan(plan_path: &Path) -> Result<Vec<Task>, String> {
     let raw = fs::read_to_string(plan_path).map_err(|e| e.to_string())?;
     let mut tasks = Vec::new();
     let (mut phase, mut cur_idx) = ("P0".to_string(), None::<usize>);
     let (mut sec, mut sec_indent, mut task_indent, mut fence) = (None, None, 0usize, None);
+    let (mut in_qc_round, mut skip_qc_task) = (false, false);
     for line in raw.lines() {
         let (nf, toggled) = update_fence(fence, line);
         fence = nf;
         if toggled || fence.is_some() {
             continue;
+        }
+        if line.trim_start().starts_with("## ") {
+            in_qc_round = crate::storage::is_qc_round_heading(line.trim_start());
+            skip_qc_task = false;
         }
         if let Some(mp) = phase_re().captures(line) {
             phase = mp[1].to_string();
@@ -530,9 +541,18 @@ fn doc_plan(plan_path: &Path) -> Result<Vec<Task>, String> {
         if let Some(mt) = task_re().captures(line) {
             task_indent = line_indent(line);
             (sec, sec_indent) = (None, None);
+            if is_ignored_qc_round_task(in_qc_round, &mt[3], &tasks) {
+                cur_idx = None;
+                skip_qc_task = true;
+                continue;
+            }
+            skip_qc_task = false;
             let mark = mt[2].chars().next().unwrap_or(' ');
             tasks.push(Task::new(mt[3].to_string(), mark, phase.clone(), mt[4].to_string()));
             cur_idx = Some(tasks.len() - 1);
+            continue;
+        }
+        if skip_qc_task {
             continue;
         }
         if let Some(idx) = cur_idx {
@@ -2715,6 +2735,20 @@ fn cmd_merge(project: &Path, task_arg: &str) -> Result<i32, String> {
     cmd_merge_with(project, task_arg, false)
 }
 
+fn intersect_task_files_with_ledger(task_files: Vec<String>, ledger_allowed: &[String]) -> Vec<String> {
+    let mut kept = Vec::new();
+    for raw_f in task_files {
+        for exp in crate::storage::expand_brace_globs(&raw_f, 256) {
+            if ledger_allowed.iter().any(|lp| crate::storage::scope_pattern_matches(lp, &exp))
+                && !kept.contains(&exp)
+            {
+                kept.push(exp);
+            }
+        }
+    }
+    kept
+}
+
 fn resolve_merge_allowed_files(project: &Path, slug: &str, task_arg: &str, state: &crate::storage::TdqState) -> Vec<String> {
     let plan_rel = state
         .plan_file
@@ -2725,7 +2759,7 @@ fn resolve_merge_allowed_files(project: &Path, slug: &str, task_arg: &str, state
     } else {
         project.join(&plan_rel)
     };
-    let mut allowed: Vec<String> = if plan_path.is_file() {
+    let task_files: Vec<String> = if plan_path.is_file() {
         fs::read_to_string(&plan_path)
             .ok()
             .and_then(|raw| {
@@ -2739,12 +2773,13 @@ fn resolve_merge_allowed_files(project: &Path, slug: &str, task_arg: &str, state
     } else {
         Vec::new()
     };
-    if allowed.is_empty() {
-        if let Some(ledger) = crate::storage::read_spec_ledger(project, slug) {
-            allowed = ledger.allowed_files;
-        }
+    let ledger_opt = crate::storage::read_spec_ledger(project, slug);
+    match (task_files.is_empty(), ledger_opt) {
+        (false, Some(ledger)) => intersect_task_files_with_ledger(task_files, &ledger.allowed_files),
+        (false, None) => task_files,
+        (true, Some(ledger)) => ledger.allowed_files,
+        (true, None) => Vec::new(),
     }
-    allowed
 }
 
 fn check_merge_scope_gate(

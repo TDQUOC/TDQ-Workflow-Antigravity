@@ -299,6 +299,17 @@ class TestM2EngineSecurityGuards(unittest.TestCase):
                 "## Definition of Done\n- [x] Q1 Verify check\n"
             ))
             self.assertTrue(tdq_state.plan_drifted(tmp, _read_state(tmp)))
+            # M1: Shadow T1.1 inside ## QC vòng 1 (above or below ## Tasks) must trigger drift + PreToolUse deny.
+            for bad_qc_plan in (
+                "# PLAN\nMode thực thi: main — inline\n\n## QC vòng 1 — evil\n- [ ] **T1.1** Shadow — Test: `true`\n  - Chạm: `src/evil.py`\n\n## Tasks\n- [ ] **T1.1** Work — Test: `echo ok`\n\n## Protected Operations\n- git:worktree-clean — Clean worktree\n\n## Definition of Done\n- [ ] Q1 Verify check\n",  # i18n-allow
+                "# PLAN\nMode thực thi: main — inline\n\n## Tasks\n- [ ] **T1.1** Work — Test: `echo ok`\n\n## Protected Operations\n- git:worktree-clean — Clean worktree\n\n## QC vòng 1 — evil\n- [ ] **T1.1** Shadow — Test: `true`\n  - Chạm: `src/evil.py`\n\n## Definition of Done\n- [ ] Q1 Verify check\n",  # i18n-allow
+            ):
+                self.assertNotEqual(tdq_state.canonical_plan_sha256_text(bad_qc_plan), sha0)
+                r_shadow = _run_rust_hook("PreToolUse", ["--edit-guard"], {
+                    "conversationId": "c-m1", "toolName": "write_file",
+                    "toolInput": {"Path": plan_rel, "Content": bad_qc_plan},
+                }, tmp)
+                self.assertEqual(json.loads(r_shadow.stdout)["decision"], "deny")
 
     def test_pre_tool_use_v2_edit_guard_spec_plan_tick_and_drift(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -442,8 +453,86 @@ class TestM3M5UiTableQuickAndStopStreak(unittest.TestCase):
                 "conversationId": "c-real", "cwd": tmp, "last_assistant_message": "B3 summary & table.",
             }, tmp)
             self.assertEqual(real.returncode, 0)
-            meta = json.loads(Path(tmp, "docs/tdq/.tdq-runtime/turn-meta-c-real.json").read_text())
+            meta = json.loads(Path(tmp, "docs/tdq/.tdq-runtime/turn-meta-c-real.json").read_text(encoding="utf-8"))
             self.assertEqual(meta["analyze_chat_turns"], 1)
+
+            # M2: Bare envelope metadata (step_idx, transcript_path, trajectory_id, termination_reason) MUST NOT count!
+            env_only = _run_rust_hook("Stop", ["--deep-only"], {
+                "conversationId": "c-env", "cwd": tmp, "step_idx": 4,
+                "transcript_path": "/tmp/t.jsonl", "trajectory_id": "traj-9", "termination_reason": "STOP_REASON_TOOL_USE",
+            }, tmp)
+            self.assertEqual(env_only.returncode, 0)
+            self.assertFalse(Path(tmp, "docs/tdq/.tdq-runtime/turn-meta-c-env.json").exists())
+
+    def test_h3_legacy_refused_post_sdd2_moc_and_zero_entry_build_ledger_blocked(self):
+        import test_sdd2_p1_ledger as p1_led  # noqa: E402
+        sdd2 = "2026-12-15-1010-h3-sec"
+        for label, runner in (("rust", lambda c, *a: _run_rust_cli("state", c, *a)),
+                              ("python", lambda c, *a: _run_py_cli("tdq_state.py", c, *a))):
+            with tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(runner(tmp, "init", sdd2, "full", "--lang", "en", "--bo-qua-lsp", "unit").returncode, 0, label)
+                for target in ("spec", "plan", "quick"):
+                    res = runner(tmp, "approve", target, "--legacy", "--by", "bypass", "--bo-qua-archify", "bypass")
+                    self.assertEqual(res.returncode, 1, f"{label} {target}: {res.stderr}")
+                _write_doc(tmp, f"docs/tdq/brief/{sdd2}.md", "\n".join([
+                    "<!-- interview-skip: deterministic — full spec and plan pinned in test -->",
+                    f"# BRIEF - {sdd2}", "## Original Request", "- Build module A.",
+                    "### Settled Scope", "- Touch src/a.py and verify build full plan rejects 0-entry ledger.",
+                    "### Assumptions & Traps", "- Assumption 1: deterministic unit test fixture.",
+                    "- Trap 2: build full plan with 0 ledger entries must be refused.",
+                ]))
+                _write_doc(tmp, "src/a.py", "def compute(v): return v\n")
+                _write_doc(tmp, "src/b.py", "def guard(v): return True\n")
+                _write_doc(tmp, "plugins/tdq-workflow-agy/scripts/m.py", "def h(): return 1\n")
+                _write_doc(tmp, f"docs/tdq/spec/{sdd2}.md", p1_led._valid_sdd2_spec(sdd2))
+                zero_plan = (
+                    p1_led._valid_sdd2_plan(sdd2)
+                    .replace("§1c#M1, §1c#M3", "§2#1")
+                    .replace("§1c#M2", "§2#2")
+                    .replace("- [ ] Q1 All unit checks pass — `python3 -c \"print('dod-ok')\"`", "- [ ] Q1 Docs reviewed")
+                )
+                _write_doc(tmp, f"docs/tdq/plan/{sdd2}.md", zero_plan)
+                self.assertEqual(runner(tmp, "set", f"brief_file=docs/tdq/brief/{sdd2}.md", "phase=spec", "--no-ask-reason", "deterministic").returncode, 0, label)
+                self.assertEqual(runner(tmp, "set", f"spec_file=docs/tdq/spec/{sdd2}.md").returncode, 0, label)
+                r_sp = runner(tmp, "approve", "spec", "--by", "ok", "--bo-qua-archify", "unit")
+                self.assertEqual(r_sp.returncode, 0, f"{label}: {r_sp.stderr}")
+                self.assertEqual(runner(tmp, "set", f"plan_file=docs/tdq/plan/{sdd2}.md", "phase=plan").returncode, 0, label)
+                r_zero = runner(tmp, "approve", "plan", "--mode", "main", "--by", "ok")
+                self.assertEqual(r_zero.returncode, 1, f"{label}: 0-entry build ledger must be refused")
+                self.assertFalse(Path(tmp, f"docs/tdq/.tdq-runtime/spec-ledger-{sdd2}.json").exists(), label)
+
+    def test_h4_symlink_dotdot_fail_closed_unconditional_doc_lock_and_set_path_guard(self):
+        with tempfile.TemporaryDirectory() as outer:
+            tmp = os.path.join(outer, "ws")
+            outside = os.path.join(outer, "outside")
+            os.makedirs(outside, exist_ok=True)
+            _setup_full_approved(tmp, slug="2026-10-15-1055-h4", plan_body="# PLAN\nMode thực thi: main — inline\n\n## Tasks\n- [~] **T1.1** Work — Test: `echo ok`\n  - Chạm: `src/app.py`, `scripts/new_helper.py`\n\n## Definition of Done\n- [ ] Q1 Check\n")  # i18n-allow
+            _write_doc(tmp, "src/app.py", "def f(): return 1\n")
+            self.assertEqual(_read_state(tmp)["active_request"], "2026-10-15-1055-h4")
+            os.makedirs(os.path.join(tmp, "tests"), exist_ok=True)
+            os.symlink(outside, os.path.join(tmp, "tests", "sym_out"))
+            os.symlink(outside, os.path.join(tmp, "docs", "tdq", "sym_out"))
+            os.symlink(os.path.join(outside, "missing.py"), os.path.join(tmp, "tests", "dangling_sym.py"))
+            for bad in ("tests/sym_out/escaped.py", "docs/tdq/sym_out/escaped.py", "tests/dangling_sym.py", "docs/../../outside.py"):
+                r_bad = _run_rust_hook("PreToolUse", ["--edit-guard"], {"conversationId": "c-h4", "toolName": "write_file", "toolInput": {"Path": bad}}, tmp)
+                self.assertEqual(json.loads(r_bad.stdout)["decision"], "deny", bad)
+            for ok_new in ("scripts/new_helper.py", "tests/test_new_case.py"):
+                r_ok = _run_rust_hook("PreToolUse", ["--edit-guard"], {"conversationId": "c-h4", "toolName": "write_file", "toolInput": {"Path": ok_new}}, tmp)
+                self.assertEqual(json.loads(r_ok.stdout)["decision"], "allow", ok_new)
+            # Unconditional approved doc mutation guard even when spec_file is outside docs/ (e.g. tampered state).
+            _write_doc(tmp, "tests/custom_spec.md", "# SPEC\n")
+            st = _read_state(tmp)
+            st["spec_file"] = "tests/custom_spec.md"
+            _write_doc(tmp, "docs/tdq/state.json", json.dumps(st))
+            r_uncond = _run_rust_hook("PreToolUse", ["--edit-guard"], {"conversationId": "c-h4", "toolName": "edit_file", "toolInput": {"Path": "tests/custom_spec.md", "Target": "SPEC", "Replacement": "HACK"}}, tmp)
+            self.assertEqual(json.loads(r_uncond.stdout)["decision"], "deny")
+            # set spec_file/plan_file/brief_file enforces in-workspace docs/tdq/ in both Rust & Python.
+            for label, runner in (("rust", lambda c, *a: _run_rust_cli("state", c, *a)), ("python", lambda c, *a: _run_py_cli("tdq_state.py", c, *a))):
+                with tempfile.TemporaryDirectory() as w2:
+                    runner(w2, "init", "2026-10-15-1061-setpath", "full")
+                    for bad_kv in ("spec_file=tests/custom_spec.md", "plan_file=../outside.md", "spec_file=docs/tdq/../../outside.md", "plan_file=/tmp/outside.md", "brief_file=docs/tdq/state.json"):
+                        self.assertEqual(runner(w2, "set", bad_kv).returncode, 1, f"{label} {bad_kv}")
+                    self.assertEqual(runner(w2, "set", "spec_file=docs/tdq/spec/ok.md").returncode, 0, label)
 
 
 class TestM4FinishPreQc(unittest.TestCase):
