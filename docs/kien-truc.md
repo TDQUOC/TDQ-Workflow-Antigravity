@@ -15,6 +15,18 @@ Nguồn sinh: cây thư mục repo · `plugins/tdq-workflow-agy/` · `hooks/rust
 | Test | `tests/` | Khóa parity Rust/Python, hooks, linter (`doc_lint`), Archify, ngân sách token và contract `tdq-workflow-agy` |
 | Dữ liệu request | `docs/tdq/` | `brief`, `spec`, `plan`, `qc`, `reports`, `research`, `artifacts`, `models/registry`, `state.json`, `STATE.md` |
 
+## Hiến chương (K-1..Kn)
+
+Mọi Spec trích dẫn mã `K-x` tại `§5` thay cho chép lại nguyên văn:
+
+| Mã | Tên ngắn | Bất biến bắt buộc |
+|---|---|---|
+| `K-1` | Parity & 6 bề mặt | Rust (`hooks/rust/tdq-dispatch/`) ↔ Python (`scripts/`) giữ 100% parity CLI; `skills/`, `agents/`, `scripts/` ↔ `plugins/tdq-workflow-agy/` khớp byte LF; `skills/` chỉ nhắc `tdq <group>`. |
+| `K-2` | Single-writer & Hooks | Chỉ `tdq state` (`state_cmd.rs`/`tdq_state.py`) ghi `docs/tdq/state.json` & `STATE.md` (`schema_version = 6`); giữ nguyên `hooks.json` ở `3` events / `5` entries. |
+| `K-3` | Clean Code & TDD | Hàm `<= 50` dòng (`cyc <= 10`, `cog <= 15`); `TDQ_LOG=0` tắt log stderr (stdout JSON/text tinh khiết); fail-closed trên đường rẽ bảo mật; không stub; red→green TDD. |
+| `K-4` | Ngân sách & Ngôn ngữ | `AGENTS.md <= 2,500 B` (mục tiêu `<= 2,150 B`), `rules/*.md <= 2,200 B`, `references/*.md <= 3,500` token (`token_budget.py`); tầng 1–2 tiếng Anh (`i18n_check.py`), tài liệu user theo `doc_lang`. |
+| `K-5` | Archify & Hai Vùng | Đổi module lõi/CLI/hook/skill cập nhật `docs/tdq/models/registry/` (`tdq archify sync-master`); tài liệu giữ Zone 1 văn xuôi (`R16`/`R18` `<= 3/100w` backtick) tách biệt Zone 2. |
+
 ## Luật gọi
 
 - `hooks/rust/tdq-dispatch/` và `scripts/` giữ 100% parity hành vi CLI; `scripts/` **không** được import từ bên ngoài luồng CLI độc lập và `plugins/tdq-workflow-agy/scripts/` phải giữ 0 drift LF với `scripts/`.

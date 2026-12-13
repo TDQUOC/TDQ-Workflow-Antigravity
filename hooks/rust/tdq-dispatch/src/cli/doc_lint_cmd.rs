@@ -24,6 +24,8 @@ const R18_MOC: &str = "2026-11-30-1607";
 const R19_MOC: &str = "2026-12-01-1546";
 const OPT_V242_MOC: &str = "2026-12-08-2113";
 #[allow(dead_code)]
+pub(crate) const SDD2_MOC: &str = "2026-12-14-0000";
+#[allow(dead_code)]
 pub(crate) const R20_JARVIS_MOC: &str = "2026-12-12";
 const SOFTWARE_R20_DOMAINS: &[&str] = &["code-build", "devops", "ai-ml", "hardware-iot"];
 const NON_CODE_STAT_DOMAINS: &[&str] = &[
@@ -84,7 +86,7 @@ const STEP_HEADINGS: &[&str] = &["các bước", "steps"];
 const STRICT_HEADINGS: &[&str] = &["các bước", "steps", "phần ", "luật", "giao thức"];
 const EXT_CODE: &[&str] = &[
     ".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs", ".c", ".cpp", ".cs", ".rb", ".php",
-    ".java",
+    ".java", ".sh", ".sql", ".html", ".css", ".svelte", ".vue", ".kt", ".swift",
 ];
 const EXT_CONFIG: &[&str] = &[".json", ".yaml", ".yml", ".toml", ".ini", ".cfg"];
 const BANNED_PLACEHOLDERS: &[&str] = &[
@@ -1114,6 +1116,51 @@ fn r14_mask_stat_ratios(cell: &str) -> String {
     ratio_re.replace_all(&step1, " ").into_owned()
 }
 
+fn slug_at_least_sdd2(file_path: &str) -> bool {
+    static RE_SLUG: OnceLock<Regex> = OnceLock::new();
+    let norm = file_path.replace('\\', "/");
+    let ten = norm.rsplit('/').next().unwrap_or(&norm);
+    re_slot(&RE_SLUG, r"^\d{4}-\d{2}-\d{2}-\d{4}").is_match(ten)
+        && ten.is_char_boundary(15)
+        && &ten[..15] >= SDD2_MOC
+}
+
+fn r14_has_metric_threshold(cell: &str, allow_stat_exempt: bool) -> bool {
+    static RE_PREP: OnceLock<Regex> = OnceLock::new();
+    static RE_UNIT: OnceLock<Regex> = OnceLock::new();
+    let masked;
+    let target = if allow_stat_exempt {
+        masked = r14_mask_stat_ratios(cell);
+        masked.as_str()
+    } else {
+        cell
+    };
+    let prep_re = re_slot(
+        &RE_PREP,
+        r"(?i:trên|dưới)\s*~?\s*(\d+(?:[.,]\d+)*)\s*(MB|mb|GB|gb|KB|kb|B|(?i:bytes?|%|ms|giây|phút|min|hours?|giờ|s|sec|tok|tokens?|ký\s*tự|chars?|dòng|lines?))",
+    );
+    for cap in prep_re.captures_iter(target) {
+        let (full, num, unit) = (cap.get(0).unwrap(), cap.get(1).unwrap(), cap.get(2).unwrap());
+        if !prev_char(target, full.start()).is_some_and(is_word_char)
+            && r14_num_bounds_ok(target, num.start(), num.end())
+            && r14_unit_ok(target, unit.end())
+            && !matches!(num.as_str(), "0" | "1")
+        {
+            return true;
+        }
+    }
+    let unit_re = re_slot(
+        &RE_UNIT,
+        r"(\d+(?:[.,]\d+)*)\s*(MB|mb|GB|gb|KB|kb|B|(?i:bytes?|%|ms|giây|phút|min|hours?|giờ|s|sec|tok|tokens?|ký\s*tự|chars?|dòng|lines?))",
+    );
+    unit_re.captures_iter(target).any(|cap| {
+        let (num, unit) = (cap.get(1).unwrap(), cap.get(2).unwrap());
+        r14_num_bounds_ok(target, num.start(), num.end())
+            && r14_unit_ok(target, unit.end())
+            && !matches!(num.as_str(), "0" | "1")
+    })
+}
+
 fn r14_has_threshold(cell: &str, allow_stat_exempt: bool) -> bool {
     static RE_PREP: OnceLock<Regex> = OnceLock::new();
     static RE_UNIT: OnceLock<Regex> = OnceLock::new();
@@ -1199,14 +1246,24 @@ fn check_r14_row(
     cells: &[String],
     cols: (usize, Option<usize>, Option<usize>),
     allow_stat_exempt: bool,
+    is_sdd2: bool,
 ) -> Option<String> {
     static RE_Q: OnceLock<Regex> = OnceLock::new();
+    static RE_INV: OnceLock<Regex> = OnceLock::new();
     let q_re = re_slot(&RE_Q, r"^Q\d+$");
     let (c_pass, c_do, c_du) = cols;
-    if cells.is_empty() || !q_re.is_match(&cells[0]) {
+    if cells.is_empty() || !q_re.is_match(&cells[0]) || c_pass >= cells.len() {
         return None;
     }
-    if c_pass >= cells.len() || !r14_has_threshold(&cells[c_pass], allow_stat_exempt) {
+    let item_text = cells.get(1).map(String::as_str).unwrap_or("");
+    let row_blob = format!("{} {} {}", cells[0], item_text, cells[c_pass]);
+    let is_inv = re_slot(&RE_INV, r"\[INV\]|\bINV(?:-\d+|\d+)?\b").is_match(&row_blob);
+    let has_thresh = if is_sdd2 || is_inv {
+        r14_has_metric_threshold(&cells[c_pass], allow_stat_exempt)
+    } else {
+        r14_has_threshold(&cells[c_pass], allow_stat_exempt)
+    };
+    if !has_thresh {
         return None;
     }
     let (Some(i_do), Some(i_du)) = (c_do, c_du) else {
@@ -1267,6 +1324,7 @@ fn r14_loi(lines: &[String], file_name: &str) -> Vec<(usize, String)> {
     let allow_stat_exempt = doc_domain(lines, None)
         .as_deref()
         .is_some_and(|d| R14_EXEMPT_STAT_DOMAINS.contains(&d));
+    let is_sdd2 = slug_at_least_sdd2(&ten);
     let mut cols = (2usize, None, None);
     let mut loi = Vec::new();
     for (line_no, line) in r14_section6_lines(lines) {
@@ -1282,7 +1340,7 @@ fn r14_loi(lines: &[String], file_name: &str) -> Vec<(usize, String)> {
             cols = r14_header_cols(line);
             continue;
         }
-        if let Some(msg) = check_r14_row(&r14_split_row(line), cols, allow_stat_exempt) {
+        if let Some(msg) = check_r14_row(&r14_split_row(line), cols, allow_stat_exempt, is_sdd2) {
             loi.push((line_no, msg));
         }
     }
@@ -1354,8 +1412,21 @@ fn is_diagnostic_artifact_path(rel: &str) -> bool {
     is_abs && (low.contains("/docs/tdq/artifacts/") || low.contains("/docs/tdq/bench/"))
 }
 
+fn is_tdq_workflow_path(rel: &str) -> bool {
+    if rel.is_empty() {
+        return false;
+    }
+    let low = normalize_posix_rel(rel).to_lowercase();
+    if low.starts_with("docs/tdq/") {
+        return true;
+    }
+    let bytes = low.as_bytes();
+    let is_abs = low.starts_with('/') || (bytes.len() >= 2 && bytes[1] == b':');
+    is_abs && low.contains("/docs/tdq/")
+}
+
 fn is_product_source_path(rel: &str) -> bool {
-    if rel.is_empty() || is_diagnostic_artifact_path(rel) {
+    if rel.is_empty() || is_diagnostic_artifact_path(rel) || is_tdq_workflow_path(rel) {
         return false;
     }
     let low = normalize_posix_rel(rel).to_lowercase();
@@ -1605,6 +1676,8 @@ fn match_anti2(text: &str) -> Option<&'static str> {
     static RE_TRUE: OnceLock<Regex> = OnceLock::new();
     static RE_EQ: OnceLock<Regex> = OnceLock::new();
     static RE_LEN: OnceLock<Regex> = OnceLock::new();
+    static RE_LEN_GT: OnceLock<Regex> = OnceLock::new();
+    static RE_BOOL: OnceLock<Regex> = OnceLock::new();
     static RE_EXISTS: OnceLock<Regex> = OnceLock::new();
     static RE_TP: OnceLock<Regex> = OnceLock::new();
     static RE_CONTENT: OnceLock<Regex> = OnceLock::new();
@@ -1628,6 +1701,12 @@ fn match_anti2(text: &str) -> Option<&'static str> {
     }
     if re_slot(&RE_LEN, r"\bassert\s+len\([^)]*\)\s*>=\s*0\b").is_match(text) {
         return Some("assert len(...) >= 0");
+    }
+    if re_slot(&RE_LEN_GT, r"\blen\([^)]*\)\s*>\s*-1\b").is_match(text) {
+        return Some("assert len(...) > -1");
+    }
+    if re_slot(&RE_BOOL, r"\bassert\s*\(?\s*bool\s*\(").is_match(text) {
+        return Some("assert bool(");
     }
     if !content_re.is_match(text) {
         if re_slot(&RE_EXISTS, r"\bos\.path\.exists\s*\(").is_match(text) {
@@ -2170,8 +2249,10 @@ fn r16_line_allowed(lines: &[String], idx: usize) -> bool {
     })
 }
 
-fn r16_has_line_ref(text: &str) -> bool {
+fn r16_has_line_ref(text: &str, is_sdd2: bool) -> bool {
     static RE_EXT: OnceLock<Regex> = OnceLock::new();
+    static RE_URL: OnceLock<Regex> = OnceLock::new();
+    static RE_SLASH: OnceLock<Regex> = OnceLock::new();
     static RE_BARE: OnceLock<Regex> = OnceLock::new();
     let ext_re = re_slot(
         &RE_EXT,
@@ -2180,6 +2261,14 @@ fn r16_has_line_ref(text: &str) -> bool {
     if ext_re.is_match(text) {
         return true;
     }
+    if is_sdd2 {
+        let no_urls = re_slot(&RE_URL, r"(?i)(?:https?|file)://\S+").replace_all(text, " ");
+        let slash_re = re_slot(&RE_SLASH, r"[\w.-]+/[\w./-]+:\d+\b");
+        return find_with_bounds(slash_re, &no_urls, |s, st, _| {
+            !prev_char(s, st).is_some_and(|c| c == ':' || c == '/' || is_word_char(c))
+        })
+        .is_some();
+    }
     let bare_re = re_slot(&RE_BARE, r":\d+\b");
     find_with_bounds(bare_re, text, |s, st, _| {
         prev_char(s, st).is_none_or(|c| c.is_whitespace() || matches!(c, '(' | '[' | '`' | '\'' | '"'))
@@ -2187,7 +2276,7 @@ fn r16_has_line_ref(text: &str) -> bool {
     .is_some()
 }
 
-fn r16_check_callout(lines: &[String], start_idx: usize, body: &str, loi: &mut Vec<(usize, String)>) {
+fn r16_check_callout(lines: &[String], start_idx: usize, body: &str, loi: &mut Vec<(usize, String)>, is_sdd2: bool) {
     static RE_PATH: OnceLock<Regex> = OnceLock::new();
     if r16_line_allowed(lines, start_idx) {
         return;
@@ -2209,10 +2298,11 @@ fn r16_check_callout(lines: &[String], start_idx: usize, body: &str, loi: &mut V
             loi.push((line_no, format!("summary callout sentence has {} words (> 35) — split it", s_count)));
         }
     }
+    let max_bt: usize = if is_sdd2 { 3 } else { 6 };
     let bt_pairs = re_inline_code().find_iter(&clean_body).count();
-    if bt_pairs * 100 > 6 * word_count {
+    if bt_pairs * 100 > max_bt * word_count {
         let rate = (bt_pairs as f64) * 100.0 / (word_count as f64);
-        loi.push((line_no, format!("summary callout backtick density {}/{}w ({:.1}/100w > 6/100w)", bt_pairs, word_count, rate)));
+        loi.push((line_no, format!("summary callout backtick density {}/{}w ({:.1}/100w > {}/100w)", bt_pairs, word_count, rate, max_bt)));
     }
     let path_re = re_slot(&RE_PATH, r"[A-Za-z0-9_.-]+(?:[/\\][A-Za-z0-9_.-]+)+\.[A-Za-z][A-Za-z0-9]{0,7}");
     if find_with_bounds(path_re, &clean_body, |s, st, en| {
@@ -2221,7 +2311,7 @@ fn r16_check_callout(lines: &[String], start_idx: usize, body: &str, loi: &mut V
     }).is_some() {
         loi.push((line_no, "summary callout contains raw file path — move paths to Layer 2".to_string()));
     }
-    if r16_has_line_ref(&clean_body) {
+    if r16_has_line_ref(&clean_body, is_sdd2) {
         loi.push((line_no, "summary callout contains raw `:line` reference — move references to Layer 2".to_string()));
     }
 }
@@ -2279,7 +2369,7 @@ fn r16_loi(lines: &[String], file_path: &str) -> Vec<(usize, String)> {
                 loi.push((1, "missing Layer-1 summary callout `> **Tóm tắt dễ hiểu:**`".to_string()));
             }
         }
-        Some((st, body)) => r16_check_callout(lines, st, &body, &mut loi),
+        Some((st, body)) => r16_check_callout(lines, st, &body, &mut loi, slug_at_least_sdd2(file_path)),
     }
     let meta_dot_re = re_slot(
         &RE_META_DOT,
@@ -2772,9 +2862,10 @@ fn r18_fenced_and_clean(lines: &[String]) -> (Vec<bool>, Vec<String>) {
     (fenced_flags, clean_lines)
 }
 
-fn r18_zone1_indices(clean_lines: &[String], fenced: &[bool], kind: &str) -> (usize, Vec<usize>) {
+fn r18_zone1_indices(clean_lines: &[String], fenced: &[bool], kind: &str, allow_s1_zone2: bool) -> (usize, Vec<usize>) {
     static RE_L2_REP: OnceLock<Regex> = OnceLock::new();
     static RE_SPEC_H2: OnceLock<Regex> = OnceLock::new();
+    static RE_SPEC_SDD2_H2: OnceLock<Regex> = OnceLock::new();
     static RE_PLAN_H2: OnceLock<Regex> = OnceLock::new();
     if kind == "reports" {
         let l2_re = re_slot(
@@ -2792,7 +2883,11 @@ fn r18_zone1_indices(clean_lines: &[String], fenced: &[bool], kind: &str) -> (us
         return (stop, indices);
     }
     let h2_re = if kind == "spec" {
-        re_slot(&RE_SPEC_H2, r"(?i)^##\s+(?:1(?:\.|\s|$)|2c(?:\.|\s|$)|3d(?:\.|\s|$))")
+        if allow_s1_zone2 {
+            re_slot(&RE_SPEC_SDD2_H2, r"(?i)^##\s+(?:2c(?:\.|\s|$)|3d(?:\.|\s|$))")
+        } else {
+            re_slot(&RE_SPEC_H2, r"(?i)^##\s+(?:1(?:\.|\s|$)|2c(?:\.|\s|$)|3d(?:\.|\s|$))")
+        }
     } else {
         re_slot(&RE_PLAN_H2, r"(?i)^##\s+(?:thiết\s+kế\s+trước\s+vs\s+sau|trước\s+vs\s+sau|before\s+(?:vs\.?|&)\s+after)\b")
     };
@@ -2861,22 +2956,45 @@ fn r18_check_raw_tech(text: &str, line_no: usize, loi: &mut Vec<(usize, String)>
     }
 }
 
+fn r18_has_concrete_metric(sentence: &str) -> bool {
+    static RE_METRIC: OnceLock<Regex> = OnceLock::new();
+    static RE_CHANGE: OnceLock<Regex> = OnceLock::new();
+    static RE_CMP: OnceLock<Regex> = OnceLock::new();
+    let metric_re = re_slot(
+        &RE_METRIC,
+        r"\d+(?:[.,]\d+)?\s*(?:[a-z]+\s+)?(?:MB|GB|KB|B|(?i:ms|s|sec|giây|phút|min|hours?|giờ|%|bytes?|tok(?:ens?)?|lines?|dòng|ký\s+tự|chars?|lỗi|bugs?|errors?|tests?|files?|tệp|tasks?|rows?|hàng|cases?|ca|lần|rps|qps|fps|mbps))",
+    );
+    let metric_hit = find_with_bounds(metric_re, sentence, |s, st, en| {
+        !prev_char(s, st).is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '.')
+            && !next_char(s, en).is_some_and(is_word_char)
+    })
+    .is_some();
+    if metric_hit {
+        return true;
+    }
+    let change_re = re_slot(
+        &RE_CHANGE,
+        r"(?i)\d+(?:[.,]\d+)?\s*(?:/|->|→|\bto\b|\bđến\b|\bxuống\b|\blên\b)\s*\d+",
+    );
+    let change_hit = find_with_bounds(change_re, sentence, |s, st, _| {
+        !prev_char(s, st).is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '.')
+    })
+    .is_some();
+    change_hit || re_slot(&RE_CMP, r"(?:<=|>=|≤|≥)\s*\d+").is_match(sentence)
+}
+
 fn r18_check_callout_vague(lines: &[String], start_idx: usize, raw_body: &str, loi: &mut Vec<(usize, String)>) {
     static RE_MD: OnceLock<Regex> = OnceLock::new();
-    static RE_NUM: OnceLock<Regex> = OnceLock::new();
     static RE_VAGUE: OnceLock<Vec<(&'static str, Regex)>> = OnceLock::new();
     if r18_line_allowed(lines, start_idx) { return; }
     let md_re = re_slot(&RE_MD, r"!?\[([^\]]*)\]\([^)]*\)");
     let plain = md_re.replace_all(raw_body, "$1").replace('`', "");
-    let num_re = re_slot(&RE_NUM, r"\d+");
     let vague_list = RE_VAGUE.get_or_init(|| {
         R18_VAGUE_PHRASES.iter().map(|&p| (p, Regex::new(&format!("(?i){}", regex::escape(p))).expect("vague"))).collect()
     });
     let mut seen = HashSet::new();
     for sentence in split_r18_sentences(&plain) {
-        if find_with_bounds(num_re, sentence, |s, st, _| {
-            !prev_char(s, st).is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '.')
-        }).is_some() {
+        if r18_has_concrete_metric(sentence) {
             continue;
         }
         for (phrase, rx) in vague_list {
@@ -2971,8 +3089,16 @@ fn r18_loi(lines: &[String], file_path: &str) -> Vec<(usize, String)> {
     static RE_MD: OnceLock<Regex> = OnceLock::new();
     let Some(kind) = r18_doc_kind(file_path, lines) else { return Vec::new(); };
     let (fenced, clean) = r18_fenced_and_clean(lines);
-    let (stop, indices) = r18_zone1_indices(&clean, &fenced, kind);
+    let (stop, mut indices) = r18_zone1_indices(&clean, &fenced, kind, false);
     let callout = r18_extract_callout(&clean, &fenced, stop);
+    if kind == "spec" && slug_at_least_sdd2(file_path) {
+        let has_clean_callout = callout
+            .as_ref()
+            .is_some_and(|(_, b, _)| !b.replace('`', "").trim().is_empty());
+        if has_clean_callout {
+            indices = r18_zone1_indices(&clean, &fenced, kind, true).1;
+        }
+    }
     let mut loi = Vec::new();
     if let Some((st, ref body, _)) = callout {
         r18_check_callout_vague(lines, st, body, &mut loi);
@@ -3199,10 +3325,47 @@ fn r19_allows_domain_grounding(lines: &[String], fenced: &[bool]) -> bool {
         .is_some_and(|d| !PRODUCT_UI_R19_DOMAINS.contains(&d))
 }
 
+fn r19_requires_ux_audit(lines: &[String], file_path: &str) -> bool {
+    if file_path.is_empty() || !slug_at_least_sdd2(file_path) || is_investigate_doc(lines, None) {
+        return false;
+    }
+    if doc_domain(lines, None)
+        .as_deref()
+        .is_some_and(|d| !SOFTWARE_R20_DOMAINS.contains(&d))
+    {
+        return false;
+    }
+    parse_spec_1c_slices(lines)
+        .and_then(|s| s.archetype)
+        .is_some_and(|a| matches!(a, "A2" | "A4"))
+}
+
+fn r19_check_1b_missing(
+    sec_start: usize,
+    lines: &[String],
+    file_path: &str,
+    counts: (bool, bool, bool, bool, usize),
+    loi: &mut Vec<(usize, String)>,
+) {
+    let (allow_grounding, seen_res, seen_int, seen_ux, grounding_count) = counts;
+    if !allow_grounding || grounding_count < 2 {
+        if !seen_res {
+            loi.push((sec_start + 1, "\u{00a7}1b roadmap table missing `Research` row".to_string()));
+        }
+        if !seen_int && (!allow_grounding || grounding_count == 0) {
+            loi.push((sec_start + 1, "\u{00a7}1b roadmap table missing `Interview` row".to_string()));
+        }
+    }
+    if r19_requires_ux_audit(lines, file_path) && !seen_ux {
+        loi.push((sec_start + 1, "\u{00a7}1b roadmap table missing `PRE-SPEC-UX-AUDIT` row".to_string()));
+    }
+}
+
 fn r19_check_1b(lines: &[String], clean_lines: &[String], fenced: &[bool], loi: &mut Vec<(usize, String)>, file_path: &str) {
     static RE_1B: OnceLock<Regex> = OnceLock::new();
     static RE_RES: OnceLock<Regex> = OnceLock::new();
     static RE_INT: OnceLock<Regex> = OnceLock::new();
+    static RE_UX: OnceLock<Regex> = OnceLock::new();
     static RE_GRD: OnceLock<Regex> = OnceLock::new();
     let Some((sec_start, sec_end)) = r19_find_h2_section(clean_lines, fenced, re_slot(&RE_1B, r"(?i)^##\s+1b(?:\.|\s|$)")) else {
         loi.push((1, "spec missing required `\u{00a7}1b` (`## 1b.`) roadmap section".to_string()));
@@ -3213,8 +3376,9 @@ fn r19_check_1b(lines: &[String], clean_lines: &[String], fenced: &[bool], loi: 
     }
     let allow_grounding = r19_allows_domain_grounding(lines, fenced);
     let (res_re, int_re) = (re_slot(&RE_RES, r"(?i)^research(?:\s+web)?$"), re_slot(&RE_INT, r"(?i)^interview$"));
+    let ux_re = re_slot(&RE_UX, r"(?i)^pre[-\s]?spec[-\s]?ux[-\s]?audit$");
     let grd_re = re_slot(&RE_GRD, r"(?i)^(?:dataset\s+audit|source\s+triangulation|threat\s+(?:scope|model)|baseline\s+run)$");
-    let (mut seen_research, mut seen_interview, mut grounding_count) = (false, false, 0usize);
+    let (mut seen_res, mut seen_int, mut seen_ux, mut grounding_count) = (false, false, false, 0usize);
     for idx in (sec_start + 1)..sec_end {
         let stripped = clean_lines[idx].trim();
         if fenced[idx] || !stripped.starts_with('|') { continue; }
@@ -3223,23 +3387,21 @@ fn r19_check_1b(lines: &[String], clean_lines: &[String], fenced: &[bool], loi: 
         let col0_owned = cells[0].replace('*', "");
         let col0 = col0_owned.trim_matches(|c: char| c == '`' || c == ' ').trim();
         if res_re.is_match(col0) {
-            seen_research = true;
+            seen_res = true;
             r19_validate_1b_row("Research", idx, &cells, lines, fenced, loi);
         } else if int_re.is_match(col0) {
-            seen_interview = true;
+            seen_int = true;
             r19_validate_1b_row("Interview", idx, &cells, lines, fenced, loi);
             r19_crosscheck_brief_interview(idx, &cells, lines, file_path, loi);
+        } else if ux_re.is_match(col0) {
+            seen_ux = true;
+            r19_validate_1b_row("PRE-SPEC-UX-AUDIT", idx, &cells, lines, fenced, loi);
         } else if allow_grounding && grd_re.is_match(col0) {
             grounding_count += 1;
             r19_validate_1b_row(col0, idx, &cells, lines, fenced, loi);
         }
     }
-    if !allow_grounding || grounding_count < 2 {
-        if !seen_research { loi.push((sec_start + 1, "\u{00a7}1b roadmap table missing `Research` row".to_string())); }
-        if !seen_interview && (!allow_grounding || grounding_count == 0) {
-            loi.push((sec_start + 1, "\u{00a7}1b roadmap table missing `Interview` row".to_string()));
-        }
-    }
+    r19_check_1b_missing(sec_start, lines, file_path, (allow_grounding, seen_res, seen_int, seen_ux, grounding_count), loi);
 }
 
 fn r19_is_empty_7_line(clean_line: &str) -> bool {
@@ -3325,6 +3487,7 @@ struct R20Slice {
     raw_status: String,
     status: R20Status,
     reason: String,
+    oracle: String,
     ref_col: String,
 }
 
@@ -3377,6 +3540,40 @@ fn r20_status_kind(raw: &str) -> R20Status {
     }
 }
 
+fn r20_1c_col_map(cells: &[String]) -> (Option<usize>, Option<usize>) {
+    let lows: Vec<String> = cells.iter().map(|c| c.trim().to_lowercase()).collect();
+    let oracle_idx = lows.iter().position(|c| c.contains("oracle"));
+    let ref_idx = lows
+        .iter()
+        .position(|c| c.contains("đối chiếu") || c.contains("doi chieu") || c.contains("ref") || c.contains("§2"));
+    (oracle_idx, ref_idx)
+}
+
+fn r20_build_slice(idx: usize, cells: &[String], oracle_idx: Option<usize>, ref_idx: Option<usize>) -> R20Slice {
+    let sid = cells[0].replace('*', "").trim_matches(|c: char| c == '`' || c == ' ').trim().to_uppercase();
+    let title = cells.get(1).map(|s| s.trim().to_string()).unwrap_or_default();
+    let raw_st = cells.get(2).map(|s| s.replace('*', "")).unwrap_or_default().trim_matches(|c: char| c == '`' || c == ' ').trim().to_string();
+    let reason = cells.get(3).map(|s| s.trim().to_string()).unwrap_or_default();
+    let oracle = if let Some(oi) = oracle_idx {
+        cells.get(oi).map(|s| s.trim().to_string()).unwrap_or_default()
+    } else if cells.len() >= 6 {
+        cells[4].trim().to_string()
+    } else {
+        String::new()
+    };
+    let ref_col = if let Some(ri) = ref_idx {
+        cells.get(ri).map(|s| s.trim().to_string()).unwrap_or_default()
+    } else if cells.len() >= 6 {
+        cells[5].trim().to_string()
+    } else if oracle_idx.is_none() && cells.len() >= 5 {
+        cells[4].trim().to_string()
+    } else {
+        String::new()
+    };
+    let status = r20_status_kind(&raw_st);
+    R20Slice { idx, id: sid, title, raw_status: raw_st, status, reason, oracle, ref_col }
+}
+
 fn parse_spec_1c_slices(lines: &[String]) -> Option<Spec1cSummary> {
     static RE_1C: OnceLock<Regex> = OnceLock::new();
     static RE_ARCH: OnceLock<Regex> = OnceLock::new();
@@ -3385,7 +3582,7 @@ fn parse_spec_1c_slices(lines: &[String]) -> Option<Spec1cSummary> {
     let (sec_start, sec_end) = r19_find_h2_section(&clean_lines, &fenced, re_slot(&RE_1C, r"(?i)^##\s+1c(?:\.|\s|$)"))?;
     let arch_re = re_slot(&RE_ARCH, r"(?i)^(?:[-*]\s+)?(?:\*\*)?archetype(?:\*\*)?\s*:\s*(.+)$");
     let sep_re = re_slot(&RE_SEP, r"^\s*\|?\s*:?-{3,}");
-    let (mut archetype, mut slices) = (None, Vec::new());
+    let (mut archetype, mut oracle_idx, mut ref_idx, mut slices) = (None, None, None, Vec::new());
     for idx in (sec_start + 1)..sec_end {
         if fenced[idx] { continue; }
         let stripped = clean_lines[idx].trim();
@@ -3401,14 +3598,11 @@ fn parse_spec_1c_slices(lines: &[String]) -> Option<Spec1cSummary> {
         if cells.is_empty() || cells[0].chars().all(|c| matches!(c, '-' | ':' | ' ')) { continue; }
         let nxt = clean_lines.get(idx + 1).map(String::as_str).unwrap_or("");
         let h0 = cells[0].trim_matches(|c: char| matches!(c, '`' | '*' | ' ')).to_lowercase();
-        if sep_re.is_match(nxt) || matches!(h0.as_str(), "id" | "#" | "mã") { continue; }
-        let sid = cells[0].replace('*', "").trim_matches(|c: char| c == '`' || c == ' ').trim().to_uppercase();
-        let title = cells.get(1).map(|s| s.trim().to_string()).unwrap_or_default();
-        let raw_st = cells.get(2).map(|s| s.replace('*', "")).unwrap_or_default().trim_matches(|c: char| c == '`' || c == ' ').trim().to_string();
-        let reason = cells.get(3).map(|s| s.trim().to_string()).unwrap_or_default();
-        let ref_col = cells.get(4).map(|s| s.trim().to_string()).unwrap_or_default();
-        let status = r20_status_kind(&raw_st);
-        slices.push(R20Slice { idx, id: sid, title, raw_status: raw_st, status, reason, ref_col });
+        if sep_re.is_match(nxt) || matches!(h0.as_str(), "id" | "#" | "mã") {
+            (oracle_idx, ref_idx) = r20_1c_col_map(&cells);
+            continue;
+        }
+        slices.push(r20_build_slice(idx, &cells, oracle_idx, ref_idx));
     }
     Some(Spec1cSummary { sec_start, sec_end, archetype, slices })
 }
@@ -3567,6 +3761,34 @@ fn r20_check_counts_and_safety(summary: &Spec1cSummary, lines: &[String], clean_
     }
 }
 
+fn r20_check_sdd2_ears_oracle(summary: &Spec1cSummary, file_path: &str, loi: &mut Vec<(usize, String)>) {
+    static RE_EARS: OnceLock<Regex> = OnceLock::new();
+    static RE_ORACLE: OnceLock<Regex> = OnceLock::new();
+    let Some(arch) = summary.archetype else { return; };
+    if !slug_at_least_sdd2(file_path) || !matches!(arch, "A2" | "A4") {
+        return;
+    }
+    let inc_rows: Vec<&R20Slice> = summary.slices.iter().filter(|s| s.status == R20Status::Included).collect();
+    if inc_rows.is_empty() {
+        return;
+    }
+    let ears_re = re_slot(&RE_EARS, r"(?i)(?:\b(?:if|while)\b|\bnếu(?:\s+lỗi)?\b|\bkhi\s+đang\b)");
+    let oracle_re = re_slot(&RE_ORACLE, r"(?i)\b(?:example[-_\s]?gwt|property|metric)\b");
+    let ok = inc_rows.iter().any(|r| {
+        ears_re.is_match(&format!("{} {}", r.title, r.reason))
+            && oracle_re.is_match(&format!("{} {}", r.oracle, r.reason))
+    });
+    if !ok {
+        loi.push((
+            summary.sec_start + 1,
+            format!(
+                "R20-7: Archetype {} (>= {}) requires >= 1 INCLUDED row with IF/NẾU or WHILE/KHI ĐANG EARS clause and Oracle tag (Example-GWT/Property/Metric)",
+                arch, SDD2_MOC
+            ),
+        ));
+    }
+}
+
 fn r20_loi(lines: &[String], file_path: &str) -> Vec<(usize, String)> {
     let (fenced, clean_lines) = r18_fenced_and_clean(lines);
     if !r20_in_scope(file_path, lines, &clean_lines, &fenced) || r20_has_file_waiver(lines, &fenced) {
@@ -3578,6 +3800,7 @@ fn r20_loi(lines: &[String], file_path: &str) -> Vec<(usize, String)> {
     let mut loi = Vec::new();
     r20_check_rows(&summary, &mut loi);
     r20_check_counts_and_safety(&summary, lines, &clean_lines, &fenced, &mut loi);
+    r20_check_sdd2_ears_oracle(&summary, file_path, &mut loi);
     loi
 }
 
@@ -3938,26 +4161,75 @@ fn lint_doc(doc: &Doc) -> Vec<String> {
     out
 }
 
+fn mask_inline_code_keep_len(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0usize;
+    for m in re_inline_code().find_iter(text) {
+        out.push_str(&text[last..m.start()]);
+        out.extend(std::iter::repeat_n(' ', m.end() - m.start()));
+        last = m.end();
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+fn extract_contract_fields(text: &str, fields: &mut HashSet<&'static str>) {
+    static RE_CF: OnceLock<Regex> = OnceLock::new();
+    let cf_re = re_slot(&RE_CF, r"(?:^|[|])\s*(?:[-*]\s*)?(Để|Ra|Kiểm|Không dùng cho)\s*:");
+    let masked = mask_inline_code_keep_len(text);
+    let hits: Vec<(usize, usize, &'static str)> = cf_re
+        .captures_iter(&masked)
+        .filter_map(|cap| {
+            let full = cap.get(0)?;
+            let key = CONTRACT_FIELDS.iter().copied().find(|&k| k == &cap[1])?;
+            Some((full.start(), full.end(), key))
+        })
+        .collect();
+    for (pos, &(_, val_start, key)) in hits.iter().enumerate() {
+        let mut val_end = text.len();
+        if let Some(&(next_start, _, _)) = hits.get(pos + 1) {
+            val_end = val_end.min(next_start);
+        }
+        if let Some(rel_pipe) = masked[val_start..].find('|') {
+            val_end = val_end.min(val_start + rel_pipe);
+        }
+        if val_start <= val_end && !text[val_start..val_end].trim().is_empty() {
+            fields.insert(key);
+        }
+    }
+}
+
+fn parse_dung_header(rest: &str) -> (String, &str) {
+    static RE_SPLIT: OnceLock<Regex> = OnceLock::new();
+    let split_re = re_slot(&RE_SPLIT, r"(?:\s*[—–]\s*|\s+)(Để|Ra|Kiểm|Không dùng cho)\s*:");
+    let (head_raw, tail) = if let Some(cap) = split_re.captures(rest) {
+        let full = cap.get(0).unwrap();
+        let key = cap.get(1).unwrap();
+        (rest[..full.start()].trim(), rest[key.start()..].trim())
+    } else {
+        (rest.trim(), "")
+    };
+    let head = head_raw.strip_suffix("(mcp)").map_or(head_raw, str::trim);
+    (head.trim_matches(|c| c == '`' || c == '*').to_string(), tail)
+}
+
 fn plan_contracts(lines: &[String]) -> HashMap<String, (usize, HashSet<&'static str>)> {
     let mut blocks = HashMap::new();
     for (i, line) in lines.iter().enumerate() {
         let stripped = line.trim();
         let Some(rest) = stripped.strip_prefix("- Dùng:") else { continue };
-        let mut name = rest.trim();
-        if let Some(trimmed) = name.strip_suffix("(mcp)") {
-            name = trimmed.trim();
-        }
-        let clean_name = name.trim_matches(|c| c == '`' || c == '*').to_string();
+        let (clean_name, inline_tail) = parse_dung_header(rest.trim());
         let mut fields = HashSet::new();
+        if !inline_tail.is_empty() {
+            extract_contract_fields(inline_tail, &mut fields);
+        }
         let end = (i + 1 + CONTRACT_SCAN).min(lines.len());
         for body_line in &lines[i + 1..end] {
             let body = body_line.trim();
-            if body.starts_with("- Dùng:") { break; }
-            for &field in CONTRACT_FIELDS {
-                if body.starts_with(&format!("- {}:", field)) {
-                    fields.insert(field);
-                }
+            if body.starts_with("- Dùng:") || re_heading().is_match(body) || re_r15_task().is_match(body) {
+                break;
             }
+            extract_contract_fields(body, &mut fields);
         }
         if !clean_name.is_empty() {
             blocks.entry(clean_name).or_insert((i, fields));
@@ -4433,5 +4705,60 @@ mod tests {
             "## Hỏi đáp\n- Q1: Which workflow mode and swarm branch for this spec? -> main\n", // i18n-allow
         ).lines().map(str::to_string).collect();
         assert!(!check_brief_r21_lines(&meta_spec_qa, p, true).is_empty());
+    }
+
+    #[test]
+    fn test_sdd2_m7_r14_r15_r16_r18_rules() {
+        assert_eq!(SDD2_MOC, "2026-12-14-0000");
+        assert!(match_anti2("assert bool(x)").is_some());
+        assert!(match_anti2("assert len(items) > -1").is_some());
+        assert!(is_product_source_path("scripts/deploy.sh"));
+        assert!(is_product_source_path("db/schema.sql"));
+        assert!(is_product_source_path("web/App.svelte"));
+        assert!(is_product_source_path("mobile/Main.kt"));
+        assert!(!is_product_source_path("docs/tdq/reports/2026-12-14-0000-r.html"));
+
+        let sdd2_spec = "docs/tdq/spec/2026-12-14-0100-demo.md";
+        assert!(!r16_has_line_ref("Listening on port :8080 cleanly", true));
+        assert!(r16_has_line_ref("See src/app.py:42 cleanly", true));
+        let r16_dense: Vec<String> = "# Spec\n> **Plain summary:** `a` `b` `c` `d` across twenty words total here now.\n".lines().map(str::to_string).collect();
+        assert!(!r16_loi(&r16_dense, sdd2_spec).is_empty());
+
+        let r18_vague: Vec<String> = "# Spec\n> **Tóm tắt dễ hiểu:** Đợt 2 còn vài lỗi cần xử lý thêm.\n## 1. Mục tiêu\nChạm `scripts/a.py`.\n".lines().map(str::to_string).collect(); // i18n-allow
+        let r18_msgs = r18_loi(&r18_vague, sdd2_spec);
+        assert!(r18_msgs.iter().any(|(_, m)| m.contains("vague boilerplate phrase")), "r18_msgs={:?}", r18_msgs);
+        assert!(!r18_msgs.iter().any(|(_, m)| m.contains("backtick") || m.contains("line")));
+
+        let r14_ok: Vec<String> = "## 6. Nghiệm thu\n| ID | Hạng mục | Tiêu chí đạt | Đo trước | Dự phòng nếu trượt |\n|---|---|---|---|---|\n| Q1 | [INV] Đủ hàng | >= 2 bảng liên kết | | |\n".lines().map(str::to_string).collect(); // i18n-allow
+        assert!(r14_loi(&r14_ok, sdd2_spec).is_empty());
+        let r14_bad: Vec<String> = "## 6. Nghiệm thu\n| ID | Hạng mục | Tiêu chí đạt | Đo trước | Dự phòng nếu trượt |\n|---|---|---|---|---|\n| Q1 | Độ trễ | <= 250 ms | | |\n".lines().map(str::to_string).collect(); // i18n-allow
+        assert!(!r14_loi(&r14_bad, sdd2_spec).is_empty());
+    }
+
+    #[test]
+    fn test_sdd2_m7_r19_r20_and_compact_contract() {
+        let sdd2_spec = "docs/tdq/spec/2026-12-14-0100-demo.md";
+        let miss_ux: Vec<String> = "# Spec\nDomain: code-build\nWork kind: build\n## 1b. Pre-Spec\n| Bước | Chạy? | Vì sao |\n|---|---|---|\n| Research web | BỎ | Known |\n| Interview | BỎ | Clear |\n## 1c. MVP\nArchetype: A2\n".lines().map(str::to_string).collect(); // i18n-allow
+        assert!(r19_loi(&miss_ux, sdd2_spec).iter().any(|(_, m)| m.contains("PRE-SPEC-UX-AUDIT")));
+
+        let bad_1c: Vec<String> = "# Spec\nDomain: code-build\nWork kind: build\n## 1c. MVP\nArchetype: A2\n| ID | Slice | Status | Tiêu chí EARS | Oracle | Ref |\n|---|---|---|---|---|---|\n| M1 | Control | INCLUDED | Luôn giữ log sạch | Tự kiểm | §2#1 |\n| M2 | Watchdog safety | INCLUDED | Luôn bật watchdog | Tự kiểm | §2#2 |\n| M3 | Telemetry | DEFERRED | Backlog P2 | Deferred | - |\n".lines().map(str::to_string).collect(); // i18n-allow
+        let r20_errs = r20_loi(&bad_1c, sdd2_spec);
+        assert!(r20_errs.iter().any(|(_, m)| m.contains("R20-7")), "r20_errs={:?}", r20_errs);
+
+        let good_1c: Vec<String> = "# Spec\nDomain: code-build\nWork kind: build\n## 1c. MVP\nArchetype: A2\n| ID | Slice | Status | Tiêu chí EARS | Oracle | Ref |\n|---|---|---|---|---|---|\n| M1 | Control loop | INCLUDED | KHI lệnh tới -> PHẢI xử lý | Property: monotonic | §2#1 |\n| M2 | Watchdog & E-Stop | INCLUDED | NẾU LỖI timeout -> PHẢI về safe-zero | Example-GWT: timeout forces safe-zero | §2#2 |\n| M3 | Telemetry | DEFERRED | Backlog P2 | Deferred | - |\n".lines().map(str::to_string).collect(); // i18n-allow
+        assert_eq!(r20_loi(&good_1c, sdd2_spec), Vec::new());
+
+        let compact_plan: Vec<String> = concat!(
+            "### 1. Task\n",
+            "- Dùng: tdq-code — Để: implement rule | Ra: clean code | Kiểm: cargo test\n",
+            "  Không dùng cho: out-of-scope refactor\n",
+            "- Dùng: tdq-plan — Để: plan\n",
+        ).lines().map(str::to_string).collect();
+        let contracts = plan_contracts(&compact_plan);
+        assert_eq!(contracts.len(), 2);
+        let (_, code_fields) = contracts.get("tdq-code").expect("tdq-code contract");
+        assert_eq!(code_fields.len(), 4);
+        let (_, plan_fields) = contracts.get("tdq-plan").expect("tdq-plan contract");
+        assert_eq!(plan_fields.len(), 1);
     }
 }
