@@ -21,7 +21,7 @@
 1. Classify **1 Primary Archetype** (+ max `1` Secondary for hybrids) from `A1..A5` below.
 2. Trace **User Story Backbone** (`Entry -> Core -> Manage -> Recover -> Ops`), **Service Blueprint** (Frontstage UI vs Backstage queues/WAL/watchdogs vs Support systems), and **Breadboard** (`Places -> Affordances -> Connections`, `0` dead ends).
 3. Probe **SVPG 4 Big Risks** (Value, Usability, Feasibility, Viability), **Rabbit Holes** (hidden failure traps and default patches), and **Day-2 Ops** (logging, retention GC, alerts, rollback).
-4. Score additions with `[Impact: H/M/L | Effort: S/M/L | Risk: H/M/L]` and triage into the **3-Bucket Pitch**. Surface the 3-5 line **B3 Mirror** in plain chat, then present contrastive trade-offs (`1` line Pro + `1` line Risk + `1` concrete Example) via `<agent-embed>` + Visual Markdown cards (never call `ask_question`).
+4. Score additions with `[Impact: H/M/L | Effort: S/M/L | Risk: H/M/L]` and triage into the **3-Bucket Pitch**. Surface the 3-5 line **B3 Mirror** in plain chat, then present contrastive trade-offs (`1` line Pro + `1` line Risk + `1` concrete Example) in **100% Pure Visual Markdown Tables (`2B` Only — `0` `<agent-embed>` interview widgets; never call `ask_question`)**.
 
 ### 3. Five Software Archetypes (`A1..A5`) & Core Safety Dimensions (`R20-6`)
 

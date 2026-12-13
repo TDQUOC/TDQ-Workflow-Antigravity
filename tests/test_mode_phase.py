@@ -114,7 +114,17 @@ class ApproveFlowTest(unittest.TestCase):
         self.cwd = self.tmp.name
         self.addCleanup(self.tmp.cleanup)
         run(self.cwd, "init", "2026-08-13-0900-thu-mode", "full")
+        spec_p = os.path.join(self.cwd, "docs", "tdq", "spec", "2026-08-13-0900-thu-mode.md")
+        plan_p = os.path.join(self.cwd, "docs", "tdq", "plan", "2026-08-13-0900-thu-mode.md")
+        os.makedirs(os.path.dirname(spec_p), exist_ok=True)
+        os.makedirs(os.path.dirname(plan_p), exist_ok=True)
+        with open(spec_p, "w", encoding="utf-8") as f:
+            f.write("# SPEC\n\n## 1. Goal\nTest mode phase.\n")
+        with open(plan_p, "w", encoding="utf-8") as f:
+            f.write("# PLAN\n\n- [ ] **T1.1** demo — Test: `python3 -m unittest`\n")
+        run(self.cwd, "set", "spec_file=docs/tdq/spec/2026-08-13-0900-thu-mode.md")
         run(self.cwd, "approve", "spec", "--by", "duyệt spec")
+        run(self.cwd, "set", "plan_file=docs/tdq/plan/2026-08-13-0900-thu-mode.md")
 
     def test_approve_plan_without_mode_stops_at_mode_phase(self):
         rc, _ = run(self.cwd, "approve", "plan", "--by", "duyệt plan")
@@ -185,7 +195,17 @@ class ApproveFlowTest(unittest.TestCase):
         with open(plan_abs, "w", encoding="utf-8") as f:
             f.write("# PLAN\n\nMode thực thi: <main|subagent> — choose later\n")
         run(self.cwd, "init", "2026-08-13-0900-thu-mode", "full")
+        spec_p = os.path.join(self.cwd, "docs", "tdq", "spec", "2026-08-13-0900-thu-mode.md")
+        plan_p = os.path.join(self.cwd, "docs", "tdq", "plan", "2026-08-13-0900-thu-mode.md")
+        os.makedirs(os.path.dirname(spec_p), exist_ok=True)
+        os.makedirs(os.path.dirname(plan_p), exist_ok=True)
+        with open(spec_p, "w", encoding="utf-8") as f:
+            f.write("# SPEC\n\n## 1. Goal\nTest mode phase.\n")
+        with open(plan_p, "w", encoding="utf-8") as f:
+            f.write("# PLAN\n\n- [ ] **T1.1** demo — Test: `python3 -m unittest`\n")
+        run(self.cwd, "set", "spec_file=docs/tdq/spec/2026-08-13-0900-thu-mode.md")
         run(self.cwd, "approve", "spec", "--by", "duyệt spec")
+        run(self.cwd, "set", "plan_file=docs/tdq/plan/2026-08-13-0900-thu-mode.md")
         run(self.cwd, "set", f"plan_file={plan_rel}")
         rc, _ = run(self.cwd, "approve", "plan", "--by", "duyệt plan")
         self.assertEqual(rc, 0)
@@ -197,7 +217,17 @@ class ApproveFlowTest(unittest.TestCase):
         with open(plan_abs, "w", encoding="utf-8") as f:
             f.write("# PLAN\n\nMode thực thi: subagent — parallel tasks\n")
         run(self.cwd, "init", "2026-08-13-0900-thu-mode", "full")
+        spec_p = os.path.join(self.cwd, "docs", "tdq", "spec", "2026-08-13-0900-thu-mode.md")
+        plan_p = os.path.join(self.cwd, "docs", "tdq", "plan", "2026-08-13-0900-thu-mode.md")
+        os.makedirs(os.path.dirname(spec_p), exist_ok=True)
+        os.makedirs(os.path.dirname(plan_p), exist_ok=True)
+        with open(spec_p, "w", encoding="utf-8") as f:
+            f.write("# SPEC\n\n## 1. Goal\nTest mode phase.\n")
+        with open(plan_p, "w", encoding="utf-8") as f:
+            f.write("# PLAN\n\n- [ ] **T1.1** demo — Test: `python3 -m unittest`\n")
+        run(self.cwd, "set", "spec_file=docs/tdq/spec/2026-08-13-0900-thu-mode.md")
         run(self.cwd, "approve", "spec", "--by", "duyệt spec")
+        run(self.cwd, "set", "plan_file=docs/tdq/plan/2026-08-13-0900-thu-mode.md")
         run(self.cwd, "set", f"plan_file={plan_rel}")
         rc, _ = run(self.cwd, "approve", "plan", "--mode", "main", "--by", "main please")
         self.assertEqual(rc, 0)

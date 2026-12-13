@@ -322,7 +322,7 @@ def test_swarm_config_defaults_and_project_override_parity(
     assert r_def["interview"] == p_def["interview"] == {
         "disable_ask_question_ui": True,
         "channel": "plain_chat",
-        "question_ui_mode": "widget_plus_markdown",
+        "question_ui_mode": "markdown_table",
         "option_include_example": True,
         "max_questions_per_round": 4,
         "auto_derive_muc_qc": True,

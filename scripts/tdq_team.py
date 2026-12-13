@@ -40,8 +40,8 @@ GIT_TIMEOUT = 120
 
 U09_STATUS = "HOLD"
 U09_REASON = (
-    "Chưa đủ history/corpus case để mở advisory hoặc speculative probe; "
-    "giữ nguyên git merge-tree probe hiện hữu phân biệt clean/conflict/error."
+    "Insufficient history/corpus cases to enable advisory or speculative probe; "
+    "keep existing git merge-tree probe separating clean/conflict/error."
 )
 
 # --- plan reading rules ------------------------------------------------------
@@ -466,9 +466,9 @@ def chieu_phan_cong(tasks):
     task order, phase, task code (ID), contract/description, test, dependencies,
     file zones, MCP requirements, and estimates.
 
-    In explicit mode (at least one task declares explicit `Cần:`), progress checkbox
+    In explicit mode (at least one task declares explicit dependency `Can:`), progress checkbox
     states and progress note lines are excluded from the projection.
-    In legacy-conservative mode (no task declares explicit `Cần:`), checkbox states
+    In legacy-conservative mode (no task declares explicit dependency `Can:`), checkbox states
     are included to preserve conservative legacy behavior.
     """
     phu_thuoc = doc_phu_thuoc(tasks)
@@ -538,7 +538,7 @@ def kiem_tra_stale(plan_path, ban_do):
 
     proj_version = ban_do.get("projection_version")
     if proj_version is not None and proj_version != "v1":
-        # Unknown future version — per spec: Unknown version/unparseable không giả current.
+        # Unknown future version — per spec: never assume unknown/unparseable is current.
         return True, f"Unknown projection version '{proj_version}'"
 
     if not os.path.isfile(plan_path):
@@ -1733,7 +1733,7 @@ def _nhanh_hien_tai(project):
 def _nhanh_tich_hop(project, slug):
     """The branch every task branch merges into — the REQUEST branch when there is one.
 
-    `tdq-intake` step 3b opens `<loại>/<mô tả>` for the request and records it in state, so
+    `tdq-intake` step 3b opens `<kind>/<slug>` for the request and records it in state, so
     the team has a branch of its own to gather into and the old middle tier disappears: that
     third branch was what stayed behind as an orphan when a request ended. Only a project
     whose request never opened a branch (no git at intake time, or a plan run by hand) falls
@@ -2554,25 +2554,23 @@ TOAN_TU_SHELL = ("&&", "||", "|", ">", "<")
 
 
 def chuan_hoa_lenh_test(lenh):
-    """`Test:` của plan → (lệnh chạy được ở máy này, danh sách cảnh báo).
+    """Normalize a plan `Test:` command into `(runnable_cmd, warnings)`.
 
-    Mọi plan trong repo viết `Test: python3 -m pytest …`, mà Windows không có tên lệnh `python3`
-    trên PATH — dòng test sẽ đỏ vì lý do sai hoàn toàn, và `merge` từ chối một nhánh thực ra lành
-    lặn. Đổi đúng token ĐẦU TIÊN sang chính Python đang chạy: chắc chắn tồn tại, chắc chắn cùng
-    phiên bản với tiến trình gọi. Mọi dạng khác (`pytest`, `mypython3 x`) giữ nguyên.
+    Plans often write `Test: python3 -m pytest ...`, while Windows lacks `python3` on PATH.
+    Replace ONLY the leading `python3` token with `sys.executable` so the exact same Python
+    interpreter runs; leave all other commands (`pytest`, `mypython3 x`) unchanged.
 
-    Toán tử shell chỉ CẢNH BÁO chứ không chặn: cú pháp của `cmd.exe` khác `sh`, nhưng nhiều plan
-    cũ đang dùng, và từ chối chạy sẽ hỏng chúng.
+    Shell operators emit a warning instead of blocking because `cmd.exe` differs from `sh`,
+    while older plans may still rely on them.
     """
     canh_bao = []
     phan = lenh.split(" ", 1)
     if phan[0] == "python3":
-        # Đường dẫn có dấu cách (rất thường gặp trên Windows: `C:\Program Files\…`) phải bọc
-        # nháy, nếu không shell cắt đôi nó thành hai tham số.
+        # Quote interpreter paths containing spaces (common on Windows).
         exe = f'"{sys.executable}"' if " " in sys.executable else sys.executable
         lenh = " ".join([exe] + phan[1:])
     if any(t in lenh for t in TOAN_TU_SHELL):
-        canh_bao.append(f"dòng `Test:` dùng toán tử shell — cú pháp cmd.exe khác sh: {lenh}")
+        canh_bao.append(f"`Test:` line uses shell operators — cmd.exe syntax differs from sh: {lenh}")
     return lenh, canh_bao
 
 
@@ -4063,14 +4061,14 @@ def suggest_escalation(project, slug, task_id, max_retries=None):
 
 _MINI_SPEC_OTHER_KEYS = (
     "chạm:", "chạm / sinh ra:", "chạm/sinh ra:", "cham:", "cham / sinh ra:", "cham/sinh ra:",  # i18n-allow
-    "cần:", "dùng:", "tham chiếu:", "giao tiếp:",
-    "neo & công cụ:", "trước → sau:", "sinh ra:", "tiến độ inline:",
+    "cần:", "dùng:", "tham chiếu:", "giao tiếp:",  # i18n-allow
+    "neo & công cụ:", "trước → sau:", "sinh ra:", "tiến độ inline:",  # i18n-allow
 )
 
 
 def _split_req_giu_nguyen(req_part):
     low = req_part.lower()
-    for sep in ("ngoài phạm vi:", "giữ nguyên:"):
+    for sep in ("ngoài phạm vi:", "giữ nguyên:"):  # i18n-allow
         if sep in low:
             idx = low.index(sep)
             return req_part[:idx].rstrip(" ·").strip(), req_part[idx + len(sep):].strip()
@@ -4091,18 +4089,18 @@ def _extract_mini_spec_fields(task):
             fields["req"] = req
             if giu:
                 fields["giu_nguyen"] = giu
-        elif low.startswith(("ngoài phạm vi:", "giữ nguyên:")):
+        elif low.startswith(("ngoài phạm vi:", "giữ nguyên:")):  # i18n-allow
             in_logic = False
             fields["giu_nguyen"] = body.split(":", 1)[1].strip()
-        elif low.startswith(("tiêu chí chấp nhận", "ears:")):
+        elif low.startswith(("tiêu chí chấp nhận", "ears:")):  # i18n-allow
             in_logic = False
             fields["ears"] = body.split(":", 1)[1].strip()
-        elif low.startswith("logic cốt lõi:"):
+        elif low.startswith("logic cốt lõi:"):  # i18n-allow
             in_logic = True
             val = body.split(":", 1)[1].strip()
             if val:
                 logic_lines.append(val)
-        elif low.startswith("ca góc hiểm"):
+        elif low.startswith("ca góc hiểm"):  # i18n-allow
             in_logic = False
             fields["ca_goc"] = body.split(":", 1)[1].strip()
         elif raw_stripped.startswith("- ") or low.startswith(_MINI_SPEC_OTHER_KEYS):
@@ -4111,7 +4109,7 @@ def _extract_mini_spec_fields(task):
             logic_lines.append(body)
     fields["logic"] = " ".join(logic_lines).strip()
     vung = ", ".join(task.vung_file) if task.vung_file else "(none declared)"
-    fields["ranh_gioi"] = "; ".join(p for p in (fields["giu_nguyen"], f"Chỉ sửa {vung}") if p)
+    fields["ranh_gioi"] = "; ".join(p for p in (fields["giu_nguyen"], f"Edit only {vung}") if p)
     cmd = lay_lenh_test(task) or "(none declared)"
     fields["tu_kiem"] = "; ".join(p for p in (fields["ca_goc"], f"Test: {cmd}") if p)
     return fields

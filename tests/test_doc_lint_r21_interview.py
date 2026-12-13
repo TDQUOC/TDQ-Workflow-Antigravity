@@ -244,7 +244,7 @@ def test_interview_config_precedence_and_domain_probes_runtime_isolation(
     default_iv = tdq_config.resolve_interview_config(cwd=tmp_path)
     assert default_iv["disable_ask_question_ui"] is True
     assert default_iv["channel"] == "plain_chat"
-    assert default_iv["question_ui_mode"] == "widget_plus_markdown"
+    assert default_iv["question_ui_mode"] == "markdown_table"
     assert default_iv["option_include_example"] is True
 
     cfg_path = tmp_path / "docs" / "tdq" / "config.json"

@@ -727,8 +727,30 @@ _R15_MAX_FULL_LINES = 35
 _R15_MAX_SWEEP_FILES = 6
 _R15_MAX_SYNC_SIG_FILES = 5
 
+def _is_cham_label(clean_lower):
+    """Return True when a lowered bullet starts with `chạm:` or `chạm / sinh ra:`."""  # i18n-allow
+    for prefix in ("chạm", "cham"):  # i18n-allow
+        if not clean_lower.startswith(prefix):
+            continue
+        rest = clean_lower[len(prefix):].lstrip()
+        if rest.startswith(":"):
+            return True
+        if rest.startswith("/"):
+            sub = rest[1:].lstrip()
+            if sub.startswith("sinh ra") and sub[len("sinh ra"):].lstrip().startswith(":"):
+                return True
+    return False
+
+
+def _has_cham_marker(body_norm):
+    """Return True when a normalized task body declares any `Chạm` label."""  # i18n-allow
+    if "chạm:" in body_norm or "cham:" in body_norm:  # i18n-allow
+        return True
+    return any(_is_cham_label(re.sub(r"^\s*[-*]\s*", "", ln).strip()) for ln in body_norm.splitlines())
+
+
 _R15_COMPACT_RULES = (
-    ("Chạm/Sinh ra", lambda s: any(k in s for k in ("chạm:", "cham:", "sinh ra:"))),  # i18n-allow
+    ("Chạm/Sinh ra", lambda s: _has_cham_marker(s) or "sinh ra:"),  # i18n-allow
     ("Vị trí neo/Quy luật", lambda s: any(k in s for k in ("vị trí neo:", "vi tri neo:", "neo & công cụ:", "quy luật:", "quy luat:"))),  # i18n-allow
     ("Trước → Sau", lambda s: any(k in s for k in ("trước → sau:", "trước -> sau:", "truoc -> sau:"))),  # i18n-allow
     ("Logic", lambda s: bool(_R15_LOGIC_LABEL_RE.search(s))),
@@ -737,7 +759,7 @@ _R15_COMPACT_RULES = (
 _R15_FULL_RULES = (
     ("Req", lambda s: bool(_R15_REQ_RE.search(s))),
     ("Ngoài phạm vi/GIỮ NGUYÊN", lambda s: any(k in s for k in ("ngoài phạm vi:", "ngoai pham vi:", "giữ nguyên"))),  # i18n-allow
-    ("Chạm", lambda s: "chạm:" in s or "cham:" in s),  # i18n-allow
+    ("Chạm", _has_cham_marker),  # i18n-allow
     ("Neo & Công cụ/Vị trí neo", lambda s: any(k in s for k in ("neo & công cụ:", "vị trí neo:", "vi tri neo:"))),  # i18n-allow
     ("Trước → Sau", lambda s: any(k in s for k in ("trước → sau:", "trước -> sau:", "truoc -> sau:"))),  # i18n-allow
     ("Tiêu chí chấp nhận/EARS", lambda s: "tiêu chí chấp nhận" in s or bool(re.search(r"\bears\b", s))),  # i18n-allow
@@ -785,8 +807,8 @@ def _extract_legacy_tasks(doc):
 
 def _legacy_has_code(indented):
     for line in indented:
-        low = line.lower()
-        if ("chạm:" in low or "cham:" in low) and any(  # i18n-allow
+        clean = re.sub(r"^\s*[-*]\s*", "", line).replace("**", "").strip().lower()
+        if (_is_cham_label(clean) or "chạm:" in clean or "cham:" in clean) and any(  # i18n-allow
             is_product_source_path(p) for p in _R15_PATH_RE.findall(line)
         ):
             return True
@@ -839,7 +861,7 @@ def _cham_paths(body_items):
             continue
         indent = _line_indent(line)
         clean = re.sub(r"^\s*[-*]\s*", "", line).replace("**", "").strip().lower()
-        if clean.startswith(("chạm:", "cham:")):  # i18n-allow
+        if _is_cham_label(clean):  # i18n-allow
             in_cham, cham_indent = True, indent
             for p in _R15_PATH_RE.findall(line.partition(":")[2]):
                 if p not in paths:

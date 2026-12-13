@@ -58,7 +58,7 @@ Trạng thái plan: CHỜ DUYỆT
 <!-- i18n-allow: mẫu Per-Task Mini-Spec (tối đa 30 dòng/task, cứng 35) -->
 - [ ] **T1.1** (e10m) <việc cụ thể> — Test: `<lệnh test thật, cấm true/:/echo/exit 0>`
   - Req: `<§1c#M1 | §mục spec>` · Ngoài phạm vi: `GIỮ NGUYÊN` `<bất biến>`
-  - Chạm / Sinh ra: `<src/file.py | docs/tdq/artifacts/<slug>/...>`
+  - Chạm: `<src/file.py | docs/tdq/artifacts/<slug>/...>` (chỉ thêm dòng `- Sinh ra:` riêng cho tệp tạo mới)
   - Cần: `<mã task hoặc Không>`
   - Giao tiếp: Consumes: `<input>` | Produces: `<output>`
   - Neo & Công cụ: Edit/Write trên `<file>` tại `<hàm()>` (hoặc Run/Browser phi code)

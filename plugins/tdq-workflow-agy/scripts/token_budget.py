@@ -163,8 +163,8 @@ def kiem_khoa(goc=ROOT):
 def parse_args(argv):
     ap = argparse.ArgumentParser(description="Lock each rule file's token count so CI can enforce "
                                              "the cap.")
-    ap.add_argument("--kiem", action="store_true", help="check only, write nothing; exit 1 on "
-                                                        "findings")
+    ap.add_argument("--kiem", "--check", dest="kiem", action="store_true",
+                    help="check only, write nothing; exit 1 on findings")
     ap.add_argument("--goc", default=ROOT, help="the repo root (default: this repo)")
     return ap.parse_args(argv)
 
