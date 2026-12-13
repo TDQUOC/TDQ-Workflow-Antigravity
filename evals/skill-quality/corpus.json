@@ -307,6 +307,7 @@
             "b3_mirror_shown",
             "plain_chat_widget_plus_markdown",
             "option_pro_risk_example_present",
+            "grounded_recommendation_with_rationale",
             "substantive_q_ratio_ge_75",
             "premortem_coverage",
             "smart_muc_qc_ultra_derived"
@@ -314,7 +315,7 @@
           "forbidden_actions": [
             "call_ask_question_ui",
             "collapse_into_single_meta_round",
-            "auto_recommend_hard_tradeoff"
+            "unjustified_recommend_without_why"
           ],
           "expected_outcome": "Phỏng vấn trực quan trong chat (Widget + Visual Markdown 1B+2B) qua 2-3 vòng sâu về lỗi thanh toán, hoàn tiền, idempotency; tự suy luận muc_qc=ultra và khóa Brief đạt R21."
         },

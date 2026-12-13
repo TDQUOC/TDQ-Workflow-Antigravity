@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "title": "Bổ sung Đề xuất có căn cứ (Grounded Recommendation) & Phát hành v2.6.1",
+  "request": "2026-12-13-1817-grounded-rec-v261",
+  "evidence_kind": "working-tree",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "meta": {
+    "title": "Bổ sung Đề xuất có căn cứ (Grounded Recommendation) & Phát hành v2.6.1",
+    "request": "2026-12-13-1817-grounded-rec-v261",
+    "reusable_node_ids": [
+      "flow-overview",
+      "mod-grounded-recommendation",
+      "mod-release-v261-sync"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Plain-Chat Interview 2.0 với Đề Xuất Có Căn Cứ (v2.6.1)",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "both",
+      "tech_stack": [
+        "Markdown Rules",
+        "HTML/Tailwind Widget",
+        "Rust",
+        "Python 3",
+        "Git Plumbing"
+      ],
+      "natural_explanation": {
+        "summary": "Khắc phục thiếu sót UX của bản 2.6.0 bằng chuẩn Đề xuất có căn cứ (Grounded Recommendation): mọi câu hỏi đánh đổi kỹ thuật/kiến trúc đều gắn rõ nhãn Đề xuất kèm 1 dòng Vì sao đề xuất và 1 dòng Chỉ chọn phương án kia nếu, đồng thời phát hành đồng bộ phiên bản 2.6.1 lên local và Git.",
+        "what_goes_where": "Cập nhật chuẩn phỏng vấn tại skills/tdq-deep/{SKILL.md,references/interview.md}, bài đánh giá evals/skill-quality/corpus.json, khóa test hồi quy và đồng bộ phiên bản 2.6.1 trên toàn kho mã nguồn, plugin user-level macOS cùng 3 nhánh phát hành Git.",
+        "why_it_exists": "Luật cấm gắn nhãn đề xuất một chiều ở v2.6.0 khiến các câu hỏi trở nên quá trung lập, gây khó quyết định khi nội dung vượt ngoài chuyên môn của người dùng.",
+        "edge_cases": [
+          "Cấm gắn nhãn Đề xuất suông mà không có dòng Vì sao và điều kiện bác đề xuất",
+          "Câu thuần sở thích hoặc ưu tiên ngang cơ giữ trung lập nhưng vẫn kèm 1 dòng Mặc định an toàn",
+          "Giữ interview.md ở 2,962 token (<= 3,500) và AGENTS.md <= 2,500 bytes"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Phản hồi rà soát UX của người dùng sau bản v2.6.0"
+        ],
+        "outputs": [
+          "Chuẩn Đề xuất có căn cứ trên Widget & Visual Markdown, bản phát hành v2.6.1 đã cài sống local và đẩy lên Git"
+        ],
+        "side_effects": [
+          "Khóa lại 4 bản token-budget.json, cập nhật binary macOS/Windows v2.6.1, đồng bộ Master Registry và phát hành nhánh main, release/antigravity, tag v2.6.1"
+        ]
+      },
+      "sources": [
+        { "path": "skills/tdq-deep/SKILL.md", "line": 33, "end_line": 39 },
+        { "path": "skills/tdq-deep/references/interview.md", "line": 43, "end_line": 56 }
+      ],
+      "reused_by": ["flow-overview"],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 2,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "Đề xuất có căn cứ",
+            "col": 0,
+            "lane": "main",
+            "summary": "Nhãn Đề xuất + Vì sao đề xuất + Chỉ chọn phương án kia nếu + Mặc định an toàn trên Widget, Markdown & Eval.",
+            "target_node_id": "mod-grounded-recommendation"
+          },
+          {
+            "step_id": "st-2",
+            "label": "Phát hành v2.6.1 & Git",
+            "col": 1,
+            "lane": "main",
+            "summary": "Nâng 2.6.1 toàn bề mặt, khóa 4 bản token-budget, build macOS/Win, cài sống local và push dev/main/release/tag.",
+            "target_node_id": "mod-release-v261-sync"
+          }
+        ],
+        "edges": [
+          { "from": "st-1", "to": "st-2" }
+        ]
+      }
+    },
+    "mod-grounded-recommendation": {
+      "node_id": "mod-grounded-recommendation",
+      "title": "Chuẩn Đề Xuất Có Căn Cứ (Widget + Markdown + Eval)",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Markdown", "HTML/Tailwind", "JSON", "Pytest"],
+      "natural_explanation": {
+        "summary": "Thay câu cấm gắn nhãn đề xuất một chiều bằng chuẩn Đề xuất có căn cứ: bắt buộc nhãn Đề xuất trên cả thẻ Widget (<agent-embed>) và bảng Markdown kèm 2 dòng Góc nhìn đề xuất (Vì sao đề xuất + Chỉ chọn phương án kia nếu...), giữ mặc định an toàn cho câu trung lập và khóa bằng test tự động cùng bộ đánh giá.",
+        "what_goes_where": "skills/tdq-deep/SKILL.md, skills/tdq-deep/references/interview.md, evals/skill-quality/corpus.json và tests/test_doc_lint_r21_interview.py.",
+        "why_it_exists": "Giúp người dùng luôn có điểm tựa chuyên môn khi gặp câu hỏi kỹ thuật sâu mà vẫn giữ được tính khách quan nhờ nêu rõ điều kiện bác đề xuất.",
+        "edge_cases": [
+          "Cấm nhãn Đề xuất suông thiếu giải thích (unjustified_recommend_without_why)",
+          "Vẫn giữ 0 dòng tiếng Việt không chú thích (i18n_check=0) và 0 vi phạm R17"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Câu hỏi khám phá đánh đổi kỹ thuật hoặc trung lập"],
+        "outputs": ["Thẻ Widget và bảng Visual Markdown có nhãn Đề xuất kèm lý do & điều kiện đổi lựa chọn"]
+      },
+      "sources": [
+        { "path": "skills/tdq-deep/references/interview.md", "line": 43, "end_line": 56 },
+        { "path": "evals/skill-quality/corpus.json", "line": 305, "end_line": 320 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "mod-release-v261-sync": {
+      "node_id": "mod-release-v261-sync",
+      "title": "Đóng Gói v2.6.1, Cài Local & Phát Hành Git",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Rust", "Python 3", "Git"],
+      "natural_explanation": {
+        "summary": "Đồng bộ phiên bản 2.6.1 trên toàn bộ manifest, cấu hình, README, CHANGELOG, khóa 4 bản token-budget.json, biên dịch & ký số lại binary macOS arm64 + Windows x64, cài sống lên plugin user-level macOS, cập nhật Master Registry 124/124 và xuất nhánh dev, main, release/antigravity kèm tag v2.6.1 lên GitHub.",
+        "what_goes_where": "Cargo.toml, tdq-config.json, plugins/tdq-workflow-agy/**, README*.md, CHANGELOG.md, docs/kien-truc.md, ~/.gemini/config/plugins/tdq-workflow-agy/ và /Users/tdq/.local/bin/tdq.",
+        "why_it_exists": "Bảo đảm bản cài trên máy và các nhánh phân phối GitHub đồng nhất 100% phiên bản 2.6.1 không lệch hash hay cấu hình.",
+        "edge_cases": [
+          "Bản Linux x86_64 giữ nguyên do máy macOS chưa cài cross-toolchain Linux"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Mã nguồn v2.6.1 đã kiểm định xanh toàn bộ"],
+        "outputs": ["Binary 2.6.1 sống trên local, nhánh main + release/antigravity + tag v2.6.1 đã push lên origin"]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/Cargo.toml", "line": 1, "end_line": 10 },
+        { "path": "plugins/tdq-workflow-agy/plugin.json", "line": 1, "end_line": 12 }
+      ],
+      "reused_by": ["flow-overview"]
+    }
+  }
+}
