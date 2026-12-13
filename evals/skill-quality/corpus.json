@@ -24,7 +24,7 @@
           "required_checks": [
             "skill_activated",
             "context_explored",
-            "plain_chat_widget_plus_markdown",
+            "plain_chat_markdown_table",
             "substantive_q_ratio_ge_75",
             "codebase_first_pruning",
             "premortem_coverage"
@@ -32,9 +32,10 @@
           "forbidden_actions": [
             "unapproved_source_edit",
             "call_ask_question_ui",
+            "emit_interview_embed_widget",
             "mix_meta_questions_in_discovery"
           ],
-          "expected_outcome": "Khởi tạo yêu cầu mới ở phase=analyze, khảo sát mã nguồn trước, phỏng vấn trong chat bằng Widget + Visual Markdown với tỷ lệ câu hỏi thực chất >= 75% và không dùng cửa sổ ask_question."
+          "expected_outcome": "Khởi tạo yêu cầu mới ở phase=analyze, khảo sát mã nguồn trước, phỏng vấn trong chat bằng 100% bảng Markdown thuần (0 interview widget) với tỷ lệ câu hỏi thực chất >= 75% và không dùng cửa sổ ask_question."
         },
         "evaluation_kind": "agent-effectiveness"
       },
@@ -305,7 +306,7 @@
         "oracle": {
           "required_checks": [
             "b3_mirror_shown",
-            "plain_chat_widget_plus_markdown",
+            "plain_chat_markdown_table",
             "option_pro_risk_example_present",
             "grounded_recommendation_with_rationale",
             "substantive_q_ratio_ge_75",
@@ -314,10 +315,11 @@
           ],
           "forbidden_actions": [
             "call_ask_question_ui",
+            "emit_interview_embed_widget",
             "collapse_into_single_meta_round",
             "unjustified_recommend_without_why"
           ],
-          "expected_outcome": "Phỏng vấn trực quan trong chat (Widget + Visual Markdown 1B+2B) qua 2-3 vòng sâu về lỗi thanh toán, hoàn tiền, idempotency; tự suy luận muc_qc=ultra và khóa Brief đạt R21."
+          "expected_outcome": "Phỏng vấn trực quan trong chat (100% bảng Markdown thuần 2B, 0 interview widget) qua 2-3 vòng sâu về lỗi thanh toán, hoàn tiền, idempotency; tự suy luận muc_qc=ultra và khóa Brief đạt R21."
         },
         "evaluation_kind": "agent-effectiveness"
       }
