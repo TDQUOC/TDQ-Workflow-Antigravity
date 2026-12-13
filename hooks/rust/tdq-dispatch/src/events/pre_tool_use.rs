@@ -161,10 +161,15 @@ fn strip_worktree_rel_prefix(rel: String) -> String {
 }
 
 fn resolve_rel_in_project(raw_target: &str, workspace_root: &Path) -> Option<String> {
-    let abs = if Path::new(raw_target).is_absolute() {
-        PathBuf::from(raw_target)
+    let cleaned = if raw_target.starts_with(r"\\?\") {
+        raw_target.to_string()
     } else {
-        workspace_root.join(raw_target)
+        raw_target.replace('\\', "/")
+    };
+    let abs = if Path::new(&cleaned).is_absolute() {
+        PathBuf::from(&cleaned)
+    } else {
+        workspace_root.join(&cleaned)
     };
     let norm_root = canonical_or_ancestor(workspace_root)?;
     let trim_root = norm_root.trim_end_matches('/');
@@ -3491,6 +3496,44 @@ fn check_approved_doc_mutation_guard(
     None
 }
 
+fn check_cham_scope_guard(
+    workspace_root: &Path,
+    sid: &str,
+    state: &TdqState,
+    phase: &str,
+    rel_target: &str,
+) -> Option<RouteOutcome> {
+    if !matches!(phase, "implement" | "qc") {
+        return None;
+    }
+    if state
+        .work_kind
+        .as_deref()
+        .is_some_and(|w| w.eq_ignore_ascii_case("investigate"))
+    {
+        return None;
+    }
+    let allowed = match crate::storage::read_plan_allowed_files_for_guard(workspace_root, state) {
+        Ok(Some(list)) => list,
+        Ok(None) => return None,
+        Err(err) => return Some(deny_with_block(workspace_root, sid, "SCOPE", &err)),
+    };
+    let lech_targets = crate::storage::extract_lech_scope_targets(&state.lech_spec);
+    let norm_rel = crate::storage::normalize_scope_path(rel_target, false);
+    if crate::storage::check_path_in_allowed_scope(&norm_rel, &allowed, &lech_targets) {
+        return None;
+    }
+    Some(deny_with_block(
+        workspace_root,
+        sid,
+        "SCOPE",
+        &format!(
+            "File '{}' is outside declared Chạm:/Sinh ra: scope. Declare first: tdq state lech add --kind scope --target {} --ly-do \"<reason>\"",
+            norm_rel, norm_rel
+        ),
+    ))
+}
+
 fn apply_doc_code_and_tick_gates(
     workspace_root: &Path,
     norm: &NormalizedToolCall,
@@ -3511,6 +3554,9 @@ fn apply_doc_code_and_tick_gates(
         }
     }
     if !allow_brain {
+        if let Some(deny) = check_cham_scope_guard(workspace_root, sid, state, phase, rel_target) {
+            return deny;
+        }
         let code_sha = match check_tick_gates(workspace_root, sid, state, rel_target, in_docs) {
             Err(deny_outcome) => return deny_outcome,
             Ok(sha) => sha,
@@ -7776,6 +7822,81 @@ mod tests {
         assert!(m5.last_analyze_stop_ts.is_none(), "non-v2 host path must also flush wait timer");
         assert!(m5.analyze_chat_wait_sec > prev_wait);
 
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_sdd2_cham_scope_guard_and_runtime_ledger_protection() {
+        let tmp = std::env::temp_dir().join(format!("tdq_cham_guard_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let slug = "2026-12-14-0300-scope";
+        fs::create_dir_all(tmp.join("docs/tdq/spec")).unwrap();
+        fs::create_dir_all(tmp.join("docs/tdq/plan")).unwrap();
+        fs::create_dir_all(tmp.join("docs/tdq/.tdq-runtime")).unwrap();
+        fs::write(tmp.join(format!("docs/tdq/spec/{slug}.md")), "## 1. Scope\n- item\n").unwrap();
+        let plan_rel = format!("docs/tdq/plan/{slug}.md");
+        fs::write(
+            tmp.join(&plan_rel),
+            "- [~] **T1.1** impl\n  - Req: M1\n  - Chạm: `src/a.rs`, `skills/demo/SKILL.md`\n  - Test: `echo ok`\n",
+        )
+        .unwrap();
+        let plan_sha = crate::storage::canonical_plan_sha256(&tmp.join(&plan_rel)).unwrap();
+        crate::storage::mint_spec_ledger(&tmp, slug, &plan_rel, &plan_sha).unwrap();
+        let write_st = |phase: &str, lech: &str| {
+            fs::write(
+                tmp.join("docs/tdq/state.json"),
+                format!(
+                    r#"{{"schema_version":6,"active_request":"{slug}","lane":"full","phase":"{phase}","work_kind":"build","spec_approved":true,"plan_approved":true,"spec_file":"docs/tdq/spec/{slug}.md","plan_file":"{plan_rel}","plan_sha256":"{plan_sha}","lech_spec":{lech}}}"#
+                ),
+            )
+            .unwrap();
+        };
+        write_st("implement", "[]");
+        let opts = v2_policy::PreToolUseOptions { edit_guard: true, ..Default::default() };
+
+        // Protected runtime spec-ledger cannot be hand-edited.
+        let edit_ledger = HookPayload {
+            conversation_id: Some("s-scope".to_string()),
+            tool_name: Some("edit_file".to_string()),
+            tool_input: Some(json!({ "Path": tmp.join(format!("docs/tdq/.tdq-runtime/spec-ledger-{slug}.json")).to_string_lossy() })),
+            ..Default::default()
+        };
+        match handle_pre_tool_use_with_options(&edit_ledger, &tmp, HostKind::Agy, opts) {
+            RouteOutcome::Decided(d) => assert_eq!(d.decision, DecisionKind::Deny),
+            _ => panic!("expected deny on runtime ledger edit"),
+        }
+
+        // Undeclared src/b.rs is denied in implement & qc, while mirror + tests/ are allowed.
+        let edit_b = HookPayload {
+            conversation_id: Some("s-scope".to_string()),
+            tool_name: Some("edit_file".to_string()),
+            tool_input: Some(json!({ "Path": "./src\\b.rs" })),
+            ..Default::default()
+        };
+        match handle_pre_tool_use_with_options(&edit_b, &tmp, HostKind::Agy, opts) {
+            RouteOutcome::Decided(d) => {
+                assert_eq!(d.decision, DecisionKind::Deny);
+                assert!(d.to_json_string().contains("lech add --kind scope"));
+            }
+            _ => panic!("expected scope deny"),
+        }
+        let edit_mirror = HookPayload {
+            conversation_id: Some("s-scope".to_string()),
+            tool_name: Some("edit_file".to_string()),
+            tool_input: Some(json!({ "Path": "plugins/tdq-workflow-agy/skills/demo/SKILL.md" })),
+            ..Default::default()
+        };
+        match handle_pre_tool_use_with_options(&edit_mirror, &tmp, HostKind::Agy, opts) {
+            RouteOutcome::Decided(d) => assert_eq!(d.decision, DecisionKind::Allow),
+            _ => panic!("expected mirror allow"),
+        }
+
+        // Declaring lech_spec(kind=scope) unlocks src/b.rs even in qc.
+        write_st("qc", r#"[{"kind":"scope","target":"src/b.rs","trang_thai":"cho"}]"#);
+        match handle_pre_tool_use_with_options(&edit_b, &tmp, HostKind::Agy, opts) {
+            RouteOutcome::Decided(d) => assert_eq!(d.decision, DecisionKind::Allow),
+            _ => panic!("expected allow after scope lech"),
+        }
         let _ = fs::remove_dir_all(&tmp);
     }
 }

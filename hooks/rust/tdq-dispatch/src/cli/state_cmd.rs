@@ -6,9 +6,10 @@ use crate::storage::now_iso_utc;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -1900,34 +1901,358 @@ fn cmd_phases_doc(args: &[String]) -> i32 {
     0
 }
 
-fn dir_has_lsp_source_files(root: &Path) -> bool {
-    let walk = ignore::WalkBuilder::new(root)
-        .hidden(true)
-        .git_ignore(true)
-        .filter_entry(|e| {
-            let name = e.file_name().to_string_lossy();
-            !(e.depth() == 1 && name.as_ref() == "docs")
-                && !matches!(
-                    name.as_ref(),
-                    "node_modules" | "__pycache__" | "dist" | "build" | "target" | ".venv" | "venv"
-                )
-        })
-        .build();
-    for ent in walk.flatten() {
-        let p = ent.path();
-        if !p.is_file() {
-            continue;
+const LSP_FILE_BANG: &str = "docs/tdq/.tdq-lsp-module.json";
+const LSP_HAN_GIAY: u64 = 24 * 3600;
+const LSP_NGUONG_FILE: usize = 3;
+
+fn lsp_sha1_hex16(data: &[u8]) -> String {
+    let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut buf = data.to_vec();
+    buf.push(0x80);
+    while buf.len() % 64 != 56 {
+        buf.push(0);
+    }
+    buf.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in buf.as_chunks::<64>().0 {
+        let mut w = [0u32; 80];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([chunk[i * 4], chunk[i * 4 + 1], chunk[i * 4 + 2], chunk[i * 4 + 3]]);
         }
-        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-        if matches!(
-            ext.as_str(),
-            "py" | "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "go" | "rs" | "java" | "c" | "cpp"
-                | "cc" | "cxx" | "h" | "hpp" | "cs" | "rb" | "php" | "swift" | "kt" | "scala"
-        ) {
-            return true;
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e) = (h[0], h[1], h[2], h[3], h[4]);
+        for (i, &wi) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | ((!b) & d), 0x5A827999u32),
+                20..=39 => (b ^ c ^ d, 0x6ED9EBA1u32),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDCu32),
+                _ => (b ^ c ^ d, 0xCA62C1D6u32),
+            };
+            let temp = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(wi);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = temp;
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+    }
+    format!("{:08x}{:08x}", h[0], h[1])
+}
+
+fn lsp_read_mcp_args(default_root: &Path) -> Vec<String> {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
+    let force_claude = std::env::var("TDQ_HOST").is_ok_and(|h| h.trim().eq_ignore_ascii_case("claude"));
+    let force_agy = std::env::var("TDQ_HOST").is_ok_and(|h| matches!(h.trim().to_ascii_lowercase().as_str(), "antigravity" | "agy"));
+    let mut cands = Vec::new();
+    if let Some(ref h) = home {
+        let has_gem = h.join(".gemini/config").is_dir() || h.join(".gemini/antigravity").is_dir();
+        if force_agy || (!force_claude && has_gem && !h.join(".claude.json").exists() && !h.join(".claude").is_dir()) {
+            cands.push(h.join(".gemini/config/mcp_config.json"));
+            cands.push(h.join(".gemini/config/plugins/tdq-workflow-agy/mcp_config.json"));
+        } else {
+            cands.push(h.join(".claude.json"));
+            if !force_claude && has_gem {
+                cands.push(h.join(".gemini/config/mcp_config.json"));
+                cands.push(h.join(".gemini/config/plugins/tdq-workflow-agy/mcp_config.json"));
+            }
         }
     }
-    false
+    if let Ok(pr) = std::env::var("TDQ_PLUGIN_ROOT") {
+        cands.push(PathBuf::from(pr).join("mcp_config.json"));
+    }
+    cands.push(default_root.join("plugins/tdq-workflow-agy/mcp_config.json"));
+    for cand in cands {
+        let Ok(raw) = fs::read_to_string(&cand) else { continue };
+        let Ok(val) = serde_json::from_str::<Value>(&raw) else { continue };
+        if let Some(arr) = val.pointer("/mcpServers/lsp/args").and_then(Value::as_array) {
+            return arr.iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
+        }
+    }
+    Vec::new()
+}
+
+fn lsp_ext_lang(name: &str) -> Option<&'static str> {
+    let ext = Path::new(name).extension().and_then(|e| e.to_str())?;
+    match format!(".{}", ext).as_str() {
+        ".py" => Some("python"),
+        ".ts" | ".tsx" | ".mts" => Some("typescript"),
+        ".js" | ".jsx" | ".mjs" | ".cjs" => Some("javascript"),
+        ".go" => Some("go"),
+        ".rs" => Some("rust"),
+        ".java" => Some("java"),
+        ".rb" => Some("ruby"),
+        ".php" => Some("php"),
+        ".c" | ".h" => Some("c"),
+        ".cpp" | ".cc" | ".hpp" => Some("cpp"),
+        ".cs" => Some("csharp"),
+        ".kt" | ".kts" => Some("kotlin"),
+        ".lua" => Some("lua"),
+        ".swift" => Some("swift"),
+        ".zig" => Some("zig"),
+        ".css" | ".scss" => Some("css"),
+        ".html" => Some("html"),
+        ".tf" => Some("terraform"),
+        ".scala" => Some("scala"),
+        ".gleam" => Some("gleam"),
+        ".ex" | ".exs" => Some("elixir"),
+        ".prisma" => Some("prisma"),
+        ".sql" => Some("sql"),
+        ".clj" | ".cljs" => Some("clojure"),
+        ".nix" => Some("nix"),
+        ".dart" => Some("dart"),
+        _ => None,
+    }
+}
+
+fn lsp_markers_for_family(ho: &str) -> &'static [&'static str] {
+    match ho {
+        "typescript" => &["tsconfig.json", "jsconfig.json", "package.json"],
+        "python" => &["pyrightconfig.json", "pyproject.toml", "setup.py", "setup.cfg"],
+        "lua" => &[".luarc.json", ".luarc.jsonc"],
+        "c" | "cpp" => &["compile_commands.json", "compile_flags.txt"],
+        "go" => &["go.mod"],
+        "rust" => &["Cargo.toml"],
+        "java" | "kotlin" => &["pom.xml", "build.gradle", "build.gradle.kts"],
+        "ruby" => &["Gemfile", "*.gemspec"],
+        "php" => &["composer.json"],
+        "csharp" => &["*.csproj", "*.sln"],
+        "swift" => &["Package.swift"],
+        "zig" => &["build.zig"],
+        "scala" => &["build.sbt", "build.sc"],
+        "gleam" => &["gleam.toml"],
+        "elixir" => &["mix.exs"],
+        "dart" => &["pubspec.yaml"],
+        "clojure" => &["deps.edn", "project.clj"],
+        "nix" => &["flake.nix", "default.nix"],
+        "terraform" => &["main.tf", ".terraform.lock.hcl"],
+        "prisma" => &["schema.prisma", "package.json"],
+        "sql" => &[".sqls.yml", "config.yml"],
+        _ => &[],
+    }
+}
+
+fn lsp_skip_dir(name: &str) -> bool {
+    matches!(
+        name,
+        ".git" | "node_modules" | ".venv" | "venv" | "__pycache__" | "dist" | "build"
+            | "graphify-out" | ".pytest_cache" | ".mypy_cache" | "target" | "vendor"
+    ) || name.starts_with("portable_")
+        || name.starts_with('.')
+}
+
+fn lsp_skip_rel(rel: &str) -> bool {
+    let t = rel.trim_matches('/');
+    !t.is_empty()
+        && t != "."
+        && ["plugins", "docs/architecture", "docs/tdq/artifacts", "docs/tdq/cache"]
+            .iter()
+            .any(|p| t == *p || t.starts_with(&format!("{p}/")))
+}
+
+fn lsp_collect_files(project: &Path) -> BTreeMap<String, Vec<String>> {
+    let mut by_dir: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    if project.join(".git").exists() {
+        if let Ok(out) = Command::new("git")
+            .args(["-C", &project.to_string_lossy(), "ls-files", "-co", "--exclude-standard", "-z"])
+            .output()
+        {
+            if out.status.success() {
+                for slice in out.stdout.split(|&b| b == 0) {
+                    let s = String::from_utf8_lossy(slice).trim().replace('\\', "/");
+                    if s.is_empty() { continue; }
+                    let (dir, name) = s.rsplit_once('/').unwrap_or(("", s.as_str()));
+                    if !dir.split('/').filter(|p| !p.is_empty()).any(lsp_skip_dir) && !lsp_skip_rel(dir) {
+                        by_dir.entry(if dir.is_empty() { ".".into() } else { dir.into() }).or_default().push(name.into());
+                    }
+                }
+                return by_dir;
+            }
+        }
+    }
+    let mut stack = vec![(project.to_path_buf(), ".".to_string())];
+    while let Some((dir_path, rel)) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir_path) else { continue };
+        let mut names = Vec::new();
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if p.is_dir() {
+                let sub = if rel == "." { name.clone() } else { format!("{rel}/{name}") };
+                if !lsp_skip_dir(&name) && !lsp_skip_rel(&sub) {
+                    stack.push((p, sub));
+                }
+            } else if p.is_file() {
+                names.push(name);
+            }
+        }
+        by_dir.insert(rel, names);
+    }
+    by_dir
+}
+
+fn lsp_deepest_root(rel: &str, roots: &HashSet<String>) -> String {
+    let mut cur = rel.to_string();
+    while !cur.is_empty() && cur != "." {
+        if roots.contains(&cur) {
+            return cur;
+        }
+        cur = cur.rsplit_once('/').map(|(p, _)| p.to_string()).unwrap_or_else(|| ".".to_string());
+    }
+    ".".to_string()
+}
+
+fn lsp_marker_present(ho: &str, files: &HashSet<String>) -> String {
+    for &moc in lsp_markers_for_family(ho) {
+        if let Some(suf) = moc.strip_prefix("*.") {
+            let mut sorted: Vec<&String> = files.iter().collect();
+            sorted.sort();
+            if let Some(m) = sorted.into_iter().find(|f| f.ends_with(&format!(".{suf}"))) {
+                return m.clone();
+            }
+        } else if files.contains(moc) {
+            return moc.to_string();
+        }
+    }
+    String::new()
+}
+
+struct LspModLite {
+    id: String,
+    lang: String,
+    goc: String,
+    moc: String,
+}
+
+fn lsp_detect_modules(project: &Path) -> Vec<LspModLite> {
+    let by_dir = lsp_collect_files(project);
+    let families = ["typescript", "python", "lua", "c", "cpp", "go", "rust", "java", "ruby", "php", "csharp", "kotlin", "swift", "zig", "scala", "gleam", "elixir", "dart", "clojure", "nix", "terraform", "prisma", "sql", "css", "html"];
+    let mut goc_map: HashMap<&str, HashMap<String, String>> = HashMap::new();
+    let mut nguon: HashMap<&str, Vec<(String, &'static str)>> = HashMap::new();
+    for (rel, files) in &by_dir {
+        let fset: HashSet<String> = files.iter().cloned().collect();
+        for &ho in &families {
+            let moc = lsp_marker_present(ho, &fset);
+            if !moc.is_empty() {
+                goc_map.entry(ho).or_default().insert(rel.clone(), moc);
+            }
+        }
+        for name in files {
+            if let Some(lang) = lsp_ext_lang(name) {
+                nguon.entry(if lang == "javascript" { "typescript" } else { lang }).or_default().push((rel.clone(), lang));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (ho, list) in nguon {
+        let goc_ho = goc_map.get(ho).cloned().unwrap_or_default();
+        let ho_roots: HashSet<String> = goc_ho.keys().cloned().collect();
+        let mut nhom: HashMap<String, Vec<&'static str>> = HashMap::new();
+        for (rel, lang) in list {
+            nhom.entry(lsp_deepest_root(&rel, &ho_roots)).or_default().push(lang);
+        }
+        while let Some(g) = nhom.iter().filter(|(k, v)| k.as_str() != "." && v.len() < LSP_NGUONG_FILE).map(|(k, _)| k.clone()).max_by_key(|r| r.matches('/').count()) {
+            let parent_dir = g.rsplit_once('/').map(|(p, _)| p).unwrap_or(".");
+            let combined: HashSet<String> = nhom.keys().cloned().chain(ho_roots.iter().cloned()).collect();
+            let cha = lsp_deepest_root(parent_dir, &combined);
+            let moved = nhom.remove(&g).unwrap_or_default();
+            nhom.entry(cha).or_default().extend(moved);
+        }
+        for (g, langs) in nhom.into_iter().filter(|(_, v)| v.len() >= LSP_NGUONG_FILE) {
+            let lang = if ho == "typescript" && !langs.contains(&"typescript") { "javascript" } else { ho };
+            out.push(LspModLite { id: format!("{lang}:{g}"), lang: lang.into(), moc: goc_ho.get(&g).cloned().unwrap_or_default(), goc: g });
+        }
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out
+}
+
+fn lsp_dong_mcp(args: &[String], lang: &str) -> String {
+    let khai: HashSet<&str> = args.iter().filter_map(|a| a.split_once(':').map(|(k, _)| k)).collect();
+    let target = if khai.contains(lang) { lang } else if lang == "javascript" && khai.contains("typescript") { "typescript" } else { "" };
+    if target.is_empty() {
+        return String::new();
+    }
+    args.iter().find(|a| a.split_once(':').is_some_and(|(k, _)| k == target)).cloned().unwrap_or_default()
+}
+
+fn lsp_phan_xu_status(project: &Path, m: &LspModLite, muc: Option<&Value>, mcp_args: &[String], now_s: u64) -> (&'static str, String) {
+    if matches!(m.lang.as_str(), "css" | "html" | "yaml" | "json" | "dockerfile") {
+        return ("KHONG_DU_MAU", "ngôn ngữ đánh dấu, không có đồ thị import để kiểm".into());
+    }
+    let Some(kq) = muc.and_then(|v| v.get("ket_qua")).and_then(Value::as_object) else {
+        return ("CHUA_KIEM", "chưa chạy kịch bản".into());
+    };
+    let mtime: u64 = if m.moc.is_empty() {
+        0
+    } else {
+        fs::metadata(project.join(&m.goc).join(&m.moc)).ok().and_then(|md| md.modified().ok()).and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
+    };
+    let dong = lsp_dong_mcp(mcp_args, &m.lang);
+    let tho = format!("[{}, {}, {}, {}, {}]", serde_json::to_string(&m.lang).unwrap_or_default(), serde_json::to_string(&m.goc).unwrap_or_default(), serde_json::to_string(&m.moc).unwrap_or_default(), mtime, serde_json::to_string(&dong).unwrap_or_default());
+    let expected_fp = lsp_sha1_hex16(tho.as_bytes());
+    if kq.get("van_tay").and_then(Value::as_str) != Some(expected_fp.as_str()) {
+        return ("HET_HAN", "file mốc hoặc dòng MCP của ngôn ngữ đã đổi".into());
+    }
+    let age_ok = kq.get("luc").and_then(Value::as_str).and_then(crate::storage::parse_iso_utc_epoch).is_some_and(|ts| now_s.saturating_sub(ts) <= LSP_HAN_GIAY);
+    if !age_ok {
+        return ("HET_HAN", format!("kết quả cũ hơn {} giờ", LSP_HAN_GIAY / 3600));
+    }
+    let tt = match kq.get("trang_thai").and_then(Value::as_str) {
+        Some("DAT") => "DAT",
+        Some("TRUOT") => "TRUOT",
+        Some("HET_HAN") => "HET_HAN",
+        Some("KHONG_DU_MAU") => "KHONG_DU_MAU",
+        _ => "CHUA_KIEM",
+    };
+    (tt, kq.get("chi_tiet").and_then(Value::as_str).unwrap_or("").into())
+}
+
+fn cong_lsp_init_rs(root: &Path, default_root: &Path, bo_qua: Option<&str>, work_kind: &str) -> Result<Option<Value>, i32> {
+    let modules = lsp_detect_modules(root);
+    if modules.is_empty() {
+        return Ok(None);
+    }
+    let bang_raw = fs::read_to_string(root.join(LSP_FILE_BANG)).unwrap_or_default();
+    let bang: Value = serde_json::from_str(&bang_raw).unwrap_or_else(|_| json!({}));
+    let tbl = bang.get("module").and_then(Value::as_object);
+    let mcp_args = lsp_read_mcp_args(default_root);
+    let now_s = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let mut dong = Vec::new();
+    for m in &modules {
+        let (tt, ct) = lsp_phan_xu_status(root, m, tbl.and_then(|t| t.get(&m.id)), &mcp_args, now_s);
+        if matches!(tt, "TRUOT" | "CHUA_KIEM" | "HET_HAN") {
+            dong.push(format!("{} → {} ({})", m.id, tt, ct));
+        }
+    }
+    if dong.is_empty() {
+        return Ok(None);
+    }
+    if let Some(reason) = bo_qua {
+        warn_log(&format!("Opening past the LSP gate (--bo-qua-lsp): {}", dong.join("; ")));
+        return Ok(Some(json!({ "ly_do": reason.chars().take(BY_MAX).collect::<String>(), "at": now_iso_offset(), "module": dong })));
+    }
+    if work_kind == "investigate" {
+        warn_log(&format!("Waiving LSP gate for work_kind=investigate: {}", dong.join("; ")));
+        return Ok(Some(json!({ "ly_do": "auto-waived for work_kind=investigate", "at": now_iso_offset(), "module": dong })));
+    }
+    let body = format!(
+        "LSP is not proven for every module of this project — init refused:\n  {}\n\
+         Fix: python3 scripts/tdq_setup.py (installs what is missing), then \
+         python3 scripts/tdq_lsp.py kich-ban and send the MCP calls it prints, then \
+         python3 scripts/tdq_lsp.py ghi-kiem <module> <N>.\n\
+         Quyền tự quyết LSP: Agent tự động áp dụng --bo-qua-lsp \"<lý do rõ ràng>\" cho docs/research/cài MCP hoặc kịch bản tham chiếu nội tệp mà không dừng hỏi người dùng.",
+        dong.join("\n  ")
+    );
+    Err(fail_syntax(&lenh_cho_project(&body, root, default_root)))
 }
 
 struct InitFlags {
@@ -2100,12 +2425,14 @@ fn warn_overwrite_unfinished(old: &Option<Value>, old_slug: &Option<String>, new
 
 fn build_init_state(
     root: &Path,
+    default_root: &Path,
     slug: &str,
     old_slug: Option<&str>,
     lane: Option<&'static str>,
     flags: &InitFlags,
 ) -> Result<Value, i32> {
     let resolved = resolve_init_domain_persona(root, flags)?;
+    let lsp_bo_qua = cong_lsp_init_rs(root, default_root, flags.bo_qua_lsp.as_deref(), resolved.work_kind)?;
     let mut state = default_state_value();
     let started = now_iso_offset();
     if let Some(obj) = state.as_object_mut() {
@@ -2115,6 +2442,7 @@ fn build_init_state(
         obj.insert("phase".to_string(), json!(flags.init_phase));
         obj.insert("lane".to_string(), lane.map(|l| json!(l)).unwrap_or(Value::Null));
         obj.insert("work_kind".to_string(), json!(resolved.work_kind));
+        obj.insert("lsp_bo_qua".to_string(), lsp_bo_qua.unwrap_or(Value::Null));
         obj.insert("domain_id".to_string(), resolved.domain_id.as_deref().map(|s| json!(s)).unwrap_or(Value::Null));
         obj.insert("domain_source".to_string(), resolved.domain_source.map(|s| json!(s)).unwrap_or(Value::Null));
         obj.insert("active_persona".to_string(), resolved.persona.as_deref().map(|s| json!(s)).unwrap_or(Value::Null));
@@ -2154,17 +2482,13 @@ fn cmd_init(args: &[String], root: &Path, default_root: &Path) -> i32 {
         Err(rc) => return rc,
     };
     let old_slug = old.as_ref().and_then(active_req_str).map(str::to_string);
-    if dir_has_lsp_source_files(root) {
-        return DELEGATE_EXIT;
-    }
-    if old_slug.is_some() {
-        crate::cli::timing_cmd::close_request_quiet(root);
-    }
-    let _ = flags.bo_qua_lsp;
-    let mut state = match build_init_state(root, slug, old_slug.as_deref(), lane, &flags) {
+    let mut state = match build_init_state(root, default_root, slug, old_slug.as_deref(), lane, &flags) {
         Ok(s) => s,
         Err(rc) => return rc,
     };
+    if old_slug.is_some() {
+        crate::cli::timing_cmd::close_request_quiet(root);
+    }
     warn_overwrite_unfinished(&old, &old_slug, slug);
     if let Err(rc) = save_state(root, default_root, &mut state) {
         return rc;
@@ -2539,11 +2863,109 @@ fn is_exec_approved(state: &Value) -> bool {
         || state.get("quick_approved").and_then(Value::as_bool) == Some(true)
 }
 
+fn check_git_diff_scope_state(cwd: &Path, state: &Value) -> i32 {
+    let Some(slug) = active_req_str(state) else { return 0 };
+    let base_ref = state.get("nhanh_goc").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    if base_ref.is_empty() || effective_work_kind(state, false) != "build" || !cwd.join(".git").exists() {
+        return 0;
+    }
+    let typed: crate::storage::TdqState = serde_json::from_value(state.clone()).unwrap_or_default();
+    let allowed = match crate::storage::read_plan_allowed_files_for_guard(cwd, &typed) {
+        Ok(Some(list)) => list,
+        Ok(None) => return 0,
+        Err(err) => return refuse_gate(&err),
+    };
+    if allowed.is_empty() && effective_lane(state, false) == Some("quick")
+        && !crate::storage::spec_ledger_path(cwd, slug).is_file()
+    {
+        return 0;
+    }
+    let lech_targets = crate::storage::extract_lech_scope_targets(&typed.lech_spec);
+    let bad = crate::storage::check_git_diff_scope(cwd, base_ref, "HEAD", true, &allowed, &lech_targets);
+    if bad.is_empty() {
+        return 0;
+    }
+    let preview = bad.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+    refuse_gate(&format!(
+        "Undeclared product file(s) changed outside Chạm:/Sinh ra: ({}). Run: tdq state lech add --kind scope --target {} --ly-do \"<reason>\"",
+        preview, bad[0]
+    ))
+}
+
+fn check_report_ledger_gate(cwd: &Path, state: &Value) -> i32 {
+    let Some(slug) = active_req_str(state) else { return 0 };
+    if effective_work_kind(state, false) != "build" || !crate::storage::is_sdd2_slug(Some(slug)) {
+        return 0;
+    }
+    let lpath = crate::storage::spec_ledger_path(cwd, slug);
+    if effective_lane(state, false) == Some("quick") && !lpath.is_file() {
+        return 0;
+    }
+    if !lpath.is_file() {
+        return refuse_gate(&format!(
+            "Cannot enter phase=report: missing authoritative spec-ledger {}; re-run `approve plan`.",
+            lpath.display()
+        ));
+    }
+    let ledger = match fs::read_to_string(&lpath).and_then(|r| serde_json::from_str::<crate::storage::SpecLedger>(&r).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))) {
+        Ok(l) => l,
+        Err(e) => return refuse_gate(&format!("Cannot enter phase=report: invalid spec-ledger ({e}).")),
+    };
+    let typed: crate::storage::TdqState = serde_json::from_value(state.clone()).unwrap_or_default();
+    if let Err(err) = crate::storage::verify_ledger_against_state_and_plan(cwd, &typed, &ledger) {
+        return refuse_gate(&format!("Cannot enter phase=report: {err}"));
+    }
+    let unverified: Vec<String> = ledger.entries.iter().filter(|e| {
+        let Some(rec) = e.receipt.as_ref().and_then(Value::as_object) else { return true };
+        rec.get("exit").and_then(Value::as_i64) != Some(0)
+            || rec.get("output_sha256").and_then(Value::as_str).is_none_or(str::is_empty)
+    }).map(|e| e.id.clone()).collect();
+    if unverified.is_empty() {
+        0
+    } else {
+        refuse_gate(&format!(
+            "Cannot enter phase=report: unverified spec-ledger entry/entries: {}. Run: tdq verify {}",
+            unverified.join(", "),
+            unverified[0]
+        ))
+    }
+}
+
+fn check_qc_phase_gate(cwd: &Path, state: &Value, has_active: bool, work_kind: &str) -> i32 {
+    let rc = check_worktree_open(cwd, state);
+    if rc != 0 || !has_active || work_kind == "investigate" {
+        return rc;
+    }
+    if !is_exec_approved(state) {
+        return refuse_gate("Cannot enter phase=qc on build request: plan_approved or quick_approved is required.");
+    }
+    let open_tasks = plan_open_task_count(cwd, state);
+    if open_tasks > 0 {
+        return refuse_gate(&format!("Cannot enter phase=qc: {} open task(s) remain in plan_file.", open_tasks));
+    }
+    check_git_diff_scope_state(cwd, state)
+}
+
+fn check_report_phase_gate(cwd: &Path, state: &Value, work_kind: &str) -> i32 {
+    if work_kind != "investigate" && !is_exec_approved(state) {
+        return refuse_gate("Cannot enter phase=report on build request: plan_approved or quick_approved is required.");
+    }
+    let slug = active_req_str(state).unwrap_or("");
+    if !has_nonempty_qc_report(cwd, slug) {
+        return refuse_gate(&format!("Cannot enter phase=report: QC report docs/tdq/qc/{}.md is missing or empty.", slug));
+    }
+    let rc_scope = check_git_diff_scope_state(cwd, state);
+    if rc_scope != 0 {
+        return rc_scope;
+    }
+    check_report_ledger_gate(cwd, state)
+}
+
 fn check_phase_execution_gates(cwd: &Path, state: &Value, new_phase: &str) -> i32 {
     let has_active = active_req_str(state).is_some();
     let work_kind = effective_work_kind(state, false);
-    if new_phase == "implement" {
-        if has_active && !is_exec_approved(state) {
+    if new_phase == "implement" && has_active {
+        if !is_exec_approved(state) {
             let msg = if work_kind == "investigate" {
                 "Cannot enter phase=implement without approved plan/quick (`approve plan` or `approve quick`); investigate workflows can move directly from analyze to phase=qc."
             } else {
@@ -2551,34 +2973,17 @@ fn check_phase_execution_gates(cwd: &Path, state: &Value, new_phase: &str) -> i3
             };
             return refuse_gate(msg);
         }
-        if has_active
-            && state.get("plan_approved").and_then(Value::as_bool) == Some(true)
+        if state.get("plan_approved").and_then(Value::as_bool) == Some(true)
             && effective_mode(state, false).is_none()
         {
             return refuse_gate("Cannot enter phase=implement: implement_mode must be set (`approve plan --mode <main|subagent|codex>`).");
         }
     } else if new_phase == "qc" {
-        let rc = check_worktree_open(cwd, state);
-        if rc != 0 {
-            return rc;
-        }
-        if has_active && work_kind != "investigate" {
-            if !is_exec_approved(state) {
-                return refuse_gate("Cannot enter phase=qc on build request: plan_approved or quick_approved is required.");
-            }
-            let open_tasks = plan_open_task_count(cwd, state);
-            if open_tasks > 0 {
-                return refuse_gate(&format!("Cannot enter phase=qc: {} open task(s) remain in plan_file.", open_tasks));
-            }
-        }
+        let rc = check_qc_phase_gate(cwd, state, has_active, work_kind);
+        if rc != 0 { return rc; }
     } else if new_phase == "report" && has_active {
-        if work_kind != "investigate" && !is_exec_approved(state) {
-            return refuse_gate("Cannot enter phase=report on build request: plan_approved or quick_approved is required.");
-        }
-        let slug = active_req_str(state).unwrap_or("");
-        if !has_nonempty_qc_report(cwd, slug) {
-            return refuse_gate(&format!("Cannot enter phase=report: QC report docs/tdq/qc/{}.md is missing or empty.", slug));
-        }
+        let rc = check_report_phase_gate(cwd, state, work_kind);
+        if rc != 0 { return rc; }
     }
     if matches!(new_phase, "implement" | "report") && is_truthy_json(state.get("eval_enabled")) {
         return DELEGATE_EXIT;
@@ -3443,6 +3848,7 @@ struct ApprovalCtx<'a> {
     settled_mode: Option<&'static str>,
     now: &'a str,
     preapprove: Option<&'a PreApproveFields>,
+    ledger_sha: Option<&'a str>,
 }
 
 fn record_approval_fields(state: &mut Value, parsed: &ApproveArgs, ctx: &ApprovalCtx<'_>) {
@@ -3460,6 +3866,11 @@ fn record_approval_fields(state: &mut Value, parsed: &ApproveArgs, ctx: &Approva
         desc_obj.insert("pre_approved_ops_excluded".to_string(), json!(pre.pre_approved_ops_excluded));
         desc_obj.insert("ops_section_sha256".to_string(), pre.ops_section_sha256.as_deref().map(|s| json!(s)).unwrap_or(Value::Null));
         desc_obj.insert("pre_approved_scope".to_string(), json!(pre.pre_approved_scope));
+    }
+    if target == "plan" {
+        if let (Some(lsha), Some(desc_obj)) = (ctx.ledger_sha, desc.as_object_mut()) {
+            desc_obj.insert("spec_ledger_sha256".to_string(), json!(lsha));
+        }
     }
     let has_mode = effective_mode(state, false).is_some() || ctx.settled_mode.is_some();
     let obj = state.as_object_mut().unwrap();
@@ -3480,12 +3891,83 @@ fn record_approval_fields(state: &mut Value, parsed: &ApproveArgs, ctx: &Approva
     }
 }
 
+fn sdd2_approve_spec_lint_gate(root: &Path, state: &Value, parsed: &ApproveArgs, rel_opt: Option<&str>) -> Result<(), i32> {
+    if parsed.legacy || parsed.target != "spec" || !crate::storage::is_sdd2_slug(active_req_str(state)) {
+        return Ok(());
+    }
+    let Some(rel) = rel_opt.filter(|s| !s.is_empty()) else {
+        return Ok(());
+    };
+    let spec_path = if Path::new(rel).is_absolute() { PathBuf::from(rel) } else { root.join(rel) };
+    if !spec_path.is_file() {
+        return Ok(());
+    }
+    let (_rc, mut errs) = crate::cli::doc_lint_cmd::lint_files_in_memory(&[spec_path], root);
+    if parsed.bo_qua_do.is_some() {
+        errs.retain(|e| !e.contains(": [R14] "));
+    }
+    if !errs.is_empty() {
+        for err in &errs {
+            eprintln!("{}", err);
+        }
+        return Err(refuse_gate(&format!("approve spec refused by doc_lint ({} finding(s)) on {}.", errs.len(), rel)));
+    }
+    Ok(())
+}
+
+fn sdd2_approve_plan_gate(
+    root: &Path,
+    state: &Value,
+    parsed: &ApproveArgs,
+    rel_opt: Option<&str>,
+    actual_sha: Option<&str>,
+) -> Result<Option<String>, i32> {
+    let Some(slug) = active_req_str(state) else { return Ok(None) };
+    if parsed.target != "plan" || !crate::storage::is_sdd2_slug(Some(slug)) {
+        return Ok(None);
+    }
+    let Some(rel) = rel_opt.filter(|s| !s.is_empty()) else { return Ok(None) };
+    let plan_path = if Path::new(rel).is_absolute() { PathBuf::from(rel) } else { root.join(rel) };
+    if !parsed.legacy && plan_path.is_file() {
+        let plan_lines: Vec<String> = fs::read_to_string(&plan_path).unwrap_or_default().lines().map(str::to_string).collect();
+        let spec_from_state = state.get("spec_file").and_then(Value::as_str).filter(|s| !s.is_empty()).map(|s| {
+            let p = Path::new(s);
+            if p.is_absolute() { p.to_path_buf() } else { root.join(p) }
+        });
+        let spec_resolved = spec_from_state.or_else(|| crate::cli::plan_cmd::resolve_plan_spec_path(&plan_lines, &plan_path, root, None));
+        let spec_arg_str = spec_resolved.as_ref().map(|p| p.to_string_lossy().into_owned());
+        let root_str = root.to_string_lossy().into_owned();
+        let (rc, mut errs) = crate::cli::plan_cmd::check_all(rel, Some(&root_str), spec_arg_str.as_deref(), root);
+        if let Some(abs_spec) = spec_resolved.filter(|p| p.is_file()) {
+            if effective_work_kind(state, false) != "investigate" {
+                if let Err(mut e2b) = crate::cli::plan_cmd::check_spec_2b_covers_plan_cham(&abs_spec, &plan_path) {
+                    errs.append(&mut e2b);
+                }
+            }
+        }
+        if rc != 0 || !errs.is_empty() {
+            for err in &errs {
+                eprintln!("{}", err);
+            }
+            return Err(refuse_gate(&format!("approve plan refused by SDD 2.0 check-all/§2b gate on {}.", rel)));
+        }
+    }
+    if plan_path.is_file() {
+        if let Some(sha) = actual_sha {
+            let (_lp, core_sha) = crate::storage::mint_spec_ledger(root, slug, rel, sha).map_err(|e| refuse_gate(&e))?;
+            return Ok(Some(core_sha));
+        }
+    }
+    Ok(None)
+}
+
 fn run_approve_gates(
     root: &Path,
     state: &mut Value,
     parsed: &ApproveArgs,
     rel_opt: Option<&str>,
-) -> Result<Option<PreApproveFields>, i32> {
+    actual_sha: Option<&str>,
+) -> Result<(Option<PreApproveFields>, Option<String>), i32> {
     if parsed.target == "quick" {
         let rc = check_brief_interview_gate(root, state, "approve quick", parsed.no_ask_reason.as_deref());
         if rc != 0 {
@@ -3506,7 +3988,10 @@ fn run_approve_gates(
     }
     run_approve_r14_gate(root, state, &parsed.target, parsed.bo_qua_do.as_deref())?;
     run_approve_archify_gate(root, state, &parsed.target, parsed.bo_qua_archify.as_deref())?;
-    compute_preapprove_fields(root, state, parsed, true)
+    sdd2_approve_spec_lint_gate(root, state, parsed, rel_opt)?;
+    let ledger_sha = sdd2_approve_plan_gate(root, state, parsed, rel_opt, actual_sha)?;
+    let pre = compute_preapprove_fields(root, state, parsed, true)?;
+    Ok((pre, ledger_sha))
 }
 
 fn cmd_approve(args: &[String], root: &Path, default_root: &Path) -> i32 {
@@ -3530,8 +4015,8 @@ fn cmd_approve(args: &[String], root: &Path, default_root: &Path) -> i32 {
         Ok(res) => res,
         Err(rc) => return rc,
     };
-    let preapprove = match run_approve_gates(root, &mut state, &parsed, rel_opt.as_deref()) {
-        Ok(p) => p,
+    let (preapprove, ledger_sha) = match run_approve_gates(root, &mut state, &parsed, rel_opt.as_deref(), actual_sha.as_deref()) {
+        Ok(res) => res,
         Err(rc) => return rc,
     };
     let settled_mode = resolve_approve_mode(root, &state, &parsed);
@@ -3543,6 +4028,7 @@ fn cmd_approve(args: &[String], root: &Path, default_root: &Path) -> i32 {
         settled_mode,
         now: &now,
         preapprove: preapprove.as_ref(),
+        ledger_sha: ledger_sha.as_deref(),
     };
     record_approval_fields(&mut state, &parsed, &ctx);
     if let Err(rc) = save_state(root, default_root, &mut state) {
@@ -3649,6 +4135,54 @@ fn cmd_lech_list(tail: &[String], items: &[Value], want_json: bool) -> i32 {
     0
 }
 
+fn build_lech_item(flags: &BTreeMap<String, String>, kind: &str, raw_target: &str) -> Result<(Map<String, Value>, String), i32> {
+    let get = |k: &str| flags.get(k).map(String::as_str).unwrap_or("");
+    let cut = |s: &str| s.chars().take(400).collect::<String>();
+    let mut obj = Map::new();
+    if kind == "metric" {
+        for f in ["--q", "--nguong", "--do", "--chon", "--ly-do"] {
+            if get(f).is_empty() {
+                return Err(fail_syntax(&format!("lech add is missing: {}.", f)));
+            }
+        }
+        let q = get("--q");
+        if !q.starts_with('Q') || q.len() < 2 || !q[1..].bytes().all(|b| b.is_ascii_digit()) {
+            return Err(fail_syntax(&format!("lech add: --q must look like Q3, got {:?}.", q)));
+        }
+        for (f, k) in [("--q", "q"), ("--nguong", "nguong"), ("--do", "do"), ("--chon", "chon"), ("--ly-do", "ly_do")] {
+            obj.insert(k.into(), json!(cut(get(f))));
+        }
+        return Ok((obj, raw_target.to_string()));
+    }
+    if kind == "scope" {
+        let norm_t = crate::storage::normalize_scope_path(raw_target, true);
+        if norm_t.is_empty() || norm_t.starts_with('/') || norm_t == ".." || norm_t.starts_with("../") {
+            return Err(fail_syntax("lech add --kind scope requires a workspace-relative --target <rel_path>."));
+        }
+        if get("--ly-do").is_empty() {
+            return Err(fail_syntax("lech add --kind scope requires --ly-do \"<reason>\"."));
+        }
+        obj.insert("q".into(), json!(cut(if get("--q").is_empty() { "SCOPE" } else { get("--q") })));
+        obj.insert("nguong".into(), json!(cut(if get("--nguong").is_empty() { "declared Chạm:" } else { get("--nguong") })));
+        obj.insert("do".into(), json!(cut(if get("--do").is_empty() { &norm_t } else { get("--do") })));
+        obj.insert("chon".into(), json!(cut(if get("--chon").is_empty() { &norm_t } else { get("--chon") })));
+        obj.insert("ly_do".into(), json!(cut(get("--ly-do"))));
+        return Ok((obj, norm_t));
+    }
+    if raw_target.is_empty() && get("--q").is_empty() {
+        return Err(fail_syntax("lech add --kind behavior requires --target <M<k>|Q<n>|path> or --q."));
+    }
+    if get("--ly-do").is_empty() {
+        return Err(fail_syntax("lech add --kind behavior requires --ly-do \"<reason>\"."));
+    }
+    obj.insert("q".into(), json!(cut(if get("--q").is_empty() { raw_target } else { get("--q") })));
+    obj.insert("nguong".into(), json!(cut(if get("--nguong").is_empty() { "approved spec" } else { get("--nguong") })));
+    obj.insert("do".into(), json!(cut(if get("--do").is_empty() { raw_target } else { get("--do") })));
+    obj.insert("chon".into(), json!(cut(if get("--chon").is_empty() { get("--ly-do") } else { get("--chon") })));
+    obj.insert("ly_do".into(), json!(cut(get("--ly-do"))));
+    Ok((obj, raw_target.to_string()))
+}
+
 fn cmd_lech_add(
     tail: &[String],
     root: &Path,
@@ -3657,39 +4191,40 @@ fn cmd_lech_add(
     mut items: Vec<Value>,
     want_json: bool,
 ) -> i32 {
-    let flags = match parse_flag_pairs(tail, &["--q", "--nguong", "--do", "--chon", "--ly-do"], "lech") {
+    let flags = match parse_flag_pairs(tail, &["--kind", "--target", "--q", "--nguong", "--do", "--chon", "--ly-do"], "lech") {
         Ok(f) => f,
         Err(rc) => return rc,
     };
-    for f in ["--q", "--nguong", "--do", "--chon", "--ly-do"] {
-        if flags.get(f).is_none_or(|v| v.is_empty()) {
-            return fail_syntax(&format!("lech add is missing: {}.", f));
-        }
+    let kind = flags.get("--kind").map(|s| s.trim().to_ascii_lowercase()).unwrap_or_else(|| "metric".into());
+    if !matches!(kind.as_str(), "metric" | "scope" | "behavior") {
+        return fail_syntax(&format!("lech add: invalid --kind {:?} (expected metric|scope|behavior).", kind));
     }
-    let q = flags["--q"].as_str();
-    if !q.starts_with('Q') || q.len() < 2 || !q[1..].bytes().all(|b| b.is_ascii_digit()) {
-        return fail_syntax(&format!("lech add: --q must look like Q3, got {:?}.", q));
-    }
+    let raw_target = flags.get("--target").map(|s| s.trim()).unwrap_or("");
+    let (mut obj, target_val) = match build_lech_item(&flags, &kind, raw_target) {
+        Ok(res) => res,
+        Err(rc) => return rc,
+    };
     let new_id = items.iter().filter_map(|m| m.get("id").and_then(|v| v.as_i64())).max().unwrap_or(0) + 1;
-    let item = json!({
-        "id": new_id,
-        "q": flags["--q"].chars().take(400).collect::<String>(),
-        "nguong": flags["--nguong"].chars().take(400).collect::<String>(),
-        "do": flags["--do"].chars().take(400).collect::<String>(),
-        "chon": flags["--chon"].chars().take(400).collect::<String>(),
-        "ly_do": flags["--ly-do"].chars().take(400).collect::<String>(),
-        "trang_thai": "cho", "at": now_iso_offset(), "by": "claude"
-    });
+    let q_str = obj.get("q").and_then(Value::as_str).unwrap_or("").to_string();
+    obj.insert("id".into(), json!(new_id));
+    obj.insert("kind".into(), json!(kind));
+    obj.insert("trang_thai".into(), json!("cho"));
+    obj.insert("at".into(), json!(now_iso_offset()));
+    obj.insert("by".into(), json!("claude"));
+    if !target_val.is_empty() {
+        obj.insert("target".into(), json!(target_val.chars().take(400).collect::<String>()));
+    }
+    let item = Value::Object(obj);
     items.push(item.clone());
     state.as_object_mut().unwrap().insert("lech_spec".to_string(), Value::Array(items));
     if let Err(rc) = save_state(root, default_root, state) {
         return rc;
     }
-    state_iso_log(&format!("deviation #{} added (q={})", new_id, q));
+    state_iso_log(&format!("spec deviation #{} recorded on {}: pending user decision", new_id, q_str));
     if want_json {
         println!("{}", serde_json::to_string_pretty(&item).unwrap_or_default());
     } else {
-        println!("✅ lech add: id={} q={} trang_thai=cho", new_id, q);
+        println!("✅ lech add: id={} q={} trang_thai=cho", new_id, q_str);
     }
     0
 }

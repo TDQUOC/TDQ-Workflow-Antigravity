@@ -298,7 +298,7 @@ fn read_doc_lang(root: &Path) -> String {
     }
 }
 
-fn resolve_plan_spec_path(
+pub(crate) fn resolve_plan_spec_path(
     plan_lines: &[String],
     abs_plan: &Path,
     root: &Path,
@@ -3378,7 +3378,108 @@ fn check_wave(plan_path: &str, root_dir: Option<&str>, default_root: &Path) -> (
     (if errs.is_empty() { 0 } else { 1 }, errs)
 }
 
-fn check_all(plan_path: &str, root_dir: Option<&str>, spec_path: Option<&str>, default_root: &Path) -> (i32, Vec<String>) {
+fn is_h2_2b_heading(line: &str) -> bool {
+    let Some(rest) = line.trim().strip_prefix("## ") else {
+        return false;
+    };
+    let low = rest.trim_start().to_lowercase();
+    let Some(after) = low.strip_prefix("2b") else {
+        return false;
+    };
+    after.is_empty() || after.starts_with('.') || after.starts_with(char::is_whitespace)
+}
+
+fn step_2b_fence(marker: Option<&'static str>, line: &str) -> (Option<&'static str>, bool) {
+    let t = line.trim_start();
+    let tok = if t.starts_with("```") { Some("```") } else if t.starts_with("~~~") { Some("~~~") } else { None };
+    match (tok, marker) {
+        (None, Some(_)) => (marker, true),
+        (None, None) => (None, false),
+        (Some(tk), None) => (Some(tk), true),
+        (Some(tk), Some(m)) if tk == m => (None, true),
+        (Some(_), Some(_)) => (marker, true),
+    }
+}
+
+fn collect_sec2b_body_lines(spec_lines: &[String]) -> Vec<&str> {
+    let (mut fence, mut in_2b) = (None, false);
+    let mut raw_lines = Vec::new();
+    for ln in spec_lines {
+        let (nf, skip) = step_2b_fence(fence, ln);
+        fence = nf;
+        if skip {
+            continue;
+        }
+        if ln.trim_start().starts_with("## ") {
+            if is_h2_2b_heading(ln) {
+                in_2b = true;
+                continue;
+            }
+            if in_2b {
+                break;
+            }
+        } else if in_2b {
+            raw_lines.push(ln.as_str());
+        }
+    }
+    raw_lines
+}
+
+fn extract_spec_2b_patterns(spec_lines: &[String]) -> Vec<String> {
+    let mut pats = Vec::new();
+    for ln in collect_sec2b_body_lines(spec_lines) {
+        let s = ln.trim();
+        if s.starts_with('|') {
+            let cells: Vec<&str> = s.trim_matches('|').split('|').map(str::trim).collect();
+            if cells.len() >= 2 && !cells[0].trim_start_matches(':').starts_with("--") {
+                let hdr = cells[0].to_lowercase();
+                if !matches!(hdr.as_str(), "module" | "mô-đun") {
+                    pats.extend(crate::storage::extract_paths_from_text(cells[1]));
+                }
+            }
+        } else if let Some(rest) = s.strip_prefix("- ").or_else(|| s.strip_prefix("* ")) {
+            pats.extend(crate::storage::extract_paths_from_text(rest));
+        }
+    }
+    let mut expanded = Vec::new();
+    for pat in pats {
+        for item in crate::storage::expand_brace_globs(&pat, 256) {
+            if !expanded.contains(&item) {
+                expanded.push(item);
+            }
+        }
+    }
+    expanded
+}
+
+/// Verify Spec `§2b` module boundaries cover all non-exempt Plan `Chạm:`/`Sinh ra:` targets.
+pub(crate) fn check_spec_2b_covers_plan_cham(spec_path: &Path, plan_path: &Path) -> Result<(), Vec<String>> {
+    let spec_raw = fs::read_to_string(spec_path).map_err(|e| vec![format!("cannot read spec: {e}")])?;
+    let plan_raw = fs::read_to_string(plan_path).map_err(|e| vec![format!("cannot read plan: {e}")])?;
+    let spec_lines: Vec<String> = spec_raw.lines().map(String::from).collect();
+    let sec2b = extract_spec_2b_patterns(&spec_lines);
+    let (tasks, _) = crate::storage::iter_plan_tasks_and_dod(&plan_raw);
+    let mut errs = Vec::new();
+    for t in tasks {
+        for raw_p in t.files {
+            for exp in crate::storage::expand_brace_globs(&raw_p, 256) {
+                let norm = crate::storage::normalize_scope_path(&exp, true);
+                if norm.is_empty() || crate::storage::is_exempt_scope_path(&norm) {
+                    continue;
+                }
+                if !sec2b.iter().any(|p2b| crate::storage::scope_pattern_matches(p2b, &norm)) {
+                    errs.push(format!(
+                        "§2b ⊇ Chạm: Plan task {} target '{}' is outside Spec §2b module boundaries.",
+                        t.id, exp
+                    ));
+                }
+            }
+        }
+    }
+    if errs.is_empty() { Ok(()) } else { Err(errs) }
+}
+
+pub(crate) fn check_all(plan_path: &str, root_dir: Option<&str>, spec_path: Option<&str>, default_root: &Path) -> (i32, Vec<String>) {
     let root = resolve_root_dir(Some(plan_path), spec_path, root_dir, default_root);
     let abs_plan = resolve_path(plan_path, &root);
     if !abs_plan.is_file() {

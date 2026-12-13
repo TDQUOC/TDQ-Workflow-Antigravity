@@ -2715,6 +2715,74 @@ fn cmd_merge(project: &Path, task_arg: &str) -> Result<i32, String> {
     cmd_merge_with(project, task_arg, false)
 }
 
+fn resolve_merge_allowed_files(project: &Path, slug: &str, task_arg: &str, state: &crate::storage::TdqState) -> Vec<String> {
+    let plan_rel = state
+        .plan_file
+        .clone()
+        .unwrap_or_else(|| format!("docs/tdq/plan/{}.md", slug));
+    let plan_path = if Path::new(&plan_rel).is_absolute() {
+        PathBuf::from(&plan_rel)
+    } else {
+        project.join(&plan_rel)
+    };
+    let mut allowed: Vec<String> = if plan_path.is_file() {
+        fs::read_to_string(&plan_path)
+            .ok()
+            .and_then(|raw| {
+                crate::storage::iter_plan_tasks_and_dod(&raw)
+                    .0
+                    .into_iter()
+                    .find(|t| t.id.eq_ignore_ascii_case(task_arg))
+                    .map(|t| t.files)
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    if allowed.is_empty() {
+        if let Some(ledger) = crate::storage::read_spec_ledger(project, slug) {
+            allowed = ledger.allowed_files;
+        }
+    }
+    allowed
+}
+
+fn check_merge_scope_gate(
+    project: &Path,
+    slug: &str,
+    task_arg: &str,
+    nhanh: &str,
+    tich_hop: &str,
+    duong_wt: &Path,
+) -> Result<Option<i32>, String> {
+    let state = crate::storage::read_tdq_state(project).unwrap_or_default();
+    if state.work_kind.as_deref().is_some_and(|w| w.eq_ignore_ascii_case("investigate")) {
+        return Ok(None);
+    }
+    let lpath = crate::storage::spec_ledger_path(project, slug);
+    if !(crate::storage::is_sdd2_slug(Some(slug)) || lpath.is_file()) {
+        return Ok(None);
+    }
+    let allowed = resolve_merge_allowed_files(project, slug, task_arg, &state);
+    let lech_targets = crate::storage::extract_lech_scope_targets(&state.lech_spec);
+    let bad = crate::storage::check_git_diff_scope(project, tich_hop, nhanh, false, &allowed, &lech_targets);
+    if bad.is_empty() {
+        return Ok(None);
+    }
+    let preview = bad.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+    log_team(&format!("merge {} → BLOCKED by out-of-scope file(s): {}", nhanh, bad.join(", ")));
+    eprintln!("BLOCKED: {} modified undeclared file(s) outside Chạm:/Sinh ra:: {}.", nhanh, preview);
+    eprintln!("Declare with: tdq state lech add --kind scope --target {} --ly-do \"<reason>\"", bad[0]);
+    print_suggestions(&[BlockingItem {
+        ma_task: task_arg.to_string(),
+        duong_dan: duong_wt.to_string_lossy().into_owned(),
+        nhanh: nhanh.to_string(),
+        ly_do: "ngoai-pham-vi".to_string(),
+        chi_tiet: None,
+    }])?;
+    Ok(Some(1))
+}
+
 fn check_merge_gates(
     project: &Path,
     slug: &str,
@@ -2734,6 +2802,9 @@ fn check_merge_gates(
             nhanh: nhanh.to_string(), ly_do: "xung-dot".to_string(), chi_tiet: None,
         }])?;
         return Ok(Some(1));
+    }
+    if let Some(code) = check_merge_scope_gate(project, slug, task_arg, nhanh, tich_hop, duong_wt)? {
+        return Ok(Some(code));
     }
     if load_team_config(project, project).reuse_check_cache
         && can_hit_check_cache(project, slug, task_arg, nhanh, tich_hop, duong_wt)

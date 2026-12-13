@@ -2672,10 +2672,45 @@ def _rebase_len_tich_hop(project, slug, ma, nhanh, tich_hop):
     return None
 
 
+def _check_merge_scope_gate(project: str, slug: str, ma: str, nhanh: str, tich_hop: str, duong_wt: str) -> bool:
+    """Block merging a task branch that touches undeclared files on >= SDD2_MOC or active ledger."""
+    import tdq_verify
+    state = tdq_state.load(project, heal=False) or {}
+    if tdq_state.work_kind_hieu_luc(state, warn=False) == "investigate":
+        return True
+    lpath = tdq_verify.spec_ledger_path(project, slug)
+    if not (tdq_verify.is_sdd2_slug(slug) or lpath.is_file()):
+        return True
+    plan_rel = state.get("plan_file") or os.path.join("docs", "tdq", "plan", f"{slug}.md")
+    plan_path = plan_rel if os.path.isabs(plan_rel) else os.path.join(project, plan_rel)
+    allowed: list[str] = []
+    if os.path.isfile(plan_path):
+        for t in doc_plan(plan_path):
+            if t.ma.lower() == ma.lower():
+                allowed = list(t.vung_file) + list(t.sinh_ra)
+                break
+    if not allowed and lpath.is_file():
+        try:
+            allowed = list((json.loads(lpath.read_text(encoding="utf-8"))).get("allowed_files") or [])
+        except (OSError, ValueError):
+            allowed = []
+    lech_targets = tdq_verify.extract_lech_scope_targets(state.get("lech_spec"))
+    bad = tdq_verify.check_git_diff_scope(
+        project, tich_hop, allowed, lech_targets, head_ref=nhanh, include_working_tree=False
+    )
+    if not bad:
+        return True
+    _log(f"merge {nhanh} → BLOCKED by out-of-scope file(s): {', '.join(bad)}")
+    _loi(f"BLOCKED: {nhanh} modified undeclared file(s) outside Chạm:/Sinh ra:: {', '.join(bad[:5])}.")  # i18n-allow
+    _loi(f"Declare with: tdq state lech add --kind scope --target {bad[0]} --ly-do \"<reason>\"")
+    _in_goi_y([{"ma_task": ma, "nhanh": nhanh, "ly_do": "ngoai-pham-vi", "duong_dan": duong_wt}])
+    return False
+
+
 def _run_hop_gates(
     project: str, slug: str, ma: str, nhanh: str, tich_hop: str, duong_wt: str, reuse_cache: bool
 ) -> bool:
-    """Run rebase, merge-tree conflict check, and check-cache-aware Test gate."""
+    """Run rebase, merge-tree conflict check, scope diff check, and check-cache-aware Test gate."""
     loi_rebase = _rebase_len_tich_hop(project, slug, ma, nhanh, tich_hop)
     if loi_rebase is not None:
         _log(f"merge {nhanh} → BLOCKED by a failed rebase")
@@ -2692,6 +2727,8 @@ def _run_hop_gates(
              f"{', '.join(file_dung) or '(file unknown)'}.")
         _loi(f"Run `python3 scripts/tdq_team.py check {ma}` for the detail, merge only once it is resolved.")
         _in_goi_y([{"ma_task": ma, "nhanh": nhanh, "ly_do": "xung-dot", "duong_dan": duong_wt}])
+        return False
+    if not _check_merge_scope_gate(project, slug, ma, nhanh, tich_hop, duong_wt):
         return False
     if reuse_cache and _check_cache_hit(project, slug, ma, nhanh, tich_hop, duong_wt):
         _log(f"merge {nhanh} → check-cache HIT (skipping duplicate Test:)")
