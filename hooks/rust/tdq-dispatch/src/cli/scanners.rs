@@ -1630,6 +1630,38 @@ fn run_domains_synthesize(args: &[String], default_root: &Path) -> i32 {
     0
 }
 
+fn write_runtime_probes(root: &Path, selected_id: &str, obj: &serde_json::Map<String, Value>) -> Vec<String> {
+    let probes: Vec<String> = obj
+        .get("diagnostic_probes")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .take(3)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    if probes.is_empty() {
+        return probes;
+    }
+    let rt_dir = root.join("docs").join("tdq").join(".tdq-runtime");
+    let persona = obj.get("active_persona").and_then(Value::as_str).unwrap_or(selected_id);
+    let payload = serde_json::json!({
+        "domain_id": selected_id,
+        "active_persona": persona,
+        "probes": probes,
+        "updated_at": now_iso_utc(),
+    });
+    let target = rt_dir.join("domain-probes.json");
+    if let Ok(body) = serde_json::to_string_pretty(&payload) {
+        let _ = crate::lock::atomic_write_file(&target, format!("{}\n", body).as_bytes());
+    }
+    probes
+}
+
 /// Execute `domains route|synthesize ...` with full Vietnamese Unicode accent-folding.
 pub fn run_domains_route(args: &[String], default_root: &Path) -> i32 {
     match args.first().map(String::as_str) {
@@ -1658,12 +1690,16 @@ pub fn run_domains_route(args: &[String], default_root: &Path) -> i32 {
     let packs = load_all_domain_packs(&root);
     let enabled = domain_router_enabled(&root);
     let Some((selected_id, reason, obj)) = compute_route_output(&packs, prompt_val.as_deref().unwrap_or(""), explicit.as_deref(), persona.as_deref(), enabled) else { return DELEGATE_EXIT; };
+    let probes = write_runtime_probes(&root, &selected_id, &obj);
     cli_log("domains-route", &format!("domain={} reason={}", selected_id, reason));
     if as_json {
         println!("{}", serde_json::to_string_pretty(&Value::Object(obj)).unwrap_or_default());
     } else {
         let wk = obj.get("default_work_kind").and_then(|v| v.as_str()).unwrap_or("build");
         println!("{} (work_kind={}, reason={})", selected_id, wk, reason);
+        if !probes.is_empty() {
+            println!("Probes: {}", probes.join(" ; "));
+        }
     }
     0
 }

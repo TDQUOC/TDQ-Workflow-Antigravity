@@ -16,6 +16,7 @@ const EXIT_SYNTAX: i32 = 2;
 const BY_MAX: usize = 200;
 const ARCHIFY_MOC: &str = "2026-11-09-0143";
 const OPT_V242_MOC: &str = "2026-12-08-2113";
+const R21_MOC: &str = crate::cli::doc_lint_cmd::R21_MOC;
 const SLUG_FORMULA: &str = "YYYY-MM-DD-HHMM-<kebab, <=5 words, no accents>";
 
 const LOI_SO_DO_DA_GO: &str = "The diagram phase was removed from the workflow on 2026-09-01 — there is no diagram to register or approve any more; go straight from spec to plan.";
@@ -23,10 +24,10 @@ const LOI_SO_DO_DA_GO: &str = "The diagram phase was removed from the workflow o
 const USAGE: &str = concat!(
     "Usage: tdq_state.py next [--brief] | get [key] | ",
     "init <slug> [nhanh|express|quick — express mode | chuyen-sau|deep|full — ",
-    "deep mode] [--kind build|investigate] [--lang <code>] [--bo-qua-lsp \"<user's reason>\"] | ",
-    "set k=v ... | approve <spec|plan|quick (aliases: nhanh|express)> ",
+    "deep mode] [--phase analyze|idle] [--kind build|investigate] [--lang <code>] [--bo-qua-lsp \"<user's reason>\"] | ",
+    "set k=v ... [--no-ask-reason prd|deterministic|followup] | approve <spec|plan|quick (aliases: nhanh|express)> ",
     "[--mode main|subagent|codex] ",
-    "[--by \"<user sentence>\"] [--expected-sha <sha256>] [--strict] [--bo-qua-do \"<user's reason>\"] [--exclude-op <k1,k2>] [--no-preapprove] | ",
+    "[--by \"<user sentence>\"] [--expected-sha <sha256>] [--strict] [--bo-qua-do \"<user's reason>\"] [--no-ask-reason prd|deterministic|followup] [--exclude-op <k1,k2>] [--no-preapprove] | ",
     "escalate-to-build --by \"<user words>\" [--inline-fix] [--json] | ",
     "pause --loai mat-truy-cap|pha-huy|dau-vao-user|tran-qc --ly-do \"<why>\" | resume | ",
     "eval-enable --by \"<user words>\" | ",
@@ -66,18 +67,17 @@ const ROW_NO_STATE: PhaseRow = PhaseRow {
 
 const ROW_ANALYZE: PhaseRow = PhaseRow {
     entry: "A request is open, deep mode",
-    action: "Read the code, research, interview the user until nothing is vague",
+    action: "Read the code, research, interview the user in plain chat (Widget + Visual Markdown) until nothing is vague",
     cmd: "python3 scripts/tdq_state.py set phase=spec",
     checklist: &[
-        "Capability inventory (B0): run `python3 scripts/skill_inventory.py`, fill the verdict table into the understanding section of docs/tdq/brief/<slug>.md",
-        "Read the related code/docs, write them into docs/tdq/research/<slug>.md",
-        "Scope round first (which areas + context in numbers) per skills/tdq-deep/SKILL.md, or write one line skipping it with a reason",
-        "Ask the detail questions only inside the areas the user picked, write them into the Q&A section of docs/tdq/brief/<slug>.md",
-        "Settle the decisions into the understanding section of docs/tdq/brief/<slug>.md",
-        "No question left that changes the outcome → run the command above",
+        "Read skills/tdq-deep/references/interview.md and product-discovery.md; route domain probes (`tdq domains route`) into .tdq-runtime/domain-probes.json",
+        "Recon (B0/B1/B2): read related code via LSP/Grep/Graphify and write findings into docs/tdq/research/<slug>.md",
+        "B3 Mirror + Plain-Chat Discovery: present scope & current-state summary, ask <=4 substantive questions via Inline Widget + Visual Markdown cards (Pro/Risk/Example; 0 Meta Qs; never call ask_question)",
+        "Record settled answers, rejected options, and >=2 pre-mortem risks into docs/tdq/brief/<slug>.md (must pass R21)",
+        "No question left that changes the outcome (or Verified Exemption `--no-ask-reason prd|deterministic|followup`) → run the command above",
     ],
-    done_when: "No question is left that would change the outcome",
-    forbidden: "Writing the spec while anything is still vague",
+    done_when: "Brief passes R21 and analyze_chat_turns >= 1 (or Verified Exemption matches brief)",
+    forbidden: "Writing the spec while anything is still vague; calling ask_question UI; skipping Brief R21",
 };
 
 const ROW_SPEC: PhaseRow = PhaseRow {
@@ -179,17 +179,16 @@ const ROW_IDLE: PhaseRow = PhaseRow {
 
 const ROW_QUICK_ANALYZE: PhaseRow = PhaseRow {
     entry: "lane = quick and phase = analyze, before the express approval",
-    action: "Analyse and write what you learned into docs/tdq/brief/<slug>.md, then go straight on to the mini spec/plan — this phase has NO approval gate of its own; the phase stays analyze until the express approval",
+    action: "Recon code, run a focused plain-chat discovery check (upgrade to full if >=2 substantive gaps), write Brief (R21), then present mini spec/plan",
     cmd: "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"",
     checklist: &[
-        "B1 read the code — ALWAYS, never skipped. The target is a code symbol → call mcp__lsp__* first (start_lsp if it answers 'not initialized'); a vague concept → graphify query plus grep over synonyms, merged; grep is the last layer",
-        "B0 capability inventory — ONLY when the request touches ground with no precedent (no earlier report under docs/tdq/report/ touched the same directory). Touching scripts/tdq_state.py or hooks/ again → skip it, the answer is already known",
-        "B2 research through tavily-primary — ONLY when an unknown outside the repo exists (a library, an API, a version, third-party behaviour). Hand it to a sub-agent, which returns a digest of at most 1,500 characters",
-        "SKIPPING B0 or B2 costs one line: write the reason under the mini-plan's Scope section. A step dropped in silence is a QC defect",
-        "Write what you settled into the brief's 'Hiểu & kiến thức' section, then move on to the mini spec/plan — do NOT stop to wait for the user here",
+        "B1 read the code — ALWAYS, never skipped (LSP -> Grep -> Graphify); run B0/B2 only when precedent or external unknown requires it",
+        "Check substantive ambiguities via domain probes (.tdq-runtime/domain-probes.json): >=2 substantive gaps -> upgrade lane=full; 1 gap -> ask in plain chat (Widget + Visual Markdown, never ask_question)",
+        "Write settled decisions, Q&A (or Verified Exemption `<!-- interview-skip: ... -->` + >=2 risks), and skipped B0/B2 reasons into docs/tdq/brief/<slug>.md (must pass R21)",
+        "Draft the concise mini spec/plan in docs/tdq/plan/<slug>.md, present in plain chat, and STOP for user approval",
     ],
-    done_when: "The brief holds what the analysis settled, and every skipped step has its one-line reason ready for the mini-plan",
-    forbidden: "Skipping B1; grepping for a symbol with no LSP or graphify attempt first; dropping B0 or B2 without writing the reason; waiting for an approval that this phase does not have",
+    done_when: "Brief passes R21 with analyze_chat_turns >= 1 (or Verified Exemption) and mini spec/plan is ready for approval",
+    forbidden: "Skipping B1; calling ask_question UI; skipping Brief R21; approving quick with 0 chat turns and no Verified Exemption",
 };
 
 const ROW_QUICK: PhaseRow = PhaseRow {
@@ -1650,6 +1649,9 @@ fn render_next_output(cwd: &Path, default_root: &Path, state: &Value, brief: boo
         if let Some(mem_line) = memory_digest_for_state(cwd, state) {
             lines.push(mem_line);
         }
+        if let Some(probes_summary) = crate::storage::read_runtime_probes_summary(cwd) {
+            lines.push(format!("Active domain probes: {}", probes_summary));
+        }
     }
     lenh_cho_project(&lines.join("\n"), cwd, default_root)
 }
@@ -1908,6 +1910,7 @@ struct InitFlags {
     kind_explicit: bool,
     domain_raw: Option<String>,
     persona_raw: Option<String>,
+    init_phase: &'static str,
     bo_qua_lsp: Option<String>,
     positional: Vec<String>,
 }
@@ -1939,6 +1942,15 @@ fn take_init_opt_flag(args: &[String], idx: &mut usize, flags: &mut InitFlags) -
             if flag == "--domain" { flags.domain_raw = Some(val.to_string()); } else { flags.persona_raw = Some(val.to_string()); }
             *idx += 1;
         }
+        "--phase" => {
+            let val = args.get(*idx + 1).map(|s| s.trim().to_ascii_lowercase()).unwrap_or_default();
+            flags.init_phase = match val.as_str() {
+                "analyze" => "analyze",
+                "idle" => "idle",
+                _ => return Err(fail_syntax("Invalid --phase for init (expected analyze|idle).")),
+            };
+            *idx += 1;
+        }
         "--bo-qua-lsp" => {
             let val = args.get(*idx + 1).map(|s| s.trim()).unwrap_or("");
             if val.is_empty() || val.starts_with("--") {
@@ -1960,6 +1972,7 @@ fn parse_init_flags(args: &[String]) -> Result<InitFlags, i32> {
         kind_explicit: false,
         domain_raw: None,
         persona_raw: None,
+        init_phase: "analyze",
         bo_qua_lsp: None,
         positional: Vec::new(),
     };
@@ -2072,6 +2085,7 @@ fn build_init_state(
         obj.insert("active_request".to_string(), json!(slug));
         obj.insert("previous_request".to_string(), old_slug.map(|s| json!(s)).unwrap_or(Value::Null));
         obj.insert("started_at".to_string(), json!(started));
+        obj.insert("phase".to_string(), json!(flags.init_phase));
         obj.insert("lane".to_string(), lane.map(|l| json!(l)).unwrap_or(Value::Null));
         obj.insert("work_kind".to_string(), json!(resolved.work_kind));
         obj.insert("domain_id".to_string(), resolved.domain_id.as_deref().map(|s| json!(s)).unwrap_or(Value::Null));
@@ -2083,7 +2097,7 @@ fn build_init_state(
     if let Some(ref p) = resolved.persona {
         append_persona_history_rs(&mut state, p, "init", Some(&started));
     }
-    ghi_moc_phase(&mut state, "idle", Some(&started));
+    ghi_moc_phase(&mut state, flags.init_phase, Some(&started));
     Ok(state)
 }
 
@@ -2113,8 +2127,11 @@ fn cmd_init(args: &[String], root: &Path, default_root: &Path) -> i32 {
         Err(rc) => return rc,
     };
     let old_slug = old.as_ref().and_then(active_req_str).map(str::to_string);
-    if (old_slug.is_some() && root.join("docs/tdq/.tdq-timing.jsonl").is_file()) || dir_has_lsp_source_files(root) {
+    if dir_has_lsp_source_files(root) {
         return DELEGATE_EXIT;
+    }
+    if old_slug.is_some() {
+        crate::cli::timing_cmd::close_request_quiet(root);
     }
     let _ = flags.bo_qua_lsp;
     let mut state = match build_init_state(root, slug, old_slug.as_deref(), lane, &flags) {
@@ -2298,7 +2315,156 @@ fn check_report_before_idle(cwd: &Path, state: &Value) -> i32 {
     1
 }
 
-fn check_phase_transition(cwd: &Path, state: &Value, new_phase: &str) -> i32 {
+fn slug_at_least_r21(slug: &str) -> bool {
+    static RE_SLUG: OnceLock<Regex> = OnceLock::new();
+    let re = RE_SLUG.get_or_init(|| Regex::new(r"^\d{4}-\d{2}-\d{2}-\d{4}").unwrap());
+    re.is_match(slug) && slug.is_char_boundary(15) && &slug[..15] >= R21_MOC
+}
+
+fn normalize_no_ask_reason(raw: &str) -> Result<String, i32> {
+    let clean = raw.trim().to_ascii_lowercase();
+    if matches!(clean.as_str(), "prd" | "deterministic" | "followup") {
+        Ok(clean)
+    } else {
+        Err(fail_syntax("Invalid --no-ask-reason (expected prd|deterministic|followup)."))
+    }
+}
+
+fn refuse_gate(msg: &str) -> i32 {
+    eprintln!("{}", msg);
+    warn_log(msg);
+    1
+}
+
+fn normalize_lexical(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for comp in p.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => { out.pop(); }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+fn brief_matches_active_slug(cwd: &Path, slug: &str, brief_rel: &str) -> bool {
+    let expected = cwd.join("docs").join("tdq").join("brief").join(format!("{}.md", slug));
+    let actual = if Path::new(brief_rel).is_absolute() {
+        PathBuf::from(brief_rel)
+    } else {
+        cwd.join(brief_rel)
+    };
+    if normalize_lexical(&actual) == normalize_lexical(&expected) {
+        return true;
+    }
+    match (fs::canonicalize(&actual), fs::canonicalize(&expected)) {
+        (Ok(a), Ok(e)) => a == e,
+        _ => false,
+    }
+}
+
+fn check_brief_exists_for_set(cwd: &Path, state: &Value, brief_rel: &str) -> Result<(), i32> {
+    let Some(slug) = active_req_str(state) else { return Ok(()); };
+    if brief_rel.is_empty() || !slug_at_least_r21(slug) {
+        return Ok(());
+    }
+    if !brief_matches_active_slug(cwd, slug, brief_rel) {
+        return Err(refuse_gate(&format!(
+            "brief_file must point to docs/tdq/brief/{}.md for active_request {} (got: {}).",
+            slug, slug, brief_rel
+        )));
+    }
+    let path = if Path::new(brief_rel).is_absolute() {
+        PathBuf::from(brief_rel)
+    } else {
+        cwd.join(brief_rel)
+    };
+    if !path.is_file() {
+        return Err(refuse_gate(&format!(
+            "Brief file not found on disk: {}. Write docs/tdq/brief/{}.md before registering brief_file.",
+            brief_rel, slug
+        )));
+    }
+    Ok(())
+}
+
+fn check_chat_turn_or_exemption(
+    cwd: &Path,
+    slug: &str,
+    brief_rel: &str,
+    text: &str,
+    gate_name: &str,
+    no_ask_reason: Option<&str>,
+) -> i32 {
+    let (turns, _) = crate::storage::sum_analyze_chat_stats(cwd, slug);
+    if turns >= 1 {
+        return 0;
+    }
+    let skip = crate::cli::doc_lint_cmd::parse_interview_skip(text);
+    if let Some(reason_kind) = no_ask_reason {
+        if skip.as_ref().is_some_and(|(k, _)| k == reason_kind) {
+            info_log(&format!("{}: verified exemption --no-ask-reason {} matched {}.", gate_name, reason_kind, brief_rel));
+            return 0;
+        }
+        return refuse_gate(&format!(
+            "{} refused: --no-ask-reason {} requires a matching `<!-- interview-skip: {} — <reason >= 20 chars> -->` tag and >= 2 entries in `### Giả định & Bẫy` inside {}.", // i18n-allow
+            gate_name, reason_kind, reason_kind, brief_rel
+        ));
+    }
+    if let Some((skip_kind, _)) = skip {
+        return refuse_gate(&format!(
+            "{} refused: analyze_chat_turns == 0 for {}. Brief declares `<!-- interview-skip: {} -->` — rerun with `--no-ask-reason {}` or complete >= 1 plain-chat interview turn.",
+            gate_name, slug, skip_kind, skip_kind
+        ));
+    }
+    refuse_gate(&format!(
+        "{} refused: analyze_chat_turns == 0 for {}. Conduct >= 1 plain-chat interview round with the user, OR record a Verified Exemption (`<!-- interview-skip: prd|deterministic|followup — <reason >= 20 chars> -->` + >= 2 risks in `### Giả định & Bẫy`) and pass `--no-ask-reason <type>`.", // i18n-allow
+        gate_name, slug
+    ))
+}
+
+fn check_brief_interview_gate(cwd: &Path, state: &Value, gate_name: &str, no_ask_reason: Option<&str>) -> i32 {
+    let Some(slug) = active_req_str(state) else { return 0; };
+    if !slug_at_least_r21(slug) {
+        return 0;
+    }
+    let brief_rel = state.get("brief_file").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+    if brief_rel.is_empty() {
+        return refuse_gate(&format!(
+            "{} refused: brief_file is not registered for {}. Write docs/tdq/brief/{}.md and run: tdq state set brief_file=docs/tdq/brief/{}.md",
+            gate_name, slug, slug, slug
+        ));
+    }
+    if !brief_matches_active_slug(cwd, slug, brief_rel) {
+        return refuse_gate(&format!(
+            "{} refused: brief_file must point to docs/tdq/brief/{}.md for {} (got: {}).",
+            gate_name, slug, slug, brief_rel
+        ));
+    }
+    let brief_path = if Path::new(brief_rel).is_absolute() { PathBuf::from(brief_rel) } else { cwd.join(brief_rel) };
+    if !brief_path.is_file() {
+        return refuse_gate(&format!(
+            "{} refused: Brief file not found on disk: {}. Write docs/tdq/brief/{}.md first.",
+            gate_name, brief_rel, slug
+        ));
+    }
+    let Ok(text) = fs::read_to_string(&brief_path) else {
+        return refuse_gate(&format!("{} refused: Cannot read Brief file: {}.", gate_name, brief_rel));
+    };
+    let lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let errs = crate::cli::doc_lint_cmd::check_brief_r21_lines(&lines, brief_rel, true);
+    if !errs.is_empty() {
+        for (line_no, msg) in &errs {
+            eprintln!("{}:{}: [R21] {}", brief_rel, line_no, msg);
+        }
+        return refuse_gate(&format!("{} refused by R21 Brief gate: fix the Brief findings above before continuing.", gate_name));
+    }
+    check_chat_turn_or_exemption(cwd, slug, brief_rel, &text, gate_name, no_ask_reason)
+}
+
+fn check_phase_transition(cwd: &Path, state: &Value, new_phase: &str, no_ask_reason: Option<&str>) -> i32 {
     if !matches!(new_phase, "idle" | "analyze" | "spec" | "plan" | "mode" | "implement" | "qc" | "report") {
         if new_phase == "diagram" {
             return fail_syntax("Phase diagram was removed from the workflow on 2026-09-01 — use phase=spec instead.");
@@ -2315,6 +2481,11 @@ fn check_phase_transition(cwd: &Path, state: &Value, new_phase: &str) -> i32 {
     }
     if new_phase == "idle" {
         let rc = check_report_before_idle(cwd, state);
+        if rc != 0 {
+            return rc;
+        }
+    } else if new_phase == "spec" {
+        let rc = check_brief_interview_gate(cwd, state, "set phase=spec", no_ask_reason);
         if rc != 0 {
             return rc;
         }
@@ -2440,7 +2611,7 @@ fn validate_set_lens_field(cwd: &Path, state: &Value, key: &str, val: Value) -> 
     }
 }
 
-fn validate_set_field(cwd: &Path, state: &Value, key: &str, mut val: Value) -> Result<Value, i32> {
+fn validate_set_field(cwd: &Path, state: &Value, key: &str, mut val: Value, no_ask_reason: Option<&str>) -> Result<Value, i32> {
     match key {
         "lane" if !val.is_null() && !matches!(val.as_str(), Some("quick" | "full")) => {
             return Err(fail_syntax("Invalid lane (quick|full|null)."));
@@ -2471,10 +2642,13 @@ fn validate_set_field(cwd: &Path, state: &Value, key: &str, mut val: Value) -> R
             }
         }
         "phase" => {
-            let rc = check_phase_transition(cwd, state, val.as_str().unwrap_or(""));
+            let rc = check_phase_transition(cwd, state, val.as_str().unwrap_or(""), no_ask_reason);
             if rc != 0 {
                 return Err(rc);
             }
+        }
+        "brief_file" if val.as_str().is_some_and(|s| !s.is_empty()) => {
+            check_brief_exists_for_set(cwd, state, val.as_str().unwrap_or(""))?;
         }
         "plan_file" if val.as_str().is_some_and(|s| !s.is_empty()) => {
             check_r15_plan_gate(cwd, val.as_str().unwrap_or(""), effective_lane(state, false))?;
@@ -2484,7 +2658,7 @@ fn validate_set_field(cwd: &Path, state: &Value, key: &str, mut val: Value) -> R
     Ok(val)
 }
 
-fn apply_set_pair(cwd: &Path, state: &mut Value, pair: &str) -> Result<(), i32> {
+fn apply_set_pair(cwd: &Path, state: &mut Value, pair: &str, no_ask_reason: Option<&str>) -> Result<(), i32> {
     let Some((key, raw)) = pair.split_once('=') else {
         return Err(fail_syntax(&format!("Invalid argument: {} (expected the shape key=value)", pair)));
     };
@@ -2494,7 +2668,7 @@ fn apply_set_pair(cwd: &Path, state: &mut Value, pair: &str) -> Result<(), i32> 
     if default_state_value().get(key).is_none() {
         return Err(fail_syntax(&format!("Key does not exist in the schema: {}", key)));
     }
-    let val = validate_set_field(cwd, state, key, parse_set_value(raw))?;
+    let val = validate_set_field(cwd, state, key, parse_set_value(raw), no_ask_reason)?;
     let prev_pers = opt_trimmed_str(state.get("active_persona"));
     if let Some(obj) = state.as_object_mut() {
         obj.insert(key.to_string(), val.clone());
@@ -2517,8 +2691,36 @@ fn apply_set_pair(cwd: &Path, state: &mut Value, pair: &str) -> Result<(), i32> 
     Ok(())
 }
 
+fn pop_value_flag(args: &[String], flag: &str) -> Result<(Vec<String>, Option<String>), i32> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut val = None;
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == flag {
+            let v = args.get(i + 1).ok_or_else(|| fail_syntax(&format!("Missing value after {}.", flag)))?;
+            val = Some(v.clone());
+            i += 2;
+        } else {
+            out.push(args[i].clone());
+            i += 1;
+        }
+    }
+    Ok((out, val))
+}
+
 fn cmd_set(args: &[String], root: &Path, default_root: &Path) -> i32 {
     let (rest, want_json) = pop_bool_flag(args, "--json");
+    let (rest, no_ask_raw) = match pop_value_flag(&rest, "--no-ask-reason") {
+        Ok(pair) => pair,
+        Err(rc) => return rc,
+    };
+    let no_ask_reason = match no_ask_raw {
+        Some(ref raw) => match normalize_no_ask_reason(raw) {
+            Ok(v) => Some(v),
+            Err(rc) => return rc,
+        },
+        None => None,
+    };
     if rest.is_empty() {
         return fail_syntax("Missing the key=value pair.");
     }
@@ -2531,7 +2733,7 @@ fn cmd_set(args: &[String], root: &Path, default_root: &Path) -> i32 {
         Err(rc) => return rc,
     };
     for pair in &rest {
-        if let Err(rc) = apply_set_pair(root, &mut state, pair) {
+        if let Err(rc) = apply_set_pair(root, &mut state, pair, no_ask_reason.as_deref()) {
             return rc;
         }
     }
@@ -2547,6 +2749,7 @@ struct ApproveArgs {
     by: Option<String>,
     bo_qua_do: Option<String>,
     bo_qua_archify: Option<String>,
+    no_ask_reason: Option<String>,
     expected_sha: Option<String>,
     strict: bool,
     exclude_ops: Vec<String>,
@@ -2590,6 +2793,7 @@ fn apply_approve_value_flag(parsed: &mut ApproveArgs, flag: &str, val: &str) -> 
             }
             parsed.bo_qua_archify = Some(val.trim().chars().take(BY_MAX).collect());
         }
+        "--no-ask-reason" => parsed.no_ask_reason = Some(normalize_no_ask_reason(val)?),
         "--expected-sha" => parsed.expected_sha = Some(val.trim().to_ascii_lowercase()),
         "--exclude-op" => parse_exclude_op_csv(val, &mut parsed.exclude_ops)?,
         "--mode" => {
@@ -2616,6 +2820,7 @@ fn parse_approve_args(args: &[String]) -> Result<ApproveArgs, i32> {
     };
     let mut parsed = ApproveArgs {
         target, mode: None, by: None, bo_qua_do: None, bo_qua_archify: None,
+        no_ask_reason: None,
         expected_sha: None, strict: false, exclude_ops: Vec::new(), no_preapprove: false,
     };
     let mut i = 1;
@@ -2627,7 +2832,7 @@ fn parse_approve_args(args: &[String]) -> Result<ApproveArgs, i32> {
             parsed.strict = true;
         } else if f == "--no-preapprove" {
             parsed.no_preapprove = true;
-        } else if matches!(f, "--mode" | "--by" | "--bo-qua-do" | "--bo-qua-archify" | "--expected-sha" | "--exclude-op") {
+        } else if matches!(f, "--mode" | "--by" | "--bo-qua-do" | "--bo-qua-archify" | "--no-ask-reason" | "--expected-sha" | "--exclude-op") {
             let val = args.get(i + 1).ok_or_else(|| fail_syntax(&format!("Missing value for {}", f)))?;
             apply_approve_value_flag(&mut parsed, f, val)?;
             i += 1;
@@ -3072,6 +3277,12 @@ fn run_approve_gates(
     parsed: &ApproveArgs,
     rel_opt: Option<&str>,
 ) -> Result<Option<PreApproveFields>, i32> {
+    if parsed.target == "quick" {
+        let rc = check_brief_interview_gate(root, state, "approve quick", parsed.no_ask_reason.as_deref());
+        if rc != 0 {
+            return Err(rc);
+        }
+    }
     if matches!(parsed.target.as_str(), "plan" | "quick") {
         let cand_plan = state
             .get("plan_file")
@@ -3843,6 +4054,122 @@ mod tests {
         assert_eq!(st["implement_mode"], json!("subagent"));
         let md = fs::read_to_string(tmp.join("docs").join("tdq").join("STATE.md")).unwrap();
         assert!(md.contains("schema 6") && md.contains("tdq state") && md.contains("tdq_state.py"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_init_defaults_to_analyze_and_supports_phase_idle() {
+        let tmp = std::env::temp_dir().join(format!("tdq_state_init_ph_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        assert_eq!(run_state_cmd(&s_args(&["init", "2026-12-13-1700-init-ph", "full"]), &tmp), 0);
+        let st = read_json_file(&tmp);
+        assert_eq!(st["phase"], json!("analyze"));
+        assert_eq!(st["phase_history"].as_array().unwrap()[0]["phase"], json!("analyze"));
+        assert!(is_unfinished_state(&st));
+
+        assert_eq!(run_state_cmd(&s_args(&["init", "2026-12-13-1701-init-idle", "full", "--phase", "idle"]), &tmp), 0);
+        let st2 = read_json_file(&tmp);
+        assert_eq!(st2["phase"], json!("idle"));
+        assert_eq!(st2["phase_history"].as_array().unwrap()[0]["phase"], json!("idle"));
+        assert_ne!(run_state_cmd(&s_args(&["init", "2026-12-13-1702-bad-ph", "full", "--phase", "spec"]), &tmp), 0);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_set_brief_file_disk_check_and_phase_spec_r21_gate() {
+        let slug = "2026-12-13-1710-gate-full";
+        let tmp = std::env::temp_dir().join(format!("tdq_state_r21_full_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq/brief")).unwrap();
+        fs::create_dir_all(tmp.join("docs/tdq/.tdq-runtime")).unwrap();
+        assert_eq!(run_state_cmd(&s_args(&["init", slug, "full"]), &tmp), 0);
+
+        // Missing brief file on disk blocked for >= R21_MOC
+        let brief_rel = format!("docs/tdq/brief/{}.md", slug);
+        assert_eq!(run_state_cmd(&s_args(&["set", &format!("brief_file={}", brief_rel)]), &tmp), 1);
+
+        // Old-Brief replay from another slug is blocked even if file exists
+        let old_brief = "docs/tdq/brief/2026-11-01-0900-old-valid.md";
+        fs::write(tmp.join(old_brief), "# Old Brief\n").unwrap();
+        assert_eq!(run_state_cmd(&s_args(&["set", &format!("brief_file={}", old_brief)]), &tmp), 1);
+
+        // Shallow stub passes set brief_file (exists) but fails set phase=spec (R21)
+        fs::write(tmp.join(&brief_rel), "# Brief\n## Nguyên văn\nShort.\n").unwrap(); // i18n-allow
+        assert_eq!(run_state_cmd(&s_args(&["set", &format!("brief_file={}", brief_rel)]), &tmp), 0);
+        assert_eq!(run_state_cmd(&s_args(&["set", "phase=spec"]), &tmp), 1);
+
+        // Valid R21 brief with 0 chat turns blocked until turn-meta has analyze_chat_turns >= 1
+        let valid_brief = concat!(
+            "# Brief\n## Nguyên văn\nUpgrade plain chat interview gate.\n", // i18n-allow
+            "### Phạm vi đã chốt\n- Block ask_question UI globally via Rust PreToolUse hook.\n", // i18n-allow
+            "### Giả định & Bẫy\n- Risk one: legacy slugs before R21_MOC must not fail.\n", // i18n-allow
+            "## Hỏi đáp\n- Q1: Disable popup globally? -> Yes, hard deny with env override.\n" // i18n-allow
+        );
+        fs::write(tmp.join(&brief_rel), valid_brief).unwrap();
+        assert_eq!(run_state_cmd(&s_args(&["set", "phase=spec"]), &tmp), 1);
+
+        // Seed analyze_chat_turns=1 in turn-meta -> set phase=spec succeeds
+        fs::write(
+            tmp.join("docs/tdq/.tdq-runtime/turn-meta-s1.json"),
+            format!(r#"{{"analyze_request_slug":"{}","analyze_chat_turns":1,"analyze_chat_wait_sec":12.5}}"#, slug),
+        ).unwrap();
+        assert_eq!(run_state_cmd(&s_args(&["set", "phase=spec"]), &tmp), 0);
+        assert_eq!(read_json_file(&tmp)["phase"], json!("spec"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_approve_quick_r21_gate_and_verified_exemption() {
+        let slug = "2026-12-13-1720-gate-quick";
+        let tmp = std::env::temp_dir().join(format!("tdq_state_r21_quick_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq/brief")).unwrap();
+        fs::create_dir_all(tmp.join("docs/tdq/plan")).unwrap();
+        assert_eq!(run_state_cmd(&s_args(&["init", slug, "quick"]), &tmp), 0);
+        let quick_plan = "# Quick\n\n## Phân bổ Model & Effort\n- implement: m\n- qc: m\n- report: m\n\n## P1\n- [ ] **T1** (e5m) Work — Test: `cargo test`\n  - Req: §1 · Ngoài phạm vi: keep\n  - Chạm: `a.rs`\n  - Neo & Công cụ: `Edit` on `a.rs`\n  - Trước → Sau: a → b\n  - Tiêu chí chấp nhận (EARS): KHI run PHẢI ok\n  - Logic cốt lõi: ok\n  - Ca góc hiểm & Assert:\n    - Tiêu chí: `assert ok`\n"; // i18n-allow
+        fs::write(tmp.join(format!("docs/tdq/plan/{}.md", slug)), quick_plan).unwrap();
+
+        // Missing brief_file blocked
+        assert_eq!(run_state_cmd(&s_args(&["approve", "quick", "--by", "go"]), &tmp), 1);
+
+        // Valid verified exemption brief with >= 2 risks
+        let brief_rel = format!("docs/tdq/brief/{}.md", slug);
+        let skip_brief = concat!(
+            "# Brief\n<!-- interview-skip: prd — User pasted complete 500-line specification with zero unknowns -->\n",
+            "## Nguyên văn\nImplement documented PRD endpoints directly.\n", // i18n-allow
+            "### Phạm vi đã chốt\n- Deliver exact API contract from user PRD.\n", // i18n-allow
+            "### Giả định & Bẫy\n", // i18n-allow
+            "- Risk 1: external webhook latency may exceed timeout budget.\n",
+            "- Risk 2: schema migration requires backward compatible nullable column.\n"
+        );
+        fs::write(tmp.join(&brief_rel), skip_brief).unwrap();
+        assert_eq!(run_state_cmd(&s_args(&["set", &format!("brief_file={}", brief_rel)]), &tmp), 0);
+
+        // Without --no-ask-reason or with mismatched reason -> blocked (exit 1)
+        assert_eq!(run_state_cmd(&s_args(&["approve", "quick", "--by", "go"]), &tmp), 1);
+        assert_eq!(run_state_cmd(&s_args(&["approve", "quick", "--by", "go", "--no-ask-reason", "followup"]), &tmp), 1);
+        // Invalid reason value -> syntax error (exit 2)
+        assert_eq!(run_state_cmd(&s_args(&["approve", "quick", "--by", "go", "--no-ask-reason", "bogus"]), &tmp), 2);
+        // Matching --no-ask-reason prd -> passes (exit 0)
+        assert_eq!(run_state_cmd(&s_args(&["approve", "quick", "--by", "go", "--no-ask-reason", "prd"]), &tmp), 0);
+        assert_eq!(read_json_file(&tmp)["quick_approved"], json!(true));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_render_next_includes_runtime_domain_probes_in_analyze() {
+        let tmp = std::env::temp_dir().join(format!("tdq_state_probes_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq/.tdq-runtime")).unwrap();
+        assert_eq!(run_state_cmd(&s_args(&["init", "2026-12-13-1730-probes", "full"]), &tmp), 0);
+        fs::write(
+            tmp.join("docs/tdq/.tdq-runtime/domain-probes.json"),
+            r#"{"domain_id":"code-build","probes":["Check blast radius","Confirm rollback plan"]}"#,
+        ).unwrap();
+        let st = read_json_file(&tmp);
+        let out = render_next_output(&tmp, &tmp, &st, false);
+        assert!(out.contains("Active domain probes: Check blast radius; Confirm rollback plan"));
         let _ = fs::remove_dir_all(&tmp);
     }
 }

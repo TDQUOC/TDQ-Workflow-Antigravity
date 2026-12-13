@@ -2585,28 +2585,22 @@ fn r17_scope(path: &str) -> Option<(&'static str, Option<String>)> {
     None
 }
 
-fn r17_has_gate_ask_question(line: &str) -> bool {
+fn r17_has_positive_ask_question(line: &str) -> bool {
     static RE_AQ: OnceLock<Regex> = OnceLock::new();
     static RE_SP: OnceLock<Regex> = OnceLock::new();
     static RE_NEG: OnceLock<Regex> = OnceLock::new();
-    static RE_GATE: OnceLock<Regex> = OnceLock::new();
-    static RE_QUICK: OnceLock<Regex> = OnceLock::new();
-    static RE_DIS: OnceLock<Regex> = OnceLock::new();
+    static RE_PNEG: OnceLock<Regex> = OnceLock::new();
     let aq_re = re_slot(&RE_AQ, r"\bask_question\b");
     if !aq_re.is_match(line) {
         return false;
     }
-    let neg_re = re_slot(&RE_NEG, r"(?i)(?:\b(?:never|do\s+not|don't|cannot|can't|ban(?:ned)?|forbid(?:den)?|avoid|without|zero|no)\b|instead\s+of|rather\s+than)[^;\n]{0,40}\bask_question\b");
-    let gate_re = re_slot(&RE_GATE, r"(?i)\b(?:approv\w*|commit|merge|confirm)\b");
-    let quick_re = re_slot(&RE_QUICK, r"(?i)\b(?:quick|mini-plan|express)\b");
-    let dis_re = re_slot(&RE_DIS, r"(?i)\b(?:ambiguit\w*|disambiguat\w*|clarif\w*|interview)\b");
+    let neg_re = re_slot(&RE_NEG, r"(?i)(?:\b(?:never|do\s+not|don't|cannot|can't|ban(?:ned)?|forbid(?:s|den)?|prohibit(?:s|ed)?|avoid|without|zero|0|no|disabl(?:e|es|ed)|den(?:y|ies|ied)|block(?:s|ed)?)\b|instead\s+of|rather\s+than)[^;\n]{0,55}\bask_question\b");
+    let pneg_re = re_slot(&RE_PNEG, r"(?i)\bask_question\b[^;\n]{0,45}\b(?:disabled|banned|blocked|denied|forbidden|hard-blocked|hard-denied)\b");
     for clause in re_slot(&RE_SP, r";\s*|[.!?](?:\s+|$)").split(line) {
-        if !aq_re.is_match(clause) || neg_re.is_match(clause) {
+        if !aq_re.is_match(clause) || neg_re.is_match(clause) || pneg_re.is_match(clause) {
             continue;
         }
-        if gate_re.is_match(clause) || (quick_re.is_match(clause) && !dis_re.is_match(clause)) {
-            return true;
-        }
+        return true;
     }
     false
 }
@@ -2619,14 +2613,16 @@ fn rule_r17(doc: &Doc, out: &mut Vec<String>) {
         return;
     };
     let sname = skill_name.as_deref().unwrap_or("");
-    let check2_active = kind == "rule" || matches!(sname, "tdq-spec" | "tdq-plan" | "tdq-qc-report" | "tdq-deep");
     let leg_re = re_slot(&RE_LEG, r"\bAskUserQuestion\b");
     let mut findings = Vec::new();
     for (idx, line) in doc.lines.iter().enumerate() {
+        if doc.in_fence[idx] {
+            continue;
+        }
         if leg_re.is_match(line) {
-            report(&mut findings, doc, idx, "R17", "legacy `AskUserQuestion` is banned — use plain chat turn (or `ask_question` for disambiguation only)");
-        } else if check2_active && r17_has_gate_ask_question(line) {
-            report(&mut findings, doc, idx, "R17", "approval gate must use plain chat turn, not `ask_question`");
+            report(&mut findings, doc, idx, "R17", "legacy `AskUserQuestion` is banned — use plain chat turn only");
+        } else if r17_has_positive_ask_question(line) {
+            report(&mut findings, doc, idx, "R17", "`ask_question` UI is disabled — use plain chat turn (never instruct calling `ask_question`)");
         }
     }
     let allowed_first = doc.lines.first().is_some_and(|l| {
@@ -3167,7 +3163,7 @@ fn r19_allows_domain_grounding(lines: &[String], fenced: &[bool]) -> bool {
         .is_some_and(|d| !PRODUCT_UI_R19_DOMAINS.contains(&d))
 }
 
-fn r19_check_1b(lines: &[String], clean_lines: &[String], fenced: &[bool], loi: &mut Vec<(usize, String)>) {
+fn r19_check_1b(lines: &[String], clean_lines: &[String], fenced: &[bool], loi: &mut Vec<(usize, String)>, file_path: &str) {
     static RE_1B: OnceLock<Regex> = OnceLock::new();
     static RE_RES: OnceLock<Regex> = OnceLock::new();
     static RE_INT: OnceLock<Regex> = OnceLock::new();
@@ -3196,6 +3192,7 @@ fn r19_check_1b(lines: &[String], clean_lines: &[String], fenced: &[bool], loi: 
         } else if int_re.is_match(col0) {
             seen_interview = true;
             r19_validate_1b_row("Interview", idx, &cells, lines, fenced, loi);
+            r19_crosscheck_brief_interview(idx, &cells, lines, file_path, loi);
         } else if allow_grounding && grd_re.is_match(col0) {
             grounding_count += 1;
             r19_validate_1b_row(col0, idx, &cells, lines, fenced, loi);
@@ -3259,7 +3256,7 @@ fn r19_loi(lines: &[String], file_path: &str) -> Vec<(usize, String)> {
         return Vec::new();
     }
     let mut loi = Vec::new();
-    r19_check_1b(lines, &clean_lines, &fenced, &mut loi);
+    r19_check_1b(lines, &clean_lines, &fenced, &mut loi, file_path);
     r19_check_7(lines, &clean_lines, &fenced, &mut loi);
     loi
 }
@@ -3638,6 +3635,239 @@ fn is_output_path(path: &Path) -> bool {
     marks.iter().any(|m| abs.contains(m))
 }
 
+pub const R21_MOC: &str = "2026-12-13-0000";
+
+/// Parse verified `<!-- interview-skip: <prd|deterministic|followup> — <reason >= 20 chars> -->` tag.
+pub fn parse_interview_skip(text: &str) -> Option<(String, String)> {
+    static RE_SKIP: OnceLock<Regex> = OnceLock::new();
+    static RE_PH: OnceLock<Regex> = OnceLock::new();
+    let cap = re_slot(&RE_SKIP, r"(?i)<!--\s*interview-skip:\s*(prd|deterministic|followup)\s*(?:—|–|-)\s*(.+?)\s*-->").captures(text)?;
+    let kind = cap.get(1)?.as_str().trim().to_ascii_lowercase();
+    let reason = cap.get(2)?.as_str().trim().to_string();
+    let ph_re = re_slot(&RE_PH, r"(?i)^(?:tbd|todo|\.\.\.|n/a|-|—|<[^>]+>|\(trống\)|\(rỗng\))$"); // i18n-allow
+    if reason.chars().count() < 20 || ph_re.is_match(&reason) {
+        return None;
+    }
+    Some((kind, reason))
+}
+
+fn r21_extract_section<'a>(lines: &'a [String], h_re: &Regex) -> Option<Vec<&'a str>> {
+    let mut start: Option<(usize, usize)> = None;
+    for (idx, line) in lines.iter().enumerate() {
+        let s = line.trim();
+        if h_re.is_match(s) {
+            let lvl = s.bytes().take_while(|&b| b == b'#').count();
+            start = Some((idx + 1, lvl));
+            break;
+        }
+    }
+    let (s_idx, s_lvl) = start?;
+    let mut body = Vec::new();
+    for line in lines.iter().skip(s_idx) {
+        let s = line.trim();
+        if s.starts_with('#') {
+            let lvl = s.bytes().take_while(|&b| b == b'#').count();
+            if lvl <= s_lvl {
+                break;
+            }
+        }
+        body.push(line.as_str());
+    }
+    Some(body)
+}
+
+fn r21_concrete_items(section: Option<Vec<&str>>) -> Vec<String> {
+    static RE_BUL: OnceLock<Regex> = OnceLock::new();
+    static RE_PH: OnceLock<Regex> = OnceLock::new();
+    let Some(lines) = section else { return Vec::new() };
+    let bul = re_slot(&RE_BUL, r"^\s*(?:[-*]|\d+\.)\s*");
+    let ph = re_slot(&RE_PH, r"(?i)^(?:tbd|todo|\.\.\.|n/a|-|—|<[^>]+>|\(trống\)|\(rỗng\))$"); // i18n-allow
+    let mut out = Vec::new();
+    let (mut in_fence, mut fence_ch, mut fence_len) = (false, '`', 0usize);
+    for raw in lines {
+        let trimmed = raw.trim();
+        if !in_fence {
+            if let Some(ch) = trimmed.chars().next().filter(|&c| c == '`' || c == '~') {
+                let flen = trimmed.chars().take_while(|&c| c == ch).count();
+                if flen >= 3 {
+                    in_fence = true;
+                    fence_ch = ch;
+                    fence_len = flen;
+                    continue;
+                }
+            }
+        } else {
+            let flen = trimmed.chars().take_while(|&c| c == fence_ch).count();
+            if flen >= fence_len && trimmed.chars().skip(flen).all(char::is_whitespace) {
+                in_fence = false;
+            }
+            continue;
+        }
+        let s = bul.replace(raw, "").trim().to_string();
+        if s.is_empty() || s.starts_with("<!--") || s.starts_with('#') || s.starts_with("|---") {
+            continue;
+        }
+        let clean = s.trim_matches(|c: char| matches!(c, '`' | '*' | '_' | ' ')).trim().to_string();
+        if clean.chars().count() < 10 || ph.is_match(&clean) {
+            continue;
+        }
+        out.push(clean);
+    }
+    out
+}
+
+fn r21_is_substantive_qa(line: &str) -> bool {
+    static RE_META: OnceLock<Regex> = OnceLock::new();
+    static RE_SUB: OnceLock<Regex> = OnceLock::new();
+    static RE_QA_MARK: OnceLock<Regex> = OnceLock::new();
+    if line.chars().count() < 20 {
+        return false;
+    }
+    let qa_mark = re_slot(
+        &RE_QA_MARK,
+        r"(?i)(?:\?|->|→|\bQ\d+\b|\bA\d*\s*(?:\([^)]*\))?\s*:|\b(?:user|hỏi|đáp|trả\s+lời|chốt|chọn|quyết\s+định|answer|decided|confirmed|rejected|loại\s+bỏ)\b)", // i18n-allow
+    );
+    if !qa_mark.is_match(line) {
+        return false;
+    }
+    let meta = re_slot(
+        &RE_META,
+        r"(?i)\b(?:muc_qc|mức\s+qc|swarm|opt-in|output\s+format|định\s+dạng\s+đầu\s+ra|lane\s+chọn|workflow|mode\s+thực\s+thi|execution\s+mode|branch|commit)\b", // i18n-allow
+    );
+    let sub = re_slot(
+        &RE_SUB,
+        r"(?i)\b(?:api|auth|rủi\s+ro|risk|edge|lỗi|error|fallback|rollback|schema|contract|gate|hook|lint|cache|scale|latency|security|bảo\s+mật|phạm\s+vi|scope|widget|markdown|ui|ux|version|build|binary|cài\s+đặt|chặn|miễn\s+trừ|giả\s+định|đánh\s+đổi|trade-?off|kiến\s+trúc)\b", // i18n-allow
+    );
+    !(meta.is_match(line) && !sub.is_match(line))
+}
+
+/// Validate Brief file content against R21 (callable from `doc_lint` and `state_cmd`).
+pub fn check_brief_r21_lines(lines: &[String], path: &str, enforce_always: bool) -> Vec<(usize, String)> {
+    static RE_SLUG: OnceLock<Regex> = OnceLock::new();
+    static RE_ORIG: OnceLock<Regex> = OnceLock::new();
+    static RE_SCOPE: OnceLock<Regex> = OnceLock::new();
+    static RE_RISK: OnceLock<Regex> = OnceLock::new();
+    static RE_QA: OnceLock<Regex> = OnceLock::new();
+    let norm = lexical_abs_path(Path::new(path)).to_string_lossy().replace('\\', "/");
+    if !enforce_always {
+        let Some(cap) = re_slot(&RE_SLUG, r"(?:^|/)docs/tdq/brief/(\d{4}-\d{2}-\d{2}-\d{4})-[^/]+\.md$").captures(&norm) else {
+            return Vec::new();
+        };
+        if cap.get(1).map(|m| m.as_str()).unwrap_or("") < R21_MOC {
+            return Vec::new();
+        }
+        if lines.first().is_some_and(|l| re_allow().captures(l).is_some_and(|c| c.get(1).is_some_and(|m| m.as_str() == "R21"))) {
+            return Vec::new();
+        }
+    }
+    let text = lines.join("\n");
+    let skip = parse_interview_skip(&text);
+    let mut loi = Vec::new();
+    if r21_concrete_items(r21_extract_section(lines, re_slot(&RE_ORIG, r"(?i)^#{2,3}\s+(?:nguyên\s+văn|original\s+request)\b"))).is_empty() { // i18n-allow
+        loi.push((1, "brief missing concrete `## Nguyên văn` section".to_string())); // i18n-allow
+    }
+    if r21_concrete_items(r21_extract_section(lines, re_slot(&RE_SCOPE, r"(?i)^#{2,3}\s+(?:b3\b|phạm\s+vi\s+đã\s+chốt|hiểu\s+bài|hiểu\s*&\s*kiến\s+thức|settled\s+scope)"))).is_empty() { // i18n-allow
+        loi.push((1, "brief missing concrete `### B3` or `### Phạm vi đã chốt` section".to_string())); // i18n-allow
+    }
+    let risks = r21_concrete_items(r21_extract_section(lines, re_slot(&RE_RISK, r"(?i)^#{2,3}\s+(?:giả\s+định\s*&\s*bẫy|assumptions?\s*&\s*traps?|pre-mortem)"))); // i18n-allow
+    let min_risks = if skip.is_some() { 2 } else { 1 };
+    if risks.len() < min_risks {
+        loi.push((1, format!("brief requires `### Giả định & Bẫy` with >= {} concrete entry/entries", min_risks))); // i18n-allow
+    }
+    if skip.is_none() {
+        let qa = r21_concrete_items(r21_extract_section(lines, re_slot(&RE_QA, r"(?i)^#{2,3}\s+(?:hỏi\s+đáp|q&a)\b"))); // i18n-allow
+        if !qa.iter().any(|ln| r21_is_substantive_qa(ln)) {
+            loi.push((1, "brief `## Hỏi đáp` must record >= 1 substantive Q&A decision (or a verified `<!-- interview-skip: ... -->` tag)".to_string())); // i18n-allow
+        }
+    }
+    loi
+}
+
+pub fn check_brief_r21_file(path: &Path, enforce_always: bool) -> Vec<String> {
+    let Ok(raw) = fs::read_to_string(path) else {
+        return vec![format!("brief unreadable: {}", path.display())];
+    };
+    let lines: Vec<String> = raw.lines().map(str::to_string).collect();
+    let pstr = path.to_string_lossy();
+    check_brief_r21_lines(&lines, &pstr, enforce_always)
+        .into_iter()
+        .map(|(ln, msg)| format!("{}:{}: [R21] {}", pstr, ln, msg))
+        .collect()
+}
+
+fn rule_r21(doc: &Doc, out: &mut Vec<String>) {
+    static RE_BRIEF: OnceLock<Regex> = OnceLock::new();
+    let findings = check_brief_r21_lines(&doc.lines, &doc.path, false);
+    let norm = lexical_abs_path(Path::new(&doc.path)).to_string_lossy().replace('\\', "/");
+    if !findings.is_empty() || re_slot(&RE_BRIEF, r"(?:^|/)docs/tdq/brief/\d{4}-\d{2}-\d{2}-\d{4}-[^/]+\.md$").is_match(&norm) {
+        log_msg(&format!("R21 {} -> {} finding(s)", file_name_str(Path::new(&doc.path)), findings.len()));
+    }
+    for (ln, msg) in findings {
+        out.push(format!("{}:{}: [R21] {}", doc.path, ln, msg));
+    }
+}
+
+fn resolve_spec_brief_path(spec_lines: &[String], file_path: &str) -> PathBuf {
+    static RE_BRIEF_HDR: OnceLock<Regex> = OnceLock::new();
+    let spec_abs = lexical_abs_path(Path::new(file_path));
+    let spec_dir = spec_abs.parent().unwrap_or_else(|| Path::new("."));
+    let proj_root = spec_dir.parent().and_then(Path::parent).and_then(Path::parent);
+    let brief_re = re_slot(&RE_BRIEF_HDR, r"Brief:\s*([^\s·|]+)");
+    spec_lines
+        .iter()
+        .take(15)
+        .find_map(|ln| {
+            let raw = brief_re.captures(ln)?.get(1)?.as_str().trim_matches(|c: char| matches!(c, '`' | '*' | '_'));
+            let cand = spec_dir.join(raw);
+            if cand.is_file() {
+                return Some(cand);
+            }
+            if let Some(root) = proj_root {
+                let alt = root.join(raw);
+                if alt.is_file() {
+                    return Some(alt);
+                }
+            }
+            Some(cand)
+        })
+        .unwrap_or_else(|| spec_dir.join("..").join("brief").join(file_name_str(Path::new(file_path))))
+}
+
+fn r19_crosscheck_brief_interview(row_idx: usize, cells: &[String], spec_lines: &[String], file_path: &str, loi: &mut Vec<(usize, String)>) {
+    static RE_SPEC_SLUG: OnceLock<Regex> = OnceLock::new();
+    if file_path.is_empty() || cells.len() < 2 {
+        return;
+    }
+    let norm = lexical_abs_path(Path::new(file_path)).to_string_lossy().replace('\\', "/");
+    let Some(cap) = re_slot(&RE_SPEC_SLUG, r"(?:^|/)docs/tdq/spec/(\d{4}-\d{2}-\d{2}-\d{4})-[^/]+\.md$").captures(&norm) else {
+        return;
+    };
+    if cap.get(1).map(|m| m.as_str()).unwrap_or("") < R21_MOC {
+        return;
+    }
+    let status = cells[1].trim_matches(|c: char| matches!(c, '`' | '*' | ' ')).to_uppercase();
+    if status != "CÓ" && status != "YES" { // i18n-allow
+        return;
+    }
+    let brief_path = resolve_spec_brief_path(spec_lines, file_path);
+    if !brief_path.is_file() {
+        loi.push((row_idx + 1, format!("§1b claims `Interview | CÓ` but linked Brief not found: {}", brief_path.display()))); // i18n-allow
+        return;
+    }
+    let Ok(raw) = fs::read_to_string(&brief_path) else {
+        loi.push((row_idx + 1, format!("§1b claims `Interview | CÓ` but linked Brief unreadable: {}", brief_path.display()))); // i18n-allow
+        return;
+    };
+    if parse_interview_skip(&raw).is_some() {
+        loi.push((row_idx + 1, "§1b claims `Interview | CÓ` but linked Brief carries `interview-skip`".to_string())); // i18n-allow
+        return;
+    }
+    let blines: Vec<String> = raw.lines().map(str::to_string).collect();
+    if !check_brief_r21_lines(&blines, &brief_path.to_string_lossy(), true).is_empty() {
+        loi.push((row_idx + 1, "§1b claims `Interview | CÓ` but linked Brief fails R21 substantive Q&A checks".to_string())); // i18n-allow
+    }
+}
+
 fn lint_doc(doc: &Doc) -> Vec<String> {
     let mut out = Vec::new();
     if is_output_path(Path::new(&doc.path)) {
@@ -3651,6 +3881,7 @@ fn lint_doc(doc: &Doc) -> Vec<String> {
         rule_r18(doc, &mut out);
         rule_r19(doc, &mut out);
         rule_r20(doc, &mut out);
+        rule_r21(doc, &mut out);
         rule_cli_docs(doc, &mut out);
     } else {
         rule_r1(doc, &mut out);
@@ -4133,5 +4364,38 @@ mod tests {
 
         let waive_lines: Vec<String> = "<!-- doc-lint: allow R20: legacy opt-out -->\n# SPEC\nDate: 2026-12-12\nWork kind: build\n".lines().map(str::to_string).collect();
         assert!(r20_loi(&waive_lines, "docs/tdq/spec/2026-12-12-0000-w.md").is_empty());
+    }
+
+    #[test]
+    fn test_r21_red_team_allow_waiver_fence_and_meta_blocking() {
+        let allow_stub: Vec<String> = "<!-- doc-lint: allow R21: bypass attempt -->\n# Brief\n## Nguyên văn\nShort.\n" // i18n-allow
+            .lines().map(str::to_string).collect();
+        let p = "docs/tdq/brief/2026-12-13-1900-bypass.md";
+        assert!(check_brief_r21_lines(&allow_stub, p, false).is_empty());
+        assert!(!check_brief_r21_lines(&allow_stub, p, true).is_empty());
+
+        let fence_qa: Vec<String> = concat!(
+            "# Brief\n## Nguyên văn\nUpgrade plain chat interview gate cleanly.\n", // i18n-allow
+            "### Phạm vi đã chốt\n- Block ask_question UI globally via Rust hook.\n", // i18n-allow
+            "### Giả định & Bẫy\n- Risk one: legacy slugs must stay green.\n", // i18n-allow
+            "## Hỏi đáp\n```text\n- Q1: Fake fenced question? -> Fake answer\n```\n", // i18n-allow
+        ).lines().map(str::to_string).collect();
+        assert!(!check_brief_r21_lines(&fence_qa, p, true).is_empty());
+
+        let narrative_qa: Vec<String> = concat!(
+            "# Brief\n## Nguyên văn\nUpgrade plain chat interview gate cleanly.\n", // i18n-allow
+            "### Phạm vi đã chốt\n- Block ask_question UI globally via Rust hook.\n", // i18n-allow
+            "### Giả định & Bẫy\n- Risk one: legacy slugs must stay green.\n", // i18n-allow
+            "## Hỏi đáp\n- Plain narrative paragraph describing background details only.\n", // i18n-allow
+        ).lines().map(str::to_string).collect();
+        assert!(!check_brief_r21_lines(&narrative_qa, p, true).is_empty());
+
+        let meta_spec_qa: Vec<String> = concat!(
+            "# Brief\n## Nguyên văn\nUpgrade plain chat interview gate cleanly.\n", // i18n-allow
+            "### Phạm vi đã chốt\n- Block ask_question UI globally via Rust hook.\n", // i18n-allow
+            "### Giả định & Bẫy\n- Risk one: legacy slugs must stay green.\n", // i18n-allow
+            "## Hỏi đáp\n- Q1: Which workflow mode and swarm branch for this spec? -> main\n", // i18n-allow
+        ).lines().map(str::to_string).collect();
+        assert!(!check_brief_r21_lines(&meta_spec_qa, p, true).is_empty());
     }
 }

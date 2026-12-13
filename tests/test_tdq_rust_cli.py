@@ -570,7 +570,7 @@ def test_tdq_state_wires_read_only_and_never_intercepts_writes(
     tdq_state.cli(["init", "2026-11-28-1400-fresh", "nhanh", "--bo-qua-lsp", "test"])
     assert write_calls == ["state", "state", "state", "state", "state"]
     final_st = json.loads((tmp_path / "docs" / "tdq" / "state.json").read_text(encoding="utf-8"))
-    assert final_st["active_request"] == "2026-11-28-1400-fresh" and final_st["phase"] == "idle"
+    assert final_st["active_request"] == "2026-11-28-1400-fresh" and final_st["phase"] == "analyze"
 
 
 def test_mcp_policy_wires_check_only_and_fallbacks(

@@ -295,10 +295,26 @@ def test_r19_rust_and_python_parity_and_standalone_bench(tmp_path: Path) -> None
 
 
 def test_rust_pre_tool_use_ask_and_reset_stop_streak(tmp_path: Path) -> None:
-    """Real binary routes ask_question by phase/pause and resets stop_streak on edit."""
+    """Real binary hard-denies ask_question by default (v2.6.0), routes legacy override by phase/pause, and resets stop_streak on edit."""
     slug = "2026-12-01-1546-ask-hook"
     write_file(str(tmp_path), f"docs/tdq/plan/{slug}.md", "- [~] **T1.1** Work\n")
     write_file(str(tmp_path), "src/app.py", "def ok():\n    return 1\n")
+
+    # v2.6.0 default: ask_question UI is hard-denied globally in PreToolUse
+    default_deny = _run_hook(
+        "PreToolUse",
+        ["--profile", "guided", "--edit-guard"],
+        {
+            "cwd": str(tmp_path),
+            "conversationId": "ask-default-deny",
+            "toolCall": {"name": "ask_question", "args": {"questions": []}},
+        },
+        tmp_path,
+    )
+    assert default_deny.get("decision") == "deny" and "[TDQ:CHAT-INTERVIEW]" in default_deny.get("reason", ""), default_deny
+
+    # Explicit opt-out config preserves phase/pause [TDQ:ASK] routing behavior
+    write_file(str(tmp_path), "docs/tdq/config.json", '{"interview": {"disable_ask_question_ui": false}}\n')
 
     for idx, (phase, paused, expects_ask) in enumerate(
         [

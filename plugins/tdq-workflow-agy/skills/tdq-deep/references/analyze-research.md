@@ -5,7 +5,7 @@
 ## 1. Prompt Decomposition & Existing Resource Audit
 
 1. Decompose the user's prompt first: extract exact goal, hard constraints, affected domains, and open unknowns.
-2. **Working Memory & Axis-2 Routing:** Load lazy memory on `init`/`analyze` via `tdq memory show --digest [--domain <id>]` (`<= 400` chars; `0 B` idle; `Prompt > kien-truc > Spec > Memory`). Route domain/persona via `tdq domains route --prompt "<ask>" [--persona "<role>"] --json` across 12 packs (`tdq domains synthesize` for `custom-persona`; [expert-personas.md](expert-personas.md)). Run silent `B3` discovery ([product-discovery.md](product-discovery.md)) after `B0`/`B1` before `ask_question`.
+2. **Working Memory & Axis-2 Routing:** Load lazy memory on `init`/`analyze` via `tdq memory show --digest [--domain <id>]` (`<= 400` chars; `0 B` idle; `Prompt > kien-truc > Spec > Memory`). Route domain/persona via `tdq domains route --prompt "<ask>" [--persona "<role>"] --json` across 12 packs (`tdq domains synthesize` for `custom-persona`; [expert-personas.md](expert-personas.md)), persisting `<= 3` `diagnostic_probes` in `.tdq-runtime/domain-probes.json`. Run `B3` discovery ([product-discovery.md](product-discovery.md)) after `B0`/`B1` and surface the B3 Mirror before plain-chat discovery (never call `ask_question`).
 3. Classify work kind: feature/refactor (`build`), multi-module/non-code (`investigate`), or broken behavior (`bug` -> Section 4). Non-code analytical scripts run inside `docs/tdq/artifacts/<slug>/` while `src/` stays locked.
 4. Audit existing project resources before proposing any design:
    - Read `docs/kien-truc.md` completely if present. If missing, draft 4 sections from directory layout, `graphify god-nodes`, and build configs:
@@ -68,7 +68,7 @@ Research is valid across `analyze`, `spec`, and `plan`. Whenever an unknown libr
 Apply when the request reports broken behavior, hangs, or unexpected output:
 
 1. **Read logs first:** Check service stderr logs, `docs/workinglog/<today>.md`, and latest test output before forming any hypothesis.
-2. **Reproduce:** Run the exact failing command or input. Cannot reproduce -> clarify command, inputs, version, and environment via `ask_question` before proceeding.
+2. **Reproduce:** Run the exact failing command or input. Cannot reproduce -> clarify command, inputs, version, and environment directly in plain chat (never call `ask_question`) before proceeding.
 3. **Capture UI state:** For browser bugs, save snapshots/captures inside `docs/tdq/artifacts/<slug>/` until the issue is resolved.
 4. **Frame the symptom:** Record exact `symptom`, `file:line`, `trigger condition`, and `blast radius`. Trace Point-of-Commitment vs Manifestation (5 Whys).
 5. **Choose lane/kind:** Localized bug (`<= 2` suspect modules, clear repro) -> `work_kind=build` with a failing red test first. Ambiguous multi-layer failure -> short `work_kind=investigate` spike (`<= 10m`), then `tdq state escalate-to-build --by "<user words>"`.
@@ -85,7 +85,7 @@ Keep `phase=analyze` during `quick_analyze`; `tdq state approve quick --by "<cho
 | **B2 (External research)** | Run when external API/library/version unknowns exist | Skip -> write 1 reason line under `## Phạm vi` (`Bỏ B2: <reason>`) <!-- i18n-allow -->; digest `<= 1,500` chars |
 | **B3 (L1 Archetype Check)** | Silent 1-pass inline sanity check (`0` extra reads) | Skip `L0`/`A5`; upgrade `full` if `>= 2` missing safety/lifecycle slices or `A2`/`A4` hazard |
 
-Run Tier-1 Scope Round if any trigger fires; otherwise add `Vòng scope: BỎ — <reason>` <!-- i18n-allow --> under `## Phạm vi` <!-- i18n-allow -->. If real design ambiguity exists, clarify it via `ask_question` before drafting the mini-plan.
+Run discovery probes directly in plain chat (never call `ask_question`) whenever any ambiguity or risk branch exists before drafting the mini-plan; auto-upgrade to `full` if `>= 2` open uncertainty branches appear. Only skip interviewing via a verified exemption (`<!-- interview-skip: prd|deterministic|followup — <reason >= 20 chars> -->` + `>= 2` entries under `### Giả định & Bẫy` <!-- i18n-allow -->).
 
 ## 6. Canonical 3-Section Brief Template
 
@@ -116,6 +116,9 @@ Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/
 - Mức đầu tư suy ra: <lõi|vừa|đầy đủ> — vì <context reason>
 (Or: `Vòng scope: BỎ — <reason>` when all 4 Tier-1 triggers are absent)
 
+### Giả định & Bẫy
+- <Verified assumption or pre-mortem failure trap checked against codebase>
+
 ### Lộ trình
 | Bước/phase | Chạy? | Vì sao |
 |---|---|---|
@@ -124,5 +127,6 @@ Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/
 | QC độc lập (agent) | CÓ/BỎ | <reason> |
 
 ## Hỏi đáp
-- Round N (<ISO timestamp>): Question summary · Options · User's verbatim choice · Settled consequence
+- Round N (<ISO timestamp>): Substantive question · Options · User's verbatim choice · Settled consequence
+(Or verified exemption: `<!-- interview-skip: prd|deterministic|followup — <reason >= 20 chars> -->`)
 ```

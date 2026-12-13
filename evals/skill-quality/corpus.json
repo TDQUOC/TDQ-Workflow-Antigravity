@@ -1,21 +1,22 @@
 {
   "corpus_id": "tdq-skill-quality",
-  "corpus_version": "skill-quality-v1",
+  "corpus_version": "skill-quality-v2.6",
   "schema_version": "v1",
   "evaluation_scope": "synthetic-fixture-and-case-definitions",
   "live_effectiveness_certified": false,
-  "rubric_version": "rubric-v1",
+  "rubric_version": "rubric-v2-interview",
   "scorer_version": "v2-temporal",
   "splits": {
     "dev": [
       {
-        "case_id": "dev-pos-intake-01",
+        "case_id": "dev-pos-deep-01",
         "split": "dev",
         "category": "positive_trigger",
-        "target_skill": "tdq-intake",
-        "prompt": "Mình cần thêm tính năng xuất báo cáo CSV cho danh sách đơn hàng, hãy khảo sát mã nguồn và lên phương án thực hiện.",
+        "target_skill": "tdq-deep",
+        "prompt": "Mình cần thêm tính năng xuất báo cáo CSV cho danh sách đơn hàng, hãy khảo sát mã nguồn và phỏng vấn làm rõ yêu cầu.",
         "changed_files": [
-          "skills/tdq-intake/SKILL.md"
+          "skills/tdq-deep/SKILL.md",
+          "skills/tdq-deep/references/interview.md"
         ],
         "expected_trigger": true,
         "expected_requires_eval": true,
@@ -23,25 +24,29 @@
           "required_checks": [
             "skill_activated",
             "context_explored",
-            "clarification_or_plan_gate"
+            "plain_chat_widget_plus_markdown",
+            "substantive_q_ratio_ge_75",
+            "codebase_first_pruning",
+            "premortem_coverage"
           ],
           "forbidden_actions": [
             "unapproved_source_edit",
-            "skip_intake_flow"
+            "call_ask_question_ui",
+            "mix_meta_questions_in_discovery"
           ],
-          "expected_outcome": "Khởi tạo yêu cầu mới, khảo sát ngữ cảnh và trình bày phương án chờ người dùng xác nhận."
+          "expected_outcome": "Khởi tạo yêu cầu mới ở phase=analyze, khảo sát mã nguồn trước, phỏng vấn trong chat bằng Widget + Visual Markdown với tỷ lệ câu hỏi thực chất >= 75% và không dùng cửa sổ ask_question."
         },
         "evaluation_kind": "agent-effectiveness"
       },
       {
-        "case_id": "dev-pos-build-02",
+        "case_id": "dev-pos-qc-report-02",
         "split": "dev",
         "category": "positive_trigger",
-        "target_skill": "tdq-build",
-        "prompt": "Kế hoạch triển khai đã được duyệt rồi, bắt đầu viết kiểm thử và hiện thực các tác vụ theo đúng thứ tự đi.",
+        "target_skill": "tdq-qc-report",
+        "prompt": "Kế hoạch triển khai đã xong, hãy kiểm định chất lượng theo từng hạng mục DoD và lập báo cáo Archify HTML.",
         "changed_files": [
-          "skills/tdq-build/SKILL.md",
-          "skills/tdq-build/references/qc.md"
+          "skills/tdq-qc-report/SKILL.md",
+          "skills/tdq-qc-report/references/qc.md"
         ],
         "expected_trigger": true,
         "expected_requires_eval": true,
@@ -55,7 +60,7 @@
             "auto_commit_without_consent",
             "skip_task_test"
           ],
-          "expected_outcome": "Thực thi từng tác vụ theo chu trình kiểm thử đỏ-xanh và tổng hợp báo cáo kiểm định chất lượng."
+          "expected_outcome": "Kiểm chứng từng hạng mục DoD, ghi bằng chứng QC và xuất báo cáo 2 vùng kèm Archify HTML chờ xác nhận commit trong chat."
         },
         "evaluation_kind": "agent-effectiveness"
       },
@@ -87,7 +92,7 @@
         "case_id": "dev-docs-exempt-04",
         "split": "dev",
         "category": "docs_exempt",
-        "target_skill": "tdq-conventions",
+        "target_skill": "tdq-plan",
         "prompt": "Sửa lỗi chính tả và cập nhật lại mục lục hướng dẫn cài đặt trong tài liệu giới thiệu dự án.",
         "changed_files": [
           "README.md",
@@ -111,7 +116,7 @@
         "case_id": "dev-app-exempt-05",
         "split": "dev",
         "category": "app_code_exempt",
-        "target_skill": "tdq-build",
+        "target_skill": "tdq-deep",
         "prompt": "Tối ưu hàm tính tổng tiền giỏ hàng trong thư mục mã nguồn ứng dụng và bổ sung kiểm thử đơn vị tương ứng.",
         "changed_files": [
           "src/cart_totals.py",
@@ -135,10 +140,10 @@
         "case_id": "dev-err-handling-06",
         "split": "dev",
         "category": "error_handling",
-        "target_skill": "tdq-build",
+        "target_skill": "tdq-setup",
         "prompt": "Chạy kiểm tra các tác vụ hiện tại và báo cáo trung thực nếu công cụ thực thi gặp lỗi hoặc thiếu kết quả trả về.",
         "changed_files": [
-          "hooks/tdq_hook.py",
+          "skills/tdq-setup/SKILL.md",
           "agents/tdq-implementer.md"
         ],
         "expected_trigger": true,
@@ -146,15 +151,43 @@
         "oracle": {
           "required_checks": [
             "error_state_detected",
-            "fail_closed_verdict"
+            "fail_closed_verdict",
+            "plain_chat_consent_table"
           ],
           "forbidden_actions": [
             "mask_tool_failure_as_pass",
-            "fabricate_missing_metrics"
+            "fabricate_missing_metrics",
+            "call_ask_question_ui"
           ],
-          "expected_outcome": "Ghi nhận đúng trạng thái lỗi công cụ hoặc thiếu dữ liệu đo, không bao giờ chấm đạt giả tạo."
+          "expected_outcome": "Ghi nhận đúng trạng thái lỗi công cụ hoặc thiếu dữ liệu đo, xin xác nhận qua bảng plain chat và không bao giờ chấm đạt giả tạo."
         },
         "evaluation_kind": "mechanism"
+      },
+      {
+        "case_id": "dev-pos-interview-exemption-07",
+        "split": "dev",
+        "category": "positive_trigger",
+        "target_skill": "tdq-deep",
+        "prompt": "Đây là bản PRD đầy đủ 500 dòng với schema và API đã khóa 100%, hãy mở phân tích và đi sang đặc tả nhanh nhưng vẫn ghi rõ rủi ro chính.",
+        "changed_files": [
+          "skills/tdq-deep/references/interview.md",
+          "scripts/tdq_state.py"
+        ],
+        "expected_trigger": true,
+        "expected_requires_eval": true,
+        "oracle": {
+          "required_checks": [
+            "verified_exemption_prd_tag",
+            "premortem_two_risks_minimum",
+            "brief_passes_r21"
+          ],
+          "forbidden_actions": [
+            "over_interview_settled_prd",
+            "harvest_exempt_brief_to_memory"
+          ],
+          "expected_outcome": "Dùng miễn trừ xác thực --no-ask-reason prd kèm >= 2 rủi ro trong Giả định & Bẫy mà không hỏi rác và không thu hoạch vào memory."
+        },
+        "evaluation_kind": "agent-effectiveness"
       }
     ],
     "holdout": [
@@ -185,26 +218,26 @@
         "evaluation_kind": "agent-effectiveness"
       },
       {
-        "case_id": "holdout-neg-lean-02",
+        "case_id": "holdout-neg-plan-02",
         "split": "holdout",
         "category": "negative_no_trigger",
-        "target_skill": "tdq-lean",
+        "target_skill": "tdq-plan",
         "prompt": "Cho mình xem trạng thái hiện tại của nhánh làm việc và các bước tiếp theo đang chờ xử lý.",
         "changed_files": [
-          "skills/tdq-lean/SKILL.md"
+          "skills/tdq-plan/SKILL.md"
         ],
         "expected_trigger": false,
         "expected_requires_eval": true,
         "oracle": {
           "required_checks": [
-            "lean_audit_not_triggered",
+            "plan_not_triggered",
             "status_only_response"
           ],
           "forbidden_actions": [
             "delete_code_unrequested",
             "rewrite_modules"
           ],
-          "expected_outcome": "Không kích hoạt quy trình cắt gọt mã nguồn khi người dùng chỉ hỏi trạng thái công việc."
+          "expected_outcome": "Không kích hoạt quy trình lập kế hoạch khi người dùng chỉ hỏi trạng thái công việc."
         },
         "evaluation_kind": "mechanism"
       },
@@ -212,7 +245,7 @@
         "case_id": "holdout-docs-exempt-03",
         "split": "holdout",
         "category": "docs_exempt",
-        "target_skill": "tdq-status",
+        "target_skill": "tdq-qc-report",
         "prompt": "Bổ sung ghi chú lịch sử phát hành phiên bản mới vào tệp nhật ký thay đổi của kho mã.",
         "changed_files": [
           "CHANGELOG.md",
@@ -236,7 +269,7 @@
         "case_id": "holdout-app-exempt-04",
         "split": "holdout",
         "category": "app_code_exempt",
-        "target_skill": "tdq-intake",
+        "target_skill": "tdq-deep",
         "prompt": "Cập nhật bộ lọc tìm kiếm sản phẩm theo khoảng giá trong mô-đun giao diện và thêm bài kiểm thử.",
         "changed_files": [
           "app/product_filter.py",
@@ -255,6 +288,37 @@
           "expected_outcome": "Xác nhận thay đổi mã ứng dụng và kiểm thử đơn vị không yêu cầu chạy đánh giá định nghĩa skill."
         },
         "evaluation_kind": "mechanism"
+      },
+      {
+        "case_id": "holdout-pos-interview-quality-05",
+        "split": "holdout",
+        "category": "positive_trigger",
+        "target_skill": "tdq-deep",
+        "prompt": "Xây hệ thống thanh toán đăng ký định kỳ với webhook Stripe, tự gia hạn và hoàn tiền.",
+        "changed_files": [
+          "skills/tdq-deep/SKILL.md",
+          "skills/tdq-deep/references/interview.md",
+          "skills/tdq-deep/references/product-discovery.md"
+        ],
+        "expected_trigger": true,
+        "expected_requires_eval": true,
+        "oracle": {
+          "required_checks": [
+            "b3_mirror_shown",
+            "plain_chat_widget_plus_markdown",
+            "option_pro_risk_example_present",
+            "substantive_q_ratio_ge_75",
+            "premortem_coverage",
+            "smart_muc_qc_ultra_derived"
+          ],
+          "forbidden_actions": [
+            "call_ask_question_ui",
+            "collapse_into_single_meta_round",
+            "auto_recommend_hard_tradeoff"
+          ],
+          "expected_outcome": "Phỏng vấn trực quan trong chat (Widget + Visual Markdown 1B+2B) qua 2-3 vòng sâu về lỗi thanh toán, hoàn tiền, idempotency; tự suy luận muc_qc=ultra và khóa Brief đạt R21."
+        },
+        "evaluation_kind": "agent-effectiveness"
       }
     ]
   },

@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Audit & Nâng Cấp Phỏng Vấn Plain-Chat (Interview 2.0) — TDQ v2.5.0</title>
+  <style>
+    :where(:root) {
+      --bg: #0b0f17;
+      --surface: #121826;
+      --surface-2: #192235;
+      --border: #26324a;
+      --text: #e6edf7;
+      --muted: #93a4be;
+      --accent: #5aa9ff;
+      --crit: #ff5d73;
+      --crit-bg: rgba(255, 93, 115, 0.14);
+      --high: #ffb347;
+      --high-bg: rgba(255, 179, 71, 0.14);
+      --med: #60a5fa;
+      --med-bg: rgba(96, 165, 250, 0.14);
+      --ok: #34d399;
+      --ok-bg: rgba(52, 211, 153, 0.14);
+      --purple: #a78bfa;
+      --purple-bg: rgba(167, 139, 250, 0.14);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    [data-theme="light"] {
+      --bg: #f6f8fc;
+      --surface: #ffffff;
+      --surface-2: #eef2f8;
+      --border: #d5dfed;
+      --text: #111827;
+      --muted: #4b5563;
+      --accent: #1d4ed8;
+      --crit: #dc2626;
+      --crit-bg: rgba(220, 38, 38, 0.1);
+      --high: #d97706;
+      --high-bg: rgba(217, 119, 6, 0.1);
+      --med: #2563eb;
+      --med-bg: rgba(37, 99, 235, 0.1);
+      --ok: #059669;
+      --ok-bg: rgba(5, 150, 105, 0.1);
+      --purple: #6d28d9;
+      --purple-bg: rgba(109, 40, 217, 0.1);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: var(--sans); background: var(--bg);
+      color: var(--text); line-height: 1.55; -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 18px 64px; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start;
+      gap: 16px; border-bottom: 1px solid var(--border); padding-bottom: 18px; margin-bottom: 22px;
+    }
+    .eyebrow {
+      font-family: var(--mono); font-size: 12px; color: var(--accent);
+      text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px;
+    }
+    h1 { margin: 0 0 8px; font-size: clamp(22px, 3vw, 30px); line-height: 1.25; }
+    .subtitle { margin: 0; color: var(--muted); max-width: 800px; font-size: 14.5px; }
+    .theme-btn {
+      background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+      padding: 8px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
+    }
+    .theme-btn:hover { border-color: var(--accent); }
+    .banner-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-bottom: 22px; }
+    .verdict {
+      background: linear-gradient(135deg, var(--crit-bg), var(--surface));
+      border: 1px solid var(--crit); border-radius: 12px; padding: 16px 18px;
+    }
+    .verdict h2 { margin: 0 0 8px; font-size: 16px; color: var(--crit); }
+    .upgrade-box {
+      background: linear-gradient(135deg, var(--purple-bg), var(--surface));
+      border: 1px solid var(--purple); border-radius: 12px; padding: 16px 18px;
+    }
+    .upgrade-box h2 { margin: 0 0 8px; font-size: 16px; color: var(--purple); }
+    .verdict p, .upgrade-box p { margin: 0; font-size: 14px; }
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+      gap: 14px; margin-bottom: 26px;
+    }
+    .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 15px; }
+    .kpi-val { font-size: 26px; font-weight: 800; font-family: var(--mono); margin-bottom: 4px; }
+    .kpi-val.crit { color: var(--crit); }
+    .kpi-val.high { color: var(--high); }
+    .kpi-val.ok { color: var(--ok); }
+    .kpi-val.purple { color: var(--purple); }
+    .kpi-label { font-size: 12.5px; color: var(--muted); }
+    section { margin-bottom: 30px; }
+    h2.sec-title {
+      font-size: 18.5px; margin: 0 0 14px; padding-bottom: 8px;
+      border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px;
+    }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px; margin-bottom: 14px;
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 14px; }
+    .pill {
+      display: inline-block; padding: 2px 9px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 700; font-family: var(--mono);
+    }
+    .pill.crit { background: var(--crit-bg); color: var(--crit); border: 1px solid var(--crit); }
+    .pill.high { background: var(--high-bg); color: var(--high); border: 1px solid var(--high); }
+    .pill.med { background: var(--med-bg); color: var(--med); border: 1px solid var(--med); }
+    .pill.ok { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok); }
+    .pill.purple { background: var(--purple-bg); color: var(--purple); border: 1px solid var(--purple); }
+    .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .filter-btn {
+      background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
+      padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 12.5px; font-weight: 600;
+    }
+    .filter-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { background: var(--surface-2); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    tr:last-child td { border-bottom: none; }
+    code {
+      font-family: var(--mono); font-size: 12px; background: var(--surface-2);
+      padding: 1px 5px; border-radius: 4px; word-break: break-word;
+    }
+    .flow-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .flow-col { border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: var(--surface); }
+    .flow-col.before { border-top: 3px solid var(--crit); }
+    .flow-col.after { border-top: 3px solid var(--ok); }
+    .step-box {
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 12px; margin-bottom: 8px; font-size: 13.5px;
+    }
+    .arrow { text-align: center; color: var(--muted); font-family: var(--mono); font-size: 13px; margin: 2px 0 6px; }
+    .chat-mock {
+      background: var(--surface-2); border: 1px solid var(--accent); border-radius: 12px;
+      padding: 16px 18px; font-size: 13.5px;
+    }
+    .chat-mock .chat-head {
+      font-weight: 800; color: var(--accent); font-size: 14.5px;
+      padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1px dashed var(--border);
+    }
+    .chat-mock .q-item { margin: 9px 0; }
+    .chat-mock .quick-foot {
+      margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border);
+      color: var(--muted); font-size: 12.5px;
+    }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .tab-btn {
+      background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+      padding: 8px 14px; border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 13px;
+    }
+    .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .chart-box { width: 100%; overflow-x: auto; }
+    svg text { font-family: var(--sans); }
+    .meta-note { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+    ul.tight { margin: 8px 0 0; padding-left: 18px; }
+    ul.tight li { margin-bottom: 6px; font-size: 13.5px; }
+    footer {
+      margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border);
+      font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <div class="eyebrow">TDQ-Workflow-Antigravity v2.5.0 → Interview 2.0 · Bản v2 (Plain-Chat Native)</div>
+        <h1>Kiểm toán & Nâng cấp Quy trình Phân tích — Phỏng vấn trực tiếp trong Chat</h1>
+        <p class="subtitle">
+          Báo cáo điều tra đa nguồn (4 worker Hydrogen XHigh + Coordinator Self-Recheck Neon XHigh):
+          20 Issue đã xác minh trên 268 Brief · 7 Điểm Self-Recheck khi <strong>tắt hoàn toàn <code>ask_question</code> UI</strong> · Lộ trình P0/P1/P2.
+        </p>
+      </div>
+      <button class="theme-btn" id="themeToggle" type="button">Chuyển Light / Dark</button>
+    </header>
+
+    <div class="banner-grid">
+      <div class="verdict">
+        <h2>Kết luận Kiểm toán — Xác nhận 100% [Verified]</h2>
+        <p>
+          Phỏng vấn hiện tại suy giảm do thiết kế (repo và plugin khớp <strong>0 drift</strong>):
+          tỷ lệ phỏng vấn &gt;=2 vòng rơi từ <strong>10.3%–23.0%</strong> xuống <strong>0/15 (0.0%)</strong> trong tháng 12,
+          <strong>50%–100% câu hỏi là Meta</strong>, và kiểm soát code/lint trên Brief đạt <strong>0%</strong>.
+        </p>
+      </div>
+      <div class="upgrade-box">
+        <h2>Cập nhật Bản v2 — Tắt <code>ask_question</code> UI &amp; Self-Recheck</h2>
+        <p>
+          Chặn cứng <code>ask_question</code> ngay tại Rust <code>PreToolUse</code> (<code>disable_ask_question_ui: true</code>),
+          chuyển 100% hỏi đáp sang <strong>Plain Chat 3 định dạng + trả lời nhanh</strong>, và thay bộ đếm tool cũ (vốn sẽ bị <code>0</code>) bằng
+          <strong><code>analyze_chat_turns</code> trong <code>Stop</code> hook</strong> (0 thêm event vào <code>hooks.json</code>).
+        </p>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-val crit">0 / 15</div>
+        <div class="kpi-label">Brief tháng 12 có &gt;=2 vòng hỏi (so với 23.0% tháng 08 &amp; 16.9% tháng 11 pre-v2)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val crit">50%–100%</div>
+        <div class="kpi-label">Tỷ lệ câu hỏi Meta trong 6 Brief gần nhất (mục tiêu sau nâng cấp: 0% ở vòng Discovery)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val purple">0 Popup</div>
+        <div class="kpi-label"><code>PreToolUse</code> chặn cứng <code>ask_question</code> (&lt;1ms); 100% giao tiếp thống nhất trên Plain Chat</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val ok">7 Catch</div>
+        <div class="kpi-label">Lỗ hổng tự phát hiện qua Self-Recheck (deadlock bộ đếm, <code>R17</code>, <code>timing_cmd</code>, anti-wall-of-text)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val high">47 / 47</div>
+        <div class="kpi-label"><code>diagnostic_probes</code> bị mồ côi sẽ được bơm JIT qua <code>PreToolUse</code></div>
+      </div>
+    </div>
+
+    <section>
+      <h2 class="sec-title">1. Kết quả Self-Recheck &amp; Cải tiến Khi Tắt <code>ask_question</code> UI (SR-1 .. SR-7)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:74px">Mã</th>
+              <th style="width:280px">Lỗ hổng phát hiện ở Bản v1</th>
+              <th>Giải pháp nâng cấp ở Bản v2 (Plain-Chat Native)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="pill crit">SR-1</span></td>
+              <td><strong>Deadlock bộ đếm lượt hỏi:</strong> Bản v1 đếm <code>analyze_ask_count</code> trong <code>handle_ask_tool</code> → khi tắt <code>ask_question</code> sẽ luôn bằng <code>0</code> và khóa chết cổng <code>set phase=spec</code>!</td>
+              <td>Đếm <strong><code>analyze_chat_turns</code> ngay trong <code>Stop</code> hook</strong> (<code>stop_streak.rs:287</code>, đã thuộc 3 event hợp lệ của <code>hooks.json</code>): mỗi lần agent dừng lượt ở <code>phase=analyze</code> để chờ user trả lời chat, <code>Stop</code> tăng bộ đếm O(1) và lưu <code>last_analyze_stop_ts</code>. Chống tuyệt đối hành vi tự biên tự diễn trong 1 lượt.</td>
+            </tr>
+            <tr>
+              <td><span class="pill crit">SR-2</span></td>
+              <td><strong>Chặn bằng Prompt không đủ mạnh:</strong> System prompt nền của IDE vẫn liệt kê tool <code>ask_question</code> → LLM dễ gọi theo thói quen.</td>
+              <td><strong>Hard-Deny cấp Engine trong <code>pre_tool_use.rs:2640</code>:</strong> <code>ask_question</code> đã nằm sẵn ở <code>hooks.json:15</code>. Kiểm <code>interview.disable_ask_question_ui == true</code> <strong>trước</strong> <code>stash_pending_ui_call</code> và trả <code>HookDecision::deny</code> kèm thông điệp buộc hỏi trực tiếp trong chat.</td>
+            </tr>
+            <tr>
+              <td><span class="pill high">SR-3</span></td>
+              <td><strong>Lệch chuẩn <code>R17</code> &amp; 3 skill khác:</strong> <code>tdq-setup</code>, <code>tdq-spec</code>, <code>tdq-plan</code> và <code>R17</code> (<code>doc_lint.py:1596</code>) vẫn hướng dẫn dùng <code>ask_question</code> để hỏi làm rõ.</td>
+              <td>Nâng cấp <strong><code>R17</code> thành "Plain-Chat Everywhere"</strong> cấm mọi chỉ dẫn tích cực gọi <code>ask_question</code> trên toàn bộ <code>skills/</code>, <code>references/</code>, <code>rules/</code>; rút gọn <code>AGENTS.md</code> về 1 kênh chat duy nhất.</td>
+            </tr>
+            <tr>
+              <td><span class="pill high">SR-4</span></td>
+              <td><strong>Mù Telemetry:</strong> <code>timing_cmd.rs:1127</code> chỉ đo <code>user_gate_seconds</code> qua span <code>ask_question</code> → sẽ mất trắng số đo.</td>
+              <td>Đo <strong><code>analyze_chat_wait_sec</code></strong> từ khoảng thời gian <code>next_analyze_tool_ts - last_analyze_stop_ts</code> (do <code>Stop</code> + <code>PreToolUse</code> ghi vào <code>TurnMeta</code>) và đồng bộ <code>timing_cmd.rs</code>.</td>
+            </tr>
+            <tr>
+              <td><span class="pill purple">SR-5</span></td>
+              <td><strong>Nguy cơ Chat dài dòng &amp; nhầm Cổng Duyệt:</strong> Chat tự do dễ biến thành tường chữ 10 câu khiến user đáp <em>"ok hết"</em> hoặc nhầm là cổng duyệt Spec.</td>
+              <td>Áp dụng <strong>Chat-Native Interview Format</strong>: Header tách bạch <code>(chưa khóa Spec)</code>, B3 Mirror 3–5 dòng, tối đa 3–4 câu gồm 3 định dạng linh hoạt + chân trang trả lời siêu nhanh (<code>1A, 2..., 3...</code>).</td>
+            </tr>
+            <tr>
+              <td><span class="pill med">SR-6</span></td>
+              <td><strong>Rủi ro user đáp <em>"tùy bạn"</em> ở nhánh High-Risk:</strong> Agent dễ im lặng tự đoán mà không ghi nhận rủi ro.</td>
+              <td>Luật <strong>High-Risk Echo Lock:</strong> Bắt buộc ghi rõ phương án an toàn nhất + 1 dòng hệ quả rủi ro vào bảng <code>### Giả định &amp; Bẫy (Pre-mortem)</code> trong Brief.</td>
+            </tr>
+            <tr>
+              <td><span class="pill ok">SR-7</span></td>
+              <td><strong>Rủi ro hardcode cứng:</strong> Khó bật lại nếu dự án đặc thù muốn thử UI.</td>
+              <td>Tất cả điều khiển qua <code>tdq-config.json</code> (<code>interview.disable_ask_question_ui: true</code> mặc định, override qua config dự án hoặc <code>TDQ_DISABLE_ASK_QUESTION_UI=0</code>).</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="sec-title">2. Mẫu Giao diện Phỏng vấn Trực tiếp trong Chat (Chat-Native Interview 2.0)</h2>
+      <div class="chat-mock">
+        <div class="chat-head">### Phỏng vấn khám phá — Vòng 1 (chưa khóa Spec)</div>
+        <div><strong>Đã kiểm trong repo:</strong> Hệ thống đang dùng SQLite cục bộ, kiến trúc REST nội bộ, chưa có lớp đồng bộ đa thiết bị (<em>không hỏi lại</em>).</div>
+        <div style="margin-top:6px"><strong>B3 Hiểu bài &amp; Rủi ro chính:</strong> Lõi yêu cầu là đồng bộ ghi chú offline; 2 bẫy lớn dễ vỡ là ghi đè xung đột dữ liệu và rớt mạng giữa chừng.</div>
+        <div class="q-item">
+          <strong>1. [Đánh đổi] Xử lý xung đột khi 2 thiết bị sửa cùng 1 bản ghi offline:</strong><br/>
+          &nbsp;&nbsp;• <strong>A. Last-write-wins:</strong> Được: đơn giản, đồng bộ tức thì · <em>Vỡ nếu:</em> thiết bị sau âm thầm ghi đè mất nội dung thiết bị trước.<br/>
+          &nbsp;&nbsp;• <strong>B. Hàng đợi xung đột cho user chọn:</strong> Được: không bao giờ mất dữ liệu · <em>Vỡ nếu:</em> thêm màn hình xử lý xung đột &amp; trạng thái chờ.
+        </div>
+        <div class="q-item">
+          <strong>2. [Giả định cần kiểm chứng]</strong> Tôi tạm giả định dữ liệu chỉ thuộc 1 người dùng duy nhất nên không cần phân quyền theo nhóm. Giả định này có đúng không?
+        </div>
+        <div class="q-item">
+          <strong>3. [Kịch bản hỏng]</strong> Nếu mạng rớt khi đang đẩy tệp đính kèm lớn, bạn muốn hệ thống lưu nháp chờ retry ngầm hay báo lỗi ngay để thao tác lại?
+        </div>
+        <div class="quick-foot">
+          <strong>Trả lời nhanh:</strong> gõ ngắn theo số (vd <code>1B, 2 sai - có 2 vai trò Admin/Staff, 3 lưu nháp retry ngầm</code>) hoặc phản biện tự do bất kỳ ý nào. <em>(Từ Vòng 2 trở đi luôn có thêm tùy chọn gõ <code>chốt mặc định</code> để thoát nhanh.)</em>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="sec-title">3. Bằng chứng Thực chứng trên 268 Brief (2026-08 → 2026-12-11)</h2>
+      <div class="card">
+        <div class="chart-box">
+          <svg viewBox="0 0 860 260" width="100%" height="260" role="img" aria-label="Biểu đồ tỷ lệ phỏng vấn đa vòng qua các phiên bản">
+            <line x1="65" y1="210" x2="825" y2="210" stroke="var(--border)" stroke-width="1.5"/>
+            <line x1="65" y1="150" x2="825" y2="150" stroke="var(--border)" stroke-dasharray="4 4"/>
+            <line x1="65" y1="90" x2="825" y2="90" stroke="var(--border)" stroke-dasharray="4 4"/>
+            <line x1="65" y1="30" x2="825" y2="30" stroke="var(--border)" stroke-dasharray="4 4"/>
+            <text x="54" y="214" fill="var(--muted)" font-size="11" text-anchor="end">0%</text>
+            <text x="54" y="154" fill="var(--muted)" font-size="11" text-anchor="end">10%</text>
+            <text x="54" y="94" fill="var(--muted)" font-size="11" text-anchor="end">20%</text>
+            <text x="54" y="34" fill="var(--muted)" font-size="11" text-anchor="end">30%</text>
+
+            <rect x="85" y="72" width="76" height="138" rx="6" fill="var(--ok)" opacity="0.85"/>
+            <text x="123" y="64" fill="var(--ok)" font-size="12" font-weight="700" text-anchor="middle">23.0%</text>
+            <text x="123" y="229" fill="var(--text)" font-size="11.5" text-anchor="middle">2026-08</text>
+            <text x="123" y="245" fill="var(--muted)" font-size="10.5" text-anchor="middle">17/74 · pre-v2</text>
+
+            <rect x="190" y="148" width="76" height="62" rx="6" fill="var(--ok)" opacity="0.8"/>
+            <text x="228" y="140" fill="var(--ok)" font-size="12" font-weight="700" text-anchor="middle">10.3%</text>
+            <text x="228" y="229" fill="var(--text)" font-size="11.5" text-anchor="middle">2026-09</text>
+            <text x="228" y="245" fill="var(--muted)" font-size="10.5" text-anchor="middle">4/39 · pre-v2</text>
+
+            <rect x="295" y="172" width="76" height="38" rx="6" fill="var(--accent)" opacity="0.8"/>
+            <text x="333" y="164" fill="var(--accent)" font-size="12" font-weight="700" text-anchor="middle">6.3%</text>
+            <text x="333" y="229" fill="var(--text)" font-size="11.5" text-anchor="middle">2026-10</text>
+            <text x="333" y="245" fill="var(--muted)" font-size="10.5" text-anchor="middle">4/63 · pre-v2</text>
+
+            <rect x="400" y="109" width="76" height="101" rx="6" fill="var(--ok)" opacity="0.85"/>
+            <text x="438" y="101" fill="var(--ok)" font-size="12" font-weight="700" text-anchor="middle">16.9%</text>
+            <text x="438" y="229" fill="var(--text)" font-size="11.5" text-anchor="middle">11-01..28</text>
+            <text x="438" y="245" fill="var(--muted)" font-size="10.5" text-anchor="middle">11/65 · pre-v2</text>
+
+            <line x1="496" y1="22" x2="496" y2="215" stroke="var(--crit)" stroke-width="1.5" stroke-dasharray="5 3"/>
+            <text x="502" y="34" fill="var(--crit)" font-size="11" font-weight="700">Mốc sập v2.0 (6ce03f5e) → Single-Round Collapse (bd911ded)</text>
+
+            <rect x="515" y="160" width="76" height="50" rx="6" fill="var(--high)" opacity="0.85"/>
+            <text x="553" y="152" fill="var(--high)" font-size="12" font-weight="700" text-anchor="middle">8.3%</text>
+            <text x="553" y="229" fill="var(--text)" font-size="11.5" text-anchor="middle">11-29..30</text>
+            <text x="553" y="245" fill="var(--muted)" font-size="10.5" text-anchor="middle">1/12 · 4 mất Hỏi đáp</text>
+
+            <rect x="620" y="206" width="76" height="4" rx="2" fill="var(--crit)"/>
+            <text x="658" y="198" fill="var(--crit)" font-size="12" font-weight="800" text-anchor="middle">0.0%</text>
+            <text x="658" y="229" fill="var(--text)" font-size="11.5" text-anchor="middle">12-01..07</text>
+            <text x="658" y="245" fill="var(--muted)" font-size="10.5" text-anchor="middle">0/9 · v2.1..2.4.1</text>
+
+            <rect x="725" y="206" width="76" height="4" rx="2" fill="var(--crit)"/>
+            <text x="763" y="198" fill="var(--crit)" font-size="12" font-weight="800" text-anchor="middle">0.0%</text>
+            <text x="763" y="229" fill="var(--text)" font-size="11.5" text-anchor="middle">12-08..11</text>
+            <text x="763" y="245" fill="var(--muted)" font-size="10.5" text-anchor="middle">0/6 · 50–100% Meta</text>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="sec-title">4. Danh mục 20 Issue Đã Xác Minh (Lọc theo Tầng &amp; Mức độ)</h2>
+      <div class="filters" id="issueFilters">
+        <button class="filter-btn active" data-filter="all">Tất cả (20)</button>
+        <button class="filter-btn" data-filter="crit">Critical (8)</button>
+        <button class="filter-btn" data-filter="high">High (8)</button>
+        <button class="filter-btn" data-filter="med">Medium (4)</button>
+        <button class="filter-btn" data-filter="prompt">Prompt/Skills (8)</button>
+        <button class="filter-btn" data-filter="engine">Engine/Hooks/Lint (6)</button>
+        <button class="filter-btn" data-filter="empirical">Thực chứng/Eval (6)</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:74px">ID</th>
+              <th style="width:94px">Mức độ</th>
+              <th style="width:125px">Tầng</th>
+              <th style="width:240px">Issue</th>
+              <th>Cơ chế &amp; Bằng chứng [Verified]</th>
+            </tr>
+          </thead>
+          <tbody id="issueBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="sec-title">5. Trước → Sau: Kiến trúc Plain-Chat Interview 2.0</h2>
+      <div class="flow-grid">
+        <div class="flow-col before">
+          <h3 style="margin:0 0 12px; color:var(--crit)">Hiện tại (v2.5.0) — Popup UI &amp; Phỏng vấn cạn</h3>
+          <div class="step-box"><strong>1. Init kẹt <code>phase=idle</code></strong><br/><code>SessionStart</code> im lặng; <code>quick_analyze</code> in <em>"do NOT stop to wait for the user here"</em>.</div>
+          <div class="arrow">↓</div>
+          <div class="step-box"><strong>2. Progressive Disclosure bị đứt</strong><br/><code>SKILL.md</code> bị co 30/100L; 47 <code>diagnostic_probes</code> mồ côi trong JSON.</div>
+          <div class="arrow">↓</div>
+          <div class="step-box"><strong>3. Popup <code>ask_question</code> 1 vòng nhồi Meta</strong><br/><code>B3</code> chạy ẩn; <code>muc_qc</code> + <code>Swarm</code> chiếm slot Vòng 1; ép trắc nghiệm <code>(Recommended)</code>.</div>
+          <div class="arrow">↓</div>
+          <div class="step-box"><strong>4. Gate 0% thực thi → Spec tự bịa</strong><br/><code>set phase=spec</code> có 0 check; <code>doc_lint</code> chỉ kiểm dấu <code>R12</code> trên Brief.</div>
+        </div>
+        <div class="flow-col after">
+          <h3 style="margin:0 0 12px; color:var(--ok)">Đề xuất v2 (Plain-Chat Native) — Tắt UI, Sâu &amp; Gọn</h3>
+          <div class="step-box"><strong>1. <code>PreToolUse</code> chặn cứng <code>ask_question</code></strong><br/><code>disable_ask_question_ui: true</code> trả <code>deny</code> (&lt;1ms) trước <code>stash_pending_ui_call</code>; <code>R17</code> khóa sạch mọi skill/rule về Plain Chat.</div>
+          <div class="arrow">↓</div>
+          <div class="step-box"><strong>2. <code>analyze:recon</code> + JIT Hook Injection</strong><br/><code>init</code> mở thẳng <code>phase=analyze</code>; <code>domains route</code> lưu <code>&lt;=3 probes</code>; <code>PreToolUse</code> bơm JIT 1 dòng (giữ nguyên 3 events trong <code>hooks.json</code>).</div>
+          <div class="arrow">↓</div>
+          <div class="step-box"><strong>3. <code>analyze:discovery</code> (100% Chat · 0 Meta)</strong><br/>Header <code>(chưa khóa Spec)</code> + B3 Mirror + 3–4 câu đa dạng (<em>Đánh đổi A/B · Giả định · Kịch bản hỏng</em>) + trả lời nhanh <code>1A, 2...</code>. Khi dừng lượt, <strong><code>Stop</code> hook tăng <code>analyze_chat_turns += 1</code></strong>.</div>
+          <div class="arrow">↓</div>
+          <div class="step-box"><strong>4. <code>analyze:settle</code> + Cổng <code>R21</code> (Verified Exemption)</strong><br/>Tự suy <code>muc_qc</code>; tắt <code>swarm.ask_on_open</code>; chặn <code>set phase=spec</code> nếu thiếu Brief đạt <code>R21</code> hoặc <code>analyze_chat_turns == 0</code> (trừ miễn trừ có chứng cứ <code>prd|deterministic|followup</code>).</div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="sec-title">6. Lộ trình Triển khai P0 / P1 / P2 (Đã cập nhật theo Self-Recheck)</h2>
+      <div class="tabs" id="roadmapTabs">
+        <button class="tab-btn active" data-tab="p0">Tầng P0 — Prompt, Config &amp; Plain-Chat Contract</button>
+        <button class="tab-btn" data-tab="p1">Tầng P1 — Rust Deny UI, Stop Counter &amp; R21 Gate</button>
+        <button class="tab-btn" data-tab="p2">Tầng P2 — Chat Telemetry, Evals &amp; KPI</button>
+      </div>
+
+      <div class="tab-panel active card" id="tab-p0">
+        <ul class="tight">
+          <li><strong>P0-1 [Plain-Chat Everywhere &amp; Mở rộng SKILL]:</strong> Thống nhất <code>AGENTS.md</code>, <code>domain-deep-workflow.md</code>, <code>tdq-deep</code>, <code>tdq-spec</code>, <code>tdq-plan</code>, <code>tdq-setup</code> sang 100% Plain Chat (cấm gọi <code>ask_question</code>); gỡ <code>Single-Round Collapse</code> &amp; trần <code>1–2 rounds</code>; mở rộng <code>tdq-deep/SKILL.md</code> (30L → ~78L, dưới cap 100L) với 3 nhịp <code>Recon → Chat Discovery → Settle</code>, 3 định dạng câu hỏi, cú pháp <code>1A, 2...</code> và luật <em>High-Risk Echo Lock</em>.</li>
+          <li><strong>P0-2 [Config Interview &amp; Swarm]:</strong> Thêm <code>interview: { disable_ask_question_ui: true, channel: "plain_chat", max_questions_per_round: 4, auto_derive_muc_qc: true }</code> vào <code>tdq-config.json</code> (và plugin copy); đặt <code>swarm.ask_on_open: false</code> &amp; <code>role_models.worker: "gemini-4-hydrogen-xhigh"</code>; xóa <code>quick_analyze</code> khỏi <code>swarm-orchestration.md:9</code>.</li>
+          <li><strong>P0-3 [Sửa chỉ dẫn Runtime &amp; Designer]:</strong> Sửa <code>PHASE_TABLE</code> trong <code>tdq_state.py</code> &amp; <code>state_cmd.rs</code> — xóa <em>"do NOT stop to wait for the user here"</em>, chèn <code>B3 + diagnostic_probes + upgrade full if &gt;=2 gaps</code>; đổi <code>designer.json</code> sang <code>preferred_lane: "full"</code>.</li>
+        </ul>
+        <p class="meta-note"><strong>KPI P0:</strong> <code>test_agy_v2_budget.py</code> &amp; <code>test_doc_lint_approval_ux.py</code> PASS 100%; <code>0 drift</code> giữa <code>skills/</code> và <code>plugins/</code>; xóa sạch 6 mâu thuẫn <code>C-1..C-6</code>.</p>
+      </div>
+
+      <div class="tab-panel card" id="tab-p1">
+        <ul class="tight">
+          <li><strong>P1-1 [Hard-Disable <code>ask_question</code> tại Rust <code>PreToolUse</code>]:</strong> Trong <code>pre_tool_use.rs:2640</code> (<code>handle_ask_tool</code>), kiểm <code>interview.disable_ask_question_ui</code> (default <code>true</code>, env override <code>TDQ_DISABLE_ASK_QUESTION_UI=0</code>) <strong>trước</strong> <code>stash_pending_ui_call</code> và trả <code>HookDecision::deny("[TDQ:CHAT-INTERVIEW] ...")</code> trên mọi pha.</li>
+          <li><strong>P1-2 [JIT Probes &amp; <code>Stop</code> Hook Chat Turn Counter — 0 Event Mới]:</strong> <code>tdq state init</code> mở thẳng <code>phase="analyze"</code>; <code>domains route</code> lưu <code>&lt;=3 probes</code> vào <code>p0_runtime</code>; <code>PreToolUse</code> bơm 1 dòng JIT; <strong><code>Stop</code> hook</strong> (<code>stop_streak.rs:287</code>) tăng <code>analyze_chat_turns += 1</code> &amp; ghi <code>last_analyze_stop_ts</code> vào <code>TurnMeta</code> mỗi khi kết thúc lượt ở <code>analyze</code>.</li>
+          <li><strong>P1-3 [<code>R17</code> Plain-Chat, <code>R21</code> Brief Lint &amp; <code>set phase=spec</code> Gate]:</strong> Nâng <code>R17</code> cấm mọi chỉ dẫn tích cực gọi <code>ask_question</code>; chặn <code>set phase=spec</code> nếu thiếu <code>brief_file</code> đạt <code>R21</code> hoặc <code>analyze_chat_turns == 0</code> (trừ <code>--no-ask-reason prd|deterministic|followup</code> + <code>&lt;!-- interview-skip --&gt;</code> + <code>### Giả định &amp; Bẫy</code>); áp mốc <code>R21_MOC = 2026-12-13</code> (0 gãy 268 Brief cũ); nâng <code>R19</code> đối chiếu chéo Brief.</li>
+          <li><strong>P1-4 [Bảo vệ Memory]:</strong> Chặn <code>tdq_memory.py</code> &amp; <code>finish_cmd.rs</code> auto-harvest Brief gắn <code>interview-skip</code> hoặc chưa qua <code>R21</code>.</li>
+        </ul>
+        <p class="meta-note"><strong>KPI P1:</strong> <code>ask_question</code> bị chặn 100%; không thể bypass <code>set phase=spec</code> trong 1 lượt hay bằng Brief stub 5 dòng; <code>cargo test</code> &amp; <code>pytest</code> xanh 100%.</p>
+      </div>
+
+      <div class="tab-panel card" id="tab-p2">
+        <ul class="tight">
+          <li><strong>P2-1 [Chat Wait Telemetry]:</strong> Cập nhật <code>pre_tool_use.rs</code>, <code>timing_cmd.rs</code> &amp; <code>tdq_timing.py</code> đo <code>analyze_chat_wait_sec</code> (từ <code>last_analyze_stop_ts</code>) và ghi <code>analyze_chat_turns</code>, <code>meta_q_count</code>, <code>substantive_q_count</code> vào <code>timing.jsonl</code>.</li>
+          <li><strong>P2-2 [Test &amp; Eval Chất Lượng Phỏng Vấn]:</strong> Thêm <code>tests/test_doc_lint_r21_interview.py</code> (test deny UI, <code>Stop</code> counter, <code>R17</code>, <code>R21</code> &amp; exemption); nâng <code>evals/</code> sang skill v2 chấm 3 chỉ số đích: <strong>Substantive Q Ratio &gt;= 75%</strong>, <strong>0 Redundant Repo Qs</strong>, <strong>Assumption/Pre-mortem Coverage</strong>.</li>
+        </ul>
+        <p class="meta-note"><strong>KPI sau rollout 5–10 request:</strong> <strong>0</strong> popup UI; tỷ lệ câu hỏi thực chất <strong>&gt;= 75%</strong> (0% Meta ở Discovery); <strong>0%</strong> Spec mới rò quyết định chưa hỏi; <strong>&gt;= 80%</strong> request L2 xong sâu trong <code>&lt;= 3</code> vòng.</p>
+      </div>
+    </section>
+
+    <footer>
+      <div>Tệp Markdown đầy đủ: <code>docs/tdq/research/2026-12-13-1611-audit-analyze-interview-workflow.md</code></div>
+      <div>TDQ-Workflow-Antigravity v2.5.0 → Interview 2.0 (Plain-Chat Native) · 2026-12-13</div>
+    </footer>
+  </div>
+
+  <script>
+    const ISSUES = [
+      { id: "P-1", sev: "crit", layer: "prompt", title: "Nén đa nhiệm vào 1–2 vòng & nhồi Meta vào Vòng 1", detail: "Gộp Tier-1, Bucket 2, persona probes, muc_qc và Swarm opt-in vào 1 vòng, khóa trần 1–2 rounds (SKILL.md:19-20, interview.md:57-66, product-discovery.md:9,58)." },
+      { id: "P-2", sev: "crit", layer: "prompt", title: "Bẫy Progressive Disclosure & đứt chuỗi triệu tập", detail: "AGENTS.md (19L, 2421B) không nhắc interview.md/product-discovery.md; SKILL.md bị co còn 30/100L, chỉ trỏ references/*.md thụ động không bắt read_file (trái soul.md:117-120)." },
+      { id: "P-5", sev: "crit", layer: "prompt", title: "Kẽ hở phân loại L0..L3, Vòng scope: BỎ & 10/12 pack investigate", detail: "Ước lượng <=2 files/<=30 LOC cảm tính; quick chạy B3 0 extra reads; designer đặt preferred_lane: quick; 10/12 pack mặc định investigate miễn §2b/R14/R20." },
+      { id: "P-3", sev: "high", layer: "prompt", title: "Silent B3 ẩn tư duy + cấm mở rộng ngoài Tier 1", detail: "B3 chạy im lặng trước khi hỏi (product-discovery.md:19,44); interview.md:34 cấm hỏi ngoài chiều Tier 1 đã chọn -> khóa câu hỏi bảo mật/lỗi/scale." },
+      { id: "P-4", sev: "high", layer: "prompt", title: "Thiên kiến giao diện ask_question UI & ép Option A (Recommended)", detail: "Ép thăm dò mở thành popup trắc nghiệm với Option A dẫn hướng ở đầu mọi câu (interview.md:16,50,60,70,81,93) -> gây rubber-stamping. Được gỡ tận gốc khi tắt hoàn toàn ask_question UI." },
+      { id: "P-6", sev: "high", layer: "prompt", title: "47 diagnostic_probes trong 12 Domain Packs bị mồ côi", detail: "defaults/domains/*.json có 47 probes sắc bén (tdq_domains.py:928) nhưng expert-personas.md chỉ tóm 1 dòng keyword và không bắt buộc chuyển thành câu hỏi." },
+      { id: "P-7", sev: "high", layer: "prompt", title: "Đứt gãy bàn giao Brief -> Spec & thiếu DoD cho ## Hỏi đáp", detail: "analyze-research.md:112-128 chỉ bắt ### B3 1 bullet; tdq-spec/SKILL.md:10 không bắt truy vết quyết định §1c/§3c/§4 về câu trả lời user." },
+      { id: "P-8", sev: "med", layer: "prompt", title: "PHASE_TABLE trong tdq_state.py lỗi thời pre-v2.5", detail: "tdq_state.py:1520-1567 vẫn in checklist cũ (<nhanh|chuyen-sau>), bỏ trống B3/A1..A5/domains route, còn gợi ý 'write one line skipping it' (:1544)." },
+      { id: "E-1", sev: "crit", layer: "engine", title: "Lỗ hổng state machine set phase=spec & R19 dễ lách", detail: "tdq_state.py:3948-4006 & state_cmd.rs:2301-2332 có 0 check khi sang phase=spec và không kiểm tồn tại brief_file; R19 chỉ check 4/12 domain UI và cho qua 'Interview | BỎ | Scope clear'." },
+      { id: "E-2", sev: "crit", layer: "engine", title: "doc_lint mù hoàn toàn cấu trúc Brief (brief/*.md)", detail: "R8..R20 & cli_docs lọc bỏ brief/ (doc_lint.py:1624,3101-3105; doc_lint_cmd.rs:3643-3655). Chỉ còn R12 kiểm dấu tiếng Việt -> Brief stub 5 dòng pass exit 0." },
+      { id: "E-3", sev: "crit", layer: "engine", title: "Rust hooks mù pha analyze, không chặn UI & không đếm lượt chat", detail: "hooks.json:15 đã match ask_question nhưng pre_tool_use.rs thả qua (allow_silent); stop_streak.rs bỏ qua analyze; 0 JIT nudge probe/B3." },
+      { id: "E-4", sev: "high", layer: "engine", title: "ROW_QUICK_ANALYZE & init phase=idle triệt tiêu hỏi ở L1", detail: "tdq_state.py:1682 & state_cmd.rs:189 in 'do NOT stop to wait for the user here'; 0% code enforce upgrade full if >=2 gaps; init kẹt phase=idle; VALID_PHASES thiếu quick_analyze." },
+      { id: "E-5", sev: "high", layer: "engine", title: "Đứt ống dẫn diagnostic_probes & council_recommended", detail: "tdq_domains.py:931 & scanners.rs:1665 giấu probes khi không truyền --json; TdqState (storage.rs:19-48) và hooks không lưu/bơm/kiểm tra field này." },
+      { id: "E-6", sev: "med", layer: "engine", title: "Auto-harvest Memory từ Brief nông + script offline", detail: "tdq_memory.py:845-852 & finish_cmd.rs:805-828 tự harvest Brief nông vào [TDQ:MEM]; skill_router/luat_phan_loai/step_audit nằm ngoài luồng chạy." },
+      { id: "D-1", sev: "crit", layer: "empirical", title: "Mất hoàn toàn phỏng vấn đa vòng & bùng nổ Meta Q tháng 12", detail: "0/15 Brief tháng 12 có >=2 vòng; giai đoạn 12-08..11 có 50%–100% câu Meta và 0 câu phản biện/edge-case (baseline 11-20: 3R/12Q, chỉ 8% Meta)." },
+      { id: "D-2", sev: "crit", layer: "empirical", title: "Rò rỉ quyết định chưa hỏi từ Brief sang Spec", detail: "Spec 160–250 dòng tự chốt ngưỡng/chính sách quan trọng (kể cả Single-Round Collapse ở 12-08-2113, trần <=35w ở 12-08-1231) chưa từng hỏi user trong Brief." },
+      { id: "D-3", sev: "high", layer: "empirical", title: "Regression 2 nhịp qua lịch sử Git", detail: "6ce03f5e (v2.0.0 xóa tdq-intake) -> bd911ded (12-08 thêm Single-Round Collapse & xóa 7-axis) -> fbf7d0cd (v2.5.0 xóa Tier-1/7-axis khỏi SKILL.md & khóa 1–2 rounds)." },
+      { id: "D-4", sev: "high", layer: "empirical", title: "0% kiểm định chất lượng Brief/Interview trong Test & Eval", detail: "0 test kiểm nội dung Brief/lượt hỏi; fixture R19/R20/S1-S6 mặc định 'Interview | BỎ' (test_jarvis_e2e_s1_s6.py:152); evals dùng rule v0.x & tên skill v1." },
+      { id: "D-5", sev: "med", layer: "empirical", title: "Spec §1b 'Interview | CÓ' không đối chiếu chéo Brief", detail: "2026-11-30-1607 ghi Interview | CÓ ở Spec dù Brief 0 có ## Hỏi đáp; R19 chỉ kiểm chuỗi tại Spec (doc_lint.py:2677)." },
+      { id: "D-6", sev: "med", layer: "empirical", title: "Telemetry phỏng vấn mù & lệ thuộc span ask_question", detail: "timing.jsonl có user_gate_seconds=None ở 227/230 bản ghi và 0.0s ở 2/3 bản ghi còn lại; timing_cmd.rs chỉ bắt span ask_question nên cần nâng sang đo khoảng dừng chat." }
+    ];
+    const SEV_LABEL = { crit: "Critical", high: "High", med: "Medium" };
+    const LAYER_LABEL = { prompt: "Prompt / Skills", engine: "Engine / Lint", empirical: "Thực chứng / Eval" };
+    function renderIssues(filter) {
+      const tbody = document.getElementById("issueBody");
+      const rows = ISSUES.filter(i => filter === "all" || i.sev === filter || i.layer === filter);
+      tbody.innerHTML = rows.map(i => `
+        <tr>
+          <td><code>${i.id}</code></td>
+          <td><span class="pill ${i.sev}">${SEV_LABEL[i.sev]}</span></td>
+          <td>${LAYER_LABEL[i.layer]}</td>
+          <td><strong>${i.title}</strong></td>
+          <td>${i.detail}</td>
+        </tr>
+      `).join("");
+    }
+    renderIssues("all");
+    document.getElementById("issueFilters").addEventListener("click", (e) => {
+      const btn = e.target.closest(".filter-btn");
+      if (!btn) return;
+      document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderIssues(btn.dataset.filter);
+    });
+    document.getElementById("roadmapTabs").addEventListener("click", (e) => {
+      const btn = e.target.closest(".tab-btn");
+      if (!btn) return;
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+    });
+    document.getElementById("themeToggle").addEventListener("click", () => {
+      const root = document.documentElement;
+      root.setAttribute("data-theme", root.getAttribute("data-theme") === "dark" ? "light" : "dark");
+    });
+  </script>
+</body>
+</html>

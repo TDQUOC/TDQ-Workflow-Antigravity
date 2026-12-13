@@ -12,6 +12,7 @@ Env:
     TDQ_ENFORCEMENT_PROFILE       Override p0.enforcement_profile (guided or strict).
     TDQ_MCP_QUARANTINE_ENABLED    Override p0.mcp_quarantine_enabled (0/false/no/off or 1/true/yes/on).
     TDQ_SWARM_ASK_ON_OPEN         Override swarm.ask_on_open (0/false/no/off or 1/true/yes/on).
+    TDQ_DISABLE_ASK_QUESTION_UI   Override interview.disable_ask_question_ui (0/false/no/off or 1/true/yes/on).
     TDQ_MAX_PARALLEL_BRANCHES     Override team.max_parallel_branches (int clamped to [1, 16]).
     TDQ_ALLOW_DOC_ONLY_FILE_LUAT  Override team.allow_doc_only_file_luat (0/false/no/off or 1/true/yes/on).
     TDQ_REUSE_CHECK_CACHE         Override team.reuse_check_cache (0/false/no/off or 1/true/yes/on).
@@ -77,6 +78,7 @@ _SECTION_BOOL_KEYS: dict[str, tuple[str, ...]] = {
     "p0": ("mcp_quarantine_enabled",),
     "p1": ("domain_router_enabled", "zero_downgrade_enabled"),
     "paperclip_bridge": ("enabled",),
+    "interview": ("disable_ask_question_ui", "option_include_example", "auto_derive_muc_qc"),
     "swarm": ("ask_on_open", "strict_opt_in"),
     "team": ("allow_doc_only_file_luat", "reuse_check_cache", "worktree_pool_default"),
     "memory": ("enabled", "auto_harvest_on_finish"),
@@ -85,6 +87,7 @@ _SECTION_BOOL_ENV_OVERRIDES: tuple[tuple[str, str, str], ...] = (
     ("TDQ_MCP_QUARANTINE_ENABLED", "p0", "mcp_quarantine_enabled"),
     ("TDQ_DOMAIN_ROUTER_ENABLED", "p1", "domain_router_enabled"),
     ("TDQ_ZERO_DOWNGRADE_ENABLED", "p1", "zero_downgrade_enabled"),
+    ("TDQ_DISABLE_ASK_QUESTION_UI", "interview", "disable_ask_question_ui"),
     ("TDQ_SWARM_ASK_ON_OPEN", "swarm", "ask_on_open"),
     ("TDQ_ALLOW_DOC_ONLY_FILE_LUAT", "team", "allow_doc_only_file_luat"),
     ("TDQ_REUSE_CHECK_CACHE", "team", "reuse_check_cache"),
@@ -174,12 +177,20 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "paperclip_bridge": {
         "enabled": False,
     },
+    "interview": {
+        "disable_ask_question_ui": True,
+        "channel": "plain_chat",
+        "question_ui_mode": "widget_plus_markdown",
+        "option_include_example": True,
+        "max_questions_per_round": 4,
+        "auto_derive_muc_qc": True,
+    },
     "swarm": {
-        "ask_on_open": True,
+        "ask_on_open": False,
         "ask_lanes": ["full"],
         "strict_opt_in": True,
         "role_models": {
-            "worker": "gemini-4-hydrogen-high",
+            "worker": "gemini-4-hydrogen-xhigh",
             "worker_complex": "gemini-4-hydrogen-xhigh",
             "explorer": "gemini-4-hydrogen-high",
             "integrator": "gemini-4-hydrogen-xhigh",
@@ -784,6 +795,46 @@ def _normalize_workspace_policy(
             )
             normalized[key] = default_mode
     return normalized
+
+
+def resolve_interview_config(cwd: str | Path | None = None) -> dict[str, Any]:
+    """Load merged config and return a validated, normalized interview section."""
+    defaults = copy.deepcopy(DEFAULT_CONFIG["interview"])
+    cfg = load_config(cwd=cwd)
+    raw_iv = cfg.get("interview")
+    if not isinstance(raw_iv, dict):
+        _log(f"WARN invalid interview={raw_iv!r}; falling back to defaults")
+        return defaults
+    channel = raw_iv.get("channel")
+    if not isinstance(channel, str) or channel.strip().lower() not in ("plain_chat", "ask_question"):
+        channel = defaults["channel"]
+    else:
+        channel = channel.strip().lower()
+    ui_mode = raw_iv.get("question_ui_mode")
+    valid_modes = ("widget_plus_markdown", "markdown_only", "hybrid")
+    if not isinstance(ui_mode, str) or ui_mode.strip().lower() not in valid_modes:
+        ui_mode = defaults["question_ui_mode"]
+    else:
+        ui_mode = ui_mode.strip().lower()
+    max_q = defaults["max_questions_per_round"]
+    if "max_questions_per_round" in raw_iv:
+        parsed_q = _parse_positive_int(raw_iv["max_questions_per_round"], "interview.max_questions_per_round")
+        if parsed_q is not None:
+            max_q = max(1, min(8, parsed_q))
+    return {
+        "disable_ask_question_ui": _normalize_section_bool(
+            raw_iv, "interview", "disable_ask_question_ui", defaults["disable_ask_question_ui"]
+        ),
+        "channel": channel,
+        "question_ui_mode": ui_mode,
+        "option_include_example": _normalize_section_bool(
+            raw_iv, "interview", "option_include_example", defaults["option_include_example"]
+        ),
+        "max_questions_per_round": max_q,
+        "auto_derive_muc_qc": _normalize_section_bool(
+            raw_iv, "interview", "auto_derive_muc_qc", defaults["auto_derive_muc_qc"]
+        ),
+    }
 
 
 def resolve_swarm_config(cwd: str | Path | None = None) -> dict[str, Any]:

@@ -1222,7 +1222,7 @@ KHOI_HUONG_DAN = """## Bộ tìm kiếm 3 tầng
 - Tự phục hồi môi trường (Self-healing): lỗi 'Python was not found' thì dùng Python đã cài (`python` hoặc `py -3`). Công cụ đã cài sẵn ở thư mục Scripts/bin mức người dùng nhưng thiếu trong `PATH` thì được phép tự thêm vào User `PATH`. Không chạy setup toàn phần nếu sẽ cài mới hoặc đổi permission/host ngoài phạm vi.
 - Skill báo `Unknown skill` → plugin chưa bật ở project này: đọc `{goc}/skills/tdq-intake/SKILL.md`, thay `{bien_plugin}` bằng `{goc}`, làm theo; nhắc người dùng chạy lệnh setup ở trên để bật plugin.
 - Không được tự ý đổi mode làm việc hiện tại (`EnterPlanMode`, `ExitPlanMode`...).
-- Mọi câu hỏi, lựa chọn option và duyệt gate ƯU TIÊN mở giao diện câu hỏi native (`AskUserQuestion`); với cổng tài liệu dài hãy in tóm tắt ngắn kèm link trước khi mở UI; chỉ fallback sang chat đánh số (`1a 2b 3c`, "duyệt spec", "duyệt plan") khi host không có tool UI.
+- Mọi câu hỏi phỏng vấn, lựa chọn phương án và duyệt gate trình bày trực tiếp trong chat bằng văn xuôi/thẻ trực quan kèm mã trả lời nhanh (`1a 2b 3c`, "duyệt", "sửa"); tuyệt đối KHÔNG gọi giao diện popup câu hỏi.
 
 ## Nguyên tắc Ưu tiên MCP & Bộ kỹ năng MCP (MCP-First)
 
@@ -1290,7 +1290,7 @@ KHOI_HUONG_DAN_AGY = """## Bộ tìm kiếm 3 tầng
 - Tự phục hồi môi trường (Self-healing): lỗi 'Python was not found' thì dùng Python đã cài (`python` hoặc `py -3`). Chẩn đoán trước; chỉ sửa kết nối/shim trong quyền đã cấp. Không chạy setup toàn phần nếu sẽ cài mới hoặc đổi permission/host ngoài phạm vi.
 - Skill báo `Unknown skill` → plugin chưa bật ở project này: đọc `{goc}/skills/tdq-intake/SKILL.md`, thay `{bien_plugin}` bằng `{goc}`, làm theo; nhắc người dùng chạy lệnh setup ở trên để bật plugin.
 - Không được tự ý đổi mode làm việc hiện tại (`/plan`...).
-- Mọi câu hỏi, lựa chọn option và duyệt gate ƯU TIÊN mở giao diện câu hỏi native (`ask_question`); với cổng tài liệu dài hãy in tóm tắt ngắn kèm link trước khi mở UI; chỉ fallback sang chat đánh số (`1a 2b 3c`, "duyệt spec", "duyệt plan") khi host không có tool UI.
+- Mọi câu hỏi phỏng vấn, lựa chọn phương án và duyệt gate trình bày trực tiếp trong chat bằng văn xuôi/thẻ trực quan kèm mã trả lời nhanh (`1a 2b 3c`, "duyệt", "sửa"); tuyệt đối KHÔNG gọi giao diện popup câu hỏi.
 
 ## Nguyên tắc Ưu tiên MCP & Bộ kỹ năng MCP (MCP-First)
 

@@ -38,6 +38,7 @@ const BOOL_ENV_OVERRIDES: &[(&str, &str, &str)] = &[
     ("TDQ_MCP_QUARANTINE_ENABLED", "p0", "mcp_quarantine_enabled"),
     ("TDQ_DOMAIN_ROUTER_ENABLED", "p1", "domain_router_enabled"),
     ("TDQ_ZERO_DOWNGRADE_ENABLED", "p1", "zero_downgrade_enabled"),
+    ("TDQ_DISABLE_ASK_QUESTION_UI", "interview", "disable_ask_question_ui"),
     ("TDQ_SWARM_ASK_ON_OPEN", "swarm", "ask_on_open"),
     ("TDQ_ALLOW_DOC_ONLY_FILE_LUAT", "team", "allow_doc_only_file_luat"),
     ("TDQ_REUSE_CHECK_CACHE", "team", "reuse_check_cache"),
@@ -46,6 +47,30 @@ const BOOL_ENV_OVERRIDES: &[(&str, &str, &str)] = &[
     ("PAPERCLIP_BRIDGE_ENABLED", "paperclip_bridge", "enabled"),
     ("TDQ_PAPERCLIP_BRIDGE_ENABLED", "paperclip_bridge", "enabled"),
 ];
+
+/// Validated plain-chat interview and UI-disable settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InterviewConfig {
+    pub disable_ask_question_ui: bool,
+    pub channel: String,
+    pub question_ui_mode: String,
+    pub option_include_example: bool,
+    pub max_questions_per_round: usize,
+    pub auto_derive_muc_qc: bool,
+}
+
+impl Default for InterviewConfig {
+    fn default() -> Self {
+        Self {
+            disable_ask_question_ui: true,
+            channel: "plain_chat".to_string(),
+            question_ui_mode: "widget_plus_markdown".to_string(),
+            option_include_example: true,
+            max_questions_per_round: 4,
+            auto_derive_muc_qc: true,
+        }
+    }
+}
 
 /// Validated multi-agent team scheduler and pool settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,10 +169,18 @@ fn default_config_value() -> Value {
         },
         "p1": {"domain_router_enabled": true, "zero_downgrade_enabled": true},
         "paperclip_bridge": {"enabled": false},
+        "interview": {
+            "disable_ask_question_ui": true,
+            "channel": "plain_chat",
+            "question_ui_mode": "widget_plus_markdown",
+            "option_include_example": true,
+            "max_questions_per_round": 4,
+            "auto_derive_muc_qc": true
+        },
         "swarm": {
-            "ask_on_open": true, "ask_lanes": ["full"], "strict_opt_in": true,
+            "ask_on_open": false, "ask_lanes": ["full"], "strict_opt_in": true,
             "role_models": {
-                "worker": "gemini-4-hydrogen-high", "worker_complex": "gemini-4-hydrogen-xhigh",
+                "worker": "gemini-4-hydrogen-xhigh", "worker_complex": "gemini-4-hydrogen-xhigh",
                 "explorer": "gemini-4-hydrogen-high", "integrator": "gemini-4-hydrogen-xhigh",
                 "monitor": "gemini-4-hydrogen-high", "planner": "inherit",
                 "plan_verifier": "inherit", "qc_tester": "inherit", "redteam_reviewer": "inherit"
@@ -355,10 +388,11 @@ fn normalize_memory_layer(cfg: &mut Map<String, Value>, prev_mem: &Map<String, V
 }
 
 fn merge_config_layer(cfg: &mut Map<String, Value>, layer: &Map<String, Value>) {
-    let sec_keys: [(&str, &[&str]); 6] = [
+    let sec_keys: [(&str, &[&str]); 7] = [
         ("p0", &["mcp_quarantine_enabled"]),
         ("p1", &["domain_router_enabled", "zero_downgrade_enabled"]),
         ("paperclip_bridge", &["enabled"]),
+        ("interview", &["disable_ask_question_ui", "option_include_example", "auto_derive_muc_qc"]),
         ("swarm", &["ask_on_open", "strict_opt_in"]),
         ("team", &["allow_doc_only_file_luat", "reuse_check_cache", "worktree_pool_default"]),
         ("memory", &["enabled", "auto_harvest_on_finish"]),
@@ -454,6 +488,40 @@ fn apply_env_overrides(cfg: &mut Map<String, Value>) {
             }
         }
     }
+}
+
+/// Resolve validated plain-chat interview and UI-disable configuration (`env > docs/tdq/config.json > plugin > true`).
+pub fn load_interview_config(cwd: &Path, default_root: &Path) -> InterviewConfig {
+    let cfg = load_effective_config(cwd, default_root);
+    let mut out = InterviewConfig::default();
+    let Some(iv) = cfg.get("interview").and_then(Value::as_object) else {
+        return out;
+    };
+    if let Some(b) = iv.get("disable_ask_question_ui").and_then(Value::as_bool) {
+        out.disable_ask_question_ui = b;
+    }
+    if let Some(ch) = iv.get("channel").and_then(Value::as_str) {
+        let norm = ch.trim().to_ascii_lowercase();
+        if matches!(norm.as_str(), "plain_chat" | "ask_question") {
+            out.channel = norm;
+        }
+    }
+    if let Some(m) = iv.get("question_ui_mode").and_then(Value::as_str) {
+        let norm = m.trim().to_ascii_lowercase();
+        if matches!(norm.as_str(), "widget_plus_markdown" | "markdown_only" | "hybrid") {
+            out.question_ui_mode = norm;
+        }
+    }
+    if let Some(b) = iv.get("option_include_example").and_then(Value::as_bool) {
+        out.option_include_example = b;
+    }
+    if let Some(n) = iv.get("max_questions_per_round").and_then(|v| parse_positive_int_val(v, "interview.max_questions_per_round")) {
+        out.max_questions_per_round = n.clamp(1, 8) as usize;
+    }
+    if let Some(b) = iv.get("auto_derive_muc_qc").and_then(Value::as_bool) {
+        out.auto_derive_muc_qc = b;
+    }
+    out
 }
 
 /// Resolve normalized team concurrency, doc-only delegation, TCAS, and pool settings.
@@ -1742,10 +1810,10 @@ mod tests {
         fs::create_dir_all(tmp.join("docs").join("tdq")).unwrap();
         fs::write(tmp.join("tdq-config.json"), "{}").unwrap();
         let def = default_config_value();
-        assert_eq!(def["swarm"]["ask_on_open"], true);
+        assert_eq!(def["swarm"]["ask_on_open"], false);
         assert_eq!(def["swarm"]["strict_opt_in"], true);
         assert_eq!(def["swarm"]["ask_lanes"], json!(["full"]));
-        assert_eq!(def["swarm"]["role_models"]["worker"], "gemini-4-hydrogen-high");
+        assert_eq!(def["swarm"]["role_models"]["worker"], "gemini-4-hydrogen-xhigh");
         assert_eq!(def["swarm"]["role_models"]["worker_complex"], "gemini-4-hydrogen-xhigh");
         assert_eq!(def["swarm"]["role_models"]["explorer"], "gemini-4-hydrogen-high");
         assert_eq!(def["swarm"]["role_models"]["integrator"], "gemini-4-hydrogen-xhigh");
@@ -1756,16 +1824,16 @@ mod tests {
         assert_eq!(def["swarm"]["workspace_policy"], json!({"concurrent_writers": "branch", "readers_verifiers_integrator": "inherit"}));
 
         let proj_cfg = tmp.join("docs").join("tdq").join("config.json");
-        fs::write(&proj_cfg, r#"{"swarm":{"ask_on_open":false,"role_models":{"worker":"gemini-4-neon-high"}}}"#).unwrap();
+        fs::write(&proj_cfg, r#"{"swarm":{"ask_on_open":true,"role_models":{"worker":"gemini-4-neon-high"}}}"#).unwrap();
         let over = load_effective_config(&tmp, &tmp);
-        assert_eq!(over["swarm"]["ask_on_open"], false);
+        assert_eq!(over["swarm"]["ask_on_open"], true);
         assert_eq!(over["swarm"]["strict_opt_in"], true);
         assert_eq!(over["swarm"]["role_models"]["worker"], "gemini-4-neon-high");
         assert_eq!(over["swarm"]["role_models"]["planner"], "inherit");
 
         fs::write(&proj_cfg, r#"{"swarm":{"ask_on_open":"maybe","strict_opt_in":"0"}}"#).unwrap();
         let fallback = load_effective_config(&tmp, &tmp);
-        assert_eq!(fallback["swarm"]["ask_on_open"], true);
+        assert_eq!(fallback["swarm"]["ask_on_open"], false);
         assert_eq!(fallback["swarm"]["strict_opt_in"], false);
 
         fs::write(&proj_cfg, r#"{"swarm":{"ask_on_open":true}}"#).unwrap();
@@ -1773,6 +1841,34 @@ mod tests {
         assert_eq!(load_effective_config(&tmp, &tmp)["swarm"]["ask_on_open"], false);
         env::set_var("TDQ_SWARM_ASK_ON_OPEN", "maybe");
         assert_eq!(load_effective_config(&tmp, &tmp)["swarm"]["ask_on_open"], true);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_interview_config_defaults_override_and_env() {
+        let _guard = EnvVarGuard::set("TDQ_DISABLE_ASK_QUESTION_UI", None);
+        let tmp = env::temp_dir().join(format!("tdq_interview_cfg_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq")).unwrap();
+        fs::write(tmp.join("tdq-config.json"), "{}").unwrap();
+        let def = load_interview_config(&tmp, &tmp);
+        assert!(def.disable_ask_question_ui);
+        assert_eq!(def.channel, "plain_chat");
+        assert_eq!(def.question_ui_mode, "widget_plus_markdown");
+        assert!(def.option_include_example);
+        assert_eq!(def.max_questions_per_round, 4);
+        assert!(def.auto_derive_muc_qc);
+
+        let proj_cfg = tmp.join("docs").join("tdq").join("config.json");
+        fs::write(&proj_cfg, r#"{"interview":{"disable_ask_question_ui":false,"max_questions_per_round":3}}"#).unwrap();
+        let over = load_interview_config(&tmp, &tmp);
+        assert!(!over.disable_ask_question_ui);
+        assert_eq!(over.max_questions_per_round, 3);
+
+        env::set_var("TDQ_DISABLE_ASK_QUESTION_UI", "1");
+        assert!(load_interview_config(&tmp, &tmp).disable_ask_question_ui);
+        env::set_var("TDQ_DISABLE_ASK_QUESTION_UI", "0");
+        assert!(!load_interview_config(&tmp, &tmp).disable_ask_question_ui);
         let _ = fs::remove_dir_all(&tmp);
     }
 

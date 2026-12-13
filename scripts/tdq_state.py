@@ -114,11 +114,11 @@ LOI_SO_DO_DA_GO = ("The diagram phase was removed from the workflow on "
 
 USAGE = ("Usage: tdq_state.py next [--brief] | get [key] | "
          "init <slug> [nhanh|express|quick — express mode | chuyen-sau|deep|full — "  # i18n-allow
-         "deep mode] [--kind build|investigate] [--lang <code>] [--bo-qua-lsp \"<user's reason>\"] | "
-         "set k=v ... | approve <spec|plan|quick (aliases: nhanh|express)> "  # i18n-allow
+         "deep mode] [--phase analyze|idle] [--kind build|investigate] [--lang <code>] [--bo-qua-lsp \"<user's reason>\"] | "
+         "set k=v ... [--no-ask-reason prd|deterministic|followup] | approve <spec|plan|quick (aliases: nhanh|express)> "  # i18n-allow
          "[--mode main|subagent|codex] "
          "[--by \"<user sentence>\"] [--expected-sha <sha256>] [--strict] "
-         "[--bo-qua-do \"<user's reason>\"] [--exclude-op <k1,k2>] [--no-preapprove] | "
+         "[--bo-qua-do \"<user's reason>\"] [--no-ask-reason prd|deterministic|followup] [--exclude-op <k1,k2>] [--no-preapprove] | "
          "escalate-to-build --by \"<user words>\" [--inline-fix] [--json] | "
          "pause --loai mat-truy-cap|pha-huy|dau-vao-user|tran-qc --ly-do \"<why>\" | resume | "
          "eval-enable --by \"<user words>\" | "
@@ -1534,21 +1534,17 @@ PHASE_TABLE = {
     },
     "analyze": {
         "entry": "A request is open, deep mode",
-        "action": "Read the code, research, interview the user until nothing is vague",
+        "action": "Read the code, research, interview the user in plain chat (Widget + Visual Markdown) until nothing is vague",
         "cmd": "python3 scripts/tdq_state.py set phase=spec",
         "checklist": [
-            "Capability inventory (B0): run `python3 scripts/skill_inventory.py`, fill the "
-            "verdict table into the understanding section of docs/tdq/brief/<slug>.md",
-            "Read the related code/docs, write them into docs/tdq/research/<slug>.md",
-            "Scope round first (which areas + context in numbers) per "
-            "skills/tdq-deep/SKILL.md, or write one line skipping it with a reason",
-            "Ask the detail questions only inside the areas the user picked, write them "
-            "into the Q&A section of docs/tdq/brief/<slug>.md",
-            "Settle the decisions into the understanding section of docs/tdq/brief/<slug>.md",
-            "No question left that changes the outcome → run the command above",
+            "Read skills/tdq-deep/references/interview.md and product-discovery.md; route domain probes (`tdq domains route`) into .tdq-runtime/domain-probes.json",
+            "Recon (B0/B1/B2): read related code via LSP/Grep/Graphify and write findings into docs/tdq/research/<slug>.md",
+            "B3 Mirror + Plain-Chat Discovery: present scope & current-state summary, ask <=4 substantive questions via Inline Widget + Visual Markdown cards (Pro/Risk/Example; 0 Meta Qs; never call ask_question)",
+            "Record settled answers, rejected options, and >=2 pre-mortem risks into docs/tdq/brief/<slug>.md (must pass R21)",
+            "No question left that changes the outcome (or Verified Exemption `--no-ask-reason prd|deterministic|followup`) → run the command above",
         ],
-        "done_when": "No question is left that would change the outcome",
-        "forbidden": "Writing the spec while anything is still vague",
+        "done_when": "Brief passes R21 and analyze_chat_turns >= 1 (or Verified Exemption matches brief)",
+        "forbidden": "Writing the spec while anything is still vague; calling ask_question UI; skipping Brief R21",
     },
     "spec": {
         "entry": "Analysis is finished",
@@ -1660,32 +1656,18 @@ PHASE_TABLE = {
     },
     "quick_analyze": {
         "entry": "lane = quick and phase = analyze, before the express approval",
-        "action": "Analyse and write what you learned into docs/tdq/brief/<slug>.md, then go "
-                  "straight on to the mini spec/plan — this phase has NO approval gate of its own; "
-                  "the phase stays analyze until the express approval",
+        "action": "Recon code, run a focused plain-chat discovery check (upgrade to full if >=2 substantive gaps), write Brief (R21), then present mini spec/plan",
         # Never `set phase=implement` here: that moved the request past the express gate before
         # the user saw the mini-plan (play3clone 2026-11-08). `approve quick` sets implement.
         "cmd": "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"",
         "checklist": [
-            "B1 read the code — ALWAYS, never skipped. The target is a code symbol → call "
-            "mcp__lsp__* first (start_lsp if it answers 'not initialized'); a vague concept → "
-            "graphify query plus grep over synonyms, merged; grep is the last layer",
-            "B0 capability inventory — ONLY when the request touches ground with no precedent "
-            "(no earlier report under docs/tdq/report/ touched the same directory). Touching "
-            "scripts/tdq_state.py or hooks/ again → skip it, the answer is already known",
-            "B2 research through tavily-primary — ONLY when an unknown outside the repo exists "
-            "(a library, an API, a version, third-party behaviour). Hand it to a sub-agent, "
-            "which returns a digest of at most 1,500 characters",
-            "SKIPPING B0 or B2 costs one line: write the reason under the mini-plan's Scope "
-            "section. A step dropped in silence is a QC defect",
-            "Write what you settled into the brief's 'Hiểu & kiến thức' section, then move on "  # i18n-allow
-            "to the mini spec/plan — do NOT stop to wait for the user here",
+            "B1 read the code — ALWAYS, never skipped (LSP -> Grep -> Graphify); run B0/B2 only when precedent or external unknown requires it",
+            "Check substantive ambiguities via domain probes (.tdq-runtime/domain-probes.json): >=2 substantive gaps -> upgrade lane=full; 1 gap -> ask in plain chat (Widget + Visual Markdown, never ask_question)",
+            "Write settled decisions, Q&A (or Verified Exemption `<!-- interview-skip: ... -->` + >=2 risks), and skipped B0/B2 reasons into docs/tdq/brief/<slug>.md (must pass R21)",
+            "Draft the concise mini spec/plan in docs/tdq/plan/<slug>.md, present in plain chat, and STOP for user approval",
         ],
-        "done_when": "The brief holds what the analysis settled, and every skipped step has its "
-                     "one-line reason ready for the mini-plan",
-        "forbidden": "Skipping B1; grepping for a symbol with no LSP or graphify attempt first; "
-                     "dropping B0 or B2 without writing the reason; waiting for an approval "
-                     "that this phase does not have",
+        "done_when": "Brief passes R21 with analyze_chat_turns >= 1 (or Verified Exemption) and mini spec/plan is ready for approval",
+        "forbidden": "Skipping B1; calling ask_question UI; skipping Brief R21; approving quick with 0 chat turns and no Verified Exemption",
     },
     "quick": {
         "entry": "lane = quick",
@@ -2219,6 +2201,9 @@ def render_next(cwd, state, brief=False, compact=False):
         mem_line = _memory_digest_for_state(cwd, state)
         if mem_line:
             lines.append(mem_line)
+        probes_summary = _runtime_probes_summary(cwd)
+        if probes_summary:
+            lines.append(f"Active domain probes: {probes_summary}")
     # Stays RELATIVE here on purpose: callers cap this text (SessionStart: 600 characters), and
     # absolute paths added before the cap get the block cut short. Each caller rewrites paths
     # with `lenh_cho_project` AFTER its own cap — the CLI `next` and `session_start.py` do.
@@ -2436,6 +2421,8 @@ def _apply_approve_value_flag(opts, flag, value):
         if not value.strip():
             _fail("--bo-qua-archify needs the user's reason — an empty reason is refused.")
         opts["bo_qua_archify"] = value.strip()[:BY_MAX]
+    elif flag == "--no-ask-reason":
+        opts["no_ask_reason"] = _normalize_no_ask_reason(value)
     elif flag == "--expected-sha":
         opts["expected_sha"] = value.strip().lower()
     elif flag == "--exclude-op":
@@ -2466,9 +2453,10 @@ def _parse_approve_args(rest):
               "(spec|plan|quick, aliases of quick: nhanh|express)")  # i18n-allow
     opts = {
         "mode": None, "by": None, "bo_qua_do": None, "bo_qua_archify": None,
+        "no_ask_reason": None,
         "expected_sha": None, "strict": False, "exclude_ops": [], "no_preapprove": False,
     }
-    value_flags = ("--mode", "--by", "--bo-qua-do", "--bo-qua-archify", "--expected-sha", "--exclude-op")
+    value_flags = ("--mode", "--by", "--bo-qua-do", "--bo-qua-archify", "--no-ask-reason", "--expected-sha", "--exclude-op")
     i = 1
     while i < len(rest):
         flag = rest[i]
@@ -2493,7 +2481,8 @@ def _parse_approve_args(rest):
         else:
             _fail(f"Invalid argument: {flag}")
     return (target, opts["mode"], opts["by"], opts["bo_qua_do"], opts["bo_qua_archify"],
-            opts["expected_sha"], opts["strict"], opts["exclude_ops"], opts["no_preapprove"])
+            opts["expected_sha"], opts["strict"], opts["exclude_ops"], opts["no_preapprove"],
+            opts["no_ask_reason"])
 
 
 def _file_changed_since_approval(cwd, state, target):
@@ -2603,6 +2592,167 @@ def _r14_gate(cwd, state, target, bo_qua_do):
 
 ARCHIFY_MOC = "2026-11-09-0143"
 OPT_V242_MOC = "2026-12-08-2113"
+R21_MOC = "2026-12-13-0000"
+VALID_NO_ASK_REASONS = ("prd", "deterministic", "followup")
+
+
+def _slug_at_least_r21(slug):
+    """Return True when slug starts with YYYY-MM-DD-HHMM >= R21_MOC."""
+    return bool(slug and isinstance(slug, str) and re.match(r"^\d{4}-\d{2}-\d{2}-\d{4}", slug)) and slug[:15] >= R21_MOC
+
+
+def _normalize_no_ask_reason(raw):
+    """Validate and normalize --no-ask-reason into prd|deterministic|followup."""
+    clean = str(raw or "").strip().lower()
+    if clean not in VALID_NO_ASK_REASONS:
+        _fail("Invalid --no-ask-reason (expected prd|deterministic|followup).")
+    return clean
+
+
+def _runtime_probes_summary(cwd):
+    """Read up to 3 domain diagnostic probes from .tdq-runtime/domain-probes.json (<= 280 B)."""
+    path = os.path.join(cwd, "docs", "tdq", ".tdq-runtime", "domain-probes.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return ""
+    probes = data.get("probes") if isinstance(data, dict) else None
+    if not isinstance(probes, list):
+        return ""
+    items = [p.strip() for p in probes if isinstance(p, str) and p.strip()][:3]
+    if not items:
+        return ""
+    joined = "; ".join(items)
+    out = []
+    used = 0
+    for ch in joined:
+        ch_b = len(ch.encode("utf-8"))
+        if used + ch_b > 277:
+            out.append("...")
+            break
+        out.append(ch)
+        used += ch_b
+    return "".join(out)
+
+
+def _sum_analyze_chat_turns(cwd, slug):
+    """Sum analyze_chat_turns across .tdq-runtime/turn-meta-*.json matching slug."""
+    rt_dir = os.path.join(cwd, "docs", "tdq", ".tdq-runtime")
+    if not os.path.isdir(rt_dir):
+        return 0
+    total = 0
+    try:
+        names = os.listdir(rt_dir)
+    except OSError:
+        return 0
+    for name in names:
+        if not (name.startswith("turn-meta-") and name.endswith(".json")):
+            continue
+        try:
+            with open(os.path.join(rt_dir, name), encoding="utf-8") as fh:
+                meta = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(meta, dict) and meta.get("analyze_request_slug") == slug:
+            turns = meta.get("analyze_chat_turns", 0)
+            if isinstance(turns, int) and not isinstance(turns, bool) and turns > 0:
+                total += turns
+    return total
+
+
+def _refuse_gate(msg):
+    """Print gate refusal to stderr, log warning, and exit with status 1."""
+    print(msg, file=sys.stderr)
+    _warn(msg)
+    sys.exit(1)
+
+
+def _brief_matches_active_slug(cwd, slug, brief_rel):
+    """Return True only when brief_rel resolves to docs/tdq/brief/<slug>.md inside cwd."""
+    expected = os.path.normpath(os.path.join(os.path.abspath(cwd), "docs", "tdq", "brief", f"{slug}.md"))
+    actual = os.path.normpath(os.path.abspath(brief_rel if os.path.isabs(brief_rel) else os.path.join(cwd, brief_rel)))
+    if os.path.normcase(actual) == os.path.normcase(expected):
+        return True
+    return os.path.normcase(os.path.realpath(actual)) == os.path.normcase(os.path.realpath(expected))
+
+
+def _check_brief_exists_for_set(cwd, state, value):
+    """Verify brief_file matches active_request slug and exists on disk when >= R21_MOC."""
+    if not value or not _slug_at_least_r21(state.get("active_request")):
+        return
+    slug = state.get("active_request") or "<slug>"
+    if not _brief_matches_active_slug(cwd, slug, value):
+        _refuse_gate(
+            f"brief_file must point to docs/tdq/brief/{slug}.md for active_request {slug} (got: {value})."
+        )
+    path = value if os.path.isabs(value) else os.path.join(cwd, value)
+    if not os.path.isfile(path):
+        _refuse_gate(
+            f"Brief file not found on disk: {value}. "
+            f"Write docs/tdq/brief/{slug}.md before registering brief_file."
+        )
+
+
+def _check_chat_turn_or_exemption(cwd, slug, brief_rel, skip, gate_name, no_ask_reason):
+    """Verify analyze_chat_turns >= 1 or matching Verified Exemption tag + --no-ask-reason."""
+    if _sum_analyze_chat_turns(cwd, slug) >= 1:
+        return
+    if no_ask_reason:
+        if skip and skip[0] == no_ask_reason:
+            _info(f"{gate_name}: verified exemption --no-ask-reason {no_ask_reason} matched {brief_rel}.")
+            return
+        _refuse_gate(
+            f"{gate_name} refused: --no-ask-reason {no_ask_reason} requires a matching "
+            f"`<!-- interview-skip: {no_ask_reason} — <reason >= 20 chars> -->` tag and >= 2 entries "
+            f"in `### Giả định & Bẫy` inside {brief_rel}."  # i18n-allow
+        )
+    if skip:
+        _refuse_gate(
+            f"{gate_name} refused: analyze_chat_turns == 0 for {slug}. Brief declares "
+            f"`<!-- interview-skip: {skip[0]} -->` — rerun with `--no-ask-reason {skip[0]}` "
+            "or complete >= 1 plain-chat interview turn."
+        )
+    _refuse_gate(
+        f"{gate_name} refused: analyze_chat_turns == 0 for {slug}. Conduct >= 1 plain-chat interview "
+        "round with the user, OR record a Verified Exemption (`<!-- interview-skip: prd|deterministic|followup "
+        "— <reason >= 20 chars> -->` + >= 2 risks in `### Giả định & Bẫy`) and pass `--no-ask-reason <type>`."  # i18n-allow
+    )
+
+
+def _chan_brief_interview_gate(cwd, state, gate_name, no_ask_reason=None):
+    """Enforce R21 Brief + plain-chat interview turn (or verified exemption) for slugs >= R21_MOC."""
+    slug = state.get("active_request")
+    if not _slug_at_least_r21(slug):
+        return
+    brief_rel = (state.get("brief_file") or "").strip() if isinstance(state.get("brief_file"), str) else ""
+    if not brief_rel:
+        _refuse_gate(
+            f"{gate_name} refused: brief_file is not registered for {slug}. "
+            f"Write docs/tdq/brief/{slug}.md and run: tdq state set brief_file=docs/tdq/brief/{slug}.md"
+        )
+    if not _brief_matches_active_slug(cwd, slug, brief_rel):
+        _refuse_gate(
+            f"{gate_name} refused: brief_file must point to docs/tdq/brief/{slug}.md for {slug} (got: {brief_rel})."
+        )
+    brief_path = brief_rel if os.path.isabs(brief_rel) else os.path.join(cwd, brief_rel)
+    if not os.path.isfile(brief_path):
+        _refuse_gate(f"{gate_name} refused: Brief file not found on disk: {brief_rel}. Write docs/tdq/brief/{slug}.md first.")
+    try:
+        with open(brief_path, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        _refuse_gate(f"{gate_name} refused: Cannot read Brief file: {brief_rel}.")
+    doc_lint = _import_doc_lint()
+    if doc_lint is None:
+        _refuse_gate(f"{gate_name} refused: doc_lint module unavailable to enforce R21 Brief gate.")
+    errs = doc_lint.r21_loi(text.splitlines(), brief_rel, enforce_always=True)
+    if errs:
+        for line_no, msg in errs:
+            print(f"{brief_rel}:{line_no}: [R21] {msg}", file=sys.stderr)
+        _refuse_gate(f"{gate_name} refused by R21 Brief gate: fix the Brief findings above before continuing.")
+    skip = doc_lint.brief_has_interview_skip(text)
+    _check_chat_turn_or_exemption(cwd, slug, brief_rel, skip, gate_name, no_ask_reason)
 
 
 def _archify_bat_buoc(state):
@@ -2878,8 +3028,9 @@ def _record_approval_fields(state, target, lane, rel, actual_sha, by, assurance,
 
 
 def _cli_approve(cwd, rest):
-    """Record user approval after running R15, R14, Archify, and pre-approve gates."""
-    target, mode, by, bo_qua_do, bo_qua_archify, expected_sha, strict, exclude_ops, no_preapprove = _parse_approve_args(rest)
+    """Record user approval after running R21, R15, R14, Archify, and pre-approve gates."""
+    (target, mode, by, bo_qua_do, bo_qua_archify, expected_sha, strict,
+     exclude_ops, no_preapprove, no_ask_reason) = _parse_approve_args(rest)
     state = load(cwd)
     if state is None:
         _warn("No state yet — building the default state then recording the approval. Run init first.")
@@ -2889,6 +3040,8 @@ def _cli_approve(cwd, rest):
         return
     reapproved = bool(state.get(f"{target}_approved"))
     lane, rel, actual_sha, assurance = _check_approve_preconditions(cwd, state, target, expected_sha, strict)
+    if target == "quick":
+        _chan_brief_interview_gate(cwd, state, "approve quick", no_ask_reason=no_ask_reason)
     _r15_gate_approve(cwd, state, target, lane)
     _r14_gate(cwd, state, target, bo_qua_do)
     _archify_gate(cwd, state, target, bo_qua_archify)
@@ -3866,7 +4019,14 @@ def _parse_init_cli_args(argv):
     argv, work_kind, kind_explicit = _pop_kind_flag(argv)
     argv, domain_raw = _pop_value_flag(argv, "--domain")
     argv, persona_raw = _pop_value_flag(argv, "--persona")
+    argv, init_phase_raw = _pop_value_flag(argv, "--phase")
     argv, bo_qua_lsp = _pop_bo_qua_lsp(argv)
+    init_phase = "analyze"
+    if init_phase_raw is not None:
+        clean_ph = init_phase_raw.strip().lower()
+        if clean_ph not in ("analyze", "idle"):
+            _fail("Invalid --phase for init (expected analyze|idle).")
+        init_phase = clean_ph
     if len(argv) < 2:
         _fail(f"Missing slug. Formula: {SLUG_FORMULA}")
     slug = argv[1]
@@ -3885,12 +4045,13 @@ def _parse_init_cli_args(argv):
     return {
         "want_json": want_json, "doc_lang": doc_lang, "work_kind": work_kind,
         "kind_explicit": kind_explicit, "domain_raw": domain_raw,
-        "persona_raw": persona_raw, "bo_qua_lsp": bo_qua_lsp, "slug": slug, "lane": lane,
+        "persona_raw": persona_raw, "init_phase": init_phase,
+        "bo_qua_lsp": bo_qua_lsp, "slug": slug, "lane": lane,
     }
 
 
 def _cli_init(cwd, argv):
-    """Execute `init` subcommand with optional --domain and --persona flags."""
+    """Execute `init` subcommand with optional --domain, --persona, and --phase flags."""
     opts = _parse_init_cli_args(argv)
     work_kind, dom_id, dom_src, persona, muc_qc = _resolve_init_domain_and_persona(
         cwd, opts["work_kind"], opts["kind_explicit"], opts["domain_raw"], opts["persona_raw"]
@@ -3904,6 +4065,7 @@ def _cli_init(cwd, argv):
     state["active_request"] = opts["slug"]
     state["previous_request"] = old_slug
     state["started_at"] = now_iso()
+    state["phase"] = opts["init_phase"]
     ghi_moc_phase(state, state["phase"], state["started_at"])
     if old_slug and old_slug != opts["slug"] and _unfinished(old):
         _warn(f"Overwriting request '{old_slug}' (lane {old.get('lane')}, "
@@ -3926,7 +4088,7 @@ def _cli_init(cwd, argv):
             print(mem_line)
 
 
-def _apply_set_lens_or_phase(cwd, state, key, value):
+def _apply_set_lens_or_phase(cwd, state, key, value, no_ask_reason=None):
     """Validate and apply lens/domain/phase constraints for `set`."""
     if key == "domain_id":
         value = _validate_domain_id_set(cwd, state, value)
@@ -3957,6 +4119,8 @@ def _apply_set_lens_or_phase(cwd, state, key, value):
             _fail("Express must enter phase=report before closing to idle.")
         if value == "idle":
             _chan_report_thieu(cwd, state)
+        elif value == "spec":
+            _chan_brief_interview_gate(cwd, state, "set phase=spec", no_ask_reason=no_ask_reason)
         elif value == "qc":
             _chan_worktree_con_mo(cwd, state)
         elif value == "plan":
@@ -3968,7 +4132,7 @@ def _apply_set_lens_or_phase(cwd, state, key, value):
     return value
 
 
-def _apply_set_pair(cwd, state, pair):
+def _apply_set_pair(cwd, state, pair, no_ask_reason=None):
     """Validate and apply one key=value argument in `set`."""
     if "=" not in pair:
         _fail(f"Invalid argument: {pair} (expected the shape key=value)")
@@ -3998,7 +4162,9 @@ def _apply_set_pair(cwd, state, pair):
     elif key == "diagrams":
         _fail(LOI_SO_DO_DA_GO)
     elif key in ("domain_id", "active_persona", "secondary_lenses", "phase"):
-        value = _apply_set_lens_or_phase(cwd, state, key, value)
+        value = _apply_set_lens_or_phase(cwd, state, key, value, no_ask_reason=no_ask_reason)
+    elif key == "brief_file" and value:
+        _check_brief_exists_for_set(cwd, state, value)
     elif key == "plan_file" and value:
         _kiem_r15_plan(cwd, value, effective_lane(state, warn=False))
     state[key] = value
@@ -4009,6 +4175,8 @@ def _apply_set_pair(cwd, state, pair):
 def _cli_set(cwd, argv):
     """Execute `set` subcommand cleanly."""
     argv, want_json = _pop_json_flag(argv)
+    argv, no_ask_raw = _pop_value_flag(argv, "--no-ask-reason")
+    no_ask_reason = _normalize_no_ask_reason(no_ask_raw) if no_ask_raw is not None else None
     state = load(cwd)
     if state is None:
         _warn("No state yet — building the default state then applying the change. Run init first.")
@@ -4017,7 +4185,7 @@ def _cli_set(cwd, argv):
     if len(argv) < 2:
         _fail("Missing the key=value pair.")
     for pair in argv[1:]:
-        _apply_set_pair(cwd, state, pair)
+        _apply_set_pair(cwd, state, pair, no_ask_reason=no_ask_reason)
     save(cwd, state, expect_updated_at=stamp)
     _echo_state("set", state, want_json, cwd=cwd)
 

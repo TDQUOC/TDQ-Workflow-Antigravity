@@ -300,11 +300,11 @@ def test_swarm_config_defaults_and_project_override_parity(
     _, r_def = _run_config_json(tdq_bin, proj, rust_cli=True)
     _, p_def = _run_config_json(tdq_bin, proj, rust_cli=False)
     assert r_def["swarm"] == p_def["swarm"] == {
-        "ask_on_open": True,
+        "ask_on_open": False,
         "ask_lanes": ["full"],
         "strict_opt_in": True,
         "role_models": {
-            "worker": "gemini-4-hydrogen-high",
+            "worker": "gemini-4-hydrogen-xhigh",
             "worker_complex": "gemini-4-hydrogen-xhigh",
             "explorer": "gemini-4-hydrogen-high",
             "integrator": "gemini-4-hydrogen-xhigh",
@@ -318,6 +318,14 @@ def test_swarm_config_defaults_and_project_override_parity(
             "concurrent_writers": "branch",
             "readers_verifiers_integrator": "inherit",
         },
+    }
+    assert r_def["interview"] == p_def["interview"] == {
+        "disable_ask_question_ui": True,
+        "channel": "plain_chat",
+        "question_ui_mode": "widget_plus_markdown",
+        "option_include_example": True,
+        "max_questions_per_round": 4,
+        "auto_derive_muc_qc": True,
     }
 
     cfg_path = proj / "docs" / "tdq" / "config.json"
@@ -354,7 +362,7 @@ def test_swarm_config_env_override_and_log_parity(
             tdq_bin, proj, rust_cli=False, tdq_log=tdq_log, extra_env={"TDQ_SWARM_ASK_ON_OPEN": "maybe"}
         )
         assert r_json["swarm"] == p_json["swarm"]
-        assert r_json["swarm"]["ask_on_open"] is True
+        assert r_json["swarm"]["ask_on_open"] is False
         if tdq_log == "1":
             for proc in (r_inv, p_inv):
                 assert any(

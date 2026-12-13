@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "request": "2026-12-13-1633-interview-2-0-plain-chat",
+  "lane": "full",
+  "evidence_kind": "planned",
+  "revision": null,
+  "document_path": "docs/tdq/spec/2026-12-13-1633-interview-2-0-plain-chat.md",
+  "document_digest": "9843dac167845cfa4c6be7c5783c64b981962ac2064df312cf3d13e889a646cb",
+  "candidate_path": "docs/tdq/artifacts/2026-12-13-1633-interview-2-0-plain-chat/preview-drilldown.json",
+  "candidate_digest": "2d9d0c662ff6cadab42532e9a389140a6b0d5cf478f952c8aaf833b448ff53ac",
+  "artifact_path": "docs/tdq/spec/2026-12-13-1633-interview-2-0-plain-chat-preview.html",
+  "artifact_digest": "aab3c6a5ea0fc1014399f1278cb95bec9eb897ae10b75284ca41a34e326804c9",
+  "source_paths": [
+    "docs/tdq/artifacts/2026-12-13-1633-interview-2-0-plain-chat/preview-drilldown.json",
+    "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+    "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+    "scripts/doc_lint.py",
+    "scripts/tdq_domains.py",
+    "scripts/tdq_state.py",
+    "skills/tdq-deep/SKILL.md",
+    "skills/tdq-setup/SKILL.md",
+    "tdq-config.json"
+  ],
+  "source_files": {
+    "docs/tdq/artifacts/2026-12-13-1633-interview-2-0-plain-chat/preview-drilldown.json": "2d9d0c662ff6cadab42532e9a389140a6b0d5cf478f952c8aaf833b448ff53ac",
+    "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs": "287ffd1185aff3c1accebe4a4af0f2ba578e42fdf43505a28699486850d9b372",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs": "2d215ce9f08b2cee7a4fdabb6a6afc1868ca4086a26748710459211cb2011007",
+    "hooks/rust/tdq-dispatch/src/events/stop_streak.rs": "eeabc37548d0b89f70ac91b01139f8cc58ff30837d204895dde164f4af370a09",
+    "scripts/doc_lint.py": "ca8ed8734e1e496ee9633fd00c973cbbc3cf27b866f8ed31835c45373bc64f65",
+    "scripts/tdq_domains.py": "2e018333651f78c5dcbaa1fedf350d1b6b7202f98c970628236b1241db8a6c87",
+    "scripts/tdq_state.py": "ba0613ec91d50e084d94b09b9da7db173b3e4c3e4f744f3c3043ad9b1b38fc9a",
+    "skills/tdq-deep/SKILL.md": "636e0738b703db76c4f307066b44a07e63de747770e840b51c69999257cfa810",
+    "skills/tdq-setup/SKILL.md": "3378baa5607adc39c19dbf20ffb58c7acd67286725a74e8977573ed542ea9c00",
+    "tdq-config.json": "938fb9d52f1aa18da3bcc8a3999a138e71e3e768bf8b146c61ced84779853bda"
+  },
+  "coverage": {},
+  "engine": "archify-portal",
+  "receipt": {
+    "ok": true,
+    "status": "pass",
+    "engine": "archify-portal",
+    "diagram_type": "drilldown"
+  }
+}

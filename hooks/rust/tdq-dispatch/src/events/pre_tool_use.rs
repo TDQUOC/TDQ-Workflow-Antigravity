@@ -2637,6 +2637,40 @@ fn stash_pending_ui_call(
     }
 }
 
+fn flush_analyze_chat_wait(
+    workspace_root: &Path,
+    sid: &str,
+    role_opt: Option<&str>,
+    ctx: &InvocationContext,
+) {
+    if role_opt.is_some() {
+        return;
+    }
+    let Some(state) = ctx.state() else {
+        return;
+    };
+    let req = state.active_request.as_deref().map(str::trim).unwrap_or("");
+    if req.is_empty() || effective_phase(state) != "analyze" {
+        return;
+    }
+    let Some(mut meta) = read_turn_meta(workspace_root, sid) else {
+        return;
+    };
+    let Some(stop_ts) = meta.last_analyze_stop_ts.take() else {
+        return;
+    };
+    if meta.analyze_request_slug.as_deref() == Some(req) {
+        if let (Some(stop_ep), Some(now_ep)) = (
+            crate::storage::parse_iso_utc_epoch(&stop_ts),
+            crate::storage::parse_iso_utc_epoch(&now_iso_utc()),
+        ) {
+            let delta = now_ep.saturating_sub(stop_ep) as f64;
+            meta.analyze_chat_wait_sec += delta;
+        }
+    }
+    let _ = write_turn_meta(workspace_root, sid, &meta);
+}
+
 fn handle_ask_tool(
     payload: &HookPayload,
     norm: &NormalizedToolCall,
@@ -2645,6 +2679,14 @@ fn handle_ask_tool(
     sid: &str,
     role_opt: Option<&str>,
 ) -> RouteOutcome {
+    let iv_cfg = crate::cli::config_cmd::load_interview_config(ctx.workspace_root(), ctx.workspace_root());
+    if iv_cfg.disable_ask_question_ui {
+        let phase = ctx.state().map(effective_phase).unwrap_or("idle");
+        log_ask_gate(phase, host, "deny_ui_disabled");
+        return RouteOutcome::Decided(HookDecision::deny(
+            "[TDQ:CHAT-INTERVIEW] `ask_question` UI is disabled (interview.disable_ask_question_ui=true). Present questions directly in plain chat using an inline <agent-embed> Question Card Widget + compact Visual Markdown Cards (1 line Pro, 1 line Risk, 1 line Example; 0 Meta Qs) and stop your turn to wait for the user's reply.",
+        ));
+    }
     if host == HostKind::Agy {
         stash_pending_ui_call(payload, norm, ctx, sid, role_opt);
     }
@@ -4254,7 +4296,39 @@ fn dispatch_v2_by_tool_name(
     RouteOutcome::Decided(HookDecision::allow())
 }
 
-/// Handle Antigravity PreToolUse event with AGY-Native v2 guard options (`--edit-guard`, `--mcp-guard`, `--shell-guard`, `--profile`).
+fn resolve_analyze_probes(
+    workspace_root: &Path,
+    phase: &str,
+    req: &str,
+    meta: &crate::storage::TurnMeta,
+) -> (Option<String>, Option<String>, bool) {
+    if phase != "analyze" {
+        return (None, None, false);
+    }
+    let probes_opt = crate::storage::read_runtime_probes_summary(workspace_root);
+    let probes_sig = Some(format!("{}|{}", req, probes_opt.as_deref().unwrap_or("no-probes")));
+    let probes_changed = meta.consult_probes_sig != probes_sig;
+    (probes_opt, probes_sig, probes_changed)
+}
+
+fn format_two_hat_latch_msg(
+    hat: &str,
+    lens: &str,
+    phase: &str,
+    probes_changed: bool,
+    probes_opt: Option<&str>,
+) -> String {
+    if phase == "analyze" && probes_changed {
+        match probes_opt {
+            Some(p) => format!("[TDQ:{} | lens={}] · plain-chat · probes={} · MUST read interview.md & product-discovery.md", hat, lens, p),
+            None => format!("[TDQ:{} | lens={}] · plain-chat · MUST read interview.md & product-discovery.md", hat, lens),
+        }
+    } else {
+        format!("[TDQ:{} | lens={}]", hat, lens)
+    }
+}
+
+/// Attach a one-time Two-Hat & analyze domain-probes reminder when lens/probes shift.
 fn maybe_attach_two_hat_latch(
     workspace_root: &Path,
     sid: &str,
@@ -4262,40 +4336,37 @@ fn maybe_attach_two_hat_latch(
     ctx: &InvocationContext,
     outcome: RouteOutcome,
 ) -> RouteOutcome {
-    if role_opt.is_some() {
-        return outcome;
-    }
-    let RouteOutcome::Decided(mut dec) = outcome else {
-        return outcome;
-    };
-    if dec.decision != crate::protocol::DecisionKind::Allow
-        || dec.overwrite.is_some()
-        || dec.inject_steps.is_some()
-    {
-        return RouteOutcome::Decided(dec);
-    }
-    let Some(state) = ctx.state() else {
-        return RouteOutcome::Decided(dec);
-    };
+    let RouteOutcome::Decided(mut dec) = outcome else { return outcome; };
+    let can_attach = role_opt.is_none()
+        && dec.decision == crate::protocol::DecisionKind::Allow
+        && dec.overwrite.is_none()
+        && dec.inject_steps.is_none();
+    let Some(state) = ctx.state().filter(|_| can_attach) else { return RouteOutcome::Decided(dec); };
     let req = state.active_request.as_deref().map(str::trim).unwrap_or("");
-    if req.is_empty() || effective_phase(state) == "idle" {
+    let phase = effective_phase(state);
+    if req.is_empty() || phase == "idle" {
         return RouteOutcome::Decided(dec);
     }
-    let hat = crate::storage::compute_hat(state);
-    let lens = crate::storage::format_active_lens(state);
-    let sig = crate::storage::active_lens_sig(state);
+    let (hat, lens, sig) = (
+        crate::storage::compute_hat(state),
+        crate::storage::format_active_lens(state),
+        crate::storage::active_lens_sig(state),
+    );
     let mut meta = read_turn_meta(workspace_root, sid).unwrap_or_default();
-    if meta.active_hat_req.as_deref() == Some(req)
-        && meta.active_hat_key.as_deref() == Some(hat)
-        && meta.active_lens_sig.as_deref() == Some(sig.as_str())
-    {
+    let hat_changed = meta.active_hat_req.as_deref() != Some(req)
+        || meta.active_hat_key.as_deref() != Some(hat)
+        || meta.active_lens_sig.as_deref() != Some(sig.as_str());
+    let (probes_opt, probes_sig, probes_changed) = resolve_analyze_probes(workspace_root, phase, req, &meta);
+    if !hat_changed && !probes_changed {
         return RouteOutcome::Decided(dec);
     }
     meta.active_hat_req = Some(req.to_string());
     meta.active_hat_key = Some(hat.to_string());
     meta.active_lens_sig = Some(sig);
+    if let Some(psig) = probes_sig { meta.consult_probes_sig = Some(psig); }
     let _ = write_turn_meta(workspace_root, sid, &meta);
-    let reminder = HookDecision::allow_inject(format!("[TDQ:{} | lens={}]", hat, lens));
+    let msg = format_two_hat_latch_msg(hat, &lens, phase, probes_changed, probes_opt.as_deref());
+    let reminder = HookDecision::allow_inject(msg);
     dec.inject_steps = reminder.inject_steps;
     dec.omit_permission_decision = reminder.omit_permission_decision;
     RouteOutcome::Decided(dec)
@@ -4337,6 +4408,7 @@ pub fn handle_pre_tool_use_with_options(
     let tname = norm.tool_name.as_str();
     let ctx = InvocationContext::new(workspace_root);
     let role_opt = detect_subagent_role(payload, workspace_root, &sid);
+    flush_analyze_chat_wait(workspace_root, &sid, role_opt.as_deref(), &ctx);
     if !norm.is_mcp_wrapper
         && matches!(tname, "ask_question" | "ask_user_question" | "AskUserQuestion")
     {
@@ -4410,6 +4482,7 @@ pub fn handle_pre_tool_use_for_host(
     let tname = norm.tool_name.as_str();
     let ctx = InvocationContext::new(workspace_root);
     let role_opt = detect_subagent_role(payload, workspace_root, &sid);
+    flush_analyze_chat_wait(workspace_root, &sid, role_opt.as_deref(), &ctx);
 
     if !norm.is_mcp_wrapper
         && matches!(
@@ -6313,7 +6386,12 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join("docs").join("tdq")).unwrap();
 
-        // 1. Outside implement/qc (spec) -> allow silently on both AGY and Claude
+        // 1. Outside implement/qc (spec) -> legacy UI opt-in allows silently on both AGY and Claude
+        fs::write(
+            tmp.join("docs").join("tdq").join("config.json"),
+            r#"{"interview":{"disable_ask_question_ui":false}}"#,
+        )
+        .unwrap();
         fs::write(
             tmp.join("docs").join("tdq").join("state.json"),
             r#"{"active_request":"req-ask","phase":"spec","lane":"full"}"#,
@@ -6484,7 +6562,12 @@ mod tests {
             assert!(!should_skip_rtk_rewrite(kept, None, &parsed), "expected RTK rewrite for `{}`", kept);
         }
 
-        // PreToolUse(ask_question) stashes PendingUiCall & PreToolUse(git push) lazy-resolves delayed step
+        // PreToolUse(ask_question) with legacy UI opt-in stashes PendingUiCall & PreToolUse(git push) lazy-resolves delayed step
+        fs::write(
+            tmp.join("docs/tdq/config.json"),
+            r#"{"interview":{"disable_ask_question_ui":false}}"#,
+        )
+        .unwrap();
         fs::write(
             tmp.join("docs/tdq/state.json"),
             r#"{"active_request":"req1","phase":"implement","lane":"full","plan_approved":true,"spec_approved":true,"implement_mode":"subagent"}"#,
@@ -6685,6 +6768,11 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("tdq_v2_ask_reset_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join("docs/tdq")).unwrap();
+        fs::write(
+            tmp.join("docs/tdq/config.json"),
+            r#"{"interview":{"disable_ask_question_ui":false}}"#,
+        )
+        .unwrap();
         let edit_opts = v2_policy::PreToolUseOptions { edit_guard: true, ..Default::default() };
 
         // 1. ask_question through --edit-guard is silent in analyze/spec/plan/mode/report/idle
@@ -7393,6 +7481,132 @@ mod tests {
             Some(v) => std::env::set_var("ANTIGRAVITY_GEMINI_DIR", v),
             None => std::env::remove_var("ANTIGRAVITY_GEMINI_DIR"),
         }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_ask_question_hard_denied_globally_and_project_override() {
+        let tmp = std::env::temp_dir().join(format!("tdq_deny_ask_ui_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let opts = v2_policy::PreToolUseOptions { edit_guard: true, ..Default::default() };
+
+        // 1. Fresh workspace with NO state.json -> hard-denied with 0 leaked pending_ui_call
+        let ask_idle = HookPayload::from_json_str(
+            r#"{"conversationId":"deny-fresh","stepIdx":11,"toolName":"ask_question"}"#,
+        );
+        match handle_pre_tool_use_with_options(&ask_idle, &tmp, HostKind::Agy, opts) {
+            RouteOutcome::Decided(d) => {
+                assert_eq!(d.decision, DecisionKind::Deny);
+                assert!(d.reason.as_deref().unwrap_or("").contains("[TDQ:CHAT-INTERVIEW]"));
+            }
+            RouteOutcome::DelegatePython => panic!("ask_question must deny in Rust"),
+        }
+        assert!(read_turn_meta(&tmp, "deny-fresh").is_none(), "denied ask_question must not stash pending_ui_call");
+
+        // 2. Active analyze/spec/implement -> all hard-denied by default
+        fs::create_dir_all(tmp.join("docs/tdq")).unwrap();
+        for phase in ["analyze", "spec", "implement"] {
+            fs::write(tmp.join("docs/tdq/state.json"), format!(r#"{{"active_request":"2026-12-13-1633-x","lane":"full","phase":"{}"}}"#, phase)).unwrap();
+            let p = HookPayload {
+                conversation_id: Some(format!("deny-{}", phase)),
+                tool_name: Some("ask_question".to_string()),
+                ..Default::default()
+            };
+            assert!(matches!(
+                handle_pre_tool_use_with_options(&p, &tmp, HostKind::Agy, opts),
+                RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+            ));
+        }
+
+        // 3. Project docs/tdq/config.json override re-enables ask_question
+        fs::write(tmp.join("docs/tdq/config.json"), r#"{"interview":{"disable_ask_question_ui":false}}"#).unwrap();
+        fs::write(tmp.join("docs/tdq/state.json"), r#"{"active_request":"2026-12-13-1633-x","lane":"full","phase":"analyze"}"#).unwrap();
+        let p_ok = HookPayload {
+            conversation_id: Some("allow-override".to_string()),
+            tool_name: Some("ask_question".to_string()),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use_with_options(&p_ok, &tmp, HostKind::Agy, opts),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_stop_analyze_chat_turns_wait_flush_and_consult_probes_sig() {
+        let tmp = std::env::temp_dir().join(format!("tdq_chat_turns_probes_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq/.tdq-runtime")).unwrap();
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"2026-12-13-1633-demo","lane":"full","phase":"analyze","domain_id":"code-build"}"#,
+        )
+        .unwrap();
+        fs::write(
+            tmp.join("docs/tdq/.tdq-runtime/domain-probes.json"),
+            r#"{"domain_id":"code-build","probes":["Probe one?","Probe two?"]}"#,
+        )
+        .unwrap();
+        let opts = v2_policy::PreToolUseOptions { edit_guard: true, ..Default::default() };
+
+        // 1. Pre-seed active_lens_sig matching current lens -> consult_probes_sig STILL fires JIT probes independently!
+        let seed = crate::storage::TurnMeta {
+            active_hat_req: Some("2026-12-13-1633-demo".to_string()),
+            active_hat_key: Some("CONSULT".to_string()),
+            active_lens_sig: Some("code-build".to_string()),
+            ..Default::default()
+        };
+        write_turn_meta(&tmp, "s-probes", &seed).unwrap();
+
+        let doc_edit = HookPayload {
+            conversation_id: Some("s-probes".to_string()),
+            tool_name: Some("write_file".to_string()),
+            tool_input: Some(json!({ "Path": tmp.join("docs/tdq/research/r.md").to_string_lossy() })),
+            ..Default::default()
+        };
+        match handle_pre_tool_use_with_options(&doc_edit, &tmp, HostKind::Agy, opts) {
+            RouteOutcome::Decided(d) => {
+                assert_eq!(d.decision, DecisionKind::Allow);
+                let txt = d.to_json_string();
+                assert!(txt.contains("Probe one?"), "expected JIT probes injection: {}", txt);
+                assert!(txt.contains("MUST read interview.md"), "expected mandatory read nudge: {}", txt);
+            }
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        }
+
+        // 2. Stop hook in analyze increments analyze_chat_turns and records last_analyze_stop_ts
+        let stop_p = HookPayload { conversation_id: Some("s-probes".to_string()), ..Default::default() };
+        let stop_out = crate::events::stop_streak::handle_stop_streak_v2(&stop_p, &tmp, true);
+        assert!(matches!(stop_out, RouteOutcome::Decided(_)));
+        let (turns, _) = crate::storage::sum_analyze_chat_stats(&tmp, "2026-12-13-1633-demo");
+        assert_eq!(turns, 1);
+
+        // 3. Backdate last_analyze_stop_ts by 15s and trigger denied ask_question -> entry wait flush still records wait!
+        let mut m2 = read_turn_meta(&tmp, "s-probes").unwrap();
+        m2.last_analyze_stop_ts = Some("2026-12-13T00:00:00Z".to_string());
+        write_turn_meta(&tmp, "s-probes", &m2).unwrap();
+        let denied_ask = HookPayload {
+            conversation_id: Some("s-probes".to_string()),
+            tool_name: Some("ask_question".to_string()),
+            ..Default::default()
+        };
+        let _ = handle_pre_tool_use_with_options(&denied_ask, &tmp, HostKind::Agy, opts);
+        let m3 = read_turn_meta(&tmp, "s-probes").unwrap();
+        assert!(m3.last_analyze_stop_ts.is_none(), "wait timer must flush on PreToolUse entry");
+        assert!(m3.analyze_chat_wait_sec > 0.0, "wait_sec should accumulate on entry flush");
+
+        // 4. handle_pre_tool_use_for_host (non-v2 path) also flushes analyze_chat_wait_sec
+        let prev_wait = m3.analyze_chat_wait_sec;
+        let mut m4 = m3;
+        m4.last_analyze_stop_ts = Some("2026-12-13T00:00:00Z".to_string());
+        write_turn_meta(&tmp, "s-probes", &m4).unwrap();
+        let _ = handle_pre_tool_use_for_host(&denied_ask, &tmp, HostKind::Agy);
+        let m5 = read_turn_meta(&tmp, "s-probes").unwrap();
+        assert!(m5.last_analyze_stop_ts.is_none(), "non-v2 host path must also flush wait timer");
+        assert!(m5.analyze_chat_wait_sec > prev_wait);
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

@@ -357,6 +357,63 @@ pub struct TurnMeta {
     pub active_hat_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_lens_sig: Option<String>,
+    #[serde(default)]
+    pub analyze_chat_turns: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_analyze_stop_ts: Option<String>,
+    #[serde(default)]
+    pub analyze_chat_wait_sec: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analyze_request_slug: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consult_probes_sig: Option<String>,
+}
+
+/// Read up to 3 concise domain diagnostic probes from `.tdq-runtime/domain-probes.json` (<= 280 chars).
+pub fn read_runtime_probes_summary(workspace_root: &Path) -> Option<String> {
+    let path = workspace_root.join("docs").join("tdq").join(".tdq-runtime").join("domain-probes.json");
+    let raw = fs::read_to_string(path).ok()?;
+    let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let arr = val.get("probes")?.as_array()?;
+    let items: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).take(3).collect();
+    if items.is_empty() {
+        return None;
+    }
+    let joined = items.join("; ");
+    let mut out = String::new();
+    for ch in joined.chars() {
+        if out.len() + ch.len_utf8() > 277 {
+            out.push_str("...");
+            break;
+        }
+        out.push(ch);
+    }
+    Some(out)
+}
+
+/// Aggregate plain-chat interview turns and wait seconds across all `turn-meta-*.json` for `slug`.
+pub fn sum_analyze_chat_stats(workspace_root: &Path, slug: &str) -> (u32, f64) {
+    let rt_dir = workspace_root.join("docs").join("tdq").join(".tdq-runtime");
+    let Ok(entries) = fs::read_dir(&rt_dir) else {
+        return (0, 0.0);
+    };
+    let (mut turns, mut wait_sec) = (0u32, 0.0f64);
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let n = name.to_string_lossy();
+        if !n.starts_with("turn-meta-") || !n.ends_with(".json") {
+            continue;
+        }
+        let Ok(raw) = fs::read_to_string(entry.path()) else { continue };
+        let Ok(meta) = serde_json::from_str::<TurnMeta>(&raw) else { continue };
+        if meta.analyze_request_slug.as_deref() == Some(slug) {
+            turns = turns.saturating_add(meta.analyze_chat_turns);
+            if meta.analyze_chat_wait_sec.is_finite() && meta.analyze_chat_wait_sec > 0.0 {
+                wait_sec += meta.analyze_chat_wait_sec;
+            }
+        }
+    }
+    (turns, wait_sec)
 }
 
 /// Compute active Two-Hat consulting vs execution posture from TDQ state.

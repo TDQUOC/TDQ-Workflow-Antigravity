@@ -1,4 +1,4 @@
-"""End-to-end verification of TDQ-JARVIS v2.5.0 multi-domain scenarios S1-S6 and TDQ_LOG=0 silence."""
+"""End-to-end verification of TDQ-JARVIS v2.6.0 multi-domain scenarios S1-S6 and TDQ_LOG=0 silence."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def _resolve_rust_bin() -> Path:
             cand = base / name
             if cand.is_file():
                 return cand.resolve()
-    pytest.fail("Compiled tdq-dispatch v2.5.0 binary not found")
+    pytest.fail("Compiled tdq-dispatch v2.6.0 binary not found")
 
 
 @pytest.fixture(scope="session")
