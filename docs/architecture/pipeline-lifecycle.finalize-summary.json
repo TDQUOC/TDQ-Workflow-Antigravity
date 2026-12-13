@@ -11,7 +11,7 @@
     "bytes": 4128
   },
   "artifact": {
-    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
+    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/pipeline-lifecycle.html",
     "sha256": "57ff95234957e67d10ca25440fbe788d70a575d86c1638f7bda7b21856393b78",
     "bytes": 935525
   },
@@ -28,9 +28,9 @@
     "truncated": false
   },
   "evidence": {
-    "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.finalize.json",
-    "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.finalize-summary.json",
-    "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.browser-check.json"
+    "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/pipeline-lifecycle.finalize.json",
+    "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/pipeline-lifecycle.finalize-summary.json",
+    "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/pipeline-lifecycle.browser-check.json"
   },
   "repositoryReferences": {
     "status": "not-declared",
@@ -38,7 +38,7 @@
     "guidance": "For a repository diagram, pin meta.repository and cite the source ranges on its primary elements, then rerun finalize."
   },
   "visualReview": "not-requested",
-  "durationMs": 1687,
+  "durationMs": 1738,
   "browserCheck": {
     "requested": true,
     "ran": true

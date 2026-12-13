@@ -226,18 +226,15 @@ def test_swarm_orchestration_documents_all_eight_patterns_and_strict_opt_in() ->
 
 
 def test_opt_in_swarm_rules_and_cross_references_across_docs() -> None:
-    """Rules, skills, templates, and QC reference enforce consistent opt-in Swarm gates."""
+    """Rules, skills, templates, and QC reference enforce consistent explicit-only Swarm & Plain-Chat gates."""
     domain_rule = _read_utf8(PLUGIN / "rules" / "domain-deep-workflow.md")
     _assert_contains_all(
         domain_rule,
         (
-            "Opt-In Antigravity Swarm Prompt",
-            "`analyze` (`full`)",
-            "excludes `quick`",
-            "`swarm.ask_on_open` is `true`",
-            "NEVER ask on Fast Path `<= 2` files / `<= 30` LOC",
-            "skip if `/swarm` was already invoked",
-            "if declined, NEVER call any `swarm` tool",
+            "Strict Explicit-Only Swarm",
+            "`swarm.ask_on_open = false`",
+            "/swarm",
+            "plain chat",
             "tdq-deep/references/swarm-orchestration.md",
         ),
         "domain-deep-workflow.md",
@@ -247,36 +244,27 @@ def test_opt_in_swarm_rules_and_cross_references_across_docs() -> None:
     _assert_contains_all(
         deep_skill,
         (
-            "Opt-In Antigravity Swarm",
-            "references/swarm-orchestration.md",
-            "`full` lane only",
-            "never Fast Path `<= 2` files / `<= 30` LOC",
+            "Plain-Chat Interview 2.0",
             "swarm.ask_on_open",
             "/swarm",
             "ask_question",
-            "otherwise never call `swarm` tools",
+            "references/interview.md",
         ),
         "tdq-deep/SKILL.md",
     )
 
     cfg_swarm = json.loads(_read_utf8(PLUGIN / "tdq-config.json"))["swarm"]
     assert cfg_swarm["ask_lanes"] == ["full"], f"Unexpected swarm.ask_lanes: {cfg_swarm['ask_lanes']}"
+    assert cfg_swarm["ask_on_open"] is False
 
     interview = _read_utf8(PLUGIN_SKILLS / "tdq-deep" / "references" / "interview.md")
     _assert_contains_all(
         interview,
         (
-            "### Opt-In Antigravity Swarm Trigger",
-            "tdq config show --json",
+            "Plain-Chat Everywhere Contract",
             "swarm.ask_on_open",
-            "swarm.ask_lanes",
-            "ZERO trigger on Fast Path (`<= 2` files / `<= 30` LOC)",
-            "if `/swarm` was already invoked",
+            "/swarm",
             "ask_question",
-            "references/swarm-orchestration.md",
-            "swarm.role_models",
-            'implement_mode = "subagent"',
-            "NEVER call any `swarm` action unprompted",
             "## Hỏi đáp",  # i18n-allow: canonical TDQ Brief section heading
         ),
         "interview.md",

@@ -7,7 +7,7 @@
   "default_work_kind": "investigate",
   "allow_downgrade": false,
   "escalate_on_code_edit": true,
-  "preferred_lane": "quick",
+  "preferred_lane": "full",
   "default_muc_qc": "full",
   "priority": 0,
   "preferred_skills": ["tdq-deep", "tdq-spec", "generative_ui", "a11y-debugging"],

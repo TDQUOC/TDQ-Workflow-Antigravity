@@ -1,0 +1,245 @@
+{
+  "schema_version": 1,
+  "title": "Nâng cấp Quy trình Phân tích & Phỏng vấn Plain-Chat Interview 2.0 (v2.6.0)",
+  "request": "2026-12-13-1633-interview-2-0-plain-chat",
+  "evidence_kind": "working-tree",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "meta": {
+    "title": "Nâng cấp Quy trình Phân tích & Phỏng vấn Plain-Chat Interview 2.0 (v2.6.0)",
+    "request": "2026-12-13-1633-interview-2-0-plain-chat",
+    "reusable_node_ids": [
+      "flow-overview",
+      "mod-hook-engine-rust",
+      "mod-config-domains",
+      "mod-state-memory",
+      "mod-doc-linter",
+      "mod-prompt-rules-setup-peers"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Kiến Trúc Plain-Chat Interview 2.0 (v2.6.0) Đã Triển Khai & Nghiệm Thu",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "both",
+      "tech_stack": [
+        "Rust",
+        "Python 3",
+        "Archify Drilldown",
+        "HTML/Tailwind Widget",
+        "Markdown Rules"
+      ],
+      "natural_explanation": {
+        "summary": "Hoàn tất nâng cấp quy trình phân tích & phỏng vấn lên Plain-Chat Interview 2.0 (v2.6.0): tắt cứng cửa sổ ask_question ở tầng Rust PreToolUse, hợp nhất toàn bộ phỏng vấn/thiết lập vào khung chat trực quan bằng Thẻ Widget (<agent-embed>) + Visual Markdown (1B+2B), tự bơm câu hỏi chuẩn đoán theo lĩnh vực và khóa chặt cổng set phase=spec & approve quick bằng Brief R21 + bộ đếm analyze_chat_turns.",
+        "what_goes_where": "Liên kết 5 nhóm module đã kiểm chứng parity 100% giữa Rust (tdq-dispatch 2.6.0) và Python, đồng bộ 0 drift 6 bề mặt cùng plugin user-level macOS.",
+        "why_it_exists": "Khắc phục triệt để tình trạng phỏng vấn sơ sài (0/15 Brief tháng 12 đạt >= 2 vòng, 50-100% câu Meta) và xóa bỏ tường chữ khó đọc khi trao đổi trong chat.",
+        "edge_cases": [
+          "Workspace trống chưa có state.json vẫn chặn cứng ask_question (0 pending_ui_call rò)",
+          "User dán sẵn PRD đầy đủ vượt cổng sạch bằng --no-ask-reason prd + <!-- interview-skip --> + >= 2 rủi ro",
+          "268 Brief lịch sử trước mốc R21_MOC (2026-12-13-0000) giữ 0 lỗi giả"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Yêu cầu mới của người dùng, cấu hình tdq-config.json / docs/tdq/config.json và 12 gói chuyên gia"
+        ],
+        "outputs": [
+          "Phiên phỏng vấn Plain-Chat trực quan (Widget + Visual Markdown 1B+2B), Brief đạt R21, đo lường chat wait và bản phát hành v2.6.0"
+        ],
+        "side_effects": [
+          "Ghi TurnMeta và domain-probes.json trong docs/tdq/.tdq-runtime/",
+          "Biên dịch & đồng bộ binary v2.6.0 (macOS darwin-arm64 + Windows x86_64) và plugin user-level"
+        ]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs", "line": 2640, "end_line": 2720 },
+        { "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs", "line": 290, "end_line": 340 },
+        { "path": "scripts/doc_lint.py", "line": 3188, "end_line": 3258 }
+      ],
+      "reused_by": ["flow-overview"],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "Config & Domains",
+            "col": 0,
+            "lane": "main",
+            "summary": "Khối interview (disable_ask_question_ui=true), swarm.ask_on_open=false, designer=full và .tdq-runtime/domain-probes.json.",
+            "target_node_id": "mod-config-domains"
+          },
+          {
+            "step_id": "st-2",
+            "label": "Hook Engine (Rust)",
+            "col": 1,
+            "lane": "main",
+            "summary": "PreToolUse chặn cứng ask_question & bơm JIT probes; Stop tăng analyze_chat_turns O(1).",
+            "target_node_id": "mod-hook-engine-rust"
+          },
+          {
+            "step_id": "st-3",
+            "label": "Prompt, Rules & Setup",
+            "col": 2,
+            "lane": "main",
+            "summary": "tdq-deep 54 dòng, Widget WCAG 2.2 AA + Visual Markdown 1B+2B, thống nhất tdq-setup/spec/plan.",
+            "target_node_id": "mod-prompt-rules-setup-peers"
+          },
+          {
+            "step_id": "st-4",
+            "label": "Doc Linter (R17/R21)",
+            "col": 3,
+            "lane": "main",
+            "summary": "R17 cấm ask_question toàn repo; R21 kiểm Brief mới; R19 đối chiếu chéo Spec và Brief.",
+            "target_node_id": "mod-doc-linter"
+          },
+          {
+            "step_id": "st-5",
+            "label": "State, Memory & v2.6.0",
+            "col": 4,
+            "lane": "main",
+            "summary": "init=analyze, cổng set phase=spec & approve quick, khóa memory harvest, build & sync v2.6.0.",
+            "target_node_id": "mod-state-memory"
+          }
+        ],
+        "edges": [
+          { "from": "st-1", "to": "st-2" },
+          { "from": "st-2", "to": "st-3" },
+          { "from": "st-3", "to": "st-4" },
+          { "from": "st-4", "to": "st-5" }
+        ]
+      }
+    },
+    "mod-config-domains": {
+      "node_id": "mod-config-domains",
+      "title": "Config & Domains",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["JSON", "Python 3", "Rust"],
+      "natural_explanation": {
+        "summary": "Thêm khối cấu hình interview (ưu tiên env > docs/tdq/config.json > plugin tdq-config.json > mặc định true), tắt swarm.ask_on_open, nâng worker lên gemini-4-hydrogen-xhigh, chuyển designer sang full và lưu tối đa 3 diagnostic_probes vào .tdq-runtime/domain-probes.json.",
+        "what_goes_where": "tdq-config.json, scripts/tdq_config.py, scripts/tdq_domains.py, scripts/defaults/domains/designer.json cùng đối ứng Rust config_cmd.rs và scanners.rs.",
+        "why_it_exists": "Chấm dứt xung đột Swarm opt-in làm loãng phỏng vấn và kết nối lại 47 câu hỏi chuẩn đoán theo lĩnh vực mà không phá luật ghi đơn state.json.",
+        "edge_cases": ["TDQ_DISABLE_ASK_QUESTION_UI=0 ghi đè ngay lập tức nếu cần mở lại UI"]
+      },
+      "io_contract": {
+        "inputs": ["tdq-config.json", "docs/tdq/config.json", "TDQ_DISABLE_ASK_QUESTION_UI", "12 domain packs"],
+        "outputs": ["Khối interview chuẩn hóa & tệp .tdq-runtime/domain-probes.json"]
+      },
+      "sources": [
+        { "path": "scripts/tdq_config.py", "line": 800, "end_line": 845 },
+        { "path": "scripts/tdq_domains.py", "line": 919, "end_line": 950 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "mod-hook-engine-rust": {
+      "node_id": "mod-hook-engine-rust",
+      "title": "Hook Engine (Rust)",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Rust"],
+      "natural_explanation": {
+        "summary": "PreToolUse chặn cứng ask_question trước stash_pending_ui_call trên mọi workspace/pha; đồng bộ thông điệp APPROVE/GIT (gate_guidance) sang Plain Chat loại bỏ mâu thuẫn hook-vs-hook; xả analyze_chat_wait_sec ở mọi lối vào coordinator; tách consult_probes_sig bơm JIT probes; SessionStart hỗ trợ cả analyze và quick_analyze; Stop hook tăng analyze_chat_turns O(1) không thêm hook event mới.",
+        "what_goes_where": "hooks/rust/tdq-dispatch/src/{storage.rs,protocol.rs,events/pre_tool_use.rs,events/stop_streak.rs,events/session_start.rs} và tools/patches/gate_guidance.{json,py}.",
+        "why_it_exists": "Cưỡng chế 100% ở mã Rust O(1) thay vì phụ thuộc trí nhớ LLM trong khi giữ nguyên đúng 3 sự kiện và 5 entries trong hooks.json.",
+        "edge_cases": ["Subagent không bao giờ làm tăng analyze_chat_turns hay xả mốc chờ của coordinator"]
+      },
+      "io_contract": {
+        "inputs": ["Sự kiện PreToolUse, SessionStart, Stop"],
+        "outputs": ["HookDecision::deny cho ask_question, JIT probes và TurnMeta.analyze_chat_turns"]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs", "line": 2640, "end_line": 2720 },
+        { "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs", "line": 290, "end_line": 340 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "mod-prompt-rules-setup-peers": {
+      "node_id": "mod-prompt-rules-setup-peers",
+      "title": "Prompt, Rules & Setup (Plain-Chat 1B+2B)",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Markdown", "HTML/Tailwind", "Python 3"],
+      "natural_explanation": {
+        "summary": "Nâng cấp tdq-deep/SKILL.md (54 dòng <= 100) với 3 nhịp analyze:recon -> analyze:discovery -> analyze:settle, cặp Thẻ Widget (<agent-embed>) WCAG 2.2 AA + Visual Markdown 1B+2B (Được · Vỡ nếu · Ví dụ), 0% Meta Qs, High-Risk Echo Lock và Smart muc_qc; thống nhất AGENTS.md (2,452 B <= 2,500 B), tdq-setup, tdq-spec và tdq-plan sang 100% Plain Chat.",
+        "what_goes_where": "plugins/tdq-workflow-agy/rules/{AGENTS.md,domain-deep-workflow.md}, skills/tdq-{deep,spec,plan,setup}/**, scripts/tdq_setup.py và mirror plugin.",
+        "why_it_exists": "Gỡ bỏ Single-Round Collapse, chấm dứt tường chữ và xóa sạch mọi điểm gọi ask_question ngoài pha analyze.",
+        "edge_cases": ["Giữ chế độ setup nhanh 'setupfully tdq-workflow' không hỏi lại"]
+      },
+      "io_contract": {
+        "inputs": ["Ngữ cảnh mã nguồn & domain diagnostic_probes"],
+        "outputs": ["Lượt phỏng vấn trực quan trong chat (Widget + Visual Markdown) và bảng xác nhận /tdq-setup"]
+      },
+      "sources": [
+        { "path": "skills/tdq-deep/SKILL.md", "line": 1, "end_line": 54 },
+        { "path": "skills/tdq-deep/references/interview.md", "line": 1, "end_line": 76 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "mod-doc-linter": {
+      "node_id": "mod-doc-linter",
+      "title": "Doc Linter (R17 / R19 / R21)",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Python 3", "Rust"],
+      "natural_explanation": {
+        "summary": "R17 cấm mọi chỉ dẫn tích cực gọi ask_question trên toàn bộ skills/rules (bỏ qua code fence, giữ allow R17 và phủ định đầy đủ); R21 kiểm cấu trúc và Q&A thực chất (bỏ qua code fence, bắt buộc mẫu hỏi-đáp/quyết định, vô hiệu hóa allow R21 khi cổng state/R19 cưỡng chế) trên Brief >= 2026-12-13-0000; R19 đối chiếu chéo Spec Interview | CÓ với Brief nguồn.",
+        "what_goes_where": "scripts/doc_lint.py và đối ứng Rust hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs.",
+        "why_it_exists": "Chặn Brief stub 5 dòng lọt qua lint và ngăn Spec khai báo đã phỏng vấn khi Brief rỗng hoặc mang thẻ interview-skip.",
+        "edge_cases": ["0 lỗi giả trên toàn bộ 268 Brief lịch sử trước R21_MOC"]
+      },
+      "io_contract": {
+        "inputs": ["docs/tdq/brief/*.md, docs/tdq/spec/*.md, skills/**, rules/**"],
+        "outputs": ["Exit 0 hoặc danh sách vi phạm R17 / R19 / R21 đồng nhất 100% Python/Rust"]
+      },
+      "sources": [
+        { "path": "scripts/doc_lint.py", "line": 3188, "end_line": 3258 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs", "line": 3711, "end_line": 3818 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "mod-state-memory": {
+      "node_id": "mod-state-memory",
+      "title": "State, Memory, Telemetry & Release v2.6.0",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Python 3", "Rust"],
+      "natural_explanation": {
+        "summary": "tdq state init mở thẳng phase=analyze (hỗ trợ --phase idle); set brief_file khóa chặt đúng docs/tdq/brief/<slug>.md chống phát lại Brief cũ; set phase=spec & approve quick chặn exit 1 nếu thiếu Brief R21 hoặc analyze_chat_turns==0 trừ Verified Exemption (--no-ask-reason prd|deterministic|followup); tdq_memory bỏ qua Brief miễn trừ/allow-R21/nông; timing hiển thị analyze_chat_turns & analyze_chat_wait_sec; đóng gói sống v2.6.0 (macOS arm64 + Windows x64) và đồng bộ 3 bản token-budget.json.",
+        "what_goes_where": "scripts/{tdq_state.py,tdq_memory.py,tdq_timing.py}, hooks/rust/tdq-dispatch/src/cli/{state_cmd.rs,finish_cmd.rs,timing_cmd.rs} và bộ phát hành v2.6.0.",
+        "why_it_exists": "Khóa chặt cổng chất lượng giữa phân tích, đặc tả và trí nhớ làm việc đồng thời cung cấp số liệu đo lường chính xác cho phiên hỏi đáp chat.",
+        "edge_cases": ["Giữ nguyên schema_version=6 & VALID_PHASES; slug cũ trước R21_MOC không bị gián đoạn"]
+      },
+      "io_contract": {
+        "inputs": ["Lệnh tdq state init/set/approve, TurnMeta và Brief đã lint"],
+        "outputs": ["Trạng thái hợp lệ, timing chờ chat và binary v2.6.0 đồng bộ 6 bề mặt + user-level"]
+      },
+      "sources": [
+        { "path": "scripts/tdq_state.py", "line": 2684, "end_line": 2745 },
+        { "path": "scripts/tdq_state.py", "line": 4031, "end_line": 4080 }
+      ],
+      "reused_by": ["flow-overview"]
+    }
+  }
+}

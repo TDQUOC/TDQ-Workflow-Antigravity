@@ -5,14 +5,14 @@
   "status": "pass",
   "type": "lifecycle",
   "quality": "showcase",
-  "startedAt": "2026-12-10T21:17:58.353Z",
+  "startedAt": "2026-12-13T10:58:51.324Z",
   "specification": {
     "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/pipeline-lifecycle.json",
     "sha256": "15c8bdede572f4eebed294b93d2c2a3545c85d87b9811dd1305b8bf4d2574bc1",
     "bytes": 4128
   },
   "artifact": {
-    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
+    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/pipeline-lifecycle.html",
     "sha256": "57ff95234957e67d10ca25440fbe788d70a575d86c1638f7bda7b21856393b78",
     "bytes": 935525
   },
@@ -28,7 +28,7 @@
         "deliver",
         "lifecycle",
         "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/pipeline-lifecycle.json",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/pipeline-lifecycle.html",
         "--quality",
         "showcase",
         "--repo-root",
@@ -56,14 +56,14 @@
     "deliver": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 202,
+      "durationMs": 208,
       "command": [
         "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
         "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "deliver",
         "lifecycle",
         "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/pipeline-lifecycle.json",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/pipeline-lifecycle.html",
         "--quality",
         "showcase",
         "--repo-root",
@@ -72,12 +72,12 @@
       ],
       "receipt": {
         "schemaVersion": 1,
-        "receiptId": "cea91364-9e84-43f7-847f-ab041a97531d",
+        "receiptId": "407e88e7-a1c4-41d3-a348-7054c7a5d21d",
         "ok": true,
         "command": "deliver",
         "type": "lifecycle",
         "input": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/tdq/models/pipeline-lifecycle.json",
-        "output": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
+        "output": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/pipeline-lifecycle.html",
         "specification": {
           "sha256": "15c8bdede572f4eebed294b93d2c2a3545c85d87b9811dd1305b8bf4d2574bc1",
           "bytes": 4128
@@ -110,17 +110,17 @@
     "check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 97,
+      "durationMs": 102,
       "command": [
         "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
         "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "check",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/pipeline-lifecycle.html",
         "--require-provenance"
       ],
       "receipt": {
         "ok": true,
-        "file": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
+        "file": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/pipeline-lifecycle.html",
         "artifact": {
           "sha256": "57ff95234957e67d10ca25440fbe788d70a575d86c1638f7bda7b21856393b78",
           "bytes": 935525
@@ -240,18 +240,18 @@
           "issues": []
         },
         "provenance": "current",
-        "deliveryReceiptId": "cea91364-9e84-43f7-847f-ab041a97531d"
+        "deliveryReceiptId": "407e88e7-a1c4-41d3-a348-7054c7a5d21d"
       }
     },
     "browser-check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 1285,
+      "durationMs": 1322,
       "command": [
         "/Users/tdq/.local/share/fnm/node-versions/v26.13.1/installation/bin/node",
         "/Users/tdq/.local/share/archify/archify/bin/archify.mjs",
         "browser-check",
-        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
+        "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/pipeline-lifecycle.html",
         "--json",
         "--require-provenance"
       ],
@@ -264,9 +264,9 @@
         "status": "pass",
         "visualReview": "not-requested",
         "provenance": "current",
-        "deliveryReceiptId": "cea91364-9e84-43f7-847f-ab041a97531d",
+        "deliveryReceiptId": "407e88e7-a1c4-41d3-a348-7054c7a5d21d",
         "artifact": {
-          "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
+          "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/pipeline-lifecycle.html",
           "sha256": "57ff95234957e67d10ca25440fbe788d70a575d86c1638f7bda7b21856393b78",
           "bytes": 935525
         },
@@ -961,9 +961,9 @@
   },
   "diagnostics": [],
   "evidence": {
-    "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.finalize.json",
-    "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.finalize-summary.json",
-    "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.browser-check.json"
+    "receipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/pipeline-lifecycle.finalize.json",
+    "summaryReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/pipeline-lifecycle.finalize-summary.json",
+    "browserCheckReceipt": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/pipeline-lifecycle.browser-check.json"
   },
   "visualReview": "not-requested",
   "repositoryReferences": {
@@ -971,8 +971,8 @@
     "count": 0,
     "guidance": "For a repository diagram, pin meta.repository and cite the source ranges on its primary elements, then rerun finalize."
   },
-  "finishedAt": "2026-12-10T21:18:00.040Z",
-  "durationMs": 1687,
+  "finishedAt": "2026-12-13T10:58:53.063Z",
+  "durationMs": 1738,
   "update": {
     "status": "unavailable",
     "installedVersion": null,

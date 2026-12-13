@@ -1,4 +1,4 @@
-# TDQ-JARVIS — AGY v2.5.0
+# TDQ-JARVIS — AGY v2.6.0
 
 > Soul: **chất lượng > runtime > context cost** <!-- i18n-allow --> · Ref: `skills/tdq-deep/references/soul.md`
 
@@ -11,7 +11,7 @@
 - **RIGHT:** `"ssh status"` / `"8L typo"` -> `L0`; `"act as quant"` -> `finance-quant` + `QC-QUANT`. **WRONG:** `"improve auth"` -> `L0`, or pitch on `"git push"`.
 
 ## 2. Core Invariants
-1. Never self-invoke `/plan`; on user `/plan`, consult first. Use `ask_question` for `analyze`/ambiguity; at `quick`/`spec`/`plan`/`commit` gates post summary + links in plain chat & STOP (never `ask_question` for approval). Run `implement`/`qc` E2E 1-turn; pause only via 4 `pause --loai` kinds.
+1. Never self-invoke `/plan`; on user `/plan`, consult first. Never call `ask_question` (blocked by `PreToolUse`); run `analyze` interviews (`tdq-deep/SKILL.md` Widget+Markdown), `/tdq-setup`, and `quick`/`spec`/`plan`/`commit` gates in plain chat & STOP. Run `implement`/`qc` E2E 1-turn; pause only via 4 `pause --loai` kinds.
 2. Mutate state/memory ONLY via `tdq state`/`tdq memory` (`scripts/tdq_state.py`); never edit `state.json`, `STATE.md`, `.tdq-runtime/**`, `memory/*.json`.
 3. Never `--force` push, AI branches (`claude`/`gemini`/`antigravity`/`codex`), or `Co-Authored-By:`.
 4. Clean code (`<= 50` LOC/fn, no swallowed errors, `TDQ_LOG=0`, real `red->green` tests); keep Clean Architecture.

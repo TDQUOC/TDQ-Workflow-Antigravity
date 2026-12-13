@@ -6,9 +6,9 @@
   "status": "pass",
   "visualReview": "not-requested",
   "provenance": "current",
-  "deliveryReceiptId": "cea91364-9e84-43f7-847f-ab041a97531d",
+  "deliveryReceiptId": "407e88e7-a1c4-41d3-a348-7054c7a5d21d",
   "artifact": {
-    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.ef25fd318b164686bfcc2638fa6eb7d3/pipeline-lifecycle.html",
+    "path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/docs/.staging.e6bc1ba9dca94a60a265832d816133ec/pipeline-lifecycle.html",
     "sha256": "57ff95234957e67d10ca25440fbe788d70a575d86c1638f7bda7b21856393b78",
     "bytes": 935525
   },

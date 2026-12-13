@@ -1,5 +1,5 @@
 {
-  "version": "2.5.0",
+  "version": "2.6.0",
   "qc": {
     "ultra_max_subagents": 5,
     "full_light_qc": true,
@@ -81,12 +81,20 @@
     "domain_router_enabled": true,
     "zero_downgrade_enabled": true
   },
+  "interview": {
+    "disable_ask_question_ui": true,
+    "channel": "plain_chat",
+    "question_ui_mode": "widget_plus_markdown",
+    "option_include_example": true,
+    "max_questions_per_round": 4,
+    "auto_derive_muc_qc": true
+  },
   "swarm": {
-    "ask_on_open": true,
+    "ask_on_open": false,
     "ask_lanes": ["full"],
     "strict_opt_in": true,
     "role_models": {
-      "worker": "gemini-4-hydrogen-high",
+      "worker": "gemini-4-hydrogen-xhigh",
       "worker_complex": "gemini-4-hydrogen-xhigh",
       "explorer": "gemini-4-hydrogen-high",
       "integrator": "gemini-4-hydrogen-xhigh",

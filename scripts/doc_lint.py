@@ -1525,8 +1525,13 @@ _R17_LEGACY_TOOL_RE = re.compile(r"\bAskUserQuestion\b")
 _R17_ASK_Q_RE = re.compile(r"\bask_question\b")
 _R17_CLAUSE_SPLIT_RE = re.compile(r";\s*|[.!?](?:\s+|$)")
 _R17_NEGATED_ASK_RE = re.compile(
-    r"(?:\b(?:never|do\s+not|don't|cannot|can't|ban(?:ned)?|forbid(?:den)?|avoid|without|zero|no)\b"
-    r"|instead\s+of|rather\s+than)[^;\n]{0,40}\bask_question\b",
+    r"(?:\b(?:never|do\s+not|don't|cannot|can't|ban(?:ned)?|forbid(?:s|den)?|prohibit(?:s|ed)?"
+    r"|avoid|without|zero|0|no|disabl(?:e|es|ed)|den(?:y|ies|ied)|block(?:s|ed)?)\b"
+    r"|instead\s+of|rather\s+than)[^;\n]{0,55}\bask_question\b",
+    re.IGNORECASE,
+)
+_R17_POST_NEGATED_ASK_RE = re.compile(
+    r"\bask_question\b[^;\n]{0,45}\b(?:disabled|banned|blocked|denied|forbidden|hard-blocked|hard-denied)\b",
     re.IGNORECASE,
 )
 _R17_APPROVAL_GATE_RE = re.compile(r"\b(?:approv\w*|commit|merge|confirm)\b", re.IGNORECASE)
@@ -1558,20 +1563,22 @@ def _r17_scope(path: str) -> tuple[str | None, str | None]:
     return None, None
 
 
-def _r17_has_gate_ask_question(line: str) -> bool:
-    """Return True when a line positively instructs calling `ask_question` at an approval gate."""
+def _r17_has_positive_ask_question(line: str) -> bool:
+    """Return True when a prose line positively instructs calling `ask_question`."""
     if not _R17_ASK_Q_RE.search(line):
         return False
     for clause in _R17_CLAUSE_SPLIT_RE.split(line):
         if not _R17_ASK_Q_RE.search(clause):
             continue
-        if _R17_NEGATED_ASK_RE.search(clause):
+        if _R17_NEGATED_ASK_RE.search(clause) or _R17_POST_NEGATED_ASK_RE.search(clause):
             continue
-        if _R17_APPROVAL_GATE_RE.search(clause):
-            return True
-        if _R17_QUICK_GATE_RE.search(clause) and not _R17_DISAMBIG_RE.search(clause):
-            return True
+        return True
     return False
+
+
+def _r17_has_gate_ask_question(line: str) -> bool:
+    """Compatibility alias kept for callers testing R17 positive `ask_question` detection."""
+    return _r17_has_positive_ask_question(line)
 
 
 def _r17_line_allowed_first(doc: Doc) -> bool:
@@ -1583,20 +1590,20 @@ def _r17_line_allowed_first(doc: Doc) -> bool:
 
 
 def r17_loi(doc: Doc) -> list[str]:
-    """Check R17 Plain Chat Approval UX on scoped skills, references, and rules."""
+    """Check R17 Plain-Chat Everywhere UX on scoped skills, references, and rules."""
     kind, skill_name = _r17_scope(doc.path)
     if kind is None:
         return []
     out: list[str] = []
-    check2_active = kind == "rule" or skill_name in _R17_CHECK2_SKILLS
     for idx, line in enumerate(doc.lines):
+        if doc.in_fence[idx]:
+            continue
         if _R17_LEGACY_TOOL_RE.search(line):
             _report(out, doc, idx, "R17",
-                    "legacy `AskUserQuestion` is banned — use plain chat turn "
-                    "(or `ask_question` for disambiguation only)")
-        elif check2_active and _r17_has_gate_ask_question(line):
+                    "legacy `AskUserQuestion` is banned — use plain chat turn only")
+        elif _r17_has_positive_ask_question(line):
             _report(out, doc, idx, "R17",
-                    "approval gate must use plain chat turn, not `ask_question`")
+                    "`ask_question` UI is disabled — use plain chat turn (never instruct calling `ask_question`)")
     if kind == "skill" and skill_name in _R17_GATE_SKILLS and not _r17_line_allowed_first(doc):
         prose = "\n".join(line for i, line in enumerate(doc.lines) if not doc.in_fence[i])
         if not (_R17_PRESENT_RE.search(prose) and _R17_CHAT_TURN_RE.search(prose)):
@@ -2650,7 +2657,7 @@ def _r19_allows_domain_grounding(lines):
     return dom is not None and dom not in _PRODUCT_UI_R19_DOMAINS
 
 
-def _r19_check_1b(lines, clean_lines, fenced, loi):
+def _r19_check_1b(lines, clean_lines, fenced, loi, file_path=""):
     """Check §1b section exists and contains valid Research/Interview or domain grounding rows."""
     sec = _r19_find_h2_section(clean_lines, fenced, _R19_H2_1B_RE)
     if sec is None:
@@ -2676,6 +2683,7 @@ def _r19_check_1b(lines, clean_lines, fenced, loi):
         elif _R19_INTERVIEW_RE.match(col0):
             seen_interview = True
             _r19_validate_1b_row("Interview", idx, cells, lines, fenced, loi)
+            _r19_crosscheck_brief_interview(idx, cells, lines, file_path, loi)
         elif allow_grounding and _R19_GROUNDING_RE.match(col0):
             grounding_count += 1
             _r19_validate_1b_row(col0, idx, cells, lines, fenced, loi)
@@ -2730,7 +2738,7 @@ def r19_loi(lines_or_text, ten_file):
     if _r19_has_file_waiver(lines, fenced):
         return []
     loi = []
-    _r19_check_1b(lines, clean_lines, fenced, loi)
+    _r19_check_1b(lines, clean_lines, fenced, loi, file_path=ten_file)
     _r19_check_7(lines, clean_lines, fenced, loi)
     return loi
 
@@ -3091,6 +3099,191 @@ def _check_spec_1c_traceability(spec_lines, plan_doc, plan_path):
     return errs
 
 
+# --------------------- R21: Brief Semantic & Plain-Chat Interview Gate (slug >= 2026-12-13-0000)
+
+R21_MOC = "2026-12-13-0000"
+_R21_BRIEF_SLUG_RE = re.compile(r"(?:^|/)docs/tdq/brief/(\d{4}-\d{2}-\d{2}-\d{4})-[^/]+\.md$")
+_R21_SPEC_SLUG_RE = re.compile(r"(?:^|/)docs/tdq/spec/(\d{4}-\d{2}-\d{2}-\d{4})-[^/]+\.md$")
+_R21_SKIP_TAG_RE = re.compile(
+    r"<!--\s*interview-skip:\s*(prd|deterministic|followup)\s*(?:—|–|-)\s*(.+?)\s*-->",
+    re.IGNORECASE,
+)
+_R21_ORIG_H_RE = re.compile(r"^#{2,3}\s+(?:nguyên\s+văn|original\s+request)\b", re.IGNORECASE)  # i18n-allow
+_R21_SCOPE_H_RE = re.compile(r"^#{2,3}\s+(?:b3\b|phạm\s+vi\s+đã\s+chốt|hiểu\s+bài|hiểu\s*&\s*kiến\s+thức|settled\s+scope)", re.IGNORECASE)  # i18n-allow
+_R21_RISK_H_RE = re.compile(r"^#{2,3}\s+(?:giả\s+định\s*&\s*bẫy|assumptions?\s*&\s*traps?|pre-mortem)", re.IGNORECASE)  # i18n-allow
+_R21_QA_H_RE = re.compile(r"^#{2,3}\s+(?:hỏi\s+đáp|q&a)\b", re.IGNORECASE)  # i18n-allow
+_R21_PLACEHOLDER_RE = re.compile(r"^(?:tbd|todo|\.\.\.|n/a|-|—|<[^>]+>|\(trống\)|\(rỗng\))$", re.IGNORECASE)  # i18n-allow
+_R21_META_ONLY_RE = re.compile(
+    r"\b(?:muc_qc|mức\s+qc|swarm|opt-in|output\s+format|định\s+dạng\s+đầu\s+ra|lane\s+chọn"  # i18n-allow
+    r"|workflow|mode\s+thực\s+thi|execution\s+mode|branch|commit)\b",  # i18n-allow
+    re.IGNORECASE,
+)
+_R21_SUBSTANTIVE_HINT_RE = re.compile(
+    r"\b(?:api|auth|rủi\s+ro|risk|edge|lỗi|error|fallback|rollback|schema|contract|gate|hook|lint"  # i18n-allow
+    r"|cache|scale|latency|security|bảo\s+mật|phạm\s+vi|scope|widget|markdown|ui|ux|version|build"  # i18n-allow
+    r"|binary|cài\s+đặt|chặn|miễn\s+trừ|giả\s+định|đánh\s+đổi|trade-?off|kiến\s+trúc)\b",  # i18n-allow
+    re.IGNORECASE,
+)
+_R21_QA_MARKER_RE = re.compile(
+    r"(?:\?|->|→|\bQ\d+\b|\bA\d*\s*(?:\([^)]*\))?\s*:|\b(?:user|hỏi|đáp|trả\s+lời|chốt|chọn|quyết\s+định|answer|decided|confirmed|rejected|loại\s+bỏ)\b)",  # i18n-allow
+    re.IGNORECASE,
+)
+
+
+def brief_has_interview_skip(text: str) -> tuple[str, str] | None:
+    """Return `(kind, reason)` when Brief text carries a valid verified exemption tag."""
+    m = _R21_SKIP_TAG_RE.search(text or "")
+    if not m:
+        return None
+    kind = m.group(1).strip().lower()
+    reason = m.group(2).strip()
+    if len(reason) < 20 or _R21_PLACEHOLDER_RE.match(reason):
+        return None
+    return kind, reason
+
+
+def _r21_extract_section(lines: list[str], heading_re: re.Pattern) -> list[str] | None:
+    """Return non-heading body lines under the first matching H2/H3 section, or None."""
+    start = None
+    start_level = 0
+    for idx, line in enumerate(lines):
+        s = line.strip()
+        if heading_re.match(s):
+            start = idx + 1
+            start_level = len(s) - len(s.lstrip("#"))
+            break
+    if start is None:
+        return None
+    body: list[str] = []
+    for line in lines[start:]:
+        s = line.strip()
+        if s.startswith("#"):
+            lvl = len(s) - len(s.lstrip("#"))
+            if lvl <= start_level:
+                break
+        body.append(line)
+    return body
+
+
+def _r21_concrete_items(section_lines: list[str] | None) -> list[str]:
+    """Return concrete non-placeholder content lines inside a Brief section."""
+    if not section_lines:
+        return []
+    items: list[str] = []
+    in_fence = False
+    fence_ch = ""
+    fence_len = 0
+    for raw in section_lines:
+        trimmed = raw.strip()
+        if not in_fence:
+            if trimmed.startswith("```") or trimmed.startswith("~~~"):
+                fence_ch = trimmed[0]
+                fence_len = len(trimmed) - len(trimmed.lstrip(fence_ch))
+                in_fence = True
+                continue
+        else:
+            if trimmed.startswith(fence_ch * fence_len) and trimmed.lstrip(fence_ch).strip() == "":
+                in_fence = False
+            continue
+        s = re.sub(r"^\s*(?:[-*]|\d+\.)\s*", "", raw).strip()
+        if not s or s.startswith("<!--") or s.startswith("#") or s.startswith("|---"):
+            continue
+        clean = s.strip("`*_ ").strip()
+        if len(clean) < 10 or _R21_PLACEHOLDER_RE.match(clean):
+            continue
+        items.append(clean)
+    return items
+
+
+def _r21_is_substantive_qa_line(line: str) -> bool:
+    """Return True when a Q&A line captures a substantive non-meta decision."""
+    if len(line) < 20 or not _R21_QA_MARKER_RE.search(line):
+        return False
+    if _R21_META_ONLY_RE.search(line) and not _R21_SUBSTANTIVE_HINT_RE.search(line):
+        return False
+    return True
+
+
+def r21_loi(lines: list[str], path: str, enforce_always: bool = False) -> list[tuple[int, str]]:
+    """Validate Brief structure, assumptions/traps, and substantive Q&A (or verified exemption)."""
+    norm = os.path.abspath(path).replace("\\", "/")
+    m = _R21_BRIEF_SLUG_RE.search(norm)
+    if not enforce_always:
+        if not m or m.group(1) < R21_MOC:
+            return []
+        if lines and ALLOW.search(lines[0]) and ALLOW.search(lines[0]).group(1) == "R21":
+            return []
+    text = "\n".join(lines)
+    skip = brief_has_interview_skip(text)
+    loi: list[tuple[int, str]] = []
+    if not _r21_concrete_items(_r21_extract_section(lines, _R21_ORIG_H_RE)):
+        loi.append((1, "brief missing concrete `## Nguyên văn` section"))  # i18n-allow
+    if not _r21_concrete_items(_r21_extract_section(lines, _R21_SCOPE_H_RE)):
+        loi.append((1, "brief missing concrete `### B3` or `### Phạm vi đã chốt` section"))  # i18n-allow
+    risks = _r21_concrete_items(_r21_extract_section(lines, _R21_RISK_H_RE))
+    min_risks = 2 if skip else 1
+    if len(risks) < min_risks:
+        loi.append((1, f"brief requires `### Giả định & Bẫy` with >= {min_risks} concrete entry/entries"))  # i18n-allow
+    if not skip:
+        qa_lines = _r21_concrete_items(_r21_extract_section(lines, _R21_QA_H_RE))
+        substantive = [ln for ln in qa_lines if _r21_is_substantive_qa_line(ln)]
+        if not substantive:
+            loi.append((1, "brief `## Hỏi đáp` must record >= 1 substantive Q&A decision (or a verified `<!-- interview-skip: ... -->` tag)"))  # i18n-allow
+    return loi
+
+
+def rule_r21(doc: Doc, out: list[str]) -> None:
+    """Enforce R21 Brief Semantic Lint on Briefs with slug >= R21_MOC."""
+    findings = r21_loi(doc.lines, doc.path, enforce_always=False)
+    if findings or _R21_BRIEF_SLUG_RE.search(os.path.abspath(doc.path).replace("\\", "/")):
+        _log(f"R21 {os.path.basename(doc.path)} -> {len(findings)} finding(s)")
+    for line_no, msg in findings:
+        out.append(f"{doc.path}:{line_no}: [R21] {msg}")
+
+
+def _r19_crosscheck_brief_interview(row_idx, cells, spec_lines, file_path, loi):
+    """For Specs >= R21_MOC declaring `Interview | CÓ`, verify linked Brief passes R21."""  # i18n-allow
+    if not file_path or len(cells) < 2:
+        return
+    norm = os.path.abspath(file_path).replace("\\", "/")
+    m = _R21_SPEC_SLUG_RE.search(norm)
+    if not m or m.group(1) < R21_MOC:
+        return
+    status = cells[1].strip("`* ").upper()
+    if status not in ("CÓ", "YES"):  # i18n-allow
+        return
+    brief_path = None
+    spec_dir = os.path.dirname(os.path.abspath(file_path))
+    proj_root = os.path.normpath(os.path.join(spec_dir, "..", "..", ".."))
+    for ln in spec_lines[:15]:
+        bm = re.search(r"Brief:\s*([^\s·|]+)", ln)
+        if bm:
+            raw_ref = bm.group(1).strip("`*_")
+            cand = os.path.normpath(os.path.join(spec_dir, raw_ref))
+            if not os.path.isfile(cand):
+                alt = os.path.normpath(os.path.join(proj_root, raw_ref))
+                if os.path.isfile(alt):
+                    cand = alt
+            brief_path = cand
+            break
+    if brief_path is None:
+        brief_path = os.path.normpath(os.path.join(spec_dir, "..", "brief", os.path.basename(file_path)))
+    if not os.path.isfile(brief_path):
+        loi.append((row_idx + 1, f"§1b claims `Interview | CÓ` but linked Brief not found: {brief_path}"))  # i18n-allow
+        return
+    try:
+        with open(brief_path, encoding="utf-8", errors="replace") as fh:
+            blines = fh.read().splitlines()
+    except OSError:
+        loi.append((row_idx + 1, f"§1b claims `Interview | CÓ` but linked Brief unreadable: {brief_path}"))  # i18n-allow
+        return
+    if brief_has_interview_skip("\n".join(blines)):
+        loi.append((row_idx + 1, "§1b claims `Interview | CÓ` but linked Brief carries `interview-skip`"))  # i18n-allow
+        return
+    if r21_loi(blines, brief_path, enforce_always=True):
+        loi.append((row_idx + 1, "§1b claims `Interview | CÓ` but linked Brief fails R21 substantive Q&A checks"))  # i18n-allow
+
+
 def lint_file(path):
     doc = Doc(path)
     out = []
@@ -3101,7 +3294,7 @@ def lint_file(path):
     abs_path = os.path.abspath(path)
     is_output = any(f"{os.sep}{d}{os.sep}" in abs_path for d in OUTPUT_DIRS)
     if is_output:
-        for rule in (rule_r8, rule_r10, rule_r11, rule_r12, rule_r14, rule_r15, rule_r16, rule_r18, rule_r19, rule_r20, rule_cli_docs):
+        for rule in (rule_r8, rule_r10, rule_r11, rule_r12, rule_r14, rule_r15, rule_r16, rule_r18, rule_r19, rule_r20, rule_r21, rule_cli_docs):
             rule(doc, out)
     else:
         for rule in RULES:

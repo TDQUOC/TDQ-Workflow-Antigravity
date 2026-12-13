@@ -271,14 +271,14 @@ class TestNormalizeAndFormatters(unittest.TestCase):
             module.build_reminder_entry("UNKNOWN_TEST_CODE")
         self.assertEqual(buf_off.getvalue(), "")
 
-    def test_approve_and_git_guidance_prioritize_ask_question_with_cli_fallback(self):
+    def test_approve_and_git_guidance_use_plain_chat_and_never_ask_question(self):
         for code in ("APPROVE", "GIT"):
             entry = gate_guidance.GUIDANCE_TABLE[code]
-            self.assertIn("ask_question", entry["lam_gi"])
-            self.assertIn("CLI", entry["lam_gi"])
-            self.assertIn("ask_question", entry["model_hint"])
-            self.assertIn("CLI", entry["model_hint"])
-        self.assertIn("duyệt", gate_guidance.GUIDANCE_TABLE["GIT"]["lam_gi"])
+            self.assertNotIn("ask_question", entry["lam_gi"])
+            self.assertNotIn("ask_question", entry["model_hint"])
+            self.assertIn("chat", entry["lam_gi"].lower())
+            self.assertIn("plain chat" if code == "APPROVE" else "plain-chat", entry["model_hint"].lower())
+        self.assertIn("duyệt", gate_guidance.GUIDANCE_TABLE["GIT"]["lam_gi"])  # i18n-allow
         self.assertIn("chat", gate_guidance.GUIDANCE_TABLE["GIT"]["lam_gi"])
 
 

@@ -116,7 +116,7 @@ class MocThoiGianTrongState(TempRepo):
         self.assertEqual(rc, 0)
         state = read_state(self.cwd)
         self.assertTrue(state["started_at"], "init phải đóng dấu mốc mở request")
-        self.assertEqual([m["phase"] for m in state["phase_history"]], ["idle"])
+        self.assertEqual([m["phase"] for m in state["phase_history"]], ["analyze"])
 
     def test_phase_history_ghi_moi_lan_doi_phase(self):
         run_state_cli(self.cwd, "init", "2026-08-15-1300-viec-moi", "full")
@@ -125,7 +125,7 @@ class MocThoiGianTrongState(TempRepo):
             run_state_cli(self.cwd, "set", f"phase={phase}")
         moc = read_state(self.cwd)["phase_history"]
         self.assertEqual([m["phase"] for m in moc],
-                         ["idle", "analyze", "spec", "plan"])
+                         ["analyze", "spec", "plan"])
         for m in moc:
             self.assertTrue(m["at"], "mỗi mốc phải có thời điểm")
         self.assertEqual(sorted(m["at"] for m in moc), [m["at"] for m in moc])
@@ -137,7 +137,7 @@ class MocThoiGianTrongState(TempRepo):
         run_state_cli(self.cwd, "set", "phase=spec")
         run_state_cli(self.cwd, "set", "phase=spec")
         self.assertEqual([m["phase"] for m in read_state(self.cwd)["phase_history"]],
-                         ["idle", "spec"])
+                         ["analyze", "spec"])
 
     def test_phase_history_quay_lui_ghi_them_moc(self):
         """Quay lại phase cũ PHẢI đẻ mốc mới — đó là cơ sở đếm 'số lần vào'."""
@@ -146,7 +146,7 @@ class MocThoiGianTrongState(TempRepo):
         for phase in ("spec", "plan", "spec"):
             run_state_cli(self.cwd, "set", f"phase={phase}")
         self.assertEqual([m["phase"] for m in read_state(self.cwd)["phase_history"]],
-                         ["idle", "spec", "plan", "spec"])
+                         ["analyze", "spec", "plan", "spec"])
 
 
 def moc(phase, hh, mm, ss=0):

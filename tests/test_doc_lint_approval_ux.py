@@ -208,8 +208,8 @@ class R17ApprovalUxTest(_ApprovalUxBase):
         )
         self.assert_hits(agents_bad, "R17")
 
-    def test_check2_allows_disambiguation_setup_and_negated_prohibitions(self):
-        deep_ok = self.write(
+    def test_check2_bans_ask_question_everywhere_and_allows_negations_and_fences(self):
+        deep_bad = self.write(
             os.path.join("skills", "tdq-deep", "SKILL.md"),
             _clean_skill_doc(
                 "tdq-deep",
@@ -217,25 +217,31 @@ class R17ApprovalUxTest(_ApprovalUxBase):
                            "- **Express (`quick`):** Present summary + clickable brief link in a plain chat turn for approval.",
             ),
         )
-        self.assert_clean(deep_ok)
+        self.assert_hits(deep_bad, "R17")
 
-        setup_ok = self.write(
+        setup_bad = self.write(
             os.path.join("skills", "tdq-setup", "SKILL.md"),
             _clean_skill_doc(
                 "tdq-setup",
-                extra_body="- Never install packages before user approval via `ask_question`.\n"
-                           "- Ask ONCE via `ask_question`, then run `tdq_setup.py`.",
+                extra_body="- Ask ONCE via `ask_question`, then run `tdq_setup.py`.",
             ),
         )
-        self.assert_clean(setup_ok)
+        self.assert_hits(setup_bad, "R17")
 
         negated_rule = self.write(
             os.path.join("rules", "domain-deep-workflow.md"),
             "# Workflow\n\n"
             "- Never open `ask_question` to approve spec, plan, quick, or commit/merge.\n"
-            "- Use plain chat turn instead of `ask_question` for document approval.\n",
+            "- Use plain chat turn instead of `ask_question` for document approval.\n"
+            "- Hard-denied `ask_question` UI is forbidden everywhere.\n",
         )
         self.assert_clean(negated_rule)
+
+        fenced_example = self.write(
+            os.path.join("skills", "tdq-deep", "references", "example.md"),
+            "# Example\n\n```json\n{\"tool_name\": \"ask_question\"}\n```\n",
+        )
+        self.assert_clean(fenced_example)
 
     def test_check3_requires_plain_chat_turn_presentation_in_gate_skills(self):
         spec_missing_chat = self.write(

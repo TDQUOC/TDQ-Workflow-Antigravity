@@ -216,13 +216,13 @@ fn phase_action_and_cmd(state: &TdqState, pkey: &str) -> (&'static str, &'static
     }
     match pkey {
         "no_state" => ("Ask the user to pick a lane, then open a new request", "python3 scripts/tdq_state.py init <YYYY-MM-DD-HHMM-slug> <nhanh|chuyen-sau> [--lang <code>]", "state.json has active_request and lane"), // i18n-allow
-        "analyze" => ("Read the code, research, interview the user until nothing is vague", "python3 scripts/tdq_state.py set phase=spec", "No question is left that would change the outcome"),
+        "analyze" => ("Read the code, research, interview the user in plain chat (Widget + Visual Markdown) until nothing is vague", "python3 scripts/tdq_state.py set phase=spec", "Brief passes R21 and analyze_chat_turns >= 1 (or Verified Exemption matches brief)"),
         "spec" => ("Write the spec (with its roadmap section), register spec_file, present the summary and STOP for the user's approval", "python3 scripts/tdq_state.py approve spec --by \"<the user's sentence verbatim>\"", "spec_approved = true"),
         "plan" => ("Write the plan with a PROPOSED mode, register plan_file, present it and STOP for approval", "python3 scripts/tdq_state.py approve plan --by \"<verbatim>\"", "plan_approved = true"),
         "mode" => ("List the modes `modes --json` reports as offerable, ask the user to choose, STOP for the answer", "python3 scripts/tdq_state.py approve plan --mode <main|subagent|codex> --by \"<verbatim>\"", "implement_mode is not null"),
         "implement" if state.implement_mode.as_deref() == Some("subagent") => ("Assign the WHOLE plan first (step 0), then pipeline ready tasks up to cap (default 6 via team.max_parallel_branches) to sub-agents, merging finished branches and backfilling free slots immediately — the leader only does what cannot be split", "python3 scripts/tdq_state.py set phase=qc", "Every task in the plan is ticked [x] and no leftover worktree remains"),
         "implement" => ("Do the whole plan in one turn, mark [~] when a task starts, red\u{2192}green, flip to [x] as soon as it passes", "python3 scripts/tdq_state.py set phase=qc", "Every task in the plan is ticked [x]"),
-        "quick_analyze" => ("Analyse and write what you learned into docs/tdq/brief/<slug>.md, then go straight on to the mini spec/plan", "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"", "The brief holds what the analysis settled"),
+        "quick_analyze" => ("Recon code, run a focused plain-chat discovery check (upgrade to full if >=2 substantive gaps), write Brief (R21), then present mini spec/plan", "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"", "Brief passes R21 with analyze_chat_turns >= 1 (or Verified Exemption) and mini spec/plan is ready for approval"),
         "quick" => ("Analyse \u{2192} a mini spec/plan merged into one file \u{2192} ask the QC level \u{2192} wait for approval \u{2192} write the working log FIRST \u{2192} implement \u{2192} QC at that level \u{2192} a fix round if it FAILs", "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"", "quick_approved = true, the log is written, phase is report"),
         _ => ("Wait for a new request from the user", "python3 scripts/tdq_state.py init <YYYY-MM-DD-HHMM-slug> <nhanh|chuyen-sau> [--lang <code>]", "A new request is open"), // i18n-allow
     }
@@ -447,9 +447,10 @@ fn handle_session_start_silent_on_idle(workspace_root: &Path) -> RouteOutcome {
         .unwrap_or_default();
     let hat = crate::storage::compute_hat(&state);
     let lens = crate::storage::format_active_lens(&state);
+    let extra = if matches!(phase, "analyze" | "quick_analyze") { " \u{00b7} channel:plain-chat" } else { "" };
     let line = format!(
-        "[TDQ:NEXT] {} \u{00b7} lane {} \u{00b7} phase {}{} \u{00b7} hat:{} \u{00b7} lens:{}",
-        req, lane, phase, plan_part, hat, lens
+        "[TDQ:NEXT] {} \u{00b7} lane {} \u{00b7} phase {}{} \u{00b7} hat:{} \u{00b7} lens:{}{}",
+        req, lane, phase, plan_part, hat, lens, extra
     )
     .replace(['\r', '\n'], " ");
     RouteOutcome::Decided(HookDecision::inject(line, None))
@@ -667,7 +668,21 @@ mod tests {
             consult_out.contains("lens:security:appsec-auditor"),
             "{consult_out}"
         );
+        assert!(consult_out.contains("channel:plain-chat"), "{consult_out}");
         assert!(!consult_out.contains("\\n"), "must stay single-line: {consult_out}");
+
+        // Quick analyze lane -> also carries channel:plain-chat
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-2h","lane":"quick","phase":"analyze","domain_id":"code-build"}"#,
+        )
+        .unwrap();
+        let quick_out = match handle_session_start_v2(&p, &tmp, HostKind::Agy, true) {
+            RouteOutcome::Decided(dec) => dec.to_json_string(),
+            RouteOutcome::DelegatePython => panic!("unexpected delegation"),
+        };
+        assert!(quick_out.contains("phase quick_analyze"), "{quick_out}");
+        assert!(quick_out.contains("channel:plain-chat"), "{quick_out}");
 
         // Approved implement phase -> GON hat + finance-quant:quant-researcher lens
         fs::write(

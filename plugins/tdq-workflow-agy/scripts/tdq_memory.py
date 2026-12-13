@@ -822,6 +822,25 @@ def _harvest_key(prefix: str, text: str) -> str:
     return f"{prefix}-{slug or 'item'}"
 
 
+_INTERVIEW_SKIP_RAW_RE = re.compile(r"<!--\s*interview-skip\s*:", re.IGNORECASE)
+_ALLOW_R21_RAW_RE = re.compile(r"<!--\s*doc-lint:\s*allow\s+R21\b", re.IGNORECASE)
+
+
+def _brief_eligible_for_harvest(brief_text: str, brief_path: Path) -> bool:
+    """Reject exempt (`interview-skip`), `allow R21`-waived, or R21-failing Briefs from memory auto-harvest."""
+    if _INTERVIEW_SKIP_RAW_RE.search(brief_text) or _ALLOW_R21_RAW_RE.search(brief_text):
+        return False
+    try:
+        import doc_lint
+    except Exception:
+        return True
+    if doc_lint.brief_has_interview_skip(brief_text):
+        return False
+    if doc_lint.r21_loi(brief_text.splitlines(), str(brief_path), enforce_always=False):
+        return False
+    return True
+
+
 def _collect_settled_candidates(
     root: Path, slug: str
 ) -> tuple[str | None, list[tuple[str, str, str, str]]]:
@@ -844,12 +863,14 @@ def _collect_settled_candidates(
 
     brief_path = root / "docs" / "tdq" / "brief" / f"{slug}.md"
     if brief_path.is_file():
-        lines = _extract_markdown_sections(
-            brief_path.read_text(encoding="utf-8", errors="replace"),
-            ("Phạm vi đã chốt", "Hỏi đáp"),  # i18n-allow
-        )
-        for line in lines:
-            candidates.append((_harvest_key("brief", line), line, "decision", f"docs/tdq/brief/{slug}.md"))
+        brief_text = brief_path.read_text(encoding="utf-8", errors="replace")
+        if _brief_eligible_for_harvest(brief_text, brief_path):
+            lines = _extract_markdown_sections(
+                brief_text,
+                ("Phạm vi đã chốt", "Hỏi đáp"),  # i18n-allow
+            )
+            for line in lines:
+                candidates.append((_harvest_key("brief", line), line, "decision", f"docs/tdq/brief/{slug}.md"))
 
     arch_path = root / "docs" / "kien-truc.md"
     if arch_path.is_file():

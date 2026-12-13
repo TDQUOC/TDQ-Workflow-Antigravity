@@ -28,11 +28,11 @@ tdq_config = importlib.import_module("tdq_config")
 ISO_LOG_RE = re.compile(r"^\[20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[^\]]*\]\s+tdq_config:\s+")
 
 EXPECTED_SWARM_CONFIG: dict[str, Any] = {
-    "ask_on_open": True,
+    "ask_on_open": False,
     "ask_lanes": ["full"],
     "strict_opt_in": True,
     "role_models": {
-        "worker": "gemini-4-hydrogen-high",
+        "worker": "gemini-4-hydrogen-xhigh",
         "worker_complex": "gemini-4-hydrogen-xhigh",
         "explorer": "gemini-4-hydrogen-high",
         "integrator": "gemini-4-hydrogen-xhigh",
@@ -146,10 +146,10 @@ def test_resolve_swarm_config_and_role_model_defaults_and_aliases(
     assert swarm_cfg == EXPECTED_SWARM_CONFIG
 
     expected_aliases = {
-        "w": "gemini-4-hydrogen-high",
-        "worker": "gemini-4-hydrogen-high",
-        "implementer": "gemini-4-hydrogen-high",
-        "tdq-implementer": "gemini-4-hydrogen-high",
+        "w": "gemini-4-hydrogen-xhigh",
+        "worker": "gemini-4-hydrogen-xhigh",
+        "implementer": "gemini-4-hydrogen-xhigh",
+        "tdq-implementer": "gemini-4-hydrogen-xhigh",
         "worker-complex": "gemini-4-hydrogen-xhigh",
         "worker_complex": "gemini-4-hydrogen-xhigh",
         "tdq-explorer": "gemini-4-hydrogen-high",
@@ -166,8 +166,8 @@ def test_resolve_swarm_config_and_role_model_defaults_and_aliases(
         "redteam-reviewer": "inherit",
         "redteam_reviewer": "inherit",
         "reviewer": "inherit",
-        "unknown-role": "gemini-4-hydrogen-high",
-        "": "gemini-4-hydrogen-high",
+        "unknown-role": "gemini-4-hydrogen-xhigh",
+        "": "gemini-4-hydrogen-xhigh",
     }
     for alias, expected_model in expected_aliases.items():
         assert tdq_config.resolve_swarm_role_model(alias, cwd=tmp_path) == expected_model
@@ -262,14 +262,14 @@ def test_project_override_and_invalid_fallbacks(
     fallback_cfg = tdq_config.resolve_swarm_config(cwd=tmp_path)
     err = capsys.readouterr().err
     assert "WARN" in err
-    assert fallback_cfg["ask_on_open"] is True
+    assert fallback_cfg["ask_on_open"] is False
     assert fallback_cfg["strict_opt_in"] is True
     assert fallback_cfg["ask_lanes"] == ["full"]
-    assert fallback_cfg["role_models"]["worker"] == "gemini-4-hydrogen-high"
+    assert fallback_cfg["role_models"]["worker"] == "gemini-4-hydrogen-xhigh"
     assert fallback_cfg["role_models"]["qc_tester"] == "inherit"
     assert fallback_cfg["role_models"]["planner"] == "gemini-4-neon-xhigh"
     assert fallback_cfg["workspace_policy"] == EXPECTED_SWARM_CONFIG["workspace_policy"]
-    assert tdq_config.resolve_swarm_role_model("worker", cwd=tmp_path) == "gemini-4-hydrogen-high"
+    assert tdq_config.resolve_swarm_role_model("worker", cwd=tmp_path) == "gemini-4-hydrogen-xhigh"
     assert tdq_config.resolve_swarm_role_model("qc-tester", cwd=tmp_path) == "inherit"
 
     for bad_lanes in ("full", ["full", "   "], ["full", 123]):

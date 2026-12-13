@@ -178,7 +178,7 @@ class TestLoadDomainPacks(unittest.TestCase):
         self.assertEqual(packs["devops"]["preferred_lane"], "full")
         self.assertEqual(packs["designer"]["default_work_kind"], "investigate")
         self.assertTrue(packs["designer"]["escalate_on_code_edit"])
-        self.assertEqual(packs["designer"]["preferred_lane"], "quick")
+        self.assertEqual(packs["designer"]["preferred_lane"], "full")
         self.assertEqual(packs["cto"]["default_work_kind"], "investigate")
         self.assertTrue(packs["cto"]["escalate_on_code_edit"])
         self.assertEqual(packs["cto"]["default_muc_qc"], "full")

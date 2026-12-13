@@ -136,7 +136,11 @@ class TestState(unittest.TestCase):
         self.assertEqual(state["active_request"], "2026-08-04-0910-req-moi")
         self.assertEqual(state["lane"], "quick")
         self.assertEqual(state["previous_request"], "2026-08-04-0900-req-cu")
-        self.assertEqual(state["phase"], "idle")
+        self.assertEqual(state["phase"], "analyze")
+
+        rc_idle, _, _ = run_state_cli(self.cwd, "init", "2026-08-04-0915-req-idle", "full", "--phase", "idle")
+        self.assertEqual(rc_idle, 0)
+        self.assertEqual(read_state(self.cwd)["phase"], "idle")
         self.assertIsNone(state["spec_file"])
         self.assertIsNone(state["plan_file"])
         self.assertIsNone(state["implement_mode"])
