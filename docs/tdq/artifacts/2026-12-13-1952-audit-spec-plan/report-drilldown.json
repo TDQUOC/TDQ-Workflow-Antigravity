@@ -1,0 +1,260 @@
+{
+  "schema_version": 1,
+  "title": "Kiểm toán Hệ thống Spec & Plan (TDQ v2.6.1) và Kiến trúc Đề xuất TDQ SDD 2.0",
+  "request": "2026-12-13-1952-audit-spec-plan",
+  "evidence_kind": "working-tree",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "meta": {
+    "title": "Kiểm toán Hệ thống Spec & Plan (TDQ v2.6.1) và Kiến trúc Đề xuất TDQ SDD 2.0",
+    "request": "2026-12-13-1952-audit-spec-plan",
+    "reusable_node_ids": [
+      "flow-overview",
+      "mod-prompt-templates",
+      "mod-sdd-engine",
+      "mod-empirical-corpus",
+      "mod-sota-benchmark",
+      "mod-sdd-2-roadmap"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Tổng quan Kiểm toán Spec & Plan (v2.6.1) và Kiến trúc TDQ SDD 2.0",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "both",
+      "tech_stack": [
+        "Rust (tdq-dispatch)",
+        "Python 3",
+        "Markdown Rules & Templates",
+        "SDD 2025-2026 Standards",
+        "Archify Drilldown"
+      ],
+      "natural_explanation": {
+        "summary": "Kiểm toán toàn diện hệ thống Spec & Plan của TDQ v2.6.1 bằng Deep Research Swarm 4 hướng độc lập (mẫu tài liệu, động cơ cưỡng chế, dữ liệu lịch sử 221 Spec / 298 Plan và chuẩn SOTA 2025-2026). Kết quả phát hiện Nghịch lý Phình chữ (+151% từ Spec, +194% từ Plan nhưng 14/15 yêu cầu Deep gần nhất rớt QC vòng 1) cùng 4 lỗ hổng cưỡng chế CRITICAL và đề xuất lộ trình TDQ SDD 2.0 theo 3 đợt P0/P1/P2.",
+        "what_goes_where": "Liên kết 4 trụ cột kiểm toán (Mẫu & Luật, Động cơ Rust/Python, Dữ liệu thực nghiệm, Chuẩn SOTA 2025-2026) sang bản thiết kế mục tiêu TDQ SDD 2.0 (Living Delta-Anchored SDD).",
+        "why_it_exists": "Giúp ra quyết định nâng cấp hệ thống Spec & Plan dựa trên bằng chứng đo đạc thật thay vì cảm tính, tránh rơi vào bẫy thác nước bằng Markdown và vá dứt điểm các lỗ hổng cưỡng chế đang tồn tại.",
+        "edge_cases": [
+          "Toàn bộ phiên kiểm toán chạy chỉ đọc (0 file mã nguồn bị chỉnh sửa)",
+          "Mọi đề xuất SDD 2.0 đều tôn trọng trần AGENTS.md <= 2,500 B, references <= 3,500 token, 3 hook events / 5 entries và schema_version = 6",
+          "Dữ liệu telemetry v2 mang cờ partial đã được đối chứng chéo bằng thời gian treo tường không idle (N=143) và model_giay v1 (N=42)"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "20 file rules/skills/templates v2.6.1, mã nguồn Rust/Python enforcement, 221 Spec, 298 Plan, 271 Brief, 217 QC, 232 Report, 233 bản ghi timing.jsonl và 20 nguồn sơ cấp SOTA 2025-2026"
+        ],
+        "outputs": [
+          "Báo cáo nghiên cứu sâu (research), sổ nguồn sources.jsonl, sổ bằng chứng evidence.jsonl, báo cáo 2 vùng và sơ đồ tương tác Archify HTML"
+        ],
+        "side_effects": [
+          "Chỉ ghi tài liệu nghiên cứu và báo cáo trong docs/tdq/; giữ nguyên 100% mã nguồn sản phẩm"
+        ]
+      },
+      "sources": [
+        { "path": "skills/tdq-plan/references/plan-template.md", "line": 50, "end_line": 75 },
+        { "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs", "line": 3355, "end_line": 3399 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs", "line": 2291, "end_line": 2316 }
+      ],
+      "reused_by": ["flow-overview"],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "1. Mẫu & Luật",
+            "col": 0,
+            "lane": "main",
+            "summary": "Vỡ nhãn Chạm / Sinh ra: (0 file parsed), 7 mâu thuẫn nội bộ, lặp 3-7x, AGENTS.md chạm 98.1%.",
+            "target_node_id": "mod-prompt-templates"
+          },
+          {
+            "step_id": "st-2",
+            "label": "2. Động cơ SDD",
+            "col": 1,
+            "lane": "main",
+            "summary": "Hook V2 bỏ tick gate, state set giả mạo được, chuyển pha rỗng, archify_bo_qua tắt nhầm cổng Report.",
+            "target_node_id": "mod-sdd-engine"
+          },
+          {
+            "step_id": "st-3",
+            "label": "3. Dữ liệu Corpus",
+            "col": 2,
+            "lane": "main",
+            "summary": "Spec +151%, Plan +194% từ, Pre-code 37.2m > Code 28.4m, 14/15 rớt QC R1 (85.7% edge, 64.3% hygiene).",
+            "target_node_id": "mod-empirical-corpus"
+          },
+          {
+            "step_id": "st-4",
+            "label": "4. Chuẩn SOTA",
+            "col": 3,
+            "lane": "main",
+            "summary": "TDQ dẫn đầu 5 mảng nhưng thiếu OpenSpec Living Delta, EARS 5-mẫu ở Spec, Spec Ledger & PBT.",
+            "target_node_id": "mod-sota-benchmark"
+          },
+          {
+            "step_id": "st-5",
+            "label": "5. TDQ SDD 2.0",
+            "col": 4,
+            "lane": "main",
+            "summary": "Lộ trình P0 (vá ngay) -> P1 (Spec Ledger + EARS + cắt 35% lặp) -> P2 (Living Delta + PBT).",
+            "target_node_id": "mod-sdd-2-roadmap"
+          }
+        ],
+        "edges": [
+          { "from": "st-1", "to": "st-2" },
+          { "from": "st-2", "to": "st-3" },
+          { "from": "st-3", "to": "st-4" },
+          { "from": "st-4", "to": "st-5" }
+        ]
+      }
+    },
+    "mod-prompt-templates": {
+      "node_id": "mod-prompt-templates",
+      "title": "Trụ cột 1 — Mẫu Tài liệu, Quy tắc & Mâu thuẫn Nội bộ",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "before",
+      "tech_stack": ["Markdown Templates", "Token Budget", "Doc Lint"],
+      "natural_explanation": {
+        "summary": "Kiểm toán 20 file rule/skill/template (1,612 dòng, 153 KB) phát hiện lỗi vỡ nghiêm trọng nhất: plan-template.md dòng 61 dùng nhãn '- Chạm / Sinh ra:' trong khi toàn bộ 6 parser chỉ nhận 'Chạm:'/'Sinh ra:', khiến 10/10 task trên Plan 2026-12-13-1633 bị đọc ra 0 file và vô hiệu hóa ngầm R15-Full. Đồng thời phát hiện 7 mâu thuẫn luật (C1..C7) và trần ngân sách nghẽn nặng (AGENTS.md 98.1%, 9/14 refs > 80%).",
+        "what_goes_where": "skills/tdq-{spec,plan,deep,qc-report}/**, plugins/tdq-workflow-agy/rules/{AGENTS.md,domain-deep-workflow.md} và docs/tdq/token-budget.json.",
+        "why_it_exists": "Xác định nguyên nhân cấu trúc tạo ra lặp chữ 3-7x, ép nhồi dòng 1,200 ký tự và gây ra sai lệch giữa chỉ dẫn prompt với bộ kiểm tự động.",
+        "edge_cases": [
+          "domain-deep-workflow.md (5,621 B) nằm ngoài phạm vi kiểm tra của token_budget.py",
+          "Đặt Spec §1 trong Zone 1 buộc tác giả viết lại ranh giới kỹ thuật lần 2 trong §3"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["20 file rules/skills/templates và doc_lint.py"],
+        "outputs": ["Danh mục lỗi EV-P01..P03 và 7 mâu thuẫn C1..C7"]
+      },
+      "sources": [
+        { "path": "skills/tdq-plan/references/plan-template.md", "line": 50, "end_line": 76 },
+        { "path": "scripts/doc_lint.py", "line": 835, "end_line": 858 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "mod-sdd-engine": {
+      "node_id": "mod-sdd-engine",
+      "title": "Trụ cột 2 — Động cơ Cưỡng chế Rust & Python",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "before",
+      "tech_stack": ["Rust (tdq-dispatch)", "Python 3", "PreToolUse/Stop Hooks"],
+      "natural_explanation": {
+        "summary": "Đối chiếu toàn bộ đường kiểm soát của tdq-dispatch (Rust) và scripts/ (Python) chỉ ra 4 đứt gãy thực thi: (1) handle_edit_guard_v2 bỏ quên check_tick_gates, miễn trừ toàn bộ docs/ và bỏ chết rào vùng worktree Python; (2) tdq state set chỉ kiểm 12 khóa nên shell có thể tự gán spec_approved=true; (3) chuyển pha implement/qc/report không kiểm điều kiện khi tắt eval và --bo-qua-archify ở spec tắt nhầm cổng Report Archify ở idle; (4) approve spec/plan bỏ qua full doc_lint và --check-all/--pair.",
+        "what_goes_where": "hooks/rust/tdq-dispatch/src/{storage.rs,events/pre_tool_use.rs,events/stop_streak.rs,cli/state_cmd.rs,cli/team_cmd.rs,cli/doc_lint_cmd.rs} và scripts/{tdq_state.py,tdq_team.py,tdq_archify.py}.",
+        "why_it_exists": "Phân tách rạch ròi đâu là cưỡng chế thật (ops_section_sha256, Archify verify, chặn ask_question) và đâu là rạp hát hoặc lỗ hổng cần vá bằng mã O(1).",
+        "edge_cases": [
+          "Rust storage.rs thiếu spec_sha256 và spec_drifted so với Python tdq_state.py",
+          "stop_streak.rs tự cộng analyze_chat_turns ở mọi lượt Stop trong analyze"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Mã nguồn Rust hooks/CLI và Python scripts"],
+        "outputs": ["Bản đồ lỗ hổng EV-E01..E05 và thiết kế vá O(1) giữ nguyên 3 hook events"]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs", "line": 3355, "end_line": 3399 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs", "line": 2291, "end_line": 2316 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs", "line": 2467, "end_line": 2503 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs", "line": 2614, "end_line": 2659 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "mod-empirical-corpus": {
+      "node_id": "mod-empirical-corpus",
+      "title": "Trụ cột 3 — Dữ liệu Thực nghiệm (221 Specs / 298 Plans / 233 Timing)",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "before",
+      "tech_stack": ["Corpus Analytics", "Lexical Overlap", "Timing Telemetry"],
+      "natural_explanation": {
+        "summary": "Đo đạc lịch sử toàn kho chứng minh Nghịch lý Phình chữ: số từ Spec tăng +151% (2,018 -> 5,074) và Plan tăng +194% (1,645 -> 4,833), thời gian chuẩn bị trước code (37.2m, T12 47.8m) vượt thời gian code thật (28.4m), và 56.9% từ khóa nội dung lặp lại >= 2 lần dưới dạng diễn giải lại. Dù viết dài gần gấp 3, 14/15 yêu cầu Deep gần nhất (100% build) vẫn rớt QC vòng 1 — chủ yếu do lỗi ca góc hiểm/bảo mật (85.7%) và vệ sinh mirror/lint/.pyc (64.3%), cùng 38.5% lệch spec ngầm.",
+        "what_goes_where": "docs/tdq/{spec,plan,brief,qc,reports}/*.md và docs/tdq/timing.jsonl.",
+        "why_it_exists": "Chứng minh bằng số liệu thật rằng viết thêm văn xuôi không làm giảm lỗi QC, mà cần cắt lặp chữ và đầu tư vào kiểm chứng máy (edge invariants + pre-QC hygiene).",
+        "edge_cases": [
+          "3/14 lượt rớt QC R1 quên ghi task QC1.1 vào file Plan",
+          "Cỡ mẫu giai đoạn 2026-12-08..13 là N=4 full pairs nên luôn đối chứng kèm toàn bộ tháng 12 (N=13) và mẫu 15 Deep"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["221 Specs, 298 Plans, 271 Briefs, 217 QCs, 232 Reports, 233 timing.jsonl"],
+        "outputs": ["Bảng xu hướng 5 giai đoạn, ma trận lặp từ, kinh tế thời gian và phân bố nguyên nhân QC R1"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-13-1952-audit-spec-plan/shard-3-empirical-corpus.md", "line": 18, "end_line": 80 },
+        { "path": "docs/tdq/artifacts/2026-12-13-1952-audit-spec-plan/shard-3-empirical-corpus.md", "line": 141, "end_line": 237 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "mod-sota-benchmark": {
+      "node_id": "mod-sota-benchmark",
+      "title": "Trụ cột 4 — Đối chiếu Chuẩn SOTA SDD 2025-2026",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "both",
+      "tech_stack": ["ISO 29148", "EARS", "OpenSpec", "AWS Kiro PBT", "Anthropic Ledger"],
+      "natural_explanation": {
+        "summary": "Tổng hợp 24 nguồn sơ cấp và độc lập (ISO/IEC/IEEE 29148, EARS 2009, MADR v4, Oxide RFD, Adzic Manning 2011, C4, GitHub Spec Kit, AWS Kiro GA + PBT, OpenSpec + CodeMySpec 2026, Tessl + Snyk 2026, Anthropic feature_list.json, Böckeler, Thoughtworks Radar Vol. 33, Eberhardt, RedMonk). TDQ v2.6.1 vượt chuẩn ngành ở 5 mảng (Hook Rust O(1), Two-Hat + L0 + R20, static --check-all, Zone 1 + Archify BA, Master Registry) nhưng tụt lại ở 4 mảng: thiếu Living Delta Specs, EARS trễ và thiếu IF/WHILE, thiếu sổ cái test máy kiểm, và chép lặp Constitution.",
+        "what_goes_where": "docs/tdq/artifacts/2026-12-13-1952-audit-spec-plan/sources.jsonl và shard-4-sota-sdd.md.",
+        "why_it_exists": "Định vị chính xác những lợi thế cạnh tranh cần giữ vững của TDQ và chọn lọc đúng các chuẩn 2025-2026 đã chứng minh hiệu quả thực tế.",
+        "edge_cases": [
+          "Bác bỏ cả Spec-First dùng một lần lẫn Spec-as-Source biên dịch toàn bộ code",
+          "Giải quyết 4 căng thẳng SOTA (T1..T4) bằng mô hình lai Dual-Surface"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["24 nguồn sơ cấp và độc lập Tier 1-2 (sources.jsonl)"],
+        "outputs": ["Bảng so sánh 8 chiều TDQ vs 5 hệ thống SOTA và sổ mâu thuẫn T1..T4"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-13-1952-audit-spec-plan/shard-4-sota-sdd.md", "line": 10, "end_line": 90 },
+        { "path": "docs/tdq/artifacts/2026-12-13-1952-audit-spec-plan/sources.jsonl", "line": 1, "end_line": 24 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "mod-sdd-2-roadmap": {
+      "node_id": "mod-sdd-2-roadmap",
+      "title": "Kiến trúc Mục tiêu — TDQ SDD 2.0 (Living Delta-Anchored SDD)",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Living Delta Specs", "Spec Ledger JSON", "5-Pattern EARS", "Rust O(1) Scope Guard"],
+      "natural_explanation": {
+        "summary": "Kiến trúc 4 tầng TDQ SDD 2.0 triển khai theo 3 đợt: P0 (vá ngay lỗi Chạm / Sinh ra:, khóa 4 lỗ hổng Engine CRITICAL có bảo toàn quick/investigate và tick [~], khử 6 mâu thuẫn luật, thêm Pre-QC Hygiene Sweep) -> P1 (cắt 35% lặp chữ bằng Constitution IDs, đưa EARS 5 mẫu lên Spec §1c, ra mắt sổ cái .tdq-runtime/spec-ledger-<slug>.json kèm lệnh tdq verify và khóa Chạm: ở Hook + Merge) -> P2 (Living Behavioral Specs docs/tdq/specs/<cap>.md + tdq spec sync + PBT scaffolding + telemetry chống phình).",
+        "what_goes_where": "docs/tdq/research/2026-12-13-1952-audit-spec-plan.md mục 5 (giữ nguyên 100% bất biến AGENTS.md <= 2,500 B, references <= 3,500 token, 3 hook events / 5 entries, schema_version = 6).",
+        "why_it_exists": "Biến Spec từ tài liệu dùng một lần dài dòng thành hợp đồng sống gọn nhẹ, khóa thực thi bằng máy và giảm mạnh tỷ lệ rớt QC vòng 1.",
+        "edge_cases": [
+          "Khuyến nghị triển khai P0 (vá khẩn v2.6.2) -> P1 (v2.7.0) trước khi tự động hóa P2 (v2.8.0)",
+          "Mọi sổ cái máy nằm trong .tdq-runtime/ nên không phải nâng schema_version state.json"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Kết quả kiểm toán 4 trụ cột và 5 bất biến kiến trúc TDQ"],
+        "outputs": ["Lộ trình hành động P0/P1/P2 kèm KPI đo lường và đề xuất có căn cứ"]
+      },
+      "sources": [
+        { "path": "docs/tdq/research/2026-12-13-1952-audit-spec-plan.md", "line": 120, "end_line": 185 }
+      ],
+      "reused_by": ["flow-overview"]
+    }
+  }
+}

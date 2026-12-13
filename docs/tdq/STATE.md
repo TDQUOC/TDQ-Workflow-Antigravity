@@ -1,18 +1,18 @@
 # TDQ STATE (generated — do not hand-edit)
-Updated: 2026-12-13T18:24:38+07:00 · Project: /Users/tdq/Documents/TDQ-Workflow-Antigravity · schema 6
+Updated: 2026-12-13T20:28:20+07:00 · Project: /Users/tdq/Documents/TDQ-Workflow-Antigravity · schema 6
 
 | Field | Value |
 |---|---|
-| Request | 2026-12-13-1817-grounded-rec-v261 |
-| Work kind | build |
-| Lane | quick |
+| Request | 2026-12-13-1952-audit-spec-plan |
+| Work kind | investigate |
+| Lane | full |
 | Phase | idle |
 | Spec | (none) |
-| Plan | docs/tdq/plan/2026-12-13-1817-grounded-rec-v261.md — ⏳ awaiting approval |
-| Quick approval | ✔ approved |
+| Plan | (none) |
+| Quick approval | (not applicable) |
 | Doc language | vi |
 | Lean level | full |
-| QC level | full |
+| QC level | ultra |
 | Run mode | (not settled) |
 
 ## Where we are
