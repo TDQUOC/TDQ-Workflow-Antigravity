@@ -2684,7 +2684,7 @@ fn handle_ask_tool(
         let phase = ctx.state().map(effective_phase).unwrap_or("idle");
         log_ask_gate(phase, host, "deny_ui_disabled");
         return RouteOutcome::Decided(HookDecision::deny(
-            "[TDQ:CHAT-INTERVIEW] `ask_question` UI is disabled (interview.disable_ask_question_ui=true). Present questions directly in plain chat using an inline <agent-embed> Question Card Widget + compact Visual Markdown Cards (1 line Pro, 1 line Risk, 1 line Example; 0 Meta Qs) and stop your turn to wait for the user's reply.",
+            "[TDQ:CHAT-INTERVIEW] `ask_question` UI is disabled (interview.disable_ask_question_ui=true). Present questions directly in plain chat using Pure Visual Markdown Tables + Grounded Recommendation (1 line Pro, 1 line Risk, 1 line Example; 0 Meta Qs) and stop your turn to wait for the user's reply.",
         ));
     }
     if host == HostKind::Agy {
@@ -3340,16 +3340,187 @@ fn check_code_edit_gates(
     if let Some(deny) = check_p1_zero_downgrade_guard(workspace_root, sid, state) {
         return Some(deny);
     }
-    if matches!(phase, "analyze" | "spec" | "plan" | "mode") || cong_dang_cho(state).is_some() {
-        let gate = cong_dang_cho(state).unwrap_or(phase);
+    let gate_opt = crate::storage::cong_dang_cho_with_cwd(state, Some(workspace_root));
+    if matches!(phase, "analyze" | "spec" | "plan" | "mode") || gate_opt.is_some() {
+        let gate = gate_opt.unwrap_or(phase);
         return Some(deny_with_block(
             workspace_root,
             sid,
             "APPROVE",
-            &format!("{} approval pending before editing code in phase {}.", gate, phase),
+            &format!("{} approval pending (or drifted) before editing code in phase {}.", gate, phase),
         ));
     }
     None
+}
+
+fn same_state_doc_target(workspace_root: &Path, rel_target: &str, reg_rel: Option<&str>) -> bool {
+    let Some(reg) = reg_rel.map(str::trim).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let norm_reg = resolve_rel_in_project(reg, workspace_root)
+        .unwrap_or_else(|| reg.replace('\\', "/").trim_start_matches("./").to_string());
+    if cfg!(windows) || cfg!(target_os = "macos") {
+        rel_target.eq_ignore_ascii_case(&norm_reg)
+    } else {
+        rel_target == norm_reg
+    }
+}
+
+fn apply_edit_pairs(disk_text: &str, items: &[Value], old_key: &str, new_key: &str) -> Option<String> {
+    let mut updated = disk_text.to_string();
+    for item in items {
+        let tgt = item.get(old_key).and_then(Value::as_str)?;
+        let repl = item.get(new_key).and_then(Value::as_str)?;
+        if tgt.is_empty() || !updated.contains(tgt) {
+            return None;
+        }
+        updated = updated.replace(tgt, repl);
+    }
+    Some(updated)
+}
+
+fn simulate_proposed_doc_text(norm: &NormalizedToolCall, path: &Path) -> Option<Option<String>> {
+    for key in ["Content", "CodeContent", "content", "code_content"] {
+        if let Some(s) = norm.args.get(key).and_then(Value::as_str) {
+            return Some(Some(s.to_string()));
+        }
+    }
+    let disk_text = fs::read_to_string(path).ok()?;
+    if let Some(arr) = norm.args.get("Edits").and_then(Value::as_array) {
+        return Some(apply_edit_pairs(&disk_text, arr, "Target", "Replacement"));
+    }
+    if let Some(arr) = norm.args.get("ReplacementChunks").and_then(Value::as_array) {
+        return Some(apply_edit_pairs(&disk_text, arr, "TargetContent", "ReplacementContent"));
+    }
+    for (old_k, new_k) in [
+        ("Target", "Replacement"),
+        ("old_string", "new_string"),
+        ("TargetContent", "ReplacementContent"),
+    ] {
+        if let (Some(old), Some(new)) = (
+            norm.args.get(old_k).and_then(Value::as_str),
+            norm.args.get(new_k).and_then(Value::as_str),
+        ) {
+            if old.is_empty() || !disk_text.contains(old) {
+                return Some(None);
+            }
+            let replace_all = old_k == "Target"
+                || norm.args.get("replace_all").and_then(Value::as_bool) == Some(true)
+                || norm.args.get("AllowMultiple").and_then(Value::as_bool) == Some(true);
+            let out = if replace_all {
+                disk_text.replace(old, new)
+            } else {
+                disk_text.replacen(old, new, 1)
+            };
+            return Some(Some(out));
+        }
+    }
+    None
+}
+
+fn check_approved_plan_edit(
+    workspace_root: &Path,
+    sid: &str,
+    state: &TdqState,
+    norm: &NormalizedToolCall,
+    rel_target: &str,
+) -> Option<RouteOutcome> {
+    let plan_path = workspace_root.join(rel_target);
+    let disk_text = fs::read_to_string(&plan_path).unwrap_or_default();
+    let base_sha = state
+        .plan_sha256
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| crate::storage::canonical_plan_sha256_str(&disk_text));
+    match simulate_proposed_doc_text(norm, &plan_path) {
+        Some(Some(proposed)) => {
+            if crate::storage::canonical_plan_sha256_str(&proposed) != base_sha {
+                return Some(deny_with_block(
+                    workspace_root,
+                    sid,
+                    "APPROVE",
+                    "Approved plan_file structural content is locked (plan_approved=true); only task/DoD checkboxes and `## QC vòng N` sections may be updated.",
+                ));
+            }
+        }
+        Some(None) => {
+            return Some(deny_with_block(
+                workspace_root,
+                sid,
+                "APPROVE",
+                "Cannot verify approved plan_file edit preserves canonical plan hash; check Target matches plan text.",
+            ));
+        }
+        None => {
+            if !disk_text.is_empty() && crate::storage::canonical_plan_sha256_str(&disk_text) != base_sha {
+                return Some(deny_with_block(
+                    workspace_root,
+                    sid,
+                    "APPROVE",
+                    "Approved plan_file already drifted from canonical plan_sha256; re-approve plan before further edits.",
+                ));
+            }
+        }
+    }
+    None
+}
+
+fn check_approved_doc_mutation_guard(
+    workspace_root: &Path,
+    sid: &str,
+    state: &TdqState,
+    norm: &NormalizedToolCall,
+    rel_target: &str,
+) -> Option<RouteOutcome> {
+    if state.spec_approved == Some(true)
+        && same_state_doc_target(workspace_root, rel_target, state.spec_file.as_deref())
+    {
+        return Some(deny_with_block(
+            workspace_root,
+            sid,
+            "APPROVE",
+            "Approved spec_file is locked against silent edits (spec_approved=true). Record deviations with `tdq state lech add` or re-approve spec.",
+        ));
+    }
+    if state.plan_approved == Some(true)
+        && same_state_doc_target(workspace_root, rel_target, state.plan_file.as_deref())
+    {
+        return check_approved_plan_edit(workspace_root, sid, state, norm, rel_target);
+    }
+    None
+}
+
+fn apply_doc_code_and_tick_gates(
+    workspace_root: &Path,
+    norm: &NormalizedToolCall,
+    sid: &str,
+    state: &TdqState,
+    rel_target: &str,
+    allow_brain: bool,
+) -> RouteOutcome {
+    let phase = effective_phase(state);
+    let in_docs = rel_target.eq_ignore_ascii_case("docs") || rel_target.to_ascii_lowercase().starts_with("docs/");
+    if in_docs {
+        if let Some(deny) = check_approved_doc_mutation_guard(workspace_root, sid, state, norm, rel_target) {
+            return deny;
+        }
+    } else if !allow_brain {
+        if let Some(deny) = check_code_edit_gates(workspace_root, sid, state, phase) {
+            return deny;
+        }
+    }
+    if !allow_brain {
+        let code_sha = match check_tick_gates(workspace_root, sid, state, rel_target, in_docs) {
+            Err(deny_outcome) => return deny_outcome,
+            Ok(sha) => sha,
+        };
+        record_edit_observations(workspace_root, sid, state, rel_target, in_docs, code_sha);
+    }
+    if matches!(phase, "implement" | "qc") {
+        crate::storage::reset_stop_streak(workspace_root);
+    }
+    RouteOutcome::Decided(HookDecision::allow())
 }
 
 fn handle_edit_guard_v2(
@@ -3374,28 +3545,16 @@ fn handle_edit_guard_v2(
         return RouteOutcome::Decided(HookDecision::allow());
     };
     let active_req = state.active_request.as_deref().map(str::trim).unwrap_or("");
-    let phase = effective_phase(state);
-    if active_req.is_empty() || phase == "idle" {
+    if active_req.is_empty() || effective_phase(state) == "idle" {
         return RouteOutcome::Decided(HookDecision::allow());
     }
-    if let Some(role) = role_opt {
-        if let Some(outcome) = check_edit_role_scope(workspace_root, raw_target, role, active_req) {
-            return outcome;
-        }
+    if let Some(outcome) = role_opt.and_then(|r| check_edit_role_scope(workspace_root, raw_target, r, active_req)) {
+        return outcome;
     }
-    let in_docs = resolve_rel_in_project(raw_target, workspace_root)
-        .map(|r| r.eq_ignore_ascii_case("docs") || r.to_ascii_lowercase().starts_with("docs/"))
-        .unwrap_or(false);
+    let rel_target = resolve_rel_in_project(raw_target, workspace_root)
+        .unwrap_or_else(|| raw_target.replace('\\', "/").trim_start_matches("./").to_string());
     let allow_brain = is_agy_brain_artifact_target(raw_target, role_opt);
-    if !in_docs && !allow_brain {
-        if let Some(deny) = check_code_edit_gates(workspace_root, sid, state, phase) {
-            return deny;
-        }
-    }
-    if matches!(phase, "implement" | "qc") {
-        crate::storage::reset_stop_streak(workspace_root);
-    }
-    RouteOutcome::Decided(HookDecision::allow())
+    apply_doc_code_and_tick_gates(workspace_root, norm, sid, state, &rel_target, allow_brain)
 }
 
 fn check_shell_tier1_denies(
@@ -7576,8 +7735,18 @@ mod tests {
             RouteOutcome::DelegatePython => panic!("unexpected delegation"),
         }
 
-        // 2. Stop hook in analyze increments analyze_chat_turns and records last_analyze_stop_ts
-        let stop_p = HookPayload { conversation_id: Some("s-probes".to_string()), ..Default::default() };
+        // 2. Hollow Stop payload (no assistant/prompt marker) must NOT increment analyze_chat_turns;
+        //    real interactive Stop turn with response/prompt marker increments analyze_chat_turns.
+        let hollow_stop = HookPayload { conversation_id: Some("s-probes".to_string()), ..Default::default() };
+        assert!(matches!(
+            crate::events::stop_streak::handle_stop_streak_v2(&hollow_stop, &tmp, true),
+            RouteOutcome::Decided(_)
+        ));
+        assert_eq!(crate::storage::sum_analyze_chat_stats(&tmp, "2026-12-13-1633-demo").0, 0);
+
+        let stop_p = HookPayload::from_json_str(
+            r#"{"conversationId":"s-probes","last_assistant_message":"Presented options table."}"#,
+        );
         let stop_out = crate::events::stop_streak::handle_stop_streak_v2(&stop_p, &tmp, true);
         assert!(matches!(stop_out, RouteOutcome::Decided(_)));
         let (turns, _) = crate::storage::sum_analyze_chat_stats(&tmp, "2026-12-13-1633-demo");

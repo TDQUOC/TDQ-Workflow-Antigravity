@@ -66,6 +66,11 @@ const IGNORED_PROJ_PREFIXES: &[&str] = &[
 ];
 const MINI_SPEC_OTHER_KEYS: &[&str] = &[
     "chạm:",
+    "chạm / sinh ra:",
+    "chạm/sinh ra:",
+    "cham:",
+    "cham / sinh ra:",
+    "cham/sinh ra:",
     "cần:",
     "dùng:",
     "tham chiếu:",
@@ -260,8 +265,8 @@ fn line_indent(line: &str) -> usize {
 }
 
 fn classify_section(body: &str) -> &'static str {
-    let low = body.trim().trim_start_matches('*').to_lowercase();
-    if low.starts_with("chạm:") || low.starts_with("cham:") {
+    let low = body.trim().replace("**", "").to_lowercase();
+    if crate::cli::doc_lint_cmd::is_cham_label(&low) {
         "cham"
     } else if low.starts_with("tham chiếu:") || low.starts_with("tham chieu:") {
         "tham_chieu"

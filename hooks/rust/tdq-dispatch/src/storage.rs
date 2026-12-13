@@ -27,13 +27,23 @@ pub struct TdqState {
     pub muc_qc: Option<String>,
     pub loai_request: Option<String>,
     pub spec_file: Option<String>,
+    #[serde(default)]
+    pub spec_sha256: Option<String>,
+    #[serde(default)]
+    pub spec_drifted: Option<bool>,
     pub plan_file: Option<String>,
+    #[serde(default)]
+    pub plan_sha256: Option<String>,
     pub implement_mode: Option<String>,
     pub implement_pause: Option<Value>,
     pub doc_lang: Option<String>,
     pub work_kind: Option<String>,
     pub domain_id: Option<String>,
     pub downgrade_locked: Option<bool>,
+    #[serde(default)]
+    pub archify_bo_qua: Option<Value>,
+    #[serde(default)]
+    pub eval_enabled: Option<Value>,
     pub plan_descriptor: Option<Value>,
     pub quick_descriptor: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -127,29 +137,209 @@ pub fn effective_phase(state: &TdqState) -> &str {
     }
 }
 
-/// Return the missing approval gate for the active lane, mirroring `tdq_state.cong_dang_cho`.
-pub fn cong_dang_cho(state: &TdqState) -> Option<&'static str> {
-    let lane = state.lane.as_deref();
-    match lane {
-        Some("quick") => {
-            if state.quick_approved != Some(true) {
-                Some("quick")
-            } else {
-                None
+/// Hash document content starting at the first `## ` heading (matching `sha256_noi_dung`).
+pub fn sha256_noi_dung_str(raw: &str) -> String {
+    let norm = raw.replace("\r\n", "\n");
+    let mut offset = 0usize;
+    let mut found = false;
+    for line in norm.split_inclusive('\n') {
+        if line.starts_with("## ") {
+            found = true;
+            break;
+        }
+        offset += line.len();
+    }
+    let slice = if found { &norm.as_bytes()[offset..] } else { norm.as_bytes() };
+    format!("{:x}", Sha256::digest(slice))
+}
+
+/// Return true when a non-fenced heading starts a `## QC vòng <N>` / `## QC round <N>` block.
+pub fn is_qc_round_heading(line: &str) -> bool {
+    let Some(rest) = line.strip_prefix("## ") else {
+        return false;
+    };
+    let lower = rest.trim_start().to_lowercase();
+    let Some(after_qc) = lower.strip_prefix("qc") else {
+        return false;
+    };
+    if !after_qc.starts_with(char::is_whitespace) {
+        return false;
+    }
+    let after_sp = after_qc.trim_start();
+    for kw in ["vòng", "vong", "round"] {
+        if let Some(after_kw) = after_sp.strip_prefix(kw) {
+            if after_kw.starts_with(char::is_whitespace) {
+                let tail = after_kw.trim_start();
+                let digits = tail.bytes().take_while(|b| b.is_ascii_digit()).count();
+                if digits > 0 {
+                    let next = tail[digits..].chars().next();
+                    return next.is_none_or(|c| !c.is_alphanumeric());
+                }
             }
         }
+    }
+    false
+}
+
+fn normalize_plan_checkbox_line(line: &str) -> String {
+    let trimmed = line.trim_start_matches([' ', '\t']);
+    let indent_len = line.len() - trimmed.len();
+    let indent = &line[..indent_len];
+    let Some(after_bullet) = trimmed
+        .strip_prefix("- ")
+        .or_else(|| trimmed.strip_prefix("* "))
+    else {
+        return line.to_string();
+    };
+    let bullet_char = &trimmed[..2];
+    let after_ws = after_bullet.trim_start_matches([' ', '\t']);
+    let bytes = after_ws.as_bytes();
+    if bytes.len() >= 3
+        && bytes[0] == b'['
+        && matches!(bytes[1], b' ' | b'~' | b'x' | b'X' | b'>')
+        && bytes[2] == b']'
+        && (bytes.len() == 3 || matches!(bytes[3], b' ' | b'\t'))
+    {
+        return format!("{}{}[.]{}", indent, bullet_char, &after_ws[3..]);
+    }
+    line.to_string()
+}
+
+fn step_fence_state(fence: Option<char>, line: &str) -> (Option<char>, bool) {
+    let trimmed = line.trim_start();
+    let marker = if trimmed.starts_with("```") {
+        Some('`')
+    } else if trimmed.starts_with("~~~") {
+        Some('~')
+    } else {
+        None
+    };
+    match (fence, marker) {
+        (None, Some(ch)) => (Some(ch), true),
+        (Some(prev), Some(ch)) if prev == ch => (None, true),
+        (prev, _) => (prev, prev.is_some()),
+    }
+}
+
+fn collapse_canonical_lines(kept: Vec<(String, bool)>) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut prev_blank = false;
+    for (line, in_fence) in kept {
+        if !in_fence && line.trim().is_empty() {
+            if !out.is_empty() && !prev_blank {
+                out.push(String::new());
+            }
+            prev_blank = true;
+            continue;
+        }
+        prev_blank = false;
+        out.push(line);
+    }
+    while out.last().is_some_and(|l| l.trim().is_empty()) {
+        out.pop();
+    }
+    if out.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", out.join("\n"))
+    }
+}
+
+/// Canonical plan SHA-256 normalizing checkbox states (`[.]`) and stripping `## QC vòng <N>` blocks.
+pub fn canonical_plan_sha256_str(raw: &str) -> String {
+    let norm = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let lines: Vec<&str> = norm.lines().collect();
+    let start = lines.iter().position(|l| l.starts_with("## ")).unwrap_or(0);
+    let mut kept: Vec<(String, bool)> = Vec::new();
+    let mut fence: Option<char> = None;
+    let mut skipping_qc = false;
+    for &line in &lines[start..] {
+        let (next_fence, in_fence) = step_fence_state(fence, line);
+        let toggled = next_fence != fence;
+        fence = next_fence;
+        if !in_fence && !toggled && line.starts_with("## ") {
+            skipping_qc = is_qc_round_heading(line);
+        }
+        if skipping_qc {
+            continue;
+        }
+        let body = if in_fence || toggled {
+            line.to_string()
+        } else {
+            normalize_plan_checkbox_line(line)
+        };
+        kept.push((body, in_fence || toggled));
+    }
+    let canonical = collapse_canonical_lines(kept);
+    format!("{:x}", Sha256::digest(canonical.as_bytes()))
+}
+
+/// Compute `canonical_plan_sha256_str` from a plan file on disk.
+pub fn canonical_plan_sha256(path: &Path) -> std::io::Result<String> {
+    let raw = fs::read_to_string(path)?;
+    Ok(canonical_plan_sha256_str(&raw))
+}
+
+fn resolve_state_doc_path(workspace_root: &Path, rel: &str) -> PathBuf {
+    let p = Path::new(rel);
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        workspace_root.join(p)
+    }
+}
+
+/// Return true when approved spec content on disk drifted from stored `spec_sha256`.
+pub fn is_spec_drifted(state: &TdqState, workspace_root: Option<&Path>) -> bool {
+    if state.spec_drifted == Some(true) {
+        return true;
+    }
+    if state.spec_approved != Some(true) {
+        return false;
+    }
+    let (Some(root), Some(rel), Some(sha)) = (
+        workspace_root,
+        state.spec_file.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+        state.spec_sha256.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+    ) else {
+        return false;
+    };
+    let path = resolve_state_doc_path(root, rel);
+    fs::read_to_string(&path)
+        .map(|txt| sha256_noi_dung_str(&txt) != sha)
+        .unwrap_or(true)
+}
+
+/// Return true when approved plan structure on disk drifted from canonical `plan_sha256`.
+pub fn is_plan_drifted(state: &TdqState, workspace_root: Option<&Path>) -> bool {
+    if state.plan_approved != Some(true) {
+        return false;
+    }
+    let (Some(root), Some(rel), Some(sha)) = (
+        workspace_root,
+        state.plan_file.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+        state.plan_sha256.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+    ) else {
+        return false;
+    };
+    let path = resolve_state_doc_path(root, rel);
+    canonical_plan_sha256(&path)
+        .map(|actual| actual != sha)
+        .unwrap_or(true)
+}
+
+/// Return missing or drifted approval gate, checking disk hashes when `workspace_root` is given.
+pub fn cong_dang_cho_with_cwd(state: &TdqState, workspace_root: Option<&Path>) -> Option<&'static str> {
+    let lane = state.lane.as_deref();
+    match lane {
+        Some("quick") => (state.quick_approved != Some(true)).then_some("quick"),
         Some("full") => {
-            if state.spec_approved != Some(true) {
+            if state.spec_approved != Some(true) || is_spec_drifted(state, workspace_root) {
                 Some("spec")
-            } else if state.plan_approved != Some(true) {
+            } else if state.plan_approved != Some(true) || is_plan_drifted(state, workspace_root) {
                 Some("plan")
             } else if effective_phase(state) == "mode"
-                && state
-                    .implement_mode
-                    .as_deref()
-                    .map(str::trim)
-                    .unwrap_or("")
-                    .is_empty()
+                && state.implement_mode.as_deref().map(str::trim).unwrap_or("").is_empty()
             {
                 Some("mode")
             } else {
@@ -157,9 +347,9 @@ pub fn cong_dang_cho(state: &TdqState) -> Option<&'static str> {
             }
         }
         _ => {
-            if state.spec_approved != Some(true) {
+            if state.spec_approved != Some(true) || is_spec_drifted(state, workspace_root) {
                 Some("spec")
-            } else if state.plan_approved != Some(true) {
+            } else if state.plan_approved != Some(true) || is_plan_drifted(state, workspace_root) {
                 Some("plan")
             } else if state.quick_approved != Some(true) {
                 Some("quick")
@@ -168,6 +358,11 @@ pub fn cong_dang_cho(state: &TdqState) -> Option<&'static str> {
             }
         }
     }
+}
+
+/// Return the missing approval gate for the active lane, mirroring `tdq_state.cong_dang_cho`.
+pub fn cong_dang_cho(state: &TdqState) -> Option<&'static str> {
+    cong_dang_cho_with_cwd(state, None)
 }
 
 /// Compute canonical runtime directory (`docs/tdq/.tdq-runtime/`) without creating it on disk.

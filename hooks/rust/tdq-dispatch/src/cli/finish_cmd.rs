@@ -204,6 +204,8 @@ struct FinishArgs {
     dry_run: bool,
     verbose: bool,
     skip_lint: bool,
+    pre_qc: bool,
+    want_json: bool,
     print_urls: bool,
     no_start: bool,
     cwd: Option<String>,
@@ -212,7 +214,7 @@ struct FinishArgs {
 fn help_text() -> &'static str {
     "usage: tdq finish [-h] [--phase PHASE] [--log SUMMARY]\n\
      \x20                 [--files [FILES ...]] [--dry-run] [--verbose] [--skip-lint]\n\
-     \x20                 [--urls] [--no-urls] [--no-start]\n\n\
+     \x20                 [--pre-qc] [--json] [--urls] [--no-urls] [--no-start]\n\n\
      End-of-turn bookkeeping: token lock -> lint -> working log -> timing -> phase -> archify -> graphify."
 }
 
@@ -265,6 +267,8 @@ fn parse_finish_args(args: &[String]) -> Result<Option<FinishArgs>, i32> {
         if cur == "--dry-run" { parsed.dry_run = true; i += 1; }
         else if cur == "--verbose" || cur == "-v" { parsed.verbose = true; i += 1; }
         else if cur == "--skip-lint" { parsed.skip_lint = true; i += 1; }
+        else if cur == "--pre-qc" { parsed.pre_qc = true; i += 1; }
+        else if cur == "--json" { parsed.want_json = true; i += 1; }
         else if cur == "--urls" || cur == "--print-urls" { parsed.print_urls = true; i += 1; }
         else if cur == "--no-urls" { parsed.print_urls = false; i += 1; }
         else if cur == "--no-start" { parsed.no_start = true; i += 1; }
@@ -1196,6 +1200,235 @@ fn execute_finish_pipeline(
     if failed.is_empty() { 0 } else { 1 }
 }
 
+fn clean_pyc_tree(dir: &Path, files_removed: &mut usize, dirs_removed: &mut usize) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&p) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            if p.file_name().and_then(|n| n.to_str()) == Some("__pycache__") {
+                clean_pyc_tree(&p, files_removed, dirs_removed);
+                if fs::remove_dir_all(&p).is_ok() {
+                    *dirs_removed += 1;
+                }
+            } else {
+                clean_pyc_tree(&p, files_removed, dirs_removed);
+            }
+        } else if meta.is_file()
+            && p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "pyc" | "pyo"))
+            && fs::remove_file(&p).is_ok()
+        {
+            *files_removed += 1;
+        }
+    }
+}
+
+fn pre_qc_clean_pyc(project: &Path) -> (usize, usize) {
+    let (mut files_removed, mut dirs_removed) = (0usize, 0usize);
+    for rel in ["scripts", "tools", "tests", "plugins/tdq-workflow-agy"] {
+        let dir = project.join(rel);
+        if dir.is_dir() {
+            clean_pyc_tree(&dir, &mut files_removed, &mut dirs_removed);
+        }
+    }
+    (files_removed, dirs_removed)
+}
+
+fn pre_qc_check_token_budget(project: &Path, errors: &mut Vec<String>) -> bool {
+    let skills_dir = project.join("skills");
+    if !skills_dir.is_dir() {
+        return true;
+    }
+    let has_md = collect_md_in_dir(&skills_dir);
+    if has_md.is_empty() {
+        return true;
+    }
+    let root_s = project.to_string_lossy().into_owned();
+    let (rc, out, err) = capture_stdio(|| {
+        scanners::run_budget_cmd(&["--kiem".into(), "--goc".into(), root_s], project)
+    });
+    if rc != 0 {
+        for ln in out.lines().chain(err.lines()).map(str::trim).filter(|l| !l.is_empty()) {
+            errors.push(format!("token-budget: {}", ln));
+        }
+        return false;
+    }
+    let primary = project.join("docs/tdq/token-budget.json");
+    if let Ok(base) = fs::read_to_string(&primary) {
+        let base_lf = base.replace("\r\n", "\n");
+        for mirror_rel in ["scripts/defaults/token-budget.json", "plugins/tdq-workflow-agy/scripts/defaults/token-budget.json"] {
+            let mp = project.join(mirror_rel);
+            if mp.is_file() {
+                let m_lf = fs::read_to_string(&mp).unwrap_or_default().replace("\r\n", "\n");
+                if m_lf != base_lf {
+                    errors.push(format!("token-budget mirror mismatch: {} differs from docs/tdq/token-budget.json", mirror_rel));
+                }
+            }
+        }
+    }
+    errors.is_empty()
+}
+
+fn collect_md_in_dir(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            out.extend(collect_md_in_dir(&p));
+        } else if p.is_file() && p.extension().and_then(|e| e.to_str()) == Some("md") {
+            out.push(p);
+        }
+    }
+    out.sort();
+    out
+}
+
+fn pre_qc_check_r5_r17(project: &Path, errors: &mut Vec<String>) -> bool {
+    let mut md_files = Vec::new();
+    for rel in ["skills", "rules", "plugins/tdq-workflow-agy/rules"] {
+        let d = project.join(rel);
+        if d.is_dir() {
+            md_files.extend(collect_md_in_dir(&d));
+        }
+    }
+    if md_files.is_empty() {
+        return true;
+    }
+    let (_, diags) = doc_lint_cmd::lint_files_in_memory(&md_files, project);
+    let mut ok = true;
+    for d in diags {
+        if d.contains("[R5]") || d.contains("[R17]") {
+            errors.push(d);
+            ok = false;
+        }
+    }
+    ok
+}
+
+fn pre_qc_check_i18n(project: &Path, errors: &mut Vec<String>) -> bool {
+    let targets: Vec<String> = ["skills", "rules", "plugins/tdq-workflow-agy/rules"]
+        .iter()
+        .map(|r| project.join(r))
+        .filter(|p| p.is_dir())
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    if targets.is_empty() {
+        return true;
+    }
+    let (rc, out, err) = capture_stdio(|| scanners::run_i18n_check(&targets, project));
+    if rc == 0 {
+        return true;
+    }
+    if rc == DELEGATE_EXIT {
+        if let Some(script) = passthrough::resolve_script_path("i18n_check.py", project) {
+            if let Ok(o) = Command::new("python3").arg("-B").arg(script).args(&targets).output() {
+                if o.status.success() {
+                    return true;
+                }
+                for ln in String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.trim().is_empty()) {
+                    errors.push(format!("i18n: {}", ln));
+                }
+                return false;
+            }
+        }
+    }
+    for ln in out.lines().chain(err.lines()).map(str::trim).filter(|l| !l.is_empty()) {
+        if !ln.contains("Vietnamese line(s) in") {
+            errors.push(format!("i18n: {}", ln));
+        }
+    }
+    false
+}
+
+fn check_crlf_dir(dir: &Path, errors: &mut Vec<String>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if p.is_dir() {
+            if !matches!(name, "__pycache__" | ".git" | ".tdq-worktrees") {
+                check_crlf_dir(&p, errors);
+            }
+            continue;
+        }
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if matches!(ext, "md" | "py" | "json" | "txt" | "sh")
+            && fs::read(&p).is_ok_and(|b| b.windows(2).any(|w| w == b"\r\n"))
+        {
+            errors.push(format!("crlf: {}", p.display()));
+        }
+    }
+}
+
+fn pre_qc_check_crlf(project: &Path, errors: &mut Vec<String>) -> bool {
+    let before = errors.len();
+    for rel in ["skills", "rules", "plugins/tdq-workflow-agy/rules", "scripts"] {
+        let d = project.join(rel);
+        if d.is_dir() {
+            check_crlf_dir(&d, errors);
+        }
+    }
+    errors.len() == before
+}
+
+fn execute_pre_qc(project: &Path, want_json: bool) -> i32 {
+    let (cleaned_pyc, cleaned_dirs) = pre_qc_clean_pyc(project);
+    let mut errors = Vec::new();
+    let budget_ok = pre_qc_check_token_budget(project, &mut errors);
+    let lint_ok = pre_qc_check_r5_r17(project, &mut errors);
+    let i18n_ok = pre_qc_check_i18n(project, &mut errors);
+    let crlf_ok = pre_qc_check_crlf(project, &mut errors);
+    let ok = errors.is_empty();
+    if want_json {
+        println!(
+            "{}",
+            json!({
+                "ok": ok,
+                "cleaned_pyc": cleaned_pyc,
+                "cleaned_pycache_dirs": cleaned_dirs,
+                "checks": {
+                    "pyc": true,
+                    "token_budget": budget_ok,
+                    "r5_r17": lint_ok,
+                    "i18n": i18n_ok,
+                    "crlf": crlf_ok
+                },
+                "errors": errors,
+            })
+        );
+    } else {
+        let mark = if ok { "✓" } else { "✗" };
+        println!(
+            "{} pre-qc: pyc_cleaned={} budget={} r5_r17={} i18n={} crlf={}",
+            mark,
+            cleaned_pyc,
+            if budget_ok { "ok" } else { "fail" },
+            if lint_ok { "ok" } else { "fail" },
+            if i18n_ok { "ok" } else { "fail" },
+            if crlf_ok { "ok" } else { "fail" },
+        );
+        for err in &errors {
+            println!("  - {}", err);
+        }
+    }
+    finish_log(&format!("pre-qc · ok={} · pyc={} · errors={}", ok, cleaned_pyc, errors.len()));
+    if ok { 0 } else { 1 }
+}
+
 /// Execute `tdq finish ...` end-of-turn bookkeeping purely in-process in Rust.
 pub fn run_finish_cmd(args: &[String], default_root: &Path) -> i32 {
     let parsed = match parse_finish_args(args) {
@@ -1204,6 +1437,9 @@ pub fn run_finish_cmd(args: &[String], default_root: &Path) -> i32 {
         Err(rc) => return rc,
     };
     let project = resolve_project_root(parsed.cwd.as_deref(), default_root);
+    if parsed.pre_qc {
+        return execute_pre_qc(&project, parsed.want_json);
+    }
     let files: Vec<PathBuf> = match &parsed.files {
         Some(raw_list) => raw_list.iter().map(|f| lexical_abs(&project, f)).collect(),
         None => changed_files_from_git(&project),
@@ -1275,6 +1511,14 @@ mod tests {
     fn test_lint_failure_does_not_block_worklog_or_phase() {
         let tmp = mk_tmp("fail_no_block");
         init_state(&tmp);
+        // P0 M2 gates build->qc without plan_approved; investigate legitimately enters qc directly.
+        assert_eq!(
+            state_cmd::run_state_cmd(
+                &["--cwd".into(), tmp.to_string_lossy().into_owned(), "set".into(), "work_kind=investigate".into()],
+                &tmp,
+            ),
+            0
+        );
         let bad_md = tmp.join("docs").join("bad.md");
         fs::write(
             &bad_md,

@@ -1407,8 +1407,8 @@ fn legacy_r15(doc: &Doc, out: &mut Vec<String>) {
     }
     for (task_idx, indented) in tasks {
         let has_code = indented.iter().any(|l| {
-            let low = l.to_lowercase();
-            (low.contains("chạm:") || low.contains("cham:"))
+            let clean = l.trim_start().trim_start_matches(['-', '*']).replace("**", "").trim().to_lowercase();
+            (is_cham_label(&clean) || clean.contains("chạm:") || clean.contains("cham:"))
                 && path_re.find_iter(l).any(|m| is_product_source_path(m.as_str()))
         });
         let has_logic = indented
@@ -1482,6 +1482,42 @@ fn line_indent(line: &str) -> usize {
         .sum()
 }
 
+/// Return true when a lowered bullet label matches `chạm:` or `chạm / sinh ra:`.
+pub(crate) fn is_cham_label(clean_lower: &str) -> bool {
+    for prefix in ["chạm", "cham"] {
+        if let Some(after) = clean_lower.strip_prefix(prefix) {
+            let rest = after.trim_start();
+            if rest.starts_with(':') {
+                return true;
+            }
+            if let Some(after_slash) = rest.strip_prefix('/') {
+                let sub = after_slash.trim_start();
+                if let Some(after_sinh) = sub.strip_prefix("sinh ra") {
+                    if after_sinh.trim_start().starts_with(':') {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn has_cham_marker(body_norm: &str) -> bool {
+    if body_norm.contains("chạm:") || body_norm.contains("cham:") {
+        return true;
+    }
+    body_norm.lines().any(|ln| {
+        let trimmed = ln.trim_start();
+        let no_bullet = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+            .unwrap_or(trimmed)
+            .trim();
+        is_cham_label(no_bullet)
+    })
+}
+
 fn cham_paths(body: &[(usize, &str)]) -> Vec<String> {
     static RE_LIST: OnceLock<Regex> = OnceLock::new();
     let list_re = re_slot(&RE_LIST, r"^\s*[-*]\s*");
@@ -1498,7 +1534,7 @@ fn cham_paths(body: &[(usize, &str)]) -> Vec<String> {
             .replace("**", "")
             .trim()
             .to_lowercase();
-        if clean.starts_with("chạm:") || clean.starts_with("cham:") {
+        if is_cham_label(&clean) {
             in_cham = true;
             cham_indent = indent;
             if let Some((_, tail)) = line.split_once(':') {
@@ -1785,7 +1821,7 @@ fn check_r15_compact(doc: &Doc, task: &PlanTask<'_>, body_norm: &str, out: &mut 
     static RE_LOGIC: OnceLock<Regex> = OnceLock::new();
     let logic_re = re_slot(&RE_LOGIC, r"(?im)^\s*[-*]\s*(?:\*\*)?logic\b");
     let mut miss = Vec::new();
-    if !["chạm:", "cham:", "sinh ra:"].iter().any(|k| body_norm.contains(k)) { miss.push("Chạm/Sinh ra"); }
+    if !has_cham_marker(body_norm) && !body_norm.contains("sinh ra:") { miss.push("Chạm/Sinh ra"); }
     if !["vị trí neo:", "vi tri neo:", "neo & công cụ:", "quy luật:", "quy luat:"].iter().any(|k| body_norm.contains(k)) { miss.push("Vị trí neo/Quy luật"); }
     if !["trước → sau:", "trước -> sau:", "truoc -> sau:"].iter().any(|k| body_norm.contains(k)) { miss.push("Trước → Sau"); }
     if !logic_re.is_match(body_norm) { miss.push("Logic"); }
@@ -1802,7 +1838,7 @@ fn check_r15_full(doc: &Doc, task: &PlanTask<'_>, body_norm: &str, out: &mut Vec
     let mut miss = Vec::new();
     if !re_slot(&RE_REQ, r"(?i)(?:^|\s|[-*])(?:\*\*)?req(?:\*\*)?\s*:").is_match(body_norm) { miss.push("Req"); }
     if !["ngoài phạm vi:", "ngoai pham vi:", "giữ nguyên"].iter().any(|k| body_norm.contains(k)) { miss.push("Ngoài phạm vi/GIỮ NGUYÊN"); }
-    if !body_norm.contains("chạm:") && !body_norm.contains("cham:") { miss.push("Chạm"); }
+    if !has_cham_marker(body_norm) { miss.push("Chạm"); }
     if !["neo & công cụ:", "vị trí neo:", "vi tri neo:"].iter().any(|k| body_norm.contains(k)) { miss.push("Neo & Công cụ/Vị trí neo"); }
     if !["trước → sau:", "trước -> sau:", "truoc -> sau:"].iter().any(|k| body_norm.contains(k)) { miss.push("Trước → Sau"); }
     if !body_norm.contains("tiêu chí chấp nhận") && !re_slot(&RE_EARS, r"\bears\b").is_match(body_norm) { miss.push("Tiêu chí chấp nhận/EARS"); }

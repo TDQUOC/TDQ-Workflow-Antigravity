@@ -189,9 +189,24 @@ def _line_indent(line):
     return len(prefix.expandtabs(4))
 
 
+def _is_cham_label(clean_lower):
+    """Return True when a lowered bullet starts with `chạm:` or `chạm / sinh ra:`."""  # i18n-allow
+    for prefix in ("chạm", "cham"):  # i18n-allow
+        if not clean_lower.startswith(prefix):
+            continue
+        rest = clean_lower[len(prefix):].lstrip()
+        if rest.startswith(":"):
+            return True
+        if rest.startswith("/"):
+            sub = rest[1:].lstrip()
+            if sub.startswith("sinh ra") and sub[len("sinh ra"):].lstrip().startswith(":"):
+                return True
+    return False
+
+
 def _classify_section(body):
-    low = body.strip().lstrip("*").lower()
-    if low.startswith(("chạm:", "cham:")):  # i18n-allow
+    low = body.strip().replace("**", "").lower()
+    if _is_cham_label(low):  # i18n-allow
         return "cham"
     if low.startswith(("tham chiếu:", "tham chieu:")):  # i18n-allow
         return "tham_chieu"
@@ -4047,7 +4062,8 @@ def suggest_escalation(project, slug, task_id, max_retries=None):
 
 
 _MINI_SPEC_OTHER_KEYS = (
-    "chạm:", "cần:", "dùng:", "tham chiếu:", "giao tiếp:",
+    "chạm:", "chạm / sinh ra:", "chạm/sinh ra:", "cham:", "cham / sinh ra:", "cham/sinh ra:",  # i18n-allow
+    "cần:", "dùng:", "tham chiếu:", "giao tiếp:",
     "neo & công cụ:", "trước → sau:", "sinh ra:", "tiến độ inline:",
 )
 

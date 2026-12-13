@@ -209,14 +209,14 @@ fn phase_action_and_cmd(state: &TdqState, pkey: &str) -> (&'static str, &'static
             "spec" => ("Write investigation spec (Work kind: investigate, skip 2b & Archify preview), STOP for approval", "python3 scripts/tdq_state.py approve spec --by \"<the user's sentence verbatim>\"", "spec_approved = true"),
             "plan" => ("Write investigation plan (Tier 0 SAS or no_worktree shards, ask main|subagent), STOP", "python3 scripts/tdq_state.py approve plan --mode <main|subagent> --by \"<verbatim>\"", "plan_approved = true"),
             "implement" => ("Investigate via Shard+Merge, checkpoint on Weighted Burden, draft report", "python3 scripts/tdq_state.py set phase=qc", "All tasks [x], evidence merged, report draft ready"),
-            "quick_analyze" => ("Record 2-3 hypotheses in brief and write mini-plan (<=65L)", "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"", "Hypotheses and mini-plan <=65L ready"),
-            "quick" => ("Mini-plan (<=65L) -> approve quick -> investigate & draft -> QC-I1..I4", "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"", "quick_approved, log, QC-I1..I4 PASS, phase=report"),
+            "quick_analyze" => ("Record 2-3 hypotheses in brief and write mini-plan (<=60L, tol 65L)", "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"", "Hypotheses and mini-plan <=60L (tolerance 65L) ready"),
+            "quick" => ("Mini-plan (<=60L, tol 65L) -> approve quick -> investigate & draft -> QC-I1..I4", "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"", "quick_approved, log, QC-I1..I4 PASS, phase=report"),
             _ => ("Wait for a new request from the user", "python3 scripts/tdq_state.py init <YYYY-MM-DD-HHMM-slug> <nhanh|chuyen-sau> [--lang <code>]", "A new request is open"), // i18n-allow
         };
     }
     match pkey {
         "no_state" => ("Ask the user to pick a lane, then open a new request", "python3 scripts/tdq_state.py init <YYYY-MM-DD-HHMM-slug> <nhanh|chuyen-sau> [--lang <code>]", "state.json has active_request and lane"), // i18n-allow
-        "analyze" => ("Read the code, research, interview the user in plain chat (Widget + Visual Markdown) until nothing is vague", "python3 scripts/tdq_state.py set phase=spec", "Brief passes R21 and analyze_chat_turns >= 1 (or Verified Exemption matches brief)"),
+        "analyze" => ("Read the code, research, interview the user in plain chat (Pure Visual Markdown Tables + Grounded Recommendation) until nothing is vague", "python3 scripts/tdq_state.py set phase=spec", "Brief passes R21 and analyze_chat_turns >= 1 (or Verified Exemption matches brief)"),
         "spec" => ("Write the spec (with its roadmap section), register spec_file, present the summary and STOP for the user's approval", "python3 scripts/tdq_state.py approve spec --by \"<the user's sentence verbatim>\"", "spec_approved = true"),
         "plan" => ("Write the plan with a PROPOSED mode, register plan_file, present it and STOP for approval", "python3 scripts/tdq_state.py approve plan --by \"<verbatim>\"", "plan_approved = true"),
         "mode" => ("List the modes `modes --json` reports as offerable, ask the user to choose, STOP for the answer", "python3 scripts/tdq_state.py approve plan --mode <main|subagent|codex> --by \"<verbatim>\"", "implement_mode is not null"),
@@ -654,6 +654,11 @@ mod tests {
         let p = HookPayload::default();
 
         // Phase analyze -> CONSULT hat + security:appsec-auditor lens, strictly single-line
+        let st_build = crate::storage::TdqState::default();
+        let (act, _, _) = phase_action_and_cmd(&st_build, "analyze");
+        assert!(act.contains("Pure Visual Markdown Tables"));
+        assert!(!act.contains("Widget"));
+
         fs::write(
             tmp.join("docs/tdq/state.json"),
             r#"{"active_request":"req-2h","lane":"full","phase":"analyze","domain_id":"security","active_persona":"appsec-auditor"}"#,

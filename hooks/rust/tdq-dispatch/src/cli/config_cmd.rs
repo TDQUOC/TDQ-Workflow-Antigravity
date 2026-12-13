@@ -64,7 +64,7 @@ impl Default for InterviewConfig {
         Self {
             disable_ask_question_ui: true,
             channel: "plain_chat".to_string(),
-            question_ui_mode: "widget_plus_markdown".to_string(),
+            question_ui_mode: "markdown_table".to_string(),
             option_include_example: true,
             max_questions_per_round: 4,
             auto_derive_muc_qc: true,
@@ -172,7 +172,7 @@ fn default_config_value() -> Value {
         "interview": {
             "disable_ask_question_ui": true,
             "channel": "plain_chat",
-            "question_ui_mode": "widget_plus_markdown",
+            "question_ui_mode": "markdown_table",
             "option_include_example": true,
             "max_questions_per_round": 4,
             "auto_derive_muc_qc": true
@@ -508,7 +508,7 @@ pub fn load_interview_config(cwd: &Path, default_root: &Path) -> InterviewConfig
     }
     if let Some(m) = iv.get("question_ui_mode").and_then(Value::as_str) {
         let norm = m.trim().to_ascii_lowercase();
-        if matches!(norm.as_str(), "widget_plus_markdown" | "markdown_only" | "hybrid") {
+        if matches!(norm.as_str(), "markdown_table" | "widget_plus_markdown" | "markdown_only" | "hybrid") {
             out.question_ui_mode = norm;
         }
     }
@@ -1854,7 +1854,7 @@ mod tests {
         let def = load_interview_config(&tmp, &tmp);
         assert!(def.disable_ask_question_ui);
         assert_eq!(def.channel, "plain_chat");
-        assert_eq!(def.question_ui_mode, "widget_plus_markdown");
+        assert_eq!(def.question_ui_mode, "markdown_table");
         assert!(def.option_include_example);
         assert_eq!(def.max_questions_per_round, 4);
         assert!(def.auto_derive_muc_qc);

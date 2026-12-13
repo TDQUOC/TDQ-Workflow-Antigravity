@@ -67,12 +67,12 @@ const ROW_NO_STATE: PhaseRow = PhaseRow {
 
 const ROW_ANALYZE: PhaseRow = PhaseRow {
     entry: "A request is open, deep mode",
-    action: "Read the code, research, interview the user in plain chat (Widget + Visual Markdown) until nothing is vague",
+    action: "Read the code, research, interview the user in plain chat (Pure Visual Markdown Tables + Grounded Recommendation) until nothing is vague",
     cmd: "python3 scripts/tdq_state.py set phase=spec",
     checklist: &[
         "Read skills/tdq-deep/references/interview.md and product-discovery.md; route domain probes (`tdq domains route`) into .tdq-runtime/domain-probes.json",
         "Recon (B0/B1/B2): read related code via LSP/Grep/Graphify and write findings into docs/tdq/research/<slug>.md",
-        "B3 Mirror + Plain-Chat Discovery: present scope & current-state summary, ask <=4 substantive questions via Inline Widget + Visual Markdown cards (Pro/Risk/Example; 0 Meta Qs; never call ask_question)",
+        "B3 Mirror + Plain-Chat Discovery: present scope & current-state summary, ask <=4 substantive questions via Pure Visual Markdown Tables + Grounded Recommendation (Pro/Risk/Example; 0 Meta Qs; never call ask_question)",
         "Record settled answers, rejected options, and >=2 pre-mortem risks into docs/tdq/brief/<slug>.md (must pass R21)",
         "No question left that changes the outcome (or Verified Exemption `--no-ask-reason prd|deterministic|followup`) → run the command above",
     ],
@@ -82,11 +82,12 @@ const ROW_ANALYZE: PhaseRow = PhaseRow {
 
 const ROW_SPEC: PhaseRow = PhaseRow {
     entry: "Analysis is finished",
-    action: "Write the spec (with its roadmap section), register spec_file, present the summary and STOP for the user's approval",
+    action: "Write the spec (with its roadmap section), register spec_file, run PRE-SPEC-UX-AUDIT if UI/flow, present the summary and STOP for the user's approval",
     cmd: "python3 scripts/tdq_state.py approve spec --by \"<the user's sentence verbatim>\"",
     checklist: &[
         "Write docs/tdq/spec/<slug>.md (scope in/out, outputs, roadmap, QC + DoD)",
         "Run: python3 scripts/tdq_state.py set spec_file=docs/tdq/spec/<slug>.md",
+        "Run PRE-SPEC-UX-AUDIT (`tdq-reviewer`) before presenting summary and record status in §1b",
         "Present a spec summary in chat",
         "Print the approval invite line, then STOP",
         "The user approves → run the approve command above RIGHT AWAY, then write the plan in the SAME turn (never make the user send another message)",
@@ -158,7 +159,7 @@ const ROW_REPORT: PhaseRow = PhaseRow {
     action: "Write docs/tdq/reports/<slug>.html + Markdown: before/after state & flow, what was tested & actual test results; ask about commit",
     cmd: "python3 scripts/tdq_state.py set phase=idle",
     checklist: &[
-        "Write docs/tdq/reports/<slug>.md and docs/tdq/reports/<slug>.html briefly (10-20 lines recommended, plain, visual & complete): before/after state & flow, what was done, what was tested & actual test results, the QC result, and what is still limited",
+        "Write docs/tdq/reports/<slug>.md and docs/tdq/reports/<slug>.html briefly (plain, visual & complete): before/after state & flow, what was done, what was tested & actual test results, the QC result, and what is still limited",
         "Render Archify report HTML after all Markdown edits and verify manifest status is current (gate idle blocks on missing/stale manifest)",
         "Append to the working log docs/workinglog/<today>.md",
         "Spec deviations still waiting (`tdq_state.py lech list`): ask the user to approve or reject each one; rejected → add a fix task to the plan and `set phase=implement`",
@@ -183,9 +184,9 @@ const ROW_QUICK_ANALYZE: PhaseRow = PhaseRow {
     cmd: "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"",
     checklist: &[
         "B1 read the code — ALWAYS, never skipped (LSP -> Grep -> Graphify); run B0/B2 only when precedent or external unknown requires it",
-        "Check substantive ambiguities via domain probes (.tdq-runtime/domain-probes.json): >=2 substantive gaps -> upgrade lane=full; 1 gap -> ask in plain chat (Widget + Visual Markdown, never ask_question)",
+        "Check substantive ambiguities via domain probes (.tdq-runtime/domain-probes.json): >=2 substantive gaps -> upgrade lane=full; 1 gap -> ask in plain chat (Pure Visual Markdown Tables + Grounded Recommendation, never ask_question)",
         "Write settled decisions, Q&A (or Verified Exemption `<!-- interview-skip: ... -->` + >=2 risks), and skipped B0/B2 reasons into docs/tdq/brief/<slug>.md (must pass R21)",
-        "Draft the concise mini spec/plan in docs/tdq/plan/<slug>.md, present in plain chat, and STOP for user approval",
+        "Draft the concise mini spec/plan in docs/tdq/plan/<slug>.md (<=60 lines, tolerance 65), present in plain chat, and STOP for user approval",
     ],
     done_when: "Brief passes R21 with analyze_chat_turns >= 1 (or Verified Exemption) and mini spec/plan is ready for approval",
     forbidden: "Skipping B1; calling ask_question UI; skipping Brief R21; approving quick with 0 chat turns and no Verified Exemption",
@@ -197,17 +198,17 @@ const ROW_QUICK: PhaseRow = PhaseRow {
     cmd: "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"",
     checklist: &[
         "Analyse: read the related code; an unknown outside the repo (a library, an API, a version) → web search through tavily-primary before writing anything",
-        "Interview while a question can still CHANGE the outcome — per interview.md; close the round with the 'anything to add?' question only when that round holds at least one question, otherwise go straight on",
-        "Write the mini spec/plan MERGED into docs/tdq/plan/<slug>.md (<=40 lines: scope in/out, tasks with tests, DoD) then present a summary in chat, with one line naming the capabilities that will be used",
+        "Interview while a question can still CHANGE the outcome via Pure Visual Markdown Tables + Grounded Recommendation — per interview.md",
+        "Write the mini spec/plan MERGED into docs/tdq/plan/<slug>.md (<=60 lines, tolerance 65: scope in/out, tasks with tests, DoD) then present a summary in chat, with one line naming the capabilities that will be used",
         "Ask the QC level in the SAME block as the approval invite (lite|full|ultra, default full), record it with `set muc_qc=<level>`, then STOP",
         "The user approves → run the approve command above",
         "Append the plan summary to docs/workinglog/<today>.md BEFORE editing any code",
         "Implement task by task: mark [~] on the task BEFORE editing code (the edit_gate hook BLOCKS when the plan has no [~]), red→green, flip to [x] AS SOON AS that task's test is green — never batch the ticks",
-        "QC at the level in `muc_qc`: one command per DoD line, plus an item running each task's test. The evidence goes into the QC section of the plan. At muc_qc=off that section holds a single line 'SKIPPED at the user's request: \"<verbatim>\"'",
+        "QC at the level in `muc_qc` (lite|full|ultra): one command per DoD line, plus an item running each task's test. Record concrete verification evidence in docs/tdq/qc/<slug>.md.",
         "QC FAIL or a bug spotted → fix it. Add tasks to the plan's 'QC round N — fixes' section, fix red→green. Re-run the FAILed items plus any item the fix could have broken. Three rounds maximum; over the cap STOP, tell the user, propose switching to deep mode",
         "QC passes → run `python3 scripts/tdq_state.py set phase=report`; write the shared visual report before closing to idle",
     ],
-    done_when: "quick_approved = true, the log is written, the plan's QC section exists (evidence or the skipped-at-user's-request line), no red test is left, phase is report",
+    done_when: "quick_approved = true, the log is written, docs/tdq/qc/<slug>.md exists, no red test is left, phase is report",
     forbidden: "Implementing before the working log is written; batching the ticks at the end of the turn or leaving several tasks marked [~]; entering report with a red test or a known bug; entering report after the 3-round fix cap without telling the user",
 };
 
@@ -314,23 +315,23 @@ const ROW_INV_QC: PhaseRow = PhaseRow {
 
 const ROW_INV_QUICK_ANALYZE: PhaseRow = PhaseRow {
     entry: "lane = quick, work_kind = investigate, phase = analyze",
-    action: "Record 2-3 hypotheses in brief and write mini-plan (<=65L)",
+    action: "Record 2-3 hypotheses in brief and write mini-plan (<=60L, tol 65L)",
     cmd: "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"",
     checklist: &[
         "Skim surface entrypoints via LSP/grep and record 2-3 hypotheses in docs/tdq/brief/<slug>.md",
-        "Write mini-plan in docs/tdq/plan/<slug>.md (<=65 lines: hypotheses, sources, QC-I1..I4 DoD)",
+        "Write mini-plan in docs/tdq/plan/<slug>.md (<=60 lines, tolerance 65L: hypotheses, sources, QC-I1..I4 DoD)",
         "Proceed directly to approval invite (skip Archify flow preview for investigate)",
     ],
-    done_when: "Hypotheses and mini-plan <=65L ready",
+    done_when: "Hypotheses and mini-plan <=60L (tolerance 65L) ready",
     forbidden: "Running full deep investigation inside analyze or rendering Archify flow preview",
 };
 
 const ROW_INV_QUICK: PhaseRow = PhaseRow {
     entry: "lane = quick, work_kind = investigate",
-    action: "Mini-plan (<=65L) -> approve quick -> investigate & draft -> QC-I1..I4",
+    action: "Mini-plan (<=60L, tol 65L) -> approve quick -> investigate & draft -> QC-I1..I4",
     cmd: "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"",
     checklist: &[
-        "Write mini-plan in docs/tdq/plan/<slug>.md (<=65 lines), ask QC level, STOP for approval (no Archify flow preview)",
+        "Write mini-plan in docs/tdq/plan/<slug>.md (<=60 lines, tolerance 65L), ask QC level, STOP for approval (no Archify flow preview)",
         "After approve quick: append working log, mark [~] -> investigate -> log evidence/raw snapshots -> flip [x]",
         "Draft directly into docs/tdq/reports/<slug>.md, run QC-I1..I4 (failsafe QC-F1..F4 only if git diff touches outside docs/tdq/)",
         "QC passes -> set phase=report, render single final Archify HTML, then set phase=idle",
@@ -1540,10 +1541,29 @@ fn tron_bo_vuot_counts(workspace_root: &Path, active_req: &str) -> Option<(usize
     (runs > budget).then_some((runs, budget))
 }
 
-fn pending_deviations(state: &Value) -> Vec<&Value> {
-    if !matches!(phase_key(state), "qc" | "report") {
-        return Vec::new();
-    }
+const WRITABLE_VIA_SET: &[&str] = &[
+    "lane",
+    "doc_lang",
+    "muc_gat",
+    "muc_qc",
+    "work_kind",
+    "domain_id",
+    "active_persona",
+    "secondary_lenses",
+    "downgrade_locked",
+    "phase",
+    "brief_file",
+    "spec_file",
+    "plan_file",
+    "implement_mode",
+    "nhanh_goc",
+    "nhanh_request",
+    "loai_request",
+    "diagrams",
+    "eval_plan_file",
+];
+
+fn all_pending_deviations(state: &Value) -> Vec<&Value> {
     state
         .get("lech_spec")
         .and_then(|v| v.as_array())
@@ -1553,6 +1573,13 @@ fn pending_deviations(state: &Value) -> Vec<&Value> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+fn pending_deviations(state: &Value) -> Vec<&Value> {
+    if !matches!(phase_key(state), "qc" | "report") {
+        return Vec::new();
+    }
+    all_pending_deviations(state)
 }
 
 fn cut_str(val: Option<&Value>, limit: usize) -> String {
@@ -2288,18 +2315,40 @@ fn verify_archify_gate_result(project: &Path, doc_arg: &str, man_arg: &str) -> (
     (status, reasons)
 }
 
-fn check_report_before_idle(cwd: &Path, state: &Value) -> i32 {
+fn is_report_archify_waived(state: &Value) -> bool {
+    let Some(obj) = state.get("archify_bo_qua").and_then(Value::as_object) else {
+        return false;
+    };
+    obj.get("cong").and_then(Value::as_str) == Some("report")
+        && obj
+            .get("ly_do")
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty())
+}
+
+fn check_report_before_idle(cwd: &Path, state: &mut Value, bo_qua_archify: Option<&str>) -> i32 {
     let approved = state.get("spec_approved").and_then(|v| v.as_bool()) == Some(true)
         || state.get("quick_approved").and_then(|v| v.as_bool()) == Some(true);
     if !archify_required(state) || !approved {
         return 0;
     }
-    let slug = active_req_str(state).unwrap_or("");
+    let slug = active_req_str(state).unwrap_or("").to_string();
     let rep_rel = format!("docs/tdq/reports/{}.md", slug);
-    let rep_path = cwd.join(&rep_rel);
-    let rc = verify_report_sections(&rep_path, &rep_rel);
-    if rc != 0 || !state.get("archify_bo_qua").is_none_or(|v| v.is_null()) {
+    let rc = verify_report_sections(&cwd.join(&rep_rel), &rep_rel);
+    if rc != 0 {
         return rc;
+    }
+    if is_report_archify_waived(state) {
+        return 0;
+    }
+    if let Some(reason) = bo_qua_archify.map(str::trim).filter(|s| !s.is_empty()) {
+        let truncated: String = reason.chars().take(BY_MAX).collect();
+        state.as_object_mut().unwrap().insert(
+            "archify_bo_qua".to_string(),
+            json!({ "ly_do": truncated, "at": now_iso_offset(), "cong": "report" }),
+        );
+        warn_log("Archify report gate skipped via --bo-qua-archify on set phase=idle.");
+        return 0;
     }
     let man_rel = format!("docs/tdq/reports/{}.manifest.json", slug);
     let (status, reasons) = verify_archify_gate_result(cwd, &rep_rel, &man_rel);
@@ -2464,42 +2513,113 @@ fn check_brief_interview_gate(cwd: &Path, state: &Value, gate_name: &str, no_ask
     check_chat_turn_or_exemption(cwd, slug, brief_rel, &text, gate_name, no_ask_reason)
 }
 
-fn check_phase_transition(cwd: &Path, state: &Value, new_phase: &str, no_ask_reason: Option<&str>) -> i32 {
-    if !matches!(new_phase, "idle" | "analyze" | "spec" | "plan" | "mode" | "implement" | "qc" | "report") {
-        if new_phase == "diagram" {
-            return fail_syntax("Phase diagram was removed from the workflow on 2026-09-01 — use phase=spec instead.");
-        }
-        return fail_syntax("Invalid phase (idle|analyze|spec|plan|mode|implement|qc|report).");
+fn plan_open_task_count(cwd: &Path, state: &Value) -> usize {
+    let typed: crate::storage::TdqState = serde_json::from_value(state.clone()).unwrap_or_default();
+    let has_explicit = typed.plan_file.as_deref().map(str::trim).is_some_and(|s| !s.is_empty());
+    if !has_explicit && effective_lane(state, false) != Some("quick") {
+        return 0;
     }
-    if new_phase == "idle"
-        && active_req_str(state).is_some()
-        && effective_lane(state, false) == Some("quick")
-        && state.get("quick_approved").and_then(|v| v.as_bool()) == Some(true)
-        && effective_phase(state, false) == "implement"
-    {
-        return fail_syntax("Express must enter phase=report before closing to idle.");
+    let tick = crate::storage::read_plan_tick_state(cwd, &typed);
+    if !tick.exists {
+        return 0;
     }
-    if new_phase == "idle" {
-        let rc = check_report_before_idle(cwd, state);
-        if rc != 0 {
-            return rc;
+    tick.total.saturating_sub(tick.done_count)
+}
+
+fn has_nonempty_qc_report(cwd: &Path, slug: &str) -> bool {
+    let qc_path = cwd.join("docs").join("tdq").join("qc").join(format!("{}.md", slug));
+    qc_path.is_file()
+        && fs::read_to_string(&qc_path)
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false)
+}
+
+fn is_exec_approved(state: &Value) -> bool {
+    state.get("plan_approved").and_then(Value::as_bool) == Some(true)
+        || state.get("quick_approved").and_then(Value::as_bool) == Some(true)
+}
+
+fn check_phase_execution_gates(cwd: &Path, state: &Value, new_phase: &str) -> i32 {
+    let has_active = active_req_str(state).is_some();
+    let work_kind = effective_work_kind(state, false);
+    if new_phase == "implement" {
+        if has_active && !is_exec_approved(state) {
+            let msg = if work_kind == "investigate" {
+                "Cannot enter phase=implement without approved plan/quick (`approve plan` or `approve quick`); investigate workflows can move directly from analyze to phase=qc."
+            } else {
+                "Cannot enter phase=implement: plan_approved or quick_approved is required (`approve plan` or `approve quick`)."
+            };
+            return refuse_gate(msg);
         }
-    } else if new_phase == "spec" {
-        let rc = check_brief_interview_gate(cwd, state, "set phase=spec", no_ask_reason);
-        if rc != 0 {
-            return rc;
+        if has_active
+            && state.get("plan_approved").and_then(Value::as_bool) == Some(true)
+            && effective_mode(state, false).is_none()
+        {
+            return refuse_gate("Cannot enter phase=implement: implement_mode must be set (`approve plan --mode <main|subagent|codex>`).");
         }
     } else if new_phase == "qc" {
         let rc = check_worktree_open(cwd, state);
         if rc != 0 {
             return rc;
         }
-    } else if new_phase == "plan" && state.get("spec_approved").and_then(|v| v.as_bool()) != Some(true) {
-        return fail_syntax("The spec has not been approved yet. The user approves it in chat, then record it with `approve spec --by \"...\"` before moving to phase=plan.");
-    } else if matches!(new_phase, "implement" | "report") && is_truthy_json(state.get("eval_enabled")) {
+        if has_active && work_kind != "investigate" {
+            if !is_exec_approved(state) {
+                return refuse_gate("Cannot enter phase=qc on build request: plan_approved or quick_approved is required.");
+            }
+            let open_tasks = plan_open_task_count(cwd, state);
+            if open_tasks > 0 {
+                return refuse_gate(&format!("Cannot enter phase=qc: {} open task(s) remain in plan_file.", open_tasks));
+            }
+        }
+    } else if new_phase == "report" && has_active {
+        if work_kind != "investigate" && !is_exec_approved(state) {
+            return refuse_gate("Cannot enter phase=report on build request: plan_approved or quick_approved is required.");
+        }
+        let slug = active_req_str(state).unwrap_or("");
+        if !has_nonempty_qc_report(cwd, slug) {
+            return refuse_gate(&format!("Cannot enter phase=report: QC report docs/tdq/qc/{}.md is missing or empty.", slug));
+        }
+    }
+    if matches!(new_phase, "implement" | "report") && is_truthy_json(state.get("eval_enabled")) {
         return DELEGATE_EXIT;
     }
     0
+}
+
+fn check_phase_transition(
+    cwd: &Path,
+    state: &mut Value,
+    new_phase: &str,
+    no_ask_reason: Option<&str>,
+    bo_qua_archify: Option<&str>,
+) -> i32 {
+    if !matches!(new_phase, "idle" | "analyze" | "spec" | "plan" | "mode" | "implement" | "qc" | "report") {
+        if new_phase == "diagram" {
+            return fail_syntax("Phase diagram was removed from the workflow on 2026-09-01 — use phase=spec instead.");
+        }
+        return fail_syntax("Invalid phase (idle|analyze|spec|plan|mode|implement|qc|report).");
+    }
+    if new_phase == "idle" {
+        if active_req_str(state).is_some()
+            && effective_lane(state, false) == Some("quick")
+            && state.get("quick_approved").and_then(|v| v.as_bool()) == Some(true)
+            && effective_phase(state, false) == "implement"
+        {
+            return fail_syntax("Express must enter phase=report before closing to idle.");
+        }
+        let pend = all_pending_deviations(state).len();
+        if pend > 0 {
+            return refuse_gate(&format!("Cannot enter phase=idle: {} pending spec deviation(s) (`lech_spec` trang_thai='cho') must be resolved first.", pend));
+        }
+        return check_report_before_idle(cwd, state, bo_qua_archify);
+    }
+    if new_phase == "spec" {
+        return check_brief_interview_gate(cwd, state, "set phase=spec", no_ask_reason);
+    }
+    if new_phase == "plan" && state.get("spec_approved").and_then(|v| v.as_bool()) != Some(true) {
+        return fail_syntax("The spec has not been approved yet. The user approves it in chat, then record it with `approve spec --by \"...\"` before moving to phase=plan.");
+    }
+    check_phase_execution_gates(cwd, state, new_phase)
 }
 
 fn is_truthy_json(v: Option<&Value>) -> bool {
@@ -2611,7 +2731,39 @@ fn validate_set_lens_field(cwd: &Path, state: &Value, key: &str, val: Value) -> 
     }
 }
 
-fn validate_set_field(cwd: &Path, state: &Value, key: &str, mut val: Value, no_ask_reason: Option<&str>) -> Result<Value, i32> {
+fn check_post_approval_lock(state: &Value, key: &str) -> Result<(), i32> {
+    let spec_ok = state.get("spec_approved").and_then(Value::as_bool) == Some(true);
+    let plan_ok = state.get("plan_approved").and_then(Value::as_bool) == Some(true);
+    let quick_ok = state.get("quick_approved").and_then(Value::as_bool) == Some(true);
+    if key == "spec_file" && spec_ok {
+        return Err(refuse_gate("Cannot change spec_file after spec_approved=true; re-open approval explicitly."));
+    }
+    if key == "plan_file" && plan_ok {
+        return Err(refuse_gate("Cannot change plan_file after plan_approved=true; re-open approval explicitly."));
+    }
+    if key == "lane" && (spec_ok || plan_ok || quick_ok) {
+        return Err(refuse_gate("Cannot change lane after an approval has been recorded."));
+    }
+    Ok(())
+}
+
+fn validate_muc_qc_value(state: &Value, val: &Value) -> Value {
+    let new_m = normalize_muc_gat(Some(val));
+    let old_m = normalize_muc_gat(state.get("muc_qc"));
+    if new_m != old_m {
+        info_log(&format!("muc_qc: {} → {} (QC depth for this request; the level table lives in skills/tdq-qc-report/references/qc.md)", old_m, new_m));
+    }
+    json!(new_m)
+}
+
+fn validate_set_field(
+    cwd: &Path,
+    state: &mut Value,
+    key: &str,
+    mut val: Value,
+    no_ask_reason: Option<&str>,
+    bo_qua_archify: Option<&str>,
+) -> Result<Value, i32> {
     match key {
         "lane" if !val.is_null() && !matches!(val.as_str(), Some("quick" | "full")) => {
             return Err(fail_syntax("Invalid lane (quick|full|null)."));
@@ -2623,14 +2775,7 @@ fn validate_set_field(cwd: &Path, state: &Value, key: &str, mut val: Value, no_a
             val = json!(ma);
         }
         "muc_gat" => val = json!(normalize_muc_gat(Some(&val))),
-        "muc_qc" => {
-            let new_m = normalize_muc_gat(Some(&val));
-            let old_m = normalize_muc_gat(state.get("muc_qc"));
-            if new_m != old_m {
-                info_log(&format!("muc_qc: {} → {} (QC depth for this request; the level table lives in skills/tdq-qc-report/references/qc.md)", old_m, new_m));
-            }
-            val = json!(new_m);
-        }
+        "muc_qc" => val = validate_muc_qc_value(state, &val),
         "work_kind" => val = json!(validate_work_kind_set(state, &val)?),
         "domain_id" | "active_persona" | "secondary_lenses" => val = validate_set_lens_field(cwd, state, key, val)?,
         "downgrade_locked" => {
@@ -2642,7 +2787,7 @@ fn validate_set_field(cwd: &Path, state: &Value, key: &str, mut val: Value, no_a
             }
         }
         "phase" => {
-            let rc = check_phase_transition(cwd, state, val.as_str().unwrap_or(""), no_ask_reason);
+            let rc = check_phase_transition(cwd, state, val.as_str().unwrap_or(""), no_ask_reason, bo_qua_archify);
             if rc != 0 {
                 return Err(rc);
             }
@@ -2658,7 +2803,13 @@ fn validate_set_field(cwd: &Path, state: &Value, key: &str, mut val: Value, no_a
     Ok(val)
 }
 
-fn apply_set_pair(cwd: &Path, state: &mut Value, pair: &str, no_ask_reason: Option<&str>) -> Result<(), i32> {
+fn apply_set_pair(
+    cwd: &Path,
+    state: &mut Value,
+    pair: &str,
+    no_ask_reason: Option<&str>,
+    bo_qua_archify: Option<&str>,
+) -> Result<(), i32> {
     let Some((key, raw)) = pair.split_once('=') else {
         return Err(fail_syntax(&format!("Invalid argument: {} (expected the shape key=value)", pair)));
     };
@@ -2668,7 +2819,11 @@ fn apply_set_pair(cwd: &Path, state: &mut Value, pair: &str, no_ask_reason: Opti
     if default_state_value().get(key).is_none() {
         return Err(fail_syntax(&format!("Key does not exist in the schema: {}", key)));
     }
-    let val = validate_set_field(cwd, state, key, parse_set_value(raw), no_ask_reason)?;
+    if !WRITABLE_VIA_SET.contains(&key) {
+        return Err(refuse_gate(&format!("Key '{}' cannot be modified via `set` (WRITABLE_VIA_SET allowlist).", key)));
+    }
+    check_post_approval_lock(state, key)?;
+    let val = validate_set_field(cwd, state, key, parse_set_value(raw), no_ask_reason, bo_qua_archify)?;
     let prev_pers = opt_trimmed_str(state.get("active_persona"));
     if let Some(obj) = state.as_object_mut() {
         obj.insert(key.to_string(), val.clone());
@@ -2708,9 +2863,45 @@ fn pop_value_flag(args: &[String], flag: &str) -> Result<(Vec<String>, Option<St
     Ok((out, val))
 }
 
+fn pop_bo_qua_archify_set(args: &[String]) -> Result<(Vec<String>, Option<String>), i32> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut val = None;
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--bo-qua-archify" {
+            let next = args.get(i + 1).ok_or_else(|| fail_syntax("--bo-qua-archify needs a reason — an empty reason is refused."))?;
+            let reason = if next == "--ly-do" {
+                i += 1;
+                args.get(i + 1).ok_or_else(|| fail_syntax("--bo-qua-archify --ly-do needs a reason — an empty reason is refused."))?
+            } else {
+                next
+            };
+            if reason.trim().is_empty() || reason.starts_with("--") {
+                return Err(fail_syntax("--bo-qua-archify needs a reason — an empty reason is refused."));
+            }
+            val = Some(reason.trim().to_string());
+            i += 2;
+        } else if let Some(rest) = args[i].strip_prefix("--bo-qua-archify=") {
+            if rest.trim().is_empty() {
+                return Err(fail_syntax("--bo-qua-archify needs a reason — an empty reason is refused."));
+            }
+            val = Some(rest.trim().to_string());
+            i += 1;
+        } else {
+            out.push(args[i].clone());
+            i += 1;
+        }
+    }
+    Ok((out, val))
+}
+
 fn cmd_set(args: &[String], root: &Path, default_root: &Path) -> i32 {
     let (rest, want_json) = pop_bool_flag(args, "--json");
     let (rest, no_ask_raw) = match pop_value_flag(&rest, "--no-ask-reason") {
+        Ok(pair) => pair,
+        Err(rc) => return rc,
+    };
+    let (rest, bo_qua_archify) = match pop_bo_qua_archify_set(&rest) {
         Ok(pair) => pair,
         Err(rc) => return rc,
     };
@@ -2724,6 +2915,9 @@ fn cmd_set(args: &[String], root: &Path, default_root: &Path) -> i32 {
     if rest.is_empty() {
         return fail_syntax("Missing the key=value pair.");
     }
+    if bo_qua_archify.is_some() && !rest.iter().any(|p| p == "phase=idle") {
+        return fail_syntax("--bo-qua-archify on `set` requires `phase=idle`.");
+    }
     let mut state = match load_state_v6_checked(root) {
         Ok(Some(s)) => s,
         Ok(None) => {
@@ -2733,7 +2927,7 @@ fn cmd_set(args: &[String], root: &Path, default_root: &Path) -> i32 {
         Err(rc) => return rc,
     };
     for pair in &rest {
-        if let Err(rc) = apply_set_pair(root, &mut state, pair, no_ask_reason.as_deref()) {
+        if let Err(rc) = apply_set_pair(root, &mut state, pair, no_ask_reason.as_deref(), bo_qua_archify.as_deref()) {
             return rc;
         }
     }
@@ -2752,6 +2946,7 @@ struct ApproveArgs {
     no_ask_reason: Option<String>,
     expected_sha: Option<String>,
     strict: bool,
+    legacy: bool,
     exclude_ops: Vec<String>,
     no_preapprove: bool,
 }
@@ -2821,7 +3016,7 @@ fn parse_approve_args(args: &[String]) -> Result<ApproveArgs, i32> {
     let mut parsed = ApproveArgs {
         target, mode: None, by: None, bo_qua_do: None, bo_qua_archify: None,
         no_ask_reason: None,
-        expected_sha: None, strict: false, exclude_ops: Vec::new(), no_preapprove: false,
+        expected_sha: None, strict: false, legacy: false, exclude_ops: Vec::new(), no_preapprove: false,
     };
     let mut i = 1;
     while i < args.len() {
@@ -2830,6 +3025,8 @@ fn parse_approve_args(args: &[String]) -> Result<ApproveArgs, i32> {
             return Err(fail_syntax("Flag --no-qc was removed on 2026-09-23 — the QC level is a state key now: run `python3 scripts/tdq_state.py set muc_qc=off` instead (levels: lite|full|ultra|off)."));
         } else if f == "--strict" {
             parsed.strict = true;
+        } else if f == "--legacy" {
+            parsed.legacy = true;
         } else if f == "--no-preapprove" {
             parsed.no_preapprove = true;
         } else if matches!(f, "--mode" | "--by" | "--bo-qua-do" | "--bo-qua-archify" | "--no-ask-reason" | "--expected-sha" | "--exclude-op") {
@@ -2842,6 +3039,9 @@ fn parse_approve_args(args: &[String]) -> Result<ApproveArgs, i32> {
             return Err(fail_syntax(&format!("Invalid argument: {}", f)));
         }
         i += 1;
+    }
+    if parsed.strict && parsed.legacy {
+        return Err(fail_syntax("Cannot combine --strict and --legacy."));
     }
     Ok(parsed)
 }
@@ -3132,6 +3332,14 @@ fn preapprove_changed_on_reapprove(root: &Path, state: &Value, parsed: &ApproveA
     }
 }
 
+fn doc_target_sha256(path: &Path, target: &str) -> std::io::Result<String> {
+    if target == "plan" {
+        crate::storage::canonical_plan_sha256(path)
+    } else {
+        sha256_noi_dung(path)
+    }
+}
+
 fn handle_already_approved(
     root: &Path,
     default_root: &Path,
@@ -3143,7 +3351,7 @@ fn handle_already_approved(
     let file_changed = matches!(target, "spec" | "plan") && {
         let old = state.get(format!("{}_sha256", target)).and_then(|v| v.as_str()).unwrap_or("");
         let rel = state.get(format!("{}_file", target)).and_then(|v| v.as_str()).unwrap_or("");
-        !old.is_empty() && !rel.is_empty() && sha256_noi_dung(&root.join(rel)).is_ok_and(|s| s != old)
+        !old.is_empty() && !rel.is_empty() && doc_target_sha256(&root.join(rel), target).is_ok_and(|s| s != old)
     };
     if !already || file_changed || preapprove_changed_on_reapprove(root, state, parsed) {
         return None;
@@ -3181,7 +3389,7 @@ fn check_approve_preconditions(
         if let Some(rel) = state.get(format!("{}_file", target)).and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
             rel_opt = Some(rel.to_string());
             let p = if Path::new(rel).is_absolute() { PathBuf::from(rel) } else { root.join(rel) };
-            match sha256_noi_dung(&p) {
+            match doc_target_sha256(&p, target) {
                 Ok(sha) => {
                     state.as_object_mut().unwrap().insert(format!("{}_sha256", target), json!(sha));
                     actual_sha = Some(sha);
@@ -3193,7 +3401,8 @@ fn check_approve_preconditions(
         }
     }
     let lane_disp = lane.unwrap_or("None");
-    if parsed.strict {
+    let effective_strict = parsed.strict || (has_active && !parsed.legacy);
+    if effective_strict {
         if !has_active { return Err(fail_syntax("No TDQ request is open — run init first (--strict).")); }
         if !lane_ok { return Err(fail_syntax(&format!("Approving {} while the request sits in lane {} (--strict).", target, lane_disp))); }
         if !order_ok { return Err(fail_syntax("Approving the plan while no spec approval is recorded — check the order (--strict).")); }

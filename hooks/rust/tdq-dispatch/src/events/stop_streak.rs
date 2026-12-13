@@ -275,6 +275,44 @@ fn is_deep_paused(state: &TdqState) -> bool {
     }
 }
 
+fn has_nonempty_extra_value(val: &serde_json::Value) -> bool {
+    match val {
+        serde_json::Value::String(s) => !s.trim().is_empty(),
+        serde_json::Value::Array(a) => !a.is_empty(),
+        serde_json::Value::Object(o) => !o.is_empty(),
+        serde_json::Value::Number(_) => true,
+        serde_json::Value::Bool(b) => *b,
+        serde_json::Value::Null => false,
+    }
+}
+
+fn has_interactive_stop_turn(payload: &HookPayload) -> bool {
+    if payload.continuation_active == Some(true)
+        || payload.extra.get("internal").and_then(|v| v.as_bool()) == Some(true)
+    {
+        return false;
+    }
+    if payload.effective_prompt().is_some()
+        || payload.step_idx().is_some()
+        || payload.notification_message.as_deref().is_some_and(|s| !s.trim().is_empty())
+        || payload.transcript_path.as_deref().is_some_and(|s| !s.trim().is_empty())
+        || payload.trajectory_id.as_deref().is_some_and(|s| !s.trim().is_empty())
+        || payload.termination_reason.as_deref().is_some_and(|s| !s.trim().is_empty())
+    {
+        return true;
+    }
+    const MARKER_KEYS: &[&str] = &[
+        "last_assistant_message", "lastAssistantMessage", "assistant_message",
+        "assistantMessage", "assistant_response", "assistantResponse",
+        "response", "stop_reason", "stopReason", "turn_id", "turnId",
+        "turn_number", "turnNumber", "message_id", "messageId",
+        "prompt_turn", "promptTurn",
+    ];
+    MARKER_KEYS
+        .iter()
+        .any(|k| payload.extra.get(*k).is_some_and(has_nonempty_extra_value))
+}
+
 fn record_analyze_chat_turn(workspace_root: &Path, sid: &str, req: &str) {
     let mut meta = crate::storage::read_turn_meta(workspace_root, sid).unwrap_or_default();
     if meta.analyze_request_slug.as_deref() != Some(req) {
@@ -301,7 +339,9 @@ fn handle_stop_deep_only(payload: &HookPayload, workspace_root: &Path) -> RouteO
     let req = state.active_request.as_deref().map(str::trim).unwrap_or("");
     let phase = effective_phase(&state);
     if !req.is_empty() && phase == "analyze" {
-        record_analyze_chat_turn(workspace_root, &sid, req);
+        if has_interactive_stop_turn(payload) {
+            record_analyze_chat_turn(workspace_root, &sid, req);
+        }
         return RouteOutcome::Decided(HookDecision::empty_json());
     }
     if req.is_empty() || phase == "idle" || !matches!(phase, "implement" | "qc") || is_deep_paused(&state) {
