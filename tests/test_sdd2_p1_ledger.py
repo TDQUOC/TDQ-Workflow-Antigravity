@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from helper import ROOT  # noqa: E402
 
 SCRIPTS_DIR = os.path.join(ROOT, "scripts")
@@ -27,7 +28,7 @@ def _ensure_rust_bin() -> str:
     if not os.path.isfile(RUST_BIN):
         subprocess.run(
             ["cargo", "build", "--manifest-path", CARGO_TOML, "--locked"],
-            cwd=ROOT, check=True, capture_output=True, text=True,
+            cwd=ROOT, check=True, capture_output=True, encoding="utf-8", text=True,
         )
     return RUST_BIN
 

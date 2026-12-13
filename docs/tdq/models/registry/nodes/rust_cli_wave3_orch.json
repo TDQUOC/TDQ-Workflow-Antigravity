@@ -8,11 +8,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs:run_plan_cmd",
-    "ast_symbol_sha256": "3d2290f7c16af9b27d44483737b7c0e20be6b23c9d165a4b9ceef2f9cd09ac72",
+    "ast_symbol_sha256": "70013678d33ef9eb78e76ebc32a31fd6b7e52b26b8ad40b2e7054dd2356ecc3d",
     "span_binding": {
       "path": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
-      "line": 3586,
-      "end_line": 3616
+      "line": 3727,
+      "end_line": 3771
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
-      "line": 3586,
-      "end_line": 3616
+      "line": 3727,
+      "end_line": 3771
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/timing_cmd.rs",

@@ -2417,7 +2417,7 @@ fn da_dong_so(path: &Path, slug: &str, started_at: &Value) -> bool {
     false
 }
 
-fn dong_so(project_dir: &Path, so_lieu: &Value) -> bool {
+fn dong_so_checked(project_dir: &Path, so_lieu: &Value) -> Result<bool, String> {
     let path = project_dir.join(TIMING_REL);
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
@@ -2426,20 +2426,19 @@ fn dong_so(project_dir: &Path, so_lieu: &Value) -> bool {
     let slug = so_lieu["slug"].as_str().unwrap_or("");
     if da_dong_so(&path, slug, &so_lieu["started_at"]) {
         timing_log(&format!("request {} already in {} — not written again", slug, TIMING_REL));
-        return false;
+        return Ok(false);
     }
-    let Ok(mut line) = serde_json::to_string(so_lieu) else {
-        return false;
-    };
+    let mut line = serde_json::to_string(so_lieu).map_err(|e| e.to_string())?;
     line.push('\n');
-    let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) else {
-        return false;
-    };
-    if file.write_all(line.as_bytes()).is_ok() && file.flush().is_ok() {
-        timing_log(&format!("closed the books on {} into {}", slug, TIMING_REL));
-        return true;
-    }
-    false
+    let mut file = OpenOptions::new().create(true).append(true).open(&path).map_err(|e| e.to_string())?;
+    file.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
+    file.flush().map_err(|e| e.to_string())?;
+    timing_log(&format!("closed the books on {} into {}", slug, TIMING_REL));
+    Ok(true)
+}
+
+fn dong_so(project_dir: &Path, so_lieu: &Value) -> bool {
+    dong_so_checked(project_dir, so_lieu).unwrap_or(false)
 }
 
 fn load_state_raw(project_dir: &Path) -> Option<Value> {
@@ -2476,7 +2475,13 @@ pub fn close_request_quiet(cwd: &Path) {
     let Some(parsed) = parse_timing_args(&["close".to_string()]) else { return; };
     let (ket_thuc_iso, ket_thuc_us) = now_utc_iso_and_us();
     let so_lieu = tong_hop(&state_val, &ket_thuc_iso, ket_thuc_us, &parsed, cwd);
-    dong_so(cwd, &so_lieu);
+    let res = dong_so_checked(cwd, &so_lieu);
+    drop(_guard);
+    if let Err(err) = res {
+        if std::env::var("TDQ_LOG").as_deref() != Ok("0") {
+            eprintln!("[{}] ⚠️ could not close the timing books of the old request: {}", ket_thuc_iso, err);
+        }
+    }
 }
 
 /// Execute `tdq timing ...`, mirroring `tdq_timing.py` natively.

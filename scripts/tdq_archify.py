@@ -2301,16 +2301,12 @@ def _collect_parent_module_roots(
     while str(cur) not in ("", "."):
         anc_abs = resolved_root / cur
         if anc_abs.is_dir() and _is_within(anc_abs, resolved_root) and not _is_excluded(cur):
-            found_marker = False
             for marker in _MODULE_ROOT_MARKERS:
                 mp = anc_abs / marker
                 if mp.is_file() and _is_within(mp, resolved_root):
                     rel = mp.resolve().relative_to(resolved_root).as_posix()
                     if not _is_planned_output_or_staging(rel, output_excluded):
                         existing.add(rel)
-                        found_marker = True
-            if not found_marker:
-                _collect_module_root_files(anc_abs, resolved_root, output_excluded, existing, limit=8)
         cur = cur.parent
     for marker in _REPO_ROOT_MARKERS:
         mp = resolved_root / marker

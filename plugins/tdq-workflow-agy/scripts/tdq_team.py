@@ -40,8 +40,8 @@ GIT_TIMEOUT = 120
 
 U09_STATUS = "HOLD"
 U09_REASON = (
-    "Insufficient history/corpus cases to enable advisory or speculative probe; "
-    "keep existing git merge-tree probe separating clean/conflict/error."
+    "Chưa đủ history/corpus case để bật advisory/speculative probe; "  # i18n-allow
+    "giữ probe git merge-tree hiện hành tách rõ clean/conflict/error."  # i18n-allow
 )
 
 # --- plan reading rules ------------------------------------------------------
@@ -4146,7 +4146,7 @@ def _extract_mini_spec_fields(task):
             logic_lines.append(body)
     fields["logic"] = " ".join(logic_lines).strip()
     vung = ", ".join(task.vung_file) if task.vung_file else "(none declared)"
-    fields["ranh_gioi"] = "; ".join(p for p in (fields["giu_nguyen"], f"Edit only {vung}") if p)
+    fields["ranh_gioi"] = "; ".join(p for p in (fields["giu_nguyen"], f"Chỉ sửa {vung}") if p)  # i18n-allow
     cmd = lay_lenh_test(task) or "(none declared)"
     fields["tu_kiem"] = "; ".join(p for p in (fields["ca_goc"], f"Test: {cmd}") if p)
     return fields

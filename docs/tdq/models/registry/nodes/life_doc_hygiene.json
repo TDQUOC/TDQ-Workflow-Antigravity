@@ -20,7 +20,7 @@
   },
   "natural_explanation": {
     "summary": "Tìm các đoạn hướng dẫn bị sao chép trùng lặp giữa nhiều tệp tài liệu và tạo bảng chỉ mục số dòng cho những tệp quy tắc dài.",
-    "what_goes_where": "doc_dup.py so khớp chuỗi token lặp lại giữa các tệp Markdown LLM thường đọc; doc_index.py chèn mục lục theo dòng để agent chỉ đọc đúng đoạn cần thiết.",
+    "what_goes_where": "doc_dup.py so khớp chuỗi token lặp lại giữa các tệp Markdown LLM thường đọc; doc_index.py chèn mục lục theo dòng; spec_cmd.rs thực thi `tdq spec sync` bản Rust gộp delta `ADDED/MODIFIED/REMOVED` nguyên tử vào kho đặc tả sống `docs/tdq/specs/`.",
     "why_it_exists": "Giảm trùng lặp chỉ dẫn gây tốn ngữ cảnh và tránh việc agent phải đọc toàn bộ tệp hướng dẫn dài hàng trăm dòng.",
     "edge_cases": [
       "doc_index.py tự kiểm tra chỉ mục hiện có còn khớp số dòng thực tế hay đã lệch.",
@@ -48,6 +48,11 @@
       "path": "scripts/doc_index.py",
       "line": 1,
       "end_line": 314
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/spec_cmd.rs",
+      "line": 1,
+      "end_line": 903
     }
   ],
   "reused_by": [

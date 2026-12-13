@@ -30,7 +30,7 @@ def _ensure_rust_bin() -> str:
     """Compile the debug `tdq-dispatch` binary once so tests always exercise fresh Rust code."""
     subprocess.run(
         ["cargo", "build", "--manifest-path", CARGO_TOML, "--locked"],
-        cwd=ROOT, check=True, capture_output=True, text=True,
+        cwd=ROOT, check=True, capture_output=True, encoding="utf-8", text=True,
     )
     return RUST_BIN
 

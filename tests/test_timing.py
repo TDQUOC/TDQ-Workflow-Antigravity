@@ -27,8 +27,11 @@ import token_audit
 
 def duyet_spec(cwd):
     """Cổng vào pha `plan` đòi spec đã duyệt — mở sẵn để test đo được mốc thời gian."""
+    spec_p = Path(cwd) / "docs" / "tdq" / "spec" / "x.md"
+    spec_p.parent.mkdir(parents=True, exist_ok=True)
+    spec_p.write_text("# Spec\n", encoding="utf-8")
     run_state_cli(cwd, "set", "spec_file=docs/tdq/spec/x.md")
-    run_state_cli(cwd, "approve", "spec", "--by", "duyệt spec")
+    run_state_cli(cwd, "approve", "spec", "--legacy", "--by", "duyệt spec")
 
 
 class TempRepo(unittest.TestCase):
@@ -750,9 +753,11 @@ class TimingV2(TempRepo):
     def init_cli_state(self):
         result = run_state_cli(self.cwd, "init", self.state["active_request"], "full")
         self.assertEqual(result[0], 0, result[2])
-        result = run_state_cli(self.cwd, "set", "started_at=" + self.state["started_at"],
-                               "phase_history=" + json.dumps(self.state["phase_history"]))
-        self.assertEqual(result[0], 0, result[2])
+        st_path = Path(self.cwd) / "docs" / "tdq" / "state.json"
+        st_obj = json.loads(st_path.read_text(encoding="utf-8"))
+        st_obj["started_at"] = self.state["started_at"]
+        st_obj["phase_history"] = self.state["phase_history"]
+        st_path.write_text(json.dumps(st_obj, indent=2) + "\n", encoding="utf-8")
 
     def test_cli_host_repeatable_sessions_and_status_json(self):
         self.init_cli_state()

@@ -25,7 +25,7 @@ def _ensure_rust_bin():
     if not _RUST_BUILT:
         subprocess.run(
             ["cargo", "build", "--manifest-path", CARGO_TOML, "--locked"],
-            cwd=ROOT, check=True, capture_output=True, text=True,
+            cwd=ROOT, check=True, capture_output=True, encoding="utf-8", text=True,
         )
         _RUST_BUILT = True
     return RUST_BIN

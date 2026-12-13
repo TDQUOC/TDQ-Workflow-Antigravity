@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from helper import ROOT, tdq_state  # noqa: E402
 
 SCRIPTS_DIR = os.path.join(ROOT, "scripts")
@@ -27,7 +28,7 @@ def _ensure_rust_bin():
     if not os.path.isfile(RUST_BIN):
         subprocess.run(
             ["cargo", "build", "--manifest-path", CARGO_TOML, "--locked"],
-            cwd=ROOT, check=True, capture_output=True, text=True,
+            cwd=ROOT, check=True, capture_output=True, encoding="utf-8", text=True,
         )
     return RUST_BIN
 
@@ -394,7 +395,7 @@ class TestM3M5UiTableQuickAndStopStreak(unittest.TestCase):
             _write_doc(tmp, "scripts/tdq_state.py", "# stub\n")
             _write_doc(tmp, "skills/tdq-deep/references/soul.md", "<!-- luat-gon:bat-dau -->\n1. R\n<!-- luat-gon:ket-thuc -->\n")
             import re as _re
-            ver_out = subprocess.check_output([_ensure_rust_bin(), "--version"], text=True)
+            ver_out = subprocess.check_output([_ensure_rust_bin(), "--version"], encoding="utf-8", text=True)
             ver = _re.search(r"\b(\d+\.\d+\.\d+)\b", ver_out).group(1)
             _write_doc(tmp, "docs/tdq/.tdq-phat-hanh.json", json.dumps({"phien_ban": ver}))
             _write_doc(tmp, "docs/tdq/.tdq-san-sang.json", json.dumps({"dang_dung": False, "tang": {"grep": {"san_sang": True}, "lsp": {"san_sang": True}, "graphify": {"san_sang": True}}}))

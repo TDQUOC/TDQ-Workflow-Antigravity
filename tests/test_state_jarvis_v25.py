@@ -39,6 +39,7 @@ def _resolve_rust_bin() -> Path:
         [cargo, "build", "--release", "--locked", "--manifest-path", str(MANIFEST_PATH)],
         env=env,
         capture_output=True,
+        encoding="utf-8",
         text=True,
         check=False,
     )
@@ -279,6 +280,7 @@ def test_init_domain_alias_persona_set_lenses_and_memory_digest_parity(
         cwd=str(proj_r),
         env=_base_env(proj_r, rust_cli=True),
         capture_output=True,
+        encoding="utf-8",
         text=True,
         check=False,
     )
@@ -346,6 +348,7 @@ def test_escalate_to_build_preserves_lenses_quick_reset_and_approve_plan(
                 cwd=str(proj),
                 env=_base_env(proj, rust_cli=True),
                 capture_output=True,
+                encoding="utf-8",
                 text=True,
                 check=False,
             )

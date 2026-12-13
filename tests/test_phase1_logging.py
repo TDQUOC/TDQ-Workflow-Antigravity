@@ -40,8 +40,12 @@ class Phase1Logging(unittest.TestCase):
         self.ledger = self.project / "docs" / "tdq" / ".tdq-test.jsonl"
         self._state("init", "2026-10-27-0000-logging", "full")
         history = [{"phase": "analyze", "at": START}]
-        self._state("set", "phase=analyze", "started_at=" + START,
-                    "phase_history=" + json.dumps(history))
+        st_path = self.project / "docs" / "tdq" / "state.json"
+        st_obj = json.loads(st_path.read_text(encoding="utf-8"))
+        st_obj["phase"] = "analyze"
+        st_obj["started_at"] = START
+        st_obj["phase_history"] = history
+        st_path.write_text(json.dumps(st_obj, indent=2) + "\n", encoding="utf-8")
 
     def _run(self, script, *args, log=None):
         env = self.env.copy()

@@ -11,16 +11,16 @@
     "ast_symbol_sha256": "a27ad5d8d35ac452bb8bcec9b49acea0b4128b83f858c670d6f5f9a2e63fe8ae",
     "span_binding": {
       "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs",
-      "line": 3790,
-      "end_line": 3827
+      "line": 4534,
+      "end_line": 4571
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
     "hash_mode": "tree_sitter_ast"
   },
   "natural_explanation": {
-    "summary": "Thực thi máy trạng thái (`state`, `state-get`, `state-next`), quy trình đóng lượt (`finish`) và bộ kiểm định 18 quy tắc (`lint`) trực tiếp bằng Rust.",
-    "what_goes_where": "state_cmd.rs quản lý state.json và các cổng duyệt; finish_cmd.rs chạy chuỗi kết thúc lượt; doc_lint_cmd.rs kiểm tra toàn bộ quy tắc R1–R18 dưới vài mili-giây.",
+    "summary": "Thực thi máy trạng thái (`state`, `state-get`, `state-next`), đóng lượt (`finish`), kiểm định R1–R21 (`lint`), xác minh sổ cái (`verify`) và đồng bộ đặc tả sống (`spec sync`) trực tiếp bằng Rust.",
+    "what_goes_where": "state_cmd.rs quản lý state.json và cổng duyệt `--strict`; finish_cmd.rs chạy chuỗi kết thúc lượt (`--pre-qc`); doc_lint_cmd.rs kiểm tra R1–R21; verify_cmd.rs đối chiếu sổ cái `spec-ledger`; spec_cmd.rs gộp delta vào `docs/tdq/specs/`.",
     "why_it_exists": "Đây là 3 lệnh chạy ở mọi lượt làm việc nên chuyển sang Rust mang lại mức giảm độ trễ lớn nhất.",
     "edge_cases": [
       "Giữ nguyên tương thích đối số và định dạng JSON/stdout với bản Python gốc.",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs",
-      "line": 3790,
-      "end_line": 3827
+      "line": 4534,
+      "end_line": 4571
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/finish_cmd.rs",

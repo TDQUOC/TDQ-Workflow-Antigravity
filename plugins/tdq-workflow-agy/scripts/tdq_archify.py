@@ -19,6 +19,7 @@ import hashlib
 import html
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -37,6 +38,7 @@ from archify_artifacts import (
     BINDING_END,
     BINDING_START,
     _hash_file,
+    _is_excluded,
     _is_within,
     bind_document,
     build_manifest,
@@ -2230,36 +2232,177 @@ def _promote_staged_artifacts(temp_out: Path, out_path: Path) -> list[Path]:
     return promoted
 
 
+_MODULE_ROOT_MARKERS = (
+    "__init__.py", "mod.rs", "lib.rs", "main.rs", "index.ts", "index.tsx",
+    "index.js", "index.jsx", "Cargo.toml", "pyproject.toml", "package.json",
+)
+_REPO_ROOT_MARKERS = (
+    "pyproject.toml", "Cargo.toml", "package.json", "tdq-config.json",
+    "AGENTS.md", "CLAUDE.md", "docs/kien-truc.md",
+)
+
+
+def _is_planned_output_or_staging(rel_str: str, output_excluded: set[str]) -> bool:
+    name = posixpath.basename(rel_str)
+    if rel_str in output_excluded or name.startswith((".tmp.", ".bak.")):
+        return True
+    return name.endswith((".manifest.json", ".receipt.json")) or _is_excluded(Path(rel_str))
+
+
+def _expand_planned_raw_paths(raw: str) -> list[str]:
+    cleaned = re.sub(r":L?\d+(?:-L?\d+)?$", "", raw.strip().strip("`")).replace("\\", "/")
+    if not cleaned:
+        return []
+    m_brace = re.search(r"\{([^{}]+)\}", cleaned)
+    if not m_brace:
+        return [cleaned]
+    prefix, suffix = cleaned[:m_brace.start()], cleaned[m_brace.end():]
+    return [f"{prefix}{part.strip()}{suffix}" for part in m_brace.group(1).split(",") if part.strip()]
+
+
+def _normalize_planned_rel(raw: str, resolved_root: Path) -> str | None:
+    if not raw or (len(raw) >= 2 and raw[1] == ":"):
+        return None
+    cand_p = Path(raw)
+    if cand_p.is_absolute():
+        if not _is_within(cand_p, resolved_root):
+            return None
+        return cand_p.resolve().relative_to(resolved_root).as_posix()
+    norm = posixpath.normpath(raw)
+    if norm in ("", ".") or norm == ".." or norm.startswith("../"):
+        return None
+    return norm.rstrip("/")
+
+
+def _collect_module_root_files(
+    dir_abs: Path, resolved_root: Path, output_excluded: set[str], existing: set[str], limit: int = 0
+) -> int:
+    added = 0
+    if dir_abs == resolved_root or not dir_abs.is_dir() or not _is_within(dir_abs, resolved_root):
+        return 0
+    for child in sorted(dir_abs.iterdir(), key=lambda p: p.name):
+        if child.is_symlink() and not _is_within(child, resolved_root):
+            continue
+        if not child.is_file():
+            continue
+        rel = child.resolve().relative_to(resolved_root).as_posix()
+        if not _is_planned_output_or_staging(rel, output_excluded):
+            existing.add(rel)
+            added += 1
+            if limit and added >= limit:
+                break
+    return added
+
+
+def _collect_parent_module_roots(
+    resolved_root: Path, missing_rel: str, output_excluded: set[str], existing: set[str]
+) -> None:
+    cur = Path(missing_rel).parent
+    while str(cur) not in ("", "."):
+        anc_abs = resolved_root / cur
+        if anc_abs.is_dir() and _is_within(anc_abs, resolved_root) and not _is_excluded(cur):
+            for marker in _MODULE_ROOT_MARKERS:
+                mp = anc_abs / marker
+                if mp.is_file() and _is_within(mp, resolved_root):
+                    rel = mp.resolve().relative_to(resolved_root).as_posix()
+                    if not _is_planned_output_or_staging(rel, output_excluded):
+                        existing.add(rel)
+        cur = cur.parent
+    for marker in _REPO_ROOT_MARKERS:
+        mp = resolved_root / marker
+        if mp.is_file() and _is_within(mp, resolved_root):
+            rel = mp.resolve().relative_to(resolved_root).as_posix()
+            if rel not in output_excluded:
+                existing.add(rel)
+
+
+def _resolve_planned_glob(
+    item: str, resolved_root: Path, output_excluded: set[str], existing: set[str], missing: set[str]
+) -> None:
+    norm = _normalize_planned_rel(item, resolved_root)
+    if not norm:
+        return
+    if norm.endswith("/**"):
+        prefix = norm[:-3].rstrip("/")
+        if prefix and (resolved_root / prefix).is_dir():
+            if _collect_module_root_files(resolved_root / prefix, resolved_root, output_excluded, existing) == 0:
+                _collect_parent_module_roots(resolved_root, f"{prefix}/_anchor", output_excluded, existing)
+            return
+    hits = 0
+    for matched in sorted(resolved_root.glob(norm)):
+        if matched.is_file() and _is_within(matched, resolved_root):
+            rel = matched.resolve().relative_to(resolved_root).as_posix()
+            if not _is_planned_output_or_staging(rel, output_excluded):
+                existing.add(rel)
+                hits += 1
+    if hits == 0:
+        missing.add(norm)
+        _collect_parent_module_roots(resolved_root, norm, output_excluded, existing)
+
+
+def _resolve_planned_item(
+    item: str, resolved_root: Path, output_excluded: set[str], existing: set[str], missing: set[str]
+) -> None:
+    if "*" in item or "?" in item:
+        _resolve_planned_glob(item, resolved_root, output_excluded, existing, missing)
+        return
+    norm = _normalize_planned_rel(item, resolved_root)
+    if not norm:
+        return
+    target = resolved_root / norm
+    if not _is_within(target, resolved_root):
+        return
+    try:
+        canon = target.resolve()
+    except OSError:
+        return
+    if canon.is_file():
+        rel = canon.relative_to(resolved_root).as_posix()
+        if rel not in output_excluded and not Path(rel).name.startswith((".tmp.", ".bak.")):
+            existing.add(rel)
+    elif canon.is_dir():
+        if _collect_module_root_files(canon, resolved_root, output_excluded, existing) == 0:
+            _collect_parent_module_roots(resolved_root, f"{norm}/_anchor", output_excluded, existing)
+    else:
+        missing.add(norm)
+        _collect_parent_module_roots(resolved_root, norm, output_excluded, existing)
+
+
+def _extract_planned_source_evidence(
+    project_root: Path,
+    cand_path: Path,
+    output_excluded: set[str],
+) -> tuple[list[str], list[str]]:
+    """Return `(existing_sources, missing_targets)` for planned evidence rendering."""
+    raw_paths: set[str] = set()
+    resolved_root = project_root.resolve()
+    existing: set[str] = set()
+    missing: set[str] = set()
+    if _is_within(cand_path, resolved_root):
+        cand_rel = cand_path.resolve().relative_to(resolved_root).as_posix()
+        if cand_rel not in output_excluded:
+            existing.add(cand_rel)
+    try:
+        cand_data = json.loads(cand_path.read_text(encoding="utf-8"))
+        _extract_json_source_paths(cand_data, raw_paths)
+        for sp in (cand_data.get("source_paths") or []) if isinstance(cand_data, dict) else []:
+            if isinstance(sp, str) and sp.strip():
+                raw_paths.add(sp.strip())
+    except (OSError, ValueError) as exc:
+        _log(f"skip planned source extraction for {cand_path}: {exc}")
+    for raw in sorted(raw_paths):
+        for expanded in _expand_planned_raw_paths(raw):
+            _resolve_planned_item(expanded, resolved_root, output_excluded, existing, missing)
+    return sorted(existing), sorted(missing)
+
+
 def _extract_planned_source_paths(
     project_root: Path,
     cand_path: Path,
     output_excluded: set[str],
 ) -> list[str]:
     """Return sorted existing repo-relative paths cited by candidate plus candidate itself."""
-    raw_paths: set[str] = set()
-    resolved_root = project_root.resolve()
-    if _is_within(cand_path, resolved_root):
-        raw_paths.add(cand_path.resolve().relative_to(resolved_root).as_posix())
-    try:
-        cand_data = json.loads(cand_path.read_text(encoding="utf-8"))
-        _extract_json_source_paths(cand_data, raw_paths)
-    except (OSError, ValueError) as exc:
-        _log(f"skip planned source extraction for {cand_path}: {exc}")
-    existing: set[str] = set()
-    for raw in sorted(raw_paths):
-        target = Path(raw) if Path(raw).is_absolute() else (resolved_root / raw)
-        if not _is_within(target, resolved_root):
-            continue
-        try:
-            canon = target.resolve()
-        except OSError:
-            continue
-        if not canon.is_file():
-            continue
-        rel = canon.relative_to(resolved_root).as_posix()
-        if rel not in output_excluded:
-            existing.add(rel)
-    return sorted(existing)
+    return _extract_planned_source_evidence(project_root, cand_path, output_excluded)[0]
 
 
 def _deliver_render_manifest(
@@ -2282,8 +2425,9 @@ def _deliver_render_manifest(
     for p in targets:
         if _is_within(p, project_root):
             output_excluded.add(p.resolve().relative_to(project_root).as_posix())
+    missing_targets: list[str] = []
     if evidence_kind == "planned":
-        clean_sources = _extract_planned_source_paths(project_root, cand_path, output_excluded)
+        clean_sources, missing_targets = _extract_planned_source_evidence(project_root, cand_path, output_excluded)
     else:
         all_sources = source_fingerprint(project_root)
         excluded_rel = set(output_excluded)
@@ -2294,6 +2438,8 @@ def _deliver_render_manifest(
         project=project_root, document=doc_path, candidate=cand_path, artifact=out_path,
         receipt=receipt, evidence_kind=evidence_kind, request=request, lane=lane, source_paths=clean_sources,
     )
+    if evidence_kind == "planned":
+        manifest["planned_missing_targets"] = missing_targets
     atomic_delivery(manifest_path, json.dumps(manifest, indent=2, ensure_ascii=False))
     bind_document(doc_path, manifest_path)
 

@@ -25,9 +25,20 @@ class NextTest(unittest.TestCase):
 
     def test_next_all_phases(self):
         run_state_cli(self.cwd, "init", "2026-07-29-0900-demo", "full")
-        # Cổng vào pha `plan` đòi spec đã duyệt; mở sẵn để đi hết bảng pha.
+        # Cổng vào pha `plan`/`implement`/`qc`/`report` đòi tài liệu & duyệt tương ứng; mở sẵn để đi hết bảng pha.
+        for rel, body in (
+            ("docs/tdq/spec/x.md", "# Spec\n"),
+            ("docs/tdq/plan/x.md", "# Plan\n"),
+            ("docs/tdq/qc/2026-07-29-0900-demo.md", "# QC\nPASS\n"),
+        ):
+            p = os.path.join(self.cwd, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(body)
         run_state_cli(self.cwd, "set", "spec_file=docs/tdq/spec/x.md")
-        run_state_cli(self.cwd, "approve", "spec", "--by", "duyệt spec")
+        run_state_cli(self.cwd, "approve", "spec", "--legacy", "--by", "duyệt spec")
+        run_state_cli(self.cwd, "set", "plan_file=docs/tdq/plan/x.md")
+        run_state_cli(self.cwd, "approve", "plan", "--legacy", "--mode", "main", "--by", "duyệt plan")
         for phase in sorted(tdq_state.VALID_PHASES):
             with self.subTest(phase=phase):
                 rc, _, err = run_state_cli(self.cwd, "set", f"phase={phase}")

@@ -38,6 +38,7 @@ def _ensure_rust_bin() -> str:
         cwd=ROOT,
         check=True,
         capture_output=True,
+        encoding="utf-8",
         text=True,
     )
     return RUST_BIN
