@@ -1761,6 +1761,12 @@ def _run_pair_for_check_all(abs_spec: str, abs_plan: str) -> List[str]:
     return [ln for ln in buf.getvalue().splitlines() if ln.strip()] if rc != 0 else []
 
 
+def check_spec_2b_covers_plan_cham(spec_path: str, plan_path: str) -> List[str]:
+    """Verify Spec §2b module boundaries cover all Plan Chạm:/Sinh ra: targets."""  # i18n-allow
+    import tdq_verify
+    return tdq_verify.check_spec_2b_covers_plan_cham(spec_path, plan_path)
+
+
 def check_all(
     plan_path: str, root_dir: Optional[str] = None, spec_path: Optional[str] = None
 ) -> Tuple[int, List[str]]:

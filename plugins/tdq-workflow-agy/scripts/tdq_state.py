@@ -3090,7 +3090,57 @@ def _check_approve_preconditions(cwd, state, target, expected_sha, strict, legac
     return lane, rel, actual_sha, assurance
 
 
-def _record_approval_fields(state, target, lane, rel, actual_sha, by, assurance, settled_mode, preapprove_fields):
+def _sdd2_approve_spec_lint_gate(cwd, state, target, rel, bo_qua_do, legacy):
+    """Run full doc_lint on spec_file when approving spec >= SDD2_MOC (unless --legacy)."""
+    import tdq_verify
+    slug = state.get("active_request") or ""
+    if legacy or target != "spec" or not rel or not tdq_verify.is_sdd2_slug(slug):
+        return
+    spec_path = rel if os.path.isabs(rel) else os.path.join(cwd, rel)
+    if not os.path.isfile(spec_path):
+        return
+    doc_lint = _import_doc_lint()
+    if doc_lint is None:
+        _refuse_gate("approve spec refused: doc_lint unavailable for SDD 2.0 full spec lint.")
+    errs = list(doc_lint.lint_file(spec_path))
+    if bo_qua_do:
+        errs = [e for e in errs if ": [R14] " not in e]
+    if errs:
+        for err in errs:
+            print(err, file=sys.stderr)
+        _refuse_gate(f"approve spec refused by doc_lint ({len(errs)} finding(s)) on {rel}.")
+
+
+def _sdd2_approve_plan_gate(cwd, state, target, rel, actual_sha, legacy):
+    """Run check-all + §2b ⊇ Chạm: on >= SDD2_MOC (unless --legacy) and mint spec-ledger."""  # i18n-allow
+    import tdq_verify
+    slug = state.get("active_request") or ""
+    if target != "plan" or not rel or not tdq_verify.is_sdd2_slug(slug):
+        return None
+    plan_path = rel if os.path.isabs(rel) else os.path.join(cwd, rel)
+    if not legacy and os.path.isfile(plan_path):
+        import tdq_plan_scaffold
+        with open(plan_path, encoding="utf-8") as fh:
+            plan_lines = fh.read().splitlines()
+        spec_rel = state.get("spec_file") or tdq_plan_scaffold._resolve_plan_spec_path(
+            plan_lines, plan_path, cwd, None
+        )
+        rc, errs = tdq_plan_scaffold.check_all(rel, root_dir=cwd, spec_path=spec_rel)
+        if spec_rel and os.path.isfile(spec_rel if os.path.isabs(spec_rel) else os.path.join(cwd, spec_rel)):
+            abs_spec = spec_rel if os.path.isabs(spec_rel) else os.path.join(cwd, spec_rel)
+            if work_kind_hieu_luc(state, warn=False) != "investigate":
+                errs.extend(tdq_verify.check_spec_2b_covers_plan_cham(abs_spec, plan_path))
+        if rc != 0 or errs:
+            for err in errs:
+                print(err, file=sys.stderr)
+            _refuse_gate(f"approve plan refused by SDD 2.0 check-all/§2b gate on {rel}.")
+    if os.path.isfile(plan_path) and actual_sha:
+        _path, core_sha = tdq_verify.mint_spec_ledger(cwd, slug, rel, actual_sha)
+        return core_sha
+    return None
+
+
+def _record_approval_fields(state, target, lane, rel, actual_sha, by, assurance, settled_mode, preapprove_fields, ledger_sha=None):
     """Persist approval timestamp, descriptor, implement_mode, and next phase."""
     now = now_iso()
     old_desc = state.get(f"{target}_descriptor") or {}
@@ -3102,6 +3152,8 @@ def _record_approval_fields(state, target, lane, rel, actual_sha, by, assurance,
     }
     if preapprove_fields is not None:
         desc.update(preapprove_fields)
+    if ledger_sha and target == "plan":
+        desc["spec_ledger_sha256"] = ledger_sha
     state[f"{target}_approved"] = True
     state[f"{target}_approved_at"] = now
     state[f"{target}_approved_by"] = by
@@ -3118,7 +3170,7 @@ def _record_approval_fields(state, target, lane, rel, actual_sha, by, assurance,
 
 
 def _cli_approve(cwd, rest):
-    """Record user approval after running R21, R15, R14, Archify, and pre-approve gates."""
+    """Record user approval after running R21, R15, R14, Archify, SDD2, and pre-approve gates."""
     (target, mode, by, bo_qua_do, bo_qua_archify, expected_sha, strict, legacy,
      exclude_ops, no_preapprove, no_ask_reason) = _parse_approve_args(rest)
     state = load(cwd)
@@ -3135,10 +3187,12 @@ def _cli_approve(cwd, rest):
         _chan_brief_interview_gate(cwd, state, "approve quick", no_ask_reason=no_ask_reason)
     _r15_gate_approve(cwd, state, target, lane)
     _r14_gate(cwd, state, target, bo_qua_do)
+    _sdd2_approve_spec_lint_gate(cwd, state, target, rel, bo_qua_do, legacy)
     _archify_gate(cwd, state, target, bo_qua_archify)
     preapprove_fields, _ = _compute_preapprove_fields(cwd, state, target, exclude_ops, no_preapprove, fail_on_error=True)
+    ledger_sha = _sdd2_approve_plan_gate(cwd, state, target, rel, actual_sha, legacy)
     settled_mode = _resolve_approve_mode(cwd, state, target, mode)
-    now = _record_approval_fields(state, target, lane, rel, actual_sha, by, assurance, settled_mode, preapprove_fields)
+    now = _record_approval_fields(state, target, lane, rel, actual_sha, by, assurance, settled_mode, preapprove_fields, ledger_sha=ledger_sha)
     save(cwd, state, expect_updated_at=stamp)
     if not by:
         _warn("Missing --by \"<the user's exact words>\" — record it so who approved what stays checkable.")
@@ -3995,6 +4049,102 @@ def lech_cho(state):
             if isinstance(m, dict) and m.get("trang_thai") == "cho"]
 
 
+LECH_KINDS = ("metric", "scope", "behavior")
+
+
+def _build_lech_item(flags, kind, raw_target):
+    """Validate flags for `lech add` and build the core dictionary fields."""
+    import tdq_verify
+    if kind == "metric":
+        missing = [f for f, _ in LECH_TRUONG if not flags.get(f)]
+        if missing:
+            _fail(f"lech add is missing: {', '.join(missing)}.")
+        if not re.fullmatch(r"Q\d+", flags["--q"]):
+            _fail(f"lech add: --q must look like Q3, got {flags['--q']!r}.")
+        return {key: flags[flag][:400] for flag, key in LECH_TRUONG}, raw_target
+    if kind == "scope":
+        norm_t = tdq_verify.normalize_scope_path(raw_target, keep_trailing_slash=True)
+        if not norm_t or norm_t.startswith("/") or norm_t == ".." or norm_t.startswith("../"):
+            _fail("lech add --kind scope requires a workspace-relative --target <rel_path>.")
+        if not flags.get("--ly-do"):
+            _fail("lech add --kind scope requires --ly-do \"<reason>\".")
+        return {
+            "q": (flags.get("--q") or "SCOPE")[:400],
+            "nguong": (flags.get("--nguong") or "declared Chạm:")[:400],  # i18n-allow
+            "do": (flags.get("--do") or norm_t)[:400],
+            "chon": (flags.get("--chon") or norm_t)[:400],
+            "ly_do": flags["--ly-do"][:400],
+        }, norm_t
+    if not (raw_target or flags.get("--q")):
+        _fail("lech add --kind behavior requires --target <M<k>|Q<n>|path> or --q.")
+    if not flags.get("--ly-do"):
+        _fail("lech add --kind behavior requires --ly-do \"<reason>\".")
+    return {
+        "q": (flags.get("--q") or raw_target)[:400],
+        "nguong": (flags.get("--nguong") or "approved spec")[:400],
+        "do": (flags.get("--do") or raw_target)[:400],
+        "chon": (flags.get("--chon") or flags["--ly-do"])[:400],
+        "ly_do": flags["--ly-do"][:400],
+    }, raw_target
+
+
+def _cli_lech_add(cwd, rest, state, items, stamp, want_json):
+    """Handle `lech add` with optional `--kind <metric|scope|behavior>` and `--target`."""
+    allowed_flags = {f for f, _ in LECH_TRUONG} | {"--kind", "--target"}
+    flags = _flag_pairs(rest, allowed_flags, "lech")
+    kind = (flags.get("--kind") or "metric").strip().lower()
+    if kind not in LECH_KINDS:
+        _fail(f"lech add: invalid --kind {kind!r} (expected metric|scope|behavior).")
+    item, target_val = _build_lech_item(flags, kind, (flags.get("--target") or "").strip())
+    new_id = max((m.get("id") or 0 for m in items), default=0) + 1
+    item.update({"id": new_id, "kind": kind, "trang_thai": "cho", "at": now_iso(), "by": "claude"})
+    if target_val:
+        item["target"] = target_val[:400]
+    items.append(item)
+    state["lech_spec"] = items
+    save(cwd, state, expect_updated_at=stamp)
+    _info(f"spec deviation #{new_id} recorded on {item['q']}: pending user decision")
+    if want_json:
+        print(json.dumps(item, ensure_ascii=False, indent=2))
+    else:
+        print(f"✅ lech add: id={new_id} q={item['q']} trang_thai=cho")
+
+
+def _cli_lech_list(rest, state, items, want_json):
+    if rest:
+        _fail("lech list takes no argument besides --json.")
+    _info(f"spec deviation list: {len(items)} item(s), {len(lech_cho(state))} pending")
+    if want_json:
+        print(json.dumps(items, ensure_ascii=False, indent=2))
+    elif not items:
+        print("no spec deviation recorded")
+    else:
+        for m in items:
+            print(f"#{m.get('id')} [{m.get('trang_thai')}] {m.get('q')}: "
+                  f"threshold {m.get('nguong')!r}, measured {m.get('do')!r} -> "
+                  f"chose {m.get('chon')!r} ({m.get('ly_do')})")
+
+
+def _cli_lech_decide(cwd, sub, rest, state, items, stamp, want_json):
+    if not rest:
+        _fail(f"lech {sub} needs an id: lech {sub} <id> --by \"<user sentence>\".")
+    raw_id, rest = rest[0], rest[1:]
+    by = _flag_pairs(rest, {"--by"}, "lech").get("--by")
+    if not by:
+        _fail(f"lech {sub} needs --by \"<the user's own words>\".")
+    item = next((m for m in items if str(m.get("id")) == raw_id), None)
+    if item is None:
+        _fail(f"lech {sub}: no spec deviation with id {raw_id!r}.")
+    before = item.get("trang_thai")
+    if before != "cho":
+        print(f"note: deviation #{raw_id} was already decided ({before}); overriding.", file=sys.stderr)
+    item.update({"trang_thai": sub, "quyet_at": now_iso(), "quyet_by": by[:400]})
+    state["lech_spec"] = items
+    save(cwd, state, expect_updated_at=stamp)
+    _info(f"spec deviation #{raw_id} set to {item['trang_thai']}")
+    print(json.dumps(item, ensure_ascii=False, indent=2) if want_json else f"✅ lech {sub}: id={raw_id} trang_thai={item['trang_thai']}")
+
+
 def _cli_lech(cwd, rest):
     """`lech add|list|duyet|bac` — record and decide spec deviations."""
     rest, want_json = _pop_json_flag(list(rest))
@@ -4008,69 +4158,11 @@ def _cli_lech(cwd, rest):
         _fail("No state yet — run init first.")
     stamp = state.get("updated_at")
     items = [m for m in state.get("lech_spec") or [] if isinstance(m, dict)]
-
     if sub == "list":
-        if rest:
-            _fail("lech list takes no argument besides --json.")
-        _info(f"spec deviation list: {len(items)} item(s), {len(lech_cho(state))} pending")
-        if want_json:
-            print(json.dumps(items, ensure_ascii=False, indent=2))
-        elif not items:
-            print("no spec deviation recorded")
-        else:
-            for m in items:
-                print(f"#{m.get('id')} [{m.get('trang_thai')}] {m.get('q')}: "
-                      f"threshold {m.get('nguong')!r}, measured {m.get('do')!r} -> "
-                      f"chose {m.get('chon')!r} ({m.get('ly_do')})")
-        return
-
+        return _cli_lech_list(rest, state, items, want_json)
     if sub == "add":
-        flags = _flag_pairs(rest, {f for f, _ in LECH_TRUONG}, "lech")
-        missing = [f for f, _ in LECH_TRUONG if not flags.get(f)]
-        if missing:
-            _fail(f"lech add is missing: {', '.join(missing)}.")
-        if not re.fullmatch(r"Q\d+", flags["--q"]):
-            _fail(f"lech add: --q must look like Q3, got {flags['--q']!r}.")
-        new_id = max((m.get("id") or 0 for m in items), default=0) + 1
-        item = {"id": new_id}
-        for flag, key in LECH_TRUONG:
-            item[key] = flags[flag][:400]
-        item.update({"trang_thai": "cho", "at": now_iso(), "by": "claude"})
-        items.append(item)
-        state["lech_spec"] = items
-        save(cwd, state, expect_updated_at=stamp)
-        _info(f"spec deviation #{new_id} recorded on {item['q']}: pending user decision")
-        if want_json:
-            print(json.dumps(item, ensure_ascii=False, indent=2))
-        else:
-            print(f"✅ lech add: id={new_id} q={item['q']} trang_thai=cho")
-        return
-
-    # duyet | bac
-    if not rest:
-        _fail(f"lech {sub} needs an id: lech {sub} <id> --by \"<user sentence>\".")
-    raw_id, rest = rest[0], rest[1:]
-    by = _flag_pairs(rest, {"--by"}, "lech").get("--by")
-    if not by:
-        _fail(f"lech {sub} needs --by \"<the user's own words>\".")
-    item = next((m for m in items if str(m.get("id")) == raw_id), None)
-    if item is None:
-        _fail(f"lech {sub}: no spec deviation with id {raw_id!r}.")
-    before = item.get("trang_thai")
-    if before != "cho":
-        # stderr, not stdout: `--json` callers parse stdout and a note there breaks them.
-        print(f"note: deviation #{raw_id} was already decided ({before}); overriding.",
-              file=sys.stderr)
-    item["trang_thai"] = sub
-    item["quyet_at"] = now_iso()
-    item["quyet_by"] = by[:400]
-    state["lech_spec"] = items
-    save(cwd, state, expect_updated_at=stamp)
-    _info(f"spec deviation #{raw_id} set to {item['trang_thai']}")
-    if want_json:
-        print(json.dumps(item, ensure_ascii=False, indent=2))
-    else:
-        print(f"✅ lech {sub}: id={raw_id} trang_thai={item['trang_thai']}")
+        return _cli_lech_add(cwd, rest, state, items, stamp, want_json)
+    return _cli_lech_decide(cwd, sub, rest, state, items, stamp, want_json)
 
 
 READ_ONLY_CLI_CMDS = frozenset({"get", "next", "modes", "phases-doc"})
@@ -4215,6 +4307,7 @@ WRITABLE_VIA_SET = frozenset({
 
 def _refuse_set(msg):
     """Print gate refusal to stderr and exit 1 cleanly."""
+    print(msg, file=sys.stderr)
     _warn(msg)
     sys.exit(1)
 
@@ -4235,8 +4328,70 @@ def _plan_open_task_count(cwd, state):
     return sum(1 for ln in lines if (m := _TASK_LINE.match(ln)) and m.group(1) != "x")
 
 
+def _check_git_diff_scope_state(cwd, state):
+    """Reject undeclared product edits vs `nhanh_goc` when active ledger or slug >= SDD2_MOC."""
+    import tdq_verify
+    slug = str(state.get("active_request") or "").strip()
+    base_ref = str(state.get("nhanh_goc") or "").strip()
+    if not slug or not base_ref or work_kind_hieu_luc(state, warn=False) != "build":
+        return
+    if not os.path.exists(os.path.join(cwd, ".git")):
+        return
+    lpath = tdq_verify.spec_ledger_path(cwd, slug)
+    if not (tdq_verify.is_sdd2_slug(slug) or lpath.is_file()):
+        return
+    allowed = []
+    if lpath.is_file():
+        try:
+            allowed = list((json.loads(lpath.read_text(encoding="utf-8"))).get("allowed_files") or [])
+        except (OSError, ValueError):
+            _refuse_set(f"Corrupt spec-ledger at {lpath}.")
+    elif (pp := _plan_path(cwd, state)) and os.path.isfile(pp):
+        with open(pp, encoding="utf-8") as fh:
+            allowed = tdq_verify.extract_plan_ledger_spec(fh.read())["allowed_files"]
+    elif effective_lane(state, warn=False) == "quick":
+        return
+    lech_targets = tdq_verify.extract_lech_scope_targets(state.get("lech_spec"))
+    bad = tdq_verify.check_git_diff_scope(cwd, base_ref, allowed, lech_targets)
+    if bad:
+        _refuse_set(
+            f"Undeclared product file(s) changed outside Chạm:/Sinh ra: ({', '.join(bad[:5])}). "  # i18n-allow
+            f"Run: tdq state lech add --kind scope --target {bad[0]} --ly-do \"<reason>\""
+        )
+
+
+def _check_report_ledger_gate(cwd, state):
+    """Require all spec-ledger entries verified (`receipt.exit == 0`) before report on >= SDD2_MOC."""
+    import tdq_verify
+    slug = str(state.get("active_request") or "").strip()
+    if not slug or work_kind_hieu_luc(state, warn=False) != "build" or not tdq_verify.is_sdd2_slug(slug):
+        return
+    lpath = tdq_verify.spec_ledger_path(cwd, slug)
+    if effective_lane(state, warn=False) == "quick" and not lpath.is_file():
+        return
+    if not lpath.is_file():
+        _refuse_set(f"Cannot enter phase=report: missing authoritative spec-ledger {lpath}; re-run `approve plan`.")
+    try:
+        ledger = json.loads(lpath.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        _refuse_set(f"Cannot enter phase=report: invalid spec-ledger ({exc}).")
+    err = tdq_verify.verify_ledger_against_state_and_plan(cwd, state, ledger)
+    if err:
+        _refuse_set(f"Cannot enter phase=report: {err}")
+    unverified = [
+        str(e.get("id")) for e in (ledger.get("entries") or [])
+        if not (isinstance(e, dict) and isinstance(e.get("receipt"), dict)
+                and e["receipt"].get("exit") == 0 and e["receipt"].get("output_sha256"))
+    ]
+    if unverified:
+        _refuse_set(
+            f"Cannot enter phase=report: unverified spec-ledger entry/entries: {', '.join(unverified)}. "
+            f"Run: tdq verify {unverified[0]}"
+        )
+
+
 def _check_phase_execution_gates(cwd, state, value):
-    """Enforce plan/quick approval, open task, QC report, and eval preconditions."""
+    """Enforce plan/quick approval, open task, QC report, ledger, git diff, and eval preconditions."""
     has_active = bool(state.get("active_request"))
     work_kind = work_kind_hieu_luc(state, warn=False)
     exec_ok = bool(state.get("plan_approved") or state.get("quick_approved"))
@@ -4258,6 +4413,7 @@ def _check_phase_execution_gates(cwd, state, value):
             open_tasks = _plan_open_task_count(cwd, state)
             if open_tasks > 0:
                 _refuse_set(f"Cannot enter phase=qc: {open_tasks} open task(s) remain in plan_file.")
+            _check_git_diff_scope_state(cwd, state)
     elif value == "report":
         if has_active:
             if work_kind != "investigate" and not exec_ok:
@@ -4270,6 +4426,8 @@ def _check_phase_execution_gates(cwd, state, value):
                 qc_ok = False
             if not qc_ok:
                 _refuse_set(f"Cannot enter phase=report: QC report docs/tdq/qc/{slug}.md is missing or empty.")
+            _check_git_diff_scope_state(cwd, state)
+            _check_report_ledger_gate(cwd, state)
         _chan_eval_evidence_chua_co(cwd, state)
 
 
