@@ -826,24 +826,48 @@ def _collapse_canonical_lines(kept):
     return ("\n".join(out) + "\n") if out else ""
 
 
+def _flush_qc_round_buf(qc_buf, non_qc_ids, kept):
+    """Discard `## QC vòng N` block only if it introduces no non-QC or colliding task IDs."""  # i18n-allow
+    lower_non_qc = {x.lower() for x in non_qc_ids}
+    has_shadow = any(
+        tid is not None and (not tid.lower().startswith("qc") or tid.lower() in lower_non_qc)
+        for _body, _raw, tid in qc_buf
+    )
+    if has_shadow:
+        for body, raw_flag, _tid in qc_buf:
+            kept.append((body, raw_flag))
+    qc_buf.clear()
+
+
 def canonical_plan_sha256_text(raw):
-    """Compute canonical plan SHA-256 normalizing checkboxes and stripping `## QC vòng N` sections."""  # i18n-allow
+    """Compute canonical plan SHA-256 normalizing checkboxes and stripping safe trailing `## QC vòng N` sections."""  # i18n-allow
     norm = raw.replace("\r\n", "\n").replace("\r", "\n")
     if not norm:
         return hashlib.sha256(b"").hexdigest()
     lines = (norm[:-1] if norm.endswith("\n") else norm).split("\n")
     start = next((idx for idx, ln in enumerate(lines) if ln.startswith("## ")), 0)
-    kept, fence, skipping_qc = [], None, False
+    kept, qc_buf, non_qc_ids = [], [], []
+    fence, in_qc, seen_main_task = None, False, False
     for line in lines[start:]:
         next_fence, in_fence = _step_fence(fence, line)
         toggled = next_fence != fence
         fence = next_fence
-        if not in_fence and not toggled and line.startswith("## "):
-            skipping_qc = _is_qc_round_heading(line)
-        if skipping_qc:
+        plain = not (in_fence or toggled)
+        if plain and line.startswith("## "):
+            if in_qc:
+                _flush_qc_round_buf(qc_buf, non_qc_ids, kept)
+            in_qc = seen_main_task and _is_qc_round_heading(line)
+        body = _normalize_plan_checkbox_line(line) if plain else line
+        m_task = _TASK_LINE.match(line) if plain else None
+        tid = m_task.group(2) if m_task else None
+        if in_qc:
+            qc_buf.append((body, not plain, tid))
             continue
-        kept.append((line if (in_fence or toggled) else _normalize_plan_checkbox_line(line),
-                     in_fence or toggled))
+        if tid:
+            seen_main_task = True
+            non_qc_ids.append(tid)
+        kept.append((body, not plain))
+    _flush_qc_round_buf(qc_buf, non_qc_ids, kept)
     canonical = _collapse_canonical_lines(kept)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -3111,6 +3135,23 @@ def _sdd2_approve_spec_lint_gate(cwd, state, target, rel, bo_qua_do, legacy):
         _refuse_gate(f"approve spec refused by doc_lint ({len(errs)} finding(s)) on {rel}.")
 
 
+def _mint_sdd2_ledger_for_approve(cwd, state, slug, rel, plan_path, actual_sha):
+    """Verify non-empty build ledger entries on >= SDD2_MOC and mint spec-ledger."""
+    import tdq_verify
+    if not (os.path.isfile(plan_path) and actual_sha):
+        return None
+    if work_kind_hieu_luc(state, warn=False) != "investigate" and effective_lane(state, warn=False) == "full":
+        with open(plan_path, encoding="utf-8") as fh:
+            entries = tdq_verify.extract_plan_ledger_spec(fh.read())["entries"]
+        if not entries:
+            _refuse_gate(
+                f"approve plan refused: build plan {rel} (>= SDD2_MOC) has 0 verification entries "
+                "(`Req: M<k>` + `Test:` or DoD `Q<n>`)."
+            )
+    _path, core_sha = tdq_verify.mint_spec_ledger(cwd, slug, rel, actual_sha)
+    return core_sha
+
+
 def _sdd2_approve_plan_gate(cwd, state, target, rel, actual_sha, legacy):
     """Run check-all + §2b ⊇ Chạm: on >= SDD2_MOC (unless --legacy) and mint spec-ledger."""  # i18n-allow
     import tdq_verify
@@ -3134,10 +3175,7 @@ def _sdd2_approve_plan_gate(cwd, state, target, rel, actual_sha, legacy):
             for err in errs:
                 print(err, file=sys.stderr)
             _refuse_gate(f"approve plan refused by SDD 2.0 check-all/§2b gate on {rel}.")
-    if os.path.isfile(plan_path) and actual_sha:
-        _path, core_sha = tdq_verify.mint_spec_ledger(cwd, slug, rel, actual_sha)
-        return core_sha
-    return None
+    return _mint_sdd2_ledger_for_approve(cwd, state, slug, rel, plan_path, actual_sha)
 
 
 def _record_approval_fields(state, target, lane, rel, actual_sha, by, assurance, settled_mode, preapprove_fields, ledger_sha=None):
@@ -3177,6 +3215,9 @@ def _cli_approve(cwd, rest):
     if state is None:
         _warn("No state yet — building the default state then recording the approval. Run init first.")
         state = default_state()
+    import tdq_verify
+    if legacy and tdq_verify.is_sdd2_slug(state.get("active_request")):
+        _refuse_gate("--legacy is restricted to historical requests prior to SDD2_MOC (2026-12-14-0000) and cannot be used on this request.")
     stamp = state.get("updated_at")
     if _handle_already_approved(cwd, state, stamp, target, mode, exclude_ops, no_preapprove):
         return
@@ -4063,9 +4104,10 @@ def _build_lech_item(flags, kind, raw_target):
             _fail(f"lech add: --q must look like Q3, got {flags['--q']!r}.")
         return {key: flags[flag][:400] for flag, key in LECH_TRUONG}, raw_target
     if kind == "scope":
-        norm_t = tdq_verify.normalize_scope_path(raw_target, keep_trailing_slash=True)
-        if not norm_t or norm_t.startswith("/") or norm_t == ".." or norm_t.startswith("../"):
-            _fail("lech add --kind scope requires a workspace-relative --target <rel_path>.")
+        try:
+            norm_t = tdq_verify.validate_lech_scope_target(raw_target)
+        except ValueError as exc:
+            _fail(str(exc))
         if not flags.get("--ly-do"):
             _fail("lech add --kind scope requires --ly-do \"<reason>\".")
         return {
@@ -4328,28 +4370,42 @@ def _plan_open_task_count(cwd, state):
     return sum(1 for ln in lines if (m := _TASK_LINE.match(ln)) and m.group(1) != "x")
 
 
+def _resolve_guard_allowed_files(cwd, state, slug, lpath):
+    import tdq_verify
+    if lpath.is_file():
+        try:
+            return list((json.loads(lpath.read_text(encoding="utf-8"))).get("allowed_files") or [])
+        except (OSError, ValueError):
+            _refuse_set(f"Corrupt spec-ledger at {lpath}.")
+    pp = None
+    if str(state.get("plan_file") or "").strip():
+        pp = tdq_verify._resolve_plan_within_cwd(cwd, state)
+    else:
+        fb = Path(cwd) / "docs" / "tdq" / "plan" / f"{slug}.md"
+        if tdq_verify.resolve_rel_within_workspace(f"docs/tdq/plan/{slug}.md", cwd) and fb.is_file():
+            pp = fb
+    if pp and os.path.isfile(pp):
+        with open(pp, encoding="utf-8") as fh:
+            return tdq_verify.extract_plan_ledger_spec(fh.read())["allowed_files"]
+    return None
+
+
 def _check_git_diff_scope_state(cwd, state):
-    """Reject undeclared product edits vs `nhanh_goc` when active ledger or slug >= SDD2_MOC."""
+    """Reject undeclared product edits vs `nhanh_goc` and working tree on active ledger or >= SDD2_MOC."""
     import tdq_verify
     slug = str(state.get("active_request") or "").strip()
-    base_ref = str(state.get("nhanh_goc") or "").strip()
-    if not slug or not base_ref or work_kind_hieu_luc(state, warn=False) != "build":
-        return
-    if not os.path.exists(os.path.join(cwd, ".git")):
+    if not slug or work_kind_hieu_luc(state, warn=False) != "build" or not os.path.exists(os.path.join(cwd, ".git")):
         return
     lpath = tdq_verify.spec_ledger_path(cwd, slug)
     if not (tdq_verify.is_sdd2_slug(slug) or lpath.is_file()):
         return
-    allowed = []
-    if lpath.is_file():
-        try:
-            allowed = list((json.loads(lpath.read_text(encoding="utf-8"))).get("allowed_files") or [])
-        except (OSError, ValueError):
-            _refuse_set(f"Corrupt spec-ledger at {lpath}.")
-    elif (pp := _plan_path(cwd, state)) and os.path.isfile(pp):
-        with open(pp, encoding="utf-8") as fh:
-            allowed = tdq_verify.extract_plan_ledger_spec(fh.read())["allowed_files"]
-    elif effective_lane(state, warn=False) == "quick":
+    base_ref = str(state.get("nhanh_goc") or "").strip()
+    if base_ref and not tdq_verify.is_valid_git_commit_ref(cwd, base_ref):
+        _refuse_set(f"Invalid or unresolved nhanh_goc '{base_ref}' in git repository; cannot verify git diff scope.")
+    allowed = _resolve_guard_allowed_files(cwd, state, slug, lpath)
+    if allowed is None:
+        return
+    if not allowed and effective_lane(state, warn=False) == "quick" and not lpath.is_file():
         return
     lech_targets = tdq_verify.extract_lech_scope_targets(state.get("lech_spec"))
     bad = tdq_verify.check_git_diff_scope(cwd, base_ref, allowed, lech_targets)
@@ -4475,13 +4531,68 @@ def _apply_set_lens_or_phase(cwd, state, key, value, no_ask_reason=None, bo_qua_
 
 
 def _check_post_approval_lock(state, key):
-    """Refuse mutating spec_file, plan_file, or lane after approval is recorded."""
+    """Refuse mutating spec_file, plan_file, lane, or nhanh_goc after approval is recorded."""
     if key == "spec_file" and state.get("spec_approved"):
         _refuse_set("Cannot change spec_file after spec_approved=true; re-open approval explicitly.")
     if key == "plan_file" and state.get("plan_approved"):
         _refuse_set("Cannot change plan_file after plan_approved=true; re-open approval explicitly.")
-    if key == "lane" and (state.get("spec_approved") or state.get("plan_approved") or state.get("quick_approved")):
+    approved_any = bool(state.get("spec_approved") or state.get("plan_approved") or state.get("quick_approved"))
+    if key == "lane" and approved_any:
         _refuse_set("Cannot change lane after an approval has been recorded.")
+    if key == "nhanh_goc" and approved_any:
+        _refuse_set("Cannot change nhanh_goc after an approval has been recorded.")
+
+
+def _validate_nhanh_goc_set(cwd, state, value):
+    """Validate `nhanh_goc` branch/commit ref (allow null only when idle or no active request)."""
+    import tdq_verify
+    if value is None:
+        if effective_phase(state, warn=False) == "idle" or not (state.get("active_request") or "").strip():
+            return None
+        _refuse_set("Cannot clear nhanh_goc=null while an active request is non-idle.")
+    if not isinstance(value, str):
+        _refuse_set("Invalid nhanh_goc: expected a git branch/commit ref string or null.")
+    s = value.strip()
+    if not s or s.lower() in ("null", "head") or s == "@" or s.startswith("-"):
+        _refuse_set(f"Invalid nhanh_goc {s!r}: must be a concrete git ref (not empty, null, HEAD, or @).")
+    if os.path.exists(os.path.join(cwd, ".git")) and not tdq_verify.is_valid_git_commit_ref(cwd, s):
+        _refuse_set(f"Invalid nhanh_goc {s!r}: ref failed git rev-parse --verify --quiet <ref>^{{commit}}.")
+    return s
+
+
+def _is_protected_tdq_doc_rel(rel_low):
+    clean = rel_low.rstrip("/")
+    protected = (
+        "docs/tdq", "docs/tdq/state.json", "docs/tdq/state.md",
+        "docs/tdq/mcp-policy.json", "docs/tdq/.tdq-runtime", "docs/tdq/memory",
+    )
+    return clean in protected or clean.startswith(("docs/tdq/.tdq-runtime/", "docs/tdq/memory/"))
+
+
+def _validate_doc_path_set(cwd, state, key, value):
+    """Normalize and confine `brief_file`/`spec_file`/`plan_file` inside workspace `docs/tdq/`."""
+    import tdq_verify
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        _fail(f"Invalid {key} (expected path string or null).")
+    trimmed = value.strip()
+    if not trimmed:
+        return ""
+    cleaned = trimmed.replace("\\", "/")
+    if "\0" in cleaned or ".." in cleaned.split("/"):
+        _refuse_set(f"{key} must not contain '..' or NUL (got: {value}).")
+    rel = tdq_verify.resolve_rel_within_workspace(cleaned, cwd)
+    if not rel:
+        _refuse_set(f"{key} must resolve inside workspace docs/tdq/ (got: {value}).")
+    rel_low = rel.lower()
+    if not rel_low.startswith("docs/tdq/") or _is_protected_tdq_doc_rel(rel_low):
+        _refuse_set(f"{key} must point under docs/tdq/ (non-protected), got: {value}.")
+    if key == "brief_file":
+        _check_brief_exists_for_set(cwd, state, rel)
+    elif key == "plan_file":
+        _kiem_r15_plan(cwd, rel, effective_lane(state, warn=False))
+    return rel
 
 
 def _apply_set_pair(cwd, state, pair, no_ask_reason=None, bo_qua_archify=None):
@@ -4519,10 +4630,10 @@ def _apply_set_pair(cwd, state, pair, no_ask_reason=None, bo_qua_archify=None):
     elif key in ("domain_id", "active_persona", "secondary_lenses", "phase"):
         value = _apply_set_lens_or_phase(
             cwd, state, key, value, no_ask_reason=no_ask_reason, bo_qua_archify=bo_qua_archify)
-    elif key == "brief_file" and value:
-        _check_brief_exists_for_set(cwd, state, value)
-    elif key == "plan_file" and value:
-        _kiem_r15_plan(cwd, value, effective_lane(state, warn=False))
+    elif key == "nhanh_goc":
+        value = _validate_nhanh_goc_set(cwd, state, value)
+    elif key in ("brief_file", "spec_file", "plan_file"):
+        value = _validate_doc_path_set(cwd, state, key, value)
     state[key] = value
     if key == "phase":
         ghi_moc_phase(state, value)

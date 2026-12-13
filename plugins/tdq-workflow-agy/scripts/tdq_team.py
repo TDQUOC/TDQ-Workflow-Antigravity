@@ -372,33 +372,48 @@ def _finalize_tasks(tasks):
             t.worktree_required = False
 
 
+def _is_ignored_qc_round_task(in_qc_round, tid, existing_tasks):
+    return in_qc_round and (
+        not tid.lower().startswith("qc")
+        or any(t.ma.lower() == tid.lower() for t in existing_tasks)
+    )
+
+
 def doc_plan(duong_dan):
     """Return the list of Tasks in the exact order they appear in the plan."""
+    import tdq_verify
     with open(duong_dan, encoding="utf-8") as f:
         lines = f.read().splitlines()
     tasks = []
-    phase = "P0"
-    hien_tai = None
+    phase, hien_tai = "P0", None
     sec_state = {"sec": None, "indent": None}
-    task_indent = 0
-    fence_marker = None
+    task_indent, fence_marker = 0, None
+    in_qc_round, skip_qc_task = False, False
     for line in lines:
         fence_marker, toggled = _update_fence(fence_marker, line)
         if toggled or fence_marker is not None:
             continue
+        if line.lstrip().startswith("## "):
+            in_qc_round = tdq_verify._is_qc_round_heading(line.lstrip())
+            skip_qc_task = False
         m_phase = _PHASE.match(line)
         if m_phase:
-            phase = m_phase.group(1)
-            hien_tai = None
+            phase, hien_tai = m_phase.group(1), None
             continue
         m_task = _TASK.match(line)
         if m_task:
             task_indent = _line_indent(line)
+            sec_state = {"sec": None, "indent": None}
+            if _is_ignored_qc_round_task(in_qc_round, m_task.group(3), tasks):
+                hien_tai, skip_qc_task = None, True
+                continue
+            skip_qc_task = False
             hien_tai = Task(m_task.group(3), m_task.group(2), phase)
             hien_tai.text.append(m_task.group(4))
             hien_tai._sections.append("header")
-            sec_state = {"sec": None, "indent": None}
             tasks.append(hien_tai)
+            continue
+        if skip_qc_task:
             continue
         if hien_tai is not None and not _feed_task_line(hien_tai, line, sec_state, task_indent):
             hien_tai = None
@@ -2672,6 +2687,40 @@ def _rebase_len_tich_hop(project, slug, ma, nhanh, tich_hop):
     return None
 
 
+def _intersect_task_files_with_ledger(task_files, ledger_allowed):
+    import tdq_verify
+    kept = []
+    for raw_f in task_files:
+        for exp in tdq_verify.expand_brace_globs(raw_f):
+            if any(tdq_verify.scope_pattern_matches(lp, exp) for lp in ledger_allowed) and exp not in kept:
+                kept.append(exp)
+    return kept
+
+
+def _resolve_merge_allowed_files(project, slug, ma, state, lpath):
+    import tdq_verify
+    plan_rel = state.get("plan_file") or os.path.join("docs", "tdq", "plan", f"{slug}.md")
+    plan_path = plan_rel if os.path.isabs(plan_rel) else os.path.join(project, plan_rel)
+    task_files = []
+    if os.path.isfile(plan_path):
+        with open(plan_path, encoding="utf-8") as fh:
+            tasks, _ = tdq_verify._iter_plan_tasks_and_dod(fh.read())
+        match = next((t for t in tasks if t["id"].lower() == ma.lower()), None)
+        if match:
+            task_files = list(match["files"])
+    ledger_allowed = None
+    if lpath.is_file():
+        try:
+            ledger_allowed = list((json.loads(lpath.read_text(encoding="utf-8"))).get("allowed_files") or [])
+        except (OSError, ValueError):
+            ledger_allowed = []
+    if task_files and ledger_allowed is not None:
+        return _intersect_task_files_with_ledger(task_files, ledger_allowed)
+    if task_files:
+        return task_files
+    return ledger_allowed if ledger_allowed is not None else []
+
+
 def _check_merge_scope_gate(project: str, slug: str, ma: str, nhanh: str, tich_hop: str, duong_wt: str) -> bool:
     """Block merging a task branch that touches undeclared files on >= SDD2_MOC or active ledger."""
     import tdq_verify
@@ -2681,19 +2730,7 @@ def _check_merge_scope_gate(project: str, slug: str, ma: str, nhanh: str, tich_h
     lpath = tdq_verify.spec_ledger_path(project, slug)
     if not (tdq_verify.is_sdd2_slug(slug) or lpath.is_file()):
         return True
-    plan_rel = state.get("plan_file") or os.path.join("docs", "tdq", "plan", f"{slug}.md")
-    plan_path = plan_rel if os.path.isabs(plan_rel) else os.path.join(project, plan_rel)
-    allowed: list[str] = []
-    if os.path.isfile(plan_path):
-        for t in doc_plan(plan_path):
-            if t.ma.lower() == ma.lower():
-                allowed = list(t.vung_file) + list(t.sinh_ra)
-                break
-    if not allowed and lpath.is_file():
-        try:
-            allowed = list((json.loads(lpath.read_text(encoding="utf-8"))).get("allowed_files") or [])
-        except (OSError, ValueError):
-            allowed = []
+    allowed = _resolve_merge_allowed_files(project, slug, ma, state, lpath)
     lech_targets = tdq_verify.extract_lech_scope_targets(state.get("lech_spec"))
     bad = tdq_verify.check_git_diff_scope(
         project, tich_hop, allowed, lech_targets, head_ref=nhanh, include_working_tree=False

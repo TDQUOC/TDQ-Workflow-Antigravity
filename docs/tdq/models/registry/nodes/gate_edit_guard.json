@@ -7,11 +7,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs:handle_edit_guard_v2",
-    "ast_symbol_sha256": "26090791b45d38078d54cd61478f6a31b49b5bf4e84278be04065bf010b32841",
+    "ast_symbol_sha256": "7cbcaceb99fb54dc09175e7772cfa80c9669f3caef733c1d6cb075cafecc733f",
     "span_binding": {
       "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-      "line": 3572,
-      "end_line": 3604
+      "line": 3556,
+      "end_line": 3600
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-      "line": 3572,
-      "end_line": 3604
+      "line": 3556,
+      "end_line": 3600
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/storage.rs",
