@@ -244,7 +244,10 @@ def _merge_pack_entry(
     base: dict[str, Any] | None, incoming: dict[str, Any], did: str
 ) -> dict[str, Any]:
     merged = copy.deepcopy(base) if base is not None else {}
+    base_aliases = list(merged.get("aliases") or []) if isinstance(merged.get("aliases"), list) else []
     merged.update(copy.deepcopy(incoming))
+    if base_aliases and isinstance(incoming.get("aliases"), list):
+        merged["aliases"] = list(dict.fromkeys([*base_aliases, *incoming["aliases"]]))
     merged["domain_id"] = did
     return merged
 
@@ -256,8 +259,9 @@ def build_alias_map(packs: dict[str, dict[str, Any]]) -> dict[str, str]:
         for raw_alias in pack.get("aliases", []) if isinstance(pack.get("aliases"), list) else []:
             if isinstance(raw_alias, str) and raw_alias.strip():
                 key = raw_alias.strip().lower()
-                if key not in packs:
-                    aliases.setdefault(key, did)
+                for var in (key, key.replace(" ", "-"), key.replace("-", " ")):
+                    if var and var not in packs:
+                        aliases.setdefault(var, did)
     for leg, canon in LEGACY_ALIAS_IDS.items():
         if canon in packs and leg not in packs:
             aliases.setdefault(leg, canon)
@@ -364,12 +368,36 @@ def _extract_pack_keywords(
     return phrases, singles
 
 
+_NHUNG_FALSE_POSITIVES = frozenset({"những", "nhửng", "nhùng", "nhụng"})  # i18n-allow
+
+
+def _tokenize_with_surface(text: str) -> tuple[list[str], list[str]]:
+    """Return `(folded_tokens, raw_surface_words_lower)` aligned for false-positive guards."""
+    raw_words = re.findall(r"[^\W_]+", str(text or "").lower())
+    from skill_router import tach_tu
+
+    raw_tokens = tach_tu(_fold_ascii(text), bo_hu_tu=False)
+    return raw_tokens, raw_words
+
+
+def _nhung_fp_guard_active(text: str) -> bool:
+    """Return True when Vietnamese plural determiner appears without embedded keyword."""
+    words = re.findall(r"[^\W_]+", str(text or "").lower())
+    has_fp = any(w in _NHUNG_FALSE_POSITIVES for w in words)
+    has_real = any(w in ("nhúng", "nhung") for w in words)  # i18n-allow
+    return has_fp and not has_real
+
+
 def _score_pack_spans(
     pack: dict[str, Any],
     raw_tokens: list[str],
     blocked: frozenset[int] | set[int] = frozenset(),
+    *,
+    source_text: str = "",
 ) -> tuple[int, set[int]]:
     phrases, singles = _extract_pack_keywords(pack)
+    if source_text and "nhung" in singles and _nhung_fp_guard_active(source_text):
+        singles = singles - {"nhung"}
     n = len(raw_tokens)
     used: set[int] = set()
     score = 0
@@ -457,17 +485,19 @@ def _compute_secondary_lenses(
     winner: str,
     winner_used: set[int],
     extra_tied: list[str] | None = None,
+    *,
+    source_text: str = "",
 ) -> list[str]:
     tied_set = set(extra_tied or ())
     cands: list[tuple[int, int, str]] = []
     for did in sorted(packs):
         if did == winner:
             continue
-        d_score, _ = _score_pack_spans(packs[did], raw_tokens, winner_used)
+        d_score, _ = _score_pack_spans(packs[did], raw_tokens, winner_used, source_text=source_text)
         if d_score >= 4 or did in tied_set:
             cands.append((-d_score, -_pack_priority(packs[did]), did))
     cands.sort()
-    return [did for _, _, did in cands[:2]]
+    return [did for _, _, did in cands]
 
 
 def _select_best_pack(
@@ -476,7 +506,7 @@ def _select_best_pack(
     raw_tokens = _tokenize_for_routing(prompt)
     if not raw_tokens:
         return DEFAULT_DOMAIN_ID, "empty_prompt_fallback", {}, [], False
-    scored = {did: _score_pack_spans(packs[did], raw_tokens) for did in sorted(packs)}
+    scored = {did: _score_pack_spans(packs[did], raw_tokens, source_text=prompt) for did in sorted(packs)}
     scores = {did: val for did, (val, _) in scored.items()}
     top_score = max(scores.values(), default=0)
     if top_score <= 0:
@@ -487,7 +517,7 @@ def _select_best_pack(
     else:
         winner, reason, extra_tied = _break_tie(packs, leaders, top_score)
     winner_used = scored[winner][1]
-    lenses = _compute_secondary_lenses(packs, raw_tokens, winner, winner_used, extra_tied)
+    lenses = _compute_secondary_lenses(packs, raw_tokens, winner, winner_used, extra_tied, source_text=prompt)
     code_blocked = set() if winner == DEFAULT_DOMAIN_ID else winner_used
     code_intent = _has_explicit_build_intent(raw_tokens, code_blocked)
     return winner, reason, scores, lenses, code_intent
@@ -777,7 +807,7 @@ def _route_prompt_and_persona(
     packs: dict[str, dict[str, Any]], text: str, persona: str | None
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     raw_tokens = _tokenize_for_routing(text) if text.strip() else []
-    scores = {did: _score_pack_spans(packs[did], raw_tokens)[0] for did in sorted(packs)} if raw_tokens else {}
+    scores = {did: _score_pack_spans(packs[did], raw_tokens, source_text=text)[0] for did in sorted(packs)} if raw_tokens else {}
     if isinstance(persona, str) and persona.strip():
         role_res = _resolve_role_assignment(persona.strip(), packs, source_tag="explicit_persona")
     else:
@@ -789,8 +819,8 @@ def _route_prompt_and_persona(
     if role_res is not None:
         did = role_res["domain_id"]
         pack = copy.deepcopy(packs[did])
-        _, used = _score_pack_spans(pack, raw_tokens) if raw_tokens else (0, set())
-        lenses = role_res["secondary_lenses"] or (_compute_secondary_lenses(packs, raw_tokens, did, used) if raw_tokens else [])
+        _, used = _score_pack_spans(pack, raw_tokens, source_text=text) if raw_tokens else (0, set())
+        lenses = role_res["secondary_lenses"] or (_compute_secondary_lenses(packs, raw_tokens, did, used, source_text=text) if raw_tokens else [])
         code_intent = _has_explicit_build_intent(raw_tokens, set() if did == DEFAULT_DOMAIN_ID else used) if raw_tokens else False
         return pack, _build_route_meta(
             pack, reason=role_res["reason"], enabled=True, scores=scores, matched_via=role_res["matched_via"],
@@ -916,22 +946,47 @@ def _cmd_list(args: argparse.Namespace) -> int:
     return 0
 
 
-def _write_runtime_probes(cwd: Path, pack: dict[str, Any], meta: dict[str, Any] | None = None) -> list[str]:
-    """Persist up to 3 concise domain diagnostic probes in .tdq-runtime/domain-probes.json."""
+def _runtime_dir(cwd: Path) -> Path:
+    return cwd / "docs" / "tdq" / ".tdq-runtime"
+
+
+def _legacy_runtime_dir(cwd: Path) -> Path:
+    return cwd / ".tdq-runtime"
+
+
+def read_runtime_json(cwd: Path, filename: str) -> dict[str, Any] | None:
+    """Read a runtime JSON cache (`domain-probes.json`, `agy-plugins-cache.json`) with legacy fallback."""
+    for cand in (_runtime_dir(cwd) / filename, _legacy_runtime_dir(cwd) / filename):
+        if cand.is_file():
+            try:
+                data = json.loads(cand.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
+            except (OSError, ValueError):
+                continue
+    return None
+
+
+def _write_runtime_probes(
+    cwd: Path, pack: dict[str, Any], meta: dict[str, Any] | None = None, slug: str | None = None
+) -> list[str]:
+    """Persist up to 3 concise domain diagnostic probes in `docs/tdq/.tdq-runtime/domain-probes.json`."""
     raw = pack.get("diagnostic_probes")
     probes = [str(p).strip() for p in raw if isinstance(p, str) and p.strip()][:3] if isinstance(raw, list) else []
     if not probes:
         return []
-    rt_dir = cwd / "docs" / "tdq" / ".tdq-runtime"
+    rt_dir = _runtime_dir(cwd)
     try:
         rt_dir.mkdir(parents=True, exist_ok=True)
         routed_persona = (meta or {}).get("active_persona") if isinstance(meta, dict) else None
-        payload = {
+        payload: dict[str, Any] = {
             "domain_id": str(pack.get("domain_id") or ""),
             "active_persona": str(routed_persona or pack.get("active_persona") or pack.get("domain_id") or ""),
             "probes": probes,
             "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         }
+        if isinstance(slug, str) and slug.strip():
+            payload["slug"] = slug.strip()
         tmp = rt_dir / "domain-probes.json.tmp"
         tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         os.replace(tmp, rt_dir / "domain-probes.json")
@@ -948,7 +1003,11 @@ def _cmd_route(args: argparse.Namespace) -> int:
     pack, meta = _route_domain_v2(
         prompt_val or "", target_cwd, args.explicit, persona=args.persona
     )
-    probes = _write_runtime_probes(target_cwd, pack, meta)
+    if args.no_write:
+        raw = pack.get("diagnostic_probes")
+        probes = [str(p).strip() for p in raw if isinstance(p, str) and p.strip()][:3] if isinstance(raw, list) else []
+    else:
+        probes = _write_runtime_probes(target_cwd, pack, meta, slug=args.slug)
     _log(f"route domain={pack['domain_id']} reason={meta['route_reason']}")
     if args.json:
         payload = {**pack, **meta}
@@ -1169,6 +1228,8 @@ def _build_parser() -> argparse.ArgumentParser:
     route_cmd.add_argument("--prompt", default=None, help="Prompt text.")
     route_cmd.add_argument("--explicit", default=None, help="Explicit domain_id override.")
     route_cmd.add_argument("--persona", default=None, help="Explicit expert persona role.")
+    route_cmd.add_argument("--slug", default=None, help="Active request slug to bind domain-probes.json.")
+    route_cmd.add_argument("--no-write", action="store_true", help="Do not persist domain-probes.json.")
     route_cmd.add_argument("--cwd", default=None, help="Project directory.")
     route_cmd.add_argument("--json", action="store_true", help="Emit JSON output.")
 
