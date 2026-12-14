@@ -122,7 +122,7 @@ Screenshot: <absolute path> | <what changed, <= 10 words>
 
 ### Monitor Hygiene, Quiet `[done]`, & Swarm Board Link
 
-- **Do NOT read** `swarm_monitor` or `swarm_narrator` `SKILL.md`, and do not spawn a narrator unless the user explicitly asks by name (`swarm_pane` Overview replaces it).
+- **Watchdog hygiene:** Pair opted-in Swarm runs with `swarm_monitor` (adaptive light model) or a self-canceling `schedule` watchdog (`180-240s`, `TimerCondition: "any"`) before `swarm_wait` to prevent silent stalls; do not spawn a `swarm_narrator` unless the user explicitly asks (`swarm_pane` Overview replaces it).
 - **Do NOT reply to `monitor` nudges** unless resuming stuck work; replying wakes unnecessary turns.
 - **Quiet close:** Close completed work with **one plain line** `[done] <summary>` (no `@` ping when closing quietly so idle agents are not woken).
 - **User-facing board link:** End user replies during/after a `/swarm` run with the board link on its own line:

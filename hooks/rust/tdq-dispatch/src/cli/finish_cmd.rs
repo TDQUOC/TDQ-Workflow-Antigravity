@@ -1,10 +1,10 @@
 //! Rust CLI implementation for unified end-of-turn `tdq finish` (`tdq_finish.py`).
 
 use crate::cli::{
-    archify_status, doc_cmd, doc_lint_cmd, passthrough, resolve_cli_cwd, scanners, state_cmd,
-    timing_cmd, DELEGATE_EXIT,
+    archify_status, doc_cmd, doc_lint_cmd, memory_cmd, passthrough, resolve_cli_cwd, scanners,
+    state_cmd, timing_cmd, DELEGATE_EXIT,
 };
-use crate::lock::atomic_write_file;
+use crate::lock::{acquire_sidecar_lock, atomic_write_file};
 use crate::storage::now_iso_utc;
 use regex::Regex;
 use serde_json::{json, Map, Value};
@@ -18,7 +18,6 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::thread;
 use std::time::{Duration, Instant};
 
 #[cfg(windows)]
@@ -209,13 +208,14 @@ struct FinishArgs {
     print_urls: bool,
     no_start: bool,
     cwd: Option<String>,
+    bo_qua_archify: Option<String>,
 }
 
 fn help_text() -> &'static str {
-    "usage: tdq finish [-h] [--phase PHASE] [--log SUMMARY]\n\
+    "usage: tdq finish [-h] [--phase PHASE] [--log SUMMARY] [--bo-qua-archify REASON]\n\
      \x20                 [--files [FILES ...]] [--dry-run] [--verbose] [--skip-lint]\n\
      \x20                 [--pre-qc] [--json] [--urls] [--no-urls] [--no-start]\n\n\
-     End-of-turn bookkeeping: token lock -> lint -> working log -> timing -> phase -> archify -> graphify."
+     End-of-turn bookkeeping: token lock -> lint -> working log -> phase -> timing -> memory -> archify -> graphify."
 }
 
 fn take_opt_val(args: &[String], idx: &mut usize, flag: &str) -> Result<Option<String>, i32> {
@@ -258,6 +258,37 @@ fn take_finish_files(args: &[String], i: &mut usize, files: &mut Option<Vec<Stri
     false
 }
 
+fn take_bo_qua_archify(args: &[String], idx: &mut usize) -> Result<Option<String>, i32> {
+    let cur = args[*idx].as_str();
+    let val = if cur == "--bo-qua-archify" {
+        let Some(next) = args.get(*idx + 1) else {
+            eprintln!("error: --bo-qua-archify requires a non-empty reason");
+            return Err(EXIT_SYNTAX);
+        };
+        if next == "--ly-do" {
+            let Some(reason) = args.get(*idx + 2) else {
+                eprintln!("error: --bo-qua-archify --ly-do requires a non-empty reason");
+                return Err(EXIT_SYNTAX);
+            };
+            *idx += 3;
+            reason.trim().to_string()
+        } else {
+            *idx += 2;
+            next.trim().to_string()
+        }
+    } else if let Some(rest) = cur.strip_prefix("--bo-qua-archify=") {
+        *idx += 1;
+        rest.trim().to_string()
+    } else {
+        return Ok(None);
+    };
+    if val.is_empty() || val.starts_with("--") {
+        eprintln!("error: --bo-qua-archify requires a non-empty reason");
+        return Err(EXIT_SYNTAX);
+    }
+    Ok(Some(val))
+}
+
 fn parse_finish_args(args: &[String]) -> Result<Option<FinishArgs>, i32> {
     let mut parsed = FinishArgs::default();
     let mut i = 0usize;
@@ -273,6 +304,7 @@ fn parse_finish_args(args: &[String]) -> Result<Option<FinishArgs>, i32> {
         else if cur == "--no-urls" { parsed.print_urls = false; i += 1; }
         else if cur == "--no-start" { parsed.no_start = true; i += 1; }
         else if take_finish_files(args, &mut i, &mut parsed.files) {}
+        else if let Some(v) = take_bo_qua_archify(args, &mut i)? { parsed.bo_qua_archify = Some(v); }
         else if let Some(v) = take_opt_val(args, &mut i, "--phase")? { parsed.phase = Some(v); }
         else if let Some(v) = take_opt_val(args, &mut i, "--log")? { parsed.summary = Some(v); }
         else if let Some(v) = take_opt_val(args, &mut i, "--cwd")? { parsed.cwd = Some(v); }
@@ -316,19 +348,24 @@ fn resolve_project_root(cwd_opt: Option<&str>, default_root: &Path) -> PathBuf {
     lexical_abs(&cwd, &raw.to_string_lossy())
 }
 
+fn run_cmd_bounded(cmd: Command, timeout: Duration) -> Result<crate::anti_hang::CommandOutput, String> {
+    crate::anti_hang::run_command_with_timeout_pgid(
+        cmd,
+        timeout,
+        Duration::from_millis(crate::anti_hang::DEFAULT_KILL_GRACE_MS),
+    )
+}
+
 fn changed_files_from_git(project: &Path) -> Vec<PathBuf> {
     let mut cmd = Command::new("git");
     cmd.args(["-c", "core.quotepath=false", "status", "--porcelain", "-z"])
-        .current_dir(project)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .current_dir(project);
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
-    let Ok(out) = cmd.output() else {
+    let Ok(out) = run_cmd_bounded(cmd, Duration::from_secs(30)) else {
         return Vec::new();
     };
-    if !out.status.success() {
+    if out.timed_out || out.exit_code != 0 {
         return Vec::new();
     }
     let entries: Vec<&[u8]> = out.stdout.split(|&b| b == 0).collect();
@@ -647,42 +684,226 @@ fn step_worklog(project: &Path, summary: Option<&str>, stamp: &LocalStamp) -> St
     Step::new("worklog", "ok", format!("{} {}", ymd, hm))
 }
 
-fn step_timing(project: &Path, phase: Option<&str>) -> Step {
-    if phase != Some("idle") {
-        return Step::new("timing", "skip", "books close only on idle");
+fn collect_bg_task_status(project: &Path, bg_elapsed_secs: f64) -> Value {
+    let canon = crate::storage::runtime_dir_path(project).join("doc-server.json");
+    let legacy = project.join(".tdq-runtime").join("doc-server.json");
+    let doc_running = fs::read_to_string(&canon)
+        .or_else(|_| fs::read_to_string(&legacy))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .and_then(|v| v.get("pid").and_then(Value::as_u64))
+        .is_some();
+    let wt_count = fs::read_dir(project.join(".tdq-worktrees"))
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .count();
+    json!({
+        "doc_server_running": doc_running,
+        "active_worktrees": wt_count,
+        "elapsed_seconds": (bg_elapsed_secs * 1000.0).round() / 1000.0,
+        "recorded_at": now_iso_utc(),
+    })
+}
+
+fn resolve_start_head_sha(project: &Path, state: &Value, slug: &str) -> String {
+    let meta_path = crate::storage::runtime_dir_path(project).join(format!("timing-meta-{}.json", slug));
+    if let Ok(raw) = fs::read_to_string(&meta_path) {
+        if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+            if let Some(sha) = v.get("start_head_sha").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                return sha.to_string();
+            }
+        }
+    }
+    if let Some(base) = state.get("nhanh_goc").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty() && !s.starts_with('-')) {
+        let mut cmd = Command::new("git");
+        cmd.args(["rev-parse", "--verify", &format!("{}^{{commit}}", base)]).current_dir(project);
+        if let Ok(out) = run_cmd_bounded(cmd, Duration::from_secs(10)) {
+            if !out.timed_out && out.exit_code == 0 {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !s.is_empty() { return s; }
+            }
+        }
+    }
+    crate::storage::read_git_head(project)
+}
+
+fn enrich_md_to_code_with_start_sha(project: &Path, state: &Value, so_lieu: &mut Value) {
+    let slug = so_lieu.get("slug").and_then(Value::as_str).unwrap_or("").to_string();
+    let sha = if project.join(".git").exists() { resolve_start_head_sha(project, state, &slug) } else { String::new() };
+    let Some(md) = so_lieu.get_mut("md_to_code").and_then(Value::as_object_mut) else { return };
+    if !sha.is_empty() {
+        md.insert("start_head_sha".to_string(), json!(sha));
+    }
+    let changed = md.get("changed_code_lines").and_then(Value::as_u64).unwrap_or(0);
+    if changed == 0 && !sha.is_empty() && sha != crate::storage::read_git_head(project) {
+        let mut cmd = Command::new("git");
+        cmd.args(["-c", "core.quotePath=false", "diff", "--numstat", &sha, "HEAD"]).current_dir(project);
+        if let Ok(out) = run_cmd_bounded(cmd, Duration::from_secs(10)) {
+            if !out.timed_out && out.exit_code == 0 {
+                let sum = sum_numstat_code_only(&String::from_utf8_lossy(&out.stdout));
+                if sum > 0 {
+                    let sp = md.get("spec_lines").and_then(Value::as_u64).unwrap_or(0);
+                    let pl = md.get("plan_lines").and_then(Value::as_u64).unwrap_or(0);
+                    let ratio = ((sp + pl) as f64 / sum as f64 * 100.0).round() / 100.0;
+                    md.insert("changed_code_lines".to_string(), json!(sum));
+                    md.insert("ratio".to_string(), json!(ratio));
+                    md.insert("bloat_warning".to_string(), json!(ratio > 2.5));
+                }
+            }
+        }
+    }
+}
+
+fn sum_numstat_code_only(raw: &str) -> u64 {
+    raw.lines()
+        .filter_map(|line| {
+            let mut p = line.splitn(3, '\t');
+            let (a, d, path) = (p.next()?, p.next()?, p.next()?);
+            let ext = Path::new(path.trim()).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            CODE_EXTS.contains(&ext.as_str()).then(|| a.parse::<u64>().unwrap_or(0) + d.parse::<u64>().unwrap_or(0))
+        })
+        .sum()
+}
+
+fn clamp_idle_leak_and_bg(so_lieu: &mut Value, phase: &str, bg_status: Value, bg_secs: f64) {
+    if phase == "idle" {
+        if let Some(arr) = so_lieu.get_mut("phases").and_then(Value::as_array_mut) {
+            if arr.last().and_then(|r| r.get("phase")).and_then(Value::as_str) == Some("idle") {
+                arr.pop();
+                let sum_wall: f64 = arr.iter().filter_map(|r| r.get("treo_tuong_giay").and_then(Value::as_f64)).sum();
+                so_lieu["treo_tuong_giay"] = json!((sum_wall * 1_000_000.0).round() / 1_000_000.0);
+            }
+        }
+    }
+    so_lieu["background_task_status"] = bg_status;
+    if let Some(bg) = so_lieu.get_mut("metrics").and_then(|m| m.get_mut("background_job_seconds")).and_then(Value::as_object_mut) {
+        if bg.get("seconds").is_none_or(Value::is_null) {
+            bg.insert("seconds".to_string(), json!((bg_secs * 1000.0).round() / 1000.0));
+            bg.insert("quality".to_string(), json!("measured"));
+            bg.insert("reason".to_string(), json!("finish_bg_lifecycle_status"));
+        }
+    }
+}
+
+fn upsert_timing_jsonl_atomic(project: &Path, so_lieu: &Value) -> Result<(), String> {
+    let path = project.join("docs").join("tdq").join("timing.jsonl");
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let _guard = acquire_sidecar_lock(&path, Duration::from_secs(5))?;
+    let slug = so_lieu.get("slug").and_then(Value::as_str).unwrap_or("");
+    let started_at = so_lieu.get("started_at");
+    let encoded = serde_json::to_string(so_lieu).map_err(|e| e.to_string())?;
+    let mut lines: Vec<String> = Vec::new();
+    let mut replaced = false;
+    if path.exists() {
+        let raw = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        for ln in raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            let same = serde_json::from_str::<Value>(ln).ok().is_some_and(|v| {
+                v.get("slug").and_then(Value::as_str) == Some(slug) && v.get("started_at") == started_at
+            });
+            if same {
+                if !replaced {
+                    lines.push(encoded.clone());
+                    replaced = true;
+                }
+            } else {
+                lines.push(ln.to_string());
+            }
+        }
+    }
+    if !replaced {
+        lines.push(encoded);
+    }
+    atomic_write_file(&path, format!("{}\n", lines.join("\n")).as_bytes()).map_err(|e| e.to_string())
+}
+
+fn pop_matching_timing_line(path: &Path, slug: &str, started_at: &Value) -> Result<(), String> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let raw = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let kept: Vec<&str> = raw
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .filter(|ln| {
+            serde_json::from_str::<Value>(ln).ok().is_none_or(|v| {
+                !(v.get("slug").and_then(Value::as_str) == Some(slug) && v.get("started_at") == Some(started_at))
+            })
+        })
+        .collect();
+    let body = if kept.is_empty() { String::new() } else { format!("{}\n", kept.join("\n")) };
+    atomic_write_file(path, body.as_bytes()).map_err(|e| e.to_string())
+}
+
+fn read_matching_timing_row(path: &Path, slug: &str, started_at: &Value) -> Result<Option<Value>, String> {
+    let raw = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let found = raw.lines().rev().map(str::trim).filter(|l| !l.is_empty()).find_map(|ln| {
+        let v: Value = serde_json::from_str(ln).ok()?;
+        (v.get("slug").and_then(Value::as_str) == Some(slug) && v.get("started_at") == Some(started_at)).then_some(v)
+    });
+    Ok(found)
+}
+
+fn step_timing(project: &Path, phase: Option<&str>, started_at_wall: Instant) -> Step {
+    let Some(ph @ ("report" | "idle")) = phase else {
+        return Step::new("timing", "skip", "books close only on report/idle");
+    };
+    let state_val = fs::read_to_string(project.join("docs/tdq/state.json"))
+        .ok()
+        .and_then(|r| serde_json::from_str::<Value>(&r).ok())
+        .unwrap_or_else(|| json!({}));
+    let slug = state_val.get("active_request").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    if slug.is_empty() {
+        return Step::new("timing", "skip", "no active request");
+    }
+    let started_val = state_val.get("started_at").cloned().unwrap_or(Value::Null);
+    let t_path = project.join("docs").join("tdq").join("timing.jsonl");
+    if let Err(e) = pop_matching_timing_line(&t_path, slug, &started_val) {
+        return Step::new("timing", "fail", truncate_chars(&e, 120));
     }
     let root_s = project.to_string_lossy().into_owned();
     let (rc, out, err) = capture_stdio(|| {
         timing_cmd::run_timing_cmd(&["close".into(), "--project".into(), root_s.clone()], project)
     });
     if rc != 0 {
-        return Step::new(
-            "timing",
-            "fail",
-            first_nonempty_line(&err, &out, &format!("exit {}", rc)),
-        );
+        return Step::new("timing", "fail", first_nonempty_line(&err, &out, &format!("exit {}", rc)));
     }
-    Step::new("timing", "ok", "timing.jsonl written")
+    let mut so_lieu = match read_matching_timing_row(&t_path, slug, &started_val) {
+        Ok(Some(v)) => v,
+        Ok(None) => return Step::new("timing", "fail", "timing row missing after close"),
+        Err(e) => return Step::new("timing", "fail", truncate_chars(&e, 120)),
+    };
+    let bg_secs = started_at_wall.elapsed().as_secs_f64();
+    let bg_status = collect_bg_task_status(project, bg_secs);
+    clamp_idle_leak_and_bg(&mut so_lieu, ph, bg_status, bg_secs);
+    enrich_md_to_code_with_start_sha(project, &state_val, &mut so_lieu);
+    match upsert_timing_jsonl_atomic(project, &so_lieu) {
+        Ok(()) => Step::new("timing", "ok", "timing.jsonl written"),
+        Err(e) => Step::new("timing", "fail", truncate_chars(&e, 120)),
+    }
 }
 
-fn step_phase(project: &Path, phase: Option<&str>) -> Step {
+fn step_phase(project: &Path, phase: Option<&str>, bo_qua_archify: Option<&str>) -> Step {
     let Some(ph) = phase.filter(|s| !s.is_empty()) else {
         return Step::new("phase", "skip", "no --phase");
     };
     let root_s = project.to_string_lossy().into_owned();
-    let arg_pair = format!("phase={}", ph);
-    let (rc, out, err) = capture_stdio(|| {
-        state_cmd::run_state_cmd(
-            &["--cwd".into(), root_s.clone(), "set".into(), arg_pair.clone()],
-            project,
-        )
-    });
+    let mut cmd_args = vec!["--cwd".into(), root_s, "set".into(), format!("phase={}", ph)];
+    if let Some(reason) = bo_qua_archify {
+        if ph != "idle" {
+            return Step::new("phase", "fail", "--bo-qua-archify on `finish` requires `--phase idle`.");
+        }
+        cmd_args.push("--bo-qua-archify".into());
+        cmd_args.push(reason.to_string());
+    }
+    let (rc, out, err) = capture_stdio(|| state_cmd::run_state_cmd(&cmd_args, project));
     if rc != 0 {
-        return Step::new(
-            "phase",
-            "fail",
-            first_nonempty_line(&err, &out, &format!("exit {}", rc)),
-        );
+        return Step::new("phase", "fail", first_nonempty_line(&err, &out, &format!("exit {}", rc)));
     }
     Step::new("phase", "ok", ph)
 }
@@ -753,28 +974,12 @@ fn is_diagnostic_artifact_path(project: &Path, raw: &Path) -> bool {
 }
 
 fn memory_harvest_enabled(project: &Path) -> bool {
-    if std::env::var("TDQ_MEMORY_ENABLED").as_deref() == Ok("0") {
-        return false;
-    }
-    let mut enabled = true;
-    let mut auto_harvest = true;
-    for rel in ["plugins/tdq-workflow-agy/tdq-config.json", "tdq-config.json"] {
-        let Ok(raw) = fs::read_to_string(project.join(rel)) else { continue };
-        let Ok(v) = serde_json::from_str::<Value>(&raw) else { continue };
-        if let Some(mem) = v.get("memory").and_then(|x| x.as_object()) {
-            if let Some(b) = mem.get("enabled").and_then(|x| x.as_bool()) {
-                enabled = b;
-            }
-            if let Some(b) = mem.get("auto_harvest_on_finish").and_then(|x| x.as_bool()) {
-                auto_harvest = b;
-            }
-        }
-    }
-    enabled && auto_harvest
+    let cfg = memory_cmd::load_memory_config(project);
+    cfg.enabled && cfg.auto_harvest_on_finish
 }
 
-fn spawn_memory_harvest(script_path: &Path, project: &Path, slug: &str) -> Option<usize> {
-    let script_dir = script_path.parent()?;
+fn spawn_memory_harvest(script_path: &Path, project: &Path, slug: &str) -> Result<usize, String> {
+    let script_dir = script_path.parent().ok_or_else(|| "missing script parent".to_string())?;
     let snippet = concat!(
         "import json, sys; sys.path.insert(0, sys.argv[1]); ",
         "import tdq_memory; ",
@@ -796,14 +1001,21 @@ fn spawn_memory_harvest(script_path: &Path, project: &Path, slug: &str) -> Optio
             .arg(project)
             .arg(slug)
             .current_dir(project);
-        let Ok(out) = cmd.output() else { continue };
-        if out.status.success() {
-            let parsed: Value = serde_json::from_slice(&out.stdout).ok()?;
-            return parsed.get("harvested").and_then(|v| v.as_u64()).map(|n| n as usize);
+        let out = match run_cmd_bounded(cmd, Duration::from_secs(30)) {
+            Ok(o) => o,
+            Err(_) => continue,
+        };
+        if !out.timed_out && out.exit_code == 0 {
+            let parsed: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+            return Ok(parsed.get("harvested").and_then(|v| v.as_u64()).unwrap_or(0) as usize);
         }
-        return None;
+        return Err(first_nonempty_line(
+            &String::from_utf8_lossy(&out.stderr),
+            &String::from_utf8_lossy(&out.stdout),
+            if out.timed_out { "harvest timeout" } else { "harvest failed" },
+        ));
     }
-    None
+    Err("python runner unavailable".to_string())
 }
 
 fn step_memory(project: &Path, phase: Option<&str>) -> Step {
@@ -825,9 +1037,9 @@ fn step_memory(project: &Path, phase: Option<&str>) -> Step {
         return Step::new("memory", "skip", "unavailable");
     };
     match spawn_memory_harvest(&script_path, project, &slug) {
-        Some(n) if n > 0 => Step::new("memory", "ok", format!("harvested {} item(s)", n)),
-        Some(_) => Step::new("memory", "skip", "no settled items"),
-        None => Step::new("memory", "skip", "harvest error"),
+        Ok(n) if n > 0 => Step::new("memory", "ok", format!("harvested {} item(s)", n)),
+        Ok(_) => Step::new("memory", "skip", "no settled items"),
+        Err(err) => Step::new("memory", "fail", truncate_chars(&err, 120)),
     }
 }
 
@@ -857,14 +1069,44 @@ fn has_code_or_master_file(project: &Path, files: &[PathBuf]) -> bool {
     false
 }
 
+fn check_report_manifest_archify(project: &Path) -> Option<Step> {
+    let state_val: Value = fs::read_to_string(project.join("docs/tdq/state.json"))
+        .ok()
+        .and_then(|r| serde_json::from_str(&r).ok())
+        .unwrap_or_else(|| json!({}));
+    let slug = state_val.get("active_request").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    let man_rel = if !slug.is_empty() {
+        format!("docs/tdq/reports/{}.manifest.json", slug)
+    } else {
+        let rep_dir = project.join("docs/tdq/reports");
+        fs::read_dir(&rep_dir).ok()?.flatten()
+            .map(|e| e.path())
+            .find(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".manifest.json")))?
+            .strip_prefix(project).ok()?.to_string_lossy().replace('\\', "/")
+    };
+    if !project.join(&man_rel).is_file() {
+        return None;
+    }
+    let stem = man_rel.strip_suffix(".manifest.json").unwrap_or(&man_rel);
+    let doc_rel = format!("{}.md", stem);
+    let (status, reasons) = state_cmd::verify_archify_gate_result(project, &doc_rel, &man_rel);
+    let detail = reasons.first().map(String::as_str).unwrap_or("report manifest check");
+    Some(match status.as_str() {
+        "current" => Step::new("archify", "ok", "current"),
+        "stale" => Step::new("archify", "stale", truncate_chars(detail, 120)),
+        _ => Step::new("archify", "fail", truncate_chars(detail, 120)),
+    })
+}
+
 fn step_archify(project: &Path, phase: Option<&str>, files: &[PathBuf]) -> Step {
     if let Some(ph @ ("spec" | "plan")) = phase {
         if !has_code_or_master_file(project, files) {
             return Step::new("archify", "skip", format!("phase {} without code/master changes", ph));
         }
     }
+    let report_step = if matches!(phase, Some("report" | "idle")) { check_report_manifest_archify(project) } else { None };
     if !project.join("docs").join("architecture").join("manifest.json").is_file() {
-        return Step::new("archify", "skip", "no manifest");
+        return report_step.unwrap_or_else(|| Step::new("archify", "skip", "no manifest"));
     }
     let root_s = project.to_string_lossy().into_owned();
     let (rc, out, err) = capture_stdio(|| {
@@ -873,14 +1115,19 @@ fn step_archify(project: &Path, phase: Option<&str>, files: &[PathBuf]) -> Step 
     if rc == DELEGATE_EXIT {
         return Step::new("archify", "fail", "archify status delegated (exit 20)");
     }
-    let parsed = serde_json::from_str::<Value>(out.trim()).ok();
-    if let Some(obj) = parsed.as_ref().and_then(Value::as_object) {
-        return step_archify_from_obj(project, obj, phase);
+    let master_step = serde_json::from_str::<Value>(out.trim()).ok()
+        .and_then(|v| v.as_object().map(|obj| step_archify_from_obj(project, obj, phase)))
+        .unwrap_or_else(|| {
+            let status_val = if rc == 0 { "current" } else { "stale" };
+            let reasons = if rc == 0 { Vec::new() } else { vec![first_nonempty_line(&err, &out, "source or revision changed")] };
+            write_archify_status_file(project, status_val, &reasons);
+            if rc == 0 { Step::new("archify", "ok", "current") } else { Step::new("archify", "stale", "refresh needed: source or revision changed") }
+        });
+    match (master_step.status, report_step) {
+        ("fail", _) => master_step,
+        (_, Some(rep)) if rep.status == "fail" || (rep.status == "stale" && master_step.status != "fail") => rep,
+        _ => master_step,
     }
-    let status_val = if rc == 0 { "current" } else { "stale" };
-    let reasons = if rc == 0 { Vec::new() } else { vec![first_nonempty_line(&err, &out, "source or revision changed")] };
-    write_archify_status_file(project, status_val, &reasons);
-    if rc == 0 { Step::new("archify", "ok", "current") } else { Step::new("archify", "stale", "refresh needed: source or revision changed") }
 }
 
 fn which_graphify() -> Option<PathBuf> {
@@ -910,32 +1157,6 @@ fn which_graphify() -> Option<PathBuf> {
     None
 }
 
-fn collect_graphify_output(mut child: std::process::Child) -> Step {
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if start.elapsed() >= GRAPHIFY_TIMEOUT => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Step::new("graphify", "fail", "over 300s");
-            }
-            Ok(None) => thread::sleep(Duration::from_millis(25)),
-            Err(exc) => return Step::new("graphify", "fail", truncate_chars(&exc.to_string(), 120)),
-        }
-    }
-    let out = match child.wait_with_output() {
-        Ok(o) => o,
-        Err(exc) => return Step::new("graphify", "fail", truncate_chars(&exc.to_string(), 120)),
-    };
-    if out.status.success() {
-        return Step::new("graphify", "ok", "");
-    }
-    let combined = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    let last = combined.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("unknown error");
-    Step::new("graphify", "fail", truncate_chars(last, 120))
-}
-
 fn step_graphify(project: &Path, files: &[PathBuf]) -> Step {
     let has_code = files.iter().any(|p| {
         !is_diagnostic_artifact_path(project, p)
@@ -950,12 +1171,18 @@ fn step_graphify(project: &Path, files: &[PathBuf]) -> Step {
         return Step::new("graphify", "skip", "graphify not installed");
     };
     let mut cmd = Command::new(bin);
-    cmd.args(["extract", ".", "--code-only"]).current_dir(project).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(["extract", ".", "--code-only"]).current_dir(project);
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
-    match cmd.spawn() {
-        Ok(child) => collect_graphify_output(child),
-        Err(exc) => Step::new("graphify", "fail", truncate_chars(&exc.to_string(), 120)),
+    match run_cmd_bounded(cmd, GRAPHIFY_TIMEOUT) {
+        Ok(out) if out.timed_out => Step::new("graphify", "fail", "over 300s"),
+        Ok(out) if out.exit_code == 0 => Step::new("graphify", "ok", ""),
+        Ok(out) => {
+            let combined = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            let last = combined.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("unknown error");
+            Step::new("graphify", "fail", truncate_chars(last, 120))
+        }
+        Err(exc) => Step::new("graphify", "fail", truncate_chars(&exc, 120)),
     }
 }
 
@@ -1081,16 +1308,15 @@ fn spawn_doc_url_script(project: &Path, doc_files: &[PathBuf]) -> Option<(i32, S
             .stderr(Stdio::piped());
         #[cfg(windows)]
         cmd.creation_flags(CREATE_NO_WINDOW);
-        match cmd.output() {
+        match run_cmd_bounded(cmd, Duration::from_secs(15)) {
             Ok(o) => {
                 return Some((
-                    o.status.code().unwrap_or(1),
+                    if o.timed_out { 1 } else { o.exit_code },
                     String::from_utf8_lossy(&o.stdout).into_owned(),
                     String::from_utf8_lossy(&o.stderr).into_owned(),
                 ));
             }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(e) => return Some((1, String::new(), e.to_string())),
+            Err(_) => continue,
         }
     }
     Some((1, String::new(), "python not found".to_string()))
@@ -1106,7 +1332,9 @@ fn resolve_doc_urls_json(project: &Path, doc_files: &[PathBuf], should_ensure: b
     let (rc, out, err) = capture_stdio(|| doc_cmd::run_doc_cmd(&cmd_args, project));
     if rc == DELEGATE_EXIT && should_ensure {
         if let Some(res) = spawn_doc_url_script(project, doc_files) {
-            return res;
+            if res.0 == 0 {
+                return res;
+            }
         }
         let mut fallback_args = vec!["url".into(), "--no-start".into(), "--json".into(), "--root".into(), project.to_string_lossy().into_owned()];
         fallback_args.extend(doc_files.iter().map(|p| p.to_string_lossy().into_owned()));
@@ -1165,6 +1393,77 @@ fn summarize(steps: &[Step]) -> String {
     }
 }
 
+struct FinishSnapshot {
+    entries: Vec<(PathBuf, Option<Vec<u8>>)>,
+}
+
+fn capture_finish_snapshot(project: &Path) -> FinishSnapshot {
+    let paths = [
+        project.join("docs/tdq/state.json"),
+        project.join("docs/tdq/STATE.md"),
+        project.join("docs/tdq/timing.jsonl"),
+        project.join("docs/tdq/memory/project-memory.json"),
+    ];
+    let entries = paths
+        .into_iter()
+        .map(|p| {
+            let bytes = fs::read(&p).ok();
+            (p, bytes)
+        })
+        .collect();
+    FinishSnapshot { entries }
+}
+
+fn restore_finish_snapshot(snap: &FinishSnapshot) {
+    let state_guard = snap
+        .entries
+        .first()
+        .and_then(|(p, _)| crate::lock::acquire_sidecar_lock(p, Duration::from_secs(5)).ok());
+    for (p, bytes_opt) in &snap.entries {
+        match bytes_opt {
+            Some(bytes) => {
+                let _ = atomic_write_file(p, bytes);
+            }
+            None => {
+                if p.exists() {
+                    let _ = fs::remove_file(p);
+                }
+            }
+        }
+    }
+    drop(state_guard);
+}
+
+fn run_transactional_phase_timing_memory(
+    project: &Path,
+    phase_opt: Option<&str>,
+    bo_qua_archify: Option<&str>,
+    started: Instant,
+) -> [Step; 3] {
+    let snap = capture_finish_snapshot(project);
+    let s_phase = step_phase(project, phase_opt, bo_qua_archify);
+    if s_phase.status == "fail" {
+        restore_finish_snapshot(&snap);
+        return [
+            s_phase,
+            Step::new("timing", "skip", "rolled back: phase failed"),
+            Step::new("memory", "skip", "rolled back: phase failed"),
+        ];
+    }
+    let s_timing = step_timing(project, phase_opt, started);
+    if s_timing.status == "fail" {
+        restore_finish_snapshot(&snap);
+        finish_log("atomic rollback restored state.json after timing failed");
+        return [s_phase, s_timing, Step::new("memory", "skip", "rolled back: timing failed")];
+    }
+    let s_memory = step_memory(project, phase_opt);
+    if s_memory.status == "fail" {
+        restore_finish_snapshot(&snap);
+        finish_log("atomic rollback restored state.json after memory failed");
+    }
+    [s_phase, s_timing, s_memory]
+}
+
 fn execute_finish_pipeline(
     project: &Path,
     files: &[PathBuf],
@@ -1172,25 +1471,33 @@ fn execute_finish_pipeline(
     summary_opt: Option<&str>,
     phase_opt: Option<&str>,
 ) -> i32 {
+    let started = Instant::now();
     finish_log(&format!("start · project={} · {} file(s) changed", project.display(), files.len()));
     let stamp = local_timestamp();
-    let steps = vec![
-        step_khoa_token(project, files),
-        step_lint(project, files, parsed.skip_lint),
-        step_worklog(project, summary_opt, &stamp),
-        step_timing(project, phase_opt),
-        step_phase(project, phase_opt),
-        step_memory(project, phase_opt),
-        step_archify(project, phase_opt, files),
-        step_graphify(project, files),
-    ];
-    for s in &steps {
+    let s_token = step_khoa_token(project, files);
+    let s_lint = step_lint(project, files, parsed.skip_lint);
+    let s_worklog = step_worklog(project, summary_opt, &stamp);
+    let [s_phase, s_timing, s_memory] = run_transactional_phase_timing_memory(
+        project, phase_opt, parsed.bo_qua_archify.as_deref(), started,
+    );
+    let s_arch = if parsed.bo_qua_archify.is_some() && matches!(phase_opt, Some("report" | "idle")) {
+        Step::new("archify", "skip", "waived via --bo-qua-archify")
+    } else {
+        step_archify(project, phase_opt, files)
+    };
+    let s_graph = step_graphify(project, files);
+    let steps = vec![s_token, s_lint, s_worklog, s_phase, s_timing, s_memory, s_arch, s_graph];
+    report_finish_steps(project, files, parsed, &steps)
+}
+
+fn report_finish_steps(project: &Path, files: &[PathBuf], parsed: &FinishArgs, steps: &[Step]) -> i32 {
+    for s in steps {
         let detail = if s.detail.is_empty() { String::new() } else { format!(" ({})", s.detail) };
         finish_log(&format!("{} → {}{}", s.name, s.status, detail));
     }
     let failed: Vec<&Step> = steps.iter().filter(|s| s.status == "fail").collect();
     let stale: Vec<&Step> = steps.iter().filter(|s| s.status == "stale").collect();
-    println!("{}", summarize(&steps));
+    println!("{}", summarize(steps));
     if parsed.verbose || !failed.is_empty() || !stale.is_empty() {
         let to_print: Vec<&Step> = if parsed.verbose { steps.iter().collect() } else { failed.iter().chain(stale.iter()).copied().collect() };
         for s in to_print { println!("  - {}", s.line()); }
@@ -1333,8 +1640,10 @@ fn pre_qc_check_i18n(project: &Path, errors: &mut Vec<String>) -> bool {
     }
     if rc == DELEGATE_EXIT {
         if let Some(script) = passthrough::resolve_script_path("i18n_check.py", project) {
-            if let Ok(o) = Command::new("python3").arg("-B").arg(script).args(&targets).output() {
-                if o.status.success() {
+            let mut cmd = Command::new("python3");
+            cmd.arg("-B").arg(script).args(&targets).current_dir(project);
+            if let Ok(o) = run_cmd_bounded(cmd, Duration::from_secs(30)) {
+                if !o.timed_out && o.exit_code == 0 {
                     return true;
                 }
                 for ln in String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.trim().is_empty()) {
@@ -1632,6 +1941,53 @@ mod tests {
             &tmp,
         );
         assert_eq!(rc, 0);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_finish_atomic_rollback_and_timing_report_idle_bg_and_start_sha() {
+        let tmp = mk_tmp("atomic_rb");
+        let slug = "2026-10-15-1000-fin";
+        assert_eq!(state_cmd::run_state_cmd(&["init".into(), slug.into(), "full".into(), "--kind".into(), "investigate".into()], &tmp), 0);
+        fs::create_dir_all(tmp.join("docs/tdq/qc")).unwrap();
+        fs::write(tmp.join(format!("docs/tdq/qc/{}.md", slug)), "# QC\nPASS\n").unwrap();
+        let before_bytes = fs::read(tmp.join("docs/tdq/state.json")).unwrap();
+
+        // 1. Fail on step_timing (make timing.jsonl a directory) after step_phase succeeded -> rolls back state.json!
+        fs::create_dir_all(tmp.join("docs/tdq/timing.jsonl")).unwrap();
+        let rc_fail_timing = run_finish_cmd(&["--phase".into(), "report".into(), "--skip-lint".into(), "--no-start".into(), "--files".into()], &tmp);
+        assert_eq!(rc_fail_timing, 1);
+        assert_eq!(fs::read(tmp.join("docs/tdq/state.json")).unwrap(), before_bytes, "state.json must roll back cleanly");
+        fs::remove_dir(tmp.join("docs/tdq/timing.jsonl")).unwrap();
+
+        // 2. Real finish --phase report closes timing with bg_task_status & non-null background_job_seconds
+        let rc_rep = run_finish_cmd(&["--phase".into(), "report".into(), "--skip-lint".into(), "--no-start".into(), "--files".into()], &tmp);
+        assert_eq!(rc_rep, 0);
+        let lines_rep: Vec<Value> = fs::read_to_string(tmp.join("docs/tdq/timing.jsonl")).unwrap()
+            .lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(lines_rep.len(), 1);
+        assert_eq!(lines_rep[0]["current_phase"], json!("report"));
+        assert!(lines_rep[0]["metrics"]["background_job_seconds"]["seconds"].is_number());
+        assert!(lines_rep[0]["background_task_status"].is_object());
+
+        // 3. Real finish --phase idle updates single timing row atomically & suppresses idle leak
+        let rc_idle = run_finish_cmd(&["--phase".into(), "idle".into(), "--bo-qua-archify".into(), "unit waiver".into(), "--skip-lint".into(), "--no-start".into(), "--files".into()], &tmp);
+        assert_eq!(rc_idle, 0);
+        let lines_idle: Vec<Value> = fs::read_to_string(tmp.join("docs/tdq/timing.jsonl")).unwrap()
+            .lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(lines_idle.len(), 1);
+        assert_eq!(lines_idle[0]["current_phase"], json!("idle"));
+        let phases = lines_idle[0]["phases"].as_array().unwrap();
+        assert!(phases.iter().all(|p| p["phase"] != json!("idle")));
+
+        // 4. Unified step_archify checks docs/tdq/reports/<slug>.manifest.json and docs/tdq/config.json disables memory harvest
+        fs::write(tmp.join("docs/tdq/config.json"), r#"{"memory":{"enabled":false,"auto_harvest_on_finish":false}}"#).unwrap();
+        assert!(!memory_harvest_enabled(&tmp));
+        fs::create_dir_all(tmp.join("docs/tdq/reports")).unwrap();
+        fs::write(tmp.join(format!("docs/tdq/reports/{}.md", slug)), "# Rep\n").unwrap();
+        fs::write(tmp.join(format!("docs/tdq/reports/{}.manifest.json", slug)), r#"{"schema_version":1,"document_path":"docs/tdq/reports/2026-10-15-1000-fin.md","document_digest":"0000"}"#).unwrap();
+        let st_rep = step_archify(&tmp, Some("report"), &[]);
+        assert_ne!(st_rep.status, "skip");
         let _ = fs::remove_dir_all(&tmp);
     }
 }

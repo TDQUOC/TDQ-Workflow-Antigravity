@@ -68,6 +68,8 @@ Both execution commands accept --workers (default 1), --parallel (alias 2),
 and --fresh. Full evidence is persisted with a TDQ_RESULT digest marker. The legacy
 selected-module Python API retains unittest load_tests in an isolated subprocess.
 """
+from __future__ import annotations
+
 import ast
 import contextlib
 import hashlib
@@ -75,6 +77,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -102,7 +105,7 @@ TEST_DIR = "tests"
 # Data kinds: outside `TOP_DIRS` these match by path only. Anything else there (`.py .ps1 .sh
 # .js .ts .cmd .bat`, or an extension not listed) is code or unknown -> the full suite runs.
 DATA_EXTS = frozenset({".md", ".json", ".jsonl", ".txt", ".yml", ".yaml", ".toml", ".csv",
-                       ".png", ".svg", ".html", ".htm"})
+                       ".png", ".svg", ".html", ".htm", ".lock"})
 DATA_NAMES = frozenset({".gitignore", ".gitattributes", "LICENSE"})
 NGUONG_TRON_BO = 0.6
 
@@ -921,7 +924,10 @@ def _print_slow_tests(summary):
         print("  unavailable")
 
 
-def _print_result(result, seconds, scope, *, silent=False):
+def _print_result(result, seconds, scope, *, silent=False, as_json=False):
+    if as_json:
+        _print_json_result(result, seconds, scope)
+        return
     print(f"[TDQ:TEST] {result['status']} — scope={scope} "
           f"backend={result['backend']} tests={result['tests_run']} "
           f"skipped={result['skipped']} in {seconds}s.")
@@ -931,6 +937,24 @@ def _print_result(result, seconds, scope, *, silent=False):
         print("TDQ_RESULT " + json.dumps(result["result_artifact"], ensure_ascii=False))
     elif result["status"] != "PASS":
         print(f"  {result['reason']}")
+
+
+def _print_json_result(result, seconds, scope):
+    payload = {
+        "ok": result["status"] in {"PASS", "SKIP"},
+        "status": result["status"],
+        "backend": result.get("backend"),
+        "scope": scope,
+        "tests_run": result.get("tests_run", 0),
+        "skipped": result.get("skipped", 0),
+        "seconds": seconds,
+        "reason": result.get("reason", ""),
+        "modules": result.get("modules", []),
+        "failed_modules": result.get("failed_modules", []),
+        "details_complete": bool(result.get("details_complete", False)),
+        "result_artifact": result.get("result_artifact"),
+    }
+    print(json.dumps(payload, ensure_ascii=False))
 
 
 def _run_options(args):
@@ -951,45 +975,59 @@ def _print_selection(files, modules, total, scope, reason):
     sys.stdout.flush()
 
 
+def _print_vung_cham_plan(repo, scope, modules, total, reason, as_json):
+    runner = _detect_non_python_runner(repo) or "pytest"
+    selectors = ["tests"] if scope == "full" else ["tests/" + m for m in modules]
+    if as_json:
+        print(json.dumps({
+            "scope": scope, "selected": len(modules), "total": total,
+            "selectors": selectors, "modules": modules, "reason": reason,
+            "runner": runner,
+        }, ensure_ascii=False))
+        return
+    print(f"scope={scope} selected={len(modules)}/{total} "
+          f"selectors={','.join(selectors) or '(none)'} "
+          f"modules={','.join(modules) or '(none)'} "
+          f"reason={reason or 'no fallback'}")
+
+
 def cmd_vung_cham(args):
     """Run selected tests; distinguish no-op from missing test evidence."""
     start = time.monotonic()
     repo = os.path.abspath(args.repo)
     state = _doc_state(repo)
-    ep_tron_bo = getattr(args, "ep_tron_bo", False)
-    khong_ep = getattr(args, "khong_ep_tron_bo", False)
-    can_ep = ep_tron_bo or (state.get("phase") != "implement" and not khong_ep)
+    can_ep = getattr(args, "ep_tron_bo", False) or (
+        state.get("phase") != "implement" and not getattr(args, "khong_ep_tron_bo", False)
+    )
     files, reason = _changed_files(args, repo, state)
     modules, reason, scope = _select_tests(files, repo, can_ep, reason)
     if scope == "full":
         modules = _result_inventory(repo)
+    as_json = getattr(args, "json", False)
     total = len(_result_inventory(repo)) if getattr(args, "plan_only", False) else len(tat_ca_module(repo))
-    silent = getattr(args, "silent", False)
     if getattr(args, "plan_only", False):
-        selectors = ["tests"] if scope == "full" else ["tests/" + m for m in modules]
-        print(f"scope={scope} selected={len(modules)}/{total} "
-              f"selectors={','.join(selectors) or '(none)'} "
-              f"modules={','.join(modules) or '(none)'} "
-              f"reason={reason or 'no fallback'}")
+        _print_vung_cham_plan(repo, scope, modules, total, reason, as_json)
         return 0
+    silent = getattr(args, "silent", False) or as_json
     if not silent:
         _print_selection(files, modules, total, scope, reason)
-    with _output_stream(repo, silent) as stream:
-        if scope == "none":
-            result = tdq_test_result.empty_result(
-                "none", "No changed source or related tests", status="SKIP",
-                exit_code=0)
-        else:
-            selectors = ["tests"] if scope == "full" else ["tests/" + m for m in modules]
-            result = _run_pytest(repo, modules, stream=stream, selectors=selectors,
-                                 scope=scope, request=state.get("active_request"),
-                                 **_run_options(args))
+    result = _execute_vung_cham(repo, state, scope, modules, args, silent)
     seconds = round(time.monotonic() - start, 2)
     _record_result(repo, state, "vung-cham", result, seconds=seconds,
-                   selection_scope=scope, modules=modules, files=files,
-                   fallback=reason)
-    _print_result(result, seconds, scope, silent=silent)
+                   selection_scope=scope, modules=modules, files=files, fallback=reason)
+    _print_result(result, seconds, scope, silent=silent, as_json=as_json)
     return 0 if result["status"] in {"PASS", "SKIP"} else 1
+
+
+def _execute_vung_cham(repo, state, scope, modules, args, silent):
+    with _output_stream(repo, silent) as stream:
+        if scope == "none":
+            return tdq_test_result.empty_result(
+                "none", "No changed source or related tests", status="SKIP", exit_code=0)
+        selectors = ["tests"] if scope == "full" else ["tests/" + m for m in modules]
+        return _run_pytest(repo, modules, stream=stream, selectors=selectors,
+                           scope=scope, request=state.get("active_request"),
+                           **_run_options(args))
 
 
 def chay_tron_bo(repo, stream=None, parallel=False):
@@ -1347,6 +1385,183 @@ def _proof_error_result(result, error, stage, start, verify_seconds):
     return result
 
 
+_NON_PY_EXCLUDES = frozenset({
+    ".git", "node_modules", ".venv", ".venv-tokens", ".tdq-worktrees",
+    "dist", "build", "target", "__pycache__", "docs",
+})
+_JS_TEST_SUFFIXES = (
+    ".test.js", ".test.mjs", ".test.cjs", ".test.ts",
+    ".spec.js", ".spec.mjs", ".spec.cjs", ".spec.ts",
+)
+_JS_RAW_EXTS = (".js", ".mjs", ".cjs", ".ts")
+
+
+def _js_test_files(repo):
+    root = Path(repo)
+    found = []
+    for folder, dirs, names in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in _NON_PY_EXCLUDES)
+        rel_dir = Path(folder).relative_to(root).as_posix()
+        in_test_dir = rel_dir == "test" or rel_dir.startswith("test/") or rel_dir == "tests" or rel_dir.startswith("tests/")
+        for name in sorted(names):
+            low = name.lower()
+            if low.endswith(_JS_TEST_SUFFIXES) or (in_test_dir and low.endswith(_JS_RAW_EXTS)):
+                found.append(f"{rel_dir}/{name}" if rel_dir != "." else name)
+    return found
+
+
+def _has_python_tests(repo):
+    tests_dir = Path(repo, "tests")
+    if not tests_dir.is_dir():
+        return False
+    return any(
+        name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py"))
+        for _, _, names in os.walk(tests_dir)
+        for name in names
+    )
+
+
+def _detect_non_python_runner(repo):
+    if _has_python_tests(repo):
+        return None
+    if Path(repo, "package.json").is_file() or _js_test_files(repo):
+        return "node"
+    if Path(repo, "Cargo.toml").is_file():
+        return "cargo"
+    return None
+
+
+def _parse_node_tap(output, exit_code):
+    def _count(label):
+        matches = re.findall(rf"(?m)^(?:#|ℹ)\s+{label}\s+(\d+)\b", output)
+        return sum(int(m) for m in matches)
+    total, passed, failed, skipped = _count("tests"), _count("pass"), _count("fail"), _count("skipped")
+    if total == 0 and exit_code == 0:
+        return "INCOMPLETE", 0, 0, "node --test produced 0 test cases"
+    if exit_code != 0 or failed > 0:
+        return "FAIL", max(total, failed), skipped, f"node --test exited {exit_code} (fail={failed})"
+    return "PASS", max(total, passed), skipped, f"node --test passed ({passed}/{total})"
+
+
+def _run_node_tests(repo, *, timeout_seconds=1800, environment=None, stream=None):
+    node_bin = shutil.which("node")
+    if not node_bin:
+        return tdq_test_result.empty_result("node", "node executable unavailable before launch", status="ERROR")
+    files = _js_test_files(repo)
+    cmd = [node_bin, "--test", *files] if files else [node_bin, "--test"]
+    with tdq_test_process.OwnedProcessJob(repo, timeout_seconds=timeout_seconds, env=environment) as job:
+        process = job.run(cmd, phase="execution")
+    output = process.get("stdout", "") + "\n" + process.get("stderr", "")
+    if stream:
+        stream.write(output)
+    exit_code = process.get("exit_code")
+    if process["reason"] != "exited" or not process["cleanup_complete"]:
+        res = tdq_test_result.empty_result("node", f"node --test {process['reason']}", status="INCOMPLETE")
+        res["process"] = {"execution": process}
+        return res
+    status, tests_run, skipped, reason = _parse_node_tap(output, exit_code)
+    failures = [{"id": "node --test", "kind": "failure", "message": reason, "module": files[0] if files else "node"}] if status in ("FAIL", "ERROR") else []
+    res = tdq_test_result._result("node", status, tests_run, skipped, failures, status == "PASS", exit_code, reason)
+    res.update(modules=files if status == "PASS" else [], process={"execution": process})
+    return res
+
+
+def _run_cargo_tests(repo, *, timeout_seconds=1800, environment=None, stream=None):
+    cargo_bin = shutil.which("cargo")
+    if not cargo_bin:
+        return tdq_test_result.empty_result("cargo", "cargo executable unavailable before launch", status="ERROR")
+    with tdq_test_process.OwnedProcessJob(repo, timeout_seconds=timeout_seconds, env=environment) as job:
+        process = job.run([cargo_bin, "test"], phase="execution")
+    output = process.get("stdout", "") + "\n" + process.get("stderr", "")
+    if stream:
+        stream.write(output)
+    exit_code = process.get("exit_code")
+    matches = re.findall(r"test result:\s+\w+\.\s+(\d+)\s+passed;\s+(\d+)\s+failed;\s+(\d+)\s+ignored", output)
+    passed = sum(int(m[0]) for m in matches)
+    failed = sum(int(m[1]) for m in matches)
+    skipped = sum(int(m[2]) for m in matches)
+    tests_run = passed + failed
+    if process["reason"] != "exited" or not process["cleanup_complete"]:
+        status, reason = "INCOMPLETE", f"cargo test {process['reason']}"
+    elif exit_code != 0 or failed > 0:
+        status, reason = "FAIL", f"cargo test exited {exit_code} (failed={failed})"
+    elif tests_run == 0:
+        status, reason = "INCOMPLETE", "cargo test ran 0 tests"
+    else:
+        status, reason = "PASS", f"cargo test passed ({passed} passed)"
+    failures = [{"id": "cargo test", "kind": "failure", "message": reason, "module": "Cargo.toml"}] if status in ("FAIL", "ERROR") else []
+    res = tdq_test_result._result("cargo", status, tests_run, skipped, failures, status == "PASS", exit_code, reason)
+    res["process"] = {"execution": process}
+    return res
+
+
+def _module_uses_pytest(repo, rel_mod):
+    text = _doc(os.path.join(repo, "tests", rel_mod))
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return True
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(a.name.split(".")[0] == "pytest" for a in node.names):
+            return True
+        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "pytest":
+            return True
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_") and any(
+            isinstance(p, ast.FunctionDef) and p is node for p in tree.body
+        ):
+            return True
+    return False
+
+
+def _parse_unittest_output(output):
+    ran_m = re.search(r"(?m)^Ran\s+(\d+)\s+test", output)
+    tests_run = int(ran_m.group(1)) if ran_m else 0
+    skip_m = re.search(r"skipped=(\d+)", output)
+    skipped = int(skip_m.group(1)) if skip_m else 0
+    fail_m = re.search(r"failures=(\d+)", output)
+    err_m = re.search(r"errors=(\d+)", output)
+    failures = int(fail_m.group(1)) if fail_m else 0
+    errors = int(err_m.group(1)) if err_m else 0
+    return tests_run, skipped, failures, errors
+
+
+def _run_unittest_fallback(repo, inventory, scope, *, timeout_seconds=1800, environment=None, stream=None):
+    modules = list(inventory or [])
+    if scope == "full" or not modules:
+        cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v"]
+    else:
+        cmd = [sys.executable, "-m", "unittest", "-v", *("tests/" + m for m in modules)]
+    with IsolatedJob(repo, timeout_seconds=timeout_seconds, env=environment) as job:
+        process = job.run(cmd, phase="execution")
+    output = process.get("stdout", "") + "\n" + process.get("stderr", "")
+    if stream:
+        stream.write(output)
+    tests_run, skipped, failures, errors = _parse_unittest_output(output)
+    exit_code = process.get("exit_code")
+    if process["reason"] != "exited" or not process["cleanup_complete"]:
+        status, reason = "INCOMPLETE", f"unittest {process['reason']}"
+    elif exit_code != 0 or failures > 0 or errors > 0:
+        status, reason = ("ERROR" if errors and not failures else "FAIL"), f"unittest exited {exit_code}"
+    elif tests_run == 0 or tests_run == skipped:
+        status, reason = "INCOMPLETE", "unittest ran 0 non-skipped tests"
+    elif scope == "full":
+        status, reason = "INCOMPLETE", "pytest unavailable on host; python3 -m unittest fallback cannot certify full mixed suite"
+    elif any(_module_uses_pytest(repo, m) for m in modules):
+        status, reason = "INCOMPLETE", "pytest unavailable on host and selected module requires pytest"
+    else:
+        status, reason = "PASS", f"python3 -m unittest fallback passed ({tests_run} tests)"
+    failures_list = (
+        [{"id": "unittest", "kind": "error" if status == "ERROR" else "failure", "message": reason,
+          "module": modules[0] if modules else None}]
+        if status in ("FAIL", "ERROR") else []
+    )
+    res = tdq_test_result._result(
+        "unittest", status, tests_run, skipped, failures_list, status == "PASS", exit_code, reason
+    )
+    res.update(modules=modules if status == "PASS" else [], process={"execution": process})
+    return res
+
+
 def _validate_pytest_prereqs(repo, workers, dist):
     if dist not in XDIST_DIST_CHOICES:
         raise ValueError(f"Unsupported xdist mode: {dist}")
@@ -1358,12 +1573,40 @@ def _validate_pytest_prereqs(repo, workers, dist):
     return None
 
 
+def _try_fallback_runner(repo, inventory, stream, *, workers, dist, scope, timeout_seconds, environment):
+    if dist not in XDIST_DIST_CHOICES:
+        raise ValueError(f"Unsupported xdist mode: {dist}")
+    runner = _detect_non_python_runner(repo)
+    if runner == "node":
+        return _run_node_tests(repo, timeout_seconds=timeout_seconds, environment=environment, stream=stream)
+    if runner == "cargo":
+        return _run_cargo_tests(repo, timeout_seconds=timeout_seconds, environment=environment, stream=stream)
+    if workers == 1 and Path(repo, "tests").is_dir() and not _pytest_available(1):
+        return _run_unittest_fallback(
+            repo, inventory, scope, timeout_seconds=timeout_seconds, environment=environment, stream=stream
+        )
+    return None
+
+
+def _resolve_pytest_prereq(repo, inventory, stream, *, workers, dist, scope, timeout_seconds, environment):
+    fallback_res = _try_fallback_runner(
+        repo, inventory, stream, workers=workers, dist=dist, scope=scope,
+        timeout_seconds=timeout_seconds, environment=environment,
+    )
+    if fallback_res is not None:
+        return fallback_res
+    return _validate_pytest_prereqs(repo, workers, dist)
+
+
 def _run_pytest(repo, inventory, stream=None, *, selectors=None, scope="full",
                 workers=1, dist=DEFAULT_XDIST_DIST, timeout_seconds=1800,
                 fresh=False, reuse="off", request=None, artifact_dir=None,
                 environment=None, job_classification="correctness"):
     start = time.monotonic()
-    prereq_err = _validate_pytest_prereqs(repo, workers, dist)
+    prereq_err = _resolve_pytest_prereq(
+        repo, inventory, stream, workers=workers, dist=dist, scope=scope,
+        timeout_seconds=timeout_seconds, environment=environment,
+    )
     if prereq_err is not None:
         return prereq_err
     result, stage, verify_seconds = None, "prepare", 0
@@ -1544,7 +1787,8 @@ def cmd_tron_bo(args):
     state = _doc_state(repo)
     request = state.get("active_request")
     inventory = _result_inventory(repo)
-    silent = getattr(args, "silent", False)
+    as_json = getattr(args, "json", False)
+    silent = getattr(args, "silent", False) or as_json
     parallel = getattr(args, "parallel", False)
     if not silent:
         parallel_label = " [parallel xdist]" if parallel else ""
@@ -1561,7 +1805,7 @@ def cmd_tron_bo(args):
                    radius_complete=complete)
     if result.get("action", "executed") == "executed":
         _report_misses(repo, rows, request, result, silent)
-    _print_result(result, seconds, "full", silent=silent)
+    _print_result(result, seconds, "full", silent=silent, as_json=as_json)
     return 0 if result["status"] == "PASS" else 1
 
 
@@ -1600,8 +1844,12 @@ def cmd_report(args):
               f"error={type(error).__name__}{reason}", file=sys.stderr)
         return 1
     status = exported["result_status"]
-    print("TDQ_REPORT " + json.dumps({"input_sha256": exported["input_sha256"],
-          "result_status": status, "outputs": exported["outputs"]}, ensure_ascii=False))
+    payload = {"input_sha256": exported["input_sha256"],
+               "result_status": status, "outputs": exported["outputs"]}
+    if getattr(args, "json", False):
+        print(json.dumps(dict(ok=status in {"PASS", "SKIP"}, **payload), ensure_ascii=False))
+    else:
+        print("TDQ_REPORT " + json.dumps(payload, ensure_ascii=False))
     return 0 if status in {"PASS", "SKIP"} else 1
 
 
@@ -1873,10 +2121,14 @@ def cmd_smoke_e2e(args):
         repo, plan, fail_fast=getattr(args, "fail_fast", False),
     )
     reason = git_reason or ("default smoke fallback" if plan["fallback"] else None)
+    as_json = getattr(args, "json", False)
     if getattr(args, "plan_only", False):
-        _print_smoke_plan(plan, selectors, targets, reason)
+        if as_json:
+            print(json.dumps({"scope": "smoke-e2e", "plan": plan, "selectors": selectors, "targets": targets, "reason": reason}, ensure_ascii=False))
+        else:
+            _print_smoke_plan(plan, selectors, targets, reason)
         return 0
-    silent = getattr(args, "silent", False)
+    silent = getattr(args, "silent", False) or as_json
     inventory = _result_inventory(repo)
     with _output_stream(repo, silent) as stream:
         result = _run_pytest(repo, inventory, stream=stream, selectors=selectors,
@@ -1887,7 +2139,7 @@ def cmd_smoke_e2e(args):
     _record_result(repo, state, "smoke-e2e", result, seconds=seconds,
                    selection_scope="smoke-e2e", modules=modules,
                    files=plan["files"], fallback=reason)
-    _print_result(result, seconds, "smoke-e2e", silent=silent)
+    _print_result(result, seconds, "smoke-e2e", silent=silent, as_json=as_json)
     return 0 if result["status"] == "PASS" else 1
 
 
@@ -1944,6 +2196,8 @@ def main(argv=None):
                         help="repo root (default: the project root found from cwd)")
     common.add_argument("--silent", action="store_true",
                         help="write detailed output to log file, print <= 2 summary lines to terminal")
+    common.add_argument("--json", action="store_true", default=False,
+                        help="print machine-readable JSON output")
     parser = argparse.ArgumentParser(
         prog="tdq_test.py", description="Run the tests a change can reach.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1963,11 +2217,11 @@ def main(argv=None):
     _add_run_options(p)
     p.set_defaults(func=cmd_tron_bo)
     p = sub.add_parser("so", parents=[common], help="count full-suite runs and radius misses of the request")
-    p.add_argument("--json", action="store_true", help="print one JSON object")
     p.set_defaults(func=cmd_so)
     p = sub.add_parser("report", help="export a saved result as JSON/MD/HTML without running tests")
     p.add_argument("--result", required=True, help="saved result JSON input")
     p.add_argument("--out-prefix", required=True, help="output prefix for .json, .md and .html")
+    p.add_argument("--json", action="store_true", default=False, help="print machine-readable JSON output")
     p.set_defaults(func=cmd_report)
     args = parser.parse_args(argv)
     if args.command == "report":

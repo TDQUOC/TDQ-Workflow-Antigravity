@@ -1,10 +1,12 @@
 //! tdq-dispatch: native hook router and Hot-path dispatcher for Antigravity 2.0.
 
+pub mod anti_hang;
 pub mod cli;
 pub mod command_parser;
 pub mod events;
 pub mod lock;
 pub mod protocol;
+pub mod sandbox;
 pub mod storage;
 
 /// Hybrid routing decision returned by Rust event handlers.

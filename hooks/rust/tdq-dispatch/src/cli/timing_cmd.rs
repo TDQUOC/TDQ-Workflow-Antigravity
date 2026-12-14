@@ -2422,7 +2422,7 @@ fn dong_so_checked(project_dir: &Path, so_lieu: &Value) -> Result<bool, String> 
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let _guard = acquire_sidecar_lock(&path, Duration::from_secs(5));
+    let _guard = acquire_sidecar_lock(&path, Duration::from_secs(5))?;
     let slug = so_lieu["slug"].as_str().unwrap_or("");
     if da_dong_so(&path, slug, &so_lieu["started_at"]) {
         timing_log(&format!("request {} already in {} — not written again", slug, TIMING_REL));
@@ -2438,7 +2438,13 @@ fn dong_so_checked(project_dir: &Path, so_lieu: &Value) -> Result<bool, String> 
 }
 
 fn dong_so(project_dir: &Path, so_lieu: &Value) -> bool {
-    dong_so_checked(project_dir, so_lieu).unwrap_or(false)
+    match dong_so_checked(project_dir, so_lieu) {
+        Ok(written) => written,
+        Err(err) => {
+            timing_log(&format!("failed closing timing books: {}", err));
+            false
+        }
+    }
 }
 
 fn load_state_raw(project_dir: &Path) -> Option<Value> {

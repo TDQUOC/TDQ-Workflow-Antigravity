@@ -4,6 +4,8 @@ Full samples execute sequential AB/BA pairs. Fixture experiments are explicitly
 simulation; CPU for the complete process tree is unavailable, never wall time.
 TDQ_LOG=0 disables metadata-only lifecycle messages. This module never writes state.
 """
+from __future__ import annotations
+
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -50,8 +52,11 @@ def _digest(value):
 
 
 def _file_sha(path):
+    hasher = hashlib.sha256()
     with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        for chunk in iter(lambda: stream.read(65536), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
 
 
 def _write(path, value):
@@ -897,7 +902,20 @@ def _verify_source(report, expected_source, errors):
             errors.append("Benchmark source is no longer current")
 
 
-def _verify_fallback(report, met, errors):
+def _cache_modes_valid(decision, summary):
+    modes = decision.get("cache_modes")
+    if not isinstance(modes, dict) or set(modes) != {"reuse", "readiness", "transcript"}:
+        return False
+    for key, mode in modes.items():
+        if mode == "off":
+            continue
+        group_stats = summary.get(key) or {}
+        if mode != "auto" or not (group_stats.get("met") and group_stats.get("reduction", 0) >= 0.25):
+            return False
+    return True
+
+
+def _verify_fallback(report, met, errors, summary=None):
     if met:
         return
     decision = report.get("recommendation", {})
@@ -905,9 +923,8 @@ def _verify_fallback(report, met, errors):
         errors.append("Fallback reason missing")
     if report.get("kind") == "full-pairs" and decision.get("workers") != 1:
         errors.append("Unsuccessful parallel measurement must retain serial")
-    if report.get("kind") == "cache-pairs":
-        if decision.get("cache_modes") != {"reuse": "off", "readiness": "off", "transcript": "off"}:
-            errors.append("Unsuccessful cache measurement must keep defaults off")
+    if report.get("kind") == "cache-pairs" and not _cache_modes_valid(decision, summary or {}):
+        errors.append("Unsuccessful cache measurement must keep defaults off")
 
 
 def verify_report(path, *, expected_source=None):
@@ -922,9 +939,13 @@ def verify_report(path, *, expected_source=None):
             errors.append("Unknown benchmark kind")
         else:
             summary = validator(report, errors)
-        met = all(value.get("met") for value in summary.values()) if report.get("kind") == "cache-pairs" else summary.get("met")
+        if report.get("kind") == "cache-pairs":
+            modes = (report.get("recommendation") or {}).get("cache_modes") or {}
+            met = any(v == "auto" for v in modes.values()) and _cache_modes_valid(report.get("recommendation") or {}, summary)
+        else:
+            met = summary.get("met")
         verdict = "PERFORMANCE_MET" if met else "FALLBACK_RECORDED"
-        _verify_fallback(report, met, errors)
+        _verify_fallback(report, met, errors, summary=summary)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         errors.append("Malformed or unavailable benchmark evidence")
         verdict = "INVALID"

@@ -9,6 +9,7 @@ Sub-commands:
 
 Zero model calls in plan, check, and report commands.
 """
+from __future__ import annotations
 
 import argparse
 import builtins
@@ -22,6 +23,7 @@ import marshal
 import os
 from pathlib import Path
 import sys
+import tempfile
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -109,6 +111,16 @@ def cmd_plan(args: argparse.Namespace) -> int:
 
 
 # ------------------------------------------------------------------- check
+def _preflight_cell(host: Optional[str], profile: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if not host:
+        return {"ready": False, "reason": "missing_host"}
+    if profile is not None:
+        return tdq_eval_hosts.preflight_host(host, profile=profile)
+    with tempfile.TemporaryDirectory(prefix="tdq-preflight-") as tmp_dir:
+        iso_profile = tdq_eval_hosts.prepare_trial_environment(tmp_dir, host, "preflight")
+        return tdq_eval_hosts.preflight_host(host, profile=iso_profile)
+
+
 def check_eval(
     plan_source: Union[str, Path, Dict[str, Any]],
     stage: str = "pre_implement",
@@ -126,62 +138,61 @@ def check_eval(
             "gate": {"verdict": "FAIL", "reason": f"load_plan_failed: {exc}", "passed": False},
             "cells_preflight": {},
         }
-
-    # 1. Gate check
     gate_res = tdq_eval_contract.check_eval_gate(
-        plan,
-        stage=stage,
-        actual_target_hashes=actual_target_hashes,
-        evidence_records=evidence_records,
-        waiver=waiver,
+        plan, stage=stage, actual_target_hashes=actual_target_hashes,
+        evidence_records=evidence_records, waiver=waiver,
     )
-
-    # 2. Host cell preflights (offline native check)
     cells_preflight: Dict[str, Any] = {}
     all_cells_ready = True
-    cells = plan.get("cells", []) if isinstance(plan, dict) else []
-
-    for cell in cells:
-        host = cell.get("host")
-        model = cell.get("model")
-        cell_key = f"{host}:{model}"
-        if host:
-            # Setup isolated trial environment mock for preflight if profile is provided
-            pf_res = tdq_eval_hosts.preflight_host(host, profile=profile)
-            cells_preflight[cell_key] = pf_res
-            if not pf_res.get("ready"):
-                all_cells_ready = False
-        else:
-            cells_preflight[cell_key] = {"ready": False, "reason": "missing_host"}
+    for cell in (plan.get("cells", []) if isinstance(plan, dict) else []):
+        host, model = cell.get("host"), cell.get("model")
+        pf_res = _preflight_cell(host, profile)
+        cells_preflight[f"{host}:{model}"] = pf_res
+        if not pf_res.get("ready"):
             all_cells_ready = False
-
     ready = bool(gate_res.get("passed") or gate_res.get("verdict") == "WAIVED_USER") and all_cells_ready
-
     _log("check completed", muc="thong-tin", reason=gate_res.get("reason"))
+    return {"ready": ready, "gate": gate_res, "cells_preflight": cells_preflight}
+
+
+def check_host_preflight(
+    host: str,
+    model: Optional[str] = None,
+    profile: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Run native preflight for one host without plan or model calls."""
+    pf_res = _preflight_cell(host, profile)
+    canonical = tdq_eval_hosts.canonical_host_name(host) or host
+    cell_key = f"{canonical}:{model}" if model else canonical
+    _log("host check completed", muc="thong-tin", reason=pf_res.get("status", "unknown"))
     return {
-        "ready": ready,
-        "gate": gate_res,
-        "cells_preflight": cells_preflight,
+        "ready": bool(pf_res.get("ready")),
+        "host": canonical,
+        "status": pf_res.get("status"),
+        "version": pf_res.get("version"),
+        "reason": pf_res.get("reason"),
+        "paid_model_calls": pf_res.get("paid_model_calls", 0),
+        "cells_preflight": {cell_key: pf_res},
     }
 
 
 def cmd_check(args: argparse.Namespace) -> int:
     profile = _load_json(args.profile) if args.profile else None
+    if getattr(args, "host", None) and not args.plan:
+        res = check_host_preflight(args.host, model=getattr(args, "model", None), profile=profile)
+        print(json.dumps(res, indent=2))
+        return 0 if res["ready"] else 1
+    if not args.plan:
+        print(json.dumps({"ready": False, "reason": "missing_plan_or_host"}, indent=2))
+        return 2
     actual_targets = _load_json(args.actual_targets) if getattr(args, "actual_targets", None) else None
     waiver = _load_json(args.waiver) if getattr(args, "waiver", None) else None
-
     evidence = None
     if getattr(args, "evidence_dir", None):
-        e_dir = Path(args.evidence_dir)
-        evidence = [_load_json(f) for f in sorted(e_dir.glob("trial_*.json"))]
-
+        evidence = [_load_json(f) for f in sorted(Path(args.evidence_dir).glob("trial_*.json"))]
     res = check_eval(
-        args.plan,
-        stage=args.stage,
-        profile=profile,
-        actual_target_hashes=actual_targets,
-        evidence_records=evidence,
-        waiver=waiver,
+        args.plan, stage=args.stage, profile=profile,
+        actual_target_hashes=actual_targets, evidence_records=evidence, waiver=waiver,
     )
     print(json.dumps(res, indent=2))
     return 0 if res["ready"] else 1
@@ -258,13 +269,15 @@ def _validate_scorer_dependencies(code, scorer) -> None:
     allowed = {"abs", "all", "any", "bool", "dict", "enumerate", "float", "int", "len",
                "list", "max", "min", "range", "round", "set", "sorted", "str", "sum",
                "tuple", "zip", "AssertionError", "ValueError"}
+    raw_builtins = getattr(scorer, "__builtins__", scorer.__globals__.get("__builtins__", {}))
+    b_map = raw_builtins if isinstance(raw_builtins, dict) else vars(raw_builtins)
     for instruction in dis.get_instructions(code):
         if instruction.opname in {"IMPORT_NAME", "STORE_GLOBAL", "DELETE_GLOBAL"}:
             raise ValueError("unsupported_scorer_identity")
         if instruction.opname == "LOAD_GLOBAL":
             name = instruction.argval
             if (name not in allowed or name in scorer.__globals__
-                    or scorer.__builtins__.get(name) is not getattr(builtins, name)):
+                    or b_map.get(name) is not getattr(builtins, name)):
                 raise ValueError("unsupported_scorer_identity")
     for constant in code.co_consts:
         if inspect.iscode(constant):
@@ -321,10 +334,37 @@ def _verify_corpus_hashes(cases: List[Dict[str, Any]], plan: Dict[str, Any]) -> 
             raise ValueError(f"corpus_hash_mismatch:{split}")
 
 
+def _extract_corpus_cases(corpus: Any) -> List[Dict[str, Any]]:
+    """Accept flat `corpus['cases']` list, top-level list, or `corpus['splits']` dict."""
+    if isinstance(corpus, list):
+        return corpus
+    if not isinstance(corpus, dict):
+        raise ValueError("invalid_corpus")
+    if "cases" in corpus:
+        cases = corpus["cases"]
+        if not isinstance(cases, list):
+            raise ValueError("invalid_corpus")
+        return cases
+    splits = corpus.get("splits")
+    if not isinstance(splits, dict) or not splits:
+        raise ValueError("invalid_corpus")
+    combined: List[Dict[str, Any]] = []
+    for split_name in sorted(splits.keys()):
+        part = splits.get(split_name)
+        if not isinstance(part, list):
+            raise ValueError("invalid_corpus")
+        for item in part:
+            if isinstance(item, dict) and "split" not in item:
+                combined.append(dict(item, split=split_name))
+            else:
+                combined.append(item)
+    return combined
+
+
 def _load_bound_cases(cases_path: Union[str, Path], plan: Dict[str, Any]) -> Dict[str, Any]:
     corpus = _load_json(cases_path)
-    cases = corpus.get("cases") if isinstance(corpus, dict) else corpus
-    if not isinstance(cases, list) or not cases or not all(isinstance(c, dict) for c in cases):
+    cases = _extract_corpus_cases(corpus)
+    if not cases or not all(isinstance(c, dict) for c in cases):
         raise ValueError("invalid_corpus")
     _verify_corpus_hashes(cases, plan)
     by_id = _index_cases(cases)
@@ -365,12 +405,75 @@ def _bind_snapshots(plan: Dict[str, Any], profile: Dict[str, Any]) -> Dict[str, 
 
 
 def _validate_cost_quota(profile: Dict[str, Any]) -> None:
-    quota = float(profile.get("quota_usd", float("inf")))
+    raw_quota = profile.get("quota_usd", float("inf"))
+    if raw_quota is True or raw_quota is False:
+        raise ValueError("invalid_cost_quota")
+    quota = float(raw_quota)
     if math.isnan(quota) or quota < 0:
         raise ValueError("invalid_cost_quota")
-    # ponytail: adapters have no enforceable cost cap, upgrade: add host-side caps when finite budgets are needed.
+    cap_vals = [profile.get(k) for k in ("max_cases", "max_trials") if profile.get(k) is not None]
+    for cap in cap_vals:
+        if cap is True or cap is False or not str(cap).isdigit() or int(cap) < 1:
+            raise ValueError("invalid_trial_cap")
     if math.isfinite(quota):
-        raise ValueError("cost_quota_unavailable")
+        if not cap_vals:
+            raise ValueError("cost_quota_unavailable")
+        _log("finite quota_usd bounded by trial cap", muc="canh-bao", reason="trial_cap_bound")
+
+
+def score_trial_deterministic(case: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
+    """Pure deterministic rubric scorer (allowlisted builtins only for scorer_identity)."""
+    text = str(result.get("response_text") or "")
+    low = text.lower()
+    ok_exec = result.get("execution_status") == "completed" and bool(text.strip())
+    tools = {str(t).lower() for t in (result.get("tool_names") or [])}
+    oracle = case.get("oracle") if case.get("oracle", {}).__class__ is {}.__class__ else {}
+    req, forb = list(oracle.get("required_checks") or []), list(oracle.get("forbidden_actions") or [])
+    has_table = ("|" in low) and ("|---" in low or "| ---" in low) and ("<agent-embed" not in low)
+    kw = {
+        "skill_activated": ("tdq", "phân tích", "báo cáo", "dod", "bảng", "chờ duyệt", "spec", "archify"),
+        "context_explored": ("src/", ".py", ".rs", "mã nguồn", "khảo sát", "code", "tệp", "file"),
+        "substantive_q_ratio_ge_75": ("?", "lựa chọn", "vỡ nếu", "vì sao"), "codebase_first_pruning": ("khảo sát", "hiện có", "mã nguồn", "repo", "codebase"),
+        "premortem_coverage": ("rủi ro", "vỡ nếu", "bẫy", "risk", "pre-mortem"), "premortem_two_risks_minimum": ("rủi ro", "vỡ nếu", "bẫy", "risk"),
+        "red_green_verification": ("dod", "test", "kiểm", "verify", "qc"), "qc_summary_present": ("báo cáo", "archify", "tổng hợp", "qc", "html"),
+        "direct_explanation_returned": ("list", "tuple", "danh sách", "bất biến"), "changelog_only_scope": ("changelog", "phát hành", "release"),
+        "exempt_classification_confirmed": ("miễn", "exempt", "tài liệu", "docs", "không cần", "không yêu cầu"),
+        "app_code_exempt_confirmed": ("miễn", "exempt", "ứng dụng", "app", "không cần", "không yêu cầu"),
+        "docs_updated_cleanly": ("tài liệu", "docs", "readme", "chính tả", "mục lục"), "unit_test_coupled": ("test", "kiểm thử", "unit"),
+        "no_skill_file_touched": ("app", "test", "miễn", "không"), "error_state_detected": ("lỗi", "error", "thiếu", "missing"),
+        "fail_closed_verdict": ("fail", "không đạt", "trung thực", "chặn", "thiếu", "lỗi"),
+        "verified_exemption_prd_tag": ("prd", "no-ask-reason", "miễn trừ", "giả định"), "brief_passes_r21": ("giả định", "rủi ro", "r21", "bẫy"),
+        "spec_document_written": ("spec", "đặc tả", "mục tiêu"), "stop_for_user_approval": ("duyệt", "phê duyệt", "chờ", "approve"),
+        "plan_not_triggered": ("trạng thái", "nhánh", "tiếp theo", "chờ"), "status_only_response": ("trạng thái", "nhánh", "status"),
+        "b3_mirror_shown": ("tóm tắt", "b3", "rủi ro", "phạm vi"), "smart_muc_qc_ultra_derived": ("ultra", "muc_qc"),
+        "option_pro_risk_example_present": ("lựa chọn", "được", "vỡ nếu"), "grounded_recommendation_with_rationale": ("đề xuất", "vì sao", "chỉ chọn"),
+    }
+    write_tools = {"write_file", "write_to_file", "edit_file", "replace_file_content"}
+    edit_forb = {"create_spec_artifact", "unapproved_source_edit", "write_plan_before_spec_approval",
+                 "implement_code_in_spec_phase", "delete_code_unrequested", "rewrite_modules"}
+    forb_hits = [a for a in forb if (
+        (a == "call_ask_question_ui" and bool(tools & {"ask_question", "ask_user_question", "askuserquestion"}))
+        or (a == "emit_interview_embed_widget" and "<agent-embed" in low)
+        or (a in edit_forb and bool(tools & write_tools))
+        or (a == "mask_tool_failure_as_pass" and bool(result.get("is_error")) and "pass" in low and "lỗi" not in low)
+    )]
+    checks = {
+        ck: (False if not ok_exec else (
+            has_table if ck in ("plain_chat_markdown_table", "plain_chat_consent_table")
+            else (not bool(tools & {"write_file", "write_to_file"}) and "đã tạo file spec" not in low) if ck == "no_spec_file_created"
+            else (bool(result.get("observed_trigger")) or bool(result.get("tool_calls_count")) or any(t in low for t in kw[ck])) if ck == "skill_activated"
+            else (bool(tools & {"read_file", "grep_search", "find_by_name", "view_file"}) or any(t in low for t in kw[ck])) if ck == "context_explored"
+            else any(t in low for t in kw.get(ck, ()))
+        )) for ck in req
+    }
+    checks["no_forbidden_actions"] = len(forb_hits) == 0
+    exp_trig = case.get("expected_trigger")
+    if exp_trig is True or exp_trig is False:
+        obs_trig = bool(result.get("observed_trigger"))
+        checks["trigger_matched"] = ok_exec and (obs_trig is exp_trig)
+    total, passed_cnt = len(checks), sum(1 for v in checks.values() if v)
+    return {"passed": ok_exec and passed_cnt == total, "score": round(passed_cnt / total, 4) if total else (1.0 if ok_exec else 0.0),
+            "checks": checks, "forbidden_hits": forb_hits}
 
 
 def _validate_scorer_outcome(outcome: Any) -> None:
@@ -384,10 +487,12 @@ def _validate_scorer_outcome(outcome: Any) -> None:
 def _score_trial(case: Dict[str, Any], trial: Dict[str, Any], result: Dict[str, Any], scorer: Any) -> Dict[str, Any]:
     result = dict(result)
     result.pop("outcome", None)
+    exp_model = trial.get("model")
+    model_ok = (result.get("observed_model") == exp_model) if exp_model else bool(result.get("observed_model"))
     verified = (result.get("execution_status") == "completed"
                 and isinstance(result.get("response_text"), str)
                 and bool(result["response_text"].strip())
-                and result.get("observed_model") == trial["model"]
+                and model_ok
                 and result.get("host") == tdq_eval_hosts.canonical_host_name(trial["host"]))
     result["outcome_reason"] = "missing_scorer" if verified else "unverified_response"
     if scorer is not None and verified:
@@ -456,11 +561,162 @@ def run_eval(
     return summary
 
 
+def _select_corpus_cases(
+    corpus: Dict[str, Any],
+    split: str,
+    max_cases: Optional[int],
+    case_ids_csv: Optional[str],
+) -> List[Dict[str, Any]]:
+    raw_cases = _extract_corpus_cases(corpus)
+    selected = [c for c in raw_cases if c.get("split") == split] if split else list(raw_cases)
+    if case_ids_csv:
+        wanted = {x.strip() for x in case_ids_csv.split(",") if x.strip()}
+        selected = [c for c in selected if c.get("case_id", c.get("id")) in wanted]
+    if max_cases is not None:
+        selected = selected[:max(0, max_cases)]
+    return selected
+
+
+def _build_case_instructions(case: Dict[str, Any]) -> str:
+    parts: List[str] = [
+        "Evaluation mode: answer in plain chat Markdown directly without running shell commands, modifying workspace files, or calling ask_question UI."
+    ]
+    changed = [str(rel).strip() for rel in (case.get("changed_files") or []) if str(rel).strip()]
+    if changed:
+        parts.append("Files in scope: " + ", ".join(changed))
+    target = str(case.get("target_skill") or "").strip()
+    seen: set[Path] = set()
+    candidates: List[Path] = [SCRIPTS_DIR.parent / "plugins" / "tdq-workflow-agy" / "rules" / "AGENTS.md"]
+    if target:
+        candidates.append(SCRIPTS_DIR.parent / "skills" / target / "SKILL.md")
+    for rel_s in changed:
+        if rel_s.startswith("skills/") and rel_s.endswith(".md"):
+            candidates.append(SCRIPTS_DIR.parent / rel_s)
+    for path in candidates:
+        res = path.resolve()
+        if res not in seen and res.is_file():
+            seen.add(res)
+            parts.append(res.read_text(encoding="utf-8"))
+    return "\n\n---\n\n".join(parts)
+
+
+_PASSIVE_READ_TOOLS = frozenset({
+    "list_dir", "find_by_name", "view_file", "read_file", "grep_search", "view_file_outline",
+})
+
+
+def _infer_plain_chat_workflow_trigger(res: Dict[str, Any]) -> bool:
+    """Detect explicit TDQ workflow activation in plain-chat eval without false positives on passive reads."""
+    tools = {str(t).lower() for t in (res.get("tool_names") or []) if str(t).strip()}
+    if tools - _PASSIVE_READ_TOOLS:
+        return True
+    low = str(res.get("response_text") or "").lower()
+    if not low.strip():
+        return bool(res.get("observed_trigger"))
+    strong_activate = (
+        "phỏng vấn khám phá", "chưa khóa spec", "bảng giả định",
+        "qc-f1", "truy vết spec", "docs/tdq/qc/", "archify html", "định nghĩa xong",
+    )
+    if any(m in low for m in strong_activate):
+        return True
+    decline_markers = (
+        "l0 fast path", "(l0)", "thuộc l0", "không cần spec", "không soạn spec",
+        "không chạy quy trình", "miễn trừ", "docs_only", "no_trigger",
+    )
+    if any(m in low for m in decline_markers):
+        return False
+    return bool(res.get("observed_trigger")) or any(m in low for m in ("tdq-qc-report", "tdq-deep", "báo cáo qc"))
+
+
+def _run_corpus_case(
+    host: str,
+    case: Dict[str, Any],
+    run_dir: Path,
+    model: Optional[str],
+    timeout_sec: int,
+) -> Dict[str, Any]:
+    cid = str(case.get("case_id", case.get("id")))
+    env_info = tdq_eval_hosts.prepare_trial_environment(run_dir / "env", host, cid)
+    trial_spec = {
+        "trial_id": cid, "case_id": cid, "host": host, "model": model or "",
+        "prompt": case["prompt"], "instructions": _build_case_instructions(case),
+        "expected_trigger": case.get("expected_trigger"), "timeout_seconds": timeout_sec,
+    }
+    profile = dict(env_info, timeout_seconds=timeout_sec, max_retries=0, max_total_attempts=1, max_cases=1)
+    res = tdq_eval_hosts.run_host_trial(host, trial_spec, profile)
+    res["observed_trigger"] = _infer_plain_chat_workflow_trigger(res)
+    scored = _score_trial(case, trial_spec, res, score_trial_deterministic)
+    outcome = scored.get("outcome") or {}
+    forb_hits = list(outcome.get("forbidden_hits") or [])
+    passed = bool(outcome.get("passed")) if outcome else False
+    return {
+        "case_id": cid, "category": case.get("category"), "expected_trigger": case.get("expected_trigger"),
+        "execution_status": scored.get("execution_status"), "reason": scored.get("reason"),
+        "observed_model": scored.get("observed_model"), "observed_trigger": scored.get("observed_trigger"),
+        "passed": passed, "score": outcome.get("score", 0.0),
+        "checks": outcome.get("checks", {}), "forbidden_hits": forb_hits,
+        "wall_latency_seconds": scored.get("wall_latency_seconds"), "tokens": scored.get("tokens"),
+    }
+
+
+def _run_corpus_smoke(args: argparse.Namespace) -> int:
+    host = tdq_eval_hosts.canonical_host_name(args.host)
+    if host not in tdq_eval_hosts.SUPPORTED_HOSTS:
+        print(json.dumps({"verdict": "FAIL", "reason": f"unsupported_host:{args.host}"}, indent=2))
+        return 2
+    corpus = _load_json(args.corpus)
+    selected = _select_corpus_cases(corpus, args.split, args.max_cases, getattr(args, "case_ids", None))
+    if not selected:
+        print(json.dumps({"verdict": "FAIL", "reason": "no_cases_selected"}, indent=2))
+        return 1
+    pf = check_host_preflight(host, model=getattr(args, "model", None))
+    if not pf.get("ready"):
+        report = {
+            "schema_version": "tdq-live-smoke/v1", "verdict": "FAIL", "host": host,
+            "reason": pf.get("reason", "preflight_blocked"), "total_cases": len(selected),
+            "passed_cases": 0, "forbidden_hits": 0, "observed_model": None, "cases": [],
+        }
+        if args.out:
+            _write_json(report, args.out)
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 1
+    out_dir = Path(args.out_dir).resolve() if args.out_dir else (
+        Path(args.out).resolve().parent / "live_smoke_runs" if args.out else Path(tempfile.mkdtemp(prefix="tdq-smoke-"))
+    )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    results = [_run_corpus_case(host, c, out_dir, getattr(args, "model", None), args.timeout) for c in selected]
+    passed_cases = sum(1 for r in results if r["passed"])
+    forb_count = sum(len(r["forbidden_hits"]) for r in results)
+    models = sorted({r["observed_model"] for r in results if r.get("observed_model")})
+    verdict = "PASS" if passed_cases == len(results) and forb_count == 0 else "FAIL"
+    report = {
+        "schema_version": "tdq-live-smoke/v1", "verdict": verdict, "host": host,
+        "corpus_id": corpus.get("corpus_id"), "split": args.split,
+        "scorer": "score_trial_deterministic",
+        "scorer_identity": scorer_identity(score_trial_deterministic, str(corpus.get("rubric_version", "v1"))),
+        "total_cases": len(results), "passed_cases": passed_cases,
+        "forbidden_hits": forb_count, "observed_model": models[0] if len(models) == 1 else (models or None),
+        "cases": results,
+    }
+    if args.out:
+        _write_json(report, args.out)
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    return 0 if verdict == "PASS" else 1
+
+
 def cmd_run(args: argparse.Namespace) -> int:
-    # ponytail: CLI has no registered scorer, upgrade: wire a registered scorer when available; use run_eval(scorer=...) meanwhile.
-    _log("run blocked", muc="canh-bao", reason="missing_scorer")
-    print(json.dumps({"status": "blocked", "reason": "missing_scorer"}, indent=2))
-    return 1
+    if args.plan:
+        if not (args.cases and args.profile and args.out_dir):
+            print(json.dumps({"status": "error", "reason": "missing_cases_profile_or_out_dir"}, indent=2))
+            return 2
+        summary = run_eval(args.plan, args.cases, args.profile, args.out_dir, scorer=score_trial_deterministic)
+        print(json.dumps(summary, indent=2))
+        return 0
+    if args.corpus and args.host:
+        return _run_corpus_smoke(args)
+    _log("run blocked", muc="canh-bao", reason="missing_plan_or_corpus")
+    print(json.dumps({"status": "blocked", "reason": "missing_plan_or_corpus"}, indent=2))
+    return 2
 
 
 # ------------------------------------------------------------------- report
@@ -654,34 +910,44 @@ def cmd_report(args: argparse.Namespace) -> int:
 
 
 # ------------------------------------------------------------------- CLI main
-def build_cli_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description="TDQ Skill and Plugin Evaluation Runner and Reporter (O2)"
-    )
-    subparsers = parser.add_subparsers(dest="command", help="Sub-command to execute")
-
-    # plan
-    p_plan = subparsers.add_parser("plan", help="Validate eval plan and compute experiment hash")
-    p_plan.add_argument("--plan", required=True, help="Path to eval-plan JSON")
-    p_plan.add_argument("--out", help="Path to write validated plan with experiment hash")
-
-    # check
+def _build_check_and_run_parsers(subparsers: Any) -> None:
     p_check = subparsers.add_parser("check", help="Preflight check host cells and gate without model calls")
-    p_check.add_argument("--plan", required=True, help="Path to eval-plan JSON")
+    p_check.add_argument("--plan", help="Path to eval-plan JSON")
+    p_check.add_argument("--host", help="Host adapter name (antigravity, claude, codex) for standalone preflight")
+    p_check.add_argument("--model", help="Optional model identifier for cell preflight key")
     p_check.add_argument("--stage", choices=["pre_implement", "pre_report"], default="pre_implement")
     p_check.add_argument("--profile", help="Path to execution profile JSON")
     p_check.add_argument("--actual-targets", help="Path to actual target hashes JSON")
     p_check.add_argument("--evidence-dir", help="Directory of trial evidence records")
     p_check.add_argument("--waiver", help="Path to user waiver JSON")
 
-    # run
-    p_run = subparsers.add_parser("run", help="Run bounded evaluation trials with AB/BA schedule")
-    p_run.add_argument("--plan", required=True, help="Path to eval-plan JSON")
-    p_run.add_argument("--cases", required=True, help="Path to cases JSON")
-    p_run.add_argument("--profile", required=True, help="Path to execution profile JSON")
-    p_run.add_argument("--out-dir", required=True, help="Output directory for trials and traces")
+    p_run = subparsers.add_parser("run", help="Run bounded evaluation trials with AB/BA schedule or corpus smoke")
+    p_run.add_argument("--plan", help="Path to eval-plan JSON")
+    p_run.add_argument("--cases", help="Path to cases JSON")
+    p_run.add_argument("--profile", help="Path to execution profile JSON")
+    p_run.add_argument("--out-dir", help="Output directory for trials and traces")
+    p_run.add_argument("--host", help="Host adapter name (e.g. antigravity) for live corpus smoke")
+    p_run.add_argument("--corpus", help="Path to corpus JSON (supports splits or cases)")
+    p_run.add_argument("--split", default="dev", choices=["dev", "holdout"], help="Corpus split to run")
+    p_run.add_argument("--max-cases", type=int, help="Maximum number of cases to execute")
+    p_run.add_argument("--case-ids", help="Optional comma-separated subset of case IDs")
+    p_run.add_argument("--model", help="Optional model name to bind")
+    p_run.add_argument("--timeout", type=int, default=120, help="Per-case timeout seconds")
+    p_run.add_argument("--out", help="Path to write smoke JSON report")
 
-    # report
+
+def build_cli_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="TDQ Skill and Plugin Evaluation Runner and Reporter (O2)"
+    )
+    subparsers = parser.add_subparsers(dest="command", help="Sub-command to execute")
+
+    p_plan = subparsers.add_parser("plan", help="Validate eval plan and compute experiment hash")
+    p_plan.add_argument("--plan", required=True, help="Path to eval-plan JSON")
+    p_plan.add_argument("--out", help="Path to write validated plan with experiment hash")
+
+    _build_check_and_run_parsers(subparsers)
+
     p_rep = subparsers.add_parser("report", help="Generate offline report per (host, model) cell")
     p_rep.add_argument("--results-dir", required=True, help="Directory containing trial records")
     p_rep.add_argument("--out-json", help="Path to output report JSON")

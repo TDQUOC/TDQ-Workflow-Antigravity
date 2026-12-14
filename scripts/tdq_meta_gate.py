@@ -72,13 +72,13 @@ def _find_repo_root(repo: str | None) -> str:
 
 def _run_git(repo_root: str, args: list[str], text: bool = True):
     """Run a git command safely without opening a console window on Windows."""
-    kw: dict = {"cwd": repo_root, "capture_output": True, "timeout": 15}
+    kw: dict = {"cwd": repo_root, "capture_output": True}
     if text:
         kw.update({"encoding": "utf-8", "errors": "replace", "text": True})
     if os.name == "nt":
         kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     try:
-        return subprocess.run(["git", "-c", "core.quotepath=false", *args], check=False, **kw)
+        return subprocess.run(["git", "-c", "core.quotepath=false", *args], check=False, timeout=15, **kw)
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -257,8 +257,14 @@ def _git_changed_files(repo_root: str) -> list[str]:
 
 
 def _walk_repo_targets(repo_root: str) -> list[str]:
-    """Collect all lintable files under standard TDQ code/doc directories for `--all`."""
-    roots = [os.path.join(repo_root, d) for d in (*I18N_DIRS, *CLI_DOC_DIRS)]
+    """Collect all lintable files under standard TDQ code/doc directories."""
+    doc_dirs = (
+        os.path.join("docs", "tdq", "brief"),
+        os.path.join("docs", "tdq", "spec"),
+        os.path.join("docs", "tdq", "plan"),
+        os.path.join("docs", "tdq", "reports"),
+    )
+    roots = [os.path.join(repo_root, d) for d in (*I18N_DIRS, *CLI_DOC_DIRS, *doc_dirs)]
     collected: list[str] = []
     for base in roots:
         if not os.path.isdir(base):
@@ -273,9 +279,13 @@ def _walk_repo_targets(repo_root: str) -> list[str]:
 def _resolve_target_files(
     files: list[str] | None, repo_root: str, run_all: bool
 ) -> tuple[list[str], list[str]]:
-    """Resolve explicit `--files`, `--all` tree, or git-changed files; fail-closed on missing."""
+    """Resolve explicit `--files`, or auto-discover changed + repo-wide lintable targets."""
     if files is None:
-        return (_walk_repo_targets(repo_root) if run_all else _git_changed_files(repo_root)), []
+        if run_all:
+            return _walk_repo_targets(repo_root), []
+        combined = set(_git_changed_files(repo_root))
+        combined.update(_walk_repo_targets(repo_root))
+        return sorted(combined), []
     resolved: list[str] = []
     missing: list[str] = []
     for item in files:
@@ -457,16 +467,22 @@ def run_meta_gate(
         _log(f"fail missing files: {len(missing_errors)}")
         return _format_and_print([("input", False, missing_errors)], elapsed)
 
-    _log(f"start repo={repo_root} files={len(target_files)} all={run_all} check_cli={check_cli}")
+    effective_all = run_all or (files is None)
+    _log(f"start repo={repo_root} files={len(target_files)} all={effective_all} check_cli={check_cli}")
     md_files = [p for p in target_files if p.endswith(".md")]
-    candidates = [
-        _check_doc_lint(md_files),
-        _check_i18n(target_files, repo_root, run_all),
-        _check_token_budget(target_files, repo_root, explicit_repo, run_all),
-        _check_cli_docs(target_files, repo_root, check_cli),
-        _check_co_authored_by(repo_root, git_msg_file),
+    gate_pairs = [
+        ("doc_lint", _check_doc_lint(md_files)),
+        ("i18n", _check_i18n(target_files, repo_root, effective_all)),
+        ("token_budget", _check_token_budget(target_files, repo_root, explicit_repo, effective_all)),
+        ("cli_flags", _check_cli_docs(target_files, repo_root, check_cli)),
+        ("git_co_author", _check_co_authored_by(repo_root, git_msg_file)),
     ]
-    results = [item for item in candidates if item is not None]
+    results = [item for _, item in gate_pairs if item is not None]
+    skipped = [name for name, item in gate_pairs if item is None]
+    if skipped:
+        _log(f"skipped gates: {', '.join(skipped)}")
+    if files is None and len(results) <= 1 and skipped:
+        results.append(("gate_coverage", False, [f"required gates skipped without targets: {', '.join(skipped)}"]))
     elapsed = time.perf_counter() - started
     rc = _format_and_print(results, elapsed)
     _log(f"done status={'PASS' if rc == 0 else 'FAIL'} checks={len(results)} elapsed={elapsed:.2f}s")

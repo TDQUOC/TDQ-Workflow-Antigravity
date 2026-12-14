@@ -113,14 +113,15 @@ def _gather_candidate_roots() -> list[Path]:
     except Exception:
         pass
 
-    env_home = os.environ.get("HOME", "").strip()
-    if env_home:
-        try:
-            env_home_path = Path(env_home).expanduser()
-            candidates.append(env_home_path / ".local" / "share" / "archify")
-            candidates.append(env_home_path / "Documents" / "archify")
-        except Exception:
-            pass
+    for env_key in ("HOME", "USERPROFILE"):
+        env_home = os.environ.get(env_key, "").strip()
+        if env_home:
+            try:
+                env_home_path = Path(env_home).expanduser()
+                candidates.append(env_home_path / ".local" / "share" / "archify")
+                candidates.append(env_home_path / "Documents" / "archify")
+            except Exception:
+                pass
 
     try:
         current_file = Path(__file__).resolve()
@@ -344,7 +345,7 @@ def _open_url_safely(target_url: str) -> bool:
 
             return bool(webbrowser.open(target_url))
         cmd = ["open", target_url] if system == "Darwin" else ["xdg-open", target_url]
-        proc = subprocess.run(cmd, check=False)  # noqa: S603
+        proc = subprocess.run(cmd, check=False, timeout=15)  # noqa: S603
         return proc.returncode == 0
     except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as exc:
         _log(f"Failed to open target URL: {exc}")
@@ -779,6 +780,28 @@ def _execute_and_parse(
     return proc, receipt, []
 
 
+def _build_finalize_cmd_or_error(
+    diagram_type: str,
+    cand: Path,
+    out: Path,
+    quality: str,
+    repo_root: Optional[Union[str, Path]],
+    archify_root: Optional[Union[str, Path]],
+) -> tuple[Optional[list[str]], Optional[FinalizeResult]]:
+    """Build finalize command or return a fail-closed FinalizeResult on error."""
+    try:
+        cmd = build_finalize_command(
+            diagram_type=diagram_type, candidate_path=cand, output_path=out,
+            quality=quality, repo_root=repo_root, archify_root=archify_root,
+        )
+        return cmd, None
+    except Exception as exc:
+        return None, FinalizeResult(status=False, receipt={
+            "ok": False, "status": "fail",
+            "diagnostics": [{"code": "delivery/command-build-failed", "severity": "error", "message": str(exc)}],
+        })
+
+
 def run_finalize(
     diagram_type: str,
     candidate_path: Union[str, Path],
@@ -796,41 +819,23 @@ def run_finalize(
 
     out = Path(output_path).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
-
-    try:
-        cmd = build_finalize_command(
-            diagram_type=diagram_type,
-            candidate_path=cand,
-            output_path=out,
-            quality=quality,
-            repo_root=repo_root,
-            archify_root=archify_root,
-        )
-    except Exception as exc:
-        return FinalizeResult(status=False, receipt={
-            "ok": False, "status": "fail",
-            "diagnostics": [{"code": "delivery/command-build-failed", "severity": "error", "message": str(exc)}],
-        })
+    cmd, err_res = _build_finalize_cmd_or_error(diagram_type, cand, out, quality, repo_root, archify_root)
+    if err_res is not None or cmd is None:
+        return err_res  # type: ignore[return-value]
 
     proc, receipt, run_diags = _execute_and_parse(cmd, timeout)
     if run_diags or proc is None or receipt is None:
         return FinalizeResult(status=False, receipt={"ok": False, "status": "fail", "diagnostics": run_diags})
 
     status, reasons = _evaluate_finalize(
-        returncode=proc.returncode,
-        receipt=receipt,
-        cand=cand,
-        pre_sha=pre_sha or "",
-        pre_len=pre_len or 0,
-        out=out,
-        diagram_type=diagram_type,
+        returncode=proc.returncode, receipt=receipt, cand=cand,
+        pre_sha=pre_sha or "", pre_len=pre_len or 0, out=out, diagram_type=diagram_type,
     )
     if not status:
         _record_finalize_failure(receipt, reasons)
     elif is_windows_elevated() and receipt.get("failedStage") == "browser-check":
         receipt["ok"] = True
         receipt["status"] = "pass"
-
     return FinalizeResult(status=status, receipt=receipt)
 
 

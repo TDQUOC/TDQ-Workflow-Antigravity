@@ -16,6 +16,8 @@ Principles:
 
 Env: TDQ_PROJECT_DIR anchors the project; TDQ_LOG=0 silences the log.
 """
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -23,7 +25,9 @@ import re
 import shutil
 import subprocess
 import sys
-from datetime import datetime
+import tempfile
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import utf8_io  # noqa: F401 — imported for its side effect: stdout/stderr become UTF-8
@@ -88,11 +92,12 @@ def _run(cmd, cwd, timeout=STEP_TIMEOUT):
 def _changed_files(project):
     """The files git reports as changed (absolute paths). Not a git repo → empty."""
     # NEW-01: -c core.quotepath=false + -z avoids \ooo escapes on Vietnamese paths.
-    kw = {"cwd": project, "capture_output": True, "timeout": 30}
+    kw = {"cwd": project, "capture_output": True}
     if os.name == "nt":
         kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     try:
-        p = subprocess.run(["git", "-c", "core.quotepath=false", "status", "--porcelain", "-z"], check=False, **kw)
+        p = subprocess.run(["git", "-c", "core.quotepath=false", "status", "--porcelain", "-z"],
+                           check=False, timeout=30, **kw)
     except (OSError, subprocess.TimeoutExpired):
         return []
     if p.returncode != 0:
@@ -152,11 +157,15 @@ def step_worklog(project, summary):
     return Step("worklog", "ok", f"{now:%Y-%m-%d} {now:%H:%M}")
 
 
-def step_phase(project, phase):
+def step_phase(project, phase, bo_qua_archify=None):
     if not phase:
         return Step("phase", "skip", "no --phase")
     env = dict(os.environ, TDQ_PROJECT_DIR=project)
     cmd = [sys.executable, os.path.join(SCRIPTS_DIR, "tdq_state.py"), "set", f"phase={phase}"]
+    if bo_qua_archify:
+        if phase != "idle":
+            return Step("phase", "fail", "--bo-qua-archify on finish requires --phase idle.")
+        cmd.extend(["--bo-qua-archify", bo_qua_archify])
     try:
         p = tdq_ten_lenh.chay_subprocess(cmd, cwd=project, capture_output=True,
                                          encoding="utf-8", errors="replace", text=True,
@@ -168,14 +177,217 @@ def step_phase(project, phase):
     return Step("phase", "ok", phase)
 
 
-def step_dong_so(project, phase):
-    """Back to `idle` = the request is over → close the timing books into docs/tdq/timing.jsonl.
+def _atomic_write_bytes(path, data):
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=parent or ".", prefix=".tdq-fin-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp_name, path)
+    finally:
+        if os.path.exists(tmp_name):
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
 
-    Runs BEFORE the phase step: close the books first, then lower the flag, so the last
-    phase window shuts at the right moment instead of bleeding into the `idle` stretch after it.
-    """
-    if phase != "idle":
-        return Step("timing", "skip", "books close only on idle")
+
+def _read_state_info(project):
+    st_path = os.path.join(project, "docs", "tdq", "state.json")
+    try:
+        with open(st_path, encoding="utf-8") as fh:
+            st = json.load(fh)
+        return st if isinstance(st, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _pop_matching_timing_line(t_path, slug, started_at):
+    if not os.path.exists(t_path):
+        return
+    with open(t_path, encoding="utf-8") as fh:
+        raw_lines = fh.read().splitlines()
+    kept = []
+    for ln in raw_lines:
+        s = ln.strip()
+        if not s:
+            continue
+        try:
+            obj = json.loads(s)
+        except ValueError:
+            kept.append(s)
+            continue
+        if obj.get("slug") == slug and obj.get("started_at") == started_at:
+            continue
+        kept.append(s)
+    body = ("\n".join(kept) + "\n").encode("utf-8") if kept else b""
+    _atomic_write_bytes(t_path, body)
+
+
+def _read_matching_timing_row(t_path, slug, started_at):
+    if not os.path.exists(t_path):
+        return None
+    with open(t_path, encoding="utf-8") as fh:
+        lines = fh.read().splitlines()
+    for ln in reversed(lines):
+        s = ln.strip()
+        if not s:
+            continue
+        try:
+            obj = json.loads(s)
+        except ValueError:
+            continue
+        if obj.get("slug") == slug and obj.get("started_at") == started_at:
+            return obj
+    return None
+
+
+def _collect_bg_task_status(project, bg_secs):
+    canon = os.path.join(project, "docs", "tdq", ".tdq-runtime", "doc-server.json")
+    legacy = os.path.join(project, ".tdq-runtime", "doc-server.json")
+    doc_running = False
+    for cand in (canon, legacy):
+        if os.path.isfile(cand):
+            try:
+                with open(cand, encoding="utf-8") as fh:
+                    info = json.load(fh)
+                if isinstance(info, dict) and isinstance(info.get("pid"), int):
+                    doc_running = True
+                    break
+            except (OSError, ValueError):
+                pass
+    wt_root = os.path.join(project, ".tdq-worktrees")
+    wt_count = sum(1 for n in os.listdir(wt_root) if os.path.isdir(os.path.join(wt_root, n))) if os.path.isdir(wt_root) else 0
+    return {
+        "doc_server_running": doc_running,
+        "active_worktrees": wt_count,
+        "elapsed_seconds": round(float(bg_secs), 3),
+        "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+
+
+def _resolve_start_head_sha(project, state, slug):
+    meta_p = os.path.join(project, "docs", "tdq", ".tdq-runtime", f"timing-meta-{slug}.json")
+    if os.path.isfile(meta_p):
+        try:
+            with open(meta_p, encoding="utf-8") as fh:
+                sha = str((json.load(fh) or {}).get("start_head_sha") or "").strip()
+            if sha:
+                return sha
+        except (OSError, ValueError):
+            pass
+    base = str(state.get("nhanh_goc") or "").strip()
+    if base and not base.startswith("-"):
+        rc, out = _run(["git", "rev-parse", "--verify", f"{base}^{{commit}}"], project, timeout=10)
+        if rc == 0 and out.strip():
+            return out.strip().splitlines()[0].strip()
+    rc, head = _run(["git", "rev-parse", "--verify", "HEAD"], project, timeout=10)
+    return head.strip().splitlines()[0].strip() if rc == 0 and head.strip() else ""
+
+
+def _enrich_timing_record(project, state, so_lieu, phase, bg_secs):
+    if phase == "idle" and isinstance(so_lieu.get("phases"), list):
+        if so_lieu["phases"] and so_lieu["phases"][-1].get("phase") == "idle":
+            so_lieu["phases"].pop()
+            so_lieu["treo_tuong_giay"] = round(sum(float(r.get("treo_tuong_giay") or 0.0) for r in so_lieu["phases"]), 6)
+    so_lieu["background_task_status"] = _collect_bg_task_status(project, bg_secs)
+    metrics = so_lieu.get("metrics")
+    if isinstance(metrics, dict) and isinstance(metrics.get("background_job_seconds"), dict):
+        if metrics["background_job_seconds"].get("seconds") is None:
+            metrics["background_job_seconds"] = {"seconds": round(float(bg_secs), 3), "quality": "measured", "reason": "finish_bg_lifecycle_status"}
+    _enrich_md_to_code(project, state, so_lieu)
+
+
+def _enrich_md_to_code(project, state, so_lieu):
+    md = so_lieu.get("md_to_code")
+    if not isinstance(md, dict) or not os.path.exists(os.path.join(project, ".git")):
+        return
+    sha = _resolve_start_head_sha(project, state, str(so_lieu.get("slug") or ""))
+    if sha:
+        md["start_head_sha"] = sha
+    if int(md.get("changed_code_lines") or 0) == 0 and sha:
+        rc, head_out = _run(["git", "rev-parse", "--verify", "HEAD"], project, timeout=10)
+        head = head_out.strip().splitlines()[0].strip() if rc == 0 and head_out.strip() else ""
+        if head and sha != head:
+            drc, dout = _run(["git", "-c", "core.quotePath=false", "diff", "--numstat", sha, "HEAD"], project, timeout=10)
+            if drc == 0:
+                changed = _sum_numstat_code(dout)
+                if changed > 0:
+                    total_md = int(md.get("spec_lines") or 0) + int(md.get("plan_lines") or 0)
+                    ratio = round(total_md / changed, 2)
+                    md["changed_code_lines"] = changed
+                    md["ratio"] = ratio
+                    md["bloat_warning"] = ratio > 2.5
+
+
+def _sum_numstat_code(raw):
+    total = 0
+    for ln in raw.splitlines():
+        parts = ln.split("\t", 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            if os.path.splitext(parts[2].strip())[1].lower() in CODE_EXT:
+                total += int(parts[0]) + int(parts[1])
+    return total
+
+
+def _upsert_timing_jsonl_atomic(t_path, so_lieu):
+    slug, started_at = so_lieu.get("slug"), so_lieu.get("started_at")
+    encoded = json.dumps(so_lieu, ensure_ascii=False, separators=(",", ":"))
+    lines, replaced = [], False
+    if os.path.exists(t_path):
+        with open(t_path, encoding="utf-8") as fh:
+            for ln in fh.read().splitlines():
+                s = ln.strip()
+                if not s:
+                    continue
+                try:
+                    obj = json.loads(s)
+                    same = isinstance(obj, dict) and obj.get("slug") == slug and obj.get("started_at") == started_at
+                except ValueError:
+                    same = False
+                if same:
+                    if not replaced:
+                        lines.append(encoded)
+                        replaced = True
+                else:
+                    lines.append(s)
+    if not replaced:
+        lines.append(encoded)
+    _atomic_write_bytes(t_path, ("\n".join(lines) + "\n").encode("utf-8"))
+
+
+def step_dong_so(project, phase, started_wall=None):
+    """Close timing books atomically on `report` or `idle` with bg status and start_head_sha."""
+    if phase not in ("report", "idle"):
+        return Step("timing", "skip", "books close only on report/idle")
+    state = _read_state_info(project)
+    slug = str(state.get("active_request") or "").strip()
+    if not slug:
+        return Step("timing", "skip", "no active request")
+    started_at = state.get("started_at")
+    t_path = os.path.join(project, "docs", "tdq", "timing.jsonl")
+    try:
+        _pop_matching_timing_line(t_path, slug, started_at)
+    except OSError as exc:
+        return Step("timing", "fail", str(exc)[:120])
+    rc, err_msg = _run_timing_close(project)
+    if rc != 0:
+        return Step("timing", "fail", err_msg[:120])
+    try:
+        row = _read_matching_timing_row(t_path, slug, started_at)
+        if row is None:
+            return Step("timing", "fail", "timing row missing after close")
+        bg_secs = (time.monotonic() - started_wall) if started_wall is not None else 0.0
+        _enrich_timing_record(project, state, row, phase, bg_secs)
+        _upsert_timing_jsonl_atomic(t_path, row)
+    except OSError as exc:
+        return Step("timing", "fail", str(exc)[:120])
+    return Step("timing", "ok", "timing.jsonl written")
+
+
+def _run_timing_close(project):
     env = dict(os.environ, TDQ_PROJECT_DIR=project)
     cmd = [sys.executable, os.path.join(SCRIPTS_DIR, "tdq_timing.py"), "close"]
     try:
@@ -183,10 +395,10 @@ def step_dong_so(project, phase):
                                          encoding="utf-8", errors="replace", text=True,
                                          timeout=STEP_TIMEOUT, env=env)
     except (subprocess.TimeoutExpired, OSError) as exc:
-        return Step("timing", "fail", str(exc)[:120])
+        return 1, str(exc)
     if p.returncode != 0:
-        return Step("timing", "fail", (p.stdout + p.stderr).strip()[:120])
-    return Step("timing", "ok", "timing.jsonl written")
+        return p.returncode, (p.stdout + p.stderr).strip() or f"exit {p.returncode}"
+    return 0, ""
 
 
 def step_khoa_token(project, files):
@@ -262,7 +474,10 @@ def step_memory(project, phase):
             pass
     if not slug and not (root / "docs" / "kien-truc.md").is_file():
         return Step("memory", "skip", "no settled request")
-    res = tdq_memory.harvest_settled_request(root, slug)
+    try:
+        res = tdq_memory.harvest_settled_request(root, slug)
+    except Exception as exc:  # noqa: BLE001 — trigger atomic rollback cleanly
+        return Step("memory", "fail", f"{type(exc).__name__}: {str(exc)[:100]}")
     harvested = int(res.get("harvested", 0))
     if harvested == 0:
         return Step("memory", "skip", "no settled items")
@@ -317,35 +532,69 @@ def _has_code_or_master_file(project, files):
     return False
 
 
-def step_archify(project, phase=None, files=None):
-    """Archify freshness check: skips spec/plan without code/master edits; checks manifest otherwise."""
+def _check_report_manifest_archify(project):
+    state = _read_state_info(project)
+    slug = str(state.get("active_request") or "").strip()
+    if slug:
+        man_rel = f"docs/tdq/reports/{slug}.manifest.json"
+    else:
+        rep_dir = os.path.join(project, "docs", "tdq", "reports")
+        if not os.path.isdir(rep_dir):
+            return None
+        matches = sorted(n for n in os.listdir(rep_dir) if n.endswith(".manifest.json"))
+        if not matches:
+            return None
+        man_rel = f"docs/tdq/reports/{matches[0]}"
+    man_abs = os.path.join(project, man_rel)
+    if not os.path.isfile(man_abs):
+        return None
+    doc_rel = man_rel[:-len(".manifest.json")] + ".md"
+    doc_abs = os.path.join(project, doc_rel)
+    try:
+        sys.path.insert(0, SCRIPTS_DIR)
+        import tdq_archify
+        res = tdq_archify.verify_document_and_manifest(doc_abs, man_abs, project=project)
+    except Exception as exc:  # noqa: BLE001
+        return Step("archify", "fail", f"{type(exc).__name__}: {str(exc)[:100]}")
+    status_val = str(res.get("status") or "invalid")
+    reasons = [str(r) for r in (res.get("reasons") or ())]
+    return _archify_step_from_result(status_val, reasons, "report")
+
+
+def step_archify(project, phase=None, files=None, bo_qua_archify=None):
+    """Archify freshness check: skips spec/plan without code/master edits; checks master and report manifests."""
     if phase in ("spec", "plan") and not _has_code_or_master_file(project, files or ()):
         return Step("archify", "skip", f"phase {phase} without code/master changes")
+    if bo_qua_archify and phase in ("report", "idle"):
+        return Step("archify", "skip", "waived via --bo-qua-archify")
+    rep_step = _check_report_manifest_archify(project) if phase in ("report", "idle") else None
     manifest_path = os.path.join(project, "docs", "architecture", "manifest.json")
     if not os.path.isfile(manifest_path):
-        return Step("archify", "skip", "no manifest")
+        return rep_step if rep_step is not None else Step("archify", "skip", "no manifest")
+    master_step = _run_master_archify_status(project, phase)
+    if master_step.status == "fail" or rep_step is None:
+        return master_step
+    if rep_step.status == "fail" or (rep_step.status == "stale" and master_step.status != "fail"):
+        return rep_step
+    return master_step
 
+
+def _run_master_archify_status(project, phase):
     sys.path.insert(0, SCRIPTS_DIR)
     try:
         import archify_artifacts
     except ImportError as exc:
         return Step("archify", "fail", f"archify_artifacts not available: {exc}")
-
     try:
         res = archify_artifacts.mark_stale(project)
-    except (OSError, ValueError, TypeError, KeyError) as exc:
-        return Step("archify", "fail", f"{type(exc).__name__}: {str(exc)[:100]}")
     except Exception as exc:  # noqa: BLE001
         return Step("archify", "fail", f"{type(exc).__name__}: {str(exc)[:100]}")
-
     if not isinstance(res, dict):
         return Step("archify", "fail", f"invalid mark_stale result type: {type(res).__name__}")
-
     raw_reasons = res.get("reasons", [])
     if not isinstance(raw_reasons, (list, tuple)):
         return Step("archify", "fail", f"invalid reasons type in mark_stale: {type(raw_reasons).__name__}")
-    reasons = [str(r) for r in raw_reasons]
-    return _archify_step_from_result(res.get("status"), reasons, phase)
+    return _archify_step_from_result(res.get("status"), [str(r) for r in raw_reasons], phase)
 
 
 def _archify_step_from_result(status_val, reasons, phase):
@@ -437,6 +686,11 @@ def _collect_doc_urls(project, files, ensure=False):
     try:
         return tdq_doc_server.build_doc_urls(root, doc_files, ensure=ensure)
     except (OSError, ValueError, RuntimeError) as exc:
+        if ensure:
+            try:
+                return tdq_doc_server.build_doc_urls(root, doc_files, ensure=False)
+            except (OSError, ValueError, RuntimeError):
+                pass
         _log(f"doc-urls error: {exc}")
         return []
 
@@ -621,7 +875,64 @@ def parse_args(argv):
                     help="print paired file:/// and Tailscale/LAN URLs for changed .html/.md docs")
     ap.add_argument("--no-start", action="store_true",
                     help="do not start doc preview server when generating --urls")
+    ap.add_argument("--bo-qua-archify", dest="bo_qua_archify", default=None,
+                    help="reason to waive report archify gate on finish --phase idle")
     return ap.parse_args(argv)
+
+
+def _capture_finish_snapshot(project):
+    paths = [
+        os.path.join(project, "docs", "tdq", "state.json"),
+        os.path.join(project, "docs", "tdq", "STATE.md"),
+        os.path.join(project, "docs", "tdq", "timing.jsonl"),
+        os.path.join(project, "docs", "tdq", "memory", "project-memory.json"),
+    ]
+    snap = []
+    for p in paths:
+        data = None
+        if os.path.isfile(p):
+            with open(p, "rb") as fh:
+                data = fh.read()
+        snap.append((p, data))
+    return snap
+
+
+def _restore_finish_snapshot(snap):
+    from contextlib import nullcontext
+    import tdq_lease
+
+    lock_ctx = tdq_lease.acquire_sidecar_lock(snap[0][0]) if snap else nullcontext()
+    with lock_ctx:
+        for p, data in snap:
+            if data is not None:
+                _atomic_write_bytes(p, data)
+            elif os.path.isfile(p):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+
+
+def _run_transactional_steps(project, phase, bo_qua_archify, started_wall):
+    snap = _capture_finish_snapshot(project)
+    s_phase = step_phase(project, phase, bo_qua_archify=bo_qua_archify)
+    if s_phase.status == "fail":
+        _restore_finish_snapshot(snap)
+        return [
+            s_phase,
+            Step("timing", "skip", "rolled back: phase failed"),
+            Step("memory", "skip", "rolled back: phase failed"),
+        ]
+    s_timing = step_dong_so(project, phase, started_wall=started_wall)
+    if s_timing.status == "fail":
+        _restore_finish_snapshot(snap)
+        _log("atomic rollback restored state.json after timing failed")
+        return [s_phase, s_timing, Step("memory", "skip", "rolled back: timing failed")]
+    s_memory = step_memory(project, phase)
+    if s_memory.status == "fail":
+        _restore_finish_snapshot(snap)
+        _log("atomic rollback restored state.json after memory failed")
+    return [s_phase, s_timing, s_memory]
 
 
 def main(argv):
@@ -630,6 +941,9 @@ def main(argv):
     if rust_rc is not None:
         return rust_rc
     args = parse_args(argv)
+    if args.bo_qua_archify is not None and not args.bo_qua_archify.strip():
+        print("error: --bo-qua-archify requires a non-empty reason", file=sys.stderr)
+        return 2
     project = os.path.abspath(args.cwd) if args.cwd else _project_dir()
     if args.pre_qc:
         prev_bc = sys.dont_write_bytecode
@@ -648,23 +962,22 @@ def main(argv):
               "archify mark-stale if manifest · graphify if code changed")
         return 0
 
+    started_wall = time.monotonic()
     _log(f"start · project={project} · {len(files)} file(s) changed")
-    steps = []
-    # `khoa-token` runs BEFORE `lint` on purpose: `doc_lint` R13 compares a rule file's sha256
-    # against the lock, so linting before the lock is regenerated reddens every turn that edited a
-    # rule file — red over a number that this same turn is about to update.
-    for run_step in (lambda: step_khoa_token(project, files),
-                     lambda: step_lint(project, files, skip=args.skip_lint),
-                     lambda: step_worklog(project, args.summary),
-                     lambda: step_dong_so(project, args.phase),
-                     lambda: step_phase(project, args.phase),
-                     lambda: step_memory(project, args.phase),
-                     lambda: step_archify(project, args.phase, files),
-                     lambda: step_graphify(project, files)):
-        step = run_step()
-        steps.append(step)
-        _log(f"{step.name} → {step.status}" + (f" ({step.detail})" if step.detail else ""))
+    steps = [
+        step_khoa_token(project, files),
+        step_lint(project, files, skip=args.skip_lint),
+        step_worklog(project, args.summary),
+    ]
+    steps.extend(_run_transactional_steps(project, args.phase, args.bo_qua_archify, started_wall))
+    steps.append(step_archify(project, args.phase, files, bo_qua_archify=args.bo_qua_archify))
+    steps.append(step_graphify(project, files))
+    return _report_finish(project, files, args, steps)
 
+
+def _report_finish(project, files, args, steps):
+    for step in steps:
+        _log(f"{step.name} → {step.status}" + (f" ({step.detail})" if step.detail else ""))
     failed = [s for s in steps if s.status == "fail"]
     stale = [s for s in steps if s.status == "stale"]
     print(summarize(steps))

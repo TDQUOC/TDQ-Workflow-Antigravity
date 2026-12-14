@@ -13,6 +13,7 @@ Provides core functions for managing Archify artifacts, manifests, and lifecycle
 
 Strictly stdlib-only. No model or delivery imports.
 """
+from __future__ import annotations
 
 import datetime
 import hashlib
@@ -245,11 +246,14 @@ class BundleLock:
         self.release()
 
 
-def document_digest(path: Union[str, Path]) -> str:
-    """Computes SHA-256 UTF-8 bytes of doc after stripping binding block.
+_SPEC_ARCH_SEC_RE = re.compile(r"^##\s+(?:1c|2b|2c|3c)(?:\b|\.)|^##\s+2(?:\.|\s|$)", re.IGNORECASE)
+_SPEC_H1_RE = re.compile(r"^#\s+\S")
+_SPEC_CALLOUT_RE = re.compile(r"^>\s*\*\*[^*]+:\*\*")
+_MERMAID_FENCE_START_RE = re.compile(r"^\s*```mermaid\b", re.IGNORECASE)
 
-    Rejects multiple blocks or unmatched/inverted markers.
-    """
+
+def _strip_binding_block(path: Union[str, Path]) -> str:
+    """Read UTF-8 document text and strip the Archify binding block after validating markers."""
     file_path = Path(path)
     if not file_path.is_file():
         raise FileNotFoundError(f"Document file not found: {path}")
@@ -272,12 +276,53 @@ def document_digest(path: Union[str, Path]) -> str:
         end_idx = content.find(BINDING_END)
         if end_idx < start_idx:
             raise ValueError(f"End marker appears before start marker in {path}")
-        end_pos = end_idx + len(BINDING_END)
-        stripped = content[:start_idx] + content[end_pos:]
-    else:
-        stripped = content
+        return content[:start_idx] + content[end_idx + len(BINDING_END):]
+    return content
 
-    return hashlib.sha256(stripped.encode("utf-8")).hexdigest()
+
+def document_digest(path: Union[str, Path]) -> str:
+    """Computes SHA-256 UTF-8 bytes of doc after stripping binding block.
+
+    Rejects multiple blocks or unmatched/inverted markers.
+    """
+    return hashlib.sha256(_strip_binding_block(path).encode("utf-8")).hexdigest()
+
+
+def _collect_spec_arch_lines(lines: List[str]) -> List[str]:
+    """Collect Spec title, summary callout, §1c/§2/§2b/§2c/§3c sections, and mermaid fences."""
+    out: List[str] = []
+    in_sec = False
+    in_fence = False
+    in_mermaid = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            if in_mermaid:
+                out.append(line)
+                in_mermaid = False
+                in_fence = False
+                continue
+            in_fence = not in_fence
+            if in_fence and _MERMAID_FENCE_START_RE.match(stripped) and not in_sec:
+                in_mermaid = True
+                out.append(line)
+                continue
+        if in_mermaid:
+            out.append(line)
+            continue
+        if not in_fence and stripped.startswith("## "):
+            in_sec = bool(_SPEC_ARCH_SEC_RE.match(stripped))
+        if in_sec or (not in_fence and (_SPEC_H1_RE.match(stripped) or _SPEC_CALLOUT_RE.match(stripped))):
+            out.append(line)
+    return out
+
+
+def spec_arch_digest(path: Union[str, Path]) -> str:
+    """Compute SHA-256 over architecture/diagram-relevant Spec sections excluding binding block."""
+    stripped = _strip_binding_block(path)
+    arch_lines = _collect_spec_arch_lines(stripped.splitlines())
+    payload = ("\n".join(arch_lines) + "\n") if arch_lines else ""
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _resolve_explicit_source(
@@ -584,67 +629,39 @@ def _validate_child_files_map(
 
 def _build_manifest_payload(
     *,
-    request: Optional[str],
-    lane: Optional[str],
-    evidence_kind: str,
-    revision: Optional[str],
-    doc_rel: str,
-    doc_digest: str,
-    cand_rel: str,
-    cand_digest: str,
-    art_rel: str,
-    art_digest: str,
-    source_paths_tuple: Optional[Tuple[Union[str, Path], ...]],
-    resolved_sources: Dict[str, str],
-    coverage: Optional[Dict[str, Any]],
-    receipt: Dict[str, Any],
-    child_files: Optional[Dict[str, str]],
+    request: Optional[str], lane: Optional[str], evidence_kind: str, revision: Optional[str],
+    doc_rel: str, doc_digest: str, cand_rel: str, cand_digest: str, art_rel: str, art_digest: str,
+    source_paths_tuple: Optional[Tuple[Union[str, Path], ...]], resolved_sources: Dict[str, str],
+    coverage: Optional[Dict[str, Any]], receipt: Dict[str, Any], child_files: Optional[Dict[str, str]],
+    document_digest_scope: Optional[str] = None, spec_arch_digest_val: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Assemble the schema_version=1 manifest dictionary."""
-    source_paths_list = (
-        [Path(p).as_posix() for p in source_paths_tuple]
-        if source_paths_tuple is not None
-        else None
-    )
-    engine = receipt.get("engine") or receipt.get("generator") or "archify"
+    source_paths_list = [Path(p).as_posix() for p in source_paths_tuple] if source_paths_tuple is not None else None
     manifest: Dict[str, Any] = {
-        "schema_version": 1,
-        "request": request,
-        "lane": lane,
-        "evidence_kind": evidence_kind,
-        "revision": revision,
-        "document_path": doc_rel,
-        "document_digest": doc_digest,
-        "candidate_path": cand_rel,
-        "candidate_digest": cand_digest,
-        "artifact_path": art_rel,
-        "artifact_digest": art_digest,
-        "source_paths": source_paths_list,
-        "source_files": resolved_sources,
-        "coverage": coverage or {},
-        "engine": engine,
+        "schema_version": 1, "request": request, "lane": lane, "evidence_kind": evidence_kind,
+        "revision": revision, "document_path": doc_rel, "document_digest": doc_digest,
+        "candidate_path": cand_rel, "candidate_digest": cand_digest, "artifact_path": art_rel,
+        "artifact_digest": art_digest, "source_paths": source_paths_list,
+        "source_files": resolved_sources, "coverage": coverage or {},
+        "engine": receipt.get("engine") or receipt.get("generator") or "archify",
         "receipt": _sanitize_secrets(receipt),
     }
+    if document_digest_scope == "ba-preview" and spec_arch_digest_val:
+        manifest["document_digest_scope"] = "ba-preview"
+        manifest["spec_arch_digest"] = spec_arch_digest_val
     if child_files is not None:
         manifest["child_files"] = child_files
     return manifest
 
 
 def build_manifest(
-    project: Union[str, Path],
-    document: Union[str, Path],
-    candidate: Union[str, Path],
-    artifact: Union[str, Path],
-    receipt: Dict[str, Any],
-    *,
-    evidence_kind: str = "planned",
-    revision: Optional[str] = None,
-    coverage: Optional[Dict[str, Any]] = None,
-    request: Optional[str] = None,
-    lane: Optional[str] = None,
+    project: Union[str, Path], document: Union[str, Path], candidate: Union[str, Path],
+    artifact: Union[str, Path], receipt: Dict[str, Any], *,
+    evidence_kind: str = "planned", revision: Optional[str] = None, coverage: Optional[Dict[str, Any]] = None,
+    request: Optional[str] = None, lane: Optional[str] = None,
     source_paths: Optional[Iterable[Union[str, Path]]] = None,
-    source_files: Optional[Dict[str, str]] = None,
-    child_files: Optional[Dict[str, str]] = None,
+    source_files: Optional[Dict[str, str]] = None, child_files: Optional[Dict[str, str]] = None,
+    document_digest_scope: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Constructs schema_version=1 manifest with portable paths and hashes."""
     project_path = Path(project).resolve()
@@ -652,29 +669,20 @@ def build_manifest(
         raise FileNotFoundError(f"Project directory not found: {project}")
     if not isinstance(receipt, dict):
         raise TypeError(f"Receipt must be a dict, got {type(receipt).__name__}")
-
     source_paths_tuple = tuple(source_paths) if source_paths is not None else None
     doc_abs, doc_rel = _resolve_and_relativize(document, "Document", project_path)
     cand_abs, cand_rel = _resolve_and_relativize(candidate, "Candidate", project_path)
     art_abs, art_rel = _resolve_and_relativize(artifact, "Artifact", project_path)
-
-    validated_children = (
-        _validate_child_files_map(child_files, art_abs.parent, project_path)
-        if child_files is not None
-        else None
-    )
-    resolved_sources = (
-        dict(source_files)
-        if source_files is not None
-        else source_fingerprint(project_path, paths=source_paths_tuple)
-    )
+    validated_children = _validate_child_files_map(child_files, art_abs.parent, project_path) if child_files is not None else None
+    resolved_sources = dict(source_files) if source_files is not None else source_fingerprint(project_path, paths=source_paths_tuple)
+    scoped_arch = spec_arch_digest(doc_abs) if document_digest_scope == "ba-preview" else None
     manifest = _build_manifest_payload(
         request=request, lane=lane, evidence_kind=evidence_kind, revision=revision,
         doc_rel=doc_rel, doc_digest=document_digest(doc_abs),
-        cand_rel=cand_rel, cand_digest=_hash_file(cand_abs),
-        art_rel=art_rel, art_digest=_hash_file(art_abs),
+        cand_rel=cand_rel, cand_digest=_hash_file(cand_abs), art_rel=art_rel, art_digest=_hash_file(art_abs),
         source_paths_tuple=source_paths_tuple, resolved_sources=resolved_sources,
         coverage=coverage, receipt=receipt, child_files=validated_children,
+        document_digest_scope=document_digest_scope, spec_arch_digest_val=scoped_arch,
     )
     _log(f"built manifest for {art_rel} (children={len(validated_children or {})})")
     return manifest
@@ -936,6 +944,54 @@ def _check_child_files(
     return invalid_reasons, stale_reasons
 
 
+def _check_scoped_document_part(
+    project_path: Path,
+    manifest_data: Dict[str, Any],
+) -> Tuple[List[str], List[str]]:
+    """Verify ba-preview document using architecture/diagram sections digest."""
+    p_val, d_val = _extract_path_and_digest(manifest_data, "document")
+    err = _validate_part_format("document", p_val, d_val)
+    if err:
+        return [err], []
+    arch_digest = manifest_data.get("spec_arch_digest")
+    if not isinstance(arch_digest, str) or not re.match(r"^[0-9a-fA-F]{64}$", arch_digest):
+        return ["Manifest missing valid 64-hex spec_arch_digest"], []
+    abs_path = (project_path / p_val).resolve()
+    if not _is_within(abs_path, project_path):
+        return [f"document path {p_val} escapes project root"], []
+    if not abs_path.is_file():
+        return [], [f"document file missing: {p_val}"]
+    try:
+        current_arch = spec_arch_digest(abs_path)
+        if current_arch.lower() != arch_digest.lower():
+            return [], [f"Spec diagram digest mismatch: manifest {arch_digest} != current {current_arch}"]
+        return [], []
+    except ValueError as ve:
+        return [f"Document binding markers corrupted: {ve}"], []
+
+
+def _check_manifest_parts(
+    project_path: Path,
+    manifest_data: Dict[str, Any],
+) -> Tuple[List[str], List[str]]:
+    """Verify document, candidate, and artifact parts honoring scoped ba-preview digests."""
+    invalid_reasons: List[str] = []
+    stale_reasons: List[str] = []
+    if manifest_data.get("document_digest_scope") == "ba-preview":
+        inv_doc, st_doc = _check_scoped_document_part(project_path, manifest_data)
+        invalid_reasons.extend(inv_doc)
+        stale_reasons.extend(st_doc)
+        part_names: Tuple[Tuple[str, bool], ...] = (("candidate", False), ("artifact", False))
+    else:
+        part_names = (("document", True), ("candidate", False), ("artifact", False))
+    for name, is_doc in part_names:
+        p_val, d_val = _extract_path_and_digest(manifest_data, name)
+        inv_p, st_p = _check_artifact_part(project_path, name, p_val, d_val, is_doc=is_doc)
+        invalid_reasons.extend(inv_p)
+        stale_reasons.extend(st_p)
+    return invalid_reasons, stale_reasons
+
+
 def check_manifest(
     project: Union[str, Path],
     manifest: Union[str, Path, Dict[str, Any]],
@@ -948,34 +1004,25 @@ def check_manifest(
     project_path = Path(project).resolve()
     if not project_path.is_dir():
         return {"status": "invalid", "reasons": [f"Project directory not found: {project}"]}
-
     manifest_data, err = _load_manifest_data(manifest)
     if err or manifest_data is None:
         return {"status": "invalid", "reasons": [err or "Failed to load manifest"]}
-
     invalid_reasons: List[str] = _validate_manifest_schema_and_kind(manifest_data)
     stale_reasons: List[str] = []
-
     if manifest_data.get("evidence_kind", "planned") == "committed":
         inv_rev, st_rev = _check_committed_revision(project_path, manifest_data)
         invalid_reasons.extend(inv_rev)
         stale_reasons.extend(st_rev)
-
-    for name, is_doc in (("document", True), ("candidate", False), ("artifact", False)):
-        p_val, d_val = _extract_path_and_digest(manifest_data, name)
-        inv_p, st_p = _check_artifact_part(project_path, name, p_val, d_val, is_doc=is_doc)
-        invalid_reasons.extend(inv_p)
-        stale_reasons.extend(st_p)
-
+    inv_parts, st_parts = _check_manifest_parts(project_path, manifest_data)
+    invalid_reasons.extend(inv_parts)
+    stale_reasons.extend(st_parts)
     art_p_val, _ = _extract_path_and_digest(manifest_data, "artifact")
     inv_child, st_child = _check_child_files(project_path, art_p_val, manifest_data)
     invalid_reasons.extend(inv_child)
     stale_reasons.extend(st_child)
-
     inv_src, st_src = _check_source_files(project_path, manifest_data)
     invalid_reasons.extend(inv_src)
     stale_reasons.extend(st_src)
-
     status = "invalid" if invalid_reasons else ("stale" if stale_reasons else "current")
     reasons = invalid_reasons + stale_reasons if invalid_reasons else stale_reasons
     _log(f"checked manifest status={status} reasons={len(reasons)}")
@@ -1093,6 +1140,14 @@ def _check_binding_against_manifest(
         expected_doc = _get_manifest_doc_field(man_data, "digest")
         if not isinstance(expected_doc, str) or not re.match(r"^[0-9a-fA-F]{64}$", expected_doc):
             return [], "Manifest missing valid 64-hex document_digest"
+        if man_data.get("document_digest_scope") == "ba-preview":
+            expected_arch = man_data.get("spec_arch_digest")
+            if not isinstance(expected_arch, str) or not re.match(r"^[0-9a-fA-F]{64}$", expected_arch):
+                return [], "Manifest missing valid 64-hex spec_arch_digest"
+            actual_arch = spec_arch_digest(doc_path)
+            if expected_arch.lower() != actual_arch.lower():
+                return [f"Spec diagram digest mismatch: manifest recorded {expected_arch} != actual {actual_arch}"], None
+            return [], None
         if expected_doc.lower() != actual_doc_digest.lower():
             return [f"Document digest mismatch: manifest recorded {expected_doc} != actual {actual_doc_digest}"], None
         return [], None
@@ -1228,6 +1283,35 @@ def _sync_directory_in_place(temp_dest: Path, dest_path: Path) -> None:
     shutil.rmtree(temp_dest, ignore_errors=True)
 
 
+def _replace_with_backup(temp_dest: Path, dest_path: Path, backup_dest: Path) -> None:
+    """Swap temp_dest into existing dest_path via backup_dest, rolling back on error."""
+    try:
+        os.replace(dest_path, backup_dest)
+    except PermissionError as e:
+        if os.name == "nt" and getattr(e, "winerror", None) == 5:
+            _sync_directory_in_place(temp_dest, dest_path)
+            return
+        shutil.rmtree(temp_dest, ignore_errors=True)
+        raise RuntimeError(f"Failed to move existing destination to backup: {e}") from e
+    except Exception as e:
+        shutil.rmtree(temp_dest, ignore_errors=True)
+        raise RuntimeError(f"Failed to move existing destination to backup: {e}") from e
+    try:
+        os.replace(temp_dest, dest_path)
+        shutil.rmtree(backup_dest, ignore_errors=True)
+    except Exception as swap_err:
+        if backup_dest.exists():
+            try:
+                os.replace(backup_dest, dest_path)
+            except Exception as rollback_err:
+                shutil.rmtree(temp_dest, ignore_errors=True)
+                raise RuntimeError(
+                    f"Publication failed and rollback to destination failed ({rollback_err}). Backup preserved at: {backup_dest}"
+                ) from swap_err
+        shutil.rmtree(temp_dest, ignore_errors=True)
+        raise RuntimeError(f"Publication failed, rolled back to last good: {swap_err}") from swap_err
+
+
 def _atomic_swap_directory(
     staging_path: Path,
     dest_path: Path,
@@ -1235,52 +1319,19 @@ def _atomic_swap_directory(
     """Performs atomic directory swap with backup and rollback."""
     temp_dest = dest_path.parent / f".{dest_path.name}.tmp.{uuid.uuid4().hex}"
     backup_dest = dest_path.parent / f".{dest_path.name}.bak.{uuid.uuid4().hex}"
-
     try:
         shutil.copytree(staging_path, temp_dest, symlinks=False)
     except Exception:
         shutil.rmtree(temp_dest, ignore_errors=True)
         raise
-
     if dest_path.exists():
-        try:
-            os.replace(dest_path, backup_dest)
-        except PermissionError as e:
-            if os.name == "nt" and getattr(e, "winerror", None) == 5:
-                _sync_directory_in_place(temp_dest, dest_path)
-                return
-            shutil.rmtree(temp_dest, ignore_errors=True)
-            raise RuntimeError(f"Failed to move existing destination to backup: {e}") from e
-        except Exception as e:
-            shutil.rmtree(temp_dest, ignore_errors=True)
-            raise RuntimeError(f"Failed to move existing destination to backup: {e}") from e
-
-        try:
-            os.replace(temp_dest, dest_path)
-            shutil.rmtree(backup_dest, ignore_errors=True)
-        except Exception as swap_err:
-            if backup_dest.exists():
-                try:
-                    os.replace(backup_dest, dest_path)
-                except Exception as rollback_err:
-                    if temp_dest.exists():
-                        shutil.rmtree(temp_dest, ignore_errors=True)
-                    raise RuntimeError(
-                        f"Publication failed and rollback to destination failed ({rollback_err}). "
-                        f"Backup preserved at: {backup_dest}"
-                    ) from swap_err
-            if temp_dest.exists():
-                shutil.rmtree(temp_dest, ignore_errors=True)
-            raise RuntimeError(
-                f"Publication failed, rolled back to last good: {swap_err}"
-            ) from swap_err
-    else:
-        try:
-            os.replace(temp_dest, dest_path)
-        except Exception as e:
-            if temp_dest.exists():
-                shutil.rmtree(temp_dest, ignore_errors=True)
-            raise RuntimeError(f"Publication failed: {e}") from e
+        _replace_with_backup(temp_dest, dest_path, backup_dest)
+        return
+    try:
+        os.replace(temp_dest, dest_path)
+    except Exception as e:
+        shutil.rmtree(temp_dest, ignore_errors=True)
+        raise RuntimeError(f"Publication failed: {e}") from e
 
 
 def publish_bundle(

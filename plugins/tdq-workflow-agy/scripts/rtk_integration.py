@@ -29,6 +29,8 @@ TDQ_INTERNAL_SCRIPTS = frozenset({
     "tdq_setup.py",
     "tdq_archify.py",
     "tdq_team.py",
+    "tdq_verify.py",
+    "tdq_meta_gate.py",
     "doc_lint.py",
 })
 SHELL_WRAPPERS = frozenset({"env", "sudo", "command", "time", "nohup", "nice", "&"})
@@ -272,8 +274,12 @@ def probe_rtk(cwd=None, runner=None, bin_path=None) -> dict:
     except OSError as exc:
         return _probe_result(False, path=resolved, reason=f"stat_failed:{exc}")
     abs_path = os.path.abspath(resolved)
-    stamp = os.path.join(cwd or os.getcwd(), ".tdq-runtime", "rtk-probe.json")
-    cached = _read_probe_stamp(stamp, abs_path, st)
+    base_dir = cwd or os.getcwd()
+    stamp = os.path.join(base_dir, "docs", "tdq", ".tdq-runtime", "rtk-probe.json")
+    legacy_stamp = os.path.join(base_dir, ".tdq-runtime", "rtk-probe.json")
+    cached = _read_probe_stamp(stamp, abs_path, st) or _read_probe_stamp(
+        legacy_stamp, abs_path, st
+    )
     if cached is not None:
         ver = str(cached.get("version", ""))
         return _probe_result(True, ver, resolved, "cached", cached=True)
@@ -388,6 +394,51 @@ def _basename_stem(token: str) -> tuple[str, str, list[str]]:
     return base, stem, parts
 
 
+def _is_tdq_script_name(script_base: str) -> bool:
+    return script_base in TDQ_INTERNAL_SCRIPTS or (
+        script_base.startswith("tdq_") and script_base.endswith(".py")
+    )
+
+
+def _has_json_output_flag(core: list[str]) -> bool:
+    for idx, tok in enumerate(core):
+        low = tok.lower()
+        if (
+            low == "--json"
+            or low.startswith("--message-format")
+            or low in ("--format=json", "--output-format=json")
+        ):
+            return True
+        if low in ("--format", "--output-format") and idx + 1 < len(core):
+            if core[idx + 1].lower() == "json":
+                return True
+    return False
+
+
+def _is_test_runner_command(stem: str, core: list[str]) -> bool:
+    if stem in ("pytest", "py.test", "vitest", "jest", "ava", "mocha"):
+        return True
+    first_sub = next((t.lower() for t in core[1:] if not t.startswith("-")), "")
+    if stem == "cargo":
+        return first_sub in ("test", "nextest")
+    if stem in ("go", "npm", "pnpm", "yarn", "bun"):
+        if first_sub in ("test", "t"):
+            return True
+        return first_sub == "run" and any(
+            t.lower().startswith("test") for t in core[2:] if not t.startswith("-")
+        )
+    if stem == "npx":
+        return first_sub in ("vitest", "jest", "mocha", "playwright")
+    if stem in ("py", "python", "python3") or re.match(r"^python3\.\d+$", stem):
+        for i in range(1, len(core)):
+            low = core[i].lower()
+            if low in ("-mpytest", "-munittest"):
+                return True
+            if core[i] == "-m" and i + 1 < len(core) and core[i + 1].lower() in ("pytest", "unittest"):
+                return True
+    return False
+
+
 def _is_python_skip(args: list[str]) -> str | None:
     idx = 0
     while idx < len(args):
@@ -405,7 +456,7 @@ def _is_python_skip(args: list[str]) -> str | None:
             idx += 1
             continue
         script_base = tok.replace("\\", "/").rsplit("/", 1)[-1].lower()
-        return "tdq_script" if script_base in TDQ_INTERNAL_SCRIPTS else None
+        return "tdq_script" if _is_tdq_script_name(script_base) else None
     return None
 
 
@@ -435,14 +486,32 @@ def _segment_skip_reason(tokens: list[str], audit_role: bool) -> str | None:
     base, stem, parts = _basename_stem(core[0])
     if ".venv" in parts or "venv" in parts:
         return "venv_command"
-    if base in TDQ_INTERNAL_SCRIPTS:
+    if _is_tdq_script_name(base) or stem in ("tdq", "tdq-dispatch"):
+        return "tdq_script"
+    if stem in ("grep", "rg", "egrep", "fgrep"):
+        return "search_tool"
+    if _has_json_output_flag(core):
+        return "json_output"
+    if stem == "node" and "--test" in core[1:]:
+        return "node_test"
+    if any(
+        not tok.startswith("-")
+        and _is_tdq_script_name(tok.replace("\\", "/").rsplit("/", 1)[-1].lower())
+        for tok in core[1:]
+    ):
         return "tdq_script"
     if stem in ("py", "python", "python3") or re.match(r"^python3\.\d+$", stem):
         py_skip = _is_python_skip(core[1:])
         if py_skip:
             return py_skip
-    if audit_role and _git_subcommand(core) == "diff":
-        return "audit_role_git_diff"
+    git_sub = _git_subcommand(core)
+    if git_sub == "grep":
+        return "git_grep"
+    if audit_role:
+        if git_sub == "diff":
+            return "audit_role_git_diff"
+        if _is_test_runner_command(stem, core):
+            return "audit_role_test"
     return None
 
 
