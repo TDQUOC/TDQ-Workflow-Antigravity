@@ -15,10 +15,14 @@ import pytest
 
 WORKTREE_DIR = Path(__file__).resolve().parent.parent
 PLUGIN_SCRIPTS_DIR = WORKTREE_DIR / "plugins" / "tdq-workflow-agy" / "scripts"
-if str(PLUGIN_SCRIPTS_DIR) not in sys.path:
+_added_plugin_scripts = str(PLUGIN_SCRIPTS_DIR) not in sys.path
+if _added_plugin_scripts:
     sys.path.insert(0, str(PLUGIN_SCRIPTS_DIR))
-
-import tdq_doc_server  # noqa: E402
+try:
+    import tdq_doc_server  # noqa: E402
+finally:
+    if _added_plugin_scripts and str(PLUGIN_SCRIPTS_DIR) in sys.path:
+        sys.path.remove(str(PLUGIN_SCRIPTS_DIR))
 
 
 def _http_request(
@@ -754,7 +758,254 @@ class TestBuildUrlsDaemonAndCli:
 
     def test_serve_cli_parser_accepts_port_and_host(self) -> None:
         parser = tdq_doc_server._build_arg_parser()
-        args = parser.parse_args(["serve", "--host", "127.0.0.1", "--port", "18475"])
+        args = parser.parse_args(["serve", "--host", "127.0.0.1", "--port", "18475", "--prefix", "/vlog/"])
         assert args.command == "serve"
         assert args.host == "127.0.0.1"
         assert args.port == 18475
+        assert args.prefix == "/vlog/"
+
+    def test_serve_prefix_proxy_routing_and_traversal_guards(self, tmp_path: Path) -> None:
+        assert tdq_doc_server.validate_mount_prefix("/vlog/") == "/vlog"
+        for bad_prefix in ("/vlog/../../", "vlog", "/", "", "/vlog/.tdq-runtime", "/.TDQ-RUNTIME", "/.Git"):
+            with pytest.raises(ValueError):
+                tdq_doc_server.validate_mount_prefix(bad_prefix)
+
+        repo = _create_sample_repo(tmp_path / "prefix_repo")
+        (repo / "index.html").write_text("<html><body>Prefix Index</body></html>", encoding="utf-8")
+        (repo / "literal%20file.html").write_text("<html>Literal Percent</html>", encoding="utf-8")
+        (repo / "secret.py").write_text("SECRET = 'nope'\n", encoding="utf-8")
+        (repo / "docs" / ".tdq-runtime").mkdir(parents=True, exist_ok=True)
+        (repo / "docs" / ".tdq-runtime" / "state.json").write_text("{}\n", encoding="utf-8")
+        reports_dir = repo / "docs" / "tdq" / "reports"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        (reports_dir / "demo.html").write_text("<html>Report OK</html>", encoding="utf-8")
+        (repo / ".git").mkdir(parents=True, exist_ok=True)
+        (repo / ".git" / "secret.json").write_text('{"k":1}\n', encoding="utf-8")
+        if hasattr(os, "symlink"):
+            (repo / "safe_git.json").symlink_to(repo / ".git" / "secret.json")
+
+        server, base_url, info = tdq_doc_server.start_in_process_server(
+            repo, host="127.0.0.1", port=0, prefix="/vlog/"
+        )
+        try:
+            tdq_doc_server._write_state_atomic(repo, {
+                "host": "127.0.0.1",
+                "port": info["port"],
+                "prefix": "/vlog",
+                "pid": os.getpid(),
+                "repo_root": str(repo),
+            })
+            assert info["prefix"] == "/vlog"
+            st_pref = tdq_doc_server.server_status(repo)
+            assert st_pref["base_url"] == f"http://127.0.0.1:{info['port']}/vlog"
+            urls_no_start = tdq_doc_server.build_doc_urls(repo, ["docs/tdq/reports/demo.html"], ensure=False)
+            assert urls_no_start[0]["http_url"] == f"http://127.0.0.1:{info['port']}/vlog/docs/tdq/reports/demo.html"
+            st, _, body = _http_request(base_url, "GET", "/vlog/index.html")
+            assert st == 200 and b"Prefix Index" in body
+            st_root, _, body_root = _http_request(base_url, "GET", "/vlog/")
+            assert st_root == 200 and b"Prefix Index" in body_root
+            st_doc, _, body_doc = _http_request(base_url, "GET", "/vlog/docs/tdq/reports/demo.html")
+            assert st_doc == 200 and b"Report OK" in body_doc
+            st_health, _, _ = _http_request(base_url, "GET", "/__tdq_health")
+            assert st_health == 200
+
+            for unmatched in ("/other/index.html", "/vlog2/index.html", "/docs/tdq/reports/demo.html"):
+                st_miss, _, _ = _http_request(base_url, "GET", unmatched)
+                assert st_miss == 404, unmatched
+
+            for blocked in (
+                "/vlog/../.env",
+                "/vlog/secret.py",
+                "/vlog/.git/config",
+                "/vlog/.Git/config",
+                "/vlog/.TDQ-RUNTIME/doc-server.json",
+                "/vlog/docs/.TDQ-RUNTIME/state.json",
+                "/vlog/%252e%252e/.env",
+            ):
+                st_blk, _, _ = _http_request(base_url, "GET", blocked)
+                assert st_blk in (403, 404), blocked
+            if hasattr(os, "symlink"):
+                st_sym, _, _ = _http_request(base_url, "GET", "/vlog/safe_git.json")
+                assert st_sym == 403
+
+            # Single-decode check: %2520 decodes once to literal "%20" in filename
+            st_lit, _, body_lit = _http_request(base_url, "GET", "/vlog/literal%2520file.html")
+            assert st_lit == 200 and b"Literal Percent" in body_lit
+
+            # Prefixed daemon must NOT be reused by unprefixed ensure_server (_try_reuse_running)
+            reused = tdq_doc_server._try_reuse_running(
+                repo,
+                {"host": "127.0.0.1", "port": info["port"], "prefix": "/vlog", "pid": os.getpid()},
+                "127.0.0.1",
+                "env",
+            )
+            assert reused is None
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        cli_proc = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-X",
+                "utf8",
+                str(PLUGIN_SCRIPTS_DIR / "tdq_doc_server.py"),
+                "serve",
+                "--root",
+                str(repo),
+                "--prefix",
+                "/vlog/../../",
+            ],
+            cwd=str(repo),
+            env={**os.environ, "TDQ_LOG": "0", "TDQ_RUST_CLI": "0"},
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=10,
+            check=False,
+        )
+        assert cli_proc.returncode != 0
+        assert cli_proc.stderr == ""
+
+    def test_server_status_detects_windows_path_mount_and_emits_proxy_hint(self, tmp_path: Path) -> None:
+        from unittest import mock
+
+        repo = _create_sample_repo(tmp_path / "win_ts_repo")
+        serve_json = json.dumps({
+            "TCP": {"443": {"HTTPS": True}},
+            "Web": {
+                "unity-pc-rtx3060.tail99896.ts.net:443": {
+                    "Handlers": {
+                        "/vlog": {"Path": r"E:\Dịch thuật & Speech\VTranslateDataLog"},
+                        "/": {"Proxy": "http://127.0.0.1:9109"},
+                    }
+                }
+            },
+        })
+        proc = subprocess.CompletedProcess(["tailscale"], 0, stdout=serve_json, stderr="")
+        with mock.patch.object(tdq_doc_server, "_find_tailscale_exe", return_value="tailscale"), mock.patch.object(
+            tdq_doc_server, "_run_tailscale_cmd", return_value=proc
+        ):
+            status = tdq_doc_server.server_status(repo)
+        assert status["windows_path_mounts"] == [
+            {
+                "host": "unity-pc-rtx3060.tail99896.ts.net:443",
+                "mount": "/vlog",
+                "path": r"E:\Dịch thuật & Speech\VTranslateDataLog",
+            }
+        ]
+        assert status["proxy_hint"] is not None
+        assert "127.0.0.1" in status["proxy_hint"]
+        assert "--prefix /vlog" in status["proxy_hint"]
+
+        # Root '/' mount must NOT emit invalid '--prefix /'
+        root_json = json.dumps({
+            "Web": {"box.ts.net:443": {"Handlers": {"/": {"Path": r"E:\Logs"}}}},
+        })
+        root_proc = subprocess.CompletedProcess(["tailscale"], 0, stdout=root_json, stderr="")
+        with mock.patch.object(tdq_doc_server, "_find_tailscale_exe", return_value="tailscale"), mock.patch.object(
+            tdq_doc_server, "_run_tailscale_cmd", return_value=root_proc
+        ):
+            root_st = tdq_doc_server.server_status(repo)
+        assert "--prefix" not in (root_st["proxy_hint"] or "")
+        assert "--set-path / http://127.0.0.1:" in (root_st["proxy_hint"] or "")
+
+    def test_rust_doc_cmd_prefix_no_reuse_status_and_url_parity(self, tmp_path: Path) -> None:
+        rust_bin_name = (
+            "tdq-dispatch.exe"
+            if os.name == "nt"
+            else ("tdq-dispatch-darwin-arm64" if sys.platform == "darwin" else "tdq-dispatch-linux-x86_64")
+        )
+        rust_bin = WORKTREE_DIR / "bin" / rust_bin_name
+        if not rust_bin.is_file():
+            pytest.skip(f"Rust binary not built at {rust_bin}")
+
+        repo = _create_sample_repo(tmp_path / "rust_prefix_repo")
+        reports_dir = repo / "docs" / "tdq" / "reports"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        (reports_dir / "demo.html").write_text("<html>Rust Prefix OK</html>", encoding="utf-8")
+
+        server, _, info = tdq_doc_server.start_in_process_server(
+            repo, host="127.0.0.1", port=0, prefix="/vlog"
+        )
+        env = {**os.environ, "TDQ_LOG": "0", "TDQ_PREVIEW_HOST": "127.0.0.1"}
+        spawned_daemon = False
+        try:
+            tdq_doc_server._write_state_atomic(repo, {
+                "host": "127.0.0.1",
+                "port": info["port"],
+                "prefix": "/vlog",
+                "pid": os.getpid(),
+                "repo_root": str(repo),
+            })
+            st_proc = subprocess.run(
+                [str(rust_bin), "cli", "doc", "status", "--root", str(repo), "--json"],
+                cwd=str(repo),
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=10,
+                check=False,
+            )
+            assert st_proc.returncode == 0, st_proc.stderr
+            st_payload = json.loads(st_proc.stdout)
+            assert st_payload["base_url"] == f"http://127.0.0.1:{info['port']}/vlog"
+
+            url_proc = subprocess.run(
+                [str(rust_bin), "cli", "doc", "url", "docs/tdq/reports/demo.html", "--root", str(repo), "--no-start", "--json"],
+                cwd=str(repo),
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=10,
+                check=False,
+            )
+            assert url_proc.returncode == 0, url_proc.stderr
+            url_payload = json.loads(url_proc.stdout)
+            assert url_payload["urls"][0]["http_url"] == f"http://127.0.0.1:{info['port']}/vlog/docs/tdq/reports/demo.html"
+
+            ens_proc = subprocess.run(
+                [str(rust_bin), "cli", "doc", "ensure", "--root", str(repo), "--json"],
+                cwd=str(repo),
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=10,
+                check=False,
+            )
+            assert ens_proc.returncode == 20, ens_proc.stdout + ens_proc.stderr
+
+            # Verify tdq_doc_server.py with Rust forwarding active does NOT reuse the /vlog server
+            py_ens = subprocess.run(
+                [sys.executable, "-B", "-X", "utf8", str(PLUGIN_SCRIPTS_DIR / "tdq_doc_server.py"), "ensure", "--root", str(repo), "--json"],
+                cwd=str(repo),
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=15,
+                check=False,
+            )
+            assert py_ens.returncode == 0, py_ens.stderr
+            py_payload = json.loads(py_ens.stdout)
+            spawned_daemon = bool(py_payload.get("ok") and not py_payload.get("reused"))
+            assert py_payload["port"] != info["port"]
+            assert py_payload["reused"] is False
+            assert "/vlog" not in py_payload["base_url"]
+        finally:
+            if spawned_daemon:
+                subprocess.run(
+                    [str(rust_bin), "cli", "doc", "stop", "--root", str(repo)],
+                    cwd=str(repo),
+                    env=env,
+                    capture_output=True,
+                    timeout=10,
+                    check=False,
+                )
+            server.shutdown()
+            server.server_close()
+

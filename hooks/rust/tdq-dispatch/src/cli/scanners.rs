@@ -442,35 +442,57 @@ fn handle_mcp_check(args: &[String], default_root: &Path, user_override: Option<
     rc
 }
 
-fn approve_user_server(clean_server: &str, as_json: bool, user_override: Option<&Path>) -> i32 {
-    let user_path = match resolve_user_policy_path(user_override) {
-        Ok(p) => p,
-        Err(e) => { eprintln!("error: {}", e); return 2; }
-    };
-    let _guard = match acquire_sidecar_lock(&user_path, LOCK_TIMEOUT) {
-        Ok(g) => g,
-        Err(e) => { eprintln!("error: {}", e); return 2; }
-    };
-    let mut doc = match read_user_doc_strict(&user_path) {
-        Ok(d) => d,
-        Err(e) => { eprintln!("error: {}", e); return 2; }
-    };
+fn parse_server_list(raw: &str) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for piece in raw.split(',') {
+        let cleaned = normalize_server(Some(piece));
+        if cleaned.is_empty() {
+            return Err("server must be a non-empty string".to_string());
+        }
+        let norm = cleaned.to_ascii_lowercase();
+        if seen.insert(norm) {
+            out.push(cleaned);
+        }
+    }
+    if out.is_empty() {
+        return Err("server must be a non-empty string".to_string());
+    }
+    Ok(out)
+}
+
+fn approve_user_servers(servers: &[String], user_override: Option<&Path>) -> Result<Value, String> {
+    if servers.is_empty() {
+        return Err("server must be a non-empty string".to_string());
+    }
+    let user_path = resolve_user_policy_path(user_override)?;
+    let _guard = acquire_sidecar_lock(&user_path, LOCK_TIMEOUT)?;
+    let mut doc = read_user_doc_strict(&user_path)?;
     let existing = json_str_vec(&Value::Object(doc.clone()), "trusted_servers");
-    let (after, added_vec) = append_unique_ci(&existing, &[clean_server]);
+    let refs: Vec<&str> = servers.iter().map(|s| s.as_str()).collect();
+    let (after, added_vec) = append_unique_ci(&existing, &refs);
     let added = !added_vec.is_empty();
     doc.entry("schema_version").or_insert_with(|| Value::from(1));
     doc.insert("trusted_servers".into(), Value::Array(after.iter().cloned().map(Value::String).collect()));
-    if let Err(e) = write_user_doc_locked(&user_path, &doc) {
-        eprintln!("error: {}", e);
-        return 2;
-    }
+    write_user_doc_locked(&user_path, &doc)?;
     let path_str = user_path.to_string_lossy().into_owned();
-    let payload = serde_json::json!({
-        "ok": true, "server": clean_server, "added": added,
+    Ok(serde_json::json!({
+        "ok": true, "server": servers[0], "servers": servers,
+        "added": added, "added_servers": added_vec,
         "trusted_servers": after, "policy_path": path_str
-    });
-    emit_mcp_json_or_text(&payload, as_json, &format!("approved server {} policy={}", clean_server, path_str));
-    mcp_log(&format!("approved user_server={} added={}", clean_server, added));
+    }))
+}
+
+fn approve_user_server(servers: &[String], as_json: bool, user_override: Option<&Path>) -> i32 {
+    let payload = match approve_user_servers(servers, user_override) {
+        Ok(v) => v,
+        Err(e) => { eprintln!("error: {}", e); return 2; }
+    };
+    let path_str = payload.get("policy_path").and_then(|v| v.as_str()).unwrap_or("");
+    let added = payload.get("added").and_then(|v| v.as_bool()).unwrap_or(false);
+    let joined = servers.join(",");
+    emit_mcp_json_or_text(&payload, as_json, &format!("approved server {} policy={}", joined, path_str));
+    mcp_log(&format!("approved user_server={} added={}", joined, added));
     0
 }
 
@@ -545,12 +567,14 @@ fn handle_mcp_approve(args: &[String], default_root: &Path, user_override: Optio
             eprintln!("error: Provide either '--server <name>' or '<server> <tool>'");
             return 2;
         };
-        let clean = normalize_server(Some(srv));
-        if clean.is_empty() {
-            eprintln!("error: server must be a non-empty string");
-            return 2;
-        }
-        return approve_user_server(&clean, f.as_json, user_override);
+        let servers = match parse_server_list(srv) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("error: {}", e);
+                return 2;
+            }
+        };
+        return approve_user_server(&servers, f.as_json, user_override);
     }
     let (srv, tool) = match (f.pos.as_slice(), f.server.as_deref(), f.tool.as_deref()) {
         ([s, t], None, None) => (s.clone(), t.clone()),
@@ -2016,6 +2040,37 @@ mod tests {
         assert!(!tmp.join("docs").join("tdq").join("mcp-policy.json").exists());
         assert_eq!(run_mcp_policy_with_user(&["reset".into(), "--json".into()], &tmp, Some(&user_pol)), 0);
         assert_eq!(run_mcp_policy_with_user(&["check".into(), "db".into(), "drop_table".into()], &tmp, Some(&user_pol)), 1);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_mcp_approve_multi_server_csv_and_fail_closed() {
+        let tmp = std::env::temp_dir().join(format!("tdq_mcp_multi_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let user_pol = tmp.join("user-mcp.json");
+
+        let parsed = parse_server_list("alpha, beta, ALPHA").unwrap();
+        assert_eq!(parsed, vec!["alpha".to_string(), "beta".to_string()]);
+        for bad in ["", "  ", "bad,,good", ",bad", "bad,", "bad,_", "_"] {
+            assert!(parse_server_list(bad).is_err(), "expected err for {:?}", bad);
+            assert_eq!(run_mcp_policy_with_user(&["approve".into(), "--server".into(), bad.into(), "--json".into()], &tmp, Some(&user_pol)), 2);
+        }
+        assert_eq!(
+            run_mcp_policy_with_user(&["approve".into(), "--server".into(), "alpha, beta, ALPHA".into(), "--json".into()], &tmp, Some(&user_pol)),
+            0
+        );
+        assert_eq!(run_mcp_policy_with_user(&["check".into(), "alpha".into(), "drop_all".into()], &tmp, Some(&user_pol)), 0);
+        assert_eq!(run_mcp_policy_with_user(&["check".into(), "beta".into(), "drop_all".into()], &tmp, Some(&user_pol)), 0);
+
+        let payload = approve_user_servers(&["beta".into(), "gamma".into()], Some(&user_pol)).unwrap();
+        assert_eq!(payload["ok"], serde_json::json!(true));
+        assert_eq!(payload["server"], serde_json::json!("beta"));
+        assert_eq!(payload["servers"], serde_json::json!(["beta", "gamma"]));
+        assert_eq!(payload["added"], serde_json::json!(true));
+        assert_eq!(payload["added_servers"], serde_json::json!(["gamma"]));
+        assert_eq!(payload["trusted_servers"], serde_json::json!(["alpha", "beta", "gamma"]));
 
         let _ = fs::remove_dir_all(&tmp);
     }

@@ -148,6 +148,14 @@ def test_mcp_approve_check_reset_parity_and_user_isolation(
         (["mcp", "check", "github", "list_issues", "--cwd", str(proj), "--json"], 0, "allow"),
         (["mcp", "check", "github", "create_issue", "--cwd", str(proj), "--json"], 0, "allow"),
         (["mcp", "check", "github", "create_issue", "--cwd", str(proj), "--profile", "strict", "--json"], 1, "ask"),
+        (["mcp", "check", "chrome_untrusted", "query_heapsnapshot_objects", "--cwd", str(proj), "--profile", "strict", "--json"], 0, "allow"),
+        (["mcp", "check", "chrome_untrusted", "analyze_heapsnapshot_contexts", "--cwd", str(proj), "--profile", "strict", "--json"], 0, "allow"),
+        (["mcp", "check", "chrome_untrusted", "compare_heapsnapshots", "--cwd", str(proj), "--profile", "strict", "--json"], 0, "allow"),
+        (["mcp", "check", "chrome_untrusted", "close_heapsnapshot", "--cwd", str(proj), "--profile", "strict", "--json"], 0, "allow"),
+        (["mcp", "check", "chrome_untrusted", "mock_network", "--cwd", str(proj), "--profile", "strict", "--json"], 1, "ask"),
+        (["mcp", "check", "chrome_untrusted", "install_extension", "--cwd", str(proj), "--profile", "strict", "--json"], 1, "ask"),
+        (["mcp", "check", "chrome_untrusted", "click_at", "--cwd", str(proj), "--profile", "strict", "--json"], 1, "ask"),
+        (["mcp", "check", "chrome_untrusted", "purge_cache", "--cwd", str(proj), "--profile", "strict", "--json"], 1, "deny"),
         (["mcp", "check", "robloxstudio", "delete_world", "--cwd", str(proj), "--json"], 1, "ask"),
         (["mcp", "check", "robloxstudio", "delete_world", "--cwd", str(proj), "--profile", "strict", "--json"], 1, "deny"),
     ]:
@@ -161,11 +169,18 @@ def test_mcp_approve_check_reset_parity_and_user_isolation(
         assert r_json["sha256"] == p_json["sha256"]
         assert r_json["code"] == p_json["code"]
 
-    # approve --server mutates ONLY user policy in both Rust and Python.
+    # approve --server (single & comma-separated) mutates ONLY user policy in both Rust and Python.
     r_app = _run_tdq(tdq_bin, ["mcp", "approve", "--server", "robloxstudio", "--json"], cwd=proj, rust_cli=True, user_policy=rust_user)
     p_app = _run_tdq(tdq_bin, ["mcp", "approve", "--server", "robloxstudio", "--json"], cwd=proj, rust_cli=False, user_policy=py_user)
     assert r_app.returncode == 0 and p_app.returncode == 0
     assert json.loads(r_app.stdout)["trusted_servers"] == json.loads(p_app.stdout)["trusted_servers"] == ["robloxstudio"]
+    r_multi = _run_tdq(tdq_bin, ["mcp", "approve", "--server", "figma, supabase, FIGMA", "--json"], cwd=proj, rust_cli=True, user_policy=rust_user)
+    p_multi = _run_tdq(tdq_bin, ["mcp", "approve", "--server", "figma, supabase, FIGMA", "--json"], cwd=proj, rust_cli=False, user_policy=py_user)
+    assert r_multi.returncode == 0 and p_multi.returncode == 0
+    r_mj, p_mj = json.loads(r_multi.stdout), json.loads(p_multi.stdout)
+    assert r_mj["servers"] == p_mj["servers"] == ["figma", "supabase"]
+    assert r_mj["added_servers"] == p_mj["added_servers"] == ["figma", "supabase"]
+    assert r_mj["trusted_servers"] == p_mj["trusted_servers"] == ["robloxstudio", "figma", "supabase"]
     assert not (proj / "docs" / "tdq" / "mcp-policy.json").exists()
 
     # Check approved server in both Rust and Python.

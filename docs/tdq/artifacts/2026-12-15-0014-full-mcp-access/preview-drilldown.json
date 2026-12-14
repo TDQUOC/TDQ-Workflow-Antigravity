@@ -1,0 +1,401 @@
+{
+  "schema_version": 1,
+  "schema_profile": "ba-preview",
+  "title": "Full MCP Access Across All Projects (v2.8.1)",
+  "request": "2026-12-15-0014-full-mcp-access",
+  "evidence_kind": "planned",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "source_paths": [
+    "scripts/tdq_mcp_launcher.mjs",
+    "plugins/tdq-workflow-agy/scripts/tdq_mcp_launcher.mjs",
+    "tools/patches/agy_launchers.py",
+    "scripts/tdq_devtool_mcp.py",
+    "plugins/tdq-workflow-agy/scripts/tdq_devtool_mcp.py",
+    "tdq_setup.py",
+    "install.py",
+    "tools/install_agy_plugin.py",
+    "scripts/tdq_setup.py",
+    "plugins/tdq-workflow-agy/scripts/tdq_setup.py",
+    "scripts/tdq_simulate_verify.py",
+    "plugins/tdq-workflow-agy/scripts/tdq_simulate_verify.py",
+    "bin/",
+    "plugins/tdq-workflow-agy/bin/",
+    "docs/tdq/models/registry/",
+    "patches.common_utils",
+    "hooks/rust/tdq-dispatch/src/cli/scanners.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/v2_policy.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mcp_policy.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/tests.rs",
+    "scripts/mcp_policy.py",
+    "plugins/tdq-workflow-agy/scripts/mcp_policy.py",
+    "scripts/defaults/mcp-policy.default.json",
+    "plugins/tdq-workflow-agy/scripts/defaults/mcp-policy.default.json",
+    "hooks/rust/tdq-dispatch/src/cli/doc_cmd.rs",
+    "scripts/tdq_doc_server.py",
+    "plugins/tdq-workflow-agy/scripts/tdq_doc_server.py",
+    "http.server"
+  ],
+  "meta": {
+    "title": "Full MCP Access Across All Projects (v2.8.1)",
+    "request": "2026-12-15-0014-full-mcp-access",
+    "schema_profile": "ba-preview",
+    "reusable_node_ids": [
+      "flow-overview",
+      "mod-launcher-ssot",
+      "mod-devtools-manager",
+      "mod-installer-setup-verify",
+      "mod-mcp-policy-rust-py",
+      "mod-doc-proxy-server-rust-py"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Full MCP Access Across All Projects (v2.8.1)",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3",
+        "Rust",
+        "JSON"
+      ],
+      "natural_explanation": {
+        "summary": "Trước đây các công cụ trình duyệt chỉ mở thư mục tạm nên hay bị chặn khi đổi dự án sang ổ đĩa khác. Dấu và trong tên thư mục cũng gây lỗi, cấu hình hay mất sau cập nhật, và mở nhiều cửa sổ dễ đụng khóa hồ sơ. Bản nâng cấp tách quyền vào hồ sơ cá nhân để tự mở toàn bộ ổ đĩa và tránh đụng khóa đa cửa sổ. Đồng thời hệ thống sửa lỗi tên thư mục, cấp quyền nhiều máy chủ và hỗ trợ máy chủ web cục bộ trên Windows.",
+        "what_goes_where": "Coordinates L1-L2 planned module boundaries defined in Spec §1c/§2b/§3c.",
+        "why_it_exists": "Provides a compact BA preview whose node IDs carry into report-drilldown.json.",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Approved specification §1c, §2b, and §3c"
+        ],
+        "outputs": [
+          "L1-L2 architecture flow (5 module(s))"
+        ],
+        "side_effects": []
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "Launcher & SSOT",
+            "col": 0,
+            "lane": "main",
+            "summary": "Implements planned Launcher & SSOT responsibilities for 2026-12-15-0014-full-mcp-access.",
+            "target_node_id": "mod-launcher-ssot"
+          },
+          {
+            "step_id": "st-2",
+            "label": "DevTools Manager",
+            "col": 1,
+            "lane": "main",
+            "summary": "Implements planned DevTools Manager responsibilities for 2026-12-15-0014-full-mcp-access.",
+            "target_node_id": "mod-devtools-manager"
+          },
+          {
+            "step_id": "st-3",
+            "label": "Installer, Setup & Verify",
+            "col": 2,
+            "lane": "main",
+            "summary": "Implements planned Installer, Setup & Verify responsibilities for 2026-12-15-0014-full-mcp-access.",
+            "target_node_id": "mod-installer-setup-verify"
+          },
+          {
+            "step_id": "st-4",
+            "label": "MCP Policy (Rust + Py)",
+            "col": 3,
+            "lane": "main",
+            "summary": "Implements planned MCP Policy (Rust + Py) responsibilities for 2026-12-15-0014-full-mcp-access.",
+            "target_node_id": "mod-mcp-policy-rust-py"
+          },
+          {
+            "step_id": "st-5",
+            "label": "Doc Proxy Server (Rust + Py)",
+            "col": 4,
+            "lane": "main",
+            "summary": "Implements planned Doc Proxy Server (Rust + Py) responsibilities for 2026-12-15-0014-full-mcp-access.",
+            "target_node_id": "mod-doc-proxy-server-rust-py"
+          }
+        ],
+        "edges": [
+          {
+            "from": "st-1",
+            "to": "st-2"
+          },
+          {
+            "from": "st-2",
+            "to": "st-3"
+          },
+          {
+            "from": "st-3",
+            "to": "st-4"
+          },
+          {
+            "from": "st-4",
+            "to": "st-5"
+          }
+        ]
+      }
+    },
+    "mod-launcher-ssot": {
+      "node_id": "mod-launcher-ssot",
+      "title": "Launcher & SSOT",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Launcher & SSOT responsibilities for 2026-12-15-0014-full-mcp-access.",
+        "what_goes_where": "Scoped to scripts/tdq_mcp_launcher.mjs, plugins/tdq-workflow-agy/scripts/tdq_mcp_launcher.mjs, tools/patches/agy_launchers.py.",
+        "why_it_exists": "Isolates Launcher & SSOT boundary (dependencies: Không phụ thuộc Python; chạy trên Node >= 18).",
+        "edge_cases": [
+          "M3: Đa cửa sổ isolated_when_locked đồng bộ + SSOT agy_launchers.py [INCLUDED]"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: Không phụ thuộc Python; chạy trên Node >= 18"
+        ],
+        "outputs": [
+          "Planned implementation for Launcher & SSOT"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_mcp_launcher.mjs",
+          "line": 1,
+          "end_line": 852
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/scripts/tdq_mcp_launcher.mjs",
+          "line": 1,
+          "end_line": 852
+        },
+        {
+          "path": "tools/patches/agy_launchers.py",
+          "line": 1,
+          "end_line": 559
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-devtools-manager": {
+      "node_id": "mod-devtools-manager",
+      "title": "DevTools Manager",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned DevTools Manager responsibilities for 2026-12-15-0014-full-mcp-access.",
+        "what_goes_where": "Scoped to scripts/tdq_devtool_mcp.py, plugins/tdq-workflow-agy/scripts/tdq_devtool_mcp.py, tdq_setup.py.",
+        "why_it_exists": "Isolates DevTools Manager boundary (dependencies: tdq_ten_lenh, utf8_io, gọi từ tdq_setup.py & install.py).",
+        "edge_cases": [
+          "M1: Cấu hình động ~/.tdq/chrome-devtools.json & mở full ổ đĩa (kèm opt-down A3) [INCLUDED]",
+          "M4: Bảo toàn Update, giới hạn 64 ký tự (2A), chống xung đột profile & verify sandbox [INCLUDED]",
+          "M6: Chẩn đoán & Proxy HTTP cục bộ Windows cho Tailscale (doc_cmd.rs + tdq_doc_server.py) [INCLUDED]"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: tdq_ten_lenh, utf8_io, gọi từ tdq_setup.py & install.py"
+        ],
+        "outputs": [
+          "Planned implementation for DevTools Manager"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_devtool_mcp.py",
+          "line": 1,
+          "end_line": 442
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/scripts/tdq_devtool_mcp.py",
+          "line": 1,
+          "end_line": 442
+        },
+        {
+          "path": "install.py",
+          "line": 1,
+          "end_line": 633
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-installer-setup-verify": {
+      "node_id": "mod-installer-setup-verify",
+      "title": "Installer, Setup & Verify",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Installer, Setup & Verify responsibilities for 2026-12-15-0014-full-mcp-access.",
+        "what_goes_where": "Scoped to install.py, tools/install_agy_plugin.py, scripts/tdq_setup.py.",
+        "why_it_exists": "Isolates Installer, Setup & Verify boundary (dependencies: tdq_devtool_mcp, caveman_config, tdq_setup_state, patches.common_utils).",
+        "edge_cases": [
+          "M4: Bảo toàn Update, giới hạn 64 ký tự (2A), chống xung đột profile & verify sandbox [INCLUDED]"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: tdq_devtool_mcp, caveman_config, tdq_setup_state, patches.common_utils"
+        ],
+        "outputs": [
+          "Planned implementation for Installer, Setup & Verify"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "install.py",
+          "line": 1,
+          "end_line": 633
+        },
+        {
+          "path": "tools/install_agy_plugin.py",
+          "line": 1,
+          "end_line": 606
+        },
+        {
+          "path": "scripts/tdq_setup.py",
+          "line": 1,
+          "end_line": 3358
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-mcp-policy-rust-py": {
+      "node_id": "mod-mcp-policy-rust-py",
+      "title": "MCP Policy (Rust + Py)",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Python 3",
+        "JSON"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned MCP Policy (Rust + Py) responsibilities for 2026-12-15-0014-full-mcp-access.",
+        "what_goes_where": "Scoped to hooks/rust/tdq-dispatch/src/cli/scanners.rs, hooks/rust/tdq-dispatch/src/events/pre_tool_use/v2_policy.rs, hooks/rust/tdq-dispatch/src/events/pre_tool_use/mcp_policy.rs.",
+        "why_it_exists": "Isolates MCP Policy (Rust + Py) boundary (dependencies: Giữ 100% parity CLI/JSON/tier giữa Rust & Python (K-1) và embedded include_str!).",
+        "edge_cases": [
+          "M5: Parity tdq mcp approve --server a,b & đồng bộ 4 bảng phân loại tool [INCLUDED]"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: Giữ 100% parity CLI/JSON/tier giữa Rust & Python (K-1) và embedded include_str!"
+        ],
+        "outputs": [
+          "Planned implementation for MCP Policy (Rust + Py)"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/scanners.rs",
+          "line": 1,
+          "end_line": 2022
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/v2_policy.rs",
+          "line": 1,
+          "end_line": 601
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mcp_policy.rs",
+          "line": 1,
+          "end_line": 433
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-doc-proxy-server-rust-py": {
+      "node_id": "mod-doc-proxy-server-rust-py",
+      "title": "Doc Proxy Server (Rust + Py)",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Doc Proxy Server (Rust + Py) responsibilities for 2026-12-15-0014-full-mcp-access.",
+        "what_goes_where": "Scoped to hooks/rust/tdq-dispatch/src/cli/doc_cmd.rs, scripts/tdq_doc_server.py, plugins/tdq-workflow-agy/scripts/tdq_doc_server.py.",
+        "why_it_exists": "Isolates Doc Proxy Server (Rust + Py) boundary (dependencies: Stdlib http.server + Tailscale CLI status probe).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: Stdlib http.server + Tailscale CLI status probe"
+        ],
+        "outputs": [
+          "Planned implementation for Doc Proxy Server (Rust + Py)"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/doc_cmd.rs",
+          "line": 1,
+          "end_line": 1222
+        },
+        {
+          "path": "scripts/tdq_doc_server.py",
+          "line": 1,
+          "end_line": 1549
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/scripts/tdq_doc_server.py",
+          "line": 1,
+          "end_line": 1549
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    }
+  }
+}

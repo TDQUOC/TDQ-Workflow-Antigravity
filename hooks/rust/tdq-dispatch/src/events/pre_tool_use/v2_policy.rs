@@ -350,8 +350,8 @@ const V2_DESTRUCTIVE_VERBS: &[&str] = &[
 
 const V2_READ_WORDS: &[&str] = &[
     "read", "get", "list", "select", "search", "find", "inspect", "explore", "view", "show",
-    "describe", "status", "check", "query", "fetch", "detect", "preview", "callers", "go",
-    "take", "wait",
+    "describe", "status", "check", "query", "analyze", "compare", "fetch", "detect", "preview",
+    "callers", "go", "take", "wait",
 ];
 
 /// Classify an untrusted MCP tool name into `Read`, `Write`, or `Destructive`.
@@ -366,7 +366,13 @@ pub fn classify_mcp_v2_tier(short: &str) -> McpV2Tier {
     let low = short.trim().to_ascii_lowercase();
     if matches!(
         low.as_str(),
-        "blast_radius" | "start_lsp" | "take_snapshot" | "take_screenshot" | "wait_for" | "type_hierarchy"
+        "blast_radius"
+            | "start_lsp"
+            | "take_snapshot"
+            | "take_screenshot"
+            | "wait_for"
+            | "type_hierarchy"
+            | "close_heapsnapshot"
     ) || words.first().is_some_and(|w| V2_READ_WORDS.iter().any(|r| w == r))
     {
         return McpV2Tier::Read;

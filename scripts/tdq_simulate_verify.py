@@ -72,7 +72,7 @@ EXPECTED_AGENTS = (
     "tdq-reviewer.md",
 )
 _REVIEWER_FORBIDDEN_TOOLS = frozenset({"edit_file", "write_file", "run_command"})
-_PERSONAL_PATH_RE = re.compile(r"(?:/Users/|C:\\\\?Users\\\\?)", re.IGNORECASE)
+_PERSONAL_PATH_RE = re.compile(r"(?:/Users/|/home/|[A-Za-z]:[/\\]+Users[/\\]+)", re.IGNORECASE)
 _FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n(.*)$", re.DOTALL)
 _RECOVERABLE_ERRORS = (
     OSError,
@@ -911,20 +911,65 @@ def _probe_caveman_wrapper(
     }
 
 
-def _probe_optional_chrome(mcp_cfg: dict[str, Any]) -> dict[str, Any]:
-    """Check optional Chrome browser + chrome-devtools-plugin without launching UI."""
+def _resolve_gemini_cfg_from_env(env: dict[str, str] | None) -> Path:
+    """Resolve ~/.gemini/config from explicit sandbox `env` or active environment."""
+    if env is None:
+        return _resolve_real_gemini_cfg()
+    cfg_env = str(env.get("GEMINI_CONFIG_DIR") or "").strip()
+    if cfg_env:
+        return Path(cfg_env).expanduser()
+    home = str(env.get("HOME") or env.get("USERPROFILE") or "").strip()
+    return (Path(home).expanduser() if home else Path.home()) / ".gemini" / "config"
+
+
+def _probe_chrome_launcher(
+    entry: dict[str, Any],
+    cfg_root: Path | None,
+    env: dict[str, str] | None,
+) -> tuple[bool, bool]:
+    """Check whether chrome-devtools uses tdq_mcp_launcher.mjs and verify node + script."""
+    raw_args = entry.get("args")
+    args = [str(a) for a in raw_args] if isinstance(raw_args, list) else []
+    if not any("tdq_mcp_launcher.mjs" in a for a in args):
+        return False, False
+    search_path = env.get("PATH") if (env is not None and "PATH" in env) else None
+    node_bin = shutil.which("node", path=search_path)
+    script_path = (
+        (Path(cfg_root) / "scripts" / "tdq_mcp_launcher.mjs")
+        if cfg_root is not None
+        else (Path(__file__).resolve().parent / "tdq_mcp_launcher.mjs")
+    )
+    return True, bool(node_bin and script_path.is_file())
+
+
+def _find_npx_bin(env: dict[str, str] | None) -> str | None:
+    """Locate `npx` or `npx.cmd` respecting explicit sandbox PATH when passed."""
+    search_path = env.get("PATH") if (env is not None and "PATH" in env) else None
+    return shutil.which("npx", path=search_path) or shutil.which("npx.cmd", path=search_path)
+
+
+def _probe_optional_chrome(
+    mcp_cfg: dict[str, Any],
+    cfg_root: Path | None = None,
+    env: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Check optional Chrome browser + launcher/plugin in sandbox without launching UI."""
     servers = mcp_cfg.get("mcpServers") or {}
-    if not isinstance(servers, dict) or "chrome-devtools" not in servers:
+    entry = servers.get("chrome-devtools") if isinstance(servers, dict) else None
+    if not isinstance(entry, dict):
         return {"status": "SKIPPED", "reason": "server_not_configured"}
+    uses_launcher, launcher_ok = _probe_chrome_launcher(entry, cfg_root, env)
+    if uses_launcher and not launcher_ok:
+        return {"status": "SKIPPED", "reason": "launcher_or_node_missing", "launcher_verified": False}
     chrome_path = tdq_devtool_mcp.get_chrome_executable()
     if not chrome_path:
-        return {"status": "SKIPPED", "reason": "chrome_not_found"}
-    plugins_dir = _resolve_real_gemini_cfg() / "plugins" / "chrome-devtools-plugin"
+        return {"status": "SKIPPED", "reason": "chrome_not_found", "launcher_verified": launcher_ok}
+    plugins_dir = _resolve_gemini_cfg_from_env(env) / "plugins" / "chrome-devtools-plugin"
     if not plugins_dir.is_dir():
-        return {"status": "SKIPPED", "reason": "chrome_devtools_plugin_missing"}
-    if not (shutil.which("npx") or shutil.which("npx.cmd")):
-        return {"status": "SKIPPED", "reason": "npx_not_found"}
-    return {"status": "PASS", "reason": "ready", "chrome_path": chrome_path}
+        return {"status": "SKIPPED", "reason": "chrome_devtools_plugin_missing", "launcher_verified": launcher_ok}
+    if not _find_npx_bin(env):
+        return {"status": "SKIPPED", "reason": "npx_not_found", "launcher_verified": launcher_ok}
+    return {"status": "PASS", "reason": "ready", "chrome_path": chrome_path, "launcher_verified": launcher_ok}
 
 
 def _probe_optional_tavily(
@@ -980,7 +1025,7 @@ def _run_t3_mcp_handshakes(
     lsp_res = _probe_lsp_handshake(mcp_cfg, cfg_root, sandbox_data, env, _remaining_sec(deadline, 12.0))
     caveman_res = _probe_caveman_wrapper(cfg_root, env, _remaining_sec(deadline, 12.0))
     optional_addons = {
-        "chrome_devtools": _probe_optional_chrome(mcp_cfg),
+        "chrome_devtools": _probe_optional_chrome(mcp_cfg, cfg_root=cfg_root, env=env),
         "tavily_primary": _probe_optional_tavily(
             mcp_cfg, cfg_root, data_dir, env, _remaining_sec(deadline, 10.0)
         ),
