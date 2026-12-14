@@ -468,6 +468,9 @@ def _resolve_docs_file(root: Path, parts: list[str]) -> tuple[Path | None, int]:
     if (docs_dir.is_symlink() and not _is_within_root(docs_dir, root)) or not _is_within_root(docs_root, root):
         return None, HTTPStatus.FORBIDDEN
 
+    if any(seg == ".tdq-runtime" for seg in parts):
+        return None, HTTPStatus.FORBIDDEN
+
     current = _walk_docs_segments(docs_dir, docs_root, parts[1:])
     if current is None or current.suffix.lower() not in _ALLOWED_EXTENSIONS:
         return None, HTTPStatus.FORBIDDEN
@@ -834,25 +837,36 @@ class _DocPreviewHandler(BaseHTTPRequestHandler):
 
 
 def _state_file_path(root: Path) -> Path:
-    """Return path to per-repo daemon state file inside .tdq-runtime/."""
+    """Return canonical path to per-repo daemon state file inside docs/tdq/.tdq-runtime/."""
+    return root / "docs" / "tdq" / ".tdq-runtime" / "doc-server.json"
+
+
+def _legacy_state_file_path(root: Path) -> Path:
+    """Return legacy daemon state path under .tdq-runtime/doc-server.json for read fallback."""
     return root / ".tdq-runtime" / "doc-server.json"
 
 
+def _remove_state_files(root: Path) -> None:
+    _state_file_path(root).unlink(missing_ok=True)
+    _legacy_state_file_path(root).unlink(missing_ok=True)
+
+
 def _read_state(root: Path) -> dict[str, Any] | None:
-    """Read daemon state JSON if present and valid."""
-    state_path = _state_file_path(root)
-    if not state_path.is_file():
-        return None
-    try:
-        data = json.loads(state_path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else None
-    except (OSError, json.JSONDecodeError) as exc:
-        _log(f"Ignoring unreadable state file {state_path}: {exc}")
-        return None
+    """Read daemon state JSON from canonical path with fallback to legacy .tdq-runtime/."""
+    for state_path in (_state_file_path(root), _legacy_state_file_path(root)):
+        if not state_path.is_file():
+            continue
+        try:
+            data = json.loads(state_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except (OSError, json.JSONDecodeError) as exc:
+            _log(f"Ignoring unreadable state file {state_path}: {exc}")
+    return None
 
 
 def _write_state_atomic(root: Path, payload: dict[str, Any]) -> None:
-    """Atomically write daemon state JSON to .tdq-runtime/doc-server.json."""
+    """Atomically write daemon state JSON to docs/tdq/.tdq-runtime/doc-server.json."""
     state_path = _state_file_path(root)
     state_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = state_path.with_name(f".doc-server.tmp.{os.getpid()}")
@@ -1114,17 +1128,16 @@ def ensure_server(
 
     if state and isinstance(state.get("pid"), int) and _is_owned_doc_server(root, state):
         _terminate_pid(state["pid"])
-    _state_file_path(root).unlink(missing_ok=True)
+    _remove_state_files(root)
     return _start_fresh_daemon(root, target_host, source, preferred_port)
 
 
 def stop_server(repo_root: str | Path) -> dict[str, Any]:
     """Stop recorded daemon process for repo_root and remove state file."""
     root = _validate_repo_root(repo_root)
-    state_path = _state_file_path(root)
     state = _read_state(root)
     if state is None:
-        state_path.unlink(missing_ok=True)
+        _remove_state_files(root)
         return {"ok": True, "stopped": False, "pid": None}
 
     pid = state.get("pid")
@@ -1132,7 +1145,7 @@ def stop_server(repo_root: str | Path) -> dict[str, Any]:
     saved_port = state.get("port")
     owned = _is_owned_doc_server(root, state)
     stopped = _terminate_pid(pid) if (owned and isinstance(pid, int)) else False
-    state_path.unlink(missing_ok=True)
+    _remove_state_files(root)
 
     if stopped and isinstance(saved_host, str) and isinstance(saved_port, int) and saved_port > 0:
         deadline = time.monotonic() + 1.0
@@ -1454,7 +1467,7 @@ def _cmd_serve(root: Path, args: argparse.Namespace) -> int:
         cur = _read_state(root)
         if cur and cur.get("pid") == os.getpid():
             with contextlib.suppress(OSError):
-                state_path.unlink(missing_ok=True)
+                _remove_state_files(root)
 
 
 def _handle_cli_command(args: argparse.Namespace) -> int:

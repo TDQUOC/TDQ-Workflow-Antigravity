@@ -1,0 +1,1094 @@
+use crate::cli::DELEGATE_EXIT;
+use regex::Regex;
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
+use std::time::Duration;
+
+use super::schema::*;
+use super::time_utils::now_iso_offset;
+
+pub(super) fn parse_set_value(raw: &str) -> Value {
+    match raw.to_ascii_lowercase().as_str() {
+        "null" => Value::Null,
+        "true" => Value::Bool(true),
+        "false" => Value::Bool(false),
+        _ => Value::String(raw.to_string()),
+    }
+}
+
+pub(super) fn is_downgrade_locked(state: &Value) -> bool {
+    state.get("downgrade_locked").and_then(|v| v.as_bool()) == Some(true)
+        || !state.get("escalated_from_investigate").is_none_or(|v| v.is_null())
+}
+
+pub(super) fn any_approved(state: &Value) -> bool {
+    ["spec_approved", "plan_approved", "quick_approved"]
+        .iter()
+        .any(|k| state.get(k).and_then(|v| v.as_bool()) == Some(true))
+}
+
+pub(super) fn validate_work_kind_set(state: &Value, value: &Value) -> Result<&'static str, i32> {
+    let new_kind = normalize_work_kind_val(Some(value), true);
+    let old_kind = effective_work_kind(state, false);
+    if new_kind == old_kind {
+        return Ok(new_kind);
+    }
+    if new_kind == "investigate" && is_downgrade_locked(state) {
+        return Err(fail_syntax("Cannot downgrade work_kind to 'investigate' when zero-downgrade lock is active."));
+    }
+    let phase = effective_phase(state, false);
+    let locked_phase = matches!(phase, "spec" | "plan" | "mode" | "implement" | "qc" | "report");
+    if active_req_str(state).is_some() && (locked_phase || any_approved(state)) {
+        if old_kind == "investigate" && new_kind == "build" {
+            return Err(fail_syntax(
+                "Cannot switch work_kind from 'investigate' to 'build' via `set` mid-flight. Use: python3 scripts/tdq_state.py escalate-to-build --by \"<user words>\" [--inline-fix]",
+            ));
+        }
+        return Err(fail_syntax("Cannot switch work_kind from 'build' to 'investigate' after spec/plan approval or past analyze."));
+    }
+    info_log(&format!("work_kind: {} -> {}", old_kind, new_kind));
+    Ok(new_kind)
+}
+
+pub(super) fn check_worktree_open(cwd: &Path, state: &Value) -> i32 {
+    let path = cwd.join("docs").join("tdq").join("worktrees.json");
+    let Ok(raw) = fs::read_to_string(&path) else { return 0; };
+    let Ok(val) = serde_json::from_str::<Value>(&raw) else { return 0; };
+    let Some(rows) = val.get("dong").and_then(|v| v.as_array()) else { return 0; };
+    let slug = active_req_str(state);
+    let open: Vec<String> = rows
+        .iter()
+        .filter(|r| {
+            r.get("trang_thai").and_then(|v| v.as_str()) == Some("mo")
+                && slug.is_none_or(|s| r.get("slug").and_then(|v| v.as_str()) == Some(s))
+        })
+        .map(|r| {
+            format!(
+                "{} ({})",
+                r.get("ma_task").and_then(|v| v.as_str()).unwrap_or(""),
+                r.get("duong_dan").and_then(|v| v.as_str()).unwrap_or("")
+            )
+        })
+        .collect();
+    if open.is_empty() {
+        return 0;
+    }
+    fail_syntax(&format!(
+        "{} worktree(s) still open: {}. Clean them up first: python3 scripts/tdq_team.py sweep --clean",
+        open.len(),
+        open.join(", ")
+    ))
+}
+
+pub fn archify_required(state: &Value) -> bool {
+    let Some(slug) = active_req_str(state) else {
+        return false;
+    };
+    let bytes = slug.as_bytes();
+    bytes.len() >= 15
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes[10] == b'-'
+        && slug[..15] >= *ARCHIFY_MOC
+}
+
+pub(super) fn verify_report_sections(rep_path: &Path, rep_rel: &str) -> i32 {
+    if !rep_path.is_file() {
+        return fail_syntax(&format!("Report file not found: {}. Write report before closing to idle.", rep_rel));
+    }
+    let Ok(raw) = fs::read_to_string(rep_path) else {
+        return fail_syntax(&format!("Cannot read report file {}", rep_rel));
+    };
+    let lower = raw.trim_start_matches('\u{feff}').to_lowercase();
+    let reqs: [(&[&str], &str); 4] = [
+        (&["trước request", "before request"], "Trước request / Before request"), // i18n-allow
+        (&["sau request", "after request"], "Sau request / After request"), // i18n-allow
+        (
+            &["đã test", "what was tested", "phương pháp kiểm chứng", "verification method"], // i18n-allow
+            "Đã test / What was tested", // i18n-allow
+        ),
+        (
+            &["kết quả test", "test result", "kết quả kiểm chứng", "verification result", "phát hiện chi tiết", "detailed findings"], // i18n-allow
+            "Kết quả test / Test result", // i18n-allow
+        ),
+    ];
+    let missing: Vec<&str> = reqs
+        .iter()
+        .filter(|(aliases, _)| !aliases.iter().any(|a| lower.contains(a)))
+        .map(|(_, lbl)| *lbl)
+        .collect();
+    if missing.is_empty() {
+        0
+    } else {
+        fail_syntax(&format!("Report {} is missing required section(s):\n  - {}", rep_rel, missing.join("\n  - ")))
+    }
+}
+
+pub fn verify_archify_gate_result(project: &Path, doc_arg: &str, man_arg: &str) -> (String, Vec<String>) {
+    let res = crate::cli::archify_status::verify_document_and_manifest(doc_arg, man_arg, project);
+    let status = res
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("invalid")
+        .to_string();
+    let reasons = res
+        .get("reasons")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    (status, reasons)
+}
+
+pub(super) fn is_report_archify_waived(state: &Value) -> bool {
+    let Some(obj) = state.get("archify_bo_qua").and_then(Value::as_object) else {
+        return false;
+    };
+    obj.get("cong").and_then(Value::as_str) == Some("report")
+        && obj
+            .get("ly_do")
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty())
+}
+
+pub(super) fn check_report_before_idle(cwd: &Path, state: &mut Value, bo_qua_archify: Option<&str>) -> i32 {
+    let approved = state.get("spec_approved").and_then(|v| v.as_bool()) == Some(true)
+        || state.get("quick_approved").and_then(|v| v.as_bool()) == Some(true);
+    if !archify_required(state) || !approved {
+        return 0;
+    }
+    let slug = active_req_str(state).unwrap_or("").to_string();
+    let rep_rel = format!("docs/tdq/reports/{}.md", slug);
+    let rc = verify_report_sections(&cwd.join(&rep_rel), &rep_rel);
+    if rc != 0 {
+        return rc;
+    }
+    if is_report_archify_waived(state) {
+        return 0;
+    }
+    if let Some(reason) = bo_qua_archify.map(str::trim).filter(|s| !s.is_empty()) {
+        let truncated: String = reason.chars().take(BY_MAX).collect();
+        state.as_object_mut().unwrap().insert(
+            "archify_bo_qua".to_string(),
+            json!({ "ly_do": truncated, "at": now_iso_offset(), "cong": "report" }),
+        );
+        warn_log("Archify report gate skipped via --bo-qua-archify on set phase=idle.");
+        return 0;
+    }
+    let man_rel = format!("docs/tdq/reports/{}.manifest.json", slug);
+    let (status, reasons) = verify_archify_gate_result(cwd, &rep_rel, &man_rel);
+    if status == "current" {
+        return 0;
+    }
+    eprintln!("Refusal: Report {} Archify diagram is missing or not current (status: {}).", rep_rel, status);
+    for r in reasons {
+        eprintln!("  - {}", r);
+    }
+    eprintln!("Render report command: tdq archify render --candidate <cand> --out docs/tdq/reports/{}.html --document {} --type drilldown", slug, rep_rel);
+    warn_log(&format!("set phase=idle refused by Archify report gate ({}): {}", status, man_rel));
+    1
+}
+
+pub(super) fn slug_at_least_r21(slug: &str) -> bool {
+    static RE_SLUG: OnceLock<Regex> = OnceLock::new();
+    let re = RE_SLUG.get_or_init(|| Regex::new(r"^\d{4}-\d{2}-\d{2}-\d{4}").unwrap());
+    re.is_match(slug) && slug.is_char_boundary(15) && &slug[..15] >= R21_MOC
+}
+
+pub(super) fn normalize_no_ask_reason(raw: &str) -> Result<String, i32> {
+    let clean = raw.trim().to_ascii_lowercase();
+    if matches!(clean.as_str(), "prd" | "deterministic" | "followup") {
+        Ok(clean)
+    } else {
+        Err(fail_syntax("Invalid --no-ask-reason (expected prd|deterministic|followup)."))
+    }
+}
+
+
+pub(super) fn normalize_lexical(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for comp in p.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => { out.pop(); }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+pub(super) fn brief_matches_active_slug(cwd: &Path, slug: &str, brief_rel: &str) -> bool {
+    let expected = cwd.join("docs").join("tdq").join("brief").join(format!("{}.md", slug));
+    let actual = if Path::new(brief_rel).is_absolute() {
+        PathBuf::from(brief_rel)
+    } else {
+        cwd.join(brief_rel)
+    };
+    if normalize_lexical(&actual) == normalize_lexical(&expected) {
+        return true;
+    }
+    match (fs::canonicalize(&actual), fs::canonicalize(&expected)) {
+        (Ok(a), Ok(e)) => a == e,
+        _ => false,
+    }
+}
+
+pub(super) fn check_brief_exists_for_set(cwd: &Path, state: &Value, brief_rel: &str) -> Result<(), i32> {
+    let Some(slug) = active_req_str(state) else { return Ok(()); };
+    if brief_rel.is_empty() || !slug_at_least_r21(slug) {
+        return Ok(());
+    }
+    if !brief_matches_active_slug(cwd, slug, brief_rel) {
+        return Err(refuse_gate(&format!(
+            "brief_file must point to docs/tdq/brief/{}.md for active_request {} (got: {}).",
+            slug, slug, brief_rel
+        )));
+    }
+    let path = if Path::new(brief_rel).is_absolute() {
+        PathBuf::from(brief_rel)
+    } else {
+        cwd.join(brief_rel)
+    };
+    if !path.is_file() {
+        return Err(refuse_gate(&format!(
+            "Brief file not found on disk: {}. Write docs/tdq/brief/{}.md before registering brief_file.",
+            brief_rel, slug
+        )));
+    }
+    Ok(())
+}
+
+pub(super) fn check_chat_turn_or_exemption(
+    cwd: &Path,
+    slug: &str,
+    brief_rel: &str,
+    text: &str,
+    gate_name: &str,
+    no_ask_reason: Option<&str>,
+) -> i32 {
+    let (turns, _) = crate::storage::sum_analyze_chat_stats(cwd, slug);
+    if turns >= 1 {
+        return 0;
+    }
+    let skip = crate::cli::doc_lint_cmd::parse_interview_skip(text);
+    if let Some(reason_kind) = no_ask_reason {
+        if skip.as_ref().is_some_and(|(k, _)| k == reason_kind) {
+            info_log(&format!("{}: verified exemption --no-ask-reason {} matched {}.", gate_name, reason_kind, brief_rel));
+            return 0;
+        }
+        return refuse_gate(&format!(
+            "{} refused: --no-ask-reason {} requires a matching `<!-- interview-skip: {} — <reason >= 20 chars> -->` tag and >= 2 entries in `### Giả định & Bẫy` inside {}.", // i18n-allow
+            gate_name, reason_kind, reason_kind, brief_rel
+        ));
+    }
+    if let Some((skip_kind, _)) = skip {
+        return refuse_gate(&format!(
+            "{} refused: analyze_chat_turns == 0 for {}. Brief declares `<!-- interview-skip: {} -->` — rerun with `--no-ask-reason {}` or complete >= 1 plain-chat interview turn.",
+            gate_name, slug, skip_kind, skip_kind
+        ));
+    }
+    refuse_gate(&format!(
+        "{} refused: analyze_chat_turns == 0 for {}. Conduct >= 1 plain-chat interview round with the user, OR record a Verified Exemption (`<!-- interview-skip: prd|deterministic|followup — <reason >= 20 chars> -->` + >= 2 risks in `### Giả định & Bẫy`) and pass `--no-ask-reason <type>`.", // i18n-allow
+        gate_name, slug
+    ))
+}
+
+pub(super) fn check_brief_interview_gate(cwd: &Path, state: &Value, gate_name: &str, no_ask_reason: Option<&str>) -> i32 {
+    let Some(slug) = active_req_str(state) else { return 0; };
+    if !slug_at_least_r21(slug) {
+        return 0;
+    }
+    let brief_rel = state.get("brief_file").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+    if brief_rel.is_empty() {
+        return refuse_gate(&format!(
+            "{} refused: brief_file is not registered for {}. Write docs/tdq/brief/{}.md and run: tdq state set brief_file=docs/tdq/brief/{}.md",
+            gate_name, slug, slug, slug
+        ));
+    }
+    if !brief_matches_active_slug(cwd, slug, brief_rel) {
+        return refuse_gate(&format!(
+            "{} refused: brief_file must point to docs/tdq/brief/{}.md for {} (got: {}).",
+            gate_name, slug, slug, brief_rel
+        ));
+    }
+    let brief_path = if Path::new(brief_rel).is_absolute() { PathBuf::from(brief_rel) } else { cwd.join(brief_rel) };
+    if !brief_path.is_file() {
+        return refuse_gate(&format!(
+            "{} refused: Brief file not found on disk: {}. Write docs/tdq/brief/{}.md first.",
+            gate_name, brief_rel, slug
+        ));
+    }
+    let Ok(text) = fs::read_to_string(&brief_path) else {
+        return refuse_gate(&format!("{} refused: Cannot read Brief file: {}.", gate_name, brief_rel));
+    };
+    let lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let errs = crate::cli::doc_lint_cmd::check_brief_r21_lines(&lines, brief_rel, true);
+    if !errs.is_empty() {
+        for (line_no, msg) in &errs {
+            eprintln!("{}:{}: [R21] {}", brief_rel, line_no, msg);
+        }
+        return refuse_gate(&format!("{} refused by R21 Brief gate: fix the Brief findings above before continuing.", gate_name));
+    }
+    check_chat_turn_or_exemption(cwd, slug, brief_rel, &text, gate_name, no_ask_reason)
+}
+
+pub(super) fn plan_open_task_count(cwd: &Path, state: &Value) -> usize {
+    let typed: crate::storage::TdqState = serde_json::from_value(state.clone()).unwrap_or_default();
+    let has_explicit = typed.plan_file.as_deref().map(str::trim).is_some_and(|s| !s.is_empty());
+    if !has_explicit && effective_lane(state, false) != Some("quick") {
+        return 0;
+    }
+    let tick = crate::storage::read_plan_tick_state(cwd, &typed);
+    if !tick.exists {
+        return 0;
+    }
+    tick.total.saturating_sub(tick.done_count)
+}
+
+pub(super) fn has_nonempty_qc_report(cwd: &Path, slug: &str) -> bool {
+    let qc_path = cwd.join("docs").join("tdq").join("qc").join(format!("{}.md", slug));
+    qc_path.is_file()
+        && fs::read_to_string(&qc_path)
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false)
+}
+
+pub(super) fn is_exec_approved(state: &Value) -> bool {
+    state.get("plan_approved").and_then(Value::as_bool) == Some(true)
+        || state.get("quick_approved").and_then(Value::as_bool) == Some(true)
+}
+
+pub(super) fn is_disallowed_nhanh_goc_ref(s: &str) -> bool {
+    s.is_empty()
+        || s.eq_ignore_ascii_case("null")
+        || s.eq_ignore_ascii_case("HEAD")
+        || s.eq_ignore_ascii_case("HEAD~0")
+        || s.eq_ignore_ascii_case("HEAD^0")
+        || s == "@"
+        || s == "@{0}"
+        || s == "@~0"
+        || s == "@^0"
+        || s.starts_with('-')
+}
+
+fn is_excluded_diff_rel(rel: &str) -> bool {
+    let norm = rel.trim().trim_start_matches("./").replace('\\', "/");
+    norm == "docs/tdq"
+        || norm.starts_with("docs/tdq/")
+        || norm == "docs/workinglog"
+        || norm.starts_with("docs/workinglog/")
+}
+
+fn unquote_git_path(raw: &str) -> String {
+    let s = raw.trim();
+    if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
+        s[1..s.len() - 1].replace("\\\\", "\\").replace("\\\"", "\"")
+    } else {
+        s.to_string()
+    }
+}
+
+fn git_cmd_bytes(cwd: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let mut cmd = Command::new("git");
+    cmd.args(args).current_dir(cwd);
+    let out = crate::anti_hang::run_command_with_timeout_pgid(
+        cmd,
+        Duration::from_secs(10),
+        Duration::from_millis(crate::anti_hang::DEFAULT_KILL_GRACE_MS),
+    )
+    .ok()?;
+    (!out.timed_out && out.exit_code == 0).then_some(out.stdout)
+}
+
+fn parse_porcelain_filtered(raw: &[u8]) -> (Vec<String>, Vec<String>) {
+    let text = String::from_utf8_lossy(raw);
+    let (mut kept, mut untracked) = (Vec::new(), Vec::new());
+    for line in text.lines() {
+        if line.len() < 4 {
+            continue;
+        }
+        let xy = &line[..2];
+        let body = &line[3..];
+        let is_excluded = if xy.starts_with(['R', 'C']) {
+            if let Some((old_p, new_p)) = body.split_once(" -> ") {
+                is_excluded_diff_rel(&unquote_git_path(old_p))
+                    && is_excluded_diff_rel(&unquote_git_path(new_p))
+            } else {
+                is_excluded_diff_rel(&unquote_git_path(body))
+            }
+        } else {
+            is_excluded_diff_rel(&unquote_git_path(body))
+        };
+        if is_excluded {
+            continue;
+        }
+        kept.push(line.to_string());
+        if xy == "??" {
+            untracked.push(unquote_git_path(body).replace('\\', "/"));
+        }
+    }
+    kept.sort();
+    untracked.sort();
+    untracked.dedup();
+    (kept, untracked)
+}
+
+fn hash_untracked_file(cwd: &Path, rel: &str, hasher: &mut Sha256) {
+    hasher.update(rel.as_bytes());
+    hasher.update(b"\0");
+    let full = cwd.join(rel);
+    if fs::symlink_metadata(&full).is_ok_and(|m| m.file_type().is_symlink()) {
+        hasher.update(b"SYMLINK\0");
+        return;
+    }
+    if let Ok(bytes) = fs::read(&full) {
+        hasher.update(bytes.len().to_string().as_bytes());
+        hasher.update(b"\0");
+        hasher.update(&bytes);
+        hasher.update(b"\0");
+    } else {
+        hasher.update(b"UNREADABLE\0");
+    }
+}
+
+/// Compute SHA-256 over git status + diffs + untracked files, excluding `docs/tdq/` and `docs/workinglog/`.
+pub fn compute_worktree_diff_sha256(cwd: &Path) -> Option<String> {
+    if !cwd.join(".git").exists() {
+        return None;
+    }
+    let status_raw = git_cmd_bytes(cwd, &["-c", "core.quotePath=false", "status", "--porcelain", "-uall"])?;
+    let (kept_status, untracked) = parse_porcelain_filtered(&status_raw);
+    let mut hasher = Sha256::new();
+    hasher.update(b"STATUS\0");
+    hasher.update(kept_status.join("\n").as_bytes());
+    hasher.update(b"\0DIFF\0");
+    let has_head = !crate::storage::read_git_head(cwd).is_empty();
+    let ex1 = ":(exclude)docs/tdq/";
+    let ex2 = ":(exclude)docs/workinglog/";
+    if has_head {
+        let diff_bytes = git_cmd_bytes(cwd, &["-c", "core.quotePath=false", "diff", "HEAD", "--", ".", ex1, ex2])?;
+        hasher.update(&diff_bytes);
+    } else {
+        let staged = git_cmd_bytes(cwd, &["-c", "core.quotePath=false", "diff", "--cached", "--", ".", ex1, ex2]).unwrap_or_default();
+        let unstaged = git_cmd_bytes(cwd, &["-c", "core.quotePath=false", "diff", "--", ".", ex1, ex2]).unwrap_or_default();
+        hasher.update(&staged);
+        hasher.update(b"\0");
+        hasher.update(&unstaged);
+    }
+    hasher.update(b"\0UNTRACKED\0");
+    for rel in &untracked {
+        hash_untracked_file(cwd, rel, &mut hasher);
+    }
+    Some(format!("{:x}", hasher.finalize()))
+}
+
+fn entry_receipt_valid(rec: &Map<String, Value>, cur_head: &str, in_git: bool, cur_diff: Option<&str>) -> bool {
+    if rec.get("exit").and_then(Value::as_i64) != Some(0) {
+        return false;
+    }
+    if rec.get("output_sha256").and_then(Value::as_str).is_none_or(str::is_empty) {
+        return false;
+    }
+    if !in_git {
+        return true;
+    }
+    if !cur_head.is_empty() && rec.get("git_head").and_then(Value::as_str).map(str::trim) != Some(cur_head) {
+        return false;
+    }
+    match rec.get("worktree_diff_sha256").filter(|v| !v.is_null()) {
+        None => true,
+        Some(v) => v.as_str().map(str::trim).filter(|s| !s.is_empty()).is_some_and(|s| cur_diff == Some(s)),
+    }
+}
+
+pub(super) fn check_git_diff_scope_state(cwd: &Path, state: &Value) -> i32 {
+    let Some(slug) = active_req_str(state) else { return 0 };
+    if effective_work_kind(state, false) != "build" || !cwd.join(".git").exists() {
+        return 0;
+    }
+    let lpath = crate::storage::spec_ledger_path(cwd, slug);
+    if !(crate::storage::is_sdd2_slug(Some(slug)) || lpath.is_file()) {
+        return 0;
+    }
+    let base_ref = state.get("nhanh_goc").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    if !base_ref.is_empty() && (is_disallowed_nhanh_goc_ref(base_ref) || !crate::storage::is_valid_git_commit_ref(cwd, base_ref)) {
+        return refuse_gate(&format!(
+            "Invalid or unresolved nhanh_goc '{}' in git repository; cannot verify git diff scope.",
+            base_ref
+        ));
+    }
+    let typed: crate::storage::TdqState = serde_json::from_value(state.clone()).unwrap_or_default();
+    let allowed = match crate::storage::read_plan_allowed_files_for_guard(cwd, &typed) {
+        Ok(Some(list)) => list,
+        Ok(None) => return 0,
+        Err(err) => return refuse_gate(&err),
+    };
+    if allowed.is_empty() && effective_lane(state, false) == Some("quick") && !lpath.is_file() {
+        return 0;
+    }
+    let lech_targets = crate::storage::extract_lech_scope_targets(&typed.lech_spec);
+    let bad = crate::storage::check_git_diff_scope(cwd, base_ref, "HEAD", true, &allowed, &lech_targets);
+    if bad.is_empty() {
+        return 0;
+    }
+    let preview = bad.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+    refuse_gate(&format!(
+        "Undeclared product file(s) changed outside Chạm:/Sinh ra: ({}). Run: tdq state lech add --kind scope --target {} --ly-do \"<reason>\"",
+        preview, bad[0]
+    ))
+}
+
+pub fn check_report_ledger_gate(cwd: &Path, state: &Value) -> i32 {
+    let Some(slug) = active_req_str(state) else { return 0 };
+    if effective_work_kind(state, false) != "build" || !crate::storage::is_sdd2_slug(Some(slug)) {
+        return 0;
+    }
+    let lpath = crate::storage::spec_ledger_path(cwd, slug);
+    if effective_lane(state, false) == Some("quick") && !lpath.is_file() {
+        return 0;
+    }
+    if !lpath.is_file() {
+        return refuse_gate(&format!(
+            "Cannot enter phase=report: missing authoritative spec-ledger {}; re-run `approve plan`.",
+            lpath.display()
+        ));
+    }
+    let ledger = match fs::read_to_string(&lpath).and_then(|r| serde_json::from_str::<crate::storage::SpecLedger>(&r).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))) {
+        Ok(l) => l,
+        Err(e) => return refuse_gate(&format!("Cannot enter phase=report: invalid spec-ledger ({e}).")),
+    };
+    let typed: crate::storage::TdqState = serde_json::from_value(state.clone()).unwrap_or_default();
+    if let Err(err) = crate::storage::verify_ledger_against_state_and_plan(cwd, &typed, &ledger) {
+        return refuse_gate(&format!("Cannot enter phase=report: {err}"));
+    }
+    let in_git = cwd.join(".git").exists();
+    let cur_head = if in_git { crate::storage::read_git_head(cwd) } else { String::new() };
+    let cur_diff = if in_git { compute_worktree_diff_sha256(cwd) } else { None };
+    let unverified: Vec<String> = ledger.entries.iter().filter(|e| {
+        e.receipt.as_ref().and_then(Value::as_object).is_none_or(|rec| {
+            !entry_receipt_valid(rec, &cur_head, in_git, cur_diff.as_deref())
+        })
+    }).map(|e| e.id.clone()).collect();
+    if unverified.is_empty() {
+        0
+    } else {
+        refuse_gate(&format!(
+            "Cannot enter phase=report: unverified or stale spec-ledger entry/entries (git_head/worktree_diff mismatch): {}. Run: tdq verify {}",
+            unverified.join(", "),
+            unverified[0]
+        ))
+    }
+}
+
+pub(super) fn check_qc_phase_gate(cwd: &Path, state: &Value, has_active: bool, work_kind: &str) -> i32 {
+    let rc = check_worktree_open(cwd, state);
+    if rc != 0 || !has_active || work_kind == "investigate" {
+        return rc;
+    }
+    if !is_exec_approved(state) {
+        return refuse_gate("Cannot enter phase=qc on build request: plan_approved or quick_approved is required.");
+    }
+    let open_tasks = plan_open_task_count(cwd, state);
+    if open_tasks > 0 {
+        return refuse_gate(&format!("Cannot enter phase=qc: {} open task(s) remain in plan_file.", open_tasks));
+    }
+    check_git_diff_scope_state(cwd, state)
+}
+
+pub(super) fn check_report_phase_gate(cwd: &Path, state: &Value, work_kind: &str) -> i32 {
+    if work_kind != "investigate" && !is_exec_approved(state) {
+        return refuse_gate("Cannot enter phase=report on build request: plan_approved or quick_approved is required.");
+    }
+    let slug = active_req_str(state).unwrap_or("");
+    if !has_nonempty_qc_report(cwd, slug) {
+        return refuse_gate(&format!("Cannot enter phase=report: QC report docs/tdq/qc/{}.md is missing or empty.", slug));
+    }
+    let rc_scope = check_git_diff_scope_state(cwd, state);
+    if rc_scope != 0 {
+        return rc_scope;
+    }
+    check_report_ledger_gate(cwd, state)
+}
+
+pub(super) fn check_phase_execution_gates(cwd: &Path, state: &Value, new_phase: &str) -> i32 {
+    let has_active = active_req_str(state).is_some();
+    let work_kind = effective_work_kind(state, false);
+    if new_phase == "implement" && has_active {
+        if !is_exec_approved(state) {
+            let msg = if work_kind == "investigate" {
+                "Cannot enter phase=implement without approved plan/quick (`approve plan` or `approve quick`); investigate workflows can move directly from analyze to phase=qc."
+            } else {
+                "Cannot enter phase=implement: plan_approved or quick_approved is required (`approve plan` or `approve quick`)."
+            };
+            return refuse_gate(msg);
+        }
+        if state.get("plan_approved").and_then(Value::as_bool) == Some(true)
+            && effective_mode(state, false).is_none()
+        {
+            return refuse_gate("Cannot enter phase=implement: implement_mode must be set (`approve plan --mode <main|subagent|codex>`).");
+        }
+    } else if new_phase == "qc" {
+        let rc = check_qc_phase_gate(cwd, state, has_active, work_kind);
+        if rc != 0 { return rc; }
+    } else if new_phase == "report" && has_active {
+        let rc = check_report_phase_gate(cwd, state, work_kind);
+        if rc != 0 { return rc; }
+    }
+    if matches!(new_phase, "implement" | "report") && is_truthy_json(state.get("eval_enabled")) {
+        return DELEGATE_EXIT;
+    }
+    0
+}
+
+pub(super) fn check_phase_transition(
+    cwd: &Path,
+    state: &mut Value,
+    new_phase: &str,
+    no_ask_reason: Option<&str>,
+    bo_qua_archify: Option<&str>,
+) -> i32 {
+    if !matches!(new_phase, "idle" | "analyze" | "spec" | "plan" | "mode" | "implement" | "qc" | "report") {
+        if new_phase == "diagram" {
+            return fail_syntax("Phase diagram was removed from the workflow on 2026-09-01 — use phase=spec instead.");
+        }
+        return fail_syntax("Invalid phase (idle|analyze|spec|plan|mode|implement|qc|report).");
+    }
+    if new_phase == "idle" {
+        if active_req_str(state).is_some()
+            && effective_lane(state, false) == Some("quick")
+            && state.get("quick_approved").and_then(|v| v.as_bool()) == Some(true)
+            && effective_phase(state, false) == "implement"
+        {
+            return fail_syntax("Express must enter phase=report before closing to idle.");
+        }
+        let pend = all_pending_deviations(state).len();
+        if pend > 0 {
+            return refuse_gate(&format!("Cannot enter phase=idle: {} pending spec deviation(s) (`lech_spec` trang_thai='cho') must be resolved first.", pend));
+        }
+        return check_report_before_idle(cwd, state, bo_qua_archify);
+    }
+    if new_phase == "spec" {
+        return check_brief_interview_gate(cwd, state, "set phase=spec", no_ask_reason);
+    }
+    if new_phase == "plan" && state.get("spec_approved").and_then(|v| v.as_bool()) != Some(true) {
+        return fail_syntax("The spec has not been approved yet. The user approves it in chat, then record it with `approve spec --by \"...\"` before moving to phase=plan.");
+    }
+    check_phase_execution_gates(cwd, state, new_phase)
+}
+
+pub(super) fn is_truthy_json(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(Value::Array(a)) => !a.is_empty(),
+        Some(Value::Object(o)) => !o.is_empty(),
+        Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0) != 0.0,
+    }
+}
+
+pub(super) fn check_r15_plan_gate(cwd: &Path, plan_rel: &str, lane: Option<&str>) -> Result<(), i32> {
+    if plan_rel.is_empty() {
+        return Ok(());
+    }
+    let path = if Path::new(plan_rel).is_absolute() {
+        PathBuf::from(plan_rel)
+    } else {
+        cwd.join(plan_rel)
+    };
+    if !path.is_file() {
+        return Ok(());
+    }
+    if let Err(errs) = crate::cli::doc_lint_cmd::r15_check_plan_file(&path) {
+        let detail = errs.iter().map(|e| format!("  - {}", e)).collect::<Vec<_>>().join("\n");
+        eprintln!("R15 pre-approval check failed on {}:\n{}", plan_rel, detail);
+        warn_log(&format!(
+            "R15 pre-approval gate blocked {} (lane={}): {} finding(s).",
+            plan_rel,
+            lane.unwrap_or("None"),
+            errs.len()
+        ));
+        return Err(1);
+    }
+    Ok(())
+}
+
+pub(super) fn effective_domain_for_transition(state: &Value) -> Option<String> {
+    if let Some(cur) = opt_trimmed_str(state.get("domain_id")) {
+        return Some(cur);
+    }
+    if active_req_str(state).is_none() || effective_work_kind(state, false) != "build" {
+        return None;
+    }
+    let ph = effective_phase(state, false);
+    if matches!(ph, "spec" | "plan" | "mode" | "implement" | "qc" | "report") || any_approved(state) {
+        Some("code-build".to_string())
+    } else {
+        None
+    }
+}
+
+pub(super) fn validate_domain_id_set(cwd: &Path, state: &Value, raw_val: &Value) -> Result<String, i32> {
+    let Some(new_raw) = opt_trimmed_str(Some(raw_val)) else {
+        return Err(fail_syntax("Invalid domain_id: expected a non-empty domain pack identifier."));
+    };
+    let packs = load_domain_packs_rs(root_or_cwd(cwd));
+    let to_id = resolve_domain_alias_rs(&packs, &new_raw);
+    let Some(to_pack) = packs.get(&to_id) else {
+        return Err(fail_syntax(&format!("Unknown target domain: {:?}", new_raw)));
+    };
+    let to_non_code = pack_requires_escalation(to_pack);
+    let from_raw = effective_domain_for_transition(state);
+    let from_id = from_raw.as_deref().map(|f| resolve_domain_alias_rs(&packs, f)).unwrap_or_default();
+    if from_id != to_id {
+        if is_downgrade_locked(state) && to_non_code {
+            return Err(fail_syntax(&format!("Zero-downgrade lock active: cannot switch to {:?}", to_id)));
+        }
+        if !from_id.is_empty() {
+            let from_pack = packs.get(&from_id);
+            let from_code = from_id == "code-build" || from_pack.is_some_and(|p| !pack_requires_escalation(p));
+            let allow_down = from_pack.and_then(|p| p.get("allow_downgrade")).and_then(|v| v.as_bool()) == Some(true);
+            if from_code && to_non_code && !allow_down {
+                return Err(fail_syntax(&format!("Downgrade blocked: cannot move from {:?} to {:?}", from_id, to_id)));
+            }
+        }
+    }
+    if state.get("domain_id").and_then(|v| v.as_str()) != Some(new_raw.as_str()) {
+        let prev = state.get("domain_id").and_then(|v| v.as_str()).unwrap_or("none");
+        info_log(&format!("domain_id: {} -> {}", prev, new_raw));
+    }
+    Ok(new_raw)
+}
+
+pub(super) fn root_or_cwd(cwd: &Path) -> &Path {
+    cwd
+}
+
+fn validate_secondary_lenses_set(cwd: &Path, val: &Value) -> Result<Value, i32> {
+    if !val.is_null() && !val.is_string() && !val.is_array() {
+        return Err(fail_syntax("Invalid secondary_lenses (expected comma-separated string or null)."));
+    }
+    let normalized = normalize_secondary_lenses(Some(val));
+    let packs = load_domain_packs_rs(root_or_cwd(cwd));
+    let mut out = Vec::new();
+    for item_val in normalized {
+        let Some(raw_item) = item_val.as_str() else { continue };
+        let keep = if raw_item.starts_with("custom:") && raw_item.len() > "custom:".len() {
+            raw_item.to_string()
+        } else {
+            let resolved = resolve_domain_alias_rs(&packs, raw_item);
+            if packs.contains_key(&resolved) {
+                resolved
+            } else {
+                warn_log(&format!("Unknown secondary_lens {:?} ignored (not a domain pack or custom:<id>).", raw_item));
+                continue;
+            }
+        };
+        if !out.iter().any(|s| s == &keep) {
+            out.push(keep);
+        }
+    }
+    Ok(Value::Array(out.into_iter().map(Value::String).collect()))
+}
+
+pub(super) fn validate_set_lens_field(cwd: &Path, state: &Value, key: &str, val: Value) -> Result<Value, i32> {
+    match key {
+        "domain_id" => Ok(json!(validate_domain_id_set(cwd, state, &val)?)),
+        "active_persona" => {
+            if !val.is_null() && !val.is_string() {
+                return Err(fail_syntax("Invalid active_persona (expected string or null)."));
+            }
+            Ok(opt_trimmed_str(Some(&val))
+                .map(|s| json!(s.chars().take(80).collect::<String>()))
+                .unwrap_or(Value::Null))
+        }
+        "secondary_lenses" => validate_secondary_lenses_set(cwd, &val),
+        _ => Ok(val),
+    }
+}
+
+pub(super) fn check_post_approval_lock(state: &Value, key: &str) -> Result<(), i32> {
+    let spec_ok = state.get("spec_approved").and_then(Value::as_bool) == Some(true);
+    let plan_ok = state.get("plan_approved").and_then(Value::as_bool) == Some(true);
+    let quick_ok = state.get("quick_approved").and_then(Value::as_bool) == Some(true);
+    if key == "spec_file" && spec_ok {
+        return Err(refuse_gate("Cannot change spec_file after spec_approved=true; re-open approval explicitly via `tdq state reopen-spec --by \"<reason>\"`."));
+    }
+    if key == "plan_file" && plan_ok {
+        return Err(refuse_gate("Cannot change plan_file after plan_approved=true; re-open approval explicitly."));
+    }
+    if key == "lane" && (spec_ok || plan_ok || quick_ok) {
+        return Err(refuse_gate("Cannot change lane after an approval has been recorded."));
+    }
+    if key == "nhanh_goc" && (spec_ok || plan_ok || quick_ok) && effective_phase(state, false) != "idle" {
+        return Err(refuse_gate("Cannot change nhanh_goc after an approval has been recorded (except when phase=idle)."));
+    }
+    Ok(())
+}
+
+pub(super) fn validate_nhanh_goc_set(cwd: &Path, state: &Value, val: Value) -> Result<Value, i32> {
+    if val.is_null() {
+        if effective_phase(state, false) == "idle" || active_req_str(state).is_none() {
+            return Ok(Value::Null);
+        }
+        return Err(refuse_gate("Cannot clear nhanh_goc=null while an active request is non-idle."));
+    }
+    let Some(raw) = val.as_str() else {
+        return Err(refuse_gate("Invalid nhanh_goc: expected a git branch/commit ref string or null."));
+    };
+    let s = raw.trim();
+    if is_disallowed_nhanh_goc_ref(s) {
+        return Err(refuse_gate(&format!(
+            "Invalid nhanh_goc {:?}: must be a concrete git ref (not empty, null, HEAD, HEAD~0, @{{0}}, or @).",
+            s
+        )));
+    }
+    if cwd.join(".git").exists() && !crate::storage::is_valid_git_commit_ref(cwd, s) {
+        return Err(refuse_gate(&format!(
+            "Invalid nhanh_goc {:?}: ref failed git rev-parse --verify --quiet <ref>^{{commit}}.",
+            s
+        )));
+    }
+    Ok(json!(s))
+}
+
+pub(super) fn is_protected_tdq_doc_rel(rel_low: &str) -> bool {
+    let clean = rel_low.trim_end_matches('/');
+    matches!(
+        clean,
+        "docs/tdq"
+            | "docs/tdq/state.json"
+            | "docs/tdq/state.md"
+            | "docs/tdq/mcp-policy.json"
+            | "docs/tdq/.tdq-runtime"
+            | "docs/tdq/memory"
+    ) || clean.starts_with("docs/tdq/.tdq-runtime/")
+        || clean.starts_with("docs/tdq/memory/")
+}
+
+pub(super) fn validate_doc_path_set(cwd: &Path, state: &Value, key: &str, val: Value) -> Result<Value, i32> {
+    if val.is_null() {
+        return Ok(Value::Null);
+    }
+    let Some(raw) = val.as_str() else {
+        return Err(fail_syntax(&format!("Invalid {} (expected path string or null).", key)));
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(json!(""));
+    }
+    let cleaned = trimmed.replace('\\', "/");
+    if cleaned.contains('\0') || cleaned.split('/').any(|seg| seg == "..") {
+        return Err(refuse_gate(&format!("{} must not contain '..' or NUL (got: {}).", key, raw)));
+    }
+    let rel = crate::storage::resolve_rel_within_workspace(&cleaned, cwd).ok_or_else(|| {
+        refuse_gate(&format!("{} must resolve inside workspace docs/tdq/ (got: {}).", key, raw))
+    })?;
+    let rel_low = rel.to_ascii_lowercase();
+    if !rel_low.starts_with("docs/tdq/") || is_protected_tdq_doc_rel(&rel_low) {
+        return Err(refuse_gate(&format!("{} must point under docs/tdq/ (non-protected), got: {}.", key, raw)));
+    }
+    if key == "brief_file" {
+        check_brief_exists_for_set(cwd, state, &rel)?;
+    } else if key == "plan_file" {
+        check_r15_plan_gate(cwd, &rel, effective_lane(state, false))?;
+    }
+    Ok(json!(rel))
+}
+
+pub(super) fn validate_muc_qc_value(state: &Value, val: &Value) -> Value {
+    let new_m = normalize_muc_gat(Some(val));
+    let old_m = normalize_muc_gat(state.get("muc_qc"));
+    if new_m != old_m {
+        info_log(&format!("muc_qc: {} → {} (QC depth for this request; the level table lives in skills/tdq-qc-report/references/qc.md)", old_m, new_m));
+    }
+    json!(new_m)
+}
+
+pub(super) fn validate_set_field(
+    cwd: &Path,
+    state: &mut Value,
+    key: &str,
+    mut val: Value,
+    no_ask_reason: Option<&str>,
+    bo_qua_archify: Option<&str>,
+) -> Result<Value, i32> {
+    match key {
+        "lane" if !val.is_null() && !matches!(val.as_str(), Some("quick" | "full")) => {
+            return Err(fail_syntax("Invalid lane (quick|full|null)."));
+        }
+        "doc_lang" => {
+            let ma = val.as_str().and_then(normalize_doc_lang).ok_or_else(|| {
+                fail_syntax("Invalid doc_lang: expected a language code such as vi|en|ja|pt-br.")
+            })?;
+            val = json!(ma);
+        }
+        "muc_gat" => val = json!(normalize_muc_gat(Some(&val))),
+        "muc_qc" => val = validate_muc_qc_value(state, &val),
+        "work_kind" => val = json!(validate_work_kind_set(state, &val)?),
+        "domain_id" | "active_persona" | "secondary_lenses" => val = validate_set_lens_field(cwd, state, key, val)?,
+        "downgrade_locked" => {
+            let Some(b) = val.as_bool() else {
+                return Err(fail_syntax("Invalid downgrade_locked (expected true|false)."));
+            };
+            if !b && is_downgrade_locked(state) {
+                return Err(fail_syntax("Cannot clear downgrade_locked once zero-downgrade lock is active."));
+            }
+        }
+        "nhanh_goc" => val = validate_nhanh_goc_set(cwd, state, val)?,
+        "brief_file" | "spec_file" | "plan_file" => val = validate_doc_path_set(cwd, state, key, val)?,
+        "implement_mode" => {
+            if !val.is_null() {
+                let norm = val.as_str().and_then(normalize_mode_input).ok_or_else(|| {
+                    fail_syntax("Invalid implement_mode (expected main|subagent|codex|null).")
+                })?;
+                val = json!(norm);
+            }
+        }
+        "phase" => {
+            let rc = check_phase_transition(cwd, state, val.as_str().unwrap_or(""), no_ask_reason, bo_qua_archify);
+            if rc != 0 {
+                return Err(rc);
+            }
+        }
+        _ => {}
+    }
+    Ok(val)
+}
+
+pub(super) fn reset_analyze_chat_turns_on_back_edge(cwd: &Path, slug: &str) {
+    let rt = crate::storage::runtime_dir_path(cwd);
+    let Ok(rd) = fs::read_dir(&rt) else { return };
+    for entry in rd.flatten() {
+        let p = entry.path();
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if !(name.starts_with("turn-meta-") && name.ends_with(".json")) {
+            continue;
+        }
+        let Ok(raw) = fs::read_to_string(&p) else { continue };
+        let Ok(mut meta) = serde_json::from_str::<Value>(&raw) else { continue };
+        let Some(obj) = meta.as_object_mut() else { continue };
+        if obj.get("analyze_request_slug").and_then(Value::as_str) != Some(slug) {
+            continue;
+        }
+        obj.insert("analyze_chat_turns".to_string(), json!(0));
+        obj.remove("last_analyze_stop_ts");
+        if let Ok(encoded) = serde_json::to_string(&Value::Object(obj.clone())) {
+            let _ = crate::lock::atomic_write_file(&p, encoded.as_bytes());
+        }
+    }
+}
+
+fn on_phase_applied(cwd: &Path, state: &mut Value, prev_phase: &str) {
+    let Some(ph) = state.get("phase").and_then(|v| v.as_str()).map(str::to_string) else {
+        return;
+    };
+    ghi_moc_phase(state, &ph, None);
+    if ph != "implement" {
+        state.as_object_mut().unwrap().insert("implement_pause".to_string(), Value::Null);
+    }
+    if ph == "analyze" && prev_phase != "analyze" {
+        if let Some(slug) = active_req_str(state).map(str::to_string) {
+            reset_analyze_chat_turns_on_back_edge(cwd, &slug);
+        }
+    }
+}
+
+pub(super) fn apply_set_pair(
+    cwd: &Path,
+    state: &mut Value,
+    pair: &str,
+    no_ask_reason: Option<&str>,
+    bo_qua_archify: Option<&str>,
+) -> Result<(), i32> {
+    let Some((key, raw)) = pair.split_once('=') else {
+        return Err(fail_syntax(&format!("Invalid argument: {} (expected the shape key=value)", pair)));
+    };
+    if key == "diagrams" {
+        return Err(fail_syntax(LOI_SO_DO_DA_GO));
+    }
+    if default_state_value().get(key).is_none() {
+        return Err(fail_syntax(&format!("Key does not exist in the schema: {}", key)));
+    }
+    if !WRITABLE_VIA_SET.contains(&key) {
+        return Err(refuse_gate(&format!("Key '{}' cannot be modified via `set` (WRITABLE_VIA_SET allowlist).", key)));
+    }
+    check_post_approval_lock(state, key)?;
+    let prev_phase = effective_phase(state, false).to_string();
+    let val = validate_set_field(cwd, state, key, parse_set_value(raw), no_ask_reason, bo_qua_archify)?;
+    let prev_pers = opt_trimmed_str(state.get("active_persona"));
+    if let Some(obj) = state.as_object_mut() {
+        obj.insert(key.to_string(), val.clone());
+        if key == "domain_id" {
+            obj.insert("domain_source".to_string(), json!("explicit_user"));
+        }
+    }
+    if key == "active_persona" {
+        if let Some(p) = val.as_str().filter(|p| prev_pers.as_deref() != Some(*p)) {
+            append_persona_history_rs(state, p, "set", None);
+        }
+    }
+    if key == "phase" {
+        on_phase_applied(cwd, state, &prev_phase);
+    }
+    Ok(())
+}
+
+pub(super) fn pop_value_flag(args: &[String], flag: &str) -> Result<(Vec<String>, Option<String>), i32> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut val = None;
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == flag {
+            let v = args.get(i + 1).ok_or_else(|| fail_syntax(&format!("Missing value after {}.", flag)))?;
+            val = Some(v.clone());
+            i += 2;
+        } else {
+            out.push(args[i].clone());
+            i += 1;
+        }
+    }
+    Ok((out, val))
+}
+
+pub(super) fn pop_bo_qua_archify_set(args: &[String]) -> Result<(Vec<String>, Option<String>), i32> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut val = None;
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--bo-qua-archify" {
+            let next = args.get(i + 1).ok_or_else(|| fail_syntax("--bo-qua-archify needs a reason — an empty reason is refused."))?;
+            let reason = if next == "--ly-do" {
+                i += 1;
+                args.get(i + 1).ok_or_else(|| fail_syntax("--bo-qua-archify --ly-do needs a reason — an empty reason is refused."))?
+            } else {
+                next
+            };
+            if reason.trim().is_empty() || reason.starts_with("--") {
+                return Err(fail_syntax("--bo-qua-archify needs a reason — an empty reason is refused."));
+            }
+            val = Some(reason.trim().to_string());
+            i += 2;
+        } else if let Some(rest) = args[i].strip_prefix("--bo-qua-archify=") {
+            if rest.trim().is_empty() {
+                return Err(fail_syntax("--bo-qua-archify needs a reason — an empty reason is refused."));
+            }
+            val = Some(rest.trim().to_string());
+            i += 1;
+        } else {
+            out.push(args[i].clone());
+            i += 1;
+        }
+    }
+    Ok((out, val))
+}
+
