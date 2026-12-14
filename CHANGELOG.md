@@ -2,6 +2,14 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 2.8.1 — 2026-12-15
+
+Mở rộng toàn diện quyền truy cập MCP trên mọi dự án (`2026-12-15-0014-full-mcp-access`), giữ bền cấu hình khi cập nhật và hỗ trợ xem trước qua Tailscale trên Windows.
+
+- **Khởi chạy Chrome MCP đa ổ đĩa & đa cửa sổ (`tdq_mcp_launcher.mjs`, `tools/patches/agy_launchers.py`):** Tách cấu hình sang `~/.tdq/chrome-devtools.json` mở full ổ đĩa mặc định. Hỗ trợ ký tự `&` qua `npx-cli.js`, chặn `!`/`&` ở `.cmd`, và cô lập hồ sơ đồng bộ khi Chrome đang mở.
+- **Bảo toàn cập nhật, 64 ký tự & phân quyền (`tdq_devtool_mcp.py`, `tdq_setup.py`, `install.py`, `scanners.rs`, `v2_policy.rs`, `mcp_policy.py`):** Giữ `mcp_config.json` plugin portable dưới 64 ký tự và sync riêng cấu hình cá nhân kèm backup `.bak`. Đồng bộ `tdq mcp approve --server a,b` cùng 4 bảng tool Chrome v1.16.0.
+- **Cầu nối tài liệu Tailscale Windows & QC Ultra (`tdq_doc_server.py`, `doc_cmd.rs`):** Thêm chế độ HTTP proxy `--prefix` cho Tailscale Windows tránh lỗi `401 Admin`. Đồng bộ khóa bảo mật symlink `.git`/`.TDQ-RUNTIME` (`403`), trạng thái `--prefix` Rust↔Python, và lookup `tree-sitter` trong `uv`.
+
 ## 2.8.0 — 2026-12-14
 
 Nâng cấp hợp nhất **TDQ Workflow (`AGY-Native v2.8.0`, `2026-12-14-1611-tdq-v280-upgrade-eval`, `P0 + P1 + P2`)** tập trung chống treo 5 tầng, tăng tốc nhân Rust (`PreToolUse p95 = 3.64 ms`, `memory show p95 = 2.91 ms`), phân rã 5 monolith xuống `<= 50` dòng/hàm sản xuất, hộp cát OS Seatbelt/bwrap, tương thích toàn bộ add-on + Python `3.9.6` và Eval 2 tầng.

@@ -5,18 +5,18 @@ from pathlib import Path
 
 from .common_utils import EXCLUDED_SCRIPTS, make_rule_markdown, write_utf8
 
-PLUGIN_VERSION = "2.8.0"
+PLUGIN_VERSION = "2.8.1"
 
 
 def generate_plugin_json(plugin_root: Path) -> None:
-    """Write Antigravity-native plugin.json at plugin root (AGY-Native v2.8.0)."""
+    """Write Antigravity-native plugin.json at plugin root (AGY-Native v2.8.1)."""
     payload = {
         "name": "tdq-workflow-agy",
         "displayName": "TDQ Workflow (Antigravity)",
         "version": PLUGIN_VERSION,
         "repository": "https://github.com/TDQUOC/TDQ-Workflow-Antigravity",
         "description": (
-            "AGY-Native v2.8.0 engineering workflow for Google Antigravity: zero-ceremony Fast Path, "
+            "AGY-Native v2.8.1 engineering workflow for Google Antigravity: zero-ceremony Fast Path, "
             "Pure-Markdown Interview, TDQ SDD 2.0 (Constitution, EARS, Spec Ledger, Living Specs), "
             "5-layer anti-hang, O(1) Rust RTK/memory/hooks, OS sandbox, LSP-first search, and Archify deliverables."
         ),
@@ -143,7 +143,7 @@ def generate_mcp_config(plugin_root: Path) -> None:
     write_utf8(plugin_root / "mcp_config.json", json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
 
 
-_AGENTS_MD_V2 = """# TDQ-JARVIS — AGY v2.8.0
+_AGENTS_MD_V2 = """# TDQ-JARVIS — AGY v2.8.1
 
 > Soul: **chất lượng > runtime > context cost** <!-- i18n-allow --> · Ref: `skills/tdq-deep/references/soul.md`
 
