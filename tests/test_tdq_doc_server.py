@@ -754,7 +754,102 @@ class TestBuildUrlsDaemonAndCli:
 
     def test_serve_cli_parser_accepts_port_and_host(self) -> None:
         parser = tdq_doc_server._build_arg_parser()
-        args = parser.parse_args(["serve", "--host", "127.0.0.1", "--port", "18475"])
+        args = parser.parse_args(["serve", "--host", "127.0.0.1", "--port", "18475", "--prefix", "/vlog/"])
         assert args.command == "serve"
         assert args.host == "127.0.0.1"
         assert args.port == 18475
+        assert args.prefix == "/vlog/"
+
+    def test_serve_prefix_proxy_routing_and_traversal_guards(self, tmp_path: Path) -> None:
+        assert tdq_doc_server.validate_mount_prefix("/vlog/") == "/vlog"
+        for bad_prefix in ("/vlog/../../", "vlog", "/", "", "/vlog/.tdq-runtime"):
+            with pytest.raises(ValueError):
+                tdq_doc_server.validate_mount_prefix(bad_prefix)
+
+        repo = _create_sample_repo(tmp_path / "prefix_repo")
+        (repo / "index.html").write_text("<html><body>Prefix Index</body></html>", encoding="utf-8")
+        (repo / "secret.py").write_text("SECRET = 'nope'\n", encoding="utf-8")
+        reports_dir = repo / "docs" / "tdq" / "reports"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        (reports_dir / "demo.html").write_text("<html>Report OK</html>", encoding="utf-8")
+
+        server, base_url, info = tdq_doc_server.start_in_process_server(
+            repo, host="127.0.0.1", port=0, prefix="/vlog/"
+        )
+        try:
+            assert info["prefix"] == "/vlog"
+            st, _, body = _http_request(base_url, "GET", "/vlog/index.html")
+            assert st == 200 and b"Prefix Index" in body
+            st_root, _, body_root = _http_request(base_url, "GET", "/vlog/")
+            assert st_root == 200 and b"Prefix Index" in body_root
+            st_doc, _, body_doc = _http_request(base_url, "GET", "/vlog/docs/tdq/reports/demo.html")
+            assert st_doc == 200 and b"Report OK" in body_doc
+            st_health, _, _ = _http_request(base_url, "GET", "/__tdq_health")
+            assert st_health == 200
+
+            for unmatched in ("/other/index.html", "/vlog2/index.html", "/docs/tdq/reports/demo.html"):
+                st_miss, _, _ = _http_request(base_url, "GET", unmatched)
+                assert st_miss == 404, unmatched
+
+            for blocked in ("/vlog/../.env", "/vlog/secret.py", "/vlog/.git/config"):
+                st_blk, _, _ = _http_request(base_url, "GET", blocked)
+                assert st_blk in (403, 404), blocked
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        cli_proc = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-X",
+                "utf8",
+                str(PLUGIN_SCRIPTS_DIR / "tdq_doc_server.py"),
+                "serve",
+                "--root",
+                str(repo),
+                "--prefix",
+                "/vlog/../../",
+            ],
+            cwd=str(repo),
+            env={**os.environ, "TDQ_LOG": "0", "TDQ_RUST_CLI": "0"},
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=10,
+            check=False,
+        )
+        assert cli_proc.returncode != 0
+        assert cli_proc.stderr == ""
+
+    def test_server_status_detects_windows_path_mount_and_emits_proxy_hint(self, tmp_path: Path) -> None:
+        from unittest import mock
+
+        repo = _create_sample_repo(tmp_path / "win_ts_repo")
+        serve_json = json.dumps({
+            "TCP": {"443": {"HTTPS": True}},
+            "Web": {
+                "unity-pc-rtx3060.tail99896.ts.net:443": {
+                    "Handlers": {
+                        "/vlog": {"Path": r"E:\Dịch thuật & Speech\VTranslateDataLog"},
+                        "/": {"Proxy": "http://127.0.0.1:9109"},
+                    }
+                }
+            },
+        })
+        proc = subprocess.CompletedProcess(["tailscale"], 0, stdout=serve_json, stderr="")
+        with mock.patch.object(tdq_doc_server, "_find_tailscale_exe", return_value="tailscale"), mock.patch.object(
+            tdq_doc_server, "_run_tailscale_cmd", return_value=proc
+        ):
+            status = tdq_doc_server.server_status(repo)
+        assert status["windows_path_mounts"] == [
+            {
+                "host": "unity-pc-rtx3060.tail99896.ts.net:443",
+                "mount": "/vlog",
+                "path": r"E:\Dịch thuật & Speech\VTranslateDataLog",
+            }
+        ]
+        assert status["proxy_hint"] is not None
+        assert "127.0.0.1" in status["proxy_hint"]
+        assert "--prefix /vlog" in status["proxy_hint"]
+

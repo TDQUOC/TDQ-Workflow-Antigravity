@@ -2197,6 +2197,40 @@ fn test_wave1_v2_policy_reviewer_rtk_and_guards() {
     assert_eq!(v2_policy::classify_mcp_v2_tier("type_text"), v2_policy::McpV2Tier::Write);
     assert_eq!(v2_policy::classify_mcp_v2_tier("type_hierarchy"), v2_policy::McpV2Tier::Read);
 
+    let baseline = mcp_policy::embedded_mcp_baseline();
+    for tool in [
+        "query_heapsnapshot_objects",
+        "analyze_heapsnapshot_contexts",
+        "compare_heapsnapshots",
+        "close_heapsnapshot",
+        "take_heapsnapshot",
+        "type_hierarchy",
+        "list_issues",
+    ] {
+        assert_eq!(v2_policy::classify_mcp_v2_tier(tool), v2_policy::McpV2Tier::Read, "v2 read: {}", tool);
+        assert_eq!(mcp_policy::classify_mcp_tier_rust("chrome_untrusted", tool, &baseline), "read", "v1 read: {}", tool);
+    }
+    for tool in [
+        "mock_network",
+        "install_extension",
+        "install_pwa",
+        "emulate",
+        "resize_page",
+        "set_logpoints",
+        "click",
+        "click_at",
+        "close_page",
+        "type_text",
+        "create_issue",
+    ] {
+        assert_eq!(v2_policy::classify_mcp_v2_tier(tool), v2_policy::McpV2Tier::Write, "v2 write: {}", tool);
+        assert_eq!(mcp_policy::classify_mcp_tier_rust("chrome_untrusted", tool, &baseline), "write", "v1 write: {}", tool);
+    }
+    for tool in ["purge_cache", "truncate_table", "wipe_storage", "delete_records", "exec_cmd", "run_script"] {
+        assert_eq!(v2_policy::classify_mcp_v2_tier(tool), v2_policy::McpV2Tier::Destructive, "v2 destr: {}", tool);
+        assert_eq!(mcp_policy::classify_mcp_tier_rust("chrome_untrusted", tool, &baseline), "destructive", "v1 destr: {}", tool);
+    }
+
     // Project mcp-policy.json denies explicit denied_tools & MUST NOT self-approve untrusted destructive tools
     fs::write(
         tmp.join("docs/tdq/mcp-policy.json"),

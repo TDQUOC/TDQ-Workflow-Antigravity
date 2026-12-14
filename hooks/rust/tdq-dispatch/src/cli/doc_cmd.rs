@@ -46,6 +46,13 @@ struct ServeMount {
     proxy_prefix: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct WindowsPathMount {
+    host: String,
+    mount: String,
+    path: String,
+}
+
 #[derive(Debug, Serialize)]
 struct StatusPayload {
     ok: bool,
@@ -59,6 +66,8 @@ struct StatusPayload {
     resolved_host: String,
     resolved_source: String,
     repo_root: String,
+    windows_path_mounts: Vec<WindowsPathMount>,
+    proxy_hint: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -595,6 +604,9 @@ fn compute_status(root: &Path) -> Result<StatusPayload, String> {
         None
     };
     let host_matches = alive && saved_host.as_deref() == Some(res_host.as_str());
+    let hint_port = if alive { saved_port.unwrap_or(DEFAULT_PORT_START) } else { DEFAULT_PORT_START };
+    let path_mounts = detect_windows_tailscale_path_mounts();
+    let proxy_hint = build_windows_proxy_hint(&path_mounts, hint_port);
     Ok(StatusPayload {
         ok: true,
         running: alive,
@@ -607,6 +619,8 @@ fn compute_status(root: &Path) -> Result<StatusPayload, String> {
         resolved_host: res_host,
         resolved_source: res_src.to_string(),
         repo_root: root.to_string_lossy().into_owned(),
+        windows_path_mounts: path_mounts,
+        proxy_hint,
     })
 }
 
@@ -857,6 +871,56 @@ fn parse_tailscale_serve_mounts_json(raw_json: &str, base_port: u16) -> Vec<Serv
         }
     }
     mounts
+}
+
+fn parse_windows_path_mounts_json(raw_json: &str) -> Vec<WindowsPathMount> {
+    let Ok(Value::Object(root)) = serde_json::from_str::<Value>(raw_json) else {
+        return Vec::new();
+    };
+    let Some(web_map) = root.get("Web").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut mounts = Vec::new();
+    for (web_host, web_cfg) in web_map {
+        let Some(handlers) = web_cfg.get("Handlers").and_then(Value::as_object) else { continue };
+        for (mount_key, handler_cfg) in handlers {
+            if handler_cfg.get("Proxy").and_then(Value::as_str).is_some() {
+                continue;
+            }
+            let raw_path = handler_cfg
+                .get("Path")
+                .or_else(|| handler_cfg.get("File"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let Some(path_str) = raw_path else { continue };
+            let clean = mount_key.trim().trim_matches('/');
+            let mount_norm = if clean.is_empty() { "/".to_string() } else { format!("/{}", clean) };
+            mounts.push(WindowsPathMount {
+                host: web_host.clone(),
+                mount: mount_norm,
+                path: path_str.to_string(),
+            });
+        }
+    }
+    mounts.sort_by(|a, b| (&a.host, &a.mount, &a.path).cmp(&(&b.host, &b.mount, &b.path)));
+    mounts
+}
+
+fn detect_windows_tailscale_path_mounts() -> Vec<WindowsPathMount> {
+    let Some(exe) = find_tailscale_exe() else { return Vec::new(); };
+    let Some(stdout) = run_tailscale_cmd(&exe, &["serve", "status", "--json"]) else {
+        return Vec::new();
+    };
+    parse_windows_path_mounts_json(&stdout)
+}
+
+fn build_windows_proxy_hint(mounts: &[WindowsPathMount], port: u16) -> Option<String> {
+    let first = mounts.first()?;
+    Some(format!(
+        "Windows Tailscale Path mount {} requires Admin UAC (401 Unauthorized); serve locally over HTTP loopback instead: python3 scripts/tdq_doc_server.py serve --host 127.0.0.1 --port {} --prefix {} --root \"{}\" && tailscale serve --bg --set-path {} http://127.0.0.1:{}",
+        first.mount, port, first.mount, first.path, first.mount, port
+    ))
 }
 
 fn detect_tailscale_serve_mounts(base_url: &str) -> Vec<ServeMount> {
@@ -1218,5 +1282,28 @@ mod tests {
         remove_state_files(&tmp);
         assert!(read_state(&tmp).is_none());
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_detect_windows_tailscale_path_mounts_and_proxy_hint() {
+        let serve_json = r#"{
+            "TCP": { "443": { "HTTPS": true } },
+            "Web": {
+                "unity-pc-rtx3060.tail99896.ts.net:443": {
+                    "Handlers": {
+                        "/vlog": { "Path": "E:\\Dịch thuật & Speech\\VTranslateDataLog" },
+                        "/": { "Proxy": "http://127.0.0.1:9109" }
+                    }
+                }
+            }
+        }"#;
+        let mounts = parse_windows_path_mounts_json(serve_json);
+        assert_eq!(mounts.len(), 1);
+        assert_eq!(mounts[0].host, "unity-pc-rtx3060.tail99896.ts.net:443");
+        assert_eq!(mounts[0].mount, "/vlog");
+        assert_eq!(mounts[0].path, "E:\\Dịch thuật & Speech\\VTranslateDataLog");
+        let hint = build_windows_proxy_hint(&mounts, 18475).unwrap();
+        assert!(hint.contains("127.0.0.1:18475"));
+        assert!(hint.contains("--prefix /vlog"));
     }
 }

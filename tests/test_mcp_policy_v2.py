@@ -105,6 +105,127 @@ def test_approve_server_cli_writes_user_policy_and_allows_destructive(
     assert json.loads(proc2.stdout)["added"] is False
 
 
+def test_approve_multiple_servers_csv_and_fail_closed(
+    tmp_path: Path, isolated_user_policy: Path
+) -> None:
+    cwd = tmp_path / "workspace_multi"
+    cwd.mkdir()
+
+    proc = _run_mcp_cli(
+        ["approve", "--server", "figma, supabase, FIGMA", "--json"],
+        isolated_user_policy,
+        {"TDQ_LOG": "0", "TDQ_RUST_CLI": "0"},
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stderr == ""
+    data = json.loads(proc.stdout)
+    assert data["ok"] is True
+    assert data["server"] == "figma"
+    assert data["servers"] == ["figma", "supabase"]
+    assert data["added"] is True
+    assert data["added_servers"] == ["figma", "supabase"]
+    assert data["trusted_servers"] == ["figma", "supabase"]
+    assert mcp_policy.evaluate_tool_call(cwd, "figma", "delete_frame")["decision"] == "allow"
+    assert mcp_policy.evaluate_tool_call(cwd, "supabase", "drop_table")["decision"] == "allow"
+
+    proc_next = _run_mcp_cli(
+        ["approve", "--server", "supabase,robloxstudio", "--json"],
+        isolated_user_policy,
+        {"TDQ_LOG": "0", "TDQ_RUST_CLI": "0"},
+    )
+    assert proc_next.returncode == 0, proc_next.stderr
+    data_next = json.loads(proc_next.stdout)
+    assert data_next["server"] == "supabase"
+    assert data_next["servers"] == ["supabase", "robloxstudio"]
+    assert data_next["added"] is True
+    assert data_next["added_servers"] == ["robloxstudio"]
+    assert data_next["trusted_servers"] == ["figma", "supabase", "robloxstudio"]
+
+    proc_idem = _run_mcp_cli(
+        ["approve", "--server", "figma,supabase", "--json"],
+        isolated_user_policy,
+        {"TDQ_LOG": "0", "TDQ_RUST_CLI": "0"},
+    )
+    assert proc_idem.returncode == 0, proc_idem.stderr
+    data_idem = json.loads(proc_idem.stdout)
+    assert data_idem["added"] is False
+    assert data_idem["added_servers"] == []
+
+    for bad in ("", "  ", "bad,,good", ",bad", "bad,", "bad,_", "_"):
+        proc_bad = _run_mcp_cli(
+            ["approve", "--server", bad, "--json"],
+            isolated_user_policy,
+            {"TDQ_LOG": "0", "TDQ_RUST_CLI": "0"},
+        )
+        assert proc_bad.returncode == 2, f"expected exit 2 for {bad!r}"
+        assert "bad" not in mcp_policy.load_user_trusted_servers()
+
+    proc_proj = _run_mcp_cli(
+        ["approve", "--server", "alpha,beta", "--project"],
+        isolated_user_policy,
+        {"TDQ_LOG": "0", "TDQ_RUST_CLI": "0"},
+    )
+    assert proc_proj.returncode == 2
+
+
+def test_chrome_v116_tool_tier_classification_and_table_parity(
+    tmp_path: Path, isolated_user_policy: Path
+) -> None:
+    cwd = tmp_path / "chrome_tier_ws"
+    cwd.mkdir()
+
+    read_tools = (
+        "query_heapsnapshot_objects",
+        "analyze_heapsnapshot_contexts",
+        "compare_heapsnapshots",
+        "close_heapsnapshot",
+        "take_heapsnapshot",
+        "take_snapshot",
+        "take_screenshot",
+        "wait_for",
+        "type_hierarchy",
+        "list_issues",
+    )
+    write_tools = (
+        "mock_network",
+        "install_extension",
+        "install_pwa",
+        "emulate",
+        "resize_page",
+        "set_logpoints",
+        "click",
+        "click_at",
+        "close_page",
+        "type_text",
+        "create_issue",
+    )
+    destructive_tools = (
+        "purge_cache",
+        "truncate_table",
+        "wipe_storage",
+        "delete_records",
+        "exec_cmd",
+        "run_script",
+    )
+
+    for tool in read_tools:
+        assert mcp_policy.evaluate_tool_call(cwd, "chrome_untrusted", tool)["tier"] == "read", tool
+    for tool in write_tools:
+        assert mcp_policy.evaluate_tool_call(cwd, "chrome_untrusted", tool)["tier"] == "write", tool
+    for tool in destructive_tools:
+        assert mcp_policy.evaluate_tool_call(cwd, "chrome_untrusted", tool)["tier"] == "destructive", tool
+
+    default_json = json.loads(
+        (ROOT / "scripts" / "defaults" / "mcp-policy.default.json").read_text(encoding="utf-8")
+    )
+    assert mcp_policy._BUILTIN_DEFAULT_POLICY == default_json
+    for prefix in ("query_", "analyze_", "compare_", "close_heapsnapshot", "take_heapsnapshot"):
+        assert prefix in default_json["read_prefixes"], prefix
+    for prefix in ("mock_", "install_", "emulate", "resize_", "set_", "click"):
+        assert prefix in default_json["write_prefixes"], prefix
+
+
+
 def test_workspace_trusted_servers_cannot_bypass_user_trust(
     tmp_path: Path, isolated_user_policy: Path
 ) -> None:
