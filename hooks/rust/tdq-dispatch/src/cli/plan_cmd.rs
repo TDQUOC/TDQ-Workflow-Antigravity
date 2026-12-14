@@ -2,10 +2,11 @@
 
 use crate::cli::cli_log;
 use crate::cli::config_cmd::load_team_config;
-use crate::cli::doc_lint_cmd::{lint_pair_paths, spec_1c_included_hints};
+use crate::cli::doc_lint_cmd::{lint_pair_paths, r15_check_plan_file, spec_1c_included_hints};
 use crate::cli::team_cmd::{
     extract_task_mutated_symbols_from_lines, parse_py_nodes_and_assigns, symbol_tcas_collision,
 };
+use crate::storage::{extract_plan_ledger_spec, SDD2_MOC};
 use regex::Regex;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -300,6 +301,33 @@ fn read_doc_lang(root: &Path) -> String {
     }
 }
 
+fn extract_plan_spec_link(plan_lines: &[String]) -> Option<String> {
+    static RE_SPEC: OnceLock<Regex> = OnceLock::new();
+    let spec_re = re_cache(&RE_SPEC, r"Spec:\s*([^\s·]+)");
+    for line in plan_lines.iter().take(15) {
+        if let Some(cap) = spec_re.captures(line) {
+            let clean = cap[1].trim_matches('`').trim();
+            if !clean.is_empty() {
+                return Some(clean.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn resolve_plan_spec_link_path(raw_link: &str, abs_plan: &Path, root: &Path) -> Option<PathBuf> {
+    let plan_dir = abs_plan.parent().unwrap_or(root);
+    let rel_plan = lexical_abs(&plan_dir.join(raw_link));
+    if rel_plan.is_file() {
+        return Some(rel_plan);
+    }
+    let rel_root = resolve_path(raw_link, root);
+    if rel_root.is_file() {
+        return Some(rel_root);
+    }
+    None
+}
+
 pub(crate) fn resolve_plan_spec_path(
     plan_lines: &[String],
     abs_plan: &Path,
@@ -309,18 +337,8 @@ pub(crate) fn resolve_plan_spec_path(
     if let Some(s) = spec_path {
         return Some(resolve_path(s, root));
     }
-    static RE_SPEC: OnceLock<Regex> = OnceLock::new();
-    let spec_re = re_cache(&RE_SPEC, r"Spec:\s*([^\s·]+)");
-    let plan_dir = abs_plan.parent().unwrap_or(root);
-    for line in plan_lines.iter().take(15) {
-        if let Some(cap) = spec_re.captures(line) {
-            let cand = lexical_abs(&plan_dir.join(&cap[1]));
-            if cand.is_file() {
-                return Some(cand);
-            }
-        }
-    }
-    None
+    let raw_link = extract_plan_spec_link(plan_lines)?;
+    resolve_plan_spec_link_path(&raw_link, abs_plan, root)
 }
 
 fn resolve_path(path_str: &str, root_dir: &Path) -> PathBuf {
@@ -1698,7 +1716,61 @@ fn render_task_card(
     Ok(lines.join("\n"))
 }
 
-fn collect_cards_tasks(plan_path: Option<&str>, files: &[String], root: &Path) -> Result<Vec<Task>, String> {
+fn spec_target_files_for_cards(abs_spec: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    for c in parse_spec_contracts(abs_spec) {
+        let nf = norm_rel(&c.file);
+        if !nf.is_empty() && !nf.contains(['*', '?']) && !out.contains(&nf) {
+            out.push(nf);
+        }
+    }
+    let Ok(raw) = fs::read_to_string(abs_spec) else {
+        return out;
+    };
+    let lines: Vec<String> = raw.lines().map(String::from).collect();
+    for (_id, title, ref_col) in spec_1c_included_hints(&lines) {
+        for cand in extract_paths(&format!("{} {}", title, ref_col), true) {
+            let nf = norm_rel(&cand);
+            let ext = file_ext_lower(&nf);
+            if !nf.contains(['*', '?']) && is_code_ext(&ext) && !out.contains(&nf) {
+                out.push(nf);
+            }
+        }
+    }
+    if out.is_empty() {
+        for pat in extract_spec_2b_patterns(&lines) {
+            let nf = norm_rel(&pat);
+            if !nf.contains(['*', '?']) && is_file_like(&nf) && !DOC_EXTS.contains(&file_ext_lower(&nf).as_str()) && !out.contains(&nf) {
+                out.push(nf);
+            }
+        }
+    }
+    out
+}
+
+fn synthetic_tasks_for_files(files: &[String]) -> Vec<Task> {
+    files.iter().enumerate().map(|(i, f)| {
+        let nf = norm_rel(f);
+        Task {
+            ma: format!("T1.{}", i + 1),
+            trang_thai: " ".to_string(),
+            phase: "P1".to_string(),
+            text: vec![format!("(e10m) Implement {} — Test: `{} -m unittest -v`", nf, default_python_cmd())],
+            vung_file: vec![nf],
+            tham_chieu: Vec::new(),
+            sinh_ra: Vec::new(),
+            has_cham: true,
+            tham_chieu_syms: HashMap::new(),
+        }
+    }).collect()
+}
+
+fn collect_cards_tasks(
+    plan_path: Option<&str>,
+    files: &[String],
+    root: &Path,
+    spec_path: Option<&str>,
+) -> Result<Vec<Task>, String> {
     if let Some(pp) = plan_path {
         let abs_plan = resolve_path(pp, root);
         if !abs_plan.is_file() {
@@ -1726,22 +1798,19 @@ fn collect_cards_tasks(plan_path: Option<&str>, files: &[String], root: &Path) -
         }
     }
     if !files.is_empty() {
-        return Ok(files.iter().enumerate().map(|(i, f)| {
-            let nf = norm_rel(f);
-            Task {
-                ma: format!("T1.{}", i + 1),
-                trang_thai: " ".to_string(),
-                phase: "P1".to_string(),
-                text: vec![format!("(e10m) Implement {} — Test: `{} -m unittest -v`", nf, default_python_cmd())],
-                vung_file: vec![nf],
-                tham_chieu: Vec::new(),
-                sinh_ra: Vec::new(),
-                has_cham: true,
-                tham_chieu_syms: HashMap::new(),
-            }
-        }).collect());
+        return Ok(synthetic_tasks_for_files(files));
     }
-    Err("Provide a plan path or --files to emit cards.".to_string())
+    if let Some(sp) = spec_path {
+        let abs_spec = resolve_path(sp, root);
+        if !abs_spec.is_file() {
+            return Err(format!("Spec file not found for --from-spec (§3c): {}", sp));
+        }
+        let inferred = spec_target_files_for_cards(&abs_spec);
+        if !inferred.is_empty() {
+            return Ok(synthetic_tasks_for_files(&inferred));
+        }
+    }
+    Err("Provide a plan path, --files, or --from-spec with target files to emit cards.".to_string())
 }
 
 struct EmitCardsOpts<'a> {
@@ -1756,7 +1825,7 @@ struct EmitCardsOpts<'a> {
 }
 
 fn emit_cards(opts: &EmitCardsOpts<'_>) -> Result<String, String> {
-    let tasks = collect_cards_tasks(opts.plan_path, opts.files, opts.root)?;
+    let tasks = collect_cards_tasks(opts.plan_path, opts.files, opts.root, opts.spec_path)?;
     let target_files: Vec<String> = tasks.iter().flat_map(|t| t.vung_file.iter().cloned()).collect();
     let (contracts, use_skills) = load_contracts_or_fail(opts.spec_path, opts.root, &target_files, opts.allow_empty_3c)?;
     let hints_1c = load_spec_1c_hints(opts.spec_path, opts.root);
@@ -1790,7 +1859,7 @@ fn emit_pbt_only(
             return Err(format!("Spec file not found for --from-spec: {}", sp));
         }
     }
-    let tasks = collect_cards_tasks(plan_path, files, root)?;
+    let tasks = collect_cards_tasks(plan_path, files, root, spec_path)?;
     let hints_1c = load_spec_1c_hints(spec_path, root);
     let property_ids = load_spec_1c_property_ids(spec_path, root);
     let mut out = Vec::new();
@@ -3516,6 +3585,105 @@ pub(crate) fn check_spec_2b_covers_plan_cham(spec_path: &Path, plan_path: &Path)
     if errs.is_empty() { Ok(()) } else { Err(errs) }
 }
 
+fn push_unique_errs(dst: &mut Vec<String>, src: impl IntoIterator<Item = String>) {
+    for msg in src {
+        if !dst.contains(&msg) {
+            dst.push(msg);
+        }
+    }
+}
+
+fn path_at_least_sdd2(path: &Path) -> bool {
+    static RE_SLUG: OnceLock<Regex> = OnceLock::new();
+    let ten = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    re_cache(&RE_SLUG, r"^\d{4}-\d{2}-\d{2}-\d{4}").is_match(ten)
+        && ten.is_char_boundary(15)
+        && &ten[..15] >= SDD2_MOC
+}
+
+fn header_declares_investigate(lines: &[String]) -> bool {
+    static RE_INV: OnceLock<Regex> = OnceLock::new();
+    static RE_KIND: OnceLock<Regex> = OnceLock::new();
+    let inv_re = re_cache(&RE_INV, r"(?i)^#\s+(?:KHẢO\s+SÁT|INVESTIGATE)\b");
+    let kind_re = re_cache(&RE_KIND, r"(?i)^(?:Loại|Work\s+kind)\s*:\s*investigate\b");
+    lines.iter().take(15).any(|l| {
+        let t = l.trim();
+        inv_re.is_match(t) || kind_re.is_match(t)
+    })
+}
+
+fn header_declares_quick(lines: &[String]) -> bool {
+    static RE_Q: OnceLock<Regex> = OnceLock::new();
+    static RE_LANE: OnceLock<Regex> = OnceLock::new();
+    let q_re = re_cache(&RE_Q, r"(?i)^#\s+QUICK\b");
+    let lane_re = re_cache(&RE_LANE, r"(?i)^Lane\s*:\s*quick\b");
+    lines.iter().take(15).any(|l| {
+        let t = l.trim();
+        q_re.is_match(t) || lane_re.is_match(t)
+    })
+}
+
+fn read_state_field(root: &Path, key: &str) -> Option<String> {
+    let raw = fs::read_to_string(root.join("docs").join("tdq").join("state.json")).ok()?;
+    let val: Value = serde_json::from_str(&raw).ok()?;
+    val.get(key).and_then(Value::as_str).map(|s| s.trim().to_ascii_lowercase())
+}
+
+fn spec_has_2b_section(spec_path: &Path) -> bool {
+    let Ok(raw) = fs::read_to_string(spec_path) else {
+        return false;
+    };
+    let mut fence = None::<&'static str>;
+    for ln in raw.lines() {
+        let (nf, skip) = step_2b_fence(fence, ln);
+        fence = nf;
+        if !skip && is_h2_2b_heading(ln) {
+            return true;
+        }
+    }
+    false
+}
+
+fn check_all_spec_and_2b(
+    plan_path: &str,
+    plan_lines: &[String],
+    abs_plan: &Path,
+    root: &Path,
+    spec_path: Option<&str>,
+    is_investigate: bool,
+    is_quick: bool,
+    errs: &mut Vec<String>,
+) -> bool {
+    let plan_spec_link = extract_plan_spec_link(plan_lines);
+    if let Some(ref raw_link) = plan_spec_link {
+        if resolve_plan_spec_link_path(raw_link, abs_plan, root).is_none() {
+            push_unique_errs(errs, [format!("Plan Spec: link target not found: {}", raw_link)]);
+        }
+    }
+    let resolved = resolve_plan_spec_path(plan_lines, abs_plan, root, spec_path);
+    let is_sdd2 = path_at_least_sdd2(abs_plan) || resolved.as_deref().is_some_and(path_at_least_sdd2);
+    if is_sdd2 && !is_quick && plan_spec_link.is_none() {
+        push_unique_errs(errs, [format!("Plan {} (>= SDD2_MOC) is missing a `Spec:` link in its header.", plan_path)]);
+    }
+    match resolved {
+        None => push_unique_errs(errs, ["--check-all requires --from-spec <spec> (or a Spec: link in plan) for lint --pair.".to_string()]),
+        Some(ref abs_spec) if !abs_spec.is_file() => {
+            push_unique_errs(errs, [format!("Spec file not found: {}", spec_path.unwrap_or_else(|| abs_spec.to_str().unwrap_or("")))]);
+        }
+        Some(ref abs_spec) => {
+            if let Err(p_errs) = lint_pair_paths(abs_spec, abs_plan) {
+                push_unique_errs(errs, p_errs);
+            }
+            if !is_investigate && (is_sdd2 || spec_has_2b_section(abs_spec)) {
+                if let Err(e2b) = check_spec_2b_covers_plan_cham(abs_spec, abs_plan) {
+                    push_unique_errs(errs, e2b);
+                }
+            }
+        }
+    }
+    is_sdd2
+}
+
 pub(crate) fn check_all(plan_path: &str, root_dir: Option<&str>, spec_path: Option<&str>, default_root: &Path) -> (i32, Vec<String>) {
     let root = resolve_root_dir(Some(plan_path), spec_path, root_dir, default_root);
     let abs_plan = resolve_path(plan_path, &root);
@@ -3529,16 +3697,19 @@ pub(crate) fn check_all(plan_path: &str, root_dir: Option<&str>, spec_path: Opti
     let (v_rc, v_errs) = verify_plan(plan_path, root_dir, spec_path, default_root);
     let (w_rc, w_errs) = check_wave(plan_path, root_dir, default_root);
     let mut errs = Vec::new();
-    errs.extend(v_errs);
-    errs.extend(w_errs);
-    match resolve_plan_spec_path(&plan_lines, &abs_plan, &root, spec_path) {
-        None => errs.push("--check-all requires --from-spec <spec> (or a Spec: link in plan) for lint --pair.".to_string()),
-        Some(abs_spec) if abs_spec.is_file() => {
-            if let Err(p_errs) = lint_pair_paths(&abs_spec, &abs_plan) {
-                errs.extend(p_errs);
-            }
-        }
-        Some(_) => {}
+    push_unique_errs(&mut errs, v_errs);
+    push_unique_errs(&mut errs, w_errs);
+    if let Err(op_errs) = parse_protected_ops_section(&raw) {
+        push_unique_errs(&mut errs, op_errs);
+    }
+    if let Err(r15_errs) = r15_check_plan_file(&abs_plan) {
+        push_unique_errs(&mut errs, r15_errs);
+    }
+    let is_inv = header_declares_investigate(&plan_lines) || read_state_field(&root, "work_kind").as_deref() == Some("investigate");
+    let is_quick = header_declares_quick(&plan_lines) || read_state_field(&root, "lane").as_deref() == Some("quick");
+    let is_sdd2 = check_all_spec_and_2b(plan_path, &plan_lines, &abs_plan, &root, spec_path, is_inv, is_quick, &mut errs);
+    if is_sdd2 && !is_inv && !is_quick && extract_plan_ledger_spec(&raw).1.is_empty() {
+        push_unique_errs(&mut errs, [format!("Plan {} (>= SDD2_MOC) has 0 verification entries (`Req: M<k>` + `Test:` or DoD `Q<n>`).", plan_path)]);
     }
     cli_log("plan", &format!("check_all -> errors={}", errs.len()));
     (if errs.is_empty() && v_rc == 0 && w_rc == 0 { 0 } else { 1 }, errs)
@@ -4104,6 +4275,47 @@ mod tests {
         assert!(cards.contains("Hypothesis") && cards.contains("@settings(max_examples=100)"));
         assert!(cards.contains("proptest!") && cards.contains("fn prop_b"));
         assert!(cards.contains("fast-check") && cards.contains("numRuns: 100"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_check_all_enforces_four_approve_gates_and_emit_cards_from_spec() {
+        let tmp = env::temp_dir().join(format!("tdq_plan_4gates_unit_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        write_f(&tmp, "src/a.py", "def compute(val: int) -> int:\n    return val + 1\n");
+        write_f(&tmp, "src/b.py", "def other() -> int:\n    return 2\n");
+        let spec = write_f(
+            &tmp,
+            "docs/tdq/spec/2026-12-15-0900-demo.md",
+            "# SPEC\n## 1c. MVP\n| ID | Item | Status | Criteria | Ref |\n|---|---|---|---|---|\n| M1 | Compute (`src/a.py`) | INCLUDED | KHI run -> PHAI ok | §2#1 |\n## 2b. Scope\n| Module | Paths |\n|---|---|\n| core | `src/a.py` |\n## 3b. Capabilities\n| Skill | Source | Verdict | Where used |\n|---|---|---|---|\n| `tdq-deep` | plugin | USE | In `src/a.py` |\n## 3c. Contracts\n| `src/a.py` | `compute(val: int) -> int` |\n",
+        );
+        // 1) --emit-cards --from-spec works natively WITHOUT --files and prefills §1c#M1
+        let cards = emit_cards(&EmitCardsOpts {
+            plan_path: None,
+            refs: &[],
+            spec_path: Some(&spec.to_string_lossy()),
+            files: &[],
+            root: &tmp,
+            summary: false,
+            allow_empty_3c: false,
+            emit_pbt: false,
+        })
+        .expect("emit-cards --from-spec works without --files");
+        assert!(cards.contains("§1c#M1") && cards.contains("src/a.py"));
+
+        // 2) Broken plan hitting all 4 approve-plan gates
+        let bad_plan = write_f(
+            &tmp,
+            "docs/tdq/plan/2026-12-15-0900-demo.md",
+            "# PLAN\n## P1 — Build\n- [ ] **T1.1** (e5m) Bad — Test: `pytest -q`\n  - Chạm: `src/b.py`\n  - Ca góc hiểm & Assert:\n    - Tiêu chí: `assert 1 == 1`\n## Protected Operations\n- `mcp:*` — Wildcard\n- `mcp:<server>::tool` — Placeholder\n- `git:push-force` — Tier 1\n",
+        );
+        let (rc_bad, errs_bad) = check_all(&bad_plan.to_string_lossy(), None, Some(&spec.to_string_lossy()), &tmp);
+        assert_eq!(rc_bad, 1);
+        let joined = errs_bad.join("\n");
+        assert!(joined.contains("[R15]"), "missing R15 gate: {}", joined);
+        assert!(joined.contains("§2b"), "missing §2b scope gate: {}", joined);
+        assert!(joined.contains("mcp:*") && joined.contains("<server>") && joined.contains("push-force"), "missing protected ops syntax gate: {}", joined);
+        assert!(joined.contains("0 verification entries") && joined.contains("missing a `Spec:` link"), "missing 0-ledger/Spec link gate: {}", joined);
         let _ = fs::remove_dir_all(&tmp);
     }
 }
