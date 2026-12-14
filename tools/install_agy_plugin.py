@@ -511,6 +511,76 @@ def _clean_legacy_gemini_md(src: Path, gemini_md: Path | None) -> bool:
     return cleaned
 
 
+def _import_devtool_mcp(src: Path):
+    """Import tdq_devtool_mcp from repo scripts or compiled plugin scripts."""
+    for cand in (str(ROOT_DIR / "scripts"), str(Path(src) / "scripts")):
+        if cand not in sys.path and os.path.isdir(cand):
+            sys.path.insert(0, cand)
+    import tdq_devtool_mcp
+
+    return tdq_devtool_mcp
+
+
+def _apply_full_mcp_live(devtool_mod, mode: str, sec_warn: str) -> tuple[int, dict]:
+    """Run live user-level Chrome DevTools MCP sync and return `(rc, receipt)`."""
+    cfg_res = devtool_mod.sync_chrome_devtools_config(workspace_mode=mode)
+    mcp_res = devtool_mod.sync_user_gemini_mcp(workspace_mode=mode, enable_memory_debugging=True)
+    cli_res = devtool_mod.sync_agy_cli_trusted_workspaces()
+    lock_res = devtool_mod.clean_stale_chrome_locks()
+    ok = all(bool(item.get("ok")) for item in (cfg_res, mcp_res, cli_res, lock_res))
+    warn = str(cfg_res.get("security_warning") or sec_warn)
+    if warn:
+        _log(warn)
+    _log(f"full chrome-devtools MCP sync ok={ok} mode={mode}")
+    return (0 if ok else 1), {
+        "enabled": True,
+        "configured": ok,
+        "skipped": False,
+        "workspace_mode": mode,
+        "dry_run": False,
+        "security_warning": warn,
+        "chrome_devtools_config": cfg_res,
+        "user_gemini_mcp": mcp_res,
+        "agy_cli_trusted_workspaces": cli_res,
+        "stale_locks": lock_res,
+        "reason": "configured" if ok else "sync_failed",
+    }
+
+
+def _handle_full_mcp(
+    src: Path,
+    with_full_mcp: bool,
+    skip_full_mcp: bool,
+    workspace_mode: str,
+    dry_run: bool,
+) -> tuple[int, dict]:
+    """Probe or apply opt-in user-level full Chrome DevTools MCP setup."""
+    if skip_full_mcp:
+        _log("Full Chrome DevTools MCP check skipped (--skip-full-mcp)")
+        return 0, {
+            "enabled": False, "configured": False, "skipped": True,
+            "workspace_mode": workspace_mode, "dry_run": dry_run,
+            "security_warning": "", "reason": "skip_full_mcp",
+        }
+    if not with_full_mcp:
+        return 0, {
+            "enabled": False, "configured": False, "skipped": False,
+            "workspace_mode": workspace_mode, "dry_run": dry_run,
+            "would_configure": False, "security_warning": "", "reason": "opt_in_required",
+        }
+    devtool_mod = _import_devtool_mcp(src)
+    sec_warn = devtool_mod.ALL_DRIVES_SECURITY_WARNING if workspace_mode == "all_drives" else ""
+    if dry_run or os.environ.get("TDQ_KHONG_CHAM_MAY", "").strip() == "1":
+        _log(f"dry-run full chrome-devtools MCP setup mode={workspace_mode}")
+        return 0, {
+            "enabled": True, "configured": False, "skipped": False,
+            "workspace_mode": workspace_mode, "dry_run": True,
+            "would_configure": True, "security_warning": sec_warn,
+            "reason": "dry_run_with_full_mcp",
+        }
+    return _apply_full_mcp_live(devtool_mod, workspace_mode, sec_warn)
+
+
 def parse_args(argv=None) -> argparse.Namespace:
     """Parse CLI arguments for the Antigravity native plugin installer."""
     ap = argparse.ArgumentParser(
@@ -526,6 +596,13 @@ def parse_args(argv=None) -> argparse.Namespace:
     ap.add_argument("--with-caveman", action="store_true")
     ap.add_argument("--without-caveman", action="store_true")
     ap.add_argument("--skip-caveman", action="store_true")
+    ap.add_argument("--with-full-mcp", action="store_true")
+    ap.add_argument("--skip-full-mcp", action="store_true")
+    ap.add_argument(
+        "--chrome-workspace-mode",
+        choices=("all_drives", "safe_drives_plus_cwd", "scoped", "cwd"),
+        default="all_drives",
+    )
     ap.add_argument("--backup", action="store_true")
     return ap.parse_args(argv)
 
@@ -543,6 +620,13 @@ def _run_dry_run(args: argparse.Namespace, python_probe: dict) -> int:
         args.skip_caveman,
         dry_run=True,
     )
+    full_rc, full_status = _handle_full_mcp(
+        args.src,
+        getattr(args, "with_full_mcp", False),
+        getattr(args, "skip_full_mcp", False),
+        getattr(args, "chrome_workspace_mode", "all_drives"),
+        dry_run=True,
+    )
     print(json.dumps({
         "dry_run": True,
         "src": str(args.src),
@@ -550,12 +634,29 @@ def _run_dry_run(args: argparse.Namespace, python_probe: dict) -> int:
         "python_probe": python_probe,
         "rtk": rtk_status,
         "caveman": caveman_status,
+        "full_mcp": full_status,
     }))
-    return rtk_rc or caveman_rc
+    return rtk_rc or caveman_rc or full_rc
+
+
+def _run_post_copy_addons(args: argparse.Namespace) -> tuple[int, dict, dict, dict]:
+    """Run Caveman, RTK, and optional full Chrome DevTools MCP handlers."""
+    caveman_rc, caveman_status = _handle_caveman(
+        args.src, args.target, args.with_caveman, args.without_caveman, args.skip_caveman, dry_run=False
+    )
+    rtk_rc, rtk_status = _handle_rtk(args.src, args.with_rtk, args.skip_rtk, dry_run=False)
+    full_rc, full_status = _handle_full_mcp(
+        args.src,
+        getattr(args, "with_full_mcp", False),
+        getattr(args, "skip_full_mcp", False),
+        getattr(args, "chrome_workspace_mode", "all_drives"),
+        dry_run=False,
+    )
+    return (rtk_rc or caveman_rc or full_rc), rtk_status, caveman_status, full_status
 
 
 def main(argv=None) -> int:
-    """Install plugin and print JSON status including optional RTK & Caveman."""
+    """Install plugin and print JSON status including optional RTK, Caveman & Full MCP."""
     args = parse_args(argv)
     if not (args.src / "plugin.json").is_file():
         raise SystemExit(
@@ -571,22 +672,8 @@ def main(argv=None) -> int:
     backup_path = backup_plugin_dir(args.target) if should_backup else None
     files_copied = _copy_plugin(args.src, args.target)
     gemini_md_cleaned = _clean_legacy_gemini_md(args.src, args.gemini_md)
-    mcp_res = (
-        _sync_local_mcp(args.target)
-        if args.sync_local_mcp
-        else {"synced_servers": []}
-    )
-    caveman_rc, caveman_status = _handle_caveman(
-        args.src,
-        args.target,
-        args.with_caveman,
-        args.without_caveman,
-        args.skip_caveman,
-        dry_run=False,
-    )
-    rtk_rc, rtk_status = _handle_rtk(
-        args.src, args.with_rtk, args.skip_rtk, dry_run=False
-    )
+    mcp_res = _sync_local_mcp(args.target) if args.sync_local_mcp else {"synced_servers": []}
+    addon_rc, rtk_status, caveman_status, full_status = _run_post_copy_addons(args)
     payload = {
         "installed_to": str(args.target),
         "files": files_copied,
@@ -595,11 +682,12 @@ def main(argv=None) -> int:
         "python_probe": python_probe,
         "rtk": rtk_status,
         "caveman": caveman_status,
+        "full_mcp": full_status,
     }
     if backup_path is not None:
         payload["backup_path"] = str(backup_path)
     print(json.dumps(payload))
-    return rtk_rc or caveman_rc
+    return addon_rc
 
 
 if __name__ == "__main__":

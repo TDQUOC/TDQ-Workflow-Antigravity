@@ -46,6 +46,13 @@ struct ServeMount {
     proxy_prefix: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct WindowsPathMount {
+    host: String,
+    mount: String,
+    path: String,
+}
+
 #[derive(Debug, Serialize)]
 struct StatusPayload {
     ok: bool,
@@ -59,6 +66,8 @@ struct StatusPayload {
     resolved_host: String,
     resolved_source: String,
     repo_root: String,
+    windows_path_mounts: Vec<WindowsPathMount>,
+    proxy_hint: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -543,17 +552,62 @@ fn terminate_pid(pid: i64) -> bool {
     terminate_process_tree(pid_u32, Duration::from_millis(250))
 }
 
+fn has_active_prefix_field(obj: &Map<String, Value>) -> bool {
+    match obj.get("prefix") {
+        None | Some(Value::Null) => false,
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(_) => true,
+    }
+}
+
+fn normalize_valid_prefix(raw: &str) -> String {
+    let cleaned = raw.trim();
+    if !cleaned.starts_with('/') || cleaned.chars().any(|c| matches!(c, '\\' | '\0' | ':' | '?' | '#' | '%')) {
+        return String::new();
+    }
+    let trimmed = cleaned.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let segs: Vec<&str> = trimmed.trim_start_matches('/').split('/').collect();
+    let bad = segs.is_empty()
+        || segs.iter().any(|seg| {
+            let lower = seg.to_ascii_lowercase();
+            matches!(lower.as_str(), "" | "." | ".." | ".tdq-runtime" | ".git")
+        });
+    if bad {
+        String::new()
+    } else {
+        format!("/{}", segs.join("/"))
+    }
+}
+
+fn extract_active_prefix(state: Option<&Map<String, Value>>, health: Option<&Map<String, Value>>) -> String {
+    for src in [health, state].into_iter().flatten() {
+        if let Some(raw) = src.get("prefix").and_then(|v| v.as_str()) {
+            let norm = normalize_valid_prefix(raw);
+            if !norm.is_empty() {
+                return norm;
+            }
+        }
+    }
+    String::new()
+}
+
 fn try_reuse_running(root: &Path, state: Option<&Map<String, Value>>, target_host: &str, source: &str) -> Option<EnsurePayload> {
     let st = state?;
     let (Some(saved_host), Some(saved_port), saved_pid, _) = state_host_port_pid(st) else {
         return None;
     };
-    if saved_host != target_host {
+    if saved_host != target_host || has_active_prefix_field(st) {
         return None;
     }
     let health = probe_health(&saved_host, saved_port)?;
     let h_root = health.get("repo_root").and_then(|v| v.as_str()).unwrap_or("");
     let h_host = health.get("host").and_then(|v| v.as_str()).unwrap_or("");
+    if has_active_prefix_field(&health) {
+        return None;
+    }
     if !same_repo_root(h_root, root) || h_host != target_host {
         return None;
     }
@@ -577,10 +631,14 @@ fn compute_status(root: &Path) -> Result<StatusPayload, String> {
         .map(state_host_port_pid)
         .unwrap_or((None, None, None, None));
     let mut alive = false;
+    let mut active_prefix = String::new();
     if let (Some(ref h), Some(p)) = (&saved_host, saved_port) {
         if let Some(health) = probe_health(h, p) {
             let h_root = health.get("repo_root").and_then(|v| v.as_str()).unwrap_or("");
-            alive = same_repo_root(h_root, root);
+            if same_repo_root(h_root, root) {
+                alive = true;
+                active_prefix = extract_active_prefix(state.as_ref(), Some(&health));
+            }
         }
     }
     let host = if alive { saved_host.clone().unwrap_or_else(|| res_host.clone()) } else { res_host.clone() };
@@ -590,11 +648,14 @@ fn compute_status(root: &Path) -> Result<StatusPayload, String> {
         res_src.to_string()
     };
     let base_url = if alive {
-        saved_port.map(|p| format!("http://{}:{}", host, p))
+        saved_port.map(|p| format!("http://{}:{}{}", host, p, active_prefix))
     } else {
         None
     };
     let host_matches = alive && saved_host.as_deref() == Some(res_host.as_str());
+    let hint_port = if alive { saved_port.unwrap_or(DEFAULT_PORT_START) } else { DEFAULT_PORT_START };
+    let path_mounts = detect_windows_tailscale_path_mounts();
+    let proxy_hint = build_windows_proxy_hint(&path_mounts, hint_port);
     Ok(StatusPayload {
         ok: true,
         running: alive,
@@ -607,6 +668,8 @@ fn compute_status(root: &Path) -> Result<StatusPayload, String> {
         resolved_host: res_host,
         resolved_source: res_src.to_string(),
         repo_root: root.to_string_lossy().into_owned(),
+        windows_path_mounts: path_mounts,
+        proxy_hint,
     })
 }
 
@@ -857,6 +920,61 @@ fn parse_tailscale_serve_mounts_json(raw_json: &str, base_port: u16) -> Vec<Serv
         }
     }
     mounts
+}
+
+fn parse_windows_path_mounts_json(raw_json: &str) -> Vec<WindowsPathMount> {
+    let Ok(Value::Object(root)) = serde_json::from_str::<Value>(raw_json) else {
+        return Vec::new();
+    };
+    let Some(web_map) = root.get("Web").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut mounts = Vec::new();
+    for (web_host, web_cfg) in web_map {
+        let Some(handlers) = web_cfg.get("Handlers").and_then(Value::as_object) else { continue };
+        for (mount_key, handler_cfg) in handlers {
+            if handler_cfg.get("Proxy").and_then(Value::as_str).is_some() {
+                continue;
+            }
+            let raw_path = handler_cfg
+                .get("Path")
+                .or_else(|| handler_cfg.get("File"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let Some(path_str) = raw_path else { continue };
+            let clean = mount_key.trim().trim_matches('/');
+            let mount_norm = if clean.is_empty() { "/".to_string() } else { format!("/{}", clean) };
+            mounts.push(WindowsPathMount {
+                host: web_host.clone(),
+                mount: mount_norm,
+                path: path_str.to_string(),
+            });
+        }
+    }
+    mounts.sort_by(|a, b| (&a.host, &a.mount, &a.path).cmp(&(&b.host, &b.mount, &b.path)));
+    mounts
+}
+
+fn detect_windows_tailscale_path_mounts() -> Vec<WindowsPathMount> {
+    let Some(exe) = find_tailscale_exe() else { return Vec::new(); };
+    let Some(stdout) = run_tailscale_cmd(&exe, &["serve", "status", "--json"]) else {
+        return Vec::new();
+    };
+    parse_windows_path_mounts_json(&stdout)
+}
+
+fn build_windows_proxy_hint(mounts: &[WindowsPathMount], port: u16) -> Option<String> {
+    let first = mounts.first()?;
+    let prefix_arg = if first.mount == "/" {
+        String::new()
+    } else {
+        format!(" --prefix {}", first.mount)
+    };
+    Some(format!(
+        "Windows Tailscale Path mount {} requires Admin UAC (401 Unauthorized); serve locally over HTTP loopback instead: python3 scripts/tdq_doc_server.py serve --host 127.0.0.1 --port {}{} --root \"{}\" && tailscale serve --bg --set-path {} http://127.0.0.1:{}",
+        first.mount, port, prefix_arg, first.path, first.mount, port
+    ))
 }
 
 fn detect_tailscale_serve_mounts(base_url: &str) -> Vec<ServeMount> {
@@ -1217,6 +1335,84 @@ mod tests {
 
         remove_state_files(&tmp);
         assert!(read_state(&tmp).is_none());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_detect_windows_tailscale_path_mounts_and_proxy_hint() {
+        let serve_json = r#"{
+            "TCP": { "443": { "HTTPS": true } },
+            "Web": {
+                "unity-pc-rtx3060.tail99896.ts.net:443": {
+                    "Handlers": {
+                        "/vlog": { "Path": "E:\\Dịch thuật & Speech\\VTranslateDataLog" },
+                        "/": { "Proxy": "http://127.0.0.1:9109" }
+                    }
+                }
+            }
+        }"#;
+        let mounts = parse_windows_path_mounts_json(serve_json);
+        assert_eq!(mounts.len(), 1);
+        assert_eq!(mounts[0].host, "unity-pc-rtx3060.tail99896.ts.net:443");
+        assert_eq!(mounts[0].mount, "/vlog");
+        assert_eq!(mounts[0].path, "E:\\Dịch thuật & Speech\\VTranslateDataLog");
+        let hint = build_windows_proxy_hint(&mounts, 18475).unwrap();
+        assert!(hint.contains("127.0.0.1:18475"));
+        assert!(hint.contains("--prefix /vlog"));
+
+        let root_json = r#"{ "Web": { "box.ts.net:443": { "Handlers": { "/": { "Path": "E:\\Logs" } } } } }"#;
+        let root_mounts = parse_windows_path_mounts_json(root_json);
+        let root_hint = build_windows_proxy_hint(&root_mounts, 18475).unwrap();
+        assert!(!root_hint.contains("--prefix"));
+        assert!(root_hint.contains("--set-path / http://127.0.0.1:18475"));
+    }
+
+    #[test]
+    fn test_try_reuse_running_rejects_prefix_and_status_preserves_prefix() {
+        let tmp = env::temp_dir().join(format!("tdq_doc_prefix_parity_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let root_canon = fs::canonicalize(&tmp).unwrap_or_else(|_| tmp.clone());
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let body = serde_json::json!({
+            "ok": true,
+            "repo_root": root_canon.to_string_lossy(),
+            "host": "127.0.0.1",
+            "pid": 42424,
+            "prefix": "/vlog",
+        })
+        .to_string();
+        let handle = thread::spawn(move || {
+            for _ in 0..3 {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    let mut buf = [0u8; 512];
+                    let _ = stream.read(&mut buf);
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                }
+            }
+        });
+
+        // 1) State with prefix rejects reuse before probing; health with prefix rejects reuse too
+        let state_with_prefix = serde_json::json!({"host": "127.0.0.1", "port": port, "pid": 42424, "prefix": "/vlog"});
+        assert!(try_reuse_running(&root_canon, state_with_prefix.as_object(), "127.0.0.1", "loopback").is_none());
+
+        let state_no_prefix = serde_json::json!({"host": "127.0.0.1", "port": port, "pid": 42424});
+        assert!(try_reuse_running(&root_canon, state_no_prefix.as_object(), "127.0.0.1", "loopback").is_none());
+
+        // 2) compute_status appends active /vlog prefix to base_url
+        write_doc_state_atomic(&root_canon, &state_with_prefix).unwrap();
+        let st = compute_status(&root_canon).unwrap();
+        assert_eq!(st.base_url.as_deref(), Some(format!("http://127.0.0.1:{}/vlog", port).as_str()));
+
+        let _ = TcpStream::connect(("127.0.0.1", port));
+        let _ = handle.join();
         let _ = fs::remove_dir_all(&tmp);
     }
 }

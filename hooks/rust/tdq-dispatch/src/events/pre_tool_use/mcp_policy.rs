@@ -15,7 +15,8 @@ pub(crate) static EMBEDDED_MCP_POLICY_JSON: &str =
 
 
 pub(super) const DESTRUCTIVE_VERBS: &[&str] = &[
-    "delete", "remove", "drop", "destroy", "exec", "execute", "run", "push", "deploy", "reset",
+    "delete", "remove", "drop", "destroy", "purge", "truncate", "wipe", "exec", "execute", "run",
+    "push", "deploy", "reset",
 ];
 
 

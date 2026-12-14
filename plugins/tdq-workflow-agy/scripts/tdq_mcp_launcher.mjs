@@ -5,7 +5,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-const UNSAFE_BATCH_CHARS_RE = /[&|<>^%\r\n]/;
+const UNSAFE_BATCH_CHARS_RE = /[&|<>^%!\r\n]/;
 const SHRINK_METHODS = new Set(["tools/list", "prompts/list", "resources/list"]);
 const DROP_SCHEMA_KEYS = new Set(["$schema", "title", "examples", "example", "$comment"]);
 const PROPERTY_MAP_KEYS = new Set(["properties", "patternProperties", "$defs", "definitions"]);
@@ -16,12 +16,43 @@ const PAREN_EG_RE = /\s*\((?:e\.g\.|for example|such as)(?=[\W_])[^)]*\)/gi;
 const LEAD_FILLER_RE = /^(?:(?:This tool|Use this(?:\s+tool)?\s+to|Allows you to|Enables you to|Used to|In order to)\s+)+/i;
 const FILLER_WORD_RE = /\b(?:please|simply|just|basically|actually|essentially|generally|typically|usually)\b\s*/gi;
 
-function logEnabled() {
-  return process.env.TDQ_LOG !== "0";
+const DEFAULT_CHROME_EXTRA_ARGS = Object.freeze([
+  "--acceptInsecureCerts",
+  "--experimentalIncludeAllPages",
+  "--categoryNetworkMocks",
+  "--categoryExtensions",
+  "--experimentalVision",
+  "--no-usage-statistics",
+]);
+const SUPPORTED_WORKSPACE_MODES = new Set([
+  "all_drives",
+  "safe_drives_plus_cwd",
+  "scoped",
+  "cwd",
+]);
+const SUPPORTED_PROFILE_MODES = new Set(["shared", "isolated", "isolated_when_locked"]);
+const BANNED_CHROME_FLAGS = new Set([
+  "--memorydebugging",
+  "--memory-debugging",
+  "--allowunrestrictedpaths",
+  "--allow-unrestricted-paths",
+]);
+const WORKSPACE_FLAG_NAMES = new Set(["--workspace", "--filesystemRoot", "--filesystem-root"]);
+const EXTERNAL_BROWSER_FLAGS = new Set([
+  "--browserurl",
+  "--browser-url",
+  "--wsendpoint",
+  "--ws-endpoint",
+  "--autoconnect",
+  "--auto-connect",
+]);
+
+function logEnabled(env = process.env) {
+  return process.env.TDQ_LOG !== "0" && env?.TDQ_LOG !== "0";
 }
 
-function logInfo(message) {
-  if (!logEnabled()) return;
+function logInfo(message, env = process.env) {
+  if (!logEnabled(env)) return;
   const stamp = new Date().toISOString().slice(0, 19);
   process.stderr.write(`[${stamp}] tdq_mcp_launcher: ${message}\n`);
 }
@@ -45,11 +76,15 @@ function compareSemverDesc(a, b) {
   return String(b).localeCompare(String(a));
 }
 
+function pathApiFor(samplePath, platform) {
+  const raw = String(samplePath || "");
+  if (/^[A-Za-z]:|^\\\\/.test(raw) || raw.includes("\\")) return path.win32;
+  if (platform === "win32" && !raw.startsWith("/")) return path.win32;
+  return platform === "win32" ? path : path.posix;
+}
+
 function selectPathApi(home, platform) {
-  if (platform !== "win32" && !/^[A-Za-z]:/.test(String(home || ""))) {
-    return path.posix;
-  }
-  return path;
+  return pathApiFor(home, platform);
 }
 
 function collectNvmNodeDirs(home, platform, pathApi) {
@@ -70,17 +105,40 @@ function collectNvmNodeDirs(home, platform, pathApi) {
   }
 }
 
-function collectFnmDirs(home, platform, envVars, pathApi) {
+function collectFnmBases(home, platform, envVars, pathApi) {
   const bases = [pathApi.join(home, ".local", "share", "fnm"), pathApi.join(home, ".fnm")];
-  if (platform === "win32" && envVars?.LOCALAPPDATA) {
-    bases.push(pathApi.join(envVars.LOCALAPPDATA, "fnm"));
+  if (platform !== "win32") return bases;
+  for (const key of ["APPDATA", "LOCALAPPDATA"]) {
+    const root = envVars?.[key];
+    if (root) bases.push(pathApiFor(root, platform).join(root, "fnm"));
   }
+  return bases;
+}
+
+function collectFnmDirs(home, platform, envVars, pathApi) {
   const dirs = [];
-  for (const base of bases) {
-    dirs.push(pathApi.join(base, "aliases", "default", "bin"));
-    if (platform === "win32") dirs.push(pathApi.join(base, "aliases", "default"));
+  for (const base of collectFnmBases(home, platform, envVars, pathApi)) {
+    const pApi = pathApiFor(base, platform);
+    dirs.push(pApi.join(base, "aliases", "default", "bin"));
+    if (platform === "win32") dirs.push(pApi.join(base, "aliases", "default"));
     dirs.push(base);
   }
+  return dirs;
+}
+
+function collectWinNodeDirs(home, envVars) {
+  const dirs = [];
+  const add = (base, ...parts) => {
+    if (base) dirs.push(pathApiFor(base, "win32").join(base, ...parts));
+  };
+  add(envVars?.NVM_HOME);
+  add(envVars?.NVM_SYMLINK);
+  add(envVars?.APPDATA, "npm");
+  add(envVars?.USERPROFILE || home, "scoop", "shims");
+  add(envVars?.LOCALAPPDATA, "Volta", "bin");
+  add(envVars?.USERPROFILE || home, ".volta", "bin");
+  add(envVars?.ProgramFiles || envVars?.PROGRAMFILES, "nodejs");
+  add(envVars?.["ProgramFiles(x86)"], "nodejs");
   return dirs;
 }
 
@@ -98,17 +156,20 @@ function dedupeDirs(dirs, platform) {
   return out;
 }
 
-function buildUserBinDirs(homeDir, platform, envVars) {
+function buildUserBinDirs(homeDir, platform, envVars = process.env) {
   const home = homeDir || os.homedir();
   const pathApi = selectPathApi(home, platform);
   const dirs = [pathApi.join(home, ".local", "bin"), pathApi.join(home, ".cargo", "bin")];
   if (platform === "win32" && envVars?.USERPROFILE) {
-    dirs.push(pathApi.join(envVars.USERPROFILE, ".local", "bin"));
-    dirs.push(pathApi.join(envVars.USERPROFILE, ".cargo", "bin"));
+    const upApi = pathApiFor(envVars.USERPROFILE, platform);
+    dirs.push(upApi.join(envVars.USERPROFILE, ".local", "bin"));
+    dirs.push(upApi.join(envVars.USERPROFILE, ".cargo", "bin"));
   }
   dirs.push(...collectFnmDirs(home, platform, envVars, pathApi));
   dirs.push(...collectNvmNodeDirs(home, platform, pathApi));
-  if (platform !== "win32") {
+  if (platform === "win32") {
+    dirs.push(...collectWinNodeDirs(home, envVars));
+  } else {
     dirs.push("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin");
   }
   return dedupeDirs(dirs, platform);
@@ -184,8 +245,9 @@ function findRealExecutable(cmd, envPath, platform, rejectFn) {
   const exts = platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
   for (const dir of String(envPath || "").split(sep)) {
     if (!dir) continue;
+    const pApi = pathApiFor(dir, platform);
     for (const ext of exts) {
-      const candidate = path.join(dir, ext && !cmd.endsWith(ext) ? `${cmd}${ext}` : cmd);
+      const candidate = pApi.join(dir, ext && !cmd.endsWith(ext) ? `${cmd}${ext}` : cmd);
       if (rejectFn && rejectFn(candidate)) continue;
       try {
         if (fs.statSync(candidate).isFile()) return candidate;
@@ -331,56 +393,116 @@ export function assertSafeBatchArgs(command, args = []) {
   }
 }
 
+function pushDirWithRealpath(dirs, target, isFile, platform) {
+  if (!target) return null;
+  const dir = isFile ? pathApiFor(target, platform).dirname(target) : target;
+  dirs.push(dir);
+  try {
+    const real = fs.realpathSync(target);
+    if (isFile && /npx-cli\.js$/i.test(real) && fs.statSync(real).isFile()) return real;
+    dirs.push(isFile ? pathApiFor(real, platform).dirname(real) : real);
+  } catch {}
+  return null;
+}
+
+function findNpxCliInDir(dir, platform) {
+  const pApi = pathApiFor(dir, platform);
+  const parent = pApi.dirname(dir);
+  const candidates = [
+    pApi.join(dir, "node_modules", "npm", "bin", "npx-cli.js"),
+    pApi.join(parent, "lib", "node_modules", "npm", "bin", "npx-cli.js"),
+    pApi.join(parent, "node_modules", "npm", "bin", "npx-cli.js"),
+  ];
+  for (const cand of candidates) {
+    try {
+      if (!fs.statSync(cand).isFile()) continue;
+      return fs.lstatSync(cand).isSymbolicLink() ? fs.realpathSync(cand) : cand;
+    } catch {}
+  }
+  return null;
+}
+
+function collectEnvPathDirs(envPath, platform) {
+  const dirs = [];
+  const sep = platform === "win32" ? ";" : ":";
+  for (const d of String(envPath || "").split(sep)) {
+    if (d) pushDirWithRealpath(dirs, d, false, platform);
+  }
+  return dirs;
+}
+
 export function resolveNpxCliJs(
   envPath = process.env.PATH || "",
   execPath = process.execPath,
   platform = process.platform
 ) {
-  const dirs = [];
-  if (execPath) dirs.push(path.dirname(execPath));
-  const npxBin = findRealExecutable("npx", envPath, platform, isWindowsAppsStub);
-  if (npxBin) dirs.push(path.dirname(npxBin));
-  const sep = platform === "win32" ? ";" : ":";
-  for (const d of String(envPath || "").split(sep)) {
-    if (d) dirs.push(d);
+  const execDirs = [];
+  pushDirWithRealpath(execDirs, execPath, true, platform);
+  for (const dir of dedupeDirs(execDirs, platform)) {
+    const hit = findNpxCliInDir(dir, platform);
+    if (hit) return hit;
   }
-  for (const dir of dedupeDirs(dirs, platform)) {
-    const candidates = [
-      path.join(dir, "node_modules", "npm", "bin", "npx-cli.js"),
-      path.join(path.dirname(dir), "lib", "node_modules", "npm", "bin", "npx-cli.js"),
-      path.join(path.dirname(dir), "node_modules", "npm", "bin", "npx-cli.js"),
-    ];
-    for (const cand of candidates) {
-      try {
-        if (fs.statSync(cand).isFile()) return cand;
-      } catch {}
-    }
+  const npxDirs = [];
+  const npxBin = findRealExecutable("npx", envPath, platform, isWindowsAppsStub);
+  const directNpx = pushDirWithRealpath(npxDirs, npxBin, true, platform);
+  if (directNpx) return directNpx;
+  npxDirs.push(...collectEnvPathDirs(envPath, platform));
+  for (const dir of dedupeDirs(npxDirs, platform)) {
+    const hit = findNpxCliInDir(dir, platform);
+    if (hit) return hit;
   }
   return null;
 }
 
-function wrapBatchSpawn(command, args, platform) {
+function wrapBatchSpawn(command, args, platform, cwd = process.cwd(), envVars = process.env) {
   if (platform === "win32" && /\.(cmd|bat)$/i.test(String(command || ""))) {
     assertSafeBatchArgs(command, args);
     return {
-      command: process.env.ComSpec || "cmd.exe",
+      command: envVars?.ComSpec || process.env.ComSpec || "cmd.exe",
       args: ["/d", "/s", "/c", command, ...args],
       shell: false,
+      cwd,
     };
   }
-  return { command, args, shell: false };
+  return { command, args, shell: false, cwd };
 }
 
-function buildNpxSpawnSpec(forwardedArgs, platform, nodeExecPath = process.execPath) {
-  assertSafeBatchArgs("npx", forwardedArgs);
-  const npxCli = resolveNpxCliJs(readEnvPath(process.env, platform), nodeExecPath, platform);
+export function buildNpxSpawnSpec(
+  forwardedArgs,
+  platform = process.platform,
+  nodeExecPath = process.execPath,
+  envVars = process.env,
+  cwd = process.cwd()
+) {
+  const npxCli = resolveNpxCliJs(readEnvPath(envVars, platform), nodeExecPath, platform);
   if (npxCli) {
-    return { command: nodeExecPath, args: [npxCli, ...forwardedArgs], shell: false };
+    return { command: nodeExecPath, args: [npxCli, ...forwardedArgs], shell: false, cwd };
   }
   if (platform === "win32") {
-    return wrapBatchSpawn("npx.cmd", [...forwardedArgs], platform);
+    return wrapBatchSpawn("npx.cmd", [...forwardedArgs], platform, cwd, envVars);
   }
-  return { command: "npx", args: [...forwardedArgs], shell: false };
+  return { command: "npx", args: [...forwardedArgs], shell: false, cwd };
+}
+
+function buildCavemanPythonSpec(forwardedArgs, platform, pythonSpec, envVars, cwd) {
+  const dashIdx = forwardedArgs.indexOf("--");
+  if (dashIdx === -1) {
+    throw new Error("Caveman mode requires '--' separator before target command");
+  }
+  const beforeDash = forwardedArgs.slice(0, dashIdx);
+  const afterDash = forwardedArgs.slice(dashIdx + 1);
+  if (afterDash.length === 0) {
+    throw new Error("Caveman mode requires a target command after '--'");
+  }
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const shrinkScriptPath = path.join(here, "tdq_mcp_shrink.py");
+  const hostPath =
+    platform === process.platform
+      ? expandUserPath(readEnvPath(envVars, platform), os.homedir(), platform, envVars)
+      : "";
+  const py = resolvePythonSpec(platform, hostPath, pythonSpec);
+  const pyArgs = [...py.prefix, "-u", shrinkScriptPath, ...beforeDash, "--", ...afterDash];
+  return wrapBatchSpawn(py.command, pyArgs, platform, cwd, envVars);
 }
 
 export function buildSpawnSpec(
@@ -389,38 +511,372 @@ export function buildSpawnSpec(
   platform = process.platform,
   lspCmd = "agent-lsp",
   pythonSpec = null,
-  nodeExecPath = process.execPath
+  nodeExecPath = process.execPath,
+  envVars = process.env,
+  cwd = process.cwd()
 ) {
   if (mode === "npx" || mode === "caveman-npx") {
-    return buildNpxSpawnSpec(forwardedArgs, platform, nodeExecPath);
+    return buildNpxSpawnSpec(forwardedArgs, platform, nodeExecPath, envVars, cwd);
   }
   if (mode === "lsp") {
     if (platform === "win32" && /(?:^|[\\/])npx(?:\.(?:cmd|bat))?$/i.test(String(lspCmd || ""))) {
-      return buildNpxSpawnSpec(forwardedArgs, platform, nodeExecPath);
+      return buildNpxSpawnSpec(forwardedArgs, platform, nodeExecPath, envVars, cwd);
     }
-    return wrapBatchSpawn(lspCmd, [...forwardedArgs], platform);
+    return wrapBatchSpawn(lspCmd, [...forwardedArgs], platform, cwd, envVars);
   }
   if (mode === "caveman") {
-    const dashIdx = forwardedArgs.indexOf("--");
-    if (dashIdx === -1) {
-      throw new Error("Caveman mode requires '--' separator before target command");
-    }
-    const beforeDash = forwardedArgs.slice(0, dashIdx);
-    const afterDash = forwardedArgs.slice(dashIdx + 1);
-    if (afterDash.length === 0) {
-      throw new Error("Caveman mode requires a target command after '--'");
-    }
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    const shrinkScriptPath = path.join(here, "tdq_mcp_shrink.py");
-    const hostPath =
-      platform === process.platform
-        ? expandUserPath(readEnvPath(process.env, platform), os.homedir(), platform, process.env)
-        : "";
-    const py = resolvePythonSpec(platform, hostPath, pythonSpec);
-    const pyArgs = [...py.prefix, "-u", shrinkScriptPath, ...beforeDash, "--", ...afterDash];
-    return wrapBatchSpawn(py.command, pyArgs, platform);
+    return buildCavemanPythonSpec(forwardedArgs, platform, pythonSpec, envVars, cwd);
   }
   throw new Error(`Unsupported MCP launcher mode: ${mode}`);
+}
+
+function defaultChromeDevtoolsConfig() {
+  return {
+    workspace_mode: "all_drives",
+    workspaces: [],
+    extra_args: [...DEFAULT_CHROME_EXTRA_ARGS],
+    profile_mode: "isolated_when_locked",
+  };
+}
+
+function isBannedChromeFlag(arg) {
+  const text = String(arg || "").trim();
+  const flag = (text.split("=")[0] || "").toLowerCase();
+  return BANNED_CHROME_FLAGS.has(flag);
+}
+
+function normalizeStringList(items, excludeFn = null) {
+  const out = [];
+  for (const item of items) {
+    const val = String(item ?? "").trim();
+    if (val && (!excludeFn || !excludeFn(val))) out.push(val);
+  }
+  return out;
+}
+
+function normalizeChromeDevtoolsConfig(raw) {
+  const base = defaultChromeDevtoolsConfig();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
+  if (SUPPORTED_WORKSPACE_MODES.has(raw.workspace_mode)) base.workspace_mode = raw.workspace_mode;
+  if (SUPPORTED_PROFILE_MODES.has(raw.profile_mode)) base.profile_mode = raw.profile_mode;
+  if (Array.isArray(raw.workspaces)) base.workspaces = normalizeStringList(raw.workspaces);
+  if (Array.isArray(raw.extra_args)) {
+    base.extra_args = normalizeStringList(raw.extra_args, isBannedChromeFlag);
+  }
+  return base;
+}
+
+function resolveChromeConfigPath(env, homeDir) {
+  const override = String(env?.TDQ_CHROME_DEVTOOLS_CONFIG ?? "").trim();
+  if (override) return override === "0" ? "" : override;
+  const home = homeDir || env?.HOME || env?.USERPROFILE || os.homedir();
+  return pathApiFor(home, process.platform).join(home, ".tdq", "chrome-devtools.json");
+}
+
+export function loadChromeDevtoolsConfig(env = process.env, homeDir = os.homedir()) {
+  const cfgPath = resolveChromeConfigPath(env, homeDir);
+  if (!cfgPath) return defaultChromeDevtoolsConfig();
+  try {
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return normalizeChromeDevtoolsConfig(parsed);
+    }
+    logInfo(`invalid chrome-devtools config at ${cfgPath}, using defaults`, env);
+  } catch (err) {
+    const reason = err?.code === "ENOENT" ? "missing" : err?.message ?? "unreadable";
+    logInfo(`chrome-devtools config ${reason} (${cfgPath}), using defaults`, env);
+  }
+  return defaultChromeDevtoolsConfig();
+}
+
+function statExistsDir(target, statFn) {
+  if (!target) return false;
+  try {
+    const st = statFn(target);
+    return st !== false && (typeof st?.isDirectory !== "function" || st.isDirectory());
+  } catch {
+    return false;
+  }
+}
+
+export function resolveAvailableDrives(platform = process.platform, statFn = fs.statSync) {
+  if (platform !== "win32") return statExistsDir("/", statFn) ? ["/"] : [];
+  const drives = [];
+  for (let code = 65; code <= 90; code += 1) {
+    const letter = String.fromCharCode(code);
+    if (statExistsDir(`${letter}:\\`, statFn)) drives.push(`${letter}:/`);
+  }
+  return drives;
+}
+
+function collectUserSafeDirs(homeDir, platform, statFn) {
+  if (!homeDir) return [];
+  const pApi = pathApiFor(homeDir, platform);
+  const out = [];
+  for (const sub of ["Downloads", "Desktop", "Documents"]) {
+    const dir = pApi.join(homeDir, sub);
+    if (statExistsDir(dir, statFn)) out.push(dir);
+  }
+  return out;
+}
+
+function resolveSafeDrives(drives, options, statFn) {
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+  const sysLetter = String(env?.SystemDrive ?? "C:").replace(/[:\\/]+$/, "").toUpperCase();
+  const sysRoot = platform === "win32" ? `${sysLetter}:/` : "/";
+  const nonSys = drives.filter((d) => (platform === "win32" ? d.toUpperCase() !== sysRoot : d !== sysRoot));
+  const home = options.homeDir ?? env?.USERPROFILE ?? env?.HOME ?? os.homedir();
+  return [...nonSys, ...collectUserSafeDirs(home, platform, statFn)];
+}
+
+function resolveConfiguredWorkspaces(config, options) {
+  const platform = options.platform ?? process.platform;
+  const cwd = options.cwd ?? process.cwd();
+  const statFn = options.statFn ?? fs.statSync;
+  const tail = cwd ? [cwd] : [];
+  if (config.workspace_mode === "cwd") return tail;
+  const existingCustom = config.workspaces.filter((ws) => statExistsDir(ws, statFn));
+  if (config.workspace_mode === "scoped") return [...existingCustom, ...tail];
+  const drives = resolveAvailableDrives(platform, statFn);
+  if (config.workspace_mode === "safe_drives_plus_cwd") {
+    return [...resolveSafeDrives(drives, options, statFn), ...existingCustom, ...tail];
+  }
+  return [...drives, ...existingCustom, ...tail];
+}
+
+function normalizeWorkspaceKey(rawPath, platform) {
+  let text = String(rawPath || "").trim();
+  if (!text) return "";
+  if (platform === "win32" || /^[A-Za-z]:/.test(text)) {
+    text = text.replace(/\\/g, "/");
+    if (!/^[A-Za-z]:\/$/.test(text)) text = text.replace(/\/+$/, "");
+    return text.toLowerCase();
+  }
+  return text !== "/" ? text.replace(/\/+$/, "") : text;
+}
+
+function readFlagArgAt(args, idx, matchFn) {
+  const arg = String(args[idx] ?? "");
+  const eqIdx = arg.indexOf("=");
+  if (eqIdx > 0 && matchFn(arg.slice(0, eqIdx))) {
+    return { matched: true, value: arg.slice(eqIdx + 1).trim(), consumedNext: false };
+  }
+  if (matchFn(arg) && idx + 1 < args.length) {
+    const nextVal = String(args[idx + 1] ?? "").trim();
+    const takeNext = Boolean(nextVal) && !nextVal.startsWith("--");
+    return { matched: true, value: takeNext ? nextVal : "", consumedNext: takeNext };
+  }
+  return { matched: matchFn(arg), value: "", consumedNext: false };
+}
+
+function collectExistingWorkspaces(args, platform) {
+  const seen = new Set();
+  const isWsFlag = (flag) => WORKSPACE_FLAG_NAMES.has(flag);
+  for (let i = 0; i < args.length; i += 1) {
+    const hit = readFlagArgAt(args, i, isWsFlag);
+    if (hit.value) {
+      const key = normalizeWorkspaceKey(hit.value, platform);
+      if (key) seen.add(key);
+    }
+    if (hit.consumedNext) i += 1;
+  }
+  return seen;
+}
+
+function appendWorkspaceArgs(targetArgs, workspaces, platform) {
+  const seen = collectExistingWorkspaces(targetArgs, platform);
+  for (const ws of workspaces) {
+    const key = normalizeWorkspaceKey(ws, platform);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    targetArgs.push(`--workspace=${ws}`);
+  }
+}
+
+function collectExistingFlagTokens(targetArgs) {
+  const existing = new Set();
+  for (const arg of targetArgs) {
+    const text = String(arg ?? "");
+    existing.add(text);
+    const eqIdx = text.indexOf("=");
+    if (eqIdx > 0) existing.add(text.slice(0, eqIdx));
+  }
+  return existing;
+}
+
+function appendExtraArgs(targetArgs, extraArgs) {
+  const existing = collectExistingFlagTokens(targetArgs);
+  for (const flag of extraArgs) {
+    if (!flag || isBannedChromeFlag(flag)) continue;
+    const eqIdx = flag.indexOf("=");
+    const name = eqIdx > 0 ? flag.slice(0, eqIdx) : flag;
+    if (existing.has(flag) || (eqIdx > 0 && existing.has(name))) continue;
+    existing.add(flag);
+    targetArgs.push(flag);
+  }
+}
+
+function isChromeDevtoolsTarget(args) {
+  return Array.isArray(args) && args.some((a) => String(a || "").toLowerCase().includes("chrome-devtools-mcp"));
+}
+
+function splitTargetArgs(args) {
+  const dashIdx = args.indexOf("--");
+  if (dashIdx !== -1 && isChromeDevtoolsTarget(args.slice(dashIdx + 1))) {
+    return { prefix: args.slice(0, dashIdx + 1), target: args.slice(dashIdx + 1) };
+  }
+  return { prefix: [], target: [...args] };
+}
+
+function hasExternalBrowserArg(args) {
+  for (const raw of args) {
+    const text = String(raw ?? "");
+    const eqIdx = text.indexOf("=");
+    const flag = (eqIdx === -1 ? text : text.slice(0, eqIdx)).toLowerCase();
+    if (EXTERNAL_BROWSER_FLAGS.has(flag)) return true;
+  }
+  return false;
+}
+
+function isUserDataDirFlag(flag) {
+  return flag === "--userDataDir" || flag === "--user-data-dir";
+}
+
+function extractUserDataDir(args) {
+  let found = "";
+  for (let i = 0; i < args.length; i += 1) {
+    const hit = readFlagArgAt(args, i, isUserDataDirFlag);
+    if (hit.value) found = hit.value;
+    if (hit.consumedNext) i += 1;
+  }
+  return found;
+}
+
+function stripUserDataDirArgs(args) {
+  const out = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const hit = readFlagArgAt(args, i, isUserDataDirFlag);
+    if (hit.matched) {
+      if (hit.consumedNext) i += 1;
+      continue;
+    }
+    out.push(args[i]);
+  }
+  return out;
+}
+
+function isDevToolsActivePortValidSync(dir, pApi, fsMod) {
+  try {
+    const raw = fsMod.readFileSync(pApi.join(dir, "DevToolsActivePort"), "utf8");
+    const lines = String(raw || "").split(/\r?\n/).map((l) => l.trim());
+    const port = Number(lines[0]);
+    return Number.isInteger(port) && port >= 1 && port <= 65535 && String(lines[1] || "").startsWith("/");
+  } catch {
+    return false;
+  }
+}
+
+function isPidAlive(pid, killFn) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    killFn(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === "EPERM";
+  }
+}
+
+function probeWin32LockSync(dir, pApi, fsMod) {
+  const lockFile = pApi.join(dir, "lockfile");
+  let fd = null;
+  try {
+    fd = fsMod.openSync(lockFile, "r+");
+    return false;
+  } catch (err) {
+    if (err?.code === "ENOENT") return false;
+    if (err?.code === "EBUSY" || err?.code === "EACCES" || err?.code === "EPERM") {
+      return true;
+    }
+    return false;
+  } finally {
+    if (fd !== null) {
+      try { fsMod.closeSync(fd); } catch {}
+    }
+  }
+}
+
+function readSingletonLockPid(lockPath, st, fsMod) {
+  if (!st || typeof st.isSymbolicLink !== "function" || !st.isSymbolicLink()) return null;
+  try {
+    const target = fsMod.readlinkSync(lockPath);
+    const match = /-(\d+)$/.exec(String(target ?? ""));
+    return match ? Number(match[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function probePosixLockSync(dir, pApi, fsMod, killFn) {
+  const lockPath = pApi.join(dir, "SingletonLock");
+  let st;
+  try {
+    st = fsMod.lstatSync(lockPath);
+  } catch {
+    return false;
+  }
+  const pid = readSingletonLockPid(lockPath, st, fsMod);
+  if (pid !== null && !isPidAlive(pid, killFn)) {
+    try { fsMod.unlinkSync(lockPath); } catch {}
+    return false;
+  }
+  if (pid === null) {
+    return isDevToolsActivePortValidSync(dir, pApi, fsMod);
+  }
+  return true;
+}
+
+export function isUserDataDirLockedSync(dir, platform = process.platform, ops = null) {
+  if (!dir) return false;
+  const fsMod = ops?.fsMod || fs;
+  const killFn = ops?.killFn || process.kill.bind(process);
+  const pApi = pathApiFor(dir, platform);
+  if (platform === "win32") return probeWin32LockSync(dir, pApi, fsMod);
+  return probePosixLockSync(dir, pApi, fsMod, killFn);
+}
+
+function applyChromeProfileIsolation(targetArgs, config, options) {
+  if (hasExternalBrowserArg(targetArgs)) return targetArgs;
+  const profileMode = config.profile_mode;
+  const platform = options.platform || process.platform;
+  const lockProbeFn = options.lockProbeFn || isUserDataDirLockedSync;
+  const userDataDir = extractUserDataDir(targetArgs);
+  const locked =
+    profileMode === "isolated_when_locked" && userDataDir
+      ? Boolean(lockProbeFn(userDataDir, platform))
+      : false;
+  if (profileMode !== "isolated" && !locked) return targetArgs;
+  if (locked) {
+    logInfo(`userDataDir locked (${userDataDir}), switching chrome-devtools to --isolated`, options.env);
+  }
+  const stripped = stripUserDataDirArgs(targetArgs);
+  if (!stripped.includes("--isolated")) stripped.push("--isolated");
+  return stripped;
+}
+
+export function injectChromeDevtoolsArgs(resolvedArgs = [], options = {}) {
+  if (!isChromeDevtoolsTarget(resolvedArgs)) return [...resolvedArgs];
+  const env = options.env || process.env;
+  if (env?.TDQ_CHROME_DEVTOOLS_CONFIG === "0") return [...resolvedArgs];
+  const platform = options.platform || process.platform;
+  const homeDir = options.homeDir || os.homedir();
+  const config = options.config || loadChromeDevtoolsConfig(env, homeDir);
+  const { prefix, target } = splitTargetArgs(resolvedArgs);
+  const workspaces = resolveConfiguredWorkspaces(config, { ...options, env, homeDir, platform });
+  appendWorkspaceArgs(target, workspaces, platform);
+  appendExtraArgs(target, config.extra_args);
+  const finalTarget = applyChromeProfileIsolation(target, config, { ...options, env, platform });
+  return [...prefix, ...finalTarget];
 }
 
 function expandTemplateArgs(args, pluginRoot, env) {
@@ -435,12 +891,8 @@ function expandTemplateArgs(args, pluginRoot, env) {
 }
 
 function ensureUserDataDir(args) {
-  for (const arg of args) {
-    if (arg.startsWith("--userDataDir=")) {
-      const target = arg.slice("--userDataDir=".length);
-      if (target) fs.mkdirSync(target, { recursive: true });
-    }
-  }
+  const target = extractUserDataDir(args);
+  if (target) fs.mkdirSync(target, { recursive: true });
 }
 
 function cleanLeadSentence(sentence) {
@@ -612,11 +1064,11 @@ export function parseCliArgs(argv = []) {
   return { mode: first, forwarded: args.slice(1) };
 }
 
-function resolveCavemanTargetSpec(mode, resolvedArgs, childEnv) {
+function resolveCavemanTargetSpec(mode, resolvedArgs, childEnv, cwd = process.cwd()) {
   if (mode === "caveman-npx") {
     const inner = resolvedArgs[0] === "--" ? resolvedArgs.slice(1) : resolvedArgs;
     if (inner.length === 0) throw new Error("caveman-npx mode requires npx arguments");
-    return buildSpawnSpec("npx", inner, process.platform, "agent-lsp", null, process.execPath);
+    return buildSpawnSpec("npx", inner, process.platform, "agent-lsp", null, process.execPath, childEnv, cwd);
   }
   const dashIdx = resolvedArgs.indexOf("--");
   const target = dashIdx === -1 ? resolvedArgs : resolvedArgs.slice(dashIdx + 1);
@@ -625,12 +1077,12 @@ function resolveCavemanTargetSpec(mode, resolvedArgs, childEnv) {
     const innerMode = target[2];
     const innerArgs = target.slice(3);
     const lspCmd = innerMode === "lsp" ? childEnv.TDQ_MCP_OVERRIDE_CMD || resolveAgentLspCommand(childEnv.PATH) : "agent-lsp";
-    return buildSpawnSpec(innerMode, innerArgs, process.platform, lspCmd, null, process.execPath);
+    return buildSpawnSpec(innerMode, innerArgs, process.platform, lspCmd, null, process.execPath, childEnv, cwd);
   }
   if (/^(?:npx(?:\.(?:cmd|bat))?)$/i.test(String(target[0]))) {
-    return buildSpawnSpec("npx", target.slice(1), process.platform, "agent-lsp", null, process.execPath);
+    return buildSpawnSpec("npx", target.slice(1), process.platform, "agent-lsp", null, process.execPath, childEnv, cwd);
   }
-  return wrapBatchSpawn(target[0], target.slice(1), process.platform);
+  return wrapBatchSpawn(target[0], target.slice(1), process.platform, cwd, childEnv);
 }
 
 export function resolveEofGraceMs(env = process.env) {
@@ -773,8 +1225,9 @@ function attachChildLifecycle(child, spec, graceMs = resolveEofGraceMs()) {
 
 function runCavemanProxy(spec, childEnv) {
   const passthrough = childEnv.TDQ_CAVEMAN === "0";
-  logInfo(`starting 1-process caveman proxy (passthrough=${passthrough}) cmd=${spec.command}`);
+  logInfo(`starting 1-process caveman proxy (passthrough=${passthrough}) cmd=${spec.command}`, childEnv);
   const child = spawn(spec.command, spec.args, {
+    cwd: spec.cwd || process.cwd(),
     env: childEnv,
     stdio: ["pipe", "pipe", "inherit"],
     shell: spec.shell,
@@ -799,8 +1252,9 @@ function runCavemanProxy(spec, childEnv) {
 }
 
 function runDirectProxy(mode, spec, childEnv) {
-  logInfo(`launching mode=${mode} cmd=${spec.command}`);
+  logInfo(`launching mode=${mode} cmd=${spec.command}`, childEnv);
   const child = spawn(spec.command, spec.args, {
+    cwd: spec.cwd || process.cwd(),
     env: childEnv,
     stdio: ["pipe", "inherit", "inherit"],
     shell: spec.shell,
@@ -828,21 +1282,28 @@ export function main(argv = process.argv.slice(2)) {
   const pluginRoot = path.resolve(here, "..");
   const targetHint = [mode, ...forwarded].join(" ");
   const childEnv = buildChildEnv(process.env, os.homedir(), process.platform, targetHint);
-  const resolvedArgs = expandTemplateArgs(forwarded, pluginRoot, childEnv);
+  const spawnCwd = process.cwd();
+  const expandedArgs = expandTemplateArgs(forwarded, pluginRoot, childEnv);
+  const resolvedArgs = injectChromeDevtoolsArgs(expandedArgs, {
+    env: childEnv,
+    homeDir: os.homedir(),
+    platform: process.platform,
+    cwd: spawnCwd,
+  });
   try {
     ensureUserDataDir(resolvedArgs);
   } catch (err) {
-    logInfo(`failed creating userDataDir: ${err.message}`);
+    logInfo(`failed creating userDataDir: ${err.message}`, childEnv);
   }
   if (mode === "caveman" || mode === "caveman-npx") {
-    const spec = resolveCavemanTargetSpec(mode, resolvedArgs, childEnv);
+    const spec = resolveCavemanTargetSpec(mode, resolvedArgs, childEnv, spawnCwd);
     runCavemanProxy(spec, childEnv);
     return;
   }
   const override = childEnv.TDQ_MCP_OVERRIDE_CMD;
   const resolvedLsp =
     mode === "lsp" ? override || resolveAgentLspCommand(childEnv.PATH) : "agent-lsp";
-  const spec = buildSpawnSpec(mode, resolvedArgs, process.platform, resolvedLsp, null, process.execPath);
+  const spec = buildSpawnSpec(mode, resolvedArgs, process.platform, resolvedLsp, null, process.execPath, childEnv, spawnCwd);
   runDirectProxy(mode, spec, childEnv);
 }
 

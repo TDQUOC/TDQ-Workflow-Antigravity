@@ -125,8 +125,8 @@ def _is_temp_binary_path(candidate: Path) -> bool:
         return False
 
 
-def _read_expected_version(hint_dir: Path | None = None, default: str = "2.8.0") -> str:
-    """Read expected plugin version from plugin.json, defaulting to 2.8.0."""
+def _read_expected_version(hint_dir: Path | None = None, default: str = "2.8.1") -> str:
+    """Read expected plugin version from plugin.json, defaulting to 2.8.1."""
     candidates = []
     if hint_dir is not None:
         candidates.append(hint_dir / "plugin.json")
@@ -550,6 +550,66 @@ def _handle_caveman_trigger(
     return 0
 
 
+def _import_devtool_mcp(src: Path | None = None):
+    """Import tdq_devtool_mcp from compiled plugin scripts or repo scripts."""
+    candidates = []
+    if src is not None:
+        candidates.append(str(Path(src) / "scripts"))
+    candidates.extend((str(PLUGIN_SRC / "scripts"), str(ROOT_DIR / "scripts")))
+    for cand in candidates:
+        if cand not in sys.path and os.path.isdir(cand):
+            sys.path.insert(0, cand)
+    import tdq_devtool_mcp
+
+    return tdq_devtool_mcp
+
+
+def _apply_full_mcp_sync(devtool_mod, mode: str) -> tuple[bool, str, int]:
+    """Run user-level Chrome DevTools MCP sync helpers and return (ok, warning, removed_count)."""
+    res_cfg = devtool_mod.sync_chrome_devtools_config(workspace_mode=mode)
+    res_mcp = devtool_mod.sync_user_gemini_mcp(workspace_mode=mode, enable_memory_debugging=True)
+    res_cli = devtool_mod.sync_agy_cli_trusted_workspaces()
+    res_locks = devtool_mod.clean_stale_chrome_locks()
+    ok = all(bool(item.get("ok")) for item in (res_cfg, res_mcp, res_cli, res_locks))
+    warn = str(res_cfg.get("security_warning") or "")
+    removed = len(res_locks.get("removed") or [])
+    return ok, warn, removed
+
+
+def _run_full_mcp_live(devtool_mod, mode: str, sec_warn: str) -> int:
+    """Apply live user-level Chrome DevTools MCP configuration and emit status."""
+    ok, warn, removed = _apply_full_mcp_sync(devtool_mod, mode)
+    final_warn = warn or sec_warn
+    if final_warn:
+        print(f"   [WARN] {final_warn}")
+    if not ok:
+        _log("full Chrome DevTools MCP sync failed or hit corrupt JSON")
+        return 1
+    print(f"   [OK] Full Chrome DevTools MCP configured (mode={mode}, stale_locks_cleaned={removed}).")
+    return 0
+
+
+def _handle_full_mcp_trigger(args, src: Path | None = None) -> int:
+    """Configure opt-in user-level full Chrome DevTools MCP without altering plugin bundle."""
+    if getattr(args, "skip_full_mcp", False):
+        print("   [NOTE] Full Chrome DevTools MCP setup skipped (--skip-full-mcp).")
+        return 0
+    is_cli_dry = bool(getattr(args, "dry_run", False))
+    if not getattr(args, "with_full_mcp", False):
+        tag = "[DRY-RUN] " if is_cli_dry else "   [NOTE] "
+        print(f"{tag}Full Chrome DevTools MCP is opt-in; pass --with-full-mcp to configure.")
+        return 0
+    mode = str(getattr(args, "chrome_workspace_mode", "all_drives"))
+    devtool_mod = _import_devtool_mcp(src)
+    sec_warn = devtool_mod.ALL_DRIVES_SECURITY_WARNING if mode == "all_drives" else ""
+    if is_cli_dry or os.environ.get("TDQ_KHONG_CHAM_MAY", "").strip() == "1":
+        print(f"[DRY-RUN] Would configure user-level Chrome DevTools MCP (mode={mode}) and clean stale locks.")
+        if sec_warn:
+            print(f"[DRY-RUN] [WARN] {sec_warn}")
+        return 0
+    return _run_full_mcp_live(devtool_mod, mode, sec_warn)
+
+
 def _build_arg_parser() -> argparse.ArgumentParser:
     """Build CLI argument parser for the Antigravity user-level installer."""
     parser = argparse.ArgumentParser(description=f"Install {PLUGIN_NAME} native plugin to user-level Antigravity.")
@@ -562,6 +622,14 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--skip-rtk", action="store_true", help="Skip rtk + rg installation check/prompt")
     parser.add_argument("--with-caveman", action="store_true", help="Enable Caveman MCP schema shrink proxy (opt-in -> ~/.tdq/caveman.json)")
     parser.add_argument("--skip-caveman", action="store_true", help="Skip Caveman MCP schema shrink check/prompt")
+    parser.add_argument("--with-full-mcp", action="store_true", help="Configure opt-in user-level full Chrome DevTools MCP")
+    parser.add_argument("--skip-full-mcp", action="store_true", help="Skip user-level full Chrome DevTools MCP setup")
+    parser.add_argument(
+        "--chrome-workspace-mode",
+        choices=("all_drives", "safe_drives_plus_cwd", "scoped", "cwd"),
+        default="all_drives",
+        help="Workspace access mode for Chrome DevTools MCP (default: all_drives)",
+    )
     return parser
 
 
@@ -608,6 +676,7 @@ def main() -> int:
             print("[DRY-RUN] Would run: git -C <repo> pull --ff-only")
         _handle_rtk_trigger(args, src=src)
         _handle_caveman_trigger(args, src=src, target=target)
+        _handle_full_mcp_trigger(args, src=src)
         print("[DRY-RUN] Verification complete. No files were copied.")
         return 0
     print("\n1. Installing plugin files into user-level directory...")
@@ -624,9 +693,11 @@ def main() -> int:
     rtk_rc = _handle_rtk_trigger(args, src=src)
     print("\n6. Checking optional Caveman MCP schema shrink (opt-in)...")
     caveman_rc = _handle_caveman_trigger(args, src=src, target=target)
+    print("\n7. Checking optional Full Chrome DevTools MCP (opt-in)...")
+    full_mcp_rc = _handle_full_mcp_trigger(args, src=src)
     print("\n==================================================================\nINSTALLATION SUCCESSFUL!\n==================================================================")
     print(f"The {PLUGIN_NAME} plugin is now installed at user-level:\n  {target}\n\nIt will automatically load in any Antigravity workspace.\nTo check status anytime: agy plugin list\n==================================================================")
-    return rtk_rc or caveman_rc
+    return rtk_rc or caveman_rc or full_mcp_rc
 
 
 if __name__ == "__main__":

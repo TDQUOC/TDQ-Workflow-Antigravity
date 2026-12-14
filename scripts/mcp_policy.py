@@ -111,6 +111,11 @@ _BUILTIN_DEFAULT_POLICY: dict[str, Any] = {
         "take_snapshot",
         "take_screenshot",
         "wait_for",
+        "query_",
+        "analyze_",
+        "compare_",
+        "close_heapsnapshot",
+        "take_heapsnapshot",
     ],
     "write_prefixes": [
         "write_",
@@ -138,6 +143,11 @@ _BUILTIN_DEFAULT_POLICY: dict[str, Any] = {
         "type_text",
         "evaluate_script",
         "handle_dialog",
+        "mock_",
+        "install_",
+        "emulate",
+        "resize_",
+        "set_",
     ],
     "approved_tools": {},
 }
@@ -799,26 +809,47 @@ def _read_existing_user_doc(path: Path) -> dict[str, Any]:
     return data
 
 
-def approve_server(server: str) -> dict[str, Any]:
-    """Trust an MCP server at user level in ~/.tdq/mcp-policy.json atomically."""
-    clean_server = _normalize_server(server)
-    if not clean_server:
+def parse_server_list(raw: str) -> list[str]:
+    """Split comma-separated MCP server names, rejecting empty entries and deduplicating."""
+    parts = str(raw or "").split(",")
+    result: list[str] = []
+    seen: set[str] = set()
+    for piece in parts:
+        cleaned = _normalize_server(piece)
+        if not cleaned:
+            raise ValueError("server must be a non-empty string")
+        key = cleaned.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(cleaned)
+    if not result:
         raise ValueError("server must be a non-empty string")
+    return result
+
+
+def approve_server(server: str) -> dict[str, Any]:
+    """Trust one or more comma-separated MCP servers at user level in ~/.tdq/mcp-policy.json."""
+    servers = parse_server_list(server)
     user_path = get_user_policy_path()
     user_path.parent.mkdir(parents=True, exist_ok=True)
     with tdq_lease.acquire_sidecar_lock(user_path):
         doc = _read_existing_user_doc(user_path)
         before = list(doc["trusted_servers"])
-        after = _append_unique_strings(before, [clean_server])
-        added = len(after) > len(before)
+        after = _append_unique_strings(before, servers)
+        added_servers = [str(item) for item in after[len(before):]]
+        added = bool(added_servers)
         doc.setdefault("schema_version", 1)
         doc["trusted_servers"] = after
         _atomic_write_json(user_path, doc)
-    _log(f"approved user_server={clean_server} added={added} path={user_path}")
+    joined = ",".join(servers)
+    _log(f"approved user_server={joined} added={added} path={user_path}")
     return {
         "ok": True,
-        "server": clean_server,
+        "server": servers[0],
+        "servers": servers,
         "added": added,
+        "added_servers": added_servers,
         "trusted_servers": after,
         "policy_path": str(user_path),
     }
@@ -860,10 +891,11 @@ def _cmd_approve(args: argparse.Namespace) -> int:
         if args.server is not None or args.tool is not None:
             raise ValueError("Cannot combine --server with positional <server> <tool> arguments")
         result = approve_server(args.user_server)
+        joined = ",".join(result["servers"])
         _emit_output(
             result,
             args.json,
-            f"approved server {result['server']} policy={result['policy_path']}",
+            f"approved server {joined} policy={result['policy_path']}",
         )
         return 0
     if args.server is None or args.tool is None:

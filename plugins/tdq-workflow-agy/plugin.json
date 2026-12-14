@@ -1,9 +1,9 @@
 {
   "name": "tdq-workflow-agy",
   "displayName": "TDQ Workflow (Antigravity)",
-  "version": "2.8.0",
+  "version": "2.8.1",
   "repository": "https://github.com/TDQUOC/TDQ-Workflow-Antigravity",
-  "description": "AGY-Native v2.8.0 engineering workflow for Google Antigravity: zero-ceremony Fast Path, Pure-Markdown Interview, TDQ SDD 2.0 (Constitution, EARS, Spec Ledger, Living Specs), 5-layer anti-hang, O(1) Rust RTK/memory/hooks, OS sandbox, LSP-first search, and Archify deliverables.",
+  "description": "AGY-Native v2.8.1 engineering workflow for Google Antigravity: zero-ceremony Fast Path, Pure-Markdown Interview, TDQ SDD 2.0 (Constitution, EARS, Spec Ledger, Living Specs), 5-layer anti-hang, O(1) Rust RTK/memory/hooks, OS sandbox, LSP-first search, and Archify deliverables.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "/tdq-deep Open or resume a TDQ Deep Path / Express engineering request",
