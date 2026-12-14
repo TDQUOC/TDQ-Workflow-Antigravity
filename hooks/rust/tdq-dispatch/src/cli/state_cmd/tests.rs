@@ -448,14 +448,21 @@ fn test_worktree_diff_sha256_report_ledger_gate_catches_1byte_edit_and_ignores_d
     fs::write(tmp.join("src/a.py"), "x = 2\n").unwrap();
     assert_ne!(check_report_ledger_gate(&tmp, &read_json_file(&tmp)), 0);
 
-    // Backward compat: older receipt lacking worktree_diff_sha256 passes when git_head matches, fails when git_head mismatches
+    // SPE-6 fail-closed: receipt lacking worktree_diff_sha256/cone_diff_sha256 in .git MUST be rejected,
+    // and mismatched git_head with updated worktree_diff_sha256 also MUST fail.
     for entry in ledger["entries"].as_array_mut().unwrap() {
         entry["receipt"] = json!({"exit": 0, "output_sha256": "abc123", "git_head": head});
     }
     fs::write(&lpath, serde_json::to_string_pretty(&ledger).unwrap()).unwrap();
+    assert_ne!(check_report_ledger_gate(&tmp, &read_json_file(&tmp)), 0);
+    let wd2 = compute_worktree_diff_sha256(&tmp).unwrap();
+    for entry in ledger["entries"].as_array_mut().unwrap() {
+        entry["receipt"] = json!({"exit": 0, "output_sha256": "abc123", "git_head": head, "worktree_diff_sha256": wd2});
+    }
+    fs::write(&lpath, serde_json::to_string_pretty(&ledger).unwrap()).unwrap();
     assert_eq!(check_report_ledger_gate(&tmp, &read_json_file(&tmp)), 0);
     for entry in ledger["entries"].as_array_mut().unwrap() {
-        entry["receipt"] = json!({"exit": 0, "output_sha256": "abc123", "git_head": "deadbeef"});
+        entry["receipt"] = json!({"exit": 0, "output_sha256": "abc123", "git_head": "deadbeef", "worktree_diff_sha256": wd2});
     }
     fs::write(&lpath, serde_json::to_string_pretty(&ledger).unwrap()).unwrap();
     assert_ne!(check_report_ledger_gate(&tmp, &read_json_file(&tmp)), 0);

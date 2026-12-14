@@ -1,12 +1,9 @@
 use crate::cli::DELEGATE_EXIT;
 use regex::Regex;
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::OnceLock;
-use std::time::Duration;
 
 use super::schema::*;
 use super::time_utils::now_iso_offset;
@@ -371,135 +368,72 @@ pub(super) fn is_disallowed_nhanh_goc_ref(s: &str) -> bool {
     crate::storage::is_disallowed_self_head_ref(s)
 }
 
-fn is_excluded_diff_rel(rel: &str) -> bool {
-    let norm = rel.trim().trim_start_matches("./").replace('\\', "/");
-    norm == "docs/tdq"
-        || norm.starts_with("docs/tdq/")
-        || norm == "docs/workinglog"
-        || norm.starts_with("docs/workinglog/")
-}
-
-fn unquote_git_path(raw: &str) -> String {
-    let s = raw.trim();
-    if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
-        s[1..s.len() - 1].replace("\\\\", "\\").replace("\\\"", "\"")
-    } else {
-        s.to_string()
-    }
-}
-
-fn git_cmd_bytes(cwd: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let mut cmd = Command::new("git");
-    cmd.args(args).current_dir(cwd);
-    let out = crate::anti_hang::run_command_with_timeout_pgid(
-        cmd,
-        Duration::from_secs(10),
-        Duration::from_millis(crate::anti_hang::DEFAULT_KILL_GRACE_MS),
-    )
-    .ok()?;
-    (!out.timed_out && out.exit_code == 0).then_some(out.stdout)
-}
-
-fn parse_porcelain_filtered(raw: &[u8]) -> (Vec<String>, Vec<String>) {
-    let text = String::from_utf8_lossy(raw);
-    let (mut kept, mut untracked) = (Vec::new(), Vec::new());
-    for line in text.lines() {
-        if line.len() < 4 {
-            continue;
-        }
-        let xy = &line[..2];
-        let body = &line[3..];
-        let is_excluded = if xy.starts_with(['R', 'C']) {
-            if let Some((old_p, new_p)) = body.split_once(" -> ") {
-                is_excluded_diff_rel(&unquote_git_path(old_p))
-                    && is_excluded_diff_rel(&unquote_git_path(new_p))
-            } else {
-                is_excluded_diff_rel(&unquote_git_path(body))
-            }
-        } else {
-            is_excluded_diff_rel(&unquote_git_path(body))
-        };
-        if is_excluded {
-            continue;
-        }
-        kept.push(line.to_string());
-        if xy == "??" {
-            untracked.push(unquote_git_path(body).replace('\\', "/"));
-        }
-    }
-    kept.sort();
-    untracked.sort();
-    untracked.dedup();
-    (kept, untracked)
-}
-
-fn hash_untracked_file(cwd: &Path, rel: &str, hasher: &mut Sha256) {
-    hasher.update(rel.as_bytes());
-    hasher.update(b"\0");
-    let full = cwd.join(rel);
-    if fs::symlink_metadata(&full).is_ok_and(|m| m.file_type().is_symlink()) {
-        hasher.update(b"SYMLINK\0");
-        return;
-    }
-    if let Ok(bytes) = fs::read(&full) {
-        hasher.update(bytes.len().to_string().as_bytes());
-        hasher.update(b"\0");
-        hasher.update(&bytes);
-        hasher.update(b"\0");
-    } else {
-        hasher.update(b"UNREADABLE\0");
-    }
-}
-
 /// Compute SHA-256 over git status + diffs + untracked files, excluding `docs/tdq/` and `docs/workinglog/`.
 pub fn compute_worktree_diff_sha256(cwd: &Path) -> Option<String> {
-    if !cwd.join(".git").exists() {
-        return None;
-    }
-    let status_raw = git_cmd_bytes(cwd, &["-c", "core.quotePath=false", "status", "--porcelain", "-uall"])?;
-    let (kept_status, untracked) = parse_porcelain_filtered(&status_raw);
-    let mut hasher = Sha256::new();
-    hasher.update(b"STATUS\0");
-    hasher.update(kept_status.join("\n").as_bytes());
-    hasher.update(b"\0DIFF\0");
-    let has_head = !crate::storage::read_git_head(cwd).is_empty();
-    let ex1 = ":(exclude)docs/tdq/";
-    let ex2 = ":(exclude)docs/workinglog/";
-    if has_head {
-        let diff_bytes = git_cmd_bytes(cwd, &["-c", "core.quotePath=false", "diff", "HEAD", "--", ".", ex1, ex2])?;
-        hasher.update(&diff_bytes);
-    } else {
-        let staged = git_cmd_bytes(cwd, &["-c", "core.quotePath=false", "diff", "--cached", "--", ".", ex1, ex2]).unwrap_or_default();
-        let unstaged = git_cmd_bytes(cwd, &["-c", "core.quotePath=false", "diff", "--", ".", ex1, ex2]).unwrap_or_default();
-        hasher.update(&staged);
-        hasher.update(b"\0");
-        hasher.update(&unstaged);
-    }
-    hasher.update(b"\0UNTRACKED\0");
-    for rel in &untracked {
-        hash_untracked_file(cwd, rel, &mut hasher);
-    }
-    Some(format!("{:x}", hasher.finalize()))
+    crate::storage::capture_worktree_diff_snapshot(cwd).map(|s| s.global_diff_sha256)
 }
 
-fn entry_receipt_valid(rec: &Map<String, Value>, cur_head: &str, in_git: bool, cur_diff: Option<&str>) -> bool {
-    if rec.get("exit").and_then(Value::as_i64) != Some(0) {
+fn entry_is_cone_eligible(entry: &crate::storage::SpecLedgerEntry) -> bool {
+    !entry.kind.eq_ignore_ascii_case("Q") && !entry.id.to_ascii_uppercase().starts_with('Q')
+}
+
+fn trimmed_nonempty_str(val: Option<&Value>) -> Option<&str> {
+    val.and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn entry_diff_valid(
+    cwd: &Path,
+    entry: &crate::storage::SpecLedgerEntry,
+    rec: &Map<String, Value>,
+    snap: Option<&crate::storage::WorktreeDiffSnapshot>,
+) -> bool {
+    let is_cone = entry_is_cone_eligible(entry);
+    if !is_cone && rec.contains_key("cone_diff_sha256") {
         return false;
     }
-    if rec.get("output_sha256").and_then(Value::as_str).is_none_or(str::is_empty) {
-        return false;
-    }
-    if !in_git {
+    let Some(s) = snap else {
         return true;
-    }
-    if !cur_head.is_empty() && rec.get("git_head").and_then(Value::as_str).map(str::trim) != Some(cur_head) {
+    };
+    let global = s.global_diff_sha256.as_str();
+    if global.is_empty() {
         return false;
     }
-    match rec.get("worktree_diff_sha256") {
-        None => true,
-        Some(Value::Null) => false,
-        Some(v) => v.as_str().map(str::trim).filter(|s| !s.is_empty()).is_some_and(|s| cur_diff == Some(s)),
+    if !is_cone {
+        return trimmed_nonempty_str(rec.get("worktree_diff_sha256")) == Some(global);
     }
+    if rec.contains_key("cone_diff_sha256") {
+        let Some(cone_exp) = crate::storage::compute_cone_diff_sha256(cwd, &entry.allowed_files, Some(s)) else {
+            return false;
+        };
+        return trimmed_nonempty_str(rec.get("cone_diff_sha256")) == Some(cone_exp.as_str());
+    }
+    if rec.contains_key("worktree_diff_sha256") {
+        return trimmed_nonempty_str(rec.get("worktree_diff_sha256")) == Some(global);
+    }
+    false
+}
+
+fn entry_receipt_valid(
+    cwd: &Path,
+    entry: &crate::storage::SpecLedgerEntry,
+    snap: Option<&crate::storage::WorktreeDiffSnapshot>,
+) -> bool {
+    let Some(rec) = entry.receipt.as_ref().and_then(Value::as_object) else {
+        return false;
+    };
+    if rec.get("exit").and_then(Value::as_i64) != Some(0) || trimmed_nonempty_str(rec.get("output_sha256")).is_none() {
+        return false;
+    }
+    let cur_head = snap.map(|s| s.git_head.as_str()).unwrap_or("");
+    let rec_head = trimmed_nonempty_str(rec.get("git_head")).unwrap_or("");
+    if snap.is_some() && !cur_head.is_empty() {
+        if rec_head != cur_head {
+            return false;
+        }
+    } else if !rec_head.is_empty() {
+        return false;
+    }
+    entry_diff_valid(cwd, entry, rec, snap)
 }
 
 pub(super) fn check_git_diff_scope_state(cwd: &Path, state: &Value) -> i32 {
@@ -563,13 +497,24 @@ pub fn check_report_ledger_gate(cwd: &Path, state: &Value) -> i32 {
         return refuse_gate(&format!("Cannot enter phase=report: {err}"));
     }
     let in_git = cwd.join(".git").exists();
-    let cur_head = if in_git { crate::storage::read_git_head(cwd) } else { String::new() };
-    let cur_diff = if in_git { compute_worktree_diff_sha256(cwd) } else { None };
-    let unverified: Vec<String> = ledger.entries.iter().filter(|e| {
-        e.receipt.as_ref().and_then(Value::as_object).is_none_or(|rec| {
-            !entry_receipt_valid(rec, &cur_head, in_git, cur_diff.as_deref())
-        })
-    }).map(|e| e.id.clone()).collect();
+    let snap = if in_git {
+        match crate::storage::capture_worktree_diff_snapshot(cwd) {
+            Some(s) => Some(s),
+            None => {
+                return refuse_gate(
+                    "Cannot enter phase=report: failed to compute git worktree diff snapshot (fail-closed SPE-6).",
+                );
+            }
+        }
+    } else {
+        None
+    };
+    let unverified: Vec<String> = ledger
+        .entries
+        .iter()
+        .filter(|e| !entry_receipt_valid(cwd, e, snap.as_ref()))
+        .map(|e| e.id.clone())
+        .collect();
     if unverified.is_empty() {
         0
     } else {
@@ -1082,5 +1027,160 @@ pub(super) fn pop_bo_qua_archify_set(args: &[String]) -> Result<(Vec<String>, Op
         }
     }
     Ok((out, val))
+}
+
+#[cfg(test)]
+mod t31_tests {
+    use super::*;
+    use crate::storage::{capture_worktree_diff_snapshot, compute_cone_diff_sha256};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static TMP_SEQ: AtomicUsize = AtomicUsize::new(0);
+
+    fn fresh_tmp(tag: &str) -> PathBuf {
+        let id = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let p = std::env::temp_dir().join(format!("tdq_gates_{tag}_{}_{id}", std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    fn git_run(dir: &Path, args: &[&str]) {
+        let st = std::process::Command::new("git").args(args).current_dir(dir).status().unwrap();
+        assert!(st.success(), "git {:?} failed", args);
+    }
+
+    fn seed_cone_repo(tag: &str) -> (PathBuf, PathBuf, Value) {
+        let tmp = fresh_tmp(tag);
+        fs::create_dir_all(tmp.join("src")).unwrap();
+        fs::write(tmp.join("Cargo.toml"), "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n").unwrap();
+        fs::write(tmp.join("src/m1.rs"), "pub fn m1() -> i32 { 1 }\n").unwrap();
+        fs::write(tmp.join("src/m2.rs"), "pub fn m2() -> i32 { 2 }\n").unwrap();
+        git_run(&tmp, &["init", "-b", "main"]);
+        git_run(&tmp, &["config", "user.name", "t"]);
+        git_run(&tmp, &["config", "user.email", "t@t.local"]);
+        git_run(&tmp, &["add", "."]);
+        git_run(&tmp, &["commit", "-m", "base"]);
+
+        let slug = "2026-12-15-0330-cone";
+        let plan_rel = format!("docs/tdq/plan/{slug}.md");
+        fs::create_dir_all(tmp.join("docs/tdq/plan")).unwrap();
+        fs::create_dir_all(tmp.join("docs/tdq/qc")).unwrap();
+        let plan_body = concat!(
+            "# PLAN\nMode thực thi: main\n\n## P1\n", // i18n-allow
+            "- [x] **T1.1** M1 — Test: `echo m1`\n  - Req: M1\n  - Chạm: `src/m1.rs`\n", // i18n-allow
+            "- [x] **T1.2** M2 — Test: `echo m2`\n  - Req: M2\n  - Chạm: `src/m2.rs`\n\n", // i18n-allow
+            "## DoD\n- [ ] Q1 Pass — `echo q1`\n",
+        );
+        fs::write(tmp.join(&plan_rel), plan_body).unwrap();
+        fs::write(tmp.join(format!("docs/tdq/qc/{slug}.md")), "# QC\nPASS\n").unwrap();
+        let sha = crate::storage::canonical_plan_sha256(&tmp.join(&plan_rel)).unwrap();
+        let (lpath, core_sha) = crate::storage::mint_spec_ledger(&tmp, slug, &plan_rel, &sha).unwrap();
+        let st = json!({
+            "schema_version": 6, "active_request": slug, "lane": "full", "work_kind": "build",
+            "phase": "qc", "spec_approved": true, "plan_approved": true, "implement_mode": "main",
+            "plan_file": plan_rel, "plan_sha256": sha,
+            "plan_descriptor": {"spec_ledger_sha256": core_sha, "canonical_hash_version": 2}
+        });
+        fs::write(tmp.join("docs/tdq/state.json"), serde_json::to_string_pretty(&st).unwrap()).unwrap();
+        (tmp, lpath, st)
+    }
+
+    fn set_ledger_receipts(lpath: &Path, r_m1: Value, r_m2: Value, r_q1: Value) {
+        let mut ledger: Value = serde_json::from_str(&fs::read_to_string(lpath).unwrap()).unwrap();
+        for e in ledger["entries"].as_array_mut().unwrap() {
+            let id = e["id"].as_str().unwrap();
+            e["receipt"] = match id {
+                "M1" => r_m1.clone(),
+                "M2" => r_m2.clone(),
+                _ => r_q1.clone(),
+            };
+        }
+        fs::write(lpath, serde_json::to_string_pretty(&ledger).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn test_t31_cone_isolation_hub_invalidation_q_forbids_cone_and_fail_closed() {
+        let (tmp, lpath, st) = seed_cone_repo("cone_iso");
+        let snap0 = capture_worktree_diff_snapshot(&tmp).unwrap();
+        let head = snap0.git_head.clone();
+        let c_m1 = compute_cone_diff_sha256(&tmp, &["src/m1.rs".into()], Some(&snap0)).unwrap();
+        let c_m2 = compute_cone_diff_sha256(&tmp, &["src/m2.rs".into()], Some(&snap0)).unwrap();
+        let g0 = snap0.global_diff_sha256.clone();
+
+        set_ledger_receipts(
+            &lpath,
+            json!({"exit": 0, "output_sha256": "aaa", "git_head": head, "cone_diff_sha256": c_m1}),
+            json!({"exit": 0, "output_sha256": "bbb", "git_head": head, "cone_diff_sha256": c_m2}),
+            json!({"exit": 0, "output_sha256": "ccc", "git_head": head, "worktree_diff_sha256": g0}),
+        );
+        assert_eq!(check_report_ledger_gate(&tmp, &st), 0);
+
+        // Editing M2 file keeps M1 cone valid, invalidates M2 and Q1
+        fs::write(tmp.join("src/m2.rs"), "pub fn m2() -> i32 { 22 }\n").unwrap();
+        assert_ne!(check_report_ledger_gate(&tmp, &st), 0);
+        let snap1 = capture_worktree_diff_snapshot(&tmp).unwrap();
+        let c_m2_new = compute_cone_diff_sha256(&tmp, &["src/m2.rs".into()], Some(&snap1)).unwrap();
+        set_ledger_receipts(
+            &lpath,
+            json!({"exit": 0, "output_sha256": "aaa", "git_head": head, "cone_diff_sha256": c_m1}),
+            json!({"exit": 0, "output_sha256": "bbb", "git_head": head, "cone_diff_sha256": c_m2_new}),
+            json!({"exit": 0, "output_sha256": "ccc", "git_head": head, "worktree_diff_sha256": snap1.global_diff_sha256}),
+        );
+        assert_eq!(check_report_ledger_gate(&tmp, &st), 0);
+
+        // Dirty CORE_HUB_FILES (Cargo.toml) invalidates ALL M1..Mn + Q1
+        fs::write(tmp.join("Cargo.toml"), "[package]\nname = \"demo\"\nversion = \"0.2.0\"\n").unwrap();
+        assert_ne!(check_report_ledger_gate(&tmp, &st), 0);
+
+        // Legacy M1/M2 with only worktree_diff_sha256 passes against global_diff_sha256
+        let snap_hub = capture_worktree_diff_snapshot(&tmp).unwrap();
+        let gh = snap_hub.global_diff_sha256.clone();
+        set_ledger_receipts(
+            &lpath,
+            json!({"exit": 0, "output_sha256": "aaa", "git_head": head, "worktree_diff_sha256": gh}),
+            json!({"exit": 0, "output_sha256": "bbb", "git_head": head, "worktree_diff_sha256": gh}),
+            json!({"exit": 0, "output_sha256": "ccc", "git_head": head, "worktree_diff_sha256": gh}),
+        );
+        assert_eq!(check_report_ledger_gate(&tmp, &st), 0);
+
+        // Q1 with cone_diff_sha256 (even alongside worktree_diff_sha256) ALWAYS rejected!
+        set_ledger_receipts(
+            &lpath,
+            json!({"exit": 0, "output_sha256": "aaa", "git_head": head, "worktree_diff_sha256": gh}),
+            json!({"exit": 0, "output_sha256": "bbb", "git_head": head, "worktree_diff_sha256": gh}),
+            json!({"exit": 0, "output_sha256": "ccc", "git_head": head, "cone_diff_sha256": gh}),
+        );
+        assert_ne!(check_report_ledger_gate(&tmp, &st), 0);
+
+        set_ledger_receipts(
+            &lpath,
+            json!({"exit": 0, "output_sha256": "aaa", "git_head": head, "worktree_diff_sha256": gh}),
+            json!({"exit": 0, "output_sha256": "bbb", "git_head": head, "worktree_diff_sha256": gh}),
+            json!({"exit": 0, "output_sha256": "ccc", "git_head": head, "worktree_diff_sha256": gh, "cone_diff_sha256": gh}),
+        );
+        assert_ne!(check_report_ledger_gate(&tmp, &st), 0);
+
+        // Q1 missing worktree_diff_sha256 inside .git is rejected (SPE-6)
+        set_ledger_receipts(
+            &lpath,
+            json!({"exit": 0, "output_sha256": "aaa", "git_head": head, "worktree_diff_sha256": gh}),
+            json!({"exit": 0, "output_sha256": "bbb", "git_head": head, "worktree_diff_sha256": gh}),
+            json!({"exit": 0, "output_sha256": "ccc", "git_head": head}),
+        );
+        assert_ne!(check_report_ledger_gate(&tmp, &st), 0);
+
+        // Corrupt .git -> capture_worktree_diff_snapshot fails -> FAIL CLOSED even if receipts omit diff
+        fs::remove_dir_all(tmp.join(".git")).unwrap();
+        fs::create_dir_all(tmp.join(".git")).unwrap();
+        set_ledger_receipts(
+            &lpath,
+            json!({"exit": 0, "output_sha256": "aaa", "git_head": head}),
+            json!({"exit": 0, "output_sha256": "bbb", "git_head": head}),
+            json!({"exit": 0, "output_sha256": "ccc", "git_head": head}),
+        );
+        assert_ne!(check_report_ledger_gate(&tmp, &st), 0);
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }
 
