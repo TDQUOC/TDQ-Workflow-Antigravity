@@ -414,11 +414,13 @@ def _is_within_root(candidate: Path, root: Path) -> bool:
     return True
 
 
-def _parse_relative_segments(raw_request_path: str) -> tuple[list[str] | None, int]:
+def _parse_relative_segments(
+    raw_request_path: str, *, already_decoded: bool = False
+) -> tuple[list[str] | None, int]:
     """Decode request path safely, blocking traversal, backslashes, colons, null bytes."""
-    raw_path = urllib.parse.urlsplit(raw_request_path).path
+    raw_path = raw_request_path if already_decoded else urllib.parse.urlsplit(raw_request_path).path
     try:
-        decoded = urllib.parse.unquote(raw_path, errors="strict")
+        decoded = raw_path if already_decoded else urllib.parse.unquote(raw_path, errors="strict")
     except UnicodeDecodeError:
         return None, HTTPStatus.BAD_REQUEST
     if "\x00" in decoded or "\\" in decoded:
@@ -461,6 +463,11 @@ def _walk_docs_segments(docs_dir: Path, docs_root: Path, segments: list[str]) ->
     return current if _is_within_root(current, docs_root) else None
 
 
+def _has_forbidden_segment(parts: Sequence[str]) -> bool:
+    """Return True if any path segment targets .tdq-runtime or .git (case-insensitive)."""
+    return any(seg.lower() in (".tdq-runtime", ".git") for seg in parts)
+
+
 def _resolve_docs_file(root: Path, parts: list[str]) -> tuple[Path | None, int]:
     """Resolve a path strictly inside <repo_root>/docs/ with extension and symlink checks."""
     docs_dir = root / "docs"
@@ -468,14 +475,18 @@ def _resolve_docs_file(root: Path, parts: list[str]) -> tuple[Path | None, int]:
     if (docs_dir.is_symlink() and not _is_within_root(docs_dir, root)) or not _is_within_root(docs_root, root):
         return None, HTTPStatus.FORBIDDEN
 
-    if any(seg == ".tdq-runtime" for seg in parts):
+    if _has_forbidden_segment(parts):
         return None, HTTPStatus.FORBIDDEN
 
     current = _walk_docs_segments(docs_dir, docs_root, parts[1:])
     if current is None or current.suffix.lower() not in _ALLOWED_EXTENSIONS:
         return None, HTTPStatus.FORBIDDEN
     resolved = current.resolve()
-    if resolved.suffix.lower() not in _ALLOWED_EXTENSIONS or not _is_within_root(resolved, docs_root):
+    if (
+        resolved.suffix.lower() not in _ALLOWED_EXTENSIONS
+        or not _is_within_root(resolved, docs_root)
+        or _has_forbidden_segment(resolved.relative_to(docs_root).parts)
+    ):
         return None, HTTPStatus.FORBIDDEN
     if not resolved.is_file():
         return None, HTTPStatus.NOT_FOUND
@@ -497,7 +508,7 @@ def validate_mount_prefix(raw_prefix: str | None) -> str:
     if not trimmed:
         raise ValueError(f"Mount prefix must name a non-root path: {raw_prefix!r}")
     segs = trimmed.lstrip("/").split("/")
-    if not segs or any(seg in ("", ".", "..", ".tdq-runtime", ".git") for seg in segs):
+    if not segs or any(seg.lower() in ("", ".", "..", ".tdq-runtime", ".git") for seg in segs):
         raise ValueError(f"Invalid segment in mount prefix: {raw_prefix!r}")
     return "/" + "/".join(segs)
 
@@ -525,14 +536,18 @@ def _strip_mount_prefix(raw_request_path: str, mount_prefix: str) -> tuple[str |
 
 def _resolve_root_static_file(root: Path, parts: list[str]) -> tuple[Path | None, int]:
     """Resolve an allowlisted static file under root when --prefix proxy mode is enabled."""
-    if any(seg in (".tdq-runtime", ".git") for seg in parts):
+    if _has_forbidden_segment(parts):
         return None, HTTPStatus.FORBIDDEN
     root_real = root.resolve()
     current = _walk_docs_segments(root, root_real, parts)
     if current is None or current.suffix.lower() not in _ALLOWED_EXTENSIONS:
         return None, HTTPStatus.FORBIDDEN
     resolved = current.resolve()
-    if resolved.suffix.lower() not in _ALLOWED_EXTENSIONS or not _is_within_root(resolved, root_real):
+    if (
+        resolved.suffix.lower() not in _ALLOWED_EXTENSIONS
+        or not _is_within_root(resolved, root_real)
+        or _has_forbidden_segment(resolved.relative_to(root_real).parts)
+    ):
         return None, HTTPStatus.FORBIDDEN
     if not resolved.is_file():
         return None, HTTPStatus.NOT_FOUND
@@ -546,11 +561,11 @@ def _resolve_safe_doc_path(
     sub_path, prefix_status = _strip_mount_prefix(raw_request_path, mount_prefix)
     if sub_path is None:
         return None, prefix_status
-    parts, parse_status = _parse_relative_segments(sub_path)
+    parts, parse_status = _parse_relative_segments(sub_path, already_decoded=bool(mount_prefix))
     if parts is None:
         return None, parse_status
     if mount_prefix:
-        if parts[0] == "docs" and (root / "docs").exists():
+        if parts[0].lower() == "docs" and (root / "docs").exists():
             return _resolve_docs_file(root, parts)
         return _resolve_root_static_file(root, parts)
     if len(parts) == 1 and parts[0] in _ALLOWED_ROOT_FILES:
@@ -1125,8 +1140,10 @@ def _try_reuse_running(
     saved_port = state.get("port")
     if saved_host != target_host or not isinstance(saved_port, int) or saved_port <= 0:
         return None
+    if state.get("prefix"):
+        return None
     health = _probe_health(saved_host, saved_port, timeout=_HEALTH_PROBE_TIMEOUT_S)
-    if health is None or not _same_repo_root(health.get("repo_root", ""), root):
+    if health is None or health.get("prefix") or not _same_repo_root(health.get("repo_root", ""), root):
         return None
     if health.get("host") != target_host:
         return None
@@ -1209,7 +1226,12 @@ def ensure_server(
         _log(f"Reusing doc preview server at {reused['base_url']} (pid={reused['pid']})")
         return reused
 
-    if state and isinstance(state.get("pid"), int) and _is_owned_doc_server(root, state):
+    if (
+        state
+        and not state.get("prefix")
+        and isinstance(state.get("pid"), int)
+        and _is_owned_doc_server(root, state)
+    ):
         _terminate_pid(state["pid"])
     _remove_state_files(root)
     return _start_fresh_daemon(root, target_host, source, preferred_port)
@@ -1283,12 +1305,29 @@ def _build_windows_proxy_hint(mounts: Sequence[Mapping[str, str]], port: int) ->
     if not mounts:
         return None
     first = mounts[0]
+    prefix_arg = "" if first["mount"] == "/" else f" --prefix {first['mount']}"
     return (
         f"Windows Tailscale Path mount {first['mount']} requires Admin UAC (401 Unauthorized); "
         f"serve locally over HTTP loopback instead: python3 scripts/tdq_doc_server.py serve "
-        f"--host 127.0.0.1 --port {port} --prefix {first['mount']} --root \"{first['path']}\" "
+        f"--host 127.0.0.1 --port {port}{prefix_arg} --root \"{first['path']}\" "
         f"&& tailscale serve --bg --set-path {first['mount']} http://127.0.0.1:{port}"
     )
+
+
+def _extract_active_prefix(
+    state: Mapping[str, Any] | None,
+    health: Mapping[str, Any] | None,
+) -> str:
+    """Return validated mount prefix (e.g. '/vlog') when an active prefixed daemon reports one."""
+    for src in (health, state):
+        if isinstance(src, Mapping):
+            raw = src.get("prefix")
+            if isinstance(raw, str) and raw.strip():
+                try:
+                    return validate_mount_prefix(raw)
+                except ValueError:
+                    return ""
+    return ""
 
 
 def server_status(repo_root: str | Path) -> dict[str, Any]:
@@ -1297,6 +1336,7 @@ def server_status(repo_root: str | Path) -> dict[str, Any]:
     resolved = resolve_preview_host()
     state = _read_state(root)
     alive = False
+    health: dict[str, Any] | None = None
     saved_host = state.get("host") if state else None
     saved_port = state.get("port") if state else None
     saved_pid = state.get("pid") if state else None
@@ -1306,6 +1346,7 @@ def server_status(repo_root: str | Path) -> dict[str, Any]:
         health = _probe_health(saved_host, saved_port, timeout=_HEALTH_PROBE_TIMEOUT_S)
         alive = health is not None and _same_repo_root(health.get("repo_root", ""), root)
 
+    active_prefix = _extract_active_prefix(state, health) if alive else ""
     hint_port = saved_port if (alive and isinstance(saved_port, int) and saved_port > 0) else DEFAULT_PORT_START
     path_mounts = _detect_windows_tailscale_path_mounts()
     proxy_hint = _build_windows_proxy_hint(path_mounts, hint_port)
@@ -1317,7 +1358,7 @@ def server_status(repo_root: str | Path) -> dict[str, Any]:
         "source": saved_source if alive else resolved["source"],
         "port": saved_port if alive else None,
         "pid": saved_pid if alive else None,
-        "base_url": f"http://{saved_host}:{saved_port}" if alive else None,
+        "base_url": f"http://{saved_host}:{saved_port}{active_prefix}" if alive else None,
         "host_matches": bool(alive and saved_host == resolved["host"]),
         "resolved_host": resolved["host"],
         "resolved_source": resolved["source"],

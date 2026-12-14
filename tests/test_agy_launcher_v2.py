@@ -556,7 +556,13 @@ def test_t11_windows_node_dirs_realpath_ampersand_and_explicit_cwd(tmp_path: Pat
             }} catch {{
                 cmdRejectedAmp = true;
             }}
-            return {{ winPath, resolvedReal, ampSpecWin, ampSpecPosix, cmdRejectedAmp }};
+            let cmdRejectedBang = false;
+            try {{
+                m.buildNpxSpawnSpec(["-y", "pkg!evil"], "win32", "/nonexistent/node", {{ PATH: "" }}, "C:\\\\work");
+            }} catch {{
+                cmdRejectedBang = true;
+            }}
+            return {{ winPath, resolvedReal, ampSpecWin, ampSpecPosix, cmdRejectedAmp, cmdRejectedBang }};
         }})()""",
     )
     assert res.returncode == 0, res.stderr
@@ -588,6 +594,7 @@ def test_t11_windows_node_dirs_realpath_ampersand_and_explicit_cwd(tmp_path: Pat
     assert "https://x.test?a=1&b=2" in data["ampSpecPosix"]["args"]
     assert data["ampSpecPosix"]["cwd"] == "/tmp/work"
     assert data["cmdRejectedAmp"] is True
+    assert data["cmdRejectedBang"] is True
 
 
 def test_t11_cli_direct_and_caveman_pass_explicit_cwd_and_zero_stderr(tmp_path: Path) -> None:
@@ -688,7 +695,19 @@ def test_t12_is_user_data_dir_locked_sync_posix_and_win32(tmp_path: Path) -> Non
                     readFileSync: () => "9222\\n/devtools/browser/1",
                 }},
             }});
-            return {{ posixMissing, posixDead, posixAlive, posixEperm, winUnlockedReal, winEnoent, winEbusy, winEacces, winEperm }};
+            const posixUnknownPidNoPort = m.isUserDataDirLockedSync("C:\\\\fake\\\\nolock", "linux", {{
+                fsMod: {{
+                    lstatSync: () => ({{ isSymbolicLink: () => false }}),
+                    readFileSync: () => {{ throw new Error("ENOENT"); }},
+                }},
+            }});
+            const posixUnknownPidValidPort = m.isUserDataDirLockedSync("C:\\\\fake\\\\portok", "linux", {{
+                fsMod: {{
+                    lstatSync: () => ({{ isSymbolicLink: () => false }}),
+                    readFileSync: () => "9222\\n/devtools/browser/1",
+                }},
+            }});
+            return {{ posixMissing, posixDead, posixAlive, posixEperm, posixUnknownPidNoPort, posixUnknownPidValidPort, winUnlockedReal, winEnoent, winEbusy, winEacces, winEperm }};
         }})()""",
     )
     assert res.returncode == 0, res.stderr
@@ -699,6 +718,8 @@ def test_t12_is_user_data_dir_locked_sync_posix_and_win32(tmp_path: Path) -> Non
         assert not dead_lock.exists() and not dead_lock.is_symlink()
         assert data["posixAlive"] is True
     assert data["posixEperm"] is True
+    assert data["posixUnknownPidNoPort"] is False
+    assert data["posixUnknownPidValidPort"] is True
     assert data["winUnlockedReal"] is False
     assert data["winEnoent"] is False
     assert data["winEbusy"] is True

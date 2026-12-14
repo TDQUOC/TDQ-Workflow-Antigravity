@@ -1,0 +1,13 @@
+# Research Digest — Full MCP Access Across All Projects (v2.8.1)
+
+Slug: `2026-12-15-0014-full-mcp-access` · Ngày: `2026-12-15` · Nguồn: Swarm Recon (`#91` `res-installer-setup`, `#92` `res-launcher`, `#93` `res-policy-64char`), `chrome-devtools-mcp v1.16.0`, Tailscale Windows docs.
+
+## 1. Digest tổng hợp (`<= 1,500` chars)
+- **`chrome-devtools-mcp v1.16.0` (`McpContext.js:443-503`, `index.js:153-166`, `BrowserManager.js:309-505`):** Mặc định khóa vào `[os.tmpdir()]` nếu client không gửi `roots`. `--workspace=/` trên Windows chỉ resolve ổ `cwd`; `--allowUnrestrictedPaths` đã deprecated, xung đột `--workspace` và tự mất tác dụng nếu client gửi `roots`. Khóa cứng `--userDataDir` sẽ lỗi `already running` khi mở 2 cửa sổ; kiểm tra lock thật qua `SingletonLock`/`DevToolsActivePort`/Windows `lockfile` để tự fallback `--isolated` khi đang bị giữ khóa.
+- **Launcher & SSOT (`tdq_mcp_launcher.mjs`, `agy_launchers.py:450-559`, `build_agy_plugin.py:652`):** `agy_launchers.py` đang giữ bản `v1` cũ hơn `.mjs` (852 LOC) và bị `build_agy_plugin.py` gọi ghi đè. `buildNpxSpawnSpec` gọi `assertSafeBatchArgs` (`UNSAFE_BATCH_CHARS_RE = /[&|<>^%\r\n]/`) trước `resolveNpxCliJs`, gây vỡ mọi path có `&` (`Web, MCP & Tự động hóa`), đồng thời thiếu đường dẫn Node/npm chuẩn Windows (`NVM_HOME`, `APPDATA\fnm`, `scoop\shims`, `Volta`, `ProgramFiles\nodejs`).
+- **64-char Limit & MCP Policy Parity (`mcp_policy.rs`, `v2_policy.rs`, `scanners.rs`, `mcp_policy.py`):** Plugin server `tdq-workflow-agy_chrome-devtools` có tiền tố 37 ký tự -> rơi 5/14 tool memory (`28-34` chars) khi bật `--memoryDebugging`; `tavily-primary` (`36` chars) rơi `0` tool. Rust `tdq mcp approve --server` nhận 1 chuỗi nguyên văn (`figma,supabase` thành 1 entry); `v2_policy.rs:351-375` lệch prefix với `mcp-policy.default.json:13-59`.
+- **Installer, Setup & Windows Tailscale (`install.py`, `install_agy_plugin.py`, `tdq_setup.py`, `tdq_devtool_mcp.py`, `tdq_doc_server.py`):** Installer ghi đè `mcp_config.json`, chỉ giữ `lsp`; `tdq_devtool_mcp.py` còn logic legacy `~/.claude.json`; Windows `tailscale serve` yêu cầu Local Admin (`401 Unauthorized`) cho `Path` mount, còn `Proxy` (`127.0.0.1:<port>`) hoạt động ở user-space.
+
+## 2. Nguồn tham chiếu ngoài
+- GoogleChrome / `chrome-devtools-mcp` `v1.16.0`: `src/index.js`, `src/McpContext.js`, `src/BrowserManager.js`, `src/ToolHandler.js`, `src/config/mcp-options.js`, `src/config/ServerConfig.js`.
+- Tailscale Serve Windows privileges & subpath proxy behavior: official Tailscale Serve documentation (`Path` handler requires Windows Local Admin vs `127.0.0.1` HTTP proxy; `--set-path` forwarding prefix).

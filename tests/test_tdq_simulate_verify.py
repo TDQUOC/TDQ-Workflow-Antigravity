@@ -541,3 +541,78 @@ def test_verify_lsp_symbol_calls_uses_list_symbols_and_retries_transient_empty(
     assert sim_verify._verify_lsp_symbol_calls("agent-lsp", sample_repo, dict(os.environ), time.monotonic() + 20.0) is False
     assert len(recorded_names) == 1
 
+
+def test_personal_path_re_matches_all_os_user_paths_and_manifest_check(tmp_path: Path) -> None:
+    """_PERSONAL_PATH_RE catches /Users/, /home/, and [A-Za-z]:[/\\\\]Users[/\\\\] paths."""
+    for leak in (
+        "/Users/alice/bin",
+        "/home/bob/.local",
+        r"C:\Users\alice\AppData",
+        "C:/Users/alice/AppData",
+        r"D:\Users\bob\node",
+        "e:/users/carol/work",
+        json.dumps({"cmd": r"D:\Users\bob\node"}),
+    ):
+        assert sim_verify._PERSONAL_PATH_RE.search(leak), f"Missed personal path: {leak}"
+    for safe in ("${PLUGIN_DATA}/chrome-devtools-profile", "/usr/local/bin/node", "scripts/tdq_mcp_launcher.mjs"):
+        assert not sim_verify._PERSONAL_PATH_RE.search(safe), f"False positive: {safe}"
+
+    bundle = tmp_path / "bad_bundle"
+    bundle.mkdir()
+    (bundle / "plugin.json").write_text('{"name": "tdq-workflow-agy"}\n', encoding="utf-8")
+    (bundle / "hooks.json").write_text('{"hooks": {"SessionStart": []}}\n', encoding="utf-8")
+    (bundle / "mcp_config.json").write_text(
+        json.dumps({"mcpServers": {"lsp": {"command": "/home/dev/agent-lsp", "args": []}}}),
+        encoding="utf-8",
+    )
+    errs = sim_verify._validate_manifest_files("compiled", bundle, tmp_path)
+    assert "personal_path_leak:mcp_config.json" in errs
+
+
+def test_probe_optional_chrome_sandbox_launcher_and_tdq_log_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """_probe_optional_chrome checks sandbox launcher without real ~/.gemini and honors TDQ_LOG=0."""
+    fake_home, _ = _isolate_sandbox_home(monkeypatch, tmp_path, preserve_archify=False)
+    cfg_root = tmp_path / "plugin_root"
+    (cfg_root / "scripts").mkdir(parents=True)
+    (cfg_root / "scripts" / "tdq_mcp_launcher.mjs").write_text("// stub\n", encoding="utf-8")
+    mcp_cfg = {
+        "mcpServers": {
+            "chrome-devtools": {
+                "command": "node",
+                "args": ["${PLUGIN_ROOT}/scripts/tdq_mcp_launcher.mjs", "npx", "-y", "chrome-devtools-mcp@latest"],
+            }
+        }
+    }
+    monkeypatch.setenv("TDQ_LOG", "0")
+
+    # 1-arg backward compat & missing Chrome -> graceful SKIPPED
+    with mock.patch.object(tdq_devtool_mcp, "get_chrome_executable", return_value=""):
+        res_1arg = sim_verify._probe_optional_chrome(mcp_cfg)
+        assert res_1arg["status"] == "SKIPPED" and res_1arg["reason"] == "chrome_not_found"
+
+    # 3-arg sandboxed PASS when Chrome + sandbox plugin + node + launcher exist
+    (fake_home / ".gemini" / "config" / "plugins" / "chrome-devtools-plugin").mkdir(parents=True)
+    with mock.patch.object(tdq_devtool_mcp, "get_chrome_executable", return_value="/usr/bin/chrome"), mock.patch.object(
+        sim_verify.shutil, "which", side_effect=lambda name, **_kw: f"/usr/bin/{name}" if name in ("node", "npx") else None
+    ):
+        res_pass = sim_verify._probe_optional_chrome(mcp_cfg, cfg_root=cfg_root, env=dict(os.environ))
+        assert res_pass["status"] == "PASS"
+        assert res_pass["chrome_path"] == "/usr/bin/chrome"
+        assert res_pass["launcher_verified"] is True
+
+        # Missing launcher script -> SKIPPED without touching real ~/.gemini
+        (cfg_root / "scripts" / "tdq_mcp_launcher.mjs").unlink()
+        res_no_launcher = sim_verify._probe_optional_chrome(mcp_cfg, cfg_root=cfg_root, env=dict(os.environ))
+        assert res_no_launcher["status"] == "SKIPPED"
+        assert res_no_launcher["launcher_verified"] is False
+    # Missing node binary -> SKIPPED
+    (cfg_root / "scripts" / "tdq_mcp_launcher.mjs").write_text("// stub\n", encoding="utf-8")
+    with mock.patch.object(sim_verify.shutil, "which", return_value=None):
+        res_no_node = sim_verify._probe_optional_chrome(mcp_cfg, cfg_root=cfg_root, env=dict(os.environ))
+        assert res_no_node["status"] == "SKIPPED"
+        assert res_no_node["reason"] == "launcher_or_node_missing"
+        assert res_no_node["launcher_verified"] is False
+    assert capsys.readouterr().err == ""
+

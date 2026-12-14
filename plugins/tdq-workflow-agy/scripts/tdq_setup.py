@@ -42,6 +42,7 @@ import platform
 import re
 import shlex
 import shutil
+import site
 import stat
 import struct
 import subprocess
@@ -1162,8 +1163,23 @@ def _fallback_tree_sitter_support() -> dict[str, Any]:
     }
 
 
+def _ensure_user_site_for_tree_sitter() -> None:
+    """Expose user site-packages in isolated virtualenvs when tree-sitter lives there."""
+    if sys.prefix == sys.base_prefix or os.environ.get("PYTHONNOUSERSITE") == "1":
+        return
+    try:
+        user_site = site.getusersitepackages()
+    except (AttributeError, OSError):
+        return
+    if not user_site or user_site in sys.path:
+        return
+    if os.path.isdir(os.path.join(user_site, "tree_sitter")):
+        sys.path.append(user_site)
+
+
 def _probe_tree_sitter_support() -> dict[str, Any]:
     """Probe tree-sitter availability via archify_registry with stdlib fallback."""
+    _ensure_user_site_for_tree_sitter()
     if (
         archify_registry is not None
         and sys.modules.get("archify_registry", archify_registry) is not None
@@ -2034,6 +2050,35 @@ def khoi_tao_nen(project, chay=None, *, cache_mode="off", request=None):
     return 0
 
 
+def _add_antigravity_setup_args(ap: argparse.ArgumentParser) -> None:
+    """Register Antigravity Phase-1, full-MCP, and dry-run CLI arguments."""
+    ap.add_argument("--setupfully", action="store_true",
+                    help="Run automated one-shot Antigravity setup (Phase 1) and persist restart state")
+    ap.add_argument("--scan-json", action="store_true",
+                    help="Scan Antigravity toolchain and emit structured JSON manifest")
+    ap.add_argument("--apply-manifest", action="store_true",
+                    help="Apply Antigravity Phase-1 setup manifest without restarting")
+    ap.add_argument("--post-restart-verify", action="store_true",
+                    help="Run 6-layer post-restart verification and clear pending flag on Core Gate PASS")
+    ap.add_argument("--confirm-restarted", action="store_true",
+                    help="Explicitly confirm IDE restart when process fingerprint cannot change")
+    ap.add_argument("--set-tavily-key", default="",
+                    help="Save TAVILY_API_KEY in private secrets.env without echoing the secret")
+    ap.add_argument("--state-dir", default="",
+                    help="Override TDQ_SETUP_STATE_DIR for isolated state operations")
+    ap.add_argument("--with-full-mcp", action="store_true",
+                    help="Configure opt-in user-level full Chrome DevTools MCP")
+    ap.add_argument("--skip-full-mcp", action="store_true",
+                    help="Skip user-level full Chrome DevTools MCP setup")
+    ap.add_argument("--chrome-workspace-mode",
+                    choices=("all_drives", "safe_drives_plus_cwd", "scoped", "cwd"),
+                    default="all_drives",
+                    help="Workspace access mode for Chrome DevTools MCP (default: all_drives)")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="Simulate supported setup operations without writing files")
+    ap.add_argument("--json", action="store_true", help="Emit JSON summary when supported")
+
+
 def parse_args(argv):
     ap = argparse.ArgumentParser(
         description="Install and verify 3-tier search and Antigravity setup dependencies.")
@@ -2064,21 +2109,7 @@ def parse_args(argv):
                     help="tắt dòng nhắc [TDQ:SETUP] Caveman lúc SessionStart")
     ap.add_argument("--unmute-caveman-prompt", action="store_true",
                     help="bật lại dòng nhắc [TDQ:SETUP] Caveman lúc SessionStart")
-    ap.add_argument("--setupfully", action="store_true",
-                    help="Run automated one-shot Antigravity setup (Phase 1) and persist restart state")
-    ap.add_argument("--scan-json", action="store_true",
-                    help="Scan Antigravity toolchain and emit structured JSON manifest")
-    ap.add_argument("--apply-manifest", action="store_true",
-                    help="Apply Antigravity Phase-1 setup manifest without restarting")
-    ap.add_argument("--post-restart-verify", action="store_true",
-                    help="Run 6-layer post-restart verification and clear pending flag on Core Gate PASS")
-    ap.add_argument("--confirm-restarted", action="store_true",
-                    help="Explicitly confirm IDE restart when process fingerprint cannot change")
-    ap.add_argument("--set-tavily-key", default="",
-                    help="Save TAVILY_API_KEY in private secrets.env without echoing the secret")
-    ap.add_argument("--state-dir", default="",
-                    help="Override TDQ_SETUP_STATE_DIR for isolated state operations")
-    ap.add_argument("--json", action="store_true", help="Emit JSON summary when supported")
+    _add_antigravity_setup_args(ap)
     return ap.parse_args(argv)
 
 
@@ -2235,6 +2266,81 @@ def _xu_ly_legacy_mode_flags(args, project) -> Optional[int]:
     return None
 
 
+def _apply_full_mcp_user_config(
+    home: Path,
+    enabled: bool,
+    skip_full_mcp: bool,
+    workspace_mode: str,
+    dry_run: bool,
+) -> dict[str, Any]:
+    """Configure user-level Chrome DevTools MCP and clean stale Chrome locks when opted in."""
+    if skip_full_mcp:
+        return {
+            "ok": True, "enabled": False, "configured": False, "skipped": True,
+            "dry_run": dry_run, "workspace_mode": workspace_mode,
+            "security_warning": "", "reason": "skip_full_mcp",
+        }
+    if not enabled:
+        return {
+            "ok": True, "enabled": False, "configured": False, "skipped": False,
+            "dry_run": dry_run, "workspace_mode": workspace_mode,
+            "security_warning": "", "reason": "opt_in_required",
+        }
+    sec_warn = getattr(tdq_devtool_mcp, "ALL_DRIVES_SECURITY_WARNING", "") if workspace_mode == "all_drives" else ""
+    if dry_run:
+        _log(f"full_mcp dry-run mode={workspace_mode}")
+        return {
+            "ok": True, "enabled": True, "configured": False, "skipped": False,
+            "dry_run": True, "would_configure": True, "workspace_mode": workspace_mode,
+            "security_warning": sec_warn, "reason": "dry_run",
+        }
+    cfg_res = tdq_devtool_mcp.sync_chrome_devtools_config(home=home, workspace_mode=workspace_mode)
+    mcp_res = tdq_devtool_mcp.sync_user_gemini_mcp(home=home, workspace_mode=workspace_mode, enable_memory_debugging=True)
+    cli_res = tdq_devtool_mcp.sync_agy_cli_trusted_workspaces(home=home)
+    lock_res = tdq_devtool_mcp.clean_stale_chrome_locks(home=home)
+    ok = all(bool(item.get("ok")) for item in (cfg_res, mcp_res, cli_res, lock_res))
+    warn = str(cfg_res.get("security_warning") or sec_warn)
+    if warn:
+        _log(warn)
+    _log(f"full_mcp sync ok={ok} mode={workspace_mode}")
+    return {
+        "ok": ok, "enabled": True, "configured": ok, "skipped": False, "dry_run": False,
+        "workspace_mode": workspace_mode, "security_warning": warn,
+        "chrome_devtools_config": cfg_res, "user_gemini_mcp": mcp_res,
+        "agy_cli_trusted_workspaces": cli_res, "stale_locks": lock_res,
+        "reason": "configured" if ok else "sync_failed",
+    }
+
+
+def _emit_full_mcp_cli_output(res: dict[str, Any], as_json: bool) -> None:
+    """Print standalone `--with-full-mcp` receipt as JSON or human summary."""
+    if as_json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return
+    warn = str(res.get("security_warning") or "")
+    if warn:
+        print(f"full-mcp · [WARN] {warn}")
+    print(
+        f"full-mcp · ok={res.get('ok')} configured={res.get('configured')} "
+        f"mode={res.get('workspace_mode')} reason={res.get('reason')}"
+    )
+
+
+def _xu_ly_full_mcp_flags(args) -> Optional[int]:
+    """Handle standalone `--with-full-mcp` / `--skip-full-mcp` outside manifest mode."""
+    with_full = bool(getattr(args, "with_full_mcp", False))
+    skip_full = bool(getattr(args, "skip_full_mcp", False))
+    if not (with_full or skip_full):
+        return None
+    if getattr(args, "setupfully", False) or getattr(args, "apply_manifest", False):
+        return None
+    mode = getattr(args, "chrome_workspace_mode", "all_drives") or "all_drives"
+    dry = bool(getattr(args, "dry_run", False)) or _khong_cham_may()
+    res = _apply_full_mcp_user_config(_resolve_home(), with_full and not skip_full, skip_full, mode, dry)
+    _emit_full_mcp_cli_output(res, as_json=bool(getattr(args, "json", False)))
+    return 0 if res.get("ok", True) else 1
+
+
 def main(argv, khai_codex=None):
     args = parse_args(argv)
     if args.khong_log:
@@ -2244,6 +2350,7 @@ def main(argv, khai_codex=None):
         for handler in (
             lambda: _xu_ly_rtk_flags(args, project),
             lambda: _xu_ly_caveman_flags(args, project),
+            lambda: _xu_ly_full_mcp_flags(args),
             lambda: _xu_ly_legacy_mode_flags(args, project),
             lambda: _handle_antigravity_cli(args, project, state_dir_override),
         ):
@@ -2901,6 +3008,61 @@ def _inspect_tavily_and_chrome(
     return tavily_info, chrome_info
 
 
+def _resolve_chrome_security_warning(devtool_status: dict[str, Any], ws_mode: str) -> str:
+    """Return security warning for all_drives workspace mode when active."""
+    explicit = devtool_status.get("security_warning")
+    if explicit:
+        return str(explicit)
+    if ws_mode == "all_drives":
+        return getattr(tdq_devtool_mcp, "ALL_DRIVES_SECURITY_WARNING", "")
+    return ""
+
+
+def _build_chrome_full_mcp_status(
+    devtool_status: dict[str, Any], home: Path
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Build `chrome_full_mcp` and dry-run `stale_chrome_locks` summaries from devtool probe."""
+    cfg_info = dict(devtool_status.get("chrome_devtools_config") or {})
+    user_mcp_info = dict(devtool_status.get("user_gemini_mcp") or {})
+    raw_stale = devtool_status.get("stale_locks")
+    stale_info = raw_stale if isinstance(raw_stale, dict) else tdq_devtool_mcp.clean_stale_chrome_locks(home=home, dry_run=True)
+    ws_mode = str(cfg_info.get("workspace_mode") or "")
+    chrome_full_mcp = {
+        "configured": bool(cfg_info.get("valid") and user_mcp_info.get("chrome_devtools_registered")),
+        "workspace_mode": ws_mode,
+        "chrome_devtools_config": cfg_info,
+        "user_gemini_mcp": user_mcp_info,
+        "security_warning": _resolve_chrome_security_warning(devtool_status, ws_mode),
+    }
+    stale_locks = {
+        "stale_count": int(stale_info.get("stale_count", 0) or 0),
+        "alive_count": len(stale_info.get("alive_locks") or []),
+        "stale_files": list(stale_info.get("stale_files") or []),
+        "checked_dirs": list(stale_info.get("checked_dirs") or []),
+        "dry_run": True,
+    }
+    return chrome_full_mcp, stale_locks
+
+
+def _inspect_windows_tailscale_proxy() -> dict[str, Any]:
+    """Probe Windows Tailscale Path/File mounts safely for loopback proxy guidance."""
+    try:
+        import tdq_doc_server
+
+        mounts = tdq_doc_server._detect_windows_tailscale_path_mounts()
+        port = getattr(tdq_doc_server, "DEFAULT_PORT_START", 18470)
+        hint = tdq_doc_server._build_windows_proxy_hint(mounts, port)
+        return {
+            "available": True,
+            "path_mounts": list(mounts or []),
+            "count": len(mounts or []),
+            "proxy_hint": hint,
+        }
+    except (ImportError, AttributeError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        _log(f"windows_tailscale_proxy probe skipped: {type(exc).__name__}")
+        return {"available": False, "path_mounts": [], "count": 0, "proxy_hint": None}
+
+
 def scan_setup_manifest(project: str) -> dict[str, Any]:
     """Scan Antigravity toolchain and return structured JSON manifest with 0 Claude debt."""
     import caveman_config
@@ -2910,27 +3072,20 @@ def scan_setup_manifest(project: str) -> dict[str, Any]:
     with _antigravity_host_context():
         lsp_core = _inspect_lsp_core_agy(project)
         plugins = _probe_agy_plugins(home=str(home))
-        caveman_info = caveman_config.probe_caveman(
-            plugin_root=_active_agy_plugin_root(home), home=str(home)
-        )
+        caveman_info = caveman_config.probe_caveman(plugin_root=_active_agy_plugin_root(home), home=str(home))
         rtk_probe = rtk_integration.probe_rtk(cwd=project)
         rg_path = rtk_integration.locate_rg_binary() or ""
         rtk_ok = bool(rtk_probe.get("valid")) and bool(rg_path)
         archify_info = _inspect_archify_for_home(home)
         tree_sitter_info = _inspect_tree_sitter()
         gemini_info = _inspect_gemini_md(home)
-        devtool_status = tdq_devtool_mcp.check_devtool_setup(agy_plugins_probe=lambda: plugins)
-
+        devtool_status = tdq_devtool_mcp.check_devtool_setup(agy_plugins_probe=lambda: plugins, home=home)
     cdp_plugin = {**_find_plugin_entry(plugins, "chrome-devtools-plugin"), "optional": True}
     tavily_info, chrome_info = _inspect_tavily_and_chrome(state_dir, devtool_status)
+    chrome_full_mcp, stale_chrome_locks = _build_chrome_full_mcp_status(devtool_status, home)
+    win_ts_proxy = _inspect_windows_tailscale_proxy()
     actions = _build_manifest_actions(
-        lsp_core,
-        gemini_info,
-        rtk_ok,
-        caveman_info,
-        archify_info,
-        cdp_plugin,
-        tree_sitter_info=tree_sitter_info,
+        lsp_core, gemini_info, rtk_ok, caveman_info, archify_info, cdp_plugin, tree_sitter_info=tree_sitter_info
     )
     _log(f"scan_setup_manifest host=antigravity actions={len(actions)} claude_debt=0")
     rtk_summary = {
@@ -2941,19 +3096,12 @@ def scan_setup_manifest(project: str) -> dict[str, Any]:
         "schema_version": 1, "host": "antigravity", "project": str(project),
         "claude_debt_count": 0, "state_dir": str(state_dir),
         "setup_state": tdq_setup_state.load_setup_state(data_dir=state_dir),
-        "core": {
-            "tdq_lsp": lsp_core, "gemini_md": gemini_info,
-            "tdq_workflow_agy": _find_plugin_entry(plugins, "tdq-workflow-agy"),
-        },
-        "addons": {
-            "rtk": rtk_summary,
-            "caveman": caveman_info,
-            "archify": archify_info,
-            "tree_sitter": tree_sitter_info,
-        },
-        "optional_companions": {
-            "chrome_devtools_plugin": cdp_plugin, "chrome_browser": chrome_info, "tavily": tavily_info,
-        },
+        "core": {"tdq_lsp": lsp_core, "gemini_md": gemini_info, "tdq_workflow_agy": _find_plugin_entry(plugins, "tdq-workflow-agy")},
+        "addons": {"rtk": rtk_summary, "caveman": caveman_info, "archify": archify_info, "tree_sitter": tree_sitter_info},
+        "optional_companions": {"chrome_devtools_plugin": cdp_plugin, "chrome_browser": chrome_info, "tavily": tavily_info},
+        "chrome_full_mcp": chrome_full_mcp,
+        "stale_chrome_locks": stale_chrome_locks,
+        "windows_tailscale_proxy": win_ts_proxy,
         "actions": actions,
     }
 
@@ -3179,7 +3327,7 @@ def _apply_optional_companions_agy(
                 skipped.append("chrome-devtools-plugin:optional_unavailable")
     elif not cdp_p["enabled"]:
         skipped.append("chrome-devtools-plugin:optional_dry_run")
-    devtool_info = tdq_devtool_mcp.check_devtool_setup(agy_plugins_probe=lambda: plugins)
+    devtool_info = tdq_devtool_mcp.check_devtool_setup(agy_plugins_probe=lambda: plugins, home=home)
     return {
         "tdq_workflow_agy": tdq_p,
         "chrome_devtools_plugin": {**cdp_p, "blocking_core": False},
@@ -3208,45 +3356,91 @@ def _persist_awaiting_restart_state(
     return fingerprint, True
 
 
+def _apply_full_mcp_for_manifest(
+    home: Path,
+    setupfully: bool,
+    with_full_mcp: bool,
+    skip_full_mcp: bool,
+    workspace_mode: str,
+    dry_run: bool,
+    applied: list[str],
+    skipped: list[str],
+) -> dict[str, Any]:
+    """Record full Chrome DevTools MCP sync or skip state into manifest receipt lists."""
+    enabled = bool(setupfully or with_full_mcp)
+    res = _apply_full_mcp_user_config(home, enabled, skip_full_mcp, workspace_mode, dry_run)
+    if res.get("configured"):
+        applied.append("full_chrome_mcp")
+    else:
+        skipped.append(f"full_mcp:{res.get('reason', 'skipped')}")
+    return res
+
+
+def _apply_manifest_hooks_and_locks(
+    project: str, home: Path, state_dir: Path, effective_dry: bool, applied: list[str], skipped: list[str]
+) -> dict[str, Any]:
+    """Upgrade Antigravity hooks and prune stale runtime locks unless running dry."""
+    if effective_dry:
+        return {"upgraded": False, "skipped": True, "reason": "dry_run"}
+    hooks_res = upgrade_local_agy_hooks(home)
+    if hooks_res.get("upgraded"):
+        applied.append("agy_hooks_direct_binary")
+    elif hooks_res.get("skipped") and hooks_res.get("reason") != "hooks_missing":
+        skipped.append(f"agy_hooks_upgrade:{hooks_res.get('reason')}")
+    stale_cleaned = clean_stale_runtime_locks(Path(project) / "docs" / "tdq")
+    stale_cleaned += clean_stale_runtime_locks(state_dir)
+    if stale_cleaned:
+        applied.append(f"cleaned_stale_locks:{len(stale_cleaned)}")
+    return hooks_res
+
+
+def _maybe_save_manifest_tavily(
+    tavily_key: str, state_dir: Path, effective_dry: bool, applied: list[str]
+) -> None:
+    """Persist optional Tavily key during manifest apply when live and writable."""
+    if effective_dry or not tavily_key or not _can_write_state(state_dir):
+        return
+    resolved = _read_secret_arg(tavily_key).strip()
+    if resolved:
+        tdq_setup_state.save_tavily_secret(resolved, data_dir=state_dir)
+        applied.append("tavily_secret_saved")
+
+
 def apply_setup_manifest(
-    project: str, setupfully: bool = False, tavily_key: str = ""
+    project: str,
+    setupfully: bool = False,
+    tavily_key: str = "",
+    with_full_mcp: bool = False,
+    skip_full_mcp: bool = False,
+    workspace_mode: str = "all_drives",
+    dry_run: bool = False,
 ) -> dict[str, Any]:
     """Execute Antigravity Phase-1 setup and persist awaiting_restart + pending flag."""
     home, state_dir = _resolve_home(), tdq_setup_state.resolve_plugin_data_dir()
-    dry_run = _khong_cham_may()
+    effective_dry = bool(dry_run) or _khong_cham_may()
     applied, skipped = [], []
-    resolved_tavily = _read_secret_arg(tavily_key) if tavily_key else ""
-    if resolved_tavily and resolved_tavily.strip() and _can_write_state(state_dir):
-        tdq_setup_state.save_tavily_secret(resolved_tavily, data_dir=state_dir)
-        applied.append("tavily_secret_saved")
+    _maybe_save_manifest_tavily(tavily_key, state_dir, effective_dry, applied)
     with _antigravity_host_context():
-        core_res = _apply_core_agy_tools(project, dry_run, applied, skipped)
-        hooks_res = upgrade_local_agy_hooks(home)
-        if hooks_res.get("upgraded"):
-            applied.append("agy_hooks_direct_binary")
-        elif hooks_res.get("skipped") and hooks_res.get("reason") != "hooks_missing":
-            skipped.append(f"agy_hooks_upgrade:{hooks_res.get('reason')}")
-        core_res["hooks"] = hooks_res
-        stale_cleaned = clean_stale_runtime_locks(Path(project) / "docs" / "tdq")
-        stale_cleaned += clean_stale_runtime_locks(state_dir)
-        if stale_cleaned:
-            applied.append(f"cleaned_stale_locks:{len(stale_cleaned)}")
-        addons_res = _apply_addons_agy(project, home, setupfully, dry_run, applied, skipped)
-        optional_res = _apply_optional_companions_agy(home, setupfully, dry_run, applied, skipped)
-    if _can_write_home(home):
-        if strip_tdq_block_from_gemini_md(home / ".gemini" / "GEMINI.md"):
-            applied.append("gemini_md_cleaned")
+        core_res = _apply_core_agy_tools(project, effective_dry, applied, skipped)
+        core_res["hooks"] = _apply_manifest_hooks_and_locks(project, home, state_dir, effective_dry, applied, skipped)
+        addons_res = _apply_addons_agy(project, home, setupfully, effective_dry, applied, skipped)
+        optional_res = _apply_optional_companions_agy(home, setupfully, effective_dry, applied, skipped)
+        full_mcp_res = _apply_full_mcp_for_manifest(
+            home, setupfully, with_full_mcp, skip_full_mcp, workspace_mode, effective_dry, applied, skipped
+        )
+    if not effective_dry and _can_write_home(home) and strip_tdq_block_from_gemini_md(home / ".gemini" / "GEMINI.md"):
+        applied.append("gemini_md_cleaned")
     else:
         skipped.append("gemini_md_clean:dry_mode")
     fp, persisted = _persist_awaiting_restart_state(project, setupfully, state_dir)
-    _write_setup_log(state_dir, f"apply_setup_manifest setupfully={setupfully} dry_run={dry_run}")
-    _log(f"apply_setup_manifest status=awaiting_restart pending=True dry_run={dry_run}")
+    _write_setup_log(state_dir, f"apply_setup_manifest setupfully={setupfully} dry_run={effective_dry}")
+    _log(f"apply_setup_manifest status=awaiting_restart pending=True dry_run={effective_dry}")
     return {
-        "ok": True, "dry_run": dry_run, "host": "antigravity", "claude_debt_count": 0,
+        "ok": True, "dry_run": effective_dry, "host": "antigravity", "claude_debt_count": 0,
         "setupfully": bool(setupfully), "status": "awaiting_restart", "pending": True,
         "state_persisted": persisted, "state_dir": str(state_dir), "host_fingerprint": fp,
         "core": core_res, "addons": addons_res, "optional_companions": optional_res,
-        "gemini_md": _inspect_gemini_md(home),
+        "full_mcp": full_mcp_res, "gemini_md": _inspect_gemini_md(home),
         "actions_applied": applied, "actions_skipped": skipped,
     }
 
@@ -3312,7 +3506,13 @@ def _handle_post_restart_verify(
 def _run_antigravity_apply_cli(args: argparse.Namespace, project: str) -> int:
     """Apply Phase-1 setup manifest and format either JSON or summary output."""
     receipt = apply_setup_manifest(
-        project, setupfully=bool(args.setupfully), tavily_key=args.set_tavily_key
+        project,
+        setupfully=bool(args.setupfully),
+        tavily_key=args.set_tavily_key,
+        with_full_mcp=bool(getattr(args, "with_full_mcp", False)),
+        skip_full_mcp=bool(getattr(args, "skip_full_mcp", False)),
+        workspace_mode=getattr(args, "chrome_workspace_mode", "all_drives") or "all_drives",
+        dry_run=bool(getattr(args, "dry_run", False)),
     )
     if args.json:
         print(json.dumps(receipt, indent=2, ensure_ascii=False))

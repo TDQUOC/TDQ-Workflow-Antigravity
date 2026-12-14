@@ -23,7 +23,8 @@ PROBE_MJS = PLUGIN_SCRIPTS / "tdq_setup_probe.mjs"
 
 if str(WORKTREE_ROOT) not in sys.path:
     sys.path.insert(0, str(WORKTREE_ROOT))
-if str(PLUGIN_SCRIPTS) not in sys.path:
+_added_plugin_scripts = str(PLUGIN_SCRIPTS) not in sys.path
+if _added_plugin_scripts:
     sys.path.insert(0, str(PLUGIN_SCRIPTS))
 
 _prev_dont_write_bytecode = sys.dont_write_bytecode
@@ -32,6 +33,8 @@ try:
     import archify_delivery
 finally:
     sys.dont_write_bytecode = _prev_dont_write_bytecode
+    if _added_plugin_scripts and str(PLUGIN_SCRIPTS) in sys.path:
+        sys.path.remove(str(PLUGIN_SCRIPTS))
 
 import install
 

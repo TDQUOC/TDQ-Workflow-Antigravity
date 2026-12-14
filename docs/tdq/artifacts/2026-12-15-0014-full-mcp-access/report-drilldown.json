@@ -1,0 +1,334 @@
+{
+  "schema_version": 1,
+  "schema_profile": "report-drilldown",
+  "title": "Báo cáo hoàn tất — Full MCP Access Across All Projects & Windows Tailscale Proxy (v2.8.1)",
+  "request": "2026-12-15-0014-full-mcp-access",
+  "evidence_kind": "working-tree",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "meta": {
+    "title": "Báo cáo hoàn tất — Full MCP Access Across All Projects & Windows Tailscale Proxy (v2.8.1)",
+    "request": "2026-12-15-0014-full-mcp-access",
+    "schema_profile": "report-drilldown",
+    "reusable_node_ids": [
+      "flow-overview",
+      "mod-launcher-ssot",
+      "mod-devtools-manager",
+      "mod-installer-setup-verify",
+      "mod-mcp-policy-rust-py",
+      "mod-doc-proxy-server-rust-py"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Full MCP Access Across All Projects & Windows Tailscale Proxy (v2.8.1)",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Node.js ESM",
+        "Python 3.12",
+        "Rust (tdq-dispatch)",
+        "Chrome DevTools MCP v1.16.0",
+        "Tailscale Serve HTTP Proxy"
+      ],
+      "natural_explanation": {
+        "summary": "Toàn bộ 5 cụm module từ bộ khởi chạy MCP, trình quản lý hồ sơ Chrome, trình cài đặt/setup/verify đến bộ phân quyền Rust-Python và cầu nối tài liệu Tailscale đã hoàn tất, đạt đủ 12/12 tiêu chí verify và vượt qua 3 vòng kiểm định Ultra QC.",
+        "what_goes_where": "Cấu hình quyền truy cập được tách sang ~/.tdq/chrome-devtools.json và ~/.gemini/config/mcp_config.json để tồn tại độc lập với vòng đời nâng cấp plugin, trong khi Rust và Python chia sẻ đồng nhất chính sách multi-server và máy chủ cầu nối --prefix.",
+        "why_it_exists": "Chấm dứt lỗi chặn ổ đĩa ngoài, lỗi metacharacter &/! trên Windows, xung đột khóa hồ sơ Chrome khi mở song song nhiều cửa sổ, cắt tool do vượt 64 ký tự và lỗi 401 Admin của Tailscale Serve trên Windows.",
+        "edge_cases": [
+          "Giữ nguyên --browserUrl/--wsEndpoint/--autoConnect nếu đã có kết nối ngoài để tránh xung đột cờ với --isolated",
+          "Bảo vệ nhánh fallback .cmd/.bat bằng cách từ chối cả & lẫn ! (cmd.exe /V:ON), trong khi npx-cli.js chạy shell=false vẫn hỗ trợ đầy đủ ký tự đặc biệt",
+          "Từ chối tái sử dụng server đang gắn --prefix trong cả Rust và Python đồng thời giữ tiến trình serve --prefix đang chạy sống khi ensure chạy mới"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Biến môi trường TDQ_*, cấu hình ~/.tdq/chrome-devtools.json, ~/.tdq/mcp-policy.json, đối số MCP và tailscale serve status --json"
+        ],
+        "outputs": [
+          "Đối số chrome-devtools-mcp đã chuẩn hóa workspace/profile, chính sách tin cậy đồng nhất và URL xem trước localhost/Tailscale khớp prefix"
+        ],
+        "side_effects": [
+          "Tạo backup .bak khi đồng bộ ~/.gemini/config/mcp_config.json, dọn stale Chrome lock và cập nhật binary nhị phân local (0 .pyc trong plugins/)"
+        ]
+      },
+      "sources": [
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_mcp_launcher.mjs", "line": 1, "end_line": 60 },
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_devtool_mcp.py", "line": 1, "end_line": 60 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/scanners.rs", "line": 125, "end_line": 220 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/doc_cmd.rs", "line": 555, "end_line": 680 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "1. Launcher & SSOT",
+            "col": 0,
+            "lane": "main",
+            "summary": "Đọc ~/.tdq/chrome-devtools.json (all_drives mặc định), tìm npx-cli.js từ childEnv.PATH (&/! an toàn với shell=false, .cmd chặn fail-closed), kiểm tra lock đồng bộ và đồng bộ byte-exact với agy_launchers.py.",
+            "target_node_id": "mod-launcher-ssot"
+          },
+          {
+            "step_id": "st-2",
+            "label": "2. DevTools Manager",
+            "col": 1,
+            "lane": "main",
+            "summary": "Quản lý cấu hình Antigravity-native (~/.tdq/chrome-devtools.json, ~/.gemini/config/mcp_config.json kèm .bak), tách khỏi ~/.claude.json, chỉ ghi trustedWorkspaces nếu đã tồn tại và dọn stale locks.",
+            "target_node_id": "mod-devtools-manager"
+          },
+          {
+            "step_id": "st-3",
+            "label": "3. Installer, Setup & Verify",
+            "col": 2,
+            "lane": "main",
+            "summary": "Tích hợp --with-full-mcp & --chrome-workspace-mode vào install.py/tdq_setup.py (giữ plugin mcp_config.json 0 path cá nhân), mở rộng _PERSONAL_PATH_RE trong tdq_simulate_verify.py và thêm lookup user site-packages cho tree-sitter.",
+            "target_node_id": "mod-installer-setup-verify"
+          },
+          {
+            "step_id": "st-4",
+            "label": "4. MCP Policy (Rust + Py)",
+            "col": 3,
+            "lane": "main",
+            "summary": "Tách chuỗi --server a,b trong Rust scanners.rs và Python mcp_policy.py, đồng thời đồng bộ đủ 4 bảng phân loại tool Chrome v1.16.0 với 100% parity JSON và phân quyền.",
+            "target_node_id": "mod-mcp-policy-rust-py"
+          },
+          {
+            "step_id": "st-5",
+            "label": "5. Doc Proxy Server (Rust + Py)",
+            "col": 4,
+            "lane": "main",
+            "summary": "Hỗ trợ serve --prefix HTTP proxy trên loopback, chặn path traversal + case-insensitive .git/.tdq-runtime kể cả qua symlink nội bộ (403), phát hiện mount Path Windows Tailscale và đồng bộ prefix status/url/no-reuse giữa Rust và Python.",
+            "target_node_id": "mod-doc-proxy-server-rust-py"
+          }
+        ],
+        "edges": [
+          { "from": "st-1", "to": "st-2" },
+          { "from": "st-2", "to": "st-3" },
+          { "from": "st-3", "to": "st-4" },
+          { "from": "st-4", "to": "st-5" }
+        ]
+      }
+    },
+    "mod-launcher-ssot": {
+      "node_id": "mod-launcher-ssot",
+      "title": "Launcher & SSOT",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Node.js ESM (>=18)",
+        "Python SSOT Generator"
+      ],
+      "natural_explanation": {
+        "summary": "Xử lý dynamic chrome-devtools config, tìm Windows Node/npm/npx-cli.js qua childEnv.PATH + realpathSync, truyền spec.cwd đồng nhất ở Caveman và Direct proxy, kiểm tra khóa hồ sơ đồng bộ và chặn metacharacter &/! ở nhánh .cmd fallback.",
+        "what_goes_where": "Mã nguồn đặt tại plugins/tdq-workflow-agy/scripts/tdq_mcp_launcher.mjs (đồng bộ 0 drift sang scripts/tdq_mcp_launcher.mjs) và sinh khớp từng byte từ SSOT tools/patches/agy_launchers.py.",
+        "why_it_exists": "Tránh lỗi pipe stdin khi chạy async trước launcher, cho phép dự án có ký tự & chạy qua npx-cli.js (shell=false) nhưng vẫn khóa chặt nhánh .cmd/.bat.",
+        "edge_cases": [
+          "Windows lockfile trả ENOENT được coi là chưa khóa; chỉ EBUSY/EACCES/EPERM mới chuyển sang --isolated",
+          "POSIX SingletonLock kiểm tra PID sống trước khi gỡ khóa chết; nếu pid null mới xét DevToolsActivePort",
+          "Xóa cả --userDataDir=... lẫn cặp 2 tham số --userDataDir <dir> trước khi chạy ensureUserDataDir"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "~/.tdq/chrome-devtools.json, process.argv, env PATH/NVM_HOME/APPDATA"
+        ],
+        "outputs": [
+          "SpawnSpec {command, args, shell:false, cwd} hoặc ném lỗi fail-closed ở wrapBatchSpawn"
+        ],
+        "side_effects": [
+          "Chỉ unlink SingletonLock khi PID đã chết; viết 0 B ra stderr khi TDQ_LOG=0"
+        ]
+      },
+      "sources": [
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_mcp_launcher.mjs", "line": 1, "end_line": 60 },
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_mcp_launcher.mjs", "line": 785, "end_line": 845 },
+        { "path": "tools/patches/agy_launchers.py", "line": 135, "end_line": 170 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-devtools-manager": {
+      "node_id": "mod-devtools-manager",
+      "title": "DevTools Manager",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3.12 Stdlib",
+        "Atomic JSON + .bak Rollback"
+      ],
+      "natural_explanation": {
+        "summary": "Cung cấp bộ quản lý Chrome DevTools MCP thuần Antigravity: đọc/ghi ~/.tdq/chrome-devtools.json với all_drives mặc định, sync user-level ~/.gemini/config/mcp_config.json kèm backup .bak và dọn stale lock không chạm ~/.claude.json.",
+        "what_goes_where": "Triển khai tại plugins/tdq-workflow-agy/scripts/tdq_devtool_mcp.py và đồng bộ mirror sang scripts/tdq_devtool_mcp.py, được kiểm chứng qua tests/test_tdq_mcp_full_access.py.",
+        "why_it_exists": "Bảo toàn cấu hình user qua mọi lần cập nhật plugin và cô lập hoàn toàn ChromeDevProfile của user khỏi profile mặc định của plugin.",
+        "edge_cases": [
+          "Tôn trọng --dry-run và TDQ_KHONG_CHAM_MAY=1 với 0 byte ghi xuống đĩa",
+          "Chỉ cập nhật trustedWorkspaces trong ~/.gemini/antigravity-cli/settings.json khi tệp đó đã tồn tại từ trước"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "home path, workspace_mode (all_drives/safe_drives_plus_cwd/scoped/cwd), dry_run flag"
+        ],
+        "outputs": [
+          "Status/receipt JSON phản ánh cấu hình ~/.tdq và ~/.gemini đã sync"
+        ],
+        "side_effects": [
+          "Tạo .bak khi sửa user mcp_config.json và dọn SingletonLock chết trong thư mục profile"
+        ]
+      },
+      "sources": [
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_devtool_mcp.py", "line": 1, "end_line": 80 },
+        { "path": "tests/test_tdq_mcp_full_access.py", "line": 1, "end_line": 60 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-installer-setup-verify": {
+      "node_id": "mod-installer-setup-verify",
+      "title": "Installer, Setup & Verify",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3.12",
+        "Sandbox 6-Tier Verify"
+      ],
+      "natural_explanation": {
+        "summary": "Gắn cờ --with-full-mcp và --chrome-workspace-mode vào install.py, tools/install_agy_plugin.py và tdq_setup.py; đồng thời mở rộng _PERSONAL_PATH_RE và bổ sung nạp user site-packages trong venv cho tree-sitter.",
+        "what_goes_where": "Nằm ở install.py, tools/install_agy_plugin.py, plugins/tdq-workflow-agy/scripts/tdq_setup.py và tdq_simulate_verify.py cùng các test tương ứng.",
+        "why_it_exists": "Đảm bảo gói plugin xuất ra luôn portable 100% (không rò rỉ đường dẫn /Users/, /home/, C:\\Users\\), không giữ cờ --memoryDebugging gây tràn 64 ký tự và pass được TestTreeSitterSetup bên trong uv run.",
+        "edge_cases": [
+          "Giữ PYTHONNOUSERSITE=1 và sys.modules['tree_sitter_rust']=None fail-closed trong _ensure_user_site_for_tree_sitter",
+          "Cô lập VaHookPlugin.setUp trước is_antigravity_host để 12 suite pytest chạy gộp đạt 229/229"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "CLI flags (--with-full-mcp, --chrome-workspace-mode, --dry-run, --setupfully)"
+        ],
+        "outputs": [
+          "Setup manifest JSON, báo cáo simulate_verify (T1..T6 core_gate=PASS)"
+        ],
+        "side_effects": [
+          "Ghi ~/.tdq/chrome-devtools.json và đồng bộ user config khi --with-full-mcp được kích hoạt ngoài dry-run"
+        ]
+      },
+      "sources": [
+        { "path": "install.py", "line": 1, "end_line": 80 },
+        { "path": "tools/install_agy_plugin.py", "line": 1, "end_line": 80 },
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_setup.py", "line": 1155, "end_line": 1200 },
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_simulate_verify.py", "line": 1, "end_line": 60 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-mcp-policy-rust-py": {
+      "node_id": "mod-mcp-policy-rust-py",
+      "title": "MCP Policy (Rust + Py)",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Python 3.12",
+        "JSON Policy Schema"
+      ],
+      "natural_explanation": {
+        "summary": "Hỗ trợ tách dấu phẩy ở tdq mcp approve --server a,b kèm khử trùng lặp và đồng bộ toàn bộ 4 bảng phân loại tool Chrome v1.16.0 (read/write/destructive) giữa Rust và Python.",
+        "what_goes_where": "Cập nhật đồng bộ hooks/rust/tdq-dispatch/src/cli/scanners.rs, v2_policy.rs, mcp_policy.rs và scripts/mcp_policy.py + mcp-policy.default.json.",
+        "why_it_exists": "Sửa lỗi lưu gộp 'figma,supabase' thành 1 phần tử và loại bỏ lệch phân tier công cụ query_/analyze_/compare_/mock_/install_/click/close_heapsnapshot giữa hook Rust và Python.",
+        "edge_cases": [
+          "Chuỗi chứa phần tử rỗng như 'a, ,b' hoặc dùng kèm --project đều fail-closed exit 2 và không ghi đĩa",
+          "Đơn server vẫn giữ nguyên tương thích ngược trường 'server' trong JSON trả về"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "--server <comma-list>, --json, tool name string"
+        ],
+        "outputs": [
+          "JSON {ok, server, servers, added, added_servers, trusted_servers, policy_path} và phán quyết read/write/destructive"
+        ],
+        "side_effects": [
+          "Ghi nguyên tử vào ~/.tdq/mcp-policy.json (hoặc TDQ_USER_MCP_POLICY)"
+        ]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/cli/scanners.rs", "line": 125, "end_line": 220 },
+        { "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/v2_policy.rs", "line": 1, "end_line": 80 },
+        { "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mcp_policy.rs", "line": 1, "end_line": 80 },
+        { "path": "plugins/tdq-workflow-agy/scripts/mcp_policy.py", "line": 1, "end_line": 80 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-doc-proxy-server-rust-py": {
+      "node_id": "mod-doc-proxy-server-rust-py",
+      "title": "Doc Proxy Server (Rust + Py)",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust (doc_cmd.rs)",
+        "Python Stdlib http.server",
+        "Tailscale CLI Probe"
+      ],
+      "natural_explanation": {
+        "summary": "Triển khai cầu nối HTTP cục bộ 127.0.0.1 hỗ trợ --prefix <mount> và phát hiện mount Path Tailscale Windows để gợi ý lệnh Proxy tránh lỗi 401 Admin, đồng bộ hoàn toàn hành vi reuse/status/url giữa Rust và Python.",
+        "what_goes_where": "Chia sẻ trách nhiệm giữa hooks/rust/tdq-dispatch/src/cli/doc_cmd.rs và plugins/tdq-workflow-agy/scripts/tdq_doc_server.py (cùng tests/test_tdq_doc_server.py).",
+        "why_it_exists": "Giúp Tailscale Serve trên Windows phục vụ báo cáo từ ổ đĩa rời mà không cần quyền Local Admin, đồng thời khóa chặt mọi đường đi tắt qua .., %252e%252e hay symlink nội bộ tới .git/.tdq-runtime.",
+        "edge_cases": [
+          "Giải mã URL một lần duy nhất (already_decoded) để tệp literal%20file.html trả 200 nhưng %252e%252e vẫn bị chặn 403/404",
+          "Từ chối case-insensitive mọi segment .tdq-runtime/.git cả trước và sau resolve symlink (chặn symlink nội bộ trỏ vào .git/*.json)",
+          "Root mount '/' tự bỏ tham số --prefix thừa trong proxy_hint; Rust try_reuse_running từ chối reuse proxy có prefix và ensure_server giữ proxy sống"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "doc serve|ensure|status|stop|url flags (--prefix, --root, --port, --no-start), tailscale serve status --json"
+        ],
+        "outputs": [
+          "HTTP static response (403/404/200), status/url JSON kèm prefix và proxy_hint"
+        ],
+        "side_effects": [
+          "Ghi state vào docs/tdq/.tdq-runtime/doc-server.json (có kiểm chứng PID khi đóng)"
+        ]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/cli/doc_cmd.rs", "line": 550, "end_line": 680 },
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_doc_server.py", "line": 465, "end_line": 560 },
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_doc_server.py", "line": 1220, "end_line": 1370 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    }
+  }
+}

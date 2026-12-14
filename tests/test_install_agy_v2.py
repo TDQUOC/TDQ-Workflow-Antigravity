@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -18,10 +19,11 @@ WORKTREE_ROOT = Path(__file__).resolve().parents[1]
 TOOLS_DIR = WORKTREE_ROOT / "tools"
 SCRIPTS_DIR = WORKTREE_ROOT / "scripts"
 PLUGIN_SRC = WORKTREE_ROOT / "plugins" / "tdq-workflow-agy"
-for _path in (str(TOOLS_DIR), str(SCRIPTS_DIR)):
+for _path in (str(WORKTREE_ROOT), str(TOOLS_DIR), str(SCRIPTS_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
+import install
 import install_agy_plugin
 import tdq_simulate_verify as sim_verify
 from patches import agy_manifests, common_utils
@@ -341,3 +343,163 @@ def test_simulate_verify_v2_events_agents_and_reviewer_guard(tmp_path: Path) -> 
     assert cmd_ss == [str(fake_rust), "--event", "SessionStart", "--silent-on-idle"]
     assert cmd_pt == [str(fake_rust), "--event", "PreToolUse", "--profile", "guided", "--edit-guard"]
     assert cmd_st == [str(fake_rust), "--event", "Stop", "--deep-only"]
+
+
+def _count_ast_violations(py_path: Path, only_names: set[str] | None = None) -> list[str]:
+    """Check Python functions in `py_path` against <= 50 LOC and cyclomatic <= 10."""
+    tree = ast.parse(py_path.read_text(encoding="utf-8"))
+    bad: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if only_names is not None and node.name not in only_names:
+                continue
+            loc = (node.end_lineno or node.lineno) - node.lineno + 1
+            cyc = 1 + sum(
+                1 for sub in ast.walk(node)
+                if (sub is node or not isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)))
+                and isinstance(sub, (ast.If, ast.IfExp, ast.While, ast.For, ast.AsyncFor, ast.ExceptHandler))
+            )
+            if loc > 50 or cyc > 10:
+                bad.append(f"{node.name}:loc={loc},cyc={cyc}")
+    return bad
+
+
+def _isolate_full_mcp_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, dry: str) -> Path:
+    """Point HOME/USERPROFILE/TDQ_SETUP_STATE_DIR at tmp_path and set dry-run flag."""
+    home = tmp_path / "user_home"
+    home.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("TDQ_SETUP_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("TDQ_KHONG_CHAM_MAY", dry)
+    monkeypatch.setenv("TDQ_LOG", "0")
+    monkeypatch.delenv("PLUGIN_DATA", raising=False)
+    return home
+
+
+def test_install_py_full_mcp_flags_dry_run_and_backward_compat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """install.py supports --with-full-mcp/--skip-full-mcp/--chrome-workspace-mode and dry-run."""
+    ns = install._build_arg_parser().parse_args(["--with-full-mcp", "--chrome-workspace-mode", "safe_drives_plus_cwd"])
+    assert ns.with_full_mcp is True and ns.skip_full_mcp is False
+    assert ns.chrome_workspace_mode == "safe_drives_plus_cwd"
+    assert install._build_arg_parser().parse_args([]).chrome_workspace_mode == "all_drives"
+
+    home = _isolate_full_mcp_home(monkeypatch, tmp_path, dry="0")
+    src = _make_sample_plugin_src(tmp_path, bin_placeholder="<INSTALLER_BIN>")
+    dst = tmp_path / "installed_plugin"
+    with mock.patch.object(sys, "argv", ["install.py", "--src", str(src), "--target", str(dst), "--dry-run", "--with-full-mcp", "--skip-rtk", "--skip-caveman"]):
+        assert install.main() == 0
+    out_dry = capsys.readouterr()
+    assert "[DRY-RUN]" in out_dry.out
+    assert "all_drives" in out_dry.out
+    assert out_dry.err == ""
+    assert not (home / ".tdq" / "chrome-devtools.json").exists()
+    assert not (home / ".gemini" / "config" / "mcp_config.json").exists()
+
+    # TDQ_KHONG_CHAM_MAY=1 without --dry-run must also simulate & write 0 bytes to user MCP configs
+    monkeypatch.setenv("TDQ_KHONG_CHAM_MAY", "1")
+    with mock.patch.object(install, "smoke_test_rust_binary", return_value=True), mock.patch.object(
+        install, "_run_agy_command", return_value=subprocess.CompletedProcess(["agy"], 0, "{}", "")
+    ), mock.patch.object(
+        sys, "argv", ["install.py", "--src", str(src), "--target", str(dst), "--no-enable", "--skip-rtk", "--skip-caveman", "--with-full-mcp"]
+    ):
+        assert install.main() == 0
+    assert "[DRY-RUN]" in capsys.readouterr().out
+    assert not (home / ".tdq" / "chrome-devtools.json").exists()
+    monkeypatch.setenv("TDQ_KHONG_CHAM_MAY", "0")
+
+    with mock.patch.object(install, "smoke_test_rust_binary", return_value=True), mock.patch.object(
+        install, "_run_agy_command", return_value=subprocess.CompletedProcess(["agy"], 0, "{}", "")
+    ), mock.patch.object(
+        sys, "argv", ["install.py", "--src", str(src), "--target", str(dst), "--no-enable", "--skip-rtk", "--skip-caveman"]
+    ):
+        assert install.main() == 0
+    assert not (home / ".tdq" / "chrome-devtools.json").exists()
+    assert not (home / ".gemini" / "config" / "mcp_config.json").exists()
+
+
+def test_install_py_full_mcp_live_sync_warns_and_keeps_plugin_portable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """install.py --with-full-mcp configures user MCP, cleans stale locks, and keeps bundle portable."""
+    home = _isolate_full_mcp_home(monkeypatch, tmp_path, dry="0")
+    stale_dir = home / "ChromeDevProfile"
+    stale_dir.mkdir(parents=True)
+    stale_cookie = stale_dir / "SingletonCookie"
+    stale_cookie.write_text("stale", encoding="utf-8")
+    try:
+        os.symlink("localhost-999999", stale_dir / "SingletonLock")
+    except OSError:
+        pytest.skip("symlinks unsupported on this filesystem")
+
+    src = _make_sample_plugin_src(tmp_path, bin_placeholder="<INSTALLER_BIN>")
+    dst = tmp_path / "installed_live"
+    with mock.patch.object(install, "smoke_test_rust_binary", return_value=True), mock.patch.object(
+        install, "_run_agy_command", return_value=subprocess.CompletedProcess(["agy"], 0, "{}", "")
+    ), mock.patch("tdq_devtool_mcp._is_pid_alive", return_value=False), mock.patch.object(
+        sys, "argv", ["install.py", "--src", str(src), "--target", str(dst), "--no-enable", "--skip-rtk", "--skip-caveman", "--with-full-mcp"]
+    ):
+        rc = install.main()
+    cap = capsys.readouterr()
+    assert rc == 0
+    assert cap.err == ""
+    assert "all_drives" in cap.out and "C:/" in cap.out
+    assert (home / ".tdq" / "chrome-devtools.json").is_file()
+    user_mcp = json.loads((home / ".gemini" / "config" / "mcp_config.json").read_text(encoding="utf-8"))
+    assert "--memoryDebugging" in user_mcp["mcpServers"]["chrome-devtools"]["args"]
+    assert not stale_cookie.exists()
+    plugin_mcp_raw = (dst / "mcp_config.json").read_text(encoding="utf-8")
+    assert "--memoryDebugging" not in plugin_mcp_raw
+    assert not sim_verify._PERSONAL_PATH_RE.search(plugin_mcp_raw)
+
+
+def test_install_agy_plugin_full_mcp_flags_receipt_and_dry_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """install_agy_plugin.py supports --with-full-mcp/--skip-full-mcp/--chrome-workspace-mode."""
+    ns = install_agy_plugin.parse_args(["--with-full-mcp", "--chrome-workspace-mode", "scoped"])
+    assert ns.with_full_mcp is True and ns.skip_full_mcp is False and ns.chrome_workspace_mode == "scoped"
+
+    home = _isolate_full_mcp_home(monkeypatch, tmp_path, dry="0")
+    src = _make_sample_plugin_src(tmp_path, bin_placeholder="<INSTALLER_BIN>")
+    dst = tmp_path / "agy_dst"
+    rc_dry = install_agy_plugin.main([
+        "--src", str(src), "--target", str(dst), "--dry-run", "--with-full-mcp", "--skip-rtk", "--skip-caveman"
+    ])
+    cap_dry = capsys.readouterr()
+    assert rc_dry == 0 and cap_dry.err == ""
+    dry_json = json.loads(cap_dry.out)
+    assert dry_json["full_mcp"]["would_configure"] is True
+    assert "all_drives" in dry_json["full_mcp"]["security_warning"]
+    assert not (home / ".tdq" / "chrome-devtools.json").exists()
+
+    rc_skip = install_agy_plugin.main([
+        "--src", str(src), "--target", str(dst), "--with-full-mcp", "--skip-full-mcp", "--skip-rtk", "--skip-caveman"
+    ])
+    skip_json = json.loads(capsys.readouterr().out)
+    assert rc_skip == 0 and skip_json["full_mcp"]["skipped"] is True
+    assert not (home / ".tdq" / "chrome-devtools.json").exists()
+
+    rc_live = install_agy_plugin.main([
+        "--src", str(src), "--target", str(dst), "--with-full-mcp", "--chrome-workspace-mode", "safe_drives_plus_cwd", "--skip-rtk", "--skip-caveman"
+    ])
+    cap_live = capsys.readouterr()
+    assert rc_live == 0 and cap_live.err == ""
+    live_json = json.loads(cap_live.out)
+    assert live_json["full_mcp"]["configured"] is True
+    assert live_json["full_mcp"]["workspace_mode"] == "safe_drives_plus_cwd"
+    cfg_data = json.loads((home / ".tdq" / "chrome-devtools.json").read_text(encoding="utf-8"))
+    assert cfg_data["workspace_mode"] == "safe_drives_plus_cwd"
+    assert "--memoryDebugging" not in cfg_data["extra_args"]
+    plugin_mcp_raw = (dst / "mcp_config.json").read_text(encoding="utf-8")
+    assert "--memoryDebugging" not in plugin_mcp_raw
+    assert _count_ast_violations(
+        WORKTREE_ROOT / "install.py",
+        only_names={"_import_devtool_mcp", "_apply_full_mcp_sync", "_run_full_mcp_live", "_handle_full_mcp_trigger", "_build_arg_parser", "main"},
+    ) == []
+    assert _count_ast_violations(
+        WORKTREE_ROOT / "tools" / "install_agy_plugin.py",
+        only_names={"_import_devtool_mcp", "_apply_full_mcp_live", "_handle_full_mcp", "parse_args", "_run_dry_run", "_run_post_copy_addons", "main"},
+    ) == []

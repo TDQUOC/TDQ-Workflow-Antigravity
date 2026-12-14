@@ -10,6 +10,7 @@ Mọi ca đều vá lớp chạm máy thật, và mọi ca chạm file đều ch
 import io
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,7 @@ from unittest import mock
 from helper import ROOT
 
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import tdq_doc_server  # noqa: E402
 import tdq_lsp  # noqa: E402
 import tdq_no  # noqa: E402
 import tdq_setup  # noqa: E402
@@ -122,6 +124,11 @@ class SmokeTungTang(unittest.TestCase):
     def setUp(self):
         self.thu_muc = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.thu_muc, True)
+        host_patch = mock.patch.object(
+            tdq_setup, "is_antigravity_host", return_value=False
+        )
+        host_patch.start()
+        self.addCleanup(host_patch.stop)
 
     def test_smoke_grep_tim_duoc_chuoi_co_that(self):
         with io.open(os.path.join(self.thu_muc, "a.py"), "w", encoding="utf-8") as fh:
@@ -170,6 +177,11 @@ class VaHookPlugin(unittest.TestCase):
     def setUp(self):
         self.thu_muc = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.thu_muc, True)
+        host_patch = mock.patch.object(
+            tdq_setup, "is_antigravity_host", return_value=False
+        )
+        host_patch.start()
+        self.addCleanup(host_patch.stop)
 
     def _dung_plugin(self, hooks):
         goc = os.path.join(self.thu_muc, "plugin", "hooks")
@@ -222,6 +234,11 @@ class GhiNo(unittest.TestCase):
     def setUp(self):
         self.thu_muc = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.thu_muc, True)
+        host_patch = mock.patch.object(
+            tdq_setup, "is_antigravity_host", return_value=False
+        )
+        host_patch.start()
+        self.addCleanup(host_patch.stop)
 
     def _doc(self):
         with io.open(os.path.join(self.thu_muc, tdq_no.FILE_NO), encoding="utf-8") as fh:
@@ -773,6 +790,31 @@ class TestTreeSitterSetup(unittest.TestCase):
         self.assertFalse(ok_recheck)
         self.assertIn("tree-sitter-rust", detail_recheck)
 
+    def test_ensure_user_site_for_tree_sitter_appends_when_venv_and_present(self):
+        with tempfile.TemporaryDirectory() as fake_site:
+            (Path(fake_site) / "tree_sitter").mkdir()
+            fake_path = []
+            with (
+                mock.patch.object(tdq_setup.sys, "prefix", "/tmp/fake-venv"),
+                mock.patch.object(tdq_setup.sys, "base_prefix", "/usr/bin"),
+                mock.patch.object(tdq_setup.sys, "path", fake_path),
+                mock.patch.dict(os.environ, {"PYTHONNOUSERSITE": "0"}),
+                mock.patch.object(tdq_setup.site, "getusersitepackages", return_value=fake_site),
+            ):
+                tdq_setup._ensure_user_site_for_tree_sitter()
+            self.assertEqual(fake_path, [fake_site])
+
+            blocked_path = []
+            with (
+                mock.patch.object(tdq_setup.sys, "prefix", "/tmp/fake-venv"),
+                mock.patch.object(tdq_setup.sys, "base_prefix", "/usr/bin"),
+                mock.patch.object(tdq_setup.sys, "path", blocked_path),
+                mock.patch.dict(os.environ, {"PYTHONNOUSERSITE": "1"}),
+                mock.patch.object(tdq_setup.site, "getusersitepackages", return_value=fake_site),
+            ):
+                tdq_setup._ensure_user_site_for_tree_sitter()
+            self.assertEqual(blocked_path, [])
+
     def test_standard_setup_flow_records_tree_sitter_status(self):
         for ts_res, expected_prefix in (
             (
@@ -888,6 +930,156 @@ class TestTreeSitterSetup(unittest.TestCase):
         ):
             tdq_setup.kiem_tra_tree_sitter()
         self.assertEqual(err_off.getvalue(), "")
+
+
+class TestFullMcpAndManifestT21(unittest.TestCase):
+    """RED->GREEN tests for tdq_setup full Chrome DevTools MCP flags and manifest fields."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="tdq-setup-t21-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home = self.tmp / "home"
+        self.state_dir = self.tmp / "state"
+        self.project = self.tmp / "proj"
+        self.home.mkdir(parents=True)
+        self.state_dir.mkdir(parents=True)
+        self.project.mkdir(parents=True)
+
+    def _base_env(self, dry: str = "1", log: str = "0") -> dict[str, str]:
+        return {
+            "HOME": str(self.home),
+            "USERPROFILE": str(self.home),
+            "GEMINI_CONFIG_DIR": str(self.home / ".gemini" / "config"),
+            "ANTIGRAVITY_GEMINI_DIR": str(self.home / ".gemini"),
+            "TDQ_SETUP_STATE_DIR": str(self.state_dir),
+            "TDQ_PROJECT_DIR": str(self.project),
+            "TDQ_HOST": "antigravity",
+            "TDQ_KHONG_CHAM_MAY": dry,
+            "TDQ_LOG": log,
+        }
+
+    def test_parse_args_accepts_full_mcp_and_dry_run_flags(self) -> None:
+        ns = tdq_setup.parse_args([
+            "--with-full-mcp", "--chrome-workspace-mode", "safe_drives_plus_cwd", "--dry-run", "--json"
+        ])
+        self.assertTrue(ns.with_full_mcp)
+        self.assertFalse(ns.skip_full_mcp)
+        self.assertEqual(ns.chrome_workspace_mode, "safe_drives_plus_cwd")
+        self.assertTrue(ns.dry_run)
+        self.assertTrue(ns.json)
+        self.assertEqual(tdq_setup.parse_args([]).chrome_workspace_mode, "all_drives")
+        with self.assertRaises(SystemExit):
+            tdq_setup.parse_args(["--chrome-workspace-mode", "invalid_mode"])
+
+    def test_scan_setup_manifest_reports_chrome_full_mcp_stale_locks_and_tailscale_proxy(self) -> None:
+        with mock.patch.dict(os.environ, self._base_env(dry="0", log="0")):
+            tdq_setup.tdq_devtool_mcp.sync_chrome_devtools_config(home=self.home, workspace_mode="all_drives")
+            tdq_setup.tdq_devtool_mcp.sync_user_gemini_mcp(home=self.home, workspace_mode="all_drives")
+        prof = self.home / "ChromeDevProfile"
+        prof.mkdir(parents=True, exist_ok=True)
+        (prof / "SingletonCookie").write_text("stale", encoding="utf-8")
+        mounts = [{"host": "win.ts.net:443", "mount": "/vlog", "path": r"E:\Logs"}]
+        with mock.patch.dict(os.environ, self._base_env(dry="1", log="0")), mock.patch.object(
+            tdq_setup, "_probe_agy_plugins", return_value=[]
+        ), mock.patch.object(
+            tdq_setup.tdq_devtool_mcp, "get_chrome_executable", return_value=""
+        ), mock.patch.object(
+            tdq_setup.tdq_devtool_mcp, "is_port_open", return_value=False
+        ), mock.patch.object(
+            tdq_doc_server, "_detect_windows_tailscale_path_mounts", return_value=mounts
+        ):
+            manifest = tdq_setup.scan_setup_manifest(str(self.project))
+        self.assertIn("chrome_full_mcp", manifest)
+        self.assertIn("stale_chrome_locks", manifest)
+        self.assertIn("windows_tailscale_proxy", manifest)
+        self.assertTrue(manifest["chrome_full_mcp"]["chrome_devtools_config"]["valid"])
+        self.assertTrue(manifest["chrome_full_mcp"]["user_gemini_mcp"]["chrome_devtools_registered"])
+        self.assertIn("all_drives", manifest["chrome_full_mcp"]["security_warning"])
+        self.assertTrue(manifest["stale_chrome_locks"]["dry_run"])
+        self.assertEqual(manifest["windows_tailscale_proxy"]["count"], 1)
+        self.assertIn("127.0.0.1", manifest["windows_tailscale_proxy"]["proxy_hint"] or "")
+
+        # Offline / error tailscale probe must fail gracefully without breaking scan_setup_manifest
+        with mock.patch.dict(os.environ, self._base_env(dry="1", log="0")), mock.patch.object(
+            tdq_setup, "_probe_agy_plugins", return_value=[]
+        ), mock.patch.object(
+            tdq_setup.tdq_devtool_mcp, "get_chrome_executable", return_value=""
+        ), mock.patch.object(
+            tdq_setup.tdq_devtool_mcp, "is_port_open", return_value=False
+        ), mock.patch.object(
+            tdq_doc_server, "_detect_windows_tailscale_path_mounts", side_effect=OSError("offline")
+        ):
+            offline_manifest = tdq_setup.scan_setup_manifest(str(self.project))
+        self.assertEqual(offline_manifest["windows_tailscale_proxy"]["count"], 0)
+        self.assertIsNone(offline_manifest["windows_tailscale_proxy"]["proxy_hint"])
+
+    def test_apply_setup_manifest_opt_in_setupfully_and_dry_guard(self) -> None:
+        with mock.patch.dict(os.environ, self._base_env(dry="0", log="0")), mock.patch.object(
+            tdq_setup, "_apply_core_agy_tools", return_value={"dry_run": False, "missing": [], "installed": [], "debt": []}
+        ), mock.patch.object(
+            tdq_setup, "upgrade_local_agy_hooks", return_value={"upgraded": False, "skipped": True, "reason": "hooks_missing"}
+        ), mock.patch.object(
+            tdq_setup, "_apply_addons_agy", return_value={}
+        ), mock.patch.object(
+            tdq_setup, "_apply_optional_companions_agy", return_value={}
+        ):
+            # 1) Default apply_setup_manifest (setupfully=False, with_full_mcp=False) must NOT mutate user config
+            tdq_setup.apply_setup_manifest(str(self.project))
+            self.assertFalse((self.home / ".tdq" / "chrome-devtools.json").exists())
+            self.assertFalse((self.home / ".gemini" / "config" / "mcp_config.json").exists())
+
+            # 2) with_full_mcp=True configures user-level configs cleanly
+            receipt = tdq_setup.apply_setup_manifest(
+                str(self.project), with_full_mcp=True, workspace_mode="safe_drives_plus_cwd"
+            )
+            self.assertTrue(receipt["full_mcp"]["configured"])
+            cfg = json.loads((self.home / ".tdq" / "chrome-devtools.json").read_text(encoding="utf-8"))
+            self.assertEqual(cfg["workspace_mode"], "safe_drives_plus_cwd")
+            self.assertTrue((self.home / ".gemini" / "config" / "mcp_config.json").is_file())
+
+            # 3) setupfully=True also syncs user-level Chrome DevTools MCP unless skip_full_mcp=True
+            (self.home / ".tdq" / "chrome-devtools.json").unlink()
+            tdq_setup.apply_setup_manifest(str(self.project), setupfully=True, skip_full_mcp=True)
+            self.assertFalse((self.home / ".tdq" / "chrome-devtools.json").exists())
+            tdq_setup.apply_setup_manifest(str(self.project), setupfully=True)
+            self.assertTrue((self.home / ".tdq" / "chrome-devtools.json").is_file())
+
+    def test_standalone_with_full_mcp_cli_dry_run_and_tdq_log_zero(self) -> None:
+        out_dry, err_dry = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, self._base_env(dry="0", log="0")), mock.patch(
+            "sys.stdout", out_dry
+        ), mock.patch("sys.stderr", err_dry):
+            rc_dry = tdq_setup.main(["--with-full-mcp", "--dry-run", "--json"])
+        self.assertEqual(rc_dry, 0)
+        self.assertEqual(err_dry.getvalue(), "")
+        payload_dry = json.loads(out_dry.getvalue())
+        self.assertTrue(payload_dry["dry_run"])
+        self.assertTrue(payload_dry["would_configure"])
+        self.assertFalse((self.home / ".tdq" / "chrome-devtools.json").exists())
+
+        out_guard, err_guard = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, self._base_env(dry="1", log="0")), mock.patch(
+            "sys.stdout", out_guard
+        ), mock.patch("sys.stderr", err_guard):
+            rc_guard = tdq_setup.main(["--with-full-mcp", "--json"])
+        self.assertEqual(rc_guard, 0)
+        self.assertEqual(err_guard.getvalue(), "")
+        self.assertTrue(json.loads(out_guard.getvalue())["dry_run"])
+        self.assertFalse((self.home / ".tdq" / "chrome-devtools.json").exists())
+
+        out_live, err_live = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, self._base_env(dry="0", log="0")), mock.patch(
+            "sys.stdout", out_live
+        ), mock.patch("sys.stderr", err_live):
+            rc_live = tdq_setup.main([
+                "--with-full-mcp", "--chrome-workspace-mode", "scoped", "--json", "--khong-log"
+            ])
+        self.assertEqual(rc_live, 0)
+        self.assertEqual(err_live.getvalue(), "")
+        payload_live = json.loads(out_live.getvalue())
+        self.assertTrue(payload_live["configured"])
+        self.assertEqual(payload_live["workspace_mode"], "scoped")
+        self.assertTrue((self.home / ".tdq" / "chrome-devtools.json").is_file())
 
 
 if __name__ == "__main__":

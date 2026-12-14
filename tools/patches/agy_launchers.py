@@ -142,7 +142,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-const UNSAFE_BATCH_CHARS_RE = /[&|<>^%\r\n]/;
+const UNSAFE_BATCH_CHARS_RE = /[&|<>^%!\r\n]/;
 const SHRINK_METHODS = new Set(["tools/list", "prompts/list", "resources/list"]);
 const DROP_SCHEMA_KEYS = new Set(["$schema", "title", "examples", "example", "$comment"]);
 const PROPERTY_MAP_KEYS = new Set(["properties", "patternProperties", "$defs", "definitions"]);
@@ -933,7 +933,6 @@ function probeWin32LockSync(dir, pApi, fsMod) {
   } catch (err) {
     if (err?.code === "ENOENT") return false;
     if (err?.code === "EBUSY" || err?.code === "EACCES" || err?.code === "EPERM") {
-      isDevToolsActivePortValidSync(dir, pApi, fsMod);
       return true;
     }
     return false;
@@ -968,7 +967,9 @@ function probePosixLockSync(dir, pApi, fsMod, killFn) {
     try { fsMod.unlinkSync(lockPath); } catch {}
     return false;
   }
-  isDevToolsActivePortValidSync(dir, pApi, fsMod);
+  if (pid === null) {
+    return isDevToolsActivePortValidSync(dir, pApi, fsMod);
+  }
   return true;
 }
 

@@ -420,12 +420,12 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "scripts/tdq_setup.py:main",
-      "ast_symbol_sha256": "4fa40fd1a72e52b69b7ed0587710f5ddc3ba786f4ae0e512b5e7ca9f381ab89b",
+      "ast_symbol_sha256": "13b987c582677ada3d59e54f9f7c1253f777aa41c6114e09d82ed883e661a499",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_setup.py",
-        "line": 2238,
-        "end_line": 2253
+        "line": 2344,
+        "end_line": 2360
       },
       "summary_sha256": "e33d36072283d30a6d61a83bd51fa988ae6f9c60a7b44c01fd1dbcfe4cdf14e6",
       "sub_flow_slice_id": "slice-flow-setup-mcp-verify",
@@ -1166,8 +1166,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/cli/scanners.rs",
-        "line": 1913,
-        "end_line": 1915
+        "line": 1937,
+        "end_line": 1939
       },
       "summary_sha256": "52bbbf267f65a7e24e427b0e62e7dc9001f75173fbf8832fcbeeb4d66c163b36",
       "sub_flow_slice_id": "slice-rust-cli-wave2-tools",
@@ -1231,12 +1231,12 @@
       "hydration_tier": "lazy_l3_plus",
       "evidence_kind": "working-tree",
       "symbol_ref": "scripts/tdq_devtool_mcp.py:ensure_chrome_running",
-      "ast_symbol_sha256": "6f982a78c6928a83d374462fbf22542b7f2f75ea7e6474c17c2f760f604a820e",
+      "ast_symbol_sha256": "c46dd03febfd4fd26c73ded503d474e58b871c81a853f58b592324bb265eb3e3",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_devtool_mcp.py",
-        "line": 362,
-        "end_line": 412
+        "line": 1123,
+        "end_line": 1149
       },
       "summary_sha256": "e78bba4ea81e9fd012a5ce6ca228bb39ae7ea4ac904d5c20d3de1f6259776861",
       "sub_flow_slice_id": null,
@@ -1254,12 +1254,12 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "scripts/tdq_doc_server.py:ensure_server",
-      "ast_symbol_sha256": "35f2f714f27f097eced3592d5808163782a09efb59bddf74779a89abbd080e3d",
+      "ast_symbol_sha256": "8bee33823428d6c7c367779c57e6e20b3150ce46b2ce42d1b5a84c55dc1a96ac",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_doc_server.py",
-        "line": 1115,
-        "end_line": 1134
+        "line": 1213,
+        "end_line": 1237
       },
       "summary_sha256": "dc1a50cdabb652b606937be57b26ddf7a87973bb4a63310d07f2f1b8077db470",
       "sub_flow_slice_id": null,
@@ -1304,8 +1304,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/mcp_policy.py",
-        "line": 560,
-        "end_line": 591
+        "line": 570,
+        "end_line": 601
       },
       "summary_sha256": "a99da2eaef583cb44eed87aad7559591256055a6dc7fa5cfcd93a5877f8273bc",
       "sub_flow_slice_id": "slice-setup-mcp-security",
@@ -1695,8 +1695,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_simulate_verify.py",
-        "line": 1400,
-        "end_line": 1434
+        "line": 1445,
+        "end_line": 1479
       },
       "summary_sha256": "62d49a54ed2bca0234a06ffc93b7a16765fb30ffe3af64be9c750c44652189c3",
       "sub_flow_slice_id": "slice-verify-simulate-sync",

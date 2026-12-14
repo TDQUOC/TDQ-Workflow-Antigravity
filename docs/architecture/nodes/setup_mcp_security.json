@@ -11,8 +11,8 @@
     "ast_symbol_sha256": "0365a28ab797ed75326829b8abe48db5db8d58e86fd66f07f16c3934f5041b95",
     "span_binding": {
       "path": "scripts/mcp_policy.py",
-      "line": 560,
-      "end_line": 591
+      "line": 570,
+      "end_line": 601
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "scripts/mcp_policy.py",
-      "line": 560,
-      "end_line": 591
+      "line": 570,
+      "end_line": 601
     },
     {
       "path": "scripts/tdq_mcp_shrink.py",
