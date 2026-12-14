@@ -1,5 +1,8 @@
 //! Lossless `ccr` store (`retrieve`, `gc`, `ingest`, `summarize`) and `archify-hash` SHA-256 CLI.
 
+use crate::anti_hang::{
+    read_stdin_bounded, DEFAULT_STDIN_TIMEOUT_MS, EXIT_STDIN_TIMEOUT, MAX_STDIN_BYTES,
+};
 use crate::cli::{cli_log, resolve_cli_cwd, DELEGATE_EXIT};
 use crate::storage::{atomic_write_file, mask_home_paths, now_iso_utc, redact_ccr_secrets};
 use ignore::WalkBuilder;
@@ -8,7 +11,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::UNIX_EPOCH;
@@ -240,9 +243,10 @@ fn cmd_ingest(store: &Path, rest: &[String]) -> i32 {
         }
     }
     let raw = if in_path == "-" {
-        let mut buf = Vec::new();
-        if io::stdin().read_to_end(&mut buf).is_err() { return 1; }
-        buf
+        match read_stdin_bounded(MAX_STDIN_BYTES, DEFAULT_STDIN_TIMEOUT_MS, false) {
+            Ok(bytes) => bytes,
+            Err(_) => return EXIT_STDIN_TIMEOUT,
+        }
     } else {
         let Ok(b) = fs::read(&in_path) else { return 1; };
         b

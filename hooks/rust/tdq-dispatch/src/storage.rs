@@ -269,13 +269,13 @@ fn flush_qc_round_buf(
 }
 
 /// Canonical plan SHA-256 normalizing checkbox states (`[.]`) and stripping safe trailing `## QC vòng <N>` blocks.
+/// Hashes from line 1 (index 0) so top-of-file edits cannot escape integrity checks.
 pub fn canonical_plan_sha256_str(raw: &str) -> String {
     let norm = raw.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = norm.lines().collect();
-    let start = lines.iter().position(|l| l.starts_with("## ")).unwrap_or(0);
     let (mut kept, mut qc_buf, mut non_qc_ids) = (Vec::new(), Vec::new(), Vec::new());
     let (mut fence, mut in_qc, mut seen_main_task) = (None, false, false);
-    for &line in &lines[start..] {
+    for &line in &lines {
         let (next_fence, in_fence) = step_fence_state(fence, line);
         let toggled = next_fence != fence;
         fence = next_fence;
@@ -773,6 +773,20 @@ fn is_investigate_implement_active(workspace_root: &Path) -> bool {
     state.work_kind.as_deref() == Some("investigate") && effective_phase(&state) == "implement"
 }
 
+fn acquire_sidecar_lock_logged(
+    op: &str,
+    path: &Path,
+    timeout: Duration,
+) -> Option<crate::lock::SidecarLockGuard> {
+    match acquire_sidecar_lock(path, timeout) {
+        Ok(guard) => Some(guard),
+        Err(err) => {
+            crate::anti_hang::warn_log(op, &format!("lock failed for {}: {}", path.display(), err));
+            None
+        }
+    }
+}
+
 /// Reset weighted burden score for `sid` (on artifact shard write or `evidence add/merge`).
 pub fn reset_burden_checkpoint(workspace_root: &Path, sid: &str) {
     if sid.trim().is_empty() {
@@ -782,7 +796,9 @@ pub fn reset_burden_checkpoint(workspace_root: &Path, sid: &str) {
     if !cpath.exists() {
         return;
     }
-    let _guard = acquire_sidecar_lock(&cpath, Duration::from_millis(200));
+    let Some(_guard) = acquire_sidecar_lock_logged("reset_burden_checkpoint", &cpath, Duration::from_millis(200)) else {
+        return;
+    };
     let zero = BurdenCheckpoint::default();
     if let Ok(bytes) = serde_json::to_vec(&zero) {
         let _ = atomic_write_file(&cpath, &bytes);
@@ -980,7 +996,9 @@ pub fn register_sessions_role(workspace_root: &Path, sid: &str, role: &str, task
         return;
     }
     let path = get_runtime_dir(workspace_root).join("sessions.json");
-    let _guard = acquire_sidecar_lock(&path, Duration::from_millis(200));
+    let Some(_guard) = acquire_sidecar_lock_logged("register_sessions_role", &path, Duration::from_millis(200)) else {
+        return;
+    };
     let mut map: serde_json::Map<String, Value> = fs::read_to_string(&path)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
@@ -1501,7 +1519,9 @@ pub fn record_stop_streak(workspace_root: &Path, plan_sha: &str) -> u32 {
         .join("docs")
         .join("tdq")
         .join("stop_streak.json");
-    let _guard = acquire_sidecar_lock(&streak_path, Duration::from_millis(200));
+    let Some(_guard) = acquire_sidecar_lock_logged("record_stop_streak", &streak_path, Duration::from_millis(200)) else {
+        return 0;
+    };
 
     let mut current: StopStreak = fs::read_to_string(&streak_path)
         .ok()
@@ -1538,7 +1558,9 @@ pub fn reset_stop_streak(workspace_root: &Path) {
             }
         }
     }
-    let _guard = acquire_sidecar_lock(&streak_path, Duration::from_millis(200));
+    let Some(_guard) = acquire_sidecar_lock_logged("reset_stop_streak", &streak_path, Duration::from_millis(200)) else {
+        return;
+    };
 
     let current = StopStreak {
         sha: String::new(),
@@ -1584,7 +1606,9 @@ pub fn append_read_ledger_row(workspace_root: &Path, row: &ReadLedgerRow) {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let _guard = acquire_sidecar_lock(&path, Duration::from_millis(200));
+    let Some(_guard) = acquire_sidecar_lock_logged("append_read_ledger_row", &path, Duration::from_millis(200)) else {
+        return;
+    };
     let Ok(line) = serde_json::to_string(row) else {
         return;
     };
@@ -2547,6 +2571,18 @@ pub fn mint_spec_ledger(
     Ok((out_path, core_sha))
 }
 
+/// Strip Windows extended verbatim prefixes (`\\?\UNC\` -> `//`, `\\?\` -> ``) and normalize slashes.
+pub fn normalize_windows_verbatim_str(raw: &str) -> String {
+    let fwd = raw.replace('\\', "/");
+    if let Some(rest) = fwd.strip_prefix("//?/") {
+        if rest.len() >= 4 && rest[..4].eq_ignore_ascii_case("unc/") {
+            return format!("//{}", &rest[4..]);
+        }
+        return rest.to_string();
+    }
+    fwd
+}
+
 /// Canonicalize `path` or its nearest existing ancestor without following dangling symlinks.
 pub fn canonical_or_ancestor(path: &Path) -> Option<String> {
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
@@ -2557,8 +2593,8 @@ pub fn canonical_or_ancestor(path: &Path) -> Option<String> {
             for seg in tail.into_iter().rev() {
                 full.push(seg);
             }
-            let s = full.to_string_lossy().into_owned();
-            return Some(s.strip_prefix(r"\\?\").unwrap_or(&s).replace('\\', "/"));
+            let s = full.to_string_lossy();
+            return Some(normalize_windows_verbatim_str(&s));
         }
         if matches!(anc.components().next_back(), Some(std::path::Component::CurDir)) {
             continue;
@@ -2578,7 +2614,11 @@ pub fn resolve_rel_within_workspace(raw_target: &str, workspace_root: &Path) -> 
     if trimmed.is_empty() || trimmed.contains('\0') {
         return None;
     }
-    let cleaned = if trimmed.starts_with(r"\\?\") { trimmed.to_string() } else { trimmed.replace('\\', "/") };
+    let cleaned = if trimmed.starts_with(r"\\?\") {
+        if cfg!(windows) { trimmed.to_string() } else { normalize_windows_verbatim_str(trimmed) }
+    } else {
+        trimmed.replace('\\', "/")
+    };
     let abs = if Path::new(&cleaned).is_absolute() { PathBuf::from(&cleaned) } else { workspace_root.join(&cleaned) };
     let norm_root = canonical_or_ancestor(workspace_root)?;
     let trim_root = norm_root.trim_end_matches('/');
@@ -3269,6 +3309,43 @@ mod tests {
         assert_eq!(clean_old_runtime_files(&tmp, Duration::ZERO), 1);
         assert!(active_ledger.exists(), "active spec-ledger must survive GC");
         assert!(!stale_other.exists(), "inactive spec-ledger can be GCed");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_canonical_plan_sha_catches_top_of_file_edits_unc_and_lock_errors() {
+        let base = "# Title\nIntro line\n\n## 1. Tasks\n- [ ] **T1** work\n";
+        let top_edited = "# Edited Title\nIntro line\n\n## 1. Tasks\n- [ ] **T1** work\n";
+        let top_task_injected = "# Title\n- [ ] **T0** sneaky\n\n## 1. Tasks\n- [ ] **T1** work\n";
+        let checkbox_ticked = "# Title\nIntro line\n\n## 1. Tasks\n- [x] **T1** work\n";
+        assert_ne!(canonical_plan_sha256_str(base), canonical_plan_sha256_str(top_edited));
+        assert_ne!(canonical_plan_sha256_str(base), canonical_plan_sha256_str(top_task_injected));
+        assert_eq!(canonical_plan_sha256_str(base), canonical_plan_sha256_str(checkbox_ticked));
+
+        assert_eq!(
+            normalize_windows_verbatim_str(r"\\?\UNC\server\share\repo\src\a.rs"),
+            "//server/share/repo/src/a.rs"
+        );
+        assert_eq!(
+            normalize_windows_verbatim_str(r"\\?\unc\SRV\Share\File.txt"),
+            "//SRV/Share/File.txt"
+        );
+        assert_eq!(
+            normalize_windows_verbatim_str(r"\\?\C:\Users\tdq\repo"),
+            "C:/Users/tdq/repo"
+        );
+
+        let tmp = std::env::temp_dir().join(format!("tdq_storage_lock_err_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq")).unwrap();
+        let streak_path = tmp.join("docs/tdq/stop_streak.json");
+        fs::write(&streak_path, r#"{"sha":"s1","count":5}"#).unwrap();
+        let _held = acquire_sidecar_lock(&streak_path, Duration::from_millis(200)).unwrap();
+        assert_eq!(record_stop_streak(&tmp, "s2"), 0);
+        assert_eq!(fs::read_to_string(&streak_path).unwrap(), r#"{"sha":"s1","count":5}"#);
+        reset_stop_streak(&tmp);
+        assert_eq!(fs::read_to_string(&streak_path).unwrap(), r#"{"sha":"s1","count":5}"#);
+        drop(_held);
         let _ = fs::remove_dir_all(&tmp);
     }
 }

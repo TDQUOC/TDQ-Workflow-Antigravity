@@ -1,5 +1,6 @@
 //! Rust CLI implementation for `tdq skill` (`skill_inventory.py`).
 
+use crate::anti_hang::{resolve_timeout_from_env, run_command_with_timeout_pgid};
 use crate::cli::scanners::fold_vietnamese_ascii;
 use crate::cli::resolve_cli_cwd;
 use crate::lock::atomic_write_file;
@@ -11,15 +12,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::OnceLock;
-use std::time::UNIX_EPOCH;
-
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
-
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use std::time::{Duration, UNIX_EPOCH};
 
 const DESC_MAX: usize = 60;
 const TRIGGER_TAIL: usize = 50;
@@ -570,6 +565,10 @@ fn write_agy_cache(cache_path: &Path, home_real: &str, agy_str: &str, sig: &str,
     }
 }
 
+fn agy_cli_timeout() -> Duration {
+    resolve_timeout_from_env(Some("TDQ_AGY_CLI_TIMEOUT_MS"), None, Duration::from_secs(5))
+}
+
 fn query_agy_plugins(home: &Path, cfg_dir: &Path, plugins_root: &Path, project: &Path, use_agy_cli: bool) -> HashMap<String, bool> {
     if !use_agy_cli
         || env::var("TDQ_KHONG_CHAM_MAY").as_deref() == Ok("1")
@@ -588,17 +587,13 @@ fn query_agy_plugins(home: &Path, cfg_dir: &Path, plugins_root: &Path, project: 
         return cached;
     }
     let mut cmd = Command::new(&agy_bin);
-    cmd.args(["plugin", "list", "--json"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    let Ok(out) = cmd.output() else {
-        skill_log("agy plugin list failed");
+    cmd.args(["plugin", "list", "--json"]);
+    let Ok(out) = run_command_with_timeout_pgid(cmd, agy_cli_timeout(), Duration::from_millis(200)) else {
+        skill_log("agy plugin list spawn failed");
         return HashMap::new();
     };
-    if !out.status.success() {
+    if out.timed_out || out.exit_code != 0 {
+        skill_log(&format!("agy plugin list failed (exit={}, timed_out={})", out.exit_code, out.timed_out));
         return HashMap::new();
     }
     let Ok(Value::Array(items)) = serde_json::from_slice::<Value>(&out.stdout) else {
