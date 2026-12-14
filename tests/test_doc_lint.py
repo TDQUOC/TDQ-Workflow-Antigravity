@@ -848,3 +848,74 @@ class CliDocsRuleTest(LintBase):
         self.assertEqual(len(findings), 1)
         self.assertIn("--unknown-flag", findings[0])
 
+
+class UltraQcReceiptAndPlanModeGuidanceTest(unittest.TestCase):
+    """T3.2: verify ultra QC SHA receipt reuse and pre-filled Mode guidance + doc budgets."""
+
+    TARGETS = (
+        os.path.join(ROOT, "skills", "tdq-qc-report", "references", "qc.md"),
+        os.path.join(ROOT, "skills", "tdq-plan", "SKILL.md"),
+        os.path.join(ROOT, "skills", "tdq-plan", "references", "plan-template.md"),
+    )
+
+    def test_qc_md_batches_sha_receipts_and_enforces_edit_invalidation(self):
+        qc_path = self.TARGETS[0]
+        with open(qc_path, encoding="utf-8") as fh:
+            text = fh.read()
+        low = text.lower()
+        for token in (
+            "git_head",
+            "worktree_diff_sha256",
+            "tdq verify",
+            "tdq_test",
+            "tron-bo",
+            "smoke-e2e",
+            "tdq-qc-tester",
+            "tdq-reviewer",
+            "q<n>",
+            "adversarial",
+        ):
+            self.assertIn(token, low, f"qc.md missing receipt batching token: {token}")
+        self.assertIn("smoke-e2e --changed", low)
+        self.assertIn("invalidates", low)
+        self.assertIn("final edit", low)
+
+    def test_plan_skill_and_template_prefill_mode_with_override(self):
+        plan_skill_path, template_path = self.TARGETS[1], self.TARGETS[2]
+        with open(plan_skill_path, encoding="utf-8") as fh:
+            skill_text = fh.read()
+        with open(template_path, encoding="utf-8") as fh:
+            tpl_text = fh.read()
+        for label, text in (("tdq-plan/SKILL.md", skill_text), ("plan-template.md", tpl_text)):
+            low = text.lower()
+            self.assertIn("mode thực thi:", low, label)
+            self.assertIn("tdq bench mo-phong", low, label)
+            self.assertIn("subagent", low, label)
+            self.assertIn("swarm", low, label)
+            self.assertIn("main", low, label)
+            self.assertIn("parallel", low, label)
+            self.assertIn("override", low, f"{label} must preserve explicit user override")
+            self.assertIn("--mode", low, label)
+        self.assertNotIn("Mode thực thi: <main|subagent>", tpl_text)
+
+    def test_targets_pass_doc_lint_i18n_and_byte_budgets(self):
+        i18n_script = os.path.join(ROOT, "scripts", "i18n_check.py")
+        proc = subprocess.run(
+            [sys.executable, "-B", "-X", "utf8", i18n_script, *self.TARGETS],
+            check=False,
+            capture_output=True,
+            encoding="utf-8",
+            text=True,
+            env={**os.environ, "TDQ_LOG": "0"},
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        for path in self.TARGETS:
+            raw = open(path, "rb").read()
+            self.assertNotIn(b"\r\n", raw, f"CRLF detected in {path}")
+            self.assertLess(len(raw), 24000, f"{path} exceeded 24 KB budget: {len(raw)}")
+            self.assertEqual(doc_lint.lint_file(path), [], f"lint_file failed for {path}")
+        with open(self.TARGETS[1], encoding="utf-8") as fh:
+            skill_lines = fh.read().splitlines()
+        self.assertLessEqual(len(skill_lines), 100, f"tdq-plan/SKILL.md lines={len(skill_lines)}")
+
+
