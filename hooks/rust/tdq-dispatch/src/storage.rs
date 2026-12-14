@@ -1756,6 +1756,25 @@ const SDD2_MIRROR_PAIRS: [(&str, &str); 3] = [
     ("agents/", "plugins/tdq-workflow-agy/agents/"),
 ];
 
+/// Canonical core hub paths whose modification invalidates all `M<k>` verification cones.
+pub const CORE_HUB_FILES: &[&str] = &[
+    "Cargo.toml",
+    "hooks.json",
+    "plugins/tdq-workflow-agy/hooks.json",
+    "storage.rs",
+    "tdq_state.py",
+    "guards.rs",
+    "gates.rs",
+    "tdq_verify.py",
+    "tdq_state_gates.py",
+    "sandbox.rs",
+    "tdq_sandbox.py",
+];
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 #[derive(Debug, Clone)]
 pub struct ParsedPlanTask {
     pub id: String,
@@ -1773,6 +1792,10 @@ pub struct SpecLedgerEntry {
     pub test_cmd: String,
     pub cmd_sha256: String,
     pub receipt: Option<Value>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub touches_hub: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub related_tests: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -2508,6 +2531,20 @@ fn push_task_into_bucket(m_buckets: &mut Vec<MBucket>, parsed: &ParsedPlanTask, 
     }
 }
 
+fn extract_related_test_paths(cmd: &str, allowed_files: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in extract_paths_from_text(cmd) {
+        let norm = normalize_scope_path(&raw, false);
+        if is_test_rel_path(&norm)
+            && !allowed_files.iter().any(|a| normalize_scope_path(a, false) == norm)
+            && !out.contains(&norm)
+        {
+            out.push(norm);
+        }
+    }
+    out
+}
+
 /// Deterministically extract `allowed_files` union and `M<k>`/`Q<n>` ledger entries from Plan.
 pub fn extract_plan_ledger_spec(plan_text: &str) -> (Vec<String>, Vec<SpecLedgerEntry>) {
     let (tasks, dod_items) = iter_plan_tasks_and_dod(plan_text);
@@ -2528,16 +2565,20 @@ pub fn extract_plan_ledger_spec(plan_text: &str) -> (Vec<String>, Vec<SpecLedger
         .filter(|b| !b.cmds.is_empty())
         .map(|b| {
             let cmd = b.cmds.join(" && ");
+            let touches_hub = b.files.iter().any(|p| is_core_hub_file(p));
+            let related_tests = extract_related_test_paths(&cmd, &b.files);
             SpecLedgerEntry {
                 id: b.mid, kind: "M".to_string(), owner_task: b.owners.join(", "),
-                allowed_files: b.files, cmd_sha256: sha256_hex_str(&cmd), test_cmd: cmd, receipt: None,
+                allowed_files: b.files, cmd_sha256: sha256_hex_str(&cmd), test_cmd: cmd,
+                receipt: None, touches_hub, related_tests,
             }
         })
         .collect();
     for (qid, qcmd) in dod_items {
         entries.push(SpecLedgerEntry {
             id: qid, kind: "Q".to_string(), owner_task: "DoD".to_string(),
-            allowed_files: Vec::new(), cmd_sha256: sha256_hex_str(&qcmd), test_cmd: qcmd, receipt: None,
+            allowed_files: Vec::new(), cmd_sha256: sha256_hex_str(&qcmd), test_cmd: qcmd,
+            receipt: None, touches_hub: false, related_tests: Vec::new(),
         });
     }
     (all_allowed, entries)
@@ -2887,6 +2928,441 @@ pub fn check_git_diff_scope(
         }
     }
     violations
+}
+
+/// Return true when `rel_path` matches any canonical path in `CORE_HUB_FILES`.
+pub fn is_core_hub_file(rel_path: &str) -> bool {
+    let norm = normalize_scope_path(rel_path, false);
+    if norm.is_empty() || is_exempt_scope_path(&norm) {
+        return false;
+    }
+    let folded = fold_scope_case(&norm);
+    for hub in CORE_HUB_FILES {
+        let h = fold_scope_case(hub);
+        if h.contains('/') {
+            if folded == h {
+                return true;
+            }
+        } else if folded == h || folded.ends_with(&format!("/{h}")) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Return true when `rel_path` resides in a test directory or follows a test file naming convention.
+pub fn is_test_rel_path(rel_path: &str) -> bool {
+    let norm = normalize_scope_path(rel_path, false);
+    let low = norm.to_ascii_lowercase();
+    if low.is_empty() || low.ends_with(".pyc") || low.contains("__pycache__/") {
+        return false;
+    }
+    let fname = low.rsplit('/').next().unwrap_or(&low);
+    low.starts_with("tests/")
+        || low.starts_with("test/")
+        || low.contains("/tests/")
+        || low.contains("/test/")
+        || low.contains("/__tests__/")
+        || fname.starts_with("test_")
+        || fname.contains("_test.")
+        || fname.contains(".test.")
+        || fname.contains(".spec.")
+}
+
+fn strip_test_filename_core(fname: &str) -> String {
+    let stem = fname.rsplit_once('.').map(|(s, _)| s).unwrap_or(fname);
+    let no_pfx = stem.strip_prefix("test_").unwrap_or(stem);
+    for sfx in ["_test", ".test", ".spec"] {
+        if let Some(stripped) = no_pfx.strip_suffix(sfx) {
+            return stripped.to_string();
+        }
+    }
+    no_pfx.to_string()
+}
+
+fn allowed_pattern_stems(allowed_files: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for pat in allowed_files {
+        for exp in expand_brace_globs(pat, 256) {
+            let np = normalize_scope_path(&exp, false);
+            if np.is_empty() || is_bare_wildcard_scope_pattern(&np) {
+                continue;
+            }
+            let base = np.rsplit('/').next().unwrap_or(&np).trim_matches('*');
+            let stem = base.rsplit_once('.').map(|(s, _)| s).unwrap_or(base).trim_matches('*').to_ascii_lowercase();
+            if stem.is_empty() || stem == "." || stem == ".." {
+                continue;
+            }
+            if !out.contains(&stem) {
+                out.push(stem.clone());
+            }
+            if let Some(rest) = stem.strip_prefix("tdq_").filter(|r| r.len() >= 3) {
+                let s = rest.to_string();
+                if !out.contains(&s) { out.push(s); }
+            }
+            if let Some(rest) = stem.strip_suffix("_cmd").filter(|r| r.len() >= 3) {
+                let s = rest.to_string();
+                if !out.contains(&s) { out.push(s); }
+            }
+        }
+    }
+    out
+}
+
+/// Return true when test file `rel_path` relates to any stem in `allowed_files`.
+pub fn is_related_test_file(rel_path: &str, allowed_files: &[String]) -> bool {
+    if !is_test_rel_path(rel_path) {
+        return false;
+    }
+    let norm = normalize_scope_path(rel_path, false).to_ascii_lowercase();
+    let fname = norm.rsplit('/').next().unwrap_or(&norm);
+    let core = strip_test_filename_core(fname);
+    let segs: Vec<&str> = core.split(['_', '-', '.']).filter(|s| !s.is_empty()).collect();
+    for cand in allowed_pattern_stems(allowed_files) {
+        if core == cand {
+            return true;
+        }
+        if cand.len() >= 3
+            && (core.starts_with(&format!("{cand}_"))
+                || core.ends_with(&format!("_{cand}"))
+                || core.contains(&format!("_{cand}_"))
+                || segs.contains(&cand.as_str())
+                || norm.contains(&format!("/{cand}/")))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn path_in_cone(rel_path: &str, allowed_files: &[String]) -> bool {
+    let norm = normalize_scope_path(rel_path, false);
+    is_core_hub_file(&norm)
+        || allowed_files.iter().any(|pat| scope_pattern_matches(pat, &norm))
+        || is_related_test_file(&norm, allowed_files)
+}
+
+#[derive(Debug, Clone)]
+pub struct WorktreeStatusEntry {
+    pub line: String,
+    pub paths: Vec<String>,
+    pub untracked: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct WorktreeDiffSnapshot {
+    pub git_head: String,
+    pub has_head: bool,
+    pub status_entries: Vec<WorktreeStatusEntry>,
+    pub untracked: Vec<String>,
+    pub all_changed_paths: Vec<String>,
+    pub has_dirty_hub: bool,
+    pub global_diff_sha256: String,
+}
+
+fn is_excluded_diff_rel(rel: &str) -> bool {
+    let norm = rel.trim().trim_start_matches("./").replace('\\', "/");
+    norm == "docs/tdq"
+        || norm.starts_with("docs/tdq/")
+        || norm == "docs/workinglog"
+        || norm.starts_with("docs/workinglog/")
+}
+
+fn unquote_git_path(raw: &str) -> String {
+    let s = raw.trim();
+    if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
+        s[1..s.len() - 1].replace("\\\\", "\\").replace("\\\"", "\"")
+    } else {
+        s.to_string()
+    }
+}
+
+fn git_cmd_bytes(cwd: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let mut cmd = Command::new("git");
+    cmd.args(args).current_dir(cwd);
+    let out = crate::anti_hang::run_command_with_timeout_pgid(
+        cmd,
+        Duration::from_secs(10),
+        Duration::from_millis(crate::anti_hang::DEFAULT_KILL_GRACE_MS),
+    )
+    .ok()?;
+    (!out.timed_out && out.exit_code == 0).then_some(out.stdout)
+}
+
+fn parse_porcelain_snapshot(raw: &[u8]) -> (Vec<WorktreeStatusEntry>, Vec<String>, Vec<String>) {
+    let text = String::from_utf8_lossy(raw);
+    let (mut entries, mut untracked, mut changed) = (Vec::new(), Vec::new(), Vec::new());
+    for line in text.lines() {
+        if line.len() < 4 {
+            continue;
+        }
+        let (xy, body) = (&line[..2], &line[3..]);
+        let paths: Vec<String> = if xy.starts_with(['R', 'C']) {
+            if let Some((old_p, new_p)) = body.split_once(" -> ") {
+                vec![unquote_git_path(old_p).replace('\\', "/"), unquote_git_path(new_p).replace('\\', "/")]
+            } else {
+                vec![unquote_git_path(body).replace('\\', "/")]
+            }
+        } else {
+            vec![unquote_git_path(body).replace('\\', "/")]
+        };
+        if paths.iter().all(|p| is_excluded_diff_rel(p)) {
+            continue;
+        }
+        for p in &paths {
+            if !changed.contains(p) {
+                changed.push(p.clone());
+            }
+        }
+        let is_untracked = xy == "??";
+        if is_untracked {
+            untracked.push(paths[0].clone());
+        }
+        entries.push(WorktreeStatusEntry { line: line.to_string(), paths, untracked: is_untracked });
+    }
+    entries.sort_by(|a, b| a.line.cmp(&b.line));
+    untracked.sort();
+    untracked.dedup();
+    changed.sort();
+    (entries, untracked, changed)
+}
+
+fn hash_untracked_file(cwd: &Path, rel: &str, hasher: &mut Sha256) {
+    hasher.update(rel.as_bytes());
+    hasher.update(b"\0");
+    let full = cwd.join(rel);
+    if fs::symlink_metadata(&full).is_ok_and(|m| m.file_type().is_symlink()) {
+        hasher.update(b"SYMLINK\0");
+        return;
+    }
+    if let Ok(bytes) = fs::read(&full) {
+        hasher.update(bytes.len().to_string().as_bytes());
+        hasher.update(b"\0");
+        hasher.update(&bytes);
+        hasher.update(b"\0");
+    } else {
+        hasher.update(b"UNREADABLE\0");
+    }
+}
+
+fn hash_diff_parts(cwd: &Path, status_lines: &[String], diff_bytes: &[u8], untracked: &[String]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"STATUS\0");
+    hasher.update(status_lines.join("\n").as_bytes());
+    hasher.update(b"\0DIFF\0");
+    hasher.update(diff_bytes);
+    hasher.update(b"\0UNTRACKED\0");
+    for rel in untracked {
+        hash_untracked_file(cwd, rel, &mut hasher);
+    }
+    format!("{:x}", hasher.finalize())
+}
+
+fn compute_diff_bytes_for_paths(cwd: &Path, has_head: bool, tracked_paths: Option<&[String]>) -> Option<Vec<u8>> {
+    let ex1 = ":(exclude)docs/tdq/";
+    let ex2 = ":(exclude)docs/workinglog/";
+    if has_head {
+        return match tracked_paths {
+            None => git_cmd_bytes(cwd, &["-c", "core.quotePath=false", "diff", "HEAD", "--", ".", ex1, ex2]),
+            Some([]) => Some(Vec::new()),
+            Some(paths) => {
+                let mut args: Vec<&str> = vec!["-c", "core.quotePath=false", "diff", "HEAD", "--"];
+                args.extend(paths.iter().map(String::as_str));
+                git_cmd_bytes(cwd, &args)
+            }
+        };
+    }
+    let (mut staged_args, mut unstaged_args) = (
+        vec!["-c", "core.quotePath=false", "diff", "--cached", "--"],
+        vec!["-c", "core.quotePath=false", "diff", "--"],
+    );
+    match tracked_paths {
+        None => {
+            staged_args.extend([".", ex1, ex2]);
+            unstaged_args.extend([".", ex1, ex2]);
+        }
+        Some([]) => return Some(vec![0u8]),
+        Some(paths) => {
+            staged_args.extend(paths.iter().map(String::as_str));
+            unstaged_args.extend(paths.iter().map(String::as_str));
+        }
+    }
+    let mut combined = git_cmd_bytes(cwd, &staged_args)?;
+    combined.push(0);
+    combined.extend_from_slice(&git_cmd_bytes(cwd, &unstaged_args)?);
+    Some(combined)
+}
+
+/// Capture `(git_head, global_diff_sha256, status_entries)` once per verify invocation (fail-closed in `.git`).
+pub fn capture_worktree_diff_snapshot(cwd: &Path) -> Option<WorktreeDiffSnapshot> {
+    if !cwd.join(".git").exists() {
+        return None;
+    }
+    let status_raw = git_cmd_bytes(cwd, &["-c", "core.quotePath=false", "status", "--porcelain", "-uall"])?;
+    let (status_entries, untracked, all_changed_paths) = parse_porcelain_snapshot(&status_raw);
+    let git_head = read_git_head(cwd);
+    let has_head = !git_head.is_empty();
+    let diff_bytes = compute_diff_bytes_for_paths(cwd, has_head, None)?;
+    let status_lines: Vec<String> = status_entries.iter().map(|e| e.line.clone()).collect();
+    let global_diff_sha256 = hash_diff_parts(cwd, &status_lines, &diff_bytes, &untracked);
+    let has_dirty_hub = all_changed_paths.iter().any(|p| is_core_hub_file(p));
+    Some(WorktreeDiffSnapshot {
+        git_head, has_head, status_entries, untracked, all_changed_paths, has_dirty_hub, global_diff_sha256,
+    })
+}
+
+/// Compute deterministic `M<k>` cone SHA-256 over dirty paths intersecting `entry_allowed_files` + related tests + hubs.
+pub fn compute_cone_diff_sha256(
+    cwd: &Path,
+    entry_allowed_files: &[String],
+    snapshot: Option<&WorktreeDiffSnapshot>,
+) -> Option<String> {
+    let owned_snap;
+    let snap = match snapshot {
+        Some(s) => s,
+        None => {
+            owned_snap = capture_worktree_diff_snapshot(cwd)?;
+            &owned_snap
+        }
+    };
+    if entry_allowed_files.is_empty() || snap.has_dirty_hub {
+        return Some(snap.global_diff_sha256.clone());
+    }
+    let matched: Vec<&WorktreeStatusEntry> = snap
+        .status_entries
+        .iter()
+        .filter(|e| e.paths.iter().any(|p| path_in_cone(p, entry_allowed_files)))
+        .collect();
+    if matched.is_empty() {
+        return Some(hash_diff_parts(cwd, &[], &[], &[]));
+    }
+    if matched.len() == snap.status_entries.len() {
+        return Some(snap.global_diff_sha256.clone());
+    }
+    let cone_lines: Vec<String> = matched.iter().map(|e| e.line.clone()).collect();
+    let mut cone_untracked = Vec::new();
+    let mut cone_tracked = Vec::new();
+    for e in matched {
+        if e.untracked {
+            cone_untracked.push(e.paths[0].clone());
+        } else {
+            for p in &e.paths {
+                if !is_excluded_diff_rel(p) && !cone_tracked.contains(p) {
+                    cone_tracked.push(p.clone());
+                }
+            }
+        }
+    }
+    cone_untracked.sort();
+    cone_untracked.dedup();
+    cone_tracked.sort();
+    let diff_bytes = compute_diff_bytes_for_paths(cwd, snap.has_head, Some(&cone_tracked))?;
+    Some(hash_diff_parts(cwd, &cone_lines, &diff_bytes, &cone_untracked))
+}
+
+/// Compute `M<k>` cone SHA-256 given explicit `all_changed_paths` override (or fallback to git snapshot).
+pub fn compute_cone_diff_sha256_with_changed(
+    cwd: &Path,
+    entry_allowed_files: &[String],
+    all_changed_paths: &[String],
+) -> Option<String> {
+    let snap = capture_worktree_diff_snapshot(cwd)?;
+    if all_changed_paths.iter().any(|p| is_core_hub_file(p)) {
+        return Some(snap.global_diff_sha256);
+    }
+    compute_cone_diff_sha256(cwd, entry_allowed_files, Some(&snap))
+}
+
+/// Result of offloading `> 32 KB` verify output into the lossless CCR store.
+#[derive(Debug, Clone)]
+pub struct VerifyCcrOffload {
+    pub id: String,
+    pub sha256: String,
+    pub bytes: usize,
+    pub lines: usize,
+    pub summary: String,
+}
+
+/// Resolve verify CCR directory (`TDQ_CCR_DIR` override or `docs/tdq/.tdq-runtime/ccr`).
+pub fn resolve_verify_ccr_store_dir(workspace_root: &Path) -> PathBuf {
+    if let Ok(raw) = std::env::var("TDQ_CCR_DIR") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    runtime_dir_path(workspace_root).join("ccr")
+}
+
+fn format_verify_ccr_summary(
+    rid: &str,
+    raw_bytes: &[u8],
+    lines: usize,
+    store_rel_or_abs: &str,
+) -> String {
+    let text = String::from_utf8_lossy(raw_bytes);
+    let redacted = mask_home_paths(&redact_ccr_secrets(&text));
+    let all_lines: Vec<&str> = redacted.lines().collect();
+    let mut out = vec![format!(
+        "CCR Summary: source=verify kind=text bytes={} lines={}",
+        raw_bytes.len(),
+        lines
+    )];
+    let preview_cap = 10usize;
+    if all_lines.len() <= preview_cap * 2 {
+        out.extend(all_lines.iter().map(|l| format!("  {}", &l[..l.floor_char_boundary(180)])));
+    } else {
+        out.extend(all_lines[..preview_cap].iter().map(|l| format!("  {}", &l[..l.floor_char_boundary(180)])));
+        out.push(format!("  ... ({} lines omitted) ...", all_lines.len() - preview_cap * 2));
+        out.extend(all_lines[all_lines.len() - preview_cap..].iter().map(|l| format!("  {}", &l[..l.floor_char_boundary(180)])));
+    }
+    out.push(format!(
+        "CCR_ID={} sha256={} — retrieve: py -3 scripts/tdq_ccr.py --store-dir \"{}\" retrieve {}",
+        rid, rid, store_rel_or_abs, rid
+    ));
+    let joined = out.join("\n");
+    if joined.len() > 3500 {
+        joined[..joined.floor_char_boundary(3500)].to_string()
+    } else {
+        joined
+    }
+}
+
+/// Offload verify output `> 32 KB` to lossless CCR store and return compact redacted summary pointer.
+pub fn offload_verify_output_to_ccr(
+    workspace_root: &Path,
+    entry_id: &str,
+    raw_bytes: &[u8],
+) -> Option<VerifyCcrOffload> {
+    if raw_bytes.len() <= CCR_BYTE_LIMIT {
+        return None;
+    }
+    let sha256 = sha256_hex_bytes(raw_bytes);
+    let rid = sha256[..12].to_string();
+    let lines = if raw_bytes.is_empty() {
+        0
+    } else {
+        let c = raw_bytes.split(|&b| b == b'\n').count();
+        if raw_bytes.ends_with(b"\n") { c.saturating_sub(1) } else { c }
+    };
+    let store = resolve_verify_ccr_store_dir(workspace_root);
+    fs::create_dir_all(&store).ok()?;
+    let raw_path = store.join(format!("{}.raw", rid));
+    let meta_path = store.join(format!("{}.meta.json", rid));
+    let kind = if raw_bytes.iter().take(8192).any(|&b| b == 0) { "binary" } else { "text" };
+    let meta = serde_json::json!({
+        "id": rid, "sha256": sha256, "bytes": raw_bytes.len(), "lines": lines,
+        "kind": kind, "source_path": format!("verify:{}", entry_id), "created_at": now_iso_utc(),
+    });
+    atomic_write_file(&raw_path, raw_bytes).ok()?;
+    atomic_write_file(&meta_path, (serde_json::to_string_pretty(&meta).unwrap_or_default() + "\n").as_bytes()).ok()?;
+    let store_hint = if std::env::var("TDQ_CCR_DIR").ok().is_some_and(|v| !v.trim().is_empty()) {
+        store.to_string_lossy().into_owned()
+    } else {
+        "docs/tdq/.tdq-runtime/ccr".to_string()
+    };
+    let summary = format_verify_ccr_summary(&rid, raw_bytes, lines, &store_hint);
+    Some(VerifyCcrOffload { id: rid, sha256, bytes: raw_bytes.len(), lines, summary })
 }
 
 #[cfg(test)]
@@ -3396,6 +3872,60 @@ mod tests {
         reset_stop_streak(&tmp);
         assert_eq!(fs::read_to_string(&streak_path).unwrap(), r#"{"sha":"s1","count":5}"#);
         drop(_held);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_cone_diff_sha256_hub_isolation_and_related_tests() {
+        let tmp = std::env::temp_dir().join(format!("tdq_cone_hash_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("src")).unwrap();
+        fs::create_dir_all(tmp.join("tests")).unwrap();
+        fs::write(tmp.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
+        fs::write(tmp.join("src/a.rs"), "pub fn a() {}\n").unwrap();
+        fs::write(tmp.join("src/b.rs"), "pub fn b() {}\n").unwrap();
+        fs::write(tmp.join("tests/test_a.py"), "assert True\n").unwrap();
+
+        let git = |args: &[&str]| {
+            let st = Command::new("git").args(args).current_dir(&tmp).status().unwrap();
+            assert!(st.success(), "git {:?} failed", args);
+        };
+        git(&["init", "-b", "main"]);
+        git(&["config", "user.email", "t@example.com"]);
+        git(&["config", "user.name", "Test"]);
+        git(&["add", "-A"]);
+        git(&["commit", "-m", "init"]);
+
+        assert!(is_core_hub_file("Cargo.toml"));
+        assert!(is_core_hub_file("hooks/rust/tdq-dispatch/src/storage.rs"));
+        assert!(is_core_hub_file("plugins/tdq-workflow-agy/hooks.json"));
+        assert!(!is_core_hub_file("src/a.rs"));
+        assert!(!is_core_hub_file("docs/tdq/hooks.json"));
+        assert!(is_related_test_file("tests/test_a.py", &["src/a.rs".into()]));
+        assert!(!is_related_test_file("tests/test_b.py", &["src/a.rs".into()]));
+
+        let snap0 = capture_worktree_diff_snapshot(&tmp).unwrap();
+        let clean_a = compute_cone_diff_sha256(&tmp, &["src/a.rs".into()], Some(&snap0)).unwrap();
+        assert_eq!(clean_a, snap0.global_diff_sha256);
+
+        // Editing src/b.rs does not invalidate src/a.rs cone.
+        fs::write(tmp.join("src/b.rs"), "pub fn b() { let _ = 1; }\n").unwrap();
+        let snap1 = capture_worktree_diff_snapshot(&tmp).unwrap();
+        assert_eq!(compute_cone_diff_sha256(&tmp, &["src/a.rs".into()], Some(&snap1)).unwrap(), clean_a);
+        assert_ne!(compute_cone_diff_sha256(&tmp, &["src/b.rs".into()], Some(&snap1)).unwrap(), clean_a);
+
+        // Editing related test tests/test_a.py invalidates src/a.rs cone.
+        fs::write(tmp.join("tests/test_a.py"), "assert 1 == 1\n").unwrap();
+        let snap2 = capture_worktree_diff_snapshot(&tmp).unwrap();
+        assert_ne!(compute_cone_diff_sha256(&tmp, &["src/a.rs".into()], Some(&snap2)).unwrap(), clean_a);
+
+        // Editing hub Cargo.toml switches ALL cones to full dirty diff.
+        fs::write(tmp.join("Cargo.toml"), "[package]\nname = \"y\"\n").unwrap();
+        let snap3 = capture_worktree_diff_snapshot(&tmp).unwrap();
+        assert!(snap3.has_dirty_hub);
+        assert_eq!(compute_cone_diff_sha256(&tmp, &["src/a.rs".into()], Some(&snap3)).unwrap(), snap3.global_diff_sha256);
+        assert_eq!(compute_cone_diff_sha256(&tmp, &["src/b.rs".into()], Some(&snap3)).unwrap(), snap3.global_diff_sha256);
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

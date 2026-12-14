@@ -5,11 +5,87 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
-from helper import resolve_dispatch_bin, write_file, write_state
+from helper import ROOT, resolve_dispatch_bin, write_file, write_state
+
+SCRIPTS_DIR = os.path.join(ROOT, "scripts")
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+CARGO_TOML = os.path.join(ROOT, "hooks", "rust", "tdq-dispatch", "Cargo.toml")
+EXE_NAME = "tdq-dispatch.exe" if sys.platform == "win32" else "tdq-dispatch"
+_BUILT_WORKTREE_BIN: str | None = None
+
+
+def _ensure_worktree_rust_bin() -> str:
+    """Build and return the worktree's fresh `tdq-dispatch` debug binary."""
+    global _BUILT_WORKTREE_BIN
+    if _BUILT_WORKTREE_BIN and os.path.isfile(_BUILT_WORKTREE_BIN):
+        return _BUILT_WORKTREE_BIN
+    target_dir = os.environ.get("CARGO_TARGET_DIR", "").strip()
+    bin_path = (
+        os.path.join(target_dir, "debug", EXE_NAME)
+        if target_dir
+        else os.path.join(ROOT, "hooks", "rust", "tdq-dispatch", "target", "debug", EXE_NAME)
+    )
+    subprocess.run(
+        ["cargo", "build", "--manifest-path", CARGO_TOML, "--locked"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        encoding="utf-8",
+        text=True,
+    )
+    _BUILT_WORKTREE_BIN = bin_path
+    return bin_path
+
+
+def _git(cwd: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+
+
+def _seed_git_verify_workspace(cwd: Path, plan_body: str, slug: str = "2026-12-15-0330-parity") -> None:
+    import tdq_verify
+
+    write_file(str(cwd), "Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n")
+    write_file(str(cwd), "src/a.py", "def a():\n    return 1\n")
+    write_file(str(cwd), "src/b.py", "def b():\n    return 2\n")
+    write_file(str(cwd), "tests/test_a.py", "import unittest\nclass TA(unittest.TestCase):\n    def test_a(self):\n        self.assertTrue(True)\n")
+    write_file(str(cwd), "tests/test_b.py", "import unittest\nclass TB(unittest.TestCase):\n    def test_b(self):\n        self.assertTrue(True)\n")
+    _git(cwd, "init", "-b", "main")
+    _git(cwd, "config", "user.email", "t@example.com")
+    _git(cwd, "config", "user.name", "Test")
+    _git(cwd, "add", "-A")
+    _git(cwd, "commit", "-m", "base")
+
+    plan_rel = f"docs/tdq/plan/{slug}.md"
+    write_file(str(cwd), plan_rel, plan_body)
+    import tdq_state_gates
+    plan_sha = tdq_state_gates.canonical_plan_sha256_text(plan_body)
+    _lp, core_sha = tdq_verify.mint_spec_ledger(cwd, slug, plan_rel, plan_sha)
+    write_state(
+        str(cwd),
+        schema_version=6,
+        active_request=slug,
+        lane="full",
+        work_kind="build",
+        phase="qc",
+        spec_approved=True,
+        plan_approved=True,
+        plan_file=plan_rel,
+        plan_sha256=plan_sha,
+        plan_descriptor={"spec_ledger_sha256": core_sha},
+    )
 
 
 def _run_dispatch(event: str, flags: list[str], payload: dict, cwd: Path) -> dict:
@@ -105,6 +181,210 @@ class TestRustDispatchParity(unittest.TestCase):
             self.cwd,
         )
         self.assertEqual(out_sub, {})
+
+    def test_verify_cone_diff_hash_parity_and_hub_invalidation(self) -> None:
+        import tdq_state_io
+        import tdq_verify
+
+        plan_body = "\n".join([
+            "# PLAN",
+            "- [x] **T1.1** Slice A — Test: `echo a`",
+            "  - Req: `M1`",
+            "  - Chạm: `src/a.py`",  # i18n-allow
+            "- [x] **T1.2** Slice B — Test: `echo b`",
+            "  - Req: `M2`",
+            "  - Chạm: `src/b.py`",  # i18n-allow
+            "## Definition of Done",
+            "- [ ] Q1 Global gate — `echo q1`",
+        ])
+        _seed_git_verify_workspace(self.cwd, plan_body)
+
+        clean_global = tdq_state_io.worktree_diff_sha256(str(self.cwd))
+        self.assertTrue(clean_global)
+        self.assertEqual(tdq_verify.compute_cone_diff_sha256(self.cwd, ["src/a.py"]), clean_global)
+
+        # Edit M2 only: M1 cone stays equal to clean_global; M2 cone & global diff change.
+        write_file(str(self.cwd), "src/b.py", "def b():\n    return 20\n")
+        self.assertEqual(tdq_verify.compute_cone_diff_sha256(self.cwd, ["src/a.py"]), clean_global)
+        self.assertNotEqual(tdq_verify.compute_cone_diff_sha256(self.cwd, ["src/b.py"]), clean_global)
+
+        # Edit related test for M1 (`tests/test_a.py`): M1 cone changes!
+        write_file(str(self.cwd), "tests/test_a.py", "import unittest\nclass TA(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(1, 1)\n")
+        m1_with_test = tdq_verify.compute_cone_diff_sha256(self.cwd, ["src/a.py"])
+        self.assertNotEqual(m1_with_test, clean_global)
+
+        # Modify a core hub file (`Cargo.toml`): ALL M<k> cones switch to global diff!
+        write_file(str(self.cwd), "Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.2.0\"\n")
+        hub_global = tdq_state_io.worktree_diff_sha256(str(self.cwd))
+        self.assertEqual(tdq_verify.compute_cone_diff_sha256(self.cwd, ["src/a.py"]), hub_global)
+        self.assertEqual(tdq_verify.compute_cone_diff_sha256(self.cwd, ["src/b.py"]), hub_global)
+
+        # Run Rust and Python verify --all --no-cache --json on same repo and verify exact receipt hash parity.
+        rust_bin = _ensure_worktree_rust_bin()
+        env_rust = {**os.environ, "TDQ_LOG": "0", "TDQ_PROJECT_DIR": str(self.cwd)}
+        r_rust = subprocess.run(
+            [rust_bin, "cli", "verify", "--all", "--no-cache", "--json", "--cwd", str(self.cwd)],
+            cwd=str(self.cwd), capture_output=True, text=True, encoding="utf-8", env=env_rust, timeout=30,
+        )
+        self.assertEqual(r_rust.returncode, 0, r_rust.stderr + r_rust.stdout)
+        self.assertEqual(r_rust.stderr, "")
+        rust_res = {item["id"]: item for item in json.loads(r_rust.stdout)["results"]}
+
+        env_py = {**os.environ, "TDQ_LOG": "0", "TDQ_RUST_CLI": "0", "TDQ_PROJECT_DIR": str(self.cwd)}
+        r_py = subprocess.run(
+            [sys.executable, "-B", os.path.join(SCRIPTS_DIR, "tdq_verify.py"), "--all", "--no-cache", "--json", "--cwd", str(self.cwd)],
+            cwd=str(self.cwd), capture_output=True, text=True, encoding="utf-8", env=env_py, timeout=30,
+        )
+        self.assertEqual(r_py.returncode, 0, r_py.stderr + r_py.stdout)
+        self.assertEqual(r_py.stderr, "")
+        py_res = {item["id"]: item for item in json.loads(r_py.stdout)["results"]}
+
+        for mid in ("M1", "M2"):
+            self.assertEqual(rust_res[mid]["receipt"]["cone_diff_sha256"], hub_global)
+            self.assertEqual(py_res[mid]["receipt"]["cone_diff_sha256"], hub_global)
+        self.assertEqual(rust_res["Q1"]["receipt"]["worktree_diff_sha256"], hub_global)
+        self.assertEqual(py_res["Q1"]["receipt"]["worktree_diff_sha256"], hub_global)
+        self.assertNotIn("cone_diff_sha256", rust_res["Q1"]["receipt"])
+        self.assertNotIn("cone_diff_sha256", py_res["Q1"]["receipt"])
+
+    def test_verify_all_dedup_dag_parallel_and_serial_parity(self) -> None:
+        with tempfile.TemporaryDirectory() as trace_dir:
+            trace_file = Path(trace_dir) / "trace.jsonl"
+            write_file(
+                str(self.cwd),
+                "tests/test_ro1.py",
+                "import json, os, time, unittest\n"
+                "class R1(unittest.TestCase):\n"
+                "    def test_1(self):\n"
+                "        t0 = time.monotonic()\n"
+                "        time.sleep(0.25)\n"
+                "        t1 = time.monotonic()\n"
+                "        with open(os.environ['TDQ_TRACE_FILE'], 'a', encoding='utf-8') as f:\n"
+                "            f.write(json.dumps({'name': 'ro1', 's': t0, 'e': t1}) + '\\n')\n",
+            )
+            write_file(
+                str(self.cwd),
+                "tests/test_ro2.py",
+                "import json, os, time, unittest\n"
+                "class R2(unittest.TestCase):\n"
+                "    def test_2(self):\n"
+                "        t0 = time.monotonic()\n"
+                "        time.sleep(0.25)\n"
+                "        t1 = time.monotonic()\n"
+                "        with open(os.environ['TDQ_TRACE_FILE'], 'a', encoding='utf-8') as f:\n"
+                "            f.write(json.dumps({'name': 'ro2', 's': t0, 'e': t1}) + '\\n')\n",
+            )
+            c1 = "python3 -B -m unittest tests/test_ro1.py"
+            c2 = "python3 -B -m unittest tests/test_ro2.py"
+            plan_body = "\n".join([
+                "# PLAN",
+                f"- [x] **T1.1** M1 — Test: `{c1} && {c2}`",
+                "  - Req: `M1`",
+                "  - Chạm: `src/a.py`",  # i18n-allow
+                f"- [x] **T1.2** M2 — Test: `{c2} && {c1}`",
+                "  - Req: `M2`",
+                "  - Chạm: `src/b.py`",  # i18n-allow
+                f"- [x] **T1.3** M3 — Test: `sh -c \"{c1}\"`",
+                "  - Req: `M3`",
+                "  - Chạm: `src/a.py`",  # i18n-allow
+                f"- [x] **T1.4** M4 — Test: `{c2}`",
+                "  - Req: `M4`",
+                "  - Chạm: `src/b.py`",  # i18n-allow
+                "## Definition of Done",
+                "- [ ] Q1 Global — `echo done`",
+            ])
+            _seed_git_verify_workspace(self.cwd, plan_body)
+            rust_bin = _ensure_worktree_rust_bin()
+
+            for label, cmd_prefix, extra_env in (
+                ("rust", [rust_bin, "cli", "verify"], {}),
+                ("python", [sys.executable, "-B", os.path.join(SCRIPTS_DIR, "tdq_verify.py")], {"TDQ_RUST_CLI": "0"}),
+            ):
+                # 1. Default parallel mode: 7 raw subcommand appearances -> 3 unique subcommands executed (>= 50% reduction!), ro1 & ro2 overlap.
+                trace_file.write_text("", encoding="utf-8")
+                env_par = {
+                    **os.environ,
+                    "TDQ_LOG": "0",
+                    "TDQ_PROJECT_DIR": str(self.cwd),
+                    "TDQ_TRACE_FILE": str(trace_file),
+                    **extra_env,
+                }
+                if "TDQ_RUST_CLI" not in extra_env:
+                    env_par.pop("TDQ_RUST_CLI", None)
+                r_par = subprocess.run(
+                    [*cmd_prefix, "--all", "--no-cache", "--json", "--cwd", str(self.cwd)],
+                    cwd=str(self.cwd), capture_output=True, text=True, encoding="utf-8", env=env_par, timeout=30,
+                )
+                self.assertEqual(r_par.returncode, 0, f"{label}: {r_par.stderr} {r_par.stdout}")
+                par_json = json.loads(r_par.stdout)
+                self.assertEqual(par_json["executed_subcommands"], 3, f"{label}: {par_json}")
+                self.assertGreaterEqual(par_json["deduped_subcommands"], 4, f"{label}: {par_json}")
+                spans = [json.loads(ln) for ln in trace_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+                self.assertEqual(len(spans), 2, f"{label}: each unittest must execute exactly once, got {spans}")
+                by_name = {s["name"]: s for s in spans}
+                self.assertLess(max(by_name["ro1"]["s"], by_name["ro2"]["s"]), min(by_name["ro1"]["e"], by_name["ro2"]["e"]),
+                                f"{label}: expected parallel overlap, got {spans}")
+
+                # 2. --serial mode: still deduplicates, but executes sequentially without overlap.
+                trace_file.write_text("", encoding="utf-8")
+                r_ser = subprocess.run(
+                    [*cmd_prefix, "--all", "--serial", "--no-cache", "--json", "--cwd", str(self.cwd)],
+                    cwd=str(self.cwd), capture_output=True, text=True, encoding="utf-8", env=env_par, timeout=30,
+                )
+                self.assertEqual(r_ser.returncode, 0, f"{label}: {r_ser.stderr} {r_ser.stdout}")
+                ser_spans = [json.loads(ln) for ln in trace_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+                self.assertEqual(len(ser_spans), 2, label)
+                self.assertLessEqual(ser_spans[0]["e"], ser_spans[1]["s"] + 0.02, f"{label}: --serial must not overlap: {ser_spans}")
+
+    def test_verify_mutator_commands_run_serially_and_short_circuit_parity(self) -> None:
+        with tempfile.TemporaryDirectory() as trace_dir:
+            trace_file = Path(trace_dir) / "mut.jsonl"
+            flag_file = Path(trace_dir) / "should_not_exist.txt"
+            m1_cmd = (
+                "python3 -c \"import json, os, time; t0=time.monotonic(); time.sleep(0.15); "
+                "t1=time.monotonic(); open(os.environ['TDQ_TRACE_FILE'],'a').write(json.dumps({'n':'m1','s':t0,'e':t1})+'\\n')\""
+            )
+            m2_cmd = (
+                "python3 -c \"import json, os, time; t0=time.monotonic(); time.sleep(0.15); "
+                "t1=time.monotonic(); open(os.environ['TDQ_TRACE_FILE'],'a').write(json.dumps({'n':'m2','s':t0,'e':t1})+'\\n')\""
+            )
+            m3_cmd = f"python3 -c \"import sys; sys.exit(1)\" && python3 -c \"open(r'{flag_file}','w').write('x')\""
+            plan_body = "\n".join([
+                "# PLAN",
+                f"- [x] **T1.1** Mut1 — Test: `{m1_cmd}`",
+                "  - Req: `M1`",
+                "  - Chạm: `src/a.py`",  # i18n-allow
+                f"- [x] **T1.2** Mut2 — Test: `{m2_cmd}`",
+                "  - Req: `M2`",
+                "  - Chạm: `src/b.py`",  # i18n-allow
+                f"- [x] **T1.3** ShortCircuit — Test: `{m3_cmd}`",
+                "  - Req: `M3`",
+                "  - Chạm: `src/a.py`",  # i18n-allow
+                "## Definition of Done",
+                "- [ ] Q1 Global — `echo done`",
+            ])
+            _seed_git_verify_workspace(self.cwd, plan_body)
+            rust_bin = _ensure_worktree_rust_bin()
+
+            for label, cmd_prefix, extra_env in (
+                ("rust", [rust_bin, "cli", "verify"], {}),
+                ("python", [sys.executable, "-B", os.path.join(SCRIPTS_DIR, "tdq_verify.py")], {"TDQ_RUST_CLI": "0"}),
+            ):
+                trace_file.write_text("", encoding="utf-8")
+                if flag_file.exists():
+                    flag_file.unlink()
+                env_m = {**os.environ, "TDQ_LOG": "0", "TDQ_PROJECT_DIR": str(self.cwd), "TDQ_TRACE_FILE": str(trace_file), **extra_env}
+                if "TDQ_RUST_CLI" not in extra_env:
+                    env_m.pop("TDQ_RUST_CLI", None)
+                proc = subprocess.run(
+                    [*cmd_prefix, "--all", "--no-cache", "--json", "--cwd", str(self.cwd)],
+                    cwd=str(self.cwd), capture_output=True, text=True, encoding="utf-8", env=env_m, timeout=30,
+                )
+                self.assertEqual(proc.returncode, 1, f"{label}: M3 exit 1 must fail --all")
+                self.assertFalse(flag_file.exists(), f"{label}: && must short-circuit second mutator")
+                spans = [json.loads(ln) for ln in trace_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+                self.assertEqual(len(spans), 2, label)
+                self.assertLessEqual(spans[0]["e"], spans[1]["s"] + 0.02, f"{label}: mutators must run serially: {spans}")
 
 
 if __name__ == "__main__":
