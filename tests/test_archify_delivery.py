@@ -218,7 +218,7 @@ class TestOpenArtifact(unittest.TestCase):
             with mock.patch("os.startfile", create=True) as mock_startfile:
                 ok = archify_delivery.open_artifact(html_file)
                 self.assertTrue(ok)
-                mock_startfile.assert_called_once_with(html_file.as_uri())
+                mock_startfile.assert_called_once_with(html_file.resolve().as_uri())
 
     def test_open_artifact_windows_fallback_webbrowser(self):
         """When os.startfile is absent on Windows mock, falls back to webbrowser.open."""
@@ -226,11 +226,11 @@ class TestOpenArtifact(unittest.TestCase):
         html_file.write_text("<html></html>", encoding="utf-8")
 
         with mock.patch("platform.system", return_value="Windows"):
-            with mock.patch.object(os, "startfile", None, create=False):
+            with mock.patch.object(os, "startfile", None, create=True):
                 with mock.patch("webbrowser.open", return_value=True) as mock_wb:
                     ok = archify_delivery.open_artifact(html_file)
                     self.assertTrue(ok)
-                    mock_wb.assert_called_once_with(html_file.as_uri())
+                    mock_wb.assert_called_once_with(html_file.resolve().as_uri())
 
     def test_open_artifact_non_zero_returncode_fails(self):
         """Strict integer returncode check: non-zero returncode returns False."""
@@ -552,13 +552,15 @@ class TestRunFinalizeBehavior(unittest.TestCase):
             self.assertFalse(archify_delivery.is_windows_elevated())
 
         with mock.patch("platform.system", return_value="Windows"):
-            with mock.patch("ctypes.windll.shell32.IsUserAnAdmin", return_value=1):
+            fake_dll = mock.MagicMock()
+            with mock.patch("ctypes.windll", fake_dll, create=True):
+                fake_dll.shell32.IsUserAnAdmin.return_value = 1
                 self.assertTrue(archify_delivery.is_windows_elevated())
 
-            with mock.patch("ctypes.windll.shell32.IsUserAnAdmin", return_value=0):
+                fake_dll.shell32.IsUserAnAdmin.return_value = 0
                 self.assertFalse(archify_delivery.is_windows_elevated())
 
-            with mock.patch("ctypes.windll.shell32.IsUserAnAdmin", side_effect=Exception("boom")):
+                fake_dll.shell32.IsUserAnAdmin.side_effect = Exception("boom")
                 self.assertFalse(archify_delivery.is_windows_elevated())
 
     def test_execute_finalize_process_env_windows_elevated(self):
@@ -789,7 +791,7 @@ class TestServeDirectory(unittest.TestCase):
 
         with (
             mock.patch("platform.system", return_value="Windows"),
-            mock.patch.object(os, "startfile", None, create=False),
+            mock.patch.object(os, "startfile", None, create=True),
             mock.patch("webbrowser.open", return_value=True) as mock_wb,
         ):
             _, url_fb = self._start_server(open_browser=True)
@@ -800,7 +802,7 @@ class TestServeDirectory(unittest.TestCase):
             mock.patch("subprocess.run", return_value=mock.MagicMock(returncode=0)) as mock_run,
         ):
             _, url_linux = self._start_server(open_browser=True)
-            mock_run.assert_called_once_with(["xdg-open", url_linux], check=False)
+            mock_run.assert_called_once_with(["xdg-open", url_linux], check=False, timeout=15)
 
         no_index = self.temp_dir / "no_index"
         no_index.mkdir()

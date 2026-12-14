@@ -1,0 +1,264 @@
+{
+  "schema_version": 1,
+  "schema_profile": "report-drilldown",
+  "title": "Báo cáo Kiểm toán Toàn Pha TDQ Workflow v2.7.0 (Chất lượng · Hiệu năng · Chuẩn SOTA)",
+  "request": "2026-12-14-1203-audit-tdq-phases",
+  "evidence_kind": "working-tree",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "meta": {
+    "title": "Báo cáo Kiểm toán Toàn Pha TDQ Workflow v2.7.0 (Chất lượng · Hiệu năng · Chuẩn SOTA)",
+    "request": "2026-12-14-1203-audit-tdq-phases",
+    "schema_profile": "report-drilldown",
+    "reusable_node_ids": [
+      "flow-overview",
+      "audit-early-phases",
+      "audit-exec-hooks",
+      "audit-close-external",
+      "audit-bench-timing",
+      "audit-sota-roadmap"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Toàn cảnh Kiểm toán 7 Pha TDQ v2.7.0 & Lộ trình SOTA",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust (tdq-dispatch 2.7.0)",
+        "Python 3 Scripts",
+        "Swarm Audit Shards",
+        "Isolated Benchmarks",
+        "31 Tier-1/2 SOTA Sources"
+      ],
+      "natural_explanation": {
+        "summary": "Cuộc kiểm toán đọc-chỉ hoàn tất rà soát cả bảy pha vòng đời và ba trục xuyên suốt trên bản v2.7.0, hợp nhất 49 bằng chứng thực địa, 235 bản ghi thời gian, 219 hồ sơ kiểm định, thử nghiệm trên ba dự án ngoài và 31 chuẩn quốc tế 2025-2026.",
+        "what_goes_where": "Năm nhánh đào sâu tách theo cụm pha và trục đo: Pha 0-2 và tải ngữ cảnh; Pha 3-4, bộ gác Rust và Swarm; Pha 5-6, dự án ngoài và đa hệ điều hành; Benchmark nóng lạnh cùng dữ liệu lịch sử; và Chuẩn SOTA kèm lộ trình P0, P1, P2.",
+        "why_it_exists": "Xác định chính xác nơi gây chậm, nơi gãy ở máy người dùng cuối và nơi lệch quy chuẩn nội bộ để ưu tiên sửa đúng trọng tâm mà vẫn bảo toàn trần ngữ cảnh và kiến trúc lõi.",
+        "edge_cases": [
+          "Giữ 0 thay đổi vào mã nguồn sản phẩm và dọn sạch toàn bộ thư mục thử nghiệm tạm",
+          "Tách bạch lỗi đã vá ở bản v2.7.0 với lỗi còn hoạt động và tách đo thực tế macOS với kiểm chứng tĩnh Windows/Linux",
+          "Tái kiểm định độc lập hai vòng bởi kiểm định viên và phản biện Red-Team tới mức 0 lỗi nghiêm trọng hoặc trung bình"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Mã nguồn v2.7.0 (dev@fef3b905), bản cài plugin user-level, 235 timing.jsonl, 219 qc/*.md, 31 chuẩn SOTA"
+        ],
+        "outputs": [
+          "Hồ sơ nghiên cứu tổng hợp, 49 bằng chứng JSONL, biên bản QC Ultra PASS và lộ trình 9 gói P0/P1/P2"
+        ],
+        "side_effects": [
+          "Chỉ phát sinh tài liệu kiểm toán trong docs/tdq/; 0 thay đổi mã nguồn sản phẩm, 0 .pyc tồn dư"
+        ]
+      },
+      "sources": [
+        { "path": "docs/tdq/research/2026-12-14-1203-audit-tdq-phases.md", "line": 1, "end_line": 159 },
+        { "path": "docs/tdq/qc/2026-12-14-1203-audit-tdq-phases.md", "line": 1, "end_line": 120 }
+      ],
+      "reused_by": ["flow-overview"],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "1. Pha 0-2 & Ngữ cảnh",
+            "col": 0,
+            "lane": "main",
+            "summary": "Lỗi phân tuyến domain tiếng Việt, fallback lệnh memory, tải ngữ cảnh Pha 1 đạt 59.6 KB và sập Python 3.9.6 ở doc lint.",
+            "target_node_id": "audit-early-phases"
+          },
+          {
+            "step_id": "st-2",
+            "label": "2. Pha 3-4 & Hooks",
+            "col": 1,
+            "lane": "main",
+            "summary": "Stop chặn swarm_wait lúc QC, PreToolUse va chạm artifact điều tra và khối Rust phình tới 7,898 dòng.",
+            "target_node_id": "audit-exec-hooks"
+          },
+          {
+            "step_id": "st-3",
+            "label": "3. Pha 5-6 & Ngoài",
+            "col": 2,
+            "lane": "main",
+            "summary": "tdq test gãy kép macOS và uv symlink, finish ghi telemetry trước khi gate fail, Linux binary kẹt v2.4.0.",
+            "target_node_id": "audit-close-external"
+          },
+          {
+            "step_id": "st-4",
+            "label": "4. Bench & Lịch sử",
+            "col": 3,
+            "lane": "main",
+            "summary": "Hook Rust dưới 4 ms, fallback chậm 11x-32x, tỷ lệ QC sạch vòng đầu 68.04% và rò pha idle ở 234/235 dòng.",
+            "target_node_id": "audit-bench-timing"
+          },
+          {
+            "step_id": "st-5",
+            "label": "5. SOTA & P0/P1/P2",
+            "col": 4,
+            "lane": "main",
+            "summary": "Áp 31 nguồn Tier-1/2 qua Bảng Mâu thuẫn giữ AGENTS 2,120 B và gom thành 9 gói cải tiến P0, P1, P2.",
+            "target_node_id": "audit-sota-roadmap"
+          }
+        ],
+        "edges": [
+          { "from": "st-1", "to": "st-2" },
+          { "from": "st-2", "to": "st-3" },
+          { "from": "st-3", "to": "st-4" },
+          { "from": "st-4", "to": "st-5" }
+        ]
+      }
+    },
+    "audit-early-phases": {
+      "node_id": "audit-early-phases",
+      "title": "Pha 0-2: Phân tuyến, Lỗi Python 3.9 & Phình Tải Ngữ cảnh",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Rust Scanners", "Python 3.9/3.12", "Token Budget", "Plugin Mirror"],
+      "natural_explanation": {
+        "summary": "Pha 0-2 đã giữ AGENTS.md ở 2,120 B và chặn lỗi hỏi giao diện, nhưng từ khóa đơn nhung khớp nhầm tiếng Việt, memory thiếu trong bộ điều phối Rust và tổng tải ngữ cảnh Pha 1 phình lên 59,619 B (17,754 mixed token).",
+        "what_goes_where": "scripts/defaults/domains/*.json, hooks/rust/tdq-dispatch/src/cli/mod.rs, scripts/doc_lint.py, skills/tdq-deep/SKILL.md và ~/.gemini/config/plugins/tdq-workflow-agy/.",
+        "why_it_exists": "Giúp cắt đúng nguyên nhân khiến nhận diện lĩnh vực sai, sập trên Python mặc định macOS và tốn gấp 11x thời gian ở bước nhớ ngữ cảnh.",
+        "edge_cases": [
+          "tdq-deep/SKILL.md nặng 8,233 B vượt ngưỡng ngầm vì token_budget.py bỏ qua tệp SKILL.md",
+          "Cách chia 4 ký tự một token đánh giá thiếu tới 2.19x độ dài bảng tiếng Việt"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Prompt người dùng, cấu hình domains, thư mục rules/skills/references"],
+        "outputs": ["12 bằng chứng EV-S1-01..12, bảng tải 8 trạng thái Pha 0..6 và bảng drift plugin"]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/cli/mod.rs", "line": 70, "end_line": 115 },
+        { "path": "scripts/doc_lint.py", "line": 1340, "end_line": 1350 },
+        { "path": "scripts/defaults/domains/hardware-iot.json", "line": 35, "end_line": 45 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "audit-exec-hooks": {
+      "node_id": "audit-exec-hooks",
+      "title": "Pha 3-4: Va chạm PreToolUse/Stop, Khóa Trạng thái & Khối Rust Lớn",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["PreToolUse Rust", "Stop Streak", "Spec Ledger", "Swarm Board"],
+      "natural_explanation": {
+        "summary": "Sau bản vá bảo mật SDD 2.0, bộ gác PreToolUse và Stop lại va chạm trực tiếp với luồng điều tra và Swarm: chặn swarm_wait ở pha qc, chặn thám hiểm viên ghi evidence, chặn ghi plan.json của Swarm UI và khóa chết nhanh_goc cả khi idle.",
+        "what_goes_where": "hooks/rust/tdq-dispatch/src/events/{pre_tool_use,stop_streak}.rs và cli/{state_cmd,team_cmd,plan_cmd}.rs.",
+        "why_it_exists": "Tách rõ chốt bảo vệ cần giữ lại khi sửa mã sản phẩm khỏi các chặn nhầm làm tắc nghẽn nghiên cứu và đội ngũ song song.",
+        "edge_cases": [
+          "pre_tool_use.rs đạt 7,898 dòng và còn 8 hàm vượt trần 50 dòng",
+          "team_cmd.rs chỉ phân tích phụ thuộc .py theo dòng, bỏ sót khối đa dòng và các ngôn ngữ khác"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Sự kiện tool hooks, trạng thái state.json và kế hoạch chia wave"],
+        "outputs": ["14 bằng chứng EV-S2-01..14 về ma sát Hook, Ledger, Parity và Monolith"]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs", "line": 174, "end_line": 236 },
+        { "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs", "line": 322, "end_line": 367 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs", "line": 3147, "end_line": 3168 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "audit-close-external": {
+      "node_id": "audit-close-external",
+      "title": "Pha 5-6, 3 Dự án Ngoài (/tmp) & Tương thích Đa OS",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["tdq_test_receipt", "uv PEP 405", "tdq_finish", "Archify & Installers"],
+      "natural_explanation": {
+        "summary": "Thử nghiệm cô lập ba dự án ngoài tại /tmp phơi bày lỗi kép ngăn tdq test chạy trên macOS, lệnh finish ghi sổ trước khi kiểm tra thất bại, memory nuốt nhầm tiêu đề bảng Markdown, còn binary Linux kẹt tận bản 2.4.0 và thiếu bản Mac Intel.",
+        "what_goes_where": "scripts/{tdq_test,tdq_test_receipt,tdq_finish,tdq_memory}.py, install.{py,ps1}, scripts/bootstrap.sh và plugins/tdq-workflow-agy/bin/.",
+        "why_it_exists": "Bảo đảm bộ công cụ hoạt động trơn tru không chỉ trong chính repo gốc mà cả trên máy và dự án bên ngoài.",
+        "edge_cases": [
+          "Rủi ro Windows/Linux như WindowsApps stub, lock delete-before-rename và cmd /C được gắn nhãn suy luận từ mã nguồn tĩnh",
+          "Toàn bộ thư mục tạm /tmp/tdq_audit_* được dọn sạch 100% qua try/finally"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["3 kho ngoài greenfield, non-Python (JS/Node), no-uv và bộ cài đa OS"],
+        "outputs": ["12 bằng chứng EV-S3-01..12 về macOS Runtime và Static Win/Linux"]
+      },
+      "sources": [
+        { "path": "scripts/tdq_test_receipt.py", "line": 64, "end_line": 172 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/finish_cmd.rs", "line": 755, "end_line": 1186 },
+        { "path": "install.py", "line": 304, "end_line": 342 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "audit-bench-timing": {
+      "node_id": "audit-bench-timing",
+      "title": "Benchmark Nóng/Lạnh (n=20) & Khai phá 235 Timing + 219 QC",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["run_bench.py", "darwin-arm64", "timing.jsonl v1/v2", "docs/tdq/qc"],
+      "natural_explanation": {
+        "summary": "Lệnh Rust gốc đạt trung vị 2.89-3.38 ms khi tách lạnh hoàn toàn, trong khi 8/29 nhóm fallback Python chậm gấp 11x-32x. Khai phá 235 bản ghi thời gian cho thấy 95/95 dòng v2 rò pha idle, 56.84% thiếu observed_union, còn 219 hồ sơ QC đạt 68.04% sạch ngay vòng đầu.",
+        "what_goes_where": "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/benchmarks/{run_bench.py,bench_results.json,timing_qc_summary.json}.",
+        "why_it_exists": "Loại bỏ đánh giá cảm tính và tách sạch dòng PASS (0 HIGH/0 MEDIUM) khỏi thống kê lỗi thực tế ở vòng QC.",
+        "edge_cases": [
+          "Tách rõ 6/15 ca isolated-cold khỏi 9/15 ca no-warmup kèm first_run_ms",
+          "Phát hiện độ trễ warm deny tăng 7.3% do thao tác ghi turns-<sid>.jsonl dưới sidecar lock"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Binary darwin-arm64, 235 dòng timing.jsonl và 219 biên bản QC lịch sử"],
+        "outputs": ["Dữ liệu bench_results.json, timing_qc_summary.json tái kiểm định độc lập"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/benchmarks/run_bench.py", "line": 1, "end_line": 120 },
+        { "path": "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/benchmarks/bench_results.json", "line": 1, "end_line": 60 },
+        { "path": "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/benchmarks/timing_qc_summary.json", "line": 1, "end_line": 60 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "audit-sota-roadmap": {
+      "node_id": "audit-sota-roadmap",
+      "title": "Chuẩn SOTA 2025-2026, Bảng Mâu thuẫn & Lộ trình P0/P1/P2",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["NIST/ISO/OWASP", "OTel GenAI", "Anthropic Context/Evals", "OpenSpec/Kiro"],
+      "natural_explanation": {
+        "summary": "Đối chiếu 31 nguồn Tier-1 và Tier-2 (100% HTTP 200) cho từng pha, xử lý 7 điểm xung đột với trần AGENTS 2,120 B và hooks 3/5 bằng kỹ thuật nén O(1) và nạp JIT, rồi gom mọi sửa đổi thành 9 gói việc P0, P1, P2 bảo toàn Hiến chương.",
+        "what_goes_where": "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/sources.jsonl và docs/tdq/research/2026-12-14-1203-audit-tdq-phases.md.",
+        "why_it_exists": "Bảo đảm đợt nâng cấp tiếp theo áp dụng đúng chuẩn ngành mới nhất mà không làm chậm bộ gác hay tràn ngữ cảnh.",
+        "edge_cases": [
+          "Toàn bộ 7 hàng Bảng Mâu thuẫn đều ghép tối thiểu 2 tổ chức độc lập, không phụ thuộc đơn hãng",
+          "P0 chỉ giữ các mục tái lập trực tiếp [Verified] và đa nguồn Tier-1/2"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["31 nguồn chuẩn SOTA đã kiểm HTTP 200 và 49 bằng chứng hợp nhất"],
+        "outputs": ["Bảng ánh xạ SOTA 7 pha 3 trục, Bảng Mâu thuẫn và lộ trình P0/P1/P2"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/sources.jsonl", "line": 1, "end_line": 31 },
+        { "path": "docs/tdq/research/2026-12-14-1203-audit-tdq-phases.md", "line": 97, "end_line": 159 }
+      ],
+      "reused_by": ["flow-overview"]
+    }
+  }
+}

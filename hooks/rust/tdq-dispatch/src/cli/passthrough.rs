@@ -1,15 +1,18 @@
 //! Transparent Group C passthrough and script path resolution for the unified `tdq` CLI.
 
+use crate::anti_hang::{
+    record_otel_span, resolve_timeout_from_env, run_command_inherited_with_timeout_pgid, warn_log,
+    OtelSpanRecord, DEFAULT_KILL_GRACE_MS, EXIT_STDIN_TIMEOUT,
+};
 use crate::cli::cli_log;
+use crate::storage::now_iso_utc;
 use std::env;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::time::Duration;
 
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
-
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x08000000;
+const DEFAULT_PASSTHROUGH_TIMEOUT_SECS: u64 = 600;
 
 /// Map a `tdq <group>` name or legacy CLI alias to its backing Python script filename.
 pub fn script_for_group(group: &str) -> Option<&'static str> {
@@ -85,32 +88,84 @@ pub fn resolve_script_path(script_name: &str, workspace_root: &Path) -> Option<P
     None
 }
 
-fn spawn_python_script(script_path: &Path, args: &[String], workspace_root: &Path) -> std::io::Result<i32> {
-    let candidates: &[(&str, &[&str])] = if cfg!(windows) {
-        &[("py", &["-3", "-B", "-X", "utf8"]), ("python", &["-B", "-X", "utf8"])]
+fn is_windows_apps_stub(path: &Path) -> bool {
+    path.to_string_lossy()
+        .to_ascii_lowercase()
+        .contains("windowsapps")
+}
+
+/// Resolve Python executable on `path_var`, skipping Windows Store `WindowsApps` stubs.
+pub fn resolve_non_stub_python_with(
+    path_var: Option<&OsStr>,
+    is_windows: bool,
+) -> Option<(PathBuf, &'static [&'static str])> {
+    let groups: &[(&[&str], &[&str])] = if is_windows {
+        &[
+            (&["py.exe", "py"], &["-3", "-B", "-X", "utf8"]),
+            (&["python.exe", "python3.exe", "python", "python3"], &["-B", "-X", "utf8"]),
+        ]
     } else {
-        &[("python3", &["-B", "-X", "utf8"]), ("python", &["-B", "-X", "utf8"])]
+        &[
+            (&["python3"], &["-B", "-X", "utf8"]),
+            (&["python"], &["-B", "-X", "utf8"]),
+        ]
     };
-    let mut last_err = None;
-    for (prog, prefix) in candidates {
-        let mut cmd = Command::new(prog);
-        cmd.args(*prefix).arg(script_path).args(args);
-        cmd.current_dir(workspace_root);
-        // Prevent recursive loop: `tdq -> python -> tdq-dispatch cli` when passing through.
-        cmd.env("TDQ_RUST_CLI", "0");
-        cmd.stdin(Stdio::inherit()).stdout(Stdio::inherit()).stderr(Stdio::inherit());
-        #[cfg(windows)]
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        match cmd.status() {
-            Ok(status) => return Ok(status.code().unwrap_or(1)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                last_err = Some(e);
+    let pv = path_var?;
+    for (names, prefix) in groups {
+        for dir in env::split_paths(pv) {
+            if is_windows && is_windows_apps_stub(&dir) {
                 continue;
             }
-            Err(e) => return Err(e),
+            for name in *names {
+                let cand = dir.join(name);
+                if cand.is_file() && (!is_windows || !is_windows_apps_stub(&cand)) {
+                    return Some((cand, *prefix));
+                }
+            }
         }
     }
-    Err(last_err.unwrap_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "python not found")))
+    None
+}
+
+fn passthrough_timeout() -> Duration {
+    resolve_timeout_from_env(
+        Some("TDQ_PASSTHROUGH_TIMEOUT_MS"),
+        Some("TDQ_PASSTHROUGH_TIMEOUT_SEC"),
+        Duration::from_secs(DEFAULT_PASSTHROUGH_TIMEOUT_SECS),
+    )
+}
+
+fn spawn_python_script(script_path: &Path, args: &[String], workspace_root: &Path) -> std::io::Result<i32> {
+    let path_var = env::var_os("PATH");
+    let (prog, prefix) = resolve_non_stub_python_with(path_var.as_deref(), cfg!(windows))
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "real python not found (WindowsApps stub excluded)"))?;
+    let mut cmd = Command::new(&prog);
+    cmd.args(prefix).arg(script_path).args(args);
+    cmd.current_dir(workspace_root);
+    // Prevent recursive loop: `tdq -> python -> tdq-dispatch cli` when passing through.
+    cmd.env("TDQ_RUST_CLI", "0");
+    let timeout = passthrough_timeout();
+    let timeout_ms = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
+    let out = run_command_inherited_with_timeout_pgid(
+        cmd,
+        timeout,
+        Duration::from_millis(DEFAULT_KILL_GRACE_MS),
+    )
+    .map_err(std::io::Error::other)?;
+    record_otel_span(workspace_root, &OtelSpanRecord {
+        ts: now_iso_utc(),
+        span: format!("passthrough:{}", script_path.file_name().and_then(|s| s.to_str()).unwrap_or("py")),
+        duration_ms: out.duration_ms,
+        timeout_ms,
+        timed_out: out.timed_out,
+        pgid_killed: out.pgid_killed,
+        exit_code: out.exit_code,
+    });
+    if out.timed_out {
+        warn_log("passthrough", &format!("timed out running {} after {}ms", script_path.display(), timeout_ms));
+        return Ok(EXIT_STDIN_TIMEOUT);
+    }
+    Ok(out.exit_code)
 }
 
 /// Execute backing Python script with inherited stdio and `TDQ_RUST_CLI=0`.
@@ -155,6 +210,26 @@ mod tests {
         std::fs::write(&target, "# dummy\n").unwrap();
         let found = resolve_script_path("tdq_state.py", &tmp);
         assert_eq!(found.as_deref(), Some(target.as_path()));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_windowsapps_stub_filtered_for_passthrough_python() {
+        let tmp = env::temp_dir().join(format!("tdq_winapps_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let stub_dir = tmp.join("Microsoft").join("WindowsApps");
+        let real_dir = tmp.join("Python312");
+        std::fs::create_dir_all(&stub_dir).unwrap();
+        std::fs::create_dir_all(&real_dir).unwrap();
+        std::fs::write(stub_dir.join("python.exe"), b"").unwrap();
+        std::fs::write(real_dir.join("python.exe"), b"").unwrap();
+
+        let joined = env::join_paths([&stub_dir, &real_dir]).unwrap();
+        let (picked, _) = resolve_non_stub_python_with(Some(joined.as_os_str()), true).unwrap();
+        assert_eq!(picked, real_dir.join("python.exe"));
+
+        let stub_only = env::join_paths([&stub_dir]).unwrap();
+        assert!(resolve_non_stub_python_with(Some(stub_only.as_os_str()), true).is_none());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

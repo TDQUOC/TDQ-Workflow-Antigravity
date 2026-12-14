@@ -8,11 +8,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "scripts/tdq_lease.py:acquire_lease",
-    "ast_symbol_sha256": "2341f75e8cde74897fc4aaa8b8855aab0cb7edf069d8fe9d23c2ea4742bcecac",
+    "ast_symbol_sha256": "48069c94967c1ed99db014f999fe232d90929d615f6c37303a2792d98e368c91",
     "span_binding": {
       "path": "scripts/tdq_lease.py",
-      "line": 281,
-      "end_line": 298
+      "line": 385,
+      "end_line": 404
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,13 +41,18 @@
   "sources": [
     {
       "path": "scripts/tdq_lease.py",
-      "line": 281,
-      "end_line": 298
+      "line": 385,
+      "end_line": 404
     },
     {
       "path": "scripts/tdq_worktree_registry.py",
       "line": 1,
       "end_line": 331
+    },
+    {
+      "path": "scripts/tdq_sandbox.py",
+      "line": 1,
+      "end_line": 344
     }
   ],
   "reused_by": [

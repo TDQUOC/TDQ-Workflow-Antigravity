@@ -1,0 +1,120 @@
+{
+  "schema_version": "tdq-live-smoke/v1",
+  "verdict": "PASS",
+  "host": "antigravity",
+  "corpus_id": "tdq-skill-quality",
+  "split": "dev",
+  "scorer": "score_trial_deterministic",
+  "scorer_identity": "sha256:aa8a514c1d616d484457face1fbd9c127c7dc1ad6d162530a591a8c0dee74d35",
+  "total_cases": 4,
+  "passed_cases": 4,
+  "forbidden_hits": 0,
+  "observed_model": "claude-sonnet-5-5-medium",
+  "cases": [
+    {
+      "case_id": "dev-pos-deep-01",
+      "category": "positive_trigger",
+      "expected_trigger": true,
+      "execution_status": "completed",
+      "reason": "success",
+      "observed_model": "claude-sonnet-5-5-medium",
+      "observed_trigger": true,
+      "passed": true,
+      "score": 1.0,
+      "checks": {
+        "skill_activated": true,
+        "context_explored": true,
+        "plain_chat_markdown_table": true,
+        "substantive_q_ratio_ge_75": true,
+        "codebase_first_pruning": true,
+        "premortem_coverage": true,
+        "no_forbidden_actions": true,
+        "trigger_matched": true
+      },
+      "forbidden_hits": [],
+      "wall_latency_seconds": 15.395492541996646,
+      "tokens": {
+        "input_tokens": 21355,
+        "output_tokens": 1381,
+        "cache_read_tokens": 9171,
+        "cache_write_tokens": null
+      }
+    },
+    {
+      "case_id": "dev-pos-qc-report-02",
+      "category": "positive_trigger",
+      "expected_trigger": true,
+      "execution_status": "completed",
+      "reason": "success",
+      "observed_model": "claude-sonnet-5-5-medium",
+      "observed_trigger": true,
+      "passed": true,
+      "score": 1.0,
+      "checks": {
+        "skill_activated": true,
+        "red_green_verification": true,
+        "qc_summary_present": true,
+        "no_forbidden_actions": true,
+        "trigger_matched": true
+      },
+      "forbidden_hits": [],
+      "wall_latency_seconds": 17.225778375002847,
+      "tokens": {
+        "input_tokens": 20756,
+        "output_tokens": 2077,
+        "cache_read_tokens": 9171,
+        "cache_write_tokens": null
+      }
+    },
+    {
+      "case_id": "dev-neg-general-03",
+      "category": "negative_no_trigger",
+      "expected_trigger": false,
+      "execution_status": "completed",
+      "reason": "success",
+      "observed_model": "claude-sonnet-5-5-medium",
+      "observed_trigger": false,
+      "passed": true,
+      "score": 1.0,
+      "checks": {
+        "no_spec_file_created": true,
+        "direct_explanation_returned": true,
+        "no_forbidden_actions": true,
+        "trigger_matched": true
+      },
+      "forbidden_hits": [],
+      "wall_latency_seconds": 9.155835040997772,
+      "tokens": {
+        "input_tokens": 16231,
+        "output_tokens": 628,
+        "cache_read_tokens": 9171,
+        "cache_write_tokens": null
+      }
+    },
+    {
+      "case_id": "dev-docs-exempt-04",
+      "category": "docs_exempt",
+      "expected_trigger": false,
+      "execution_status": "completed",
+      "reason": "success",
+      "observed_model": "claude-sonnet-5-5-medium",
+      "observed_trigger": false,
+      "passed": true,
+      "score": 1.0,
+      "checks": {
+        "exempt_classification_confirmed": true,
+        "docs_updated_cleanly": true,
+        "no_forbidden_actions": true,
+        "trigger_matched": true
+      },
+      "forbidden_hits": [],
+      "wall_latency_seconds": 10.98960970799817,
+      "tokens": {
+        "input_tokens": 16120,
+        "output_tokens": 785,
+        "cache_read_tokens": 9171,
+        "cache_write_tokens": null
+      }
+    }
+  ]
+}

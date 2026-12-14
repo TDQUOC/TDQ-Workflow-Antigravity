@@ -20,6 +20,7 @@ Log service: one ISO-timestamped line per source on **stderr**, on by default, m
 Exit: 0 always when the page could be written; a source that fails becomes a "không đọc được" (i18n-allow)
 cell instead of an exception, because a half-known machine is still worth showing.
 """
+from __future__ import annotations
 
 import datetime
 import json

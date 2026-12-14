@@ -14,11 +14,14 @@ import errno
 import json
 import math
 import os
+import random
 import re
+import socket
+import subprocess
 import sys
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -50,12 +53,12 @@ def _log_enabled() -> bool:
 def _log(message: str) -> None:
     """Emit one ISO-8601 timezone-aware diagnostic line to stderr if enabled."""
     if _log_enabled():
-        stamp = datetime.now(UTC).isoformat(timespec="seconds")
+        stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
         print(f"[{stamp}] tdq_lease: {message}", file=sys.stderr)
 
 
 def _iso_utc(epoch_sec: float) -> str:
-    return datetime.fromtimestamp(epoch_sec, tz=UTC).isoformat()
+    return datetime.fromtimestamp(epoch_sec, tz=timezone.utc).isoformat()
 
 
 def sidecar_lock_path(target_path: str | os.PathLike[str]) -> Path:
@@ -125,7 +128,8 @@ def _acquire_lock_with_backoff(
             raise TimeoutError(
                 f"Timed out acquiring sidecar lock {lock_path} after {timeout_sec}s"
             )
-        step = min(cap, 0.002 * (2 ** min(attempt, 5)), remaining)
+        base = min(cap, 0.002 * (2 ** min(attempt, 5)))
+        step = min(cap, base * random.uniform(0.5, 1.5), remaining)
         if step > 0:
             time.sleep(step)
         attempt += 1
@@ -204,17 +208,117 @@ def _parse_expires_at(raw: Any, default: float) -> float:
     return val if math.isfinite(val) else default
 
 
+def _windows_process_alive(pid: int, expected_start: str | None) -> bool | None:
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    handle = k32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return False if ctypes.get_last_error() in (87, 1168) else None
+    try:
+        code = wintypes.DWORD()
+        if not k32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return None
+        if code.value != 259:
+            return False
+        if expected_start:
+            times = [wintypes.FILETIME() for _ in range(4)]
+            if k32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+                actual = str((times[0].dwHighDateTime << 32) | times[0].dwLowDateTime)
+                if actual != expected_start:
+                    return False
+        return True
+    finally:
+        k32.CloseHandle(handle)
+
+
+def _process_start_time(pid: int) -> str | None:
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return None
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        handle = k32.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return None
+        try:
+            times = [wintypes.FILETIME() for _ in range(4)]
+            if k32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+                return str((times[0].dwHighDateTime << 32) | times[0].dwLowDateTime)
+        finally:
+            k32.CloseHandle(handle)
+        return None
+    proc_stat = Path(f"/proc/{pid}/stat")
+    if proc_stat.is_file():
+        try:
+            return proc_stat.read_text(encoding="utf-8").rsplit(")", 1)[1].split()[19]
+        except (OSError, IndexError):
+            return None
+    try:
+        out = subprocess.check_output(
+            ["ps", "-p", str(pid), "-o", "lstart="],
+            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            text=True, encoding="utf-8", errors="replace", timeout=2,
+        ).strip()
+        return out or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _is_pid_alive(pid: Any, expected_start: str | None = None, host: str | None = None) -> bool | None:
+    if isinstance(host, str) and host and host != socket.gethostname():
+        return None
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return False
+    if os.name == "nt":
+        return _windows_process_alive(pid, expected_start)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    if expected_start:
+        actual_start = _process_start_time(pid)
+        if actual_start is not None and actual_start != expected_start:
+            return False
+    return True
+
+
+def _is_lease_owner_alive(data: dict[str, Any]) -> bool:
+    ttl_val = _parse_expires_at(data.get("ttl_sec"), default=0.0)
+    if ttl_val <= 0:
+        return False
+    pid = data.get("pid")
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return False
+    return _is_pid_alive(pid, expected_start=data.get("pid_start_time"), host=data.get("host")) is True
+
+
 def _build_lease_payload(
     lease_id: str,
     owner: str,
     acquired_at: float,
     ttl_val: float,
     ttl_raw: float,
+    pid: int | None = None,
 ) -> dict[str, Any]:
     expires_at = acquired_at + ttl_val
+    owner_pid = os.getpid() if pid is None else int(pid)
     return {
         "lease_id": lease_id,
         "owner": owner,
+        "pid": owner_pid,
+        "started_at": _iso_utc(acquired_at),
+        "pid_start_time": _process_start_time(owner_pid),
+        "host": socket.gethostname(),
         "acquired_at": acquired_at,
         "expires_at": expires_at,
         "expires_at_iso": _iso_utc(expires_at),
@@ -283,6 +387,8 @@ def acquire_lease(
     lease_id: str,
     owner: str,
     ttl_sec: float = 300,
+    *,
+    pid: int | None = None,
 ) -> dict[str, Any]:
     """Create a lease JSON atomically via O_CREAT | O_EXCL | O_WRONLY."""
     _validate_owner(owner)
@@ -291,7 +397,7 @@ def acquire_lease(
     lease_path.parent.mkdir(parents=True, exist_ok=True)
     with acquire_sidecar_lock(lease_path):
         now_float = time.time()
-        payload = _build_lease_payload(lease_id, owner, now_float, ttl_val, ttl_sec)
+        payload = _build_lease_payload(lease_id, owner, now_float, ttl_val, ttl_sec, pid=pid)
         raw = (json.dumps(payload, indent=2) + "\n").encode("utf-8")
         _write_exclusive(lease_path, raw)
     _log(f"acquired lease_id={lease_id} owner={owner} ttl_sec={ttl_sec}")
@@ -303,6 +409,8 @@ def renew_lease(
     lease_id: str,
     owner: str,
     ttl_sec: float = 300,
+    *,
+    pid: int | None = None,
 ) -> dict[str, Any]:
     """Renew an active lease held by `owner` under the sidecar lock."""
     _validate_owner(owner)
@@ -320,10 +428,15 @@ def renew_lease(
         expires_at = _parse_expires_at(data.get("expires_at"), default=-1.0)
         if expires_at < now_float:
             raise TimeoutError(f"Lease {lease_id!r} has already expired")
+        owner_pid = os.getpid() if pid is None else int(pid)
         new_exp = now_float + ttl_val
         data["expires_at"] = new_exp
         data["expires_at_iso"] = _iso_utc(new_exp)
         data["ttl_sec"] = ttl_sec
+        data["pid"] = owner_pid
+        data.setdefault("started_at", _iso_utc(now_float))
+        data["pid_start_time"] = _process_start_time(owner_pid)
+        data["host"] = socket.gethostname()
         _atomic_replace_json(lease_path, data)
     _log(f"renewed lease_id={lease_id} owner={owner} ttl_sec={ttl_sec}")
     return data
@@ -335,7 +448,7 @@ def release_or_reclaim(
     owner: str | None = None,
     force_expired: bool = False,
 ) -> bool:
-    """Release a lease owned by `owner` or reclaim an expired lease."""
+    """Release a lease owned by `owner` or reclaim an expired dead-PID lease."""
     lease_path = _lease_path(cwd, lease_id)
     removed = False
     action = ""
@@ -347,7 +460,11 @@ def release_or_reclaim(
             return False
         owner_ok = owner is not None and data.get("owner") == owner
         expires_at = _parse_expires_at(data.get("expires_at"), default=float("inf"))
-        expired_ok = bool(force_expired) and expires_at < time.time()
+        expired_ok = (
+            bool(force_expired)
+            and expires_at < time.time()
+            and not _is_lease_owner_alive(data)
+        )
         if owner_ok or expired_ok:
             lease_path.unlink(missing_ok=True)
             removed = True
@@ -373,7 +490,31 @@ def _inspect_lease(path: Path, now_float: float) -> dict[str, Any]:
     if data is None:
         return {"lease_id": path.stem, "corrupt": True, "expired": False}
     expires_at = _parse_expires_at(data.get("expires_at"), default=float("inf"))
-    return {**data, "expired": expires_at < now_float}
+    pid = data.get("pid")
+    alive = _is_pid_alive(pid, expected_start=data.get("pid_start_time"), host=data.get("host")) if pid is not None else None
+    return {**data, "expired": expires_at < now_float, "pid_alive": alive}
+
+
+def _cmd_acquire(args: argparse.Namespace) -> int:
+    try:
+        payload = acquire_lease(args.cwd, args.lease_id, args.owner, ttl_sec=args.ttl_sec, pid=args.pid)
+        print(json.dumps({"ok": True, **payload}, indent=2))
+        return 0
+    except (FileExistsError, TimeoutError, ValueError, TypeError, OSError) as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
+        _log(f"acquire failed lease_id={args.lease_id} err={type(exc).__name__}")
+        return 1
+
+
+def _cmd_renew(args: argparse.Namespace) -> int:
+    try:
+        payload = renew_lease(args.cwd, args.lease_id, args.owner, ttl_sec=args.ttl_sec, pid=args.pid)
+        print(json.dumps({"ok": True, **payload}, indent=2))
+        return 0
+    except (FileNotFoundError, PermissionError, TimeoutError, ValueError, TypeError, OSError) as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
+        _log(f"renew failed lease_id={args.lease_id} err={type(exc).__name__}")
+        return 1
 
 
 def _cmd_status(cwd: str, lease_id: str | None) -> int:
@@ -391,6 +532,8 @@ def _cmd_status(cwd: str, lease_id: str | None) -> int:
 
 def _cmd_reclaim(cwd: str) -> int:
     reclaimed: list[str] = []
+    skipped_live: list[str] = []
+    now_float = time.time()
     for path in _list_lease_files(cwd):
         data = _read_json_dict(path)
         if data is None:
@@ -399,31 +542,44 @@ def _cmd_reclaim(cwd: str) -> int:
         target_id = raw_id if isinstance(raw_id, str) and raw_id.strip() else path.stem
         if release_or_reclaim(cwd, target_id, force_expired=True):
             reclaimed.append(target_id)
-    print(json.dumps({"reclaimed": reclaimed, "count": len(reclaimed)}, indent=2))
-    _log(f"reclaim completed cwd={cwd} reclaimed={len(reclaimed)}")
+        elif _parse_expires_at(data.get("expires_at"), default=float("inf")) < now_float and _is_lease_owner_alive(data):
+            skipped_live.append(target_id)
+    payload: dict[str, Any] = {"reclaimed": reclaimed, "count": len(reclaimed)}
+    if skipped_live:
+        payload["skipped_live"] = skipped_live
+    print(json.dumps(payload, indent=2))
+    _log(f"reclaim completed cwd={cwd} reclaimed={len(reclaimed)} skipped_live={len(skipped_live)}")
     return 0
+
+
+def _add_lease_mutator_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--cwd", default=".", help="Project working directory.")
+    p.add_argument("--lease-id", required=True, help="Lease identifier.")
+    p.add_argument("--owner", required=True, help="Owner identifier.")
+    p.add_argument("--ttl", "--ttl-sec", dest="ttl_sec", type=float, default=300.0, help="Lease TTL in seconds.")
+    p.add_argument("--pid", type=int, default=None, help="Optional owner PID (defaults to current process PID).")
 
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Manage TDQ sidecar locks and leases.")
     subparsers = parser.add_subparsers(dest="command", required=True)
-
-    status_parser = subparsers.add_parser(
-        "status", help="Inspect active and expired leases."
-    )
+    _add_lease_mutator_args(subparsers.add_parser("acquire", help="Acquire a new lease atomically."))
+    _add_lease_mutator_args(subparsers.add_parser("renew", help="Renew an active lease held by owner."))
+    status_parser = subparsers.add_parser("status", help="Inspect active and expired leases.")
     status_parser.add_argument("--cwd", default=".", help="Project working directory.")
     status_parser.add_argument("--lease-id", default=None, help="Optional lease ID.")
-
-    reclaim_parser = subparsers.add_parser(
-        "reclaim", help="Reclaim expired leases in docs/tdq/leases."
-    )
+    reclaim_parser = subparsers.add_parser("reclaim", help="Reclaim expired leases in docs/tdq/leases.")
     reclaim_parser.add_argument("--cwd", default=".", help="Project working directory.")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entry point for lease status and expired lease reclamation."""
+    """CLI entry point for lease acquire, renew, status, and reclaim."""
     args = _build_parser().parse_args(argv)
+    if args.command == "acquire":
+        return _cmd_acquire(args)
+    if args.command == "renew":
+        return _cmd_renew(args)
     if args.command == "status":
         return _cmd_status(args.cwd, args.lease_id)
     if args.command == "reclaim":

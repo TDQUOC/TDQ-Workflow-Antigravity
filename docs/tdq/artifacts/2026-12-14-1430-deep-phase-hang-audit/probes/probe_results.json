@@ -1,0 +1,276 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-14T14:56:01+0700",
+  "repo_head": "fef3b90596a6a816419e4752499dcde79ca5ac80",
+  "probe_timeout_sec": 2.5,
+  "total_elapsed_sec": 10.515,
+  "live_pgids": 0,
+  "alive_pgids": [],
+  "tracked_pgids_cleaned": 12,
+  "leftover_tmps": [],
+  "timing_rows": 236,
+  "timing_stats": {
+    "timing_rows": 236,
+    "v1_rows": 140,
+    "v2_rows": 96,
+    "v1_wall_gt_3600": 87,
+    "v2_wall_gt_3600": 77,
+    "v2_unattributed_none": 54,
+    "v2_unattributed_gt_1800": 36,
+    "v2_unattributed_gt_3600": 31,
+    "v2_bg_confirmed_count": 0,
+    "v2_bg_availability_reasons": {
+      "unavailable:schema_has_no_confirmed_lifecycle": 46,
+      "unavailable:no_usable_source": 50
+    },
+    "latest_slug": "2026-12-14-1203-audit-tdq-phases",
+    "latest_wall_sec": 8497.108581,
+    "latest_unattributed_sec": 5316.108581,
+    "latest_implement_wall_sec": 5957.0,
+    "latest_implement_unattributed_sec": 4674.0
+  },
+  "probes": [
+    {
+      "id": "probe_1_stdin_lint_missing_tdq",
+      "layer": "Stdin/EOF",
+      "passed": true,
+      "summary": "Invoking tdq-dispatch-darwin-arm64 without 'tdq' turns 'lint' into a hook event and blocks forever on io::stdin().read_to_string() when stdin stays open; with </dev/null it falsely prints '{}' and skips lint; with 'tdq lint' it exits immediately.",
+      "cases": {
+        "missing_tdq_stdin_open": {
+          "hung_timeout": true,
+          "status": "HUNG_CONFIRMED",
+          "returncode": null,
+          "elapsed_ms": 2508.99,
+          "timeout_window_sec": 2.5,
+          "pgid": 32834,
+          "stdout_sample": "",
+          "stderr_sample": ""
+        },
+        "missing_tdq_stdin_devnull": {
+          "hung_timeout": false,
+          "status": "EXITED_RC_0",
+          "returncode": 0,
+          "elapsed_ms": 10.38,
+          "timeout_window_sec": 2.5,
+          "pgid": 32837,
+          "stdout_sample": "{}",
+          "stderr_sample": ""
+        },
+        "with_tdq_prefix_stdin_open": {
+          "hung_timeout": false,
+          "status": "EXITED_RC_0",
+          "returncode": 0,
+          "elapsed_ms": 13.41,
+          "timeout_window_sec": 2.5,
+          "pgid": 32838,
+          "stdout_sample": "",
+          "stderr_sample": ""
+        }
+      }
+    },
+    {
+      "id": "probe_2_stdin_hook_event_pipe",
+      "layer": "Stdin/EOF",
+      "passed": true,
+      "summary": "Hook dispatch (--event PreToolUse) calls unbounded io::stdin().read_to_string() with no timeout or TTY check: open stdin pipe hangs indefinitely, closed EOF exits < 50ms.",
+      "cases": {
+        "hook_pretooluse_stdin_open": {
+          "hung_timeout": true,
+          "status": "HUNG_CONFIRMED",
+          "returncode": null,
+          "elapsed_ms": 2504.54,
+          "timeout_window_sec": 2.5,
+          "pgid": 32839,
+          "stdout_sample": "",
+          "stderr_sample": ""
+        },
+        "hook_pretooluse_stdin_eof": {
+          "hung_timeout": false,
+          "status": "EXITED_RC_0",
+          "returncode": 0,
+          "elapsed_ms": 9.57,
+          "timeout_window_sec": 2.5,
+          "pgid": 32841,
+          "stdout_sample": "{\"decision\":\"allow\"}",
+          "stderr_sample": ""
+        }
+      }
+    },
+    {
+      "id": "probe_3_verify_cmd_and_child_tree_no_timeout",
+      "layer": "Subprocess/Timeout",
+      "passed": true,
+      "summary": "Both Rust cli/verify_cmd.rs (`c.output()`) and Python tdq_verify.py (`subprocess.run(..., timeout=None)`) lack any command timeout or process-group teardown; child sleep trees hang past the 2.5s window until external `os.killpg` reaps the entire PGID.",
+      "cases": {
+        "rust_tdq_verify_sleep15": {
+          "hung_timeout": true,
+          "status": "HUNG_CONFIRMED",
+          "returncode": null,
+          "elapsed_ms": 2502.61,
+          "timeout_window_sec": 2.5,
+          "pgid": 32842,
+          "stdout_sample": "",
+          "stderr_sample": ""
+        },
+        "python_tdq_verify_sleep15": {
+          "hung_timeout": true,
+          "status": "HUNG_CONFIRMED",
+          "returncode": null,
+          "elapsed_ms": 2504.29,
+          "timeout_window_sec": 2.5,
+          "pgid": 32859,
+          "stdout_sample": "",
+          "stderr_sample": ""
+        }
+      }
+    },
+    {
+      "id": "probe_4_lock_lease_and_daemon_port",
+      "layer": "Lock/Lease + Daemon/Restart",
+      "passed": true,
+      "summary": "Expired leases remain passive on disk after `tdq lease status` and block new workers via O_EXCL (raising FileExistsError) until explicit `tdq lease reclaim`; sidecar flock contention raises TimeoutError at 250ms; live doc-server binds only one IP while Tailscale Serve points to port 18473.",
+      "cases": {
+        "lease_expired_acquire": {
+          "lease_id": "task-hang",
+          "owner": "worker-dead",
+          "acquired_at": 1797234961.4233,
+          "expires_at": 1797234951.4233,
+          "expires_at_iso": "2026-12-14T07:55:51.423300+00:00",
+          "ttl_sec": -10
+        },
+        "lease_status_cmd": {
+          "hung_timeout": false,
+          "status": "EXITED_RC_0",
+          "returncode": 0,
+          "elapsed_ms": 3.59,
+          "timeout_window_sec": 2.5,
+          "pgid": 32873,
+          "stdout_sample": "{\n  \"count\": 1,\n  \"leases\": [\n    {\n      \"acquired_at\": 1797234961.4233,\n      \"expired\": true,\n      \"expires_at\": 1797234951.4233,\n      \"expires_at_iso\": \"2026-12-14T07:55:51.423300+00:00\",\n      \"lease_id\": \"task-hang\",\n      \"owner\": ",
+          "stderr_sample": ""
+        },
+        "expired_persists_after_status": true,
+        "reacquire_blocked_while_expired": {
+          "blocked": true,
+          "exception": "FileExistsError: [Errno 17] File exists: '/var/folders/fh/9rcz4bfs19g6g23yhyp7td140000gn/T/tdq_hang_probe_p4_l5uholfp/docs/tdq/leases/task-hang.json'"
+        },
+        "lease_reclaim_cmd": {
+          "hung_timeout": false,
+          "status": "EXITED_RC_0",
+          "returncode": 0,
+          "elapsed_ms": 3.16,
+          "timeout_window_sec": 2.5,
+          "pgid": 32874,
+          "stdout_sample": "{\n  \"count\": 1,\n  \"reclaimed\": [\n    \"task-hang\"\n  ]\n}",
+          "stderr_sample": ""
+        },
+        "reacquire_after_reclaim": {
+          "lease_id": "task-hang",
+          "owner": "worker-new",
+          "acquired_at": 1797234961.43099,
+          "expires_at": 1797235261.43099,
+          "expires_at_iso": "2026-12-14T08:01:01.430990+00:00",
+          "ttl_sec": 300
+        },
+        "sidecar_lock_holder_ready": "LOCKED",
+        "sidecar_lock_timed_out": true,
+        "sidecar_lock_wait_ms": 255.04,
+        "sidecar_lock_error": "TimeoutError: Timed out acquiring sidecar lock /var/folders/fh/9rcz4bfs19g6g23yhyp7td140000gn/T/tdq_hang_probe_p4_l5uholfp/docs/tdq/.tdq-runtime/shared.json.lock after 0.25s",
+        "live_doc_server_meta": {
+          "host": "100.78.55.36",
+          "port": 18471,
+          "pid": 11926,
+          "url": null
+        },
+        "live_doc_server_health": {
+          "reachable": true,
+          "status": 200,
+          "elapsed_ms": 23.19,
+          "body_sample": "{\"ok\": true, \"repo_root\": \"/Users/tdq/Documents/TDQ-Workflow-Antigravity\", \"host\": \"100.78.55.36\", \"port\": 18471, \"pid\": 11926}"
+        },
+        "live_doc_server_loopback_health": {
+          "reachable": false,
+          "status": null,
+          "elapsed_ms": 0.26,
+          "error": "URLError: <urlopen error [Errno 61] Connection refused>"
+        },
+        "live_127_0_0_1_18473_health": {
+          "reachable": true,
+          "status": 404,
+          "elapsed_ms": 1.07,
+          "error": "HTTP Error 404: File not found"
+        },
+        "live_tailscale_mounts": [
+          "/ai-camerabox-plan->http://127.0.0.1:18112",
+          "/ai-camerabox-reports->http://127.0.0.1:18110",
+          "/ai-camerabox-spec->http://127.0.0.1:18111",
+          "/oak-d-lite-reports->http://127.0.0.1:18120",
+          "/oak-d-lite-timeline->http://127.0.0.1:18121",
+          "/optimize-mipad1-reports/2026-12-13-0220-mipad-terminal-app-preview.html->http://127.0.0.1:18491/spec/2026-12-13-0220-mipad-terminal-app-preview.html",
+          "/optimize-mipad1-reports/2026-12-13-0220-mipad-terminal-app.html->http://127.0.0.1:18491/reports/2026-12-13-0220-mipad-terminal-app.html",
+          "/optimize-mipad1-reports/2026-12-13-1626-mipad1-gapps-optimize-preview.html->http://127.0.0.1:18491/spec/2026-12-13-1626-mipad1-gapps-optimize-preview.html",
+          "/optimize-mipad1-reports/2026-12-13-1626-mipad1-gapps-optimize.html->http://127.0.0.1:18491/reports/2026-12-13-1626-mipad1-gapps-optimize.html",
+          "/optimize-mipad1-reports/mipad1-browser-pwa-research.html->http://127.0.0.1:18491/reports/mipad1-browser-pwa-research.html",
+          "/tabmon-reports/2026-12-11-1922-touch-settings-lag-preview.html->http://127.0.0.1:18481/spec/2026-12-11-1922-touch-settings-lag-preview.html",
+          "/tabmon-reports/2026-12-11-1922-touch-settings-lag.html->http://127.0.0.1:18481/reports/2026-12-11-1922-touch-settings-lag.html",
+          "/tabmon-reports/2026-12-12-1606-q507-air-display-feasibility-preview.html->http://127.0.0.1:18481/spec/2026-12-12-1606-q507-air-display-feasibility-preview.html",
+          "/tabmon-reports/2026-12-12-1606-q507-air-display-feasibility.html->http://127.0.0.1:18481/reports/2026-12-12-1606-q507-air-display-feasibility.html",
+          "/tabmon-reports/2026-12-12-1727-tabmon-air-display-preview.html->http://127.0.0.1:18481/spec/2026-12-12-1727-tabmon-air-display-preview.html",
+          "/tabmon-reports/2026-12-12-1727-tabmon-air-display.html->http://127.0.0.1:18481/reports/2026-12-12-1727-tabmon-air-display.html",
+          "/tabmon-reports/2026-12-12-2049-tabmon-air-v2-ux-preview.html->http://127.0.0.1:18481/spec/2026-12-12-2049-tabmon-air-v2-ux-preview.html",
+          "/tabmon-reports/2026-12-12-2049-tabmon-air-v2-ux.html->http://127.0.0.1:18481/reports/2026-12-12-2049-tabmon-air-v2-ux.html",
+          "/tabmon-reports/2026-12-13-1742-air-audio-low-latency-preview.html->http://127.0.0.1:18481/spec/2026-12-13-1742-air-audio-low-latency-preview.html",
+          "/tabmon-reports/2026-12-13-1742-air-audio-low-latency.html->http://127.0.0.1:18481/reports/2026-12-13-1742-air-audio-low-latency.html",
+          "/tabmon-reports/2026-12-13-2234-multidevice-mipad1-air-display-preview.html->http://127.0.0.1:18481/spec/2026-12-13-2234-multidevice-mipad1-air-display-preview.html",
+          "/tabmon-reports/2026-12-13-2234-multidevice-mipad1-air-display.html->http://127.0.0.1:18481/reports/2026-12-13-2234-multidevice-mipad1-air-display.html",
+          "/tabmon-reports/2026-12-14-0018-multidevice-mipad1-build-preview.html->http://127.0.0.1:18481/spec/2026-12-14-0018-multidevice-mipad1-build-preview.html",
+          "/tdq-workflow-architecture->http://127.0.0.1:18473/docs/architecture",
+          "/tdq-workflow-plan->http://127.0.0.1:18473/docs/tdq/plan",
+          "/tdq-workflow-qc->http://127.0.0.1:18473/docs/tdq/qc",
+          "/tdq-workflow-reports->http://127.0.0.1:18473/docs/tdq/reports",
+          "/tdq-workflow-research->http://127.0.0.1:18473/docs/tdq/research",
+          "/tdq-workflow-spec->http://127.0.0.1:18473/docs/tdq/spec",
+          "/tron2-marketing->http://127.0.0.1:18116",
+          "/zed2->http://127.0.0.1:8090"
+        ]
+      }
+    },
+    {
+      "id": "probe_5_stop_streak_swarm_bypass_and_timing",
+      "layer": "Swarm/Watchdog",
+      "passed": true,
+      "summary": "Stop --deep-only returns '{}' without any swarm_monitor/watchdog reminder when a task is marked `[>]` (dispatched), permitting Coordinator to sleep indefinitely on `swarm_wait`. timing.jsonl contains 236 rows (140 v1, 96 v2) with 0/96 confirmed background_job_seconds.",
+      "cases": {
+        "stop_hook_with_dispatched_task": {
+          "hung_timeout": false,
+          "status": "EXITED_RC_0",
+          "returncode": 0,
+          "elapsed_ms": 3.53,
+          "timeout_window_sec": 2.5,
+          "pgid": 32878,
+          "stdout_sample": "{}",
+          "stderr_sample": ""
+        },
+        "timing_stats": {
+          "timing_rows": 236,
+          "v1_rows": 140,
+          "v2_rows": 96,
+          "v1_wall_gt_3600": 87,
+          "v2_wall_gt_3600": 77,
+          "v2_unattributed_none": 54,
+          "v2_unattributed_gt_1800": 36,
+          "v2_unattributed_gt_3600": 31,
+          "v2_bg_confirmed_count": 0,
+          "v2_bg_availability_reasons": {
+            "unavailable:schema_has_no_confirmed_lifecycle": 46,
+            "unavailable:no_usable_source": 50
+          },
+          "latest_slug": "2026-12-14-1203-audit-tdq-phases",
+          "latest_wall_sec": 8497.108581,
+          "latest_unattributed_sec": 5316.108581,
+          "latest_implement_wall_sec": 5957.0,
+          "latest_implement_unattributed_sec": 4674.0
+        }
+      }
+    }
+  ]
+}

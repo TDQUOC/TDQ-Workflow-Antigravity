@@ -1,4 +1,4 @@
-# TDQ Workflow (`tdq-workflow-agy`) — Google Antigravity Native Plugin (`v2.7.0`)
+# TDQ Workflow (`tdq-workflow-agy`) — Google Antigravity Native Plugin (`v2.8.0`)
 
 Spec-driven engineering workflow compiled exclusively for Google Antigravity (`agy`).
 Forked and improved from upstream [TDQ-Workflow](https://github.com/TDQUOC/TDQ-Workflow.git). Details: `UPSTREAM-TRACE.md`.

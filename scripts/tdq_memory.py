@@ -138,7 +138,7 @@ def _load_memory_cfg(cwd: Path) -> dict[str, Any]:
         import tdq_config
 
         return tdq_config.resolve_memory_config(cwd=cwd)
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError) as exc:
         _log(f"WARN falling back to default memory config: {exc.__class__.__name__}")
         return copy.deepcopy(DEFAULT_MEMORY_CFG)
 
@@ -261,8 +261,20 @@ def _atomic_write_text(path: Path, text: str, mode_0600: bool) -> None:
                 pass
 
 
+def _write_backup_atomic(path: Path, mode_0600: bool) -> None:
+    """Write an atomic `.bak` snapshot of an existing memory store before replacement."""
+    if not path.is_file():
+        return
+    try:
+        prev = path.read_text(encoding="utf-8")
+    except OSError:
+        return
+    bak_path = path.with_name(f"{path.name}.bak")
+    _atomic_write_text(bak_path, prev, mode_0600=mode_0600)
+
+
 def _write_store_locked(path: Path, store: dict[str, Any], scope: str) -> None:
-    """Persist `store` atomically under sidecar lock."""
+    """Persist `store` atomically with backup under sidecar lock."""
     store["updated_at"] = _now_iso()
     store["auto_policy"] = False
     payload = _serialize_store(store)
@@ -271,8 +283,10 @@ def _write_store_locked(path: Path, store: dict[str, Any], scope: str) -> None:
         import tdq_lease
 
         with tdq_lease.acquire_sidecar_lock(path):
+            _write_backup_atomic(path, mode_0600=mode_0600)
             _atomic_write_text(path, payload, mode_0600=mode_0600)
     except ImportError:
+        _write_backup_atomic(path, mode_0600=mode_0600)
         _atomic_write_text(path, payload, mode_0600=mode_0600)
 
 
@@ -790,14 +804,41 @@ def _cmd_compact(args: argparse.Namespace, cwd: Path) -> int:
     return 0
 
 
+_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+_WIDGET_NOISE_RE = re.compile(
+    r"^\s*(?:<(?:/?(?:script|style|div|span|details|summary|agent-embed|table|tr|td|th|svg|canvas|iframe)\b)|[-=]{3,}\s*$)",
+    re.IGNORECASE,
+)
+
+
+def _is_table_or_widget_noise(stripped: str) -> bool:
+    if stripped.startswith(("|", "<!--")):
+        return True
+    if _WIDGET_NOISE_RE.match(stripped):
+        return True
+    return "|---" in stripped
+
+
 def _extract_markdown_sections(text: str, headings: tuple[str, ...]) -> list[str]:
-    """Extract settled bullet/prose lines under target markdown headings, skipping [Disputed]."""
+    """Extract settled bullet/prose lines under target markdown headings, tracking code fences."""
     items: list[str] = []
     active_level: int | None = None
+    fence_char: str | None = None
+    fence_len = 0
     target_set = tuple(h.lower() for h in headings)
     unsettled_sub = ("chưa chốt", "pending", "open", "defer", "rabbit hole")  # i18n-allow
     for raw_line in text.splitlines():
         stripped = raw_line.strip()
+        fence_m = _FENCE_RE.match(raw_line)
+        if fence_m:
+            marker = fence_m.group(1)
+            if fence_char is None:
+                fence_char, fence_len = marker[0], len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len:
+                fence_char, fence_len = None, 0
+            continue
+        if fence_char is not None:
+            continue
         heading_m = re.match(r"^(#{1,6})\s+(.+?)\s*$", stripped)
         if heading_m:
             lvl, title = len(heading_m.group(1)), heading_m.group(2).lower()
@@ -809,7 +850,7 @@ def _extract_markdown_sections(text: str, headings: tuple[str, ...]) -> list[str
             continue
         if active_level is None or not stripped or "[disputed]" in stripped.lower():
             continue
-        if stripped.startswith(("|---", "<!--")):
+        if _is_table_or_widget_noise(stripped):
             continue
         clean = re.sub(r"^(?:[-*]|\d+\.)\s+", "", stripped).strip()
         if len(clean) >= 4 and clean not in ("...", "None", "N/A"):
@@ -827,13 +868,14 @@ _ALLOW_R21_RAW_RE = re.compile(r"<!--\s*doc-lint:\s*allow\s+R21\b", re.IGNORECAS
 
 
 def _brief_eligible_for_harvest(brief_text: str, brief_path: Path) -> bool:
-    """Reject exempt (`interview-skip`), `allow R21`-waived, or R21-failing Briefs from memory auto-harvest."""
+    """Reject exempt (`interview-skip`), `allow R21`-waived, or R21-failing Briefs fail-closed."""
     if _INTERVIEW_SKIP_RAW_RE.search(brief_text) or _ALLOW_R21_RAW_RE.search(brief_text):
         return False
     try:
         import doc_lint
-    except Exception:
-        return True
+    except ImportError as exc:
+        _log(f"WARN harvest refused fail-closed: doc_lint unavailable ({exc})")
+        return False
     if doc_lint.brief_has_interview_skip(brief_text):
         return False
     if doc_lint.r21_loi(brief_text.splitlines(), str(brief_path), enforce_always=False):

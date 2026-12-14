@@ -460,7 +460,7 @@ class SubprocessAndProxyTest(unittest.TestCase):
             )
         self.assertEqual(rc, 0)
         _, kwargs = mock_popen.call_args
-        self.assertEqual(kwargs.get("creationflags"), 0x08000000)
+        self.assertEqual(kwargs.get("creationflags"), 0x08000200)
         self.assertEqual(kwargs["env"]["PYTHONUTF8"], "1")
         self.assertEqual(kwargs["env"]["PYTHONUNBUFFERED"], "1")
 

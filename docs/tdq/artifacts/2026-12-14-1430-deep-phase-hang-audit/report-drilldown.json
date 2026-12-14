@@ -1,0 +1,263 @@
+{
+  "schema_version": 1,
+  "schema_profile": "report-drilldown",
+  "title": "Báo cáo Toàn diện — Kiểm toán Chiều Sâu 7 Pha & Quy chuẩn Chống Treo Tác vụ / Swarm (v2.7.0)",
+  "request": "2026-12-14-1430-deep-phase-hang-audit",
+  "evidence_kind": "working-tree",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "meta": {
+    "title": "Báo cáo Toàn diện — Kiểm toán Chiều Sâu 7 Pha & Quy chuẩn Chống Treo Tác vụ / Swarm (v2.7.0)",
+    "request": "2026-12-14-1430-deep-phase-hang-audit",
+    "schema_profile": "report-drilldown",
+    "reusable_node_ids": [
+      "flow-overview",
+      "node-early-phases",
+      "node-late-phases",
+      "node-hang-swarm-rca",
+      "node-anti-hang-norms",
+      "node-sota-next-proposal"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Toàn cảnh Kiểm toán Chiều Sâu 7 Pha & Quy chuẩn Chống Treo v2.7.0",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust (tdq-dispatch 2.7.0)",
+        "Python 3 Scripts & Probes",
+        "Swarm & Transcript Logs",
+        "236 Timing Logs",
+        "28 Tier-1/2 SOTA Sources"
+      ],
+      "natural_explanation": {
+        "summary": "Báo cáo hợp nhất nền kiểm toán v1 đã ghi nhớ với 45 bằng chứng mới mổ xẻ sâu từng pha từ Analysis tới Report, tái dựng gốc rễ vụ treo đầu vào 85 phút khiến Swarm ngủ quên 78 phút, chạy 5 probe an toàn 2.5 giây sạch PID và định chuẩn 5 lớp chống treo sẵn sàng cho phiên đề xuất tổng tiếp theo.",
+        "what_goes_where": "Năm nhánh đào sâu gồm bốn pha đầu, ba pha cuối, giải phẫu vụ treo 85 phút cùng điểm chờ I/O, bộ năm lớp quy chuẩn chống treo có phòng ngừa lỗi biên, và khung bốn cụm chuẩn bị cho đề xuất tổng.",
+        "why_it_exists": "Giúp nắm chắc toàn bộ góc khuất kỹ thuật trong từng pha và chặn dứt điểm tình trạng lệnh hay Swarm đứng hình im lặng mà không làm vỡ giới hạn Hiến chương.",
+        "edge_cases": [
+          "Tách rõ 86.5% bằng chứng mới khỏi 7 nhóm nền kế thừa từ mem-d1a7afe6",
+          "Toàn bộ 5 probe chống treo chạy hoàn tất trong 10.515 giây với 0 nhóm tiến trình sống sót",
+          "Áp bộ hẹn giờ tự hủy khi chạy đợt kiểm toán giúp giảm thời gian treo không rõ nguyên nhân ở implement từ 78 phút xuống 0 giây"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Mã nguồn v2.7.0 (dev@fef3b905), log vụ treo task-160, 236 timing.jsonl, 28 chuẩn SOTA"
+        ],
+        "outputs": [
+          "Full Master Report, 52 bằng chứng hợp nhất, 5 lớp quy chuẩn chống treo và 4 cụm đề xuất tổng"
+        ],
+        "side_effects": [
+          "Chỉ phát sinh tài liệu kiểm toán trong docs/tdq/; 0 thay đổi mã nguồn sản phẩm, 0 .pyc, 0 PID mồ côi"
+        ]
+      },
+      "sources": [
+        { "path": "docs/tdq/research/2026-12-14-1430-deep-phase-hang-audit.md", "line": 1, "end_line": 115 },
+        { "path": "docs/tdq/qc/2026-12-14-1430-deep-phase-hang-audit.md", "line": 1, "end_line": 120 }
+      ],
+      "reused_by": ["flow-overview"],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "1. Analysis -> Plan",
+            "col": 0,
+            "lane": "main",
+            "summary": "Cắt cứng 2 lens làm rớt security, 4 lỗi đếm lượt phỏng vấn, bypass R14/R20 và lệch 4 cổng check-all với approve.",
+            "target_node_id": "node-early-phases"
+          },
+          {
+            "step_id": "st-2",
+            "label": "2. Impl -> Report",
+            "col": 1,
+            "lane": "main",
+            "summary": "Swarm branch fail-open 100% hook, verify không kiểm git_head, deadlock nhanh_goc=null và finish mất đồng bộ.",
+            "target_node_id": "node-late-phases"
+          },
+          {
+            "step_id": "st-3",
+            "label": "3. RCA Treo 85m & Probe",
+            "col": 2,
+            "lane": "main",
+            "summary": "Thiếu tiền tố tdq làm main.rs chờ stdin vô hạn (2508.99 ms), cộng Swarm thiếu monitor ngủ 77m51s và loạt lệnh 0 timeout.",
+            "target_node_id": "node-hang-swarm-rca"
+          },
+          {
+            "step_id": "st-4",
+            "label": "4. 5 Lớp Chống treo",
+            "col": 3,
+            "lane": "main",
+            "summary": "Chuẩn hóa Stdin failsafe 500ms, Idle-Output miễn trừ biên dịch, dọn cây subreaper, Live-PID reclaim và Swarm watchdog.",
+            "target_node_id": "node-anti-hang-norms"
+          },
+          {
+            "step_id": "st-5",
+            "label": "5. SOTA & Đề xuất Tổng",
+            "col": 4,
+            "lane": "main",
+            "summary": "Áp 28 nguồn chuẩn HTTP 200, giải 5 mâu thuẫn K-1..K-5 và gom thành 4 cụm kiến trúc chờ phiên đề xuất tổng sau.",
+            "target_node_id": "node-sota-next-proposal"
+          }
+        ],
+        "edges": [
+          { "from": "st-1", "to": "st-2" },
+          { "from": "st-2", "to": "st-3" },
+          { "from": "st-3", "to": "st-4" },
+          { "from": "st-4", "to": "st-5" }
+        ]
+      }
+    },
+    "node-early-phases": {
+      "node_id": "node-early-phases",
+      "title": "Pha 1-4: Analysis, Interview, Spec & Plan (16 Bằng chứng Mới)",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["State Lenses", "Stop Streak", "Doc Linter R14-R21", "Plan Ledger"],
+      "natural_explanation": {
+        "summary": "Tìm ra 16 lỗi mới chia đều bốn pha đầu: cắt trần 2 lens xóa thầm security, 4 kẽ hở đếm lượt phỏng vấn và bypass skip 20 ký tự, lỗ hổng R14/R20 bỏ qua oracle rỗng và A1/A3, cùng 4 cổng lệch giữa check-all với approve plan và phần header Plan chưa băm.",
+        "what_goes_where": "state_cmd.rs, stop_streak.rs, doc_lint_cmd.rs, plan_cmd.rs, storage.rs và tdq_archify.py.",
+        "why_it_exists": "Ngăn các sai lệch từ giai đoạn định hình yêu cầu và kế hoạch trôi thẳng xuống khâu lập trình.",
+        "edge_cases": [
+          "Graphify băm khác nhau giữa finish và status khiến status kẹt stale từ tháng 10",
+          "Back-edge về analyze không reset số lượt phỏng vấn cũ"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Prompt mở đầu, Brief, Spec EARS, Archify BA và Plan"],
+        "outputs": ["20 dòng shard-1 (16 mới + 4 kế thừa) và chuẩn SOTA 4 pha đầu"]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs", "line": 607, "end_line": 626 },
+        { "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs", "line": 289, "end_line": 316 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs", "line": 1253, "end_line": 1289 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "node-late-phases": {
+      "node_id": "node-late-phases",
+      "title": "Pha 5-7: Implement, QC & Report (15 Bằng chứng Mới)",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["PreToolUse Hooks", "Spec Ledger Verify", "Meta-Gate & Timing", "Memory Harvest"],
+      "natural_explanation": {
+        "summary": "Phanh phui 15 lỗi mới ở ba pha cuối: nhánh Swarm branch mất tệp trạng thái untracked nên mọi hook mở trắng; verify không đối chiếu commit git_head hiện hành; meta gate thiếu cờ all vẫn báo PASS rỗng; tdq-reviewer lọt quyền ghi artifacts; và lệnh đóng nhánh nhanh_goc=null luôn gãy với mã lỗi 1.",
+        "what_goes_where": "pre_tool_use.rs, verify_cmd.rs, finish_cmd.rs, timing_cmd.rs, tdq_meta_gate.py và tdq_memory.py.",
+        "why_it_exists": "Loại bỏ các tình huống giả xanh ở QC và hỏng dữ liệu ngầm khi tổng hợp báo cáo và đóng phiên.",
+        "edge_cases": [
+          "Lệnh shell mở đọc .tdq-runtime bị PreToolUse chặn nhầm trong khi read_file lại qua lọt",
+          "RTK rewrite gọi đồng bộ mất 32.7 ms vượt gấp đôi trần 15 ms"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Thao tác sửa file, chạy verify/test, kết thúc báo cáo và đóng nhánh"],
+        "outputs": ["18 dòng shard-2 (15 mới + 3 kế thừa) và chuẩn SOTA 3 pha cuối"]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs", "line": 3229, "end_line": 3580 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/verify_cmd.rs", "line": 68, "end_line": 195 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/finish_cmd.rs", "line": 860, "end_line": 884 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "node-hang-swarm-rca": {
+      "node_id": "node-hang-swarm-rca",
+      "title": "Giải phẫu Treo 85 Phút & Bộ Probe Tái hiện 2.5s (14 Bằng chứng)",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["main.rs Stdin", "verify/passthrough/git .output()", "lock.rs Lease", "hang_probes.py"],
+      "natural_explanation": {
+        "summary": "Chứng minh chính xác chuỗi treo vụ task-160 (85 phút) và Coordinator ngủ 77m51s khớp dữ liệu 4,674 giây trên dòng 236 timing.jsonl; kiểm kê 100% trình đọc stdin không TTY, hàng loạt lệnh con không timeout hoặc chỉ diệt 1 PID, lease O_EXCL bị kẹt khi hết hạn và doc-server lệch cổng 18473.",
+        "what_goes_where": "main.rs, verify_cmd.rs, passthrough.rs, lock.rs, tdq_test_process.py, tdq_doc_server.py và probes/hang_probes.py.",
+        "why_it_exists": "Phân tách rạch ròi lỗi thuộc lớp điều khiển TDQ với cơ chế nền Host để đặt đúng thuốc trị treo.",
+        "edge_cases": [
+          "Toàn bộ 5/5 probe chạy xong trong 10.515 giây và thu hồi sạch 12/12 nhóm tiến trình (0 PID sót)",
+          "Áp dụng timer tự hủy giúp giảm thời gian treo không rõ nguyên nhân ở implement phiên này về 0 giây"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Nhật ký 993937c9, 891102ae, 236 timing.jsonl và mã nguồn Rust/Python"],
+        "outputs": ["14 bằng chứng EV-H-01..14 và probe_results.json xác thực độc lập"]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/main.rs", "line": 90, "end_line": 269 },
+        { "path": "hooks/rust/tdq-dispatch/src/lock.rs", "line": 32, "end_line": 160 },
+        { "path": "docs/tdq/artifacts/2026-12-14-1430-deep-phase-hang-audit/probes/hang_probes.py", "line": 745, "end_line": 790 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "node-anti-hang-norms": {
+      "node_id": "node-anti-hang-norms",
+      "title": "Bộ Quy chuẩn Chống Treo 5 Lớp Cho Gần Như Mọi Lệnh",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["POSIX isatty/clig", "Temporal Heartbeat", "Subreaper/JobObject", "OTel GenAI"],
+      "natural_explanation": {
+        "summary": "Định chuẩn năm lớp bảo vệ: (1) Fail-fast stdin 500ms phân tách fail-open đọc và fail-closed gác; (2) Trần phân tầng kèm Idle-Output miễn trừ biên dịch im lặng theo kiểm CPU; (3) Dọn cây subreaper và biến đánh dấu chống con thoát setsid; (4) Thu hồi lease có kiểm PID sống và backoff; (5) Bật Swarm watchdog và đồng bộ cổng daemon 18473.",
+        "what_goes_where": "Quy chuẩn áp dụng trực tiếp vào lớp nhị phân Rust, script kiểm thử và hướng dẫn điều phối Swarm.",
+        "why_it_exists": "Bảo đảm gần như mọi lệnh bị kẹt đều tự thoát hoặc báo động nhanh trong vài giây thay vì treo im lặng hàng giờ mà vẫn không giết nhầm tiến trình biên dịch dài.",
+        "edge_cases": [
+          "Tách riêng yêu cầu ở tầng TDQ đã xác minh khỏi hành vi của Antigravity Host",
+          "Nén toàn bộ logic vào nhị phân để không tăng 1 byte nào ở bộ nhớ prompt khởi động"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["14 bằng chứng treo và chuẩn POSIX/Python/Rust/Kubernetes/Temporal/AWS/SRE"],
+        "outputs": ["Ma trận 5 lớp quy chuẩn kèm điều kiện biên và ranh giới bảo mật DoS"]
+      },
+      "sources": [
+        { "path": "docs/tdq/research/2026-12-14-1430-deep-phase-hang-audit.md", "line": 83, "end_line": 92 },
+        { "path": "docs/tdq/artifacts/2026-12-14-1430-deep-phase-hang-audit/sources.jsonl", "line": 1, "end_line": 15 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "node-sota-next-proposal": {
+      "node_id": "node-sota-next-proposal",
+      "title": "28 Nguồn Chuẩn SOTA, Bảng Mâu thuẫn & 4 Cụm Chờ Đề xuất Tổng",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["K-1..K-5 Charter", "NIST/ISO/OWASP", "Anthropic/Kiro/OpenSpec", "P0/P1/P2 Readiness"],
+      "natural_explanation": {
+        "summary": "Ánh xạ 28 nguồn Tier-1/2 (100% HTTP 200) vào từng pha và lớp chống treo, giải quyết năm xung đột với Hiến chương giữ AGENTS 2,120 B và hooks 3/5, rồi gom toàn bộ thành 4 cụm kiến trúc sẵn sàng để bạn cùng tôi chốt phương án tổng ở lượt tiếp theo.",
+        "what_goes_where": "docs/tdq/research/2026-12-14-1430-deep-phase-hang-audit.md §5-§6 và reports/2026-12-14-1430-deep-phase-hang-audit.md.",
+        "why_it_exists": "Giữ nguyên ranh giới điều tra không đẻ patch vội trước khi thống nhất thiết kế kiến trúc tổng thể ở lượt sau.",
+        "edge_cases": [
+          "Toàn bộ khuyến nghị ngoài đều có tối thiểu hai tổ chức chuẩn độc lập và gán nhãn tin cậy rõ ràng",
+          "Đã qua 2 vòng phản biện độc lập Ultra với 0 lỗi nghiêm trọng và 0 lỗi trung bình"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["28 nguồn Tier-1/2 và 52 bằng chứng kiểm chứng"],
+        "outputs": ["Bảng Mâu thuẫn K-1..K-5 và 4 cụm kiến trúc cho phiên đề xuất tổng"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-14-1430-deep-phase-hang-audit/sources.jsonl", "line": 1, "end_line": 28 },
+        { "path": "docs/tdq/research/2026-12-14-1430-deep-phase-hang-audit.md", "line": 93, "end_line": 115 }
+      ],
+      "reused_by": ["flow-overview"]
+    }
+  }
+}

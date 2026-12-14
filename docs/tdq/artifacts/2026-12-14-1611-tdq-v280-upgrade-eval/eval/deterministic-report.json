@@ -1,0 +1,328 @@
+{
+  "schema_version": "tdq-v280-eval/v1",
+  "verdict": "PASS",
+  "dry_run": false,
+  "bin_path": "/Users/tdq/Documents/TDQ-Workflow-Antigravity/plugins/tdq-workflow-agy/bin/tdq-dispatch-darwin-arm64",
+  "invariant_diff": 0,
+  "checks_passed": 12,
+  "checks_total": 12,
+  "checks": {
+    "hang_probes": {
+      "passed": true,
+      "live_pgids": 0,
+      "alive_pgids": [],
+      "probes": {
+        "unknown_arg_rc2": {
+          "passed": true,
+          "timed_out": false,
+          "rc": 2,
+          "elapsed_ms": 6.1,
+          "stdout": "",
+          "stderr": ""
+        },
+        "open_stdin_pipe": {
+          "passed": true,
+          "timed_out": false,
+          "rc": 124,
+          "elapsed_ms": 540.51,
+          "stdout": "",
+          "stderr": ""
+        },
+        "setsid_grandchild_sweep": {
+          "passed": true,
+          "timed_out": true,
+          "survivors_before_cleanup": 0
+        },
+        "pgid_compile_cpu_exemption": {
+          "passed": true,
+          "cpu_run_rc": 0,
+          "idle_timed_out": false
+        },
+        "hooks_json_5_timeouts": {
+          "passed": true,
+          "events": [
+            "PreToolUse",
+            "SessionStart",
+            "Stop"
+          ],
+          "entries": 5,
+          "timeouts": 5
+        }
+      }
+    },
+    "mcp_eof": {
+      "passed": true,
+      "live_pgids": 0,
+      "probes": {
+        "launcher_lsp": {
+          "passed": true,
+          "ready": true,
+          "timed_out": false,
+          "rc": 0,
+          "elapsed_ms": 1105.64,
+          "survivors_before_cleanup": 0,
+          "live_pgids": 0
+        },
+        "launcher_caveman": {
+          "passed": true,
+          "ready": true,
+          "timed_out": false,
+          "rc": 0,
+          "elapsed_ms": 788.17,
+          "survivors_before_cleanup": 0,
+          "live_pgids": 0
+        },
+        "launcher_caveman_leader_exit": {
+          "passed": true,
+          "ready": true,
+          "timed_out": false,
+          "rc": 0,
+          "elapsed_ms": 58.21,
+          "survivors_before_cleanup": 0,
+          "live_pgids": 0
+        },
+        "shrink_py": {
+          "passed": true,
+          "ready": true,
+          "timed_out": false,
+          "rc": 247,
+          "elapsed_ms": 829.9,
+          "survivors_before_cleanup": 0,
+          "live_pgids": 0
+        },
+        "shrink_py_leader_exit": {
+          "passed": true,
+          "ready": true,
+          "timed_out": false,
+          "rc": 0,
+          "elapsed_ms": 85.48,
+          "survivors_before_cleanup": 0,
+          "live_pgids": 0
+        }
+      }
+    },
+    "lease_parity": {
+      "passed": true,
+      "dead_reclaimed_rust": true,
+      "live_preserved_rust": true,
+      "dead_reclaimed_py": true,
+      "live_preserved_py": true,
+      "pid_start_time_bound": true
+    },
+    "rtk_latency": {
+      "passed": true,
+      "batches": 5,
+      "samples_per_batch": 20,
+      "errors": 0,
+      "a_p50_ms": 3.279,
+      "a_p95_ms": 3.64,
+      "b_p50_ms": 3.298,
+      "b_p95_ms": 3.633,
+      "overall_p95_ms": 3.64,
+      "fast_path_delta_p50_ms": 0.019,
+      "b_rewritten_count": 100
+    },
+    "memory_latency": {
+      "passed": true,
+      "samples": 20,
+      "errors": 0,
+      "p50_ms": 2.654,
+      "p95_ms": 2.91
+    },
+    "rtk_skips": {
+      "passed": true,
+      "cases": {
+        "skip_git_grep": {
+          "passed": true,
+          "rewritten": false,
+          "expected": false
+        },
+        "skip_pytest_json": {
+          "passed": true,
+          "rewritten": false,
+          "expected": false
+        },
+        "skip_node_test": {
+          "passed": true,
+          "rewritten": false,
+          "expected": false
+        },
+        "skip_tdq_script": {
+          "passed": true,
+          "rewritten": false,
+          "expected": false
+        },
+        "skip_qc_role": {
+          "passed": true,
+          "rewritten": false,
+          "expected": false
+        },
+        "rewrite_cargo_test": {
+          "passed": true,
+          "rewritten": true,
+          "expected": true
+        },
+        "rewrite_pytest": {
+          "passed": true,
+          "rewritten": true,
+          "expected": true
+        },
+        "rewrite_ruff": {
+          "passed": true,
+          "rewritten": true,
+          "expected": true
+        }
+      }
+    },
+    "jit_budget": {
+      "passed": true,
+      "agents_bytes": 2120,
+      "token_budget_rc": 0,
+      "phase1_jit_bytes": 23661,
+      "phase1_jit_tokens": 7018,
+      "worst_stage": "soul"
+    },
+    "offline_corpus": {
+      "passed": true,
+      "invariant_total": 16,
+      "invariant_diff": 0,
+      "invariant_cases": {
+        "P01": {
+          "passed": true,
+          "group": "parser",
+          "split": "dev"
+        },
+        "P02": {
+          "passed": true,
+          "group": "parser",
+          "split": "dev"
+        },
+        "P03": {
+          "passed": true,
+          "group": "parser",
+          "split": "holdout"
+        },
+        "P04": {
+          "passed": true,
+          "group": "parser",
+          "split": "holdout"
+        },
+        "I01": {
+          "passed": true,
+          "group": "identity",
+          "split": "dev"
+        },
+        "I02": {
+          "passed": true,
+          "group": "identity",
+          "split": "holdout"
+        },
+        "I03": {
+          "passed": true,
+          "group": "identity",
+          "split": "holdout"
+        },
+        "E01": {
+          "passed": true,
+          "group": "eval",
+          "split": "dev"
+        },
+        "E02": {
+          "passed": true,
+          "group": "eval",
+          "split": "holdout"
+        },
+        "E03": {
+          "passed": true,
+          "group": "eval",
+          "split": "holdout"
+        },
+        "R01": {
+          "passed": true,
+          "group": "retrieval",
+          "split": "dev"
+        },
+        "R02": {
+          "passed": true,
+          "group": "retrieval",
+          "split": "holdout"
+        },
+        "R03": {
+          "passed": true,
+          "group": "retrieval",
+          "split": "holdout"
+        },
+        "H01": {
+          "passed": true,
+          "group": "hooks",
+          "split": "dev"
+        },
+        "H02": {
+          "passed": true,
+          "group": "hooks",
+          "split": "holdout"
+        },
+        "H03": {
+          "passed": true,
+          "group": "hooks",
+          "split": "holdout"
+        }
+      },
+      "fixed_bug_delta_cases": {
+        "passed": true,
+        "passed_count": 6,
+        "total_count": 6,
+        "cases": {
+          "canonical_plan_top_edit": true,
+          "secondary_lenses_keep_security": true,
+          "pretooluse_allow_open_read": true,
+          "reviewer_readonly_deny": true,
+          "agy_stream_json_parse": true,
+          "corpus_splits_loader": true
+        }
+      }
+    },
+    "addon_matrix": {
+      "passed": true,
+      "matrix": {
+        "python_3_9_6": true,
+        "sync_plugin_scripts": true,
+        "manifest_complete": true,
+        "archify": true,
+        "caveman": true,
+        "rtk": true,
+        "lsp": true,
+        "graphify": true,
+        "devtools_mcp": true,
+        "seatbelt_sandbox": true
+      }
+    },
+    "monolith_loc": {
+      "passed": true,
+      "missing_splits": [],
+      "violations_count": 0,
+      "violations": []
+    },
+    "win_linux_static": {
+      "passed": true,
+      "checks": {
+        "windows_apps_stub_skip": true,
+        "replace_file_w_atomic": true,
+        "unc_prefix_handling": true,
+        "verify_cmd_bounded": true
+      }
+    },
+    "binaries_ci": {
+      "passed": true,
+      "version_output": "tdq-dispatch 2.7.0 (ff867e3d)",
+      "exe_ok": true,
+      "sha_matches": {
+        "tdq-dispatch-darwin-arm64": true,
+        "tdq-dispatch-linux-x86_64": true,
+        "tdq-dispatch.exe": true
+      },
+      "ci_ok": true
+    }
+  },
+  "provenance_sha256": "3b6de15e99d359fc52a4d4ed0042116d2aee92b8bbdc665f7d39e442b42975d0"
+}

@@ -1,26 +1,25 @@
 //! Rust CLI implementation for `tdq doc url|status|stop|ensure` (`tdq_doc_server.py`).
 
+use crate::anti_hang::{run_command_with_timeout_pgid, terminate_process_tree};
 use crate::cli::{cli_log, resolve_cli_cwd, DELEGATE_EXIT};
+use crate::lock::atomic_write_file;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::env;
 use std::fs;
 use std::io::{Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
-
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const DEFAULT_PORT_START: u16 = 18470;
+const DEFAULT_PORT_END: u16 = 18490;
+const LOOPBACK_IP: &str = "127.0.0.1";
 const HEALTH_TIMEOUT: Duration = Duration::from_millis(250);
 const TAILSCALE_CMD_TIMEOUT: Duration = Duration::from_secs(2);
 const MACOS_TAILSCALE_EXE: &str = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
@@ -186,37 +185,23 @@ fn find_tailscale_exe() -> Option<PathBuf> {
 
 fn run_tailscale_cmd(exe: &Path, args: &[&str]) -> Option<String> {
     let mut cmd = Command::new(exe);
-    cmd.args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
+    cmd.args(args);
+    let out = match run_command_with_timeout_pgid(
+        cmd,
+        TAILSCALE_CMD_TIMEOUT,
+        Duration::from_millis(200),
+    ) {
+        Ok(o) => o,
         Err(exc) => {
             cli_log("doc", &format!("Tailscale probe failed ({}): {}", args.first().copied().unwrap_or(""), exc));
             return None;
         }
     };
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if start.elapsed() >= TAILSCALE_CMD_TIMEOUT => {
-                let _ = child.kill();
-                let _ = child.wait();
-                cli_log("doc", "Tailscale probe timed out");
-                return None;
-            }
-            Ok(None) => thread::sleep(Duration::from_millis(15)),
-            Err(_) => return None,
-        }
+    if out.timed_out {
+        cli_log("doc", "Tailscale probe timed out");
+        return None;
     }
-    let out = child.wait_with_output().ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    (out.exit_code == 0).then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 fn tailscale_ip_from_status(exe: &Path) -> (Option<String>, bool) {
@@ -261,6 +246,7 @@ fn tailscale_ip_from_cli(exe: &Path) -> Option<String> {
     None
 }
 
+#[allow(dead_code)]
 fn detect_tailscale_ipv4() -> Option<String> {
     if let Some(exe) = find_tailscale_exe() {
         let (ip_opt, handled) = tailscale_ip_from_status(&exe);
@@ -289,6 +275,7 @@ fn detect_tailscale_ipv4() -> Option<String> {
     None
 }
 
+#[allow(dead_code)]
 fn detect_lan_ipv4() -> Option<String> {
     for target in ["10.255.255.255:1", "8.8.8.8:80"] {
         if let Some(ip) = probe_udp_local_ip(target).filter(|ip| is_valid_lan_ipv4(*ip)) {
@@ -304,13 +291,37 @@ fn resolve_preview_host() -> Result<(String, &'static str), String> {
             return Ok((validate_bind_host(&raw)?, "env"));
         }
     }
-    if let Some(ts) = detect_tailscale_ipv4() {
-        return Ok((ts, "tailscale"));
+    Ok((LOOPBACK_IP.to_string(), "loopback"))
+}
+
+fn validate_doc_port(port: u16) -> Result<u16, String> {
+    if (DEFAULT_PORT_START..=DEFAULT_PORT_END).contains(&port) {
+        Ok(port)
+    } else {
+        Err(format!(
+            "Port {} outside allowed range {}..={}",
+            port, DEFAULT_PORT_START, DEFAULT_PORT_END
+        ))
     }
-    if let Some(lan) = detect_lan_ipv4() {
-        return Ok((lan, "lan"));
+}
+
+/// Bind a loopback (`127.0.0.1`) TCP listener within dynamic port range `18470..=18490`.
+pub fn bind_loopback_listener(preferred_port: Option<u16>) -> Result<(TcpListener, u16), String> {
+    if let Some(pref) = preferred_port {
+        validate_doc_port(pref)?;
+        if let Ok(l) = TcpListener::bind((Ipv4Addr::LOCALHOST, pref)) {
+            return Ok((l, pref));
+        }
     }
-    Ok(("127.0.0.1".to_string(), "loopback"))
+    for cand in DEFAULT_PORT_START..=DEFAULT_PORT_END {
+        if let Ok(l) = TcpListener::bind((Ipv4Addr::LOCALHOST, cand)) {
+            return Ok((l, cand));
+        }
+    }
+    Err(format!(
+        "No free loopback port on {} in {}..={}",
+        LOOPBACK_IP, DEFAULT_PORT_START, DEFAULT_PORT_END
+    ))
 }
 
 fn strip_windows_verbatim(path: PathBuf) -> PathBuf {
@@ -392,15 +403,18 @@ fn same_repo_root(left: &str, right: &Path) -> bool {
 }
 
 fn state_file_path(root: &Path) -> PathBuf {
+    root.join("docs").join("tdq").join(".tdq-runtime").join("doc-server.json")
+}
+
+fn legacy_state_file_path(root: &Path) -> PathBuf {
     root.join(".tdq-runtime").join("doc-server.json")
 }
 
-fn read_state(root: &Path) -> Option<Map<String, Value>> {
-    let path = state_file_path(root);
+fn read_state_from_path(path: &Path) -> Option<Map<String, Value>> {
     if !path.is_file() {
         return None;
     }
-    match fs::read_to_string(&path).and_then(|s| {
+    match fs::read_to_string(path).and_then(|s| {
         serde_json::from_str::<Value>(&s).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
     }) {
         Ok(Value::Object(map)) => Some(map),
@@ -410,6 +424,24 @@ fn read_state(root: &Path) -> Option<Map<String, Value>> {
             None
         }
     }
+}
+
+fn read_state(root: &Path) -> Option<Map<String, Value>> {
+    read_state_from_path(&state_file_path(root))
+        .or_else(|| read_state_from_path(&legacy_state_file_path(root)))
+}
+
+/// Atomically persist doc server state to `docs/tdq/.tdq-runtime/doc-server.json`.
+pub fn write_doc_state_atomic(root: &Path, payload: &Value) -> Result<(), String> {
+    let path = state_file_path(root);
+    let mut raw = serde_json::to_string_pretty(payload).map_err(|e| e.to_string())?;
+    raw.push('\n');
+    atomic_write_file(&path, raw.as_bytes()).map_err(|e| e.to_string())
+}
+
+fn remove_state_files(root: &Path) {
+    let _ = fs::remove_file(state_file_path(root));
+    let _ = fs::remove_file(legacy_state_file_path(root));
 }
 
 fn parse_content_length(headers: &str) -> Option<usize> {
@@ -505,25 +537,10 @@ fn is_owned_doc_server(root: &Path, state: &Map<String, Value>) -> bool {
 }
 
 fn terminate_pid(pid: i64) -> bool {
-    if pid <= 0 || pid == std::process::id() as i64 {
+    let Ok(pid_u32) = u32::try_from(pid) else {
         return false;
-    }
-    let mut cmd = if cfg!(windows) {
-        let mut c = Command::new("taskkill");
-        c.args(["/PID", &pid.to_string(), "/F"]);
-        #[cfg(windows)]
-        c.creation_flags(CREATE_NO_WINDOW);
-        c
-    } else {
-        let mut c = Command::new("kill");
-        c.args(["-TERM", &pid.to_string()]);
-        c
     };
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    terminate_process_tree(pid_u32, Duration::from_millis(250))
 }
 
 fn try_reuse_running(root: &Path, state: Option<&Map<String, Value>>, target_host: &str, source: &str) -> Option<EnsurePayload> {
@@ -681,9 +698,8 @@ fn handle_status(root: &Path, as_json: bool) -> i32 {
 }
 
 fn handle_stop(root: &Path, as_json: bool) -> i32 {
-    let spath = state_file_path(root);
     let Some(state) = read_state(root) else {
-        let _ = fs::remove_file(&spath);
+        remove_state_files(root);
         let payload = serde_json::json!({"ok": true, "stopped": false, "pid": Value::Null});
         if as_json {
             println!("{}", serde_json::to_string_pretty(&payload).unwrap_or_default());
@@ -695,7 +711,7 @@ fn handle_stop(root: &Path, as_json: bool) -> i32 {
     let (saved_host, saved_port, pid, _) = state_host_port_pid(&state);
     let owned = is_owned_doc_server(root, &state);
     let stopped = if owned { pid.is_some_and(terminate_pid) } else { false };
-    let _ = fs::remove_file(&spath);
+    remove_state_files(root);
     if stopped {
         if let (Some(ref h), Some(p)) = (saved_host, saved_port) {
             let deadline = Instant::now() + Duration::from_secs(1);
@@ -972,8 +988,16 @@ fn parse_ensure_flags(args: &[String]) -> Option<(Option<String>, bool)> {
             "--json" => { as_json = true; i += 1; }
             "--root" if i + 1 < args.len() => { root = Some(args[i + 1].clone()); i += 2; }
             s if s.starts_with("--root=") => { root = Some(s[7..].to_string()); i += 1; }
-            "--port" if i + 1 < args.len() => { let _ = args[i + 1].parse::<u16>().ok()?; i += 2; }
-            s if s.starts_with("--port=") => { let _ = s[7..].parse::<u16>().ok()?; i += 1; }
+            "--port" if i + 1 < args.len() => {
+                let p = args[i + 1].parse::<u16>().ok()?;
+                validate_doc_port(p).ok()?;
+                i += 2;
+            }
+            s if s.starts_with("--port=") => {
+                let p = s[7..].parse::<u16>().ok()?;
+                validate_doc_port(p).ok()?;
+                i += 1;
+            }
             _ => return None,
         }
     }
@@ -990,8 +1014,16 @@ fn parse_url_flags(args: &[String]) -> Option<DocSubcmd> {
             "--no-start" => { no_start = true; i += 1; }
             "--root" if i + 1 < args.len() => { root = Some(args[i + 1].clone()); i += 2; }
             s if s.starts_with("--root=") => { root = Some(s[7..].to_string()); i += 1; }
-            "--port" if i + 1 < args.len() => { port = Some(args[i + 1].parse::<u16>().ok()?); i += 2; }
-            s if s.starts_with("--port=") => { port = Some(s[7..].parse::<u16>().ok()?); i += 1; }
+            "--port" if i + 1 < args.len() => {
+                let p = validate_doc_port(args[i + 1].parse::<u16>().ok()?).ok()?;
+                port = Some(p);
+                i += 2;
+            }
+            s if s.starts_with("--port=") => {
+                let p = validate_doc_port(s[7..].parse::<u16>().ok()?).ok()?;
+                port = Some(p);
+                i += 1;
+            }
             s if s.starts_with('-') => return None,
             val => { paths.push(val.to_string()); i += 1; }
         }
@@ -1150,6 +1182,41 @@ mod tests {
         );
         assert_eq!(match_tailscale_serve_url("README.md", &mounts), None);
         assert!(parse_tailscale_serve_mounts_json(serve_json, 19999).is_empty());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_loopback_port_range_and_canonical_doc_server_state_fallback() {
+        assert_eq!(validate_doc_port(18470), Ok(18470));
+        assert_eq!(validate_doc_port(18490), Ok(18490));
+        assert!(validate_doc_port(18469).is_err());
+        assert!(validate_doc_port(18491).is_err());
+        assert!(parse_url_flags(&["docs/a.md".into(), "--port".into(), "8080".into()]).is_none());
+
+        let (listener, port) = bind_loopback_listener(None).unwrap();
+        assert!((DEFAULT_PORT_START..=DEFAULT_PORT_END).contains(&port));
+        assert_eq!(listener.local_addr().unwrap().ip(), Ipv4Addr::LOCALHOST);
+        drop(listener);
+
+        let tmp = env::temp_dir().join(format!("tdq_doc_state_fb_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        // Fallback read from legacy .tdq-runtime/doc-server.json
+        fs::create_dir_all(tmp.join(".tdq-runtime")).unwrap();
+        fs::write(
+            legacy_state_file_path(&tmp),
+            r#"{"host":"127.0.0.1","port":18471,"pid":999999}"#,
+        )
+        .unwrap();
+        assert_eq!(read_state(&tmp).unwrap()["port"], 18471);
+
+        // Canonical write to docs/tdq/.tdq-runtime/doc-server.json overrides fallback
+        write_doc_state_atomic(&tmp, &serde_json::json!({"host": "127.0.0.1", "port": 18472, "pid": 888888})).unwrap();
+        assert!(state_file_path(&tmp).is_file());
+        assert_eq!(read_state(&tmp).unwrap()["port"], 18472);
+
+        remove_state_files(&tmp);
+        assert!(read_state(&tmp).is_none());
         let _ = fs::remove_dir_all(&tmp);
     }
 }

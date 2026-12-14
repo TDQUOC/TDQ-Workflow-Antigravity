@@ -63,7 +63,7 @@ Trạng thái plan: CHỜ DUYỆT
 (Tuỳ chọn — bỏ nếu không cần; cấm `*` và Tier-1. Format: `- <op_key> — <lý do>`)
 - git:worktree-clean — Dọn worktree cô lập trước pha QC bằng `tdq team sweep --clean --force-clean`
 - git:worktree-reset — Đưa worktree trong phạm vi yêu cầu về trạng thái sạch khi xử lý xung đột
-- mcp:<server> — Cho phép gọi công cụ MCP `<server>` đã chốt trong Spec §3b
+- mcp:tdq-workflow-agy_lsp — Cho phép gọi máy chủ MCP cụ thể đã chốt trong Spec §3b (thay bằng tên server thật; cấm `<server>` hay `*`)
 
 ## Definition of Done
 - [ ] Q1 <điều kiện đủ §6 Spec> — `<lệnh kiểm>`

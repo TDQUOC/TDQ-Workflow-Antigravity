@@ -7,6 +7,7 @@ pub mod config_cmd;
 pub mod doc_cmd;
 pub mod doc_lint_cmd;
 pub mod finish_cmd;
+pub mod memory_cmd;
 pub mod passthrough;
 pub mod plan_cmd;
 pub mod scanners;
@@ -85,11 +86,40 @@ fn rust_cli_disabled() -> bool {
             .unwrap_or(false)
 }
 
+fn resolve_verify_cwd(args: &[String], fallback: &Path) -> PathBuf {
+    let mut i = 0usize;
+    while i < args.len() {
+        if args[i] == "--cwd" {
+            if let Some(v) = args.get(i + 1) {
+                return resolve_cli_cwd(Some(v), fallback);
+            }
+        } else if let Some(v) = args[i].strip_prefix("--cwd=") {
+            return resolve_cli_cwd(Some(v), fallback);
+        }
+        i += 1;
+    }
+    fallback.to_path_buf()
+}
+
+fn dispatch_verify_with_p0(rest: &[String], workspace_root: &Path) -> i32 {
+    let rc = verify_cmd::run_verify_cmd(rest, workspace_root);
+    let cwd = resolve_verify_cwd(rest, workspace_root);
+    if cwd.join("docs/tdq/state.json").is_file() {
+        if rc == 1 {
+            let _ = state_cmd::record_p0_failure(&cwd, workspace_root, "tdq verify failed");
+        } else if rc == 0 {
+            state_cmd::clear_p0_consecutive_failures(&cwd, workspace_root);
+        }
+    }
+    rc
+}
+
 fn dispatch_native_group(group: &str, rest: &[String], workspace_root: &Path) -> i32 {
     match group {
         "state" => state_cmd::run_state_cmd(rest, workspace_root),
         "state-get" => state_cmd::run_state_get(rest, workspace_root),
         "state-next" => state_cmd::run_state_next(rest, workspace_root),
+        "memory" => memory_cmd::run_memory_cmd(rest, workspace_root),
         "finish" => finish_cmd::run_finish_cmd(rest, workspace_root),
         "lint" | "doc-lint" => doc_lint_cmd::run_doc_lint_cmd(rest, workspace_root),
         "mcp" | "mcp-policy" => scanners::run_mcp_cmd(rest, workspace_root),
@@ -104,14 +134,28 @@ fn dispatch_native_group(group: &str, rest: &[String], workspace_root: &Path) ->
         "timing" => timing_cmd::run_timing_cmd(rest, workspace_root),
         "plan" => plan_cmd::run_plan_cmd(rest, workspace_root),
         "config" => config_cmd::run_config_cmd(rest, workspace_root),
-        "lease" => config_cmd::run_lease_cmd(rest, workspace_root),
+        "lease" => crate::lock::run_lease_cmd(rest, workspace_root),
         "readiness" => config_cmd::run_readiness_cmd(rest, workspace_root),
         "lsp" => config_cmd::run_lsp_cmd(rest, workspace_root),
         "team" => team_cmd::run_team_cmd(rest, workspace_root),
         "spec" => spec_cmd::run_spec_cmd(rest, workspace_root),
-        "verify" => verify_cmd::run_verify_cmd(rest, workspace_root),
+        "verify" => dispatch_verify_with_p0(rest, workspace_root),
         _ => DELEGATE_EXIT,
     }
+}
+
+fn passthrough_fallback(group: &str, owned_rest: &[String], raw_first: &str, workspace_root: &Path, err_fmt: &str) -> i32 {
+    if group == "spec" {
+        return passthrough::run_passthrough_group_c("tdq_spec_sync.py", owned_rest, workspace_root);
+    }
+    if group == "verify" {
+        return passthrough::run_passthrough_group_c("tdq_verify.py", owned_rest, workspace_root);
+    }
+    if let Some(script) = passthrough::script_for_group(group) {
+        return passthrough::run_passthrough_group_c(script, owned_rest, workspace_root);
+    }
+    eprintln!("{}", err_fmt.replace("{}", raw_first));
+    2
 }
 
 /// Dispatch unified front-door `tdq <group> [args...]` with transparent Group C/20 passthrough.
@@ -138,33 +182,21 @@ pub fn dispatch_frontdoor(args: &[String], workspace_root: &Path) -> i32 {
         (lowered, args[1..].to_vec())
     };
     if rust_cli_disabled() {
-        if group == "spec" {
-            return passthrough::run_passthrough_group_c("tdq_spec_sync.py", &owned_rest, workspace_root);
-        }
-        if group == "verify" {
-            return passthrough::run_passthrough_group_c("tdq_verify.py", &owned_rest, workspace_root);
-        }
-        if let Some(script) = passthrough::script_for_group(&group) {
-            return passthrough::run_passthrough_group_c(script, &owned_rest, workspace_root);
-        }
-        eprintln!("tdq error: unknown command group '{}'", first);
-        return 2;
+        return passthrough_fallback(&group, &owned_rest, first, workspace_root, "tdq error: unknown command group '{}'");
     }
     let rc = dispatch_native_group(&group, &owned_rest, workspace_root);
     if rc != DELEGATE_EXIT {
         return rc;
     }
-    if group == "spec" {
-        return passthrough::run_passthrough_group_c("tdq_spec_sync.py", &owned_rest, workspace_root);
+    if group == "doc"
+        && owned_rest.first().map(String::as_str) == Some("url")
+        && passthrough::resolve_script_path("tdq_doc_server.py", workspace_root).is_none()
+    {
+        let mut fallback_args = owned_rest.clone();
+        fallback_args.push("--no-start".to_string());
+        return doc_cmd::run_doc_cmd(&fallback_args, workspace_root);
     }
-    if group == "verify" {
-        return passthrough::run_passthrough_group_c("tdq_verify.py", &owned_rest, workspace_root);
-    }
-    if let Some(script) = passthrough::script_for_group(&group) {
-        return passthrough::run_passthrough_group_c(script, &owned_rest, workspace_root);
-    }
-    eprintln!("tdq error: unknown command group '{}'. Run `tdq --help`.", first);
-    2
+    passthrough_fallback(&group, &owned_rest, first, workspace_root, "tdq error: unknown command group '{}'. Run `tdq --help`.")
 }
 
 /// Dispatch `tdq-dispatch cli [--expect-version <v>] <subcmd> [args...]`, returning exit code (`20` = fallback).

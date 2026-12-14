@@ -8,15 +8,15 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "scripts/tdq_state.py:cli",
-    "ast_symbol_sha256": "2cebc34c8fc8a0a7df6fce37ba8998c5c60a5f9d1683fd0bafe33da198b3efbe",
+    "ast_symbol_sha256": "849d898bf51762a73a1e8cdfe75b0943668ef180ac36cad2e44801be68367aa9",
     "span_binding": {
       "path": "scripts/tdq_state.py",
-      "line": 4694,
-      "end_line": 4820
+      "line": 1,
+      "end_line": 425
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
-    "hash_mode": "tree_sitter_ast"
+    "hash_mode": "file_fallback"
   },
   "natural_explanation": {
     "summary": "Quản lý máy trạng thái tập trung (`schema_version = 6`) trong docs/tdq/state.json với các pha analyze -> spec -> plan -> implement -> qc -> report -> idle, lưu grant duyệt Plan (`pre_approved_ops`, `ops_section_sha256`) và cổng duyệt hash.",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "scripts/tdq_state.py",
-      "line": 4694,
-      "end_line": 4820
+      "line": 396,
+      "end_line": 396
     },
     {
       "path": "scripts/tdq_checkstatus.py",

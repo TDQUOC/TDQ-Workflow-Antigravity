@@ -1,0 +1,370 @@
+{
+  "schema_version": 1,
+  "schema_profile": "ba-preview",
+  "title": "Nâng cấp hợp nhất TDQ Workflow v2.8.0 (P0 + P1 + P2), Chống treo 5 tầng, Tương thích Add-on và Eval 2 tầng",
+  "request": "2026-12-14-1611-tdq-v280-upgrade-eval",
+  "evidence_kind": "planned",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "meta": {
+    "title": "Nâng cấp hợp nhất TDQ Workflow v2.8.0 (P0 + P1 + P2), Chống treo 5 tầng, Tương thích Add-on và Eval 2 tầng",
+    "request": "2026-12-14-1611-tdq-v280-upgrade-eval",
+    "schema_profile": "ba-preview",
+    "reusable_node_ids": [
+      "flow-overview",
+      "mod-mod-antihang-core",
+      "mod-mod-hooks-rtk-swarm",
+      "mod-mod-state-lint-finish",
+      "mod-mod-addons-caveman-lsp",
+      "mod-mod-skills-eval-ci"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Nâng cấp hợp nhất TDQ Workflow v2.8.0 (P0 + P1 + P2), Chống treo 5 tầng, Tương thích Add-on và Eval 2 tầng",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "JSON",
+        "Rust",
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Phiên bản hiện tại vẫn dễ treo ngầm khi đọc ống dẫn hoặc chờ lệnh nền. Độ trễ một số bước còn cao và vài điểm nối tiện ích bị lệch cấu hình. Đợt nâng cấp khóa chống treo năm tầng, sửa đồng bộ bảy pha, tách năm tệp lớn và đo kiểm hai tầng để mọi tiện ích chạy mượt.",
+        "what_goes_where": "Coordinates L1-L2 planned module boundaries defined in Spec §2b/§3c.",
+        "why_it_exists": "Provides a compact BA preview whose node IDs carry into report-drilldown.json.",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Approved specification §2b and §3c"
+        ],
+        "outputs": [
+          "L1-L2 architecture flow (5 module(s))"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/",
+          "line": 1,
+          "end_line": 1
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/scripts/",
+          "line": 1,
+          "end_line": 1
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/hooks.json",
+          "line": 1,
+          "end_line": 1
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "mod-antihang-core",
+            "col": 0,
+            "lane": "main",
+            "summary": "Implements planned mod-antihang-core responsibilities for 2026-12-14-1611-tdq-v280-upgrade-eval.",
+            "target_node_id": "mod-mod-antihang-core"
+          },
+          {
+            "step_id": "st-2",
+            "label": "mod-hooks-rtk-swarm",
+            "col": 1,
+            "lane": "main",
+            "summary": "Implements planned mod-hooks-rtk-swarm responsibilities for 2026-12-14-1611-tdq-v280-upgrade-eval.",
+            "target_node_id": "mod-mod-hooks-rtk-swarm"
+          },
+          {
+            "step_id": "st-3",
+            "label": "mod-state-lint-finish",
+            "col": 2,
+            "lane": "main",
+            "summary": "Implements planned mod-state-lint-finish responsibilities for 2026-12-14-1611-tdq-v280-upgrade-eval.",
+            "target_node_id": "mod-mod-state-lint-finish"
+          },
+          {
+            "step_id": "st-4",
+            "label": "mod-addons-caveman-lsp",
+            "col": 3,
+            "lane": "main",
+            "summary": "Implements planned mod-addons-caveman-lsp responsibilities for 2026-12-14-1611-tdq-v280-upgrade-eval.",
+            "target_node_id": "mod-mod-addons-caveman-lsp"
+          },
+          {
+            "step_id": "st-5",
+            "label": "mod-skills-eval-ci",
+            "col": 4,
+            "lane": "main",
+            "summary": "Implements planned mod-skills-eval-ci responsibilities for 2026-12-14-1611-tdq-v280-upgrade-eval.",
+            "target_node_id": "mod-mod-skills-eval-ci"
+          }
+        ],
+        "edges": [
+          {
+            "from": "st-1",
+            "to": "st-2"
+          },
+          {
+            "from": "st-2",
+            "to": "st-3"
+          },
+          {
+            "from": "st-3",
+            "to": "st-4"
+          },
+          {
+            "from": "st-4",
+            "to": "st-5"
+          }
+        ]
+      }
+    },
+    "mod-mod-antihang-core": {
+      "node_id": "mod-mod-antihang-core",
+      "title": "mod-antihang-core",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "JSON"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned mod-antihang-core responsibilities for 2026-12-14-1611-tdq-v280-upgrade-eval.",
+        "what_goes_where": "Scoped to hooks/rust/tdq-dispatch/src/, plugins/tdq-workflow-agy/scripts/, plugins/tdq-workflow-agy/hooks.json.",
+        "why_it_exists": "Isolates mod-antihang-core boundary (dependencies: không).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: không"
+        ],
+        "outputs": [
+          "Planned implementation for mod-antihang-core"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/",
+          "line": 1,
+          "end_line": 1
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/scripts/",
+          "line": 1,
+          "end_line": 1
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/hooks.json",
+          "line": 1,
+          "end_line": 1
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-mod-hooks-rtk-swarm": {
+      "node_id": "mod-mod-hooks-rtk-swarm",
+      "title": "mod-hooks-rtk-swarm",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned mod-hooks-rtk-swarm responsibilities for 2026-12-14-1611-tdq-v280-upgrade-eval.",
+        "what_goes_where": "Scoped to hooks/rust/tdq-dispatch/src/events/, hooks/rust/tdq-dispatch/src/command_parser.rs, plugins/tdq-workflow-agy/scripts/rtk_integration.py.",
+        "why_it_exists": "Isolates mod-hooks-rtk-swarm boundary (dependencies: mod-antihang-core).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: mod-antihang-core"
+        ],
+        "outputs": [
+          "Planned implementation for mod-hooks-rtk-swarm"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/",
+          "line": 1,
+          "end_line": 1
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/command_parser.rs",
+          "line": 1,
+          "end_line": 1
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/scripts/rtk_integration.py",
+          "line": 1,
+          "end_line": 1
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-mod-state-lint-finish": {
+      "node_id": "mod-mod-state-lint-finish",
+      "title": "mod-state-lint-finish",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned mod-state-lint-finish responsibilities for 2026-12-14-1611-tdq-v280-upgrade-eval.",
+        "what_goes_where": "Scoped to hooks/rust/tdq-dispatch/src/cli/, plugins/tdq-workflow-agy/scripts/, scripts/tdq_meta_gate.py.",
+        "why_it_exists": "Isolates mod-state-lint-finish boundary (dependencies: mod-antihang-core).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: mod-antihang-core"
+        ],
+        "outputs": [
+          "Planned implementation for mod-state-lint-finish"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/",
+          "line": 1,
+          "end_line": 1
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/scripts/",
+          "line": 1,
+          "end_line": 1
+        },
+        {
+          "path": "scripts/tdq_meta_gate.py",
+          "line": 1,
+          "end_line": 1
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-mod-addons-caveman-lsp": {
+      "node_id": "mod-mod-addons-caveman-lsp",
+      "title": "mod-addons-caveman-lsp",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Architecture"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned mod-addons-caveman-lsp responsibilities for 2026-12-14-1611-tdq-v280-upgrade-eval.",
+        "what_goes_where": "Scoped to plugins/tdq-workflow-agy/scripts/, scripts/.",
+        "why_it_exists": "Isolates mod-addons-caveman-lsp boundary (dependencies: mod-antihang-core, mod-state-lint-finish).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: mod-antihang-core, mod-state-lint-finish"
+        ],
+        "outputs": [
+          "Planned implementation for mod-addons-caveman-lsp"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "plugins/tdq-workflow-agy/scripts/",
+          "line": 1,
+          "end_line": 1
+        },
+        {
+          "path": "scripts/",
+          "line": 1,
+          "end_line": 1
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-mod-skills-eval-ci": {
+      "node_id": "mod-mod-skills-eval-ci",
+      "title": "mod-skills-eval-ci",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Architecture"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned mod-skills-eval-ci responsibilities for 2026-12-14-1611-tdq-v280-upgrade-eval.",
+        "what_goes_where": "Scoped to skills/, agents/, plugins/tdq-workflow-agy/.",
+        "why_it_exists": "Isolates mod-skills-eval-ci boundary (dependencies: mod-hooks-rtk-swarm, mod-state-lint-finish, mod-addons-caveman-lsp).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: mod-hooks-rtk-swarm, mod-state-lint-finish, mod-addons-caveman-lsp"
+        ],
+        "outputs": [
+          "Planned implementation for mod-skills-eval-ci"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "skills/",
+          "line": 1,
+          "end_line": 1
+        },
+        {
+          "path": "agents/",
+          "line": 1,
+          "end_line": 1
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/",
+          "line": 1,
+          "end_line": 1
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    }
+  }
+}

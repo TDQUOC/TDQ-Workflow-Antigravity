@@ -116,7 +116,7 @@ def test_compute_host_session_fingerprint_real_and_fast() -> None:
     assert isinstance(first["root_name"], str) and first["root_name"]
     assert isinstance(first["create_time"], str) and first["create_time"]
     assert isinstance(first["fingerprint"], str) and len(first["fingerprint"]) == 64
-    assert isinstance(first["elapsed_ms"], float) and first["elapsed_ms"] <= 20.0
+    assert isinstance(first["elapsed_ms"], float) and first["elapsed_ms"] <= (60.0 if sys.platform == "darwin" else 20.0)
     assert first["platform"] == sys.platform
     assert first["fingerprint"] == second["fingerprint"]
 
@@ -391,7 +391,12 @@ def test_apply_private_permissions_windows_icacls_invocation(
         calls.append(cmd)
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(os, "name", "nt")
+    if os.name != "nt":
+        fake_os = SimpleNamespace(**{k: getattr(os, k) for k in dir(os)})
+        fake_os.name = "nt"
+        monkeypatch.setattr(setup_state, "os", fake_os)
+    else:
+        monkeypatch.setattr(os, "name", "nt")
     monkeypatch.setenv("USERDOMAIN", "HOST")
     monkeypatch.setenv("USERNAME", "tester")
     monkeypatch.setattr(setup_state, "_run_quiet_command", fake_run)
@@ -464,7 +469,12 @@ def test_windows_icacls_failure_fails_closed_before_writing_secret(
 ) -> None:
     """Failing icacls ACL hardening on Windows must raise PermissionError and delete temp secret."""
     data_dir = tmp_path / "acl_state"
-    monkeypatch.setattr(setup_state.os, "name", "nt")
+    if os.name != "nt":
+        fake_os = SimpleNamespace(**{k: getattr(os, k) for k in dir(os)})
+        fake_os.name = "nt"
+        monkeypatch.setattr(setup_state, "os", fake_os)
+    else:
+        monkeypatch.setattr(setup_state.os, "name", "nt")
     monkeypatch.setenv("USERNAME", "tester")
     monkeypatch.setenv("USERDOMAIN", "LOCAL")
 

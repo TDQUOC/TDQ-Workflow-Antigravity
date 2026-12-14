@@ -8,7 +8,7 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
-    "ast_symbol_sha256": "2d8a5040ae835268e2fb027c59d026ec11aabd619d4cd773d00835724376bde0",
+    "ast_symbol_sha256": "2c3454282bea88618407c37e4dc3de25497837151e65ccca887ec3d6c28f4fea",
     "span_binding": {
       "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
       "line": 1,
@@ -52,7 +52,7 @@
     {
       "path": "scripts/tdq_state.py",
       "line": 1,
-      "end_line": 3864
+      "end_line": 396
     }
   ],
   "reused_by": [

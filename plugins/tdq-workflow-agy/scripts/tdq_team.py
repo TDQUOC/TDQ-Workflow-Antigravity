@@ -21,6 +21,8 @@ whether it bent the rule (the user picked subagent, the leader did the work on m
 Exit code: 0 = fine · 1 = rule broken / conflict / missing facts · 2 = wrong usage.
 Env: TDQ_PROJECT_DIR anchors the project · TDQ_LOG=0 mutes the log · TDQ_WORKTREE_DIR moves worktrees.
 """
+from __future__ import annotations
+
 import argparse
 import ast
 import contextlib
@@ -113,8 +115,12 @@ _BACKTICK_TOKEN_RE = re.compile(r"`([^`]+)`")
 _CALL_IDENT_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_.]*)\s*\(")
 _IDENT_ONLY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
 _DECL_PREFIX_RE = re.compile(
-    r"^(?:(?:async\s+)?def|class|fn|struct|enum|trait|interface|type|function\*?)\s+"
+    r"^(?:(?:async\s+)?def|class|fn|struct|enum|trait|interface|type|function\*?|func|mod|impl)\s+"
 )
+_DECL_ANYWHERE_RE = re.compile(
+    r"\b(?:fn|struct|impl|enum|trait|mod|type|function|class|interface|func)\s+([A-Za-z_$][A-Za-z0-9_$]*)"
+)
+_TS_JS_EXTS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS_DIR)
@@ -688,14 +694,37 @@ def _has_unfinished_prose_ref(task, tasks) -> bool:
     return False
 
 
-def quyet_dinh_task(task, tasks, allow_doc_only=True):
+def _la_che_do_swarm(project: str, plan_path: str, swarm_flag: bool = False) -> bool:
+    """True when Swarm mode is opted-in via flag, env, state.json, or plan Mode: swarm header."""
+    if swarm_flag:
+        return True
+    if os.environ.get("TDQ_SWARM", "").strip().lower() in ("1", "true", "yes", "on"):
+        return True
+    state = tdq_state.load(project, heal=False) or {}
+    if str(state.get("implement_mode") or "").strip().lower() == "swarm" or state.get("swarm") is True:
+        return True
+    try:
+        with open(plan_path, encoding="utf-8") as fh:
+            for idx, line in enumerate(fh):
+                if idx >= 15:
+                    break
+                if re.match(r"^mode(?:\s+thực\s+thi)?\s*:\s*swarm\b", line.strip(), re.I):  # i18n-allow
+                    return True
+    except OSError:
+        pass
+    return False
+
+
+def quyet_dinh_task(task, tasks, allow_doc_only=True, swarm_mode=False):
     """(quyet_dinh, ly_do) for one task. Default is ASSIGN — keeping it needs a reason."""
     if task.can_mcp:
         return "tu_lam", "mcp"
     if not task.vung_file:
         return "tu_lam", "vung-khoa"
     if _is_blocked_file_luat(task.vung_file, allow_doc_only):
-        return "tu_lam", "file-luat"
+        escaped = any(_canonicalize_luat_path(d)[1] for d in task.vung_file)
+        if not swarm_mode or escaped:
+            return "tu_lam", "file-luat"
     if any(doc_phu_thuoc(tasks).values()):
         # The plan declared `Cần:` → a dependency is a SCHEDULING constraint (`chia_dot` handles it),  # i18n-allow
         # not a reason to keep the task. Keeping it here would let a `Cần:` line kill parallelism.  # i18n-allow
@@ -768,6 +797,9 @@ def _extract_contract_symbols_from_text(text: str) -> set[str]:
         syms.update(_clean_contract_symbol(raw))
     for call_name in _CALL_IDENT_RE.findall(body):
         syms.update(_clean_contract_symbol(call_name))
+    for decl_name in _DECL_ANYWHERE_RE.findall(body):
+        if decl_name not in ("for", "crate", "super", "self"):
+            syms.add(decl_name)
     for seg in re.split(r"[,;]", body):
         cleaned = seg.strip()
         while cleaned.startswith("- "):
@@ -931,23 +963,283 @@ def _extract_py_imported_symbols(file_path: str, peer_mod_names: set[str]) -> se
     return imported_syms
 
 
-def file_to_module_names(rel_path):
-    """Convert relative file path to possible module import names."""
-    p = rel_path.replace("\\", "/")
-    if not p.endswith(".py"):
+def _strip_slash_comments(raw: str) -> str:
+    """Strip `//` and `/* ... */` comments while preserving line structure."""
+    return re.sub(r"//[^\n]*|/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), raw, flags=re.S)
+
+
+def _scan_alias_member_calls(code: str, aliases: Sequence[str], sep_pat: str, out: set[str]) -> None:
+    for alias in aliases:
+        if not alias:
+            continue
+        pat = re.compile(rf"\b{re.escape(alias)}{sep_pat}([A-Za-z_$][A-Za-z0-9_$]*)\b")
+        out.update(pat.findall(code))
+
+
+def _rust_prefix_matches(prefix: str, peer_mod_names: set[str]) -> bool:
+    clean = re.sub(r"^(?:crate|super|self)::", "", prefix.strip())
+    leaf = clean.rsplit("::", 1)[-1]
+    return prefix.strip() in peer_mod_names or clean in peer_mod_names or leaf in peer_mod_names
+
+
+def _extract_rust_imported_symbols(file_path: str, peer_mod_names: set[str]) -> set[str]:
+    if not os.path.isfile(file_path) or not file_path.endswith(".rs"):
         return set()
-    p_no_ext = p[:-3]
-    parts = p_no_ext.split("/")
-    names = {parts[-1]}  # e.g., 'stop_batch_checker'
-    dotted = ".".join(parts)
-    names.add(dotted)    # e.g., 'hooks.scripts.stop_batch_checker'
-    for i in range(1, len(parts)):
-        names.add(".".join(parts[i:]))
-    return names
+    try:
+        with open(file_path, encoding="utf-8", errors="replace") as fh:
+            code = _strip_slash_comments(fh.read())
+    except OSError:
+        return set()
+    syms: set[str] = set()
+    aliases: list[str] = []
+    for raw_stmt in code.split(";"):
+        stmt = " ".join(raw_stmt.split())
+        clean = stmt[4:].strip() if stmt.startswith("pub ") else stmt
+        if clean.startswith("mod "):
+            mod_name = clean[4:].strip()
+            if mod_name in peer_mod_names:
+                aliases.append(mod_name)
+            continue
+        if not clean.startswith("use "):
+            continue
+        rest = clean[4:].strip()
+        if "::{" in rest:
+            pre, grp = rest.split("::{", 1)
+            if _rust_prefix_matches(pre, peer_mod_names):
+                for raw_item in grp.rstrip("}").split(","):
+                    item = raw_item.strip()
+                    if not item:
+                        continue
+                    if item == "*":
+                        syms.add("*")
+                    else:
+                        base, _, al = item.partition(" as ")
+                        base = base.strip()
+                        if base == "self":
+                            aliases.append(al.strip() or pre.strip().rsplit("::", 1)[-1])
+                        else:
+                            syms.add(base.split("::", 1)[0])
+            continue
+        path_only, _, al = rest.partition(" as ")
+        path_only = path_only.strip()
+        if _rust_prefix_matches(path_only, peer_mod_names):
+            aliases.append(al.strip() or path_only.rsplit("::", 1)[-1])
+        elif "::" in path_only:
+            pre, leaf = path_only.rsplit("::", 1)
+            if _rust_prefix_matches(pre, peer_mod_names):
+                syms.add("*" if leaf.strip() == "*" else leaf.strip())
+    _scan_alias_member_calls(code, aliases, r"::", syms)
+    _scan_alias_member_calls(code, [m for m in peer_mod_names if "::" not in m], r"::", syms)
+    return syms
+
+
+def _ts_spec_matches_peer(importer_rel: str, spec: str, peer_files: Sequence[str], peer_mod_names: set[str]) -> bool:
+    s = spec.strip()
+    if s.startswith("."):
+        base_dir = os.path.dirname(importer_rel.replace("\\", "/"))
+        norm = os.path.normpath(os.path.join(base_dir, s)).replace("\\", "/")
+        for ext in _TS_JS_EXTS:
+            if norm.endswith(ext):
+                norm = norm[: -len(ext)]
+                break
+        norm = norm[:-6] if norm.endswith("/index") else norm
+        return any(norm in file_to_module_names(pf) for pf in peer_files) or norm in peer_mod_names
+    stem = s[:-6] if s.endswith("/index") else s
+    return s in peer_mod_names or stem in peer_mod_names
+
+
+def _extract_ts_imported_symbols(
+    project_root: str, importer_rel: str, peer_files: Sequence[str], peer_mod_names: set[str]
+) -> set[str]:
+    full = os.path.join(project_root, importer_rel)
+    if not os.path.isfile(full):
+        return set()
+    try:
+        with open(full, encoding="utf-8", errors="replace") as fh:
+            code = _strip_slash_comments(fh.read())
+    except OSError:
+        return set()
+    syms: set[str] = set()
+    aliases: list[str] = []
+    for clause, spec in re.findall(r"\bimport\s+(.+?)\s+from\s+['\"]([^'\"]+)['\"]", code, re.S):
+        if not _ts_spec_matches_peer(importer_rel, spec, peer_files, peer_mod_names):
+            continue
+        if "{" in clause and "}" in clause:
+            inner = clause.split("{", 1)[1].split("}", 1)[0]
+            for raw_item in inner.split(","):
+                item = re.sub(r"^type\s+", "", raw_item.strip()).strip()
+                orig = item.split(" as ", 1)[0].split(":", 1)[0].strip()
+                if orig:
+                    syms.add(orig)
+        m_ns = re.search(r"\*\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)", clause)
+        if m_ns:
+            aliases.append(m_ns.group(1))
+        head = clause.split("{", 1)[0].strip().rstrip(",").strip()
+        m_def = re.match(r"^(?:type\s+)?([A-Za-z_$][A-Za-z0-9_$]*)$", head)
+        if m_def and head != "*":
+            syms.add(m_def.group(1))
+            aliases.append(m_def.group(1))
+    for spec in re.findall(r"\bimport\s+['\"]([^'\"]+)['\"]", code):
+        if _ts_spec_matches_peer(importer_rel, spec, peer_files, peer_mod_names):
+            syms.add("*")
+    for lhs, spec in re.findall(
+        r"(?:(?:const|let|var)\s+(\{[^}]+\}|[A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*)?\brequire\s*\(\s*['\"]([^'\"]+)['\"]\s*\)",
+        code,
+    ):
+        if not _ts_spec_matches_peer(importer_rel, spec, peer_files, peer_mod_names):
+            continue
+        lhs = (lhs or "").strip()
+        if lhs.startswith("{"):
+            for raw_item in lhs[1:-1].split(","):
+                orig = raw_item.strip().split(" as ", 1)[0].split(":", 1)[0].strip()
+                if orig:
+                    syms.add(orig)
+        elif lhs:
+            aliases.append(lhs)
+        else:
+            syms.add("*")
+    _scan_alias_member_calls(code, aliases, r"\.", syms)
+    return syms
+
+
+def _extract_lang_declared_symbols(file_path: str) -> set[str]:
+    if not os.path.isfile(file_path):
+        return set()
+    try:
+        with open(file_path, encoding="utf-8", errors="replace") as fh:
+            code = _strip_slash_comments(fh.read())
+    except OSError:
+        return set()
+    ext = os.path.splitext(file_path)[1].lower()
+    out: set[str] = set()
+    if ext == ".go":
+        out.update(re.findall(r"^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\(", code, re.M))
+        out.update(re.findall(r"^\s*type\s+([A-Za-z_][A-Za-z0-9_]*)\b", code, re.M))
+    elif ext == ".rs":
+        out.update(re.findall(
+            r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:extern\s+\"[^\"]*\"\s+)?"
+            r"(?:fn|struct|enum|trait|type|mod)\s+([A-Za-z_][A-Za-z0-9_]*)", code, re.M,
+        ))
+    elif ext in _TS_JS_EXTS:
+        out.update(re.findall(
+            r"^\s*(?:export\s+(?:default\s+)?)?(?:async\s+)?(?:function\*?|class|interface|type|enum|const|let|var)"
+            r"\s+([A-Za-z_$][A-Za-z0-9_$]*)", code, re.M,
+        ))
+    return out
+
+
+def _go_pkg_dir_and_name(file_path: str, rel_path: str) -> tuple[str, str]:
+    pdir = os.path.dirname(rel_path.replace("\\", "/"))
+    pkg = os.path.basename(pdir) if pdir else ""
+    if os.path.isfile(file_path):
+        try:
+            with open(file_path, encoding="utf-8", errors="replace") as fh:
+                m = re.search(r"^\s*package\s+([A-Za-z_][A-Za-z0-9_]*)\b", fh.read(), re.M)
+            if m:
+                pkg = m.group(1)
+        except OSError:
+            pass
+    return pdir, pkg
+
+
+def _extract_go_imported_symbols(
+    project_root: str, importer_rel: str, peer_files: Sequence[str], peer_mod_names: set[str]
+) -> set[str]:
+    imp_abs = os.path.join(project_root, importer_rel)
+    if not os.path.isfile(imp_abs):
+        return set()
+    try:
+        with open(imp_abs, encoding="utf-8", errors="replace") as fh:
+            code = _strip_slash_comments(fh.read())
+    except OSError:
+        return set()
+    syms: set[str] = set()
+    imp_dir, _ = _go_pkg_dir_and_name(imp_abs, importer_rel)
+    peer_dirs: set[str] = set()
+    ext_mods = set(peer_mod_names)
+    for pf in peer_files:
+        pf_abs = os.path.join(project_root, pf)
+        pdir, ppkg = _go_pkg_dir_and_name(pf_abs, pf)
+        if pdir and pdir == imp_dir:
+            for decl in _extract_lang_declared_symbols(pf_abs):
+                if re.search(rf"\b{re.escape(decl)}\b", code):
+                    syms.add(decl)
+        if pdir:
+            peer_dirs.add(pdir)
+        if ppkg:
+            ext_mods.add(ppkg)
+    aliases: list[str] = []
+    blocks = re.findall(r"\bimport\s*\(([^)]*)\)", code, re.S) + re.findall(r"^\s*import\s+([^\n(]+)", code, re.M)
+    for blk in blocks:
+        for al, imp_path in re.findall(r"(?:([A-Za-z_.][A-Za-z0-9_]*)\s+)?\"([^\"]+)\"", blk):
+            tail = imp_path.rsplit("/", 1)[-1]
+            if not (any(imp_path == d or imp_path.endswith(f"/{d}") for d in peer_dirs) or tail in ext_mods):
+                continue
+            eff = al or tail
+            if eff == ".":
+                syms.add("*")
+            elif eff not in ("_", ""):
+                aliases.append(eff)
+    _scan_alias_member_calls(code, aliases, r"\.", syms)
+    return syms
+
+
+def _extract_any_imported_symbols(
+    project_root: str, importer_rel: str, peer_files: Sequence[str], peer_mod_names: set[str]
+) -> set[str]:
+    full = os.path.join(project_root, importer_rel)
+    if not os.path.isfile(full):
+        return set()
+    ext = os.path.splitext(importer_rel)[1].lower()
+    if ext == ".py":
+        return _extract_py_imported_symbols(full, peer_mod_names)
+    if ext == ".rs":
+        return _extract_rust_imported_symbols(full, peer_mod_names)
+    if ext in _TS_JS_EXTS:
+        return _extract_ts_imported_symbols(project_root, importer_rel, peer_files, peer_mod_names)
+    if ext == ".go":
+        return _extract_go_imported_symbols(project_root, importer_rel, peer_files, peer_mod_names)
+    return set()
+
+
+def file_to_module_names(rel_path):
+    """Convert relative file path to possible module import names across Python/Rust/TS/JS/Go."""
+    p = rel_path.replace("\\", "/")
+    base_no_ext, ext = os.path.splitext(p)
+    ext = ext.lower()
+    parts = [seg for seg in base_no_ext.split("/") if seg]
+    if not parts:
+        return set()
+    if ext == ".py":
+        names = {parts[-1], ".".join(parts)}
+        for i in range(1, len(parts)):
+            names.add(".".join(parts[i:]))
+        return names
+    if ext == ".rs":
+        sub = parts[:-1] if len(parts) > 1 and parts[-1] in ("mod", "lib", "main") else parts
+        names = {sub[-1]}
+        for i in range(len(sub)):
+            joined = "::".join(sub[i:])
+            names.add(joined)
+            names.add(f"crate::{joined}")
+        return names
+    if ext in _TS_JS_EXTS:
+        sub = parts[:-1] if len(parts) > 1 and parts[-1] == "index" else parts
+        names = {sub[-1]}
+        for i in range(len(sub)):
+            names.add("/".join(sub[i:]))
+        return names
+    if ext == ".go" and len(parts) >= 2:
+        dir_parts = parts[:-1]
+        names = {dir_parts[-1]}
+        for i in range(len(dir_parts)):
+            names.add("/".join(dir_parts[i:]))
+        return names
+    return set()
 
 
 def _check_legacy_import_hit(
-    importer_files, peer_mod_names: set[str], project_root: str
+    importer_files, peer_files, peer_mod_names: set[str], project_root: str
 ) -> tuple[bool, str]:
     if not peer_mod_names:
         return False, ""
@@ -956,18 +1248,19 @@ def _check_legacy_import_hit(
         hit = extract_ast_imports(full_path) & peer_mod_names
         if hit:
             return True, f"TCAS AST collision: {fpath} imports modified module {hit}"
+        if _extract_any_imported_symbols(project_root, fpath, peer_files, peer_mod_names):
+            return True, f"TCAS AST collision: {fpath} imports modified module"
     return False, ""
 
 
 def _check_symbol_import_hit(
-    importer_files, peer_mod_names: set[str], peer_syms, project_root: str
+    importer_files, peer_files, peer_mod_names: set[str], peer_syms, project_root: str
 ) -> tuple[bool, str]:
     if not peer_mod_names:
         return False, ""
     norm_peer = set(peer_syms) if peer_syms is not None else None
     for fpath in importer_files:
-        full_path = os.path.join(project_root, fpath)
-        imp_syms = _extract_py_imported_symbols(full_path, peer_mod_names)
+        imp_syms = _extract_any_imported_symbols(project_root, fpath, peer_files, peer_mod_names)
         if not imp_syms:
             continue
         if "*" in imp_syms:
@@ -997,13 +1290,13 @@ def detect_tcas_collision(
     mod_names_b = {m for f in task_b_files for m in file_to_module_names(f)}
     mode = (tcas_mode or "symbol").strip().lower()
     if mode == "import":
-        hit, msg = _check_legacy_import_hit(task_b_files, mod_names_a, project_root)
-        return (True, msg) if hit else _check_legacy_import_hit(task_a_files, mod_names_b, project_root)
+        hit, msg = _check_legacy_import_hit(task_b_files, task_a_files, mod_names_a, project_root)
+        return (True, msg) if hit else _check_legacy_import_hit(task_a_files, task_b_files, mod_names_b, project_root)
 
-    hit, msg = _check_symbol_import_hit(task_b_files, mod_names_a, syms_a, project_root)
+    hit, msg = _check_symbol_import_hit(task_b_files, task_a_files, mod_names_a, syms_a, project_root)
     if hit:
         return True, msg
-    return _check_symbol_import_hit(task_a_files, mod_names_b, syms_b, project_root)
+    return _check_symbol_import_hit(task_a_files, task_b_files, mod_names_b, syms_b, project_root)
 
 
 def _dot_som_nhat(
@@ -1374,16 +1667,38 @@ class LoiLuat(Exception):
     """Rule broken or facts missing — exit 1, with the command that fixes it."""
 
 
+def _slug_from_plan_or_state(project: str, plan: str) -> str:
+    stem = os.path.splitext(os.path.basename(plan))[0].strip()
+    if re.match(r"^\d{4}-\d{2}-\d{2}", stem):
+        return stem
+    state = tdq_state.load(project, heal=False) or {}
+    active = str(state.get("active_request") or "").strip()
+    return active or stem or "default"
+
+
+def _boi_canh_assign(project: str, plan_opt: str | None) -> tuple[str, str]:
+    if not plan_opt or not str(plan_opt).strip():
+        slug, plan, _ = _boi_canh(project, can_ban_do=False)
+        return slug, plan
+    plan = plan_opt if os.path.isabs(plan_opt) else os.path.join(project, plan_opt)
+    if not os.path.isfile(plan):
+        raise LoiLuat(f"Plan file not found: {plan}")
+    return _slug_from_plan_or_state(project, plan), plan
+
+
 # ------------------------------------------------------------- sub-commands
-def lenh_phan_cong(project, _args):
-    slug, plan, _ = _boi_canh(project, can_ban_do=False)
+def lenh_phan_cong(project, args):
+    plan_opt = getattr(args, "plan", None)
+    swarm_flag = bool(getattr(args, "swarm", False))
+    slug, plan = _boi_canh_assign(project, plan_opt)
     tasks = doc_plan(plan)
     if not tasks:
         raise LoiLuat(f"The plan holds no readable task: {plan}")
     team_cfg = tdq_config.resolve_team_config(project)
+    swarm_mode = _la_che_do_swarm(project, plan, swarm_flag)
     quyet = {
         t.ma: quyet_dinh_task(
-            t, tasks, allow_doc_only=team_cfg["allow_doc_only_file_luat"]
+            t, tasks, allow_doc_only=team_cfg["allow_doc_only_file_luat"], swarm_mode=swarm_mode
         )
         for t in tasks
     }
@@ -1396,12 +1711,21 @@ def lenh_phan_cong(project, _args):
         "projection_version": "v1",
         "projection_mode": proj_mode,
         "plan_assignment_sha": proj_sha,
+        **(
+            {
+                "swarm": True,
+                "workspace_policy": "branch",
+                "max_parallel_branches": team_cfg["max_parallel_branches"],
+            }
+            if swarm_mode else {}
+        ),
         "tasks": {
             t.ma: {
                 "quyet_dinh": quyet[t.ma][0],
                 "ly_do": quyet[t.ma][1],
                 "vung_file": t.vung_file,
                 "dot": dot[t.ma],
+                **({"workspace": "branch"} if swarm_mode and quyet[t.ma][0] == "giao" else {}),
                 **({} if t.worktree_required else {"worktree_required": False}),
             } for t in tasks
         },
@@ -1413,6 +1737,8 @@ def lenh_phan_cong(project, _args):
          f"· {max(dot.values())} wave(s)")
     print(f"Map: {os.path.relpath(duong, project)}")
     print(f"Assigned to sub-agents: {giao}/{len(tasks)} task(s) · {max(dot.values())} wave(s)")
+    if swarm_mode:
+        print(f"Swarm mode: workspace=branch · max_parallel_branches={team_cfg['max_parallel_branches']}")
     for ma, rec in ban_do["tasks"].items():
         if rec["quyet_dinh"] == "tu_lam":
             print(f"  KEPT {ma} — {rec['ly_do']}: {LY_DO_GIU[rec['ly_do']]}")
@@ -3010,6 +3336,57 @@ def _clean_one_untracked_dir(
     return _ly_do_tu_choi(project, ten, nhanh, duong, loi[0])
 
 
+def _worktree_container_ancestor(wt_path: str) -> str | None:
+    norm = wt_path.replace("\\", "/")
+    for marker in ("/.tdq-worktrees/", "/.worktrees/", "/.claude/worktrees/"):
+        pos = norm.find(marker)
+        if pos >= 0:
+            return norm[: pos + len(marker) - 1]
+    parent = os.path.dirname(os.path.dirname(wt_path))
+    return parent or None
+
+
+def _discover_all_worktree_roots(project: str, con_lai: list[dict]) -> tuple[list[str], list[str]]:
+    wt_roots: list[str] = [os.path.realpath(_thu_muc_goc_worktree(project))]
+    extra_repos: list[str] = []
+    proj_real = os.path.realpath(project)
+
+    def _add_dir(dst: list[str], cand: str | None) -> None:
+        if cand and os.path.isdir(cand):
+            real = os.path.realpath(cand)
+            if real not in dst:
+                dst.append(real)
+
+    for rel in (".tdq-worktrees", ".worktrees", os.path.join(".claude", "worktrees")):
+        _add_dir(wt_roots, os.path.join(project, rel))
+    parent = os.path.dirname(proj_real)
+    repo_name = os.path.basename(proj_real)
+    if parent:
+        _add_dir(wt_roots, os.path.join(parent, ".tdq-worktrees", repo_name))
+        _add_dir(wt_roots, os.path.join(parent, ".tdq-worktrees"))
+    for row in con_lai:
+        if row.get("duong_dan"):
+            _add_dir(wt_roots, _worktree_container_ancestor(row["duong_dan"]))
+    for w in _liet_ke_worktree(project)[1:]:
+        norm = w["duong_dan"].replace("\\", "/")
+        if any(m in norm for m in ("/.tdq-worktrees/", "/.worktrees/", "/.claude/worktrees/")):
+            _add_dir(wt_roots, _worktree_container_ancestor(w["duong_dan"]))
+    raw_env = os.environ.get("TDQ_ALL_WORKTREE_ROOTS", "")
+    for part in (p for p in raw_env.split(os.pathsep) if p.strip()):
+        if os.path.exists(os.path.join(part, ".git")) and os.path.realpath(part) != proj_real:
+            _add_dir(extra_repos, part)
+        else:
+            _add_dir(wt_roots, part)
+    return wt_roots, extra_repos
+
+
+def _find_matching_root(roots: Sequence[str], duong: str) -> str | None:
+    for r in roots:
+        if _trong_pham_vi_soat(r, duong):
+            return r
+    return None
+
+
 def _sweep_untracked_dirs(
     project: str,
     la: list[dict],
@@ -3017,6 +3394,7 @@ def _sweep_untracked_dirs(
     goi_y: list[dict],
     force_clean: bool = False,
     goc: str = "",
+    roots: Sequence[str] = (),
 ) -> None:
     if not la:
         return
@@ -3027,7 +3405,8 @@ def _sweep_untracked_dirs(
         print(f"  {duong}")
         if not do_clean:
             continue
-        chan = _clean_one_untracked_dir(project, w, force_clean, scope_root)
+        item_root = _find_matching_root(roots, duong) if roots else scope_root
+        chan = _clean_one_untracked_dir(project, w, force_clean, item_root or scope_root)
         if chan is None:
             print(f"  cleaned: {duong}")
             if _is_pooled_worktree(project, duong):
@@ -3056,12 +3435,14 @@ def _collect_open_rows_for_sweep(project: str) -> list[dict]:
     return con_lai
 
 
-def _partition_untracked_worktrees(project: str, goc: str, con_lai: list[dict]) -> tuple[list[str], list[dict]]:
+def _partition_untracked_worktrees(
+    project: str, roots: Sequence[str], con_lai: list[dict]
+) -> tuple[list[str], list[dict]]:
     biet = {os.path.realpath(d["duong_dan"]) for d in con_lai if d.get("duong_dan")}
     ngoai, la = [], []
     for w in _liet_ke_worktree(project)[1:]:
         that = os.path.realpath(w["duong_dan"])
-        if not _trong_pham_vi_soat(goc, w["duong_dan"]):
+        if _find_matching_root(roots, w["duong_dan"]) is None:
             ngoai.append(w["duong_dan"])
         elif that not in biet:
             la.append(w)
@@ -3084,26 +3465,45 @@ def _print_sweep_tail(
     _in_goi_y(goi_y)
 
 
-def lenh_soat(project, args):
-    """Sweep every worktree the ledger knows about, across ALL requests."""
+def _sweep_one_repo(project: str, do_clean: bool, force_clean: bool, all_roots: bool) -> int:
     if not _la_repo(project):
         raise LoiLuat("This directory is not a git repo.")
-    do_clean = bool(getattr(args, "don", False))
-    force_clean = bool(getattr(args, "don_manh", False))
-    if force_clean and not do_clean:
-        raise LoiLuat("--force-clean requires --clean.")
-    goc = os.path.realpath(_thu_muc_goc_worktree(project))
     con_lai = _collect_open_rows_for_sweep(project)
-    canh_bao, goi_y, tong_byte = _sweep_open_rows(project, con_lai, do_clean, force_clean, goc)
-    ngoai, la = _partition_untracked_worktrees(project, goc, con_lai)
-    _sweep_untracked_dirs(project, la, do_clean, goi_y, force_clean, goc)
+    if all_roots:
+        roots, extra_repos = _discover_all_worktree_roots(project, con_lai)
+        print(f"Roots scanned ({len(roots)}): {', '.join(roots)}")
+    else:
+        roots, extra_repos = [os.path.realpath(_thu_muc_goc_worktree(project))], []
+    goc = roots[0]
+    canh_bao, goi_y, tong_byte = [], [], 0
+    print("| Task | Request | Path | Age (days) | Size (MB) | Clean? | Merged? |")
+    print("|---|---|---|---|---|---|---|")
+    for ban_ghi in con_lai:
+        scope_root = _find_matching_root(roots, ban_ghi["duong_dan"]) or goc
+        tong_byte += _sweep_one_open_row(project, ban_ghi, do_clean, canh_bao, goi_y, force_clean, scope_root)
+    if not con_lai:
+        print("(the ledger holds no open worktree)")
+    ngoai, la = _partition_untracked_worktrees(project, roots, con_lai)
+    _sweep_untracked_dirs(project, la, do_clean, goi_y, force_clean, goc, roots=roots)
     if do_clean:
         _prune_missing_pool_slots(project)
     _print_sweep_tail(project, goc, ngoai, canh_bao, goi_y, tong_byte, len(con_lai))
-    for item in goi_y:
-        if item["ly_do"] in ("ban", "bo-qua"):
-            return 1
-    return 0
+    blocked = any(item["ly_do"] in ("ban", "bo-qua") for item in goi_y)
+    for extra in extra_repos:
+        print(f"\n=== Root repo: {extra} ===")
+        if _sweep_one_repo(extra, do_clean, force_clean, True) != 0:
+            blocked = True
+    return 1 if blocked else 0
+
+
+def lenh_soat(project, args):
+    """Sweep every worktree the ledger knows about, across ALL requests (and optionally all roots)."""
+    do_clean = bool(getattr(args, "don", False))
+    force_clean = bool(getattr(args, "don_manh", False))
+    all_roots = bool(getattr(args, "all_roots", False))
+    if force_clean and not do_clean:
+        raise LoiLuat("--force-clean requires --clean.")
+    return _sweep_one_repo(project, do_clean, force_clean, all_roots)
 
 
 def _close_slot_row_if_named(project: str, slot: dict, reason: str) -> None:
@@ -4007,26 +4407,30 @@ def blackboard_read(project, slug=None):
 
 @contextlib.contextmanager
 def _ntfs_lock(lock_path, timeout_s=5.0):
-    """Cross-platform non-blocking polling lock for NTFS/POSIX JSONL writes."""
+    """Cross-platform non-blocking advisory lock matching Rust `acquire_sidecar_lock`."""
     os.makedirs(os.path.dirname(lock_path) or ".", exist_ok=True)
     deadline = time.monotonic() + timeout_s
     if sys.platform != "win32":
-        fd = None
-        while fd is None:
-            try:
-                fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_RDWR)
-            except FileExistsError:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError(f"Lock timeout on {lock_path}")
-                time.sleep(0.01)
+        import fcntl
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o666)
+        acquired = False
         try:
+            while not acquired:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    acquired = True
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"Lock timeout on {lock_path}")
+                    time.sleep(0.01)
             yield
         finally:
+            if acquired:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
             os.close(fd)
-            try:
-                os.unlink(lock_path)
-            except OSError:
-                pass
         return
     import msvcrt
     fh = open(lock_path, "a+b")
@@ -4523,6 +4927,9 @@ BANG_TEN = tdq_ten_lenh.BANG_DOI_TEN["tdq_team.py"]
 
 
 def _configure_subparser_args(ten: str, con) -> None:
+    if ten == "assign":
+        con.add_argument("--plan", default=None, help="path to plan markdown (overrides state.plan_file)")
+        con.add_argument("--swarm", action="store_true", default=False, help="evaluate assignment in Swarm branch mode")
     if ten in ("open", "check", "merge", "resolve"):
         con.add_argument("task", help="task code (T1.1) or the full branch name")
     if ten in ("open", "merge"):
@@ -4542,6 +4949,13 @@ def _configure_subparser_args(ten: str, con) -> None:
             dest="don_manh",
             action="store_true",
             help="also clean non-secret untracked/ignored files inside in-scope merged worktrees",
+        )
+        con.add_argument(
+            "--all-roots",
+            dest="all_roots",
+            action="store_true",
+            default=False,
+            help="scan all registered and discovered worktree roots safely",
         )
 
 

@@ -6,12 +6,12 @@
   "hydration_tier": "eager_l1_l2",
   "evidence_kind": "working-tree",
   "fingerprint": {
-    "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs:handle_pre_tool_use_for_host",
-    "ast_symbol_sha256": "1ae7e62bdf4007f3aa1f1e55494cbc6bbcf53332bcef62966656966c93f1c98f",
+    "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs:handle_pre_tool_use_for_host",
+    "ast_symbol_sha256": "f0a7ef9ab5c78c064e7fa939cb04b2e6a6d4bd7881370a7f19e20f43e9596f20",
     "span_binding": {
-      "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-      "line": 4676,
-      "end_line": 4706
+      "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
+      "line": 438,
+      "end_line": 478
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -39,9 +39,9 @@
   },
   "sources": [
     {
-      "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-      "line": 4676,
-      "end_line": 4706
+      "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
+      "line": 438,
+      "end_line": 478
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",

@@ -6,16 +6,16 @@
   "hydration_tier": "lazy_l3_plus",
   "evidence_kind": "working-tree",
   "fingerprint": {
-    "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs:deny_with_block",
-    "ast_symbol_sha256": "456fef84cca09134e440461ebf1d208599611549d74da7a2f53f860f7565fe16",
+    "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs:deny_with_block",
+    "ast_symbol_sha256": "7ddfff11303bf43fbc9db6080c5ba67a49a16dbbf9e10a3b24c3dd70b3e628e3",
     "span_binding": {
-      "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-      "line": 91,
-      "end_line": 108
+      "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
+      "line": 1,
+      "end_line": 487
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
-    "hash_mode": "tree_sitter_ast"
+    "hash_mode": "file_fallback"
   },
   "natural_explanation": {
     "summary": "Định dạng thông điệp từ chối có mã TDQ chuẩn, rút gọn khi lặp lại cùng lý do và ghi vào sổ lượt bằng hàm Rust `deny_with_block` cùng `protocol.rs`.",
@@ -39,14 +39,19 @@
   },
   "sources": [
     {
-      "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-      "line": 91,
-      "end_line": 108
+      "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
+      "line": 1,
+      "end_line": 487
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/protocol.rs",
       "line": 1,
       "end_line": 992
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/anti_hang.rs",
+      "line": 1,
+      "end_line": 608
     }
   ],
   "reused_by": [

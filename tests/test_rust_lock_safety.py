@@ -6,9 +6,32 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import platform
+import sys
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_DIR = REPO_ROOT / "plugins" / "tdq-workflow-agy"
-RUST_BIN = PLUGIN_DIR / "bin" / ("tdq-dispatch.exe" if os.name == "nt" else "tdq-dispatch")
+
+
+def _resolve_rust_bin() -> Path:
+    bin_dir = PLUGIN_DIR / "bin"
+    if os.name == "nt":
+        return bin_dir / "tdq-dispatch.exe"
+    arch = platform.machine().lower()
+    cands = []
+    if sys.platform == "darwin":
+        cands.append(f"tdq-dispatch-darwin-{'arm64' if arch in ('arm64', 'aarch64') else 'x64'}")
+    elif sys.platform.startswith("linux"):
+        cands.append(f"tdq-dispatch-linux-{'arm64' if arch in ('arm64', 'aarch64') else 'x64'}")
+    cands.append("tdq-dispatch")
+    for name in cands:
+        p = bin_dir / name
+        if p.is_file():
+            return p
+    return bin_dir / cands[0]
+
+
+RUST_BIN = _resolve_rust_bin()
 
 
 def test_concurrent_sidecar_locks():

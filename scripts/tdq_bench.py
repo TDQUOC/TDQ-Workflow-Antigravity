@@ -23,6 +23,8 @@ is an ERROR — no defaults, because one invented constant makes the whole table
 Exit code: 0 = fine · 1 = missing facts / rule broken · 2 = wrong usage.
 Env: TDQ_LOG=0 mutes the log.
 """
+from __future__ import annotations
+
 import argparse
 import inspect
 import json
@@ -65,6 +67,12 @@ MAC_DINH_HANG_SO = {
 # `t_codex_khoi_dong` is the FIXED startup cost of each `codex exec` turn, measured at ~5s; it
 # has to live in the measurement file rather than be hardcoded, per the no-invented-constants law.
 HANG_SO_CODEX = ("t_codex", "t_codex_khoi_dong")
+HANG_SO_SWARM = ("t_swarm_spawn", "t_bg_wait", "t_swarm_land")
+MAC_DINH_SWARM_HANG_SO = {
+    "t_swarm_spawn": 0.45,
+    "t_bg_wait": 0.08,
+    "t_swarm_land": 0.25,
+}
 NGUON_HOP_LE = ("that", "stub")
 SO_MAU_TOI_THIEU = 3
 
@@ -259,6 +267,27 @@ def nap_hang_so_codex(duong):
     return {ten: _doc_mot_hang_so(bang[ten], ten, duong) for ten in HANG_SO_CODEX}, ""
 
 
+def nap_hang_so_swarm(duong):
+    """-> (dict of swarm/bg keys, "") when fully declared · (None, reason) when absent."""
+    try:
+        with open(duong, encoding="utf-8") as f:
+            bang = (json.load(f) or {}).get("hang_so") or {}
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None, f"cannot read the Swarm constants from {duong}"
+    co = [ten for ten in HANG_SO_SWARM if ten in bang]
+    if not co:
+        return None, (
+            f"{duong} carries no Swarm/bg constant ({', '.join(HANG_SO_SWARM)}) — "
+            f"measure them first: python3 scripts/tdq_bench.py calibrate --swarm --ra {duong}"
+        )
+    thieu = [ten for ten in HANG_SO_SWARM if ten not in bang]
+    if thieu:
+        return None, (
+            f"{duong} declares Swarm constants only halfway: missing {', '.join(thieu)}."
+        )
+    return {ten: _doc_mot_hang_so(bang[ten], ten, duong) for ten in HANG_SO_SWARM}, ""
+
+
 # --------------------------------------------------------------- simulation
 class KetQua:
     """Result of simulating one plan: every number needed to print and hand-check the table."""
@@ -304,8 +333,12 @@ def _is_hooks_luat_path(duong):
     return "hooks" in parts or parts[-1] == "hooks.json"
 
 
-def _decide_task_for_bench(task, tasks, allow_doc_only=True, swarm_hooks=False):
-    """Wrap `tdq_team.quyet_dinh_task`, optionally allowing `hooks/` on Swarm branch workers."""
+def _decide_task_for_bench(task, tasks, allow_doc_only=True, swarm_hooks=False, swarm=False):
+    """Wrap `tdq_team.quyet_dinh_task`, optionally enabling Swarm branch isolation."""
+    if swarm:
+        return tdq_team.quyet_dinh_task(
+            task, tasks, allow_doc_only=allow_doc_only, swarm_mode=True
+        )
     dec = tdq_team.quyet_dinh_task(task, tasks, allow_doc_only=allow_doc_only)
     if not swarm_hooks or dec != ("tu_lam", "file-luat"):
         return dec
@@ -420,11 +453,43 @@ def _schedule_ready_queue(tasks, quyet, task_durs, he_so_agent, project_root, ca
     return batches, max(done_at.values(), default=0.0), tu_lam
 
 
+def _compute_swarm_bg_metrics(so_giao, batches, hs, hs_swarm, tong_max, chen):
+    """Compute Swarm branch-worker & non-blocking background lifecycle latencies."""
+    if not hs_swarm:
+        return {
+            "t_swarm": None,
+            "swarm_spawn_s": None,
+            "bg_wait_s": None,
+            "swarm_land_s": None,
+            "swarm_overhead": None,
+            "bg_tasks": so_giao,
+            "bg_waves": len(batches),
+        }
+    spawn_s = so_giao * hs_swarm["t_swarm_spawn"]
+    bg_wait_s = len(batches) * hs_swarm["t_bg_wait"]
+    land_s = (
+        sum(hs["t_kiem"] + _wave_t_hop(w, hs) for w in batches)
+        + so_giao * hs_swarm["t_swarm_land"]
+        + (hs["t_don"] if batches else 0.0)
+    )
+    overhead = spawn_s + bg_wait_s + land_s
+    return {
+        "t_swarm": overhead + tong_max + chen,
+        "swarm_spawn_s": spawn_s,
+        "bg_wait_s": bg_wait_s,
+        "swarm_land_s": land_s,
+        "swarm_overhead": overhead,
+        "bg_tasks": so_giao,
+        "bg_waves": len(batches),
+    }
+
+
 def mo_phong_tasks(
     tasks, hs, he_so_agent=1.0, hs_codex=None,
     *, project_root=None, cap=None, tcas_mode=None, swarm_hooks=False,
+    hs_swarm=None, swarm=False,
 ):
-    """Simulate main vs team execution using `(eNm)`, Ready-Queue `cap`, and 1x setup fee."""
+    """Simulate main vs team/swarm execution using `(eNm)`, Ready-Queue `cap`, and 1x setup fee."""
     if not tasks:
         raise LoiThieuSo("The plan holds no readable task.")
     if not he_so_agent > 0:
@@ -434,7 +499,9 @@ def mo_phong_tasks(
     eff_cap = max(1, int(cap)) if cap is not None else cfg_cap
     eff_tcas = str(tcas_mode or cfg_tcas)
     quyet = {
-        t.ma: _decide_task_for_bench(t, tasks, allow_doc_only=allow_doc_only, swarm_hooks=swarm_hooks)
+        t.ma: _decide_task_for_bench(
+            t, tasks, allow_doc_only=allow_doc_only, swarm_hooks=swarm_hooks, swarm=swarm
+        )
         for t in tasks
     }
     _call_chia_dot(tasks, quyet, root, eff_tcas)
@@ -443,6 +510,7 @@ def mo_phong_tasks(
         tasks, quyet, task_durs, he_so_agent, root, eff_cap, eff_tcas
     )
     n = len(tasks)
+    so_giao = n - len(tu_lam)
     t_main = sum(task_durs.values()) + n * hs["t_tick"]
     phi_dot = (hs["t_phat"] if batches else 0.0) + sum(
         hs["t_kiem"] + _wave_t_hop(wave_tasks, hs) for wave_tasks in batches
@@ -453,24 +521,31 @@ def mo_phong_tasks(
     t_codex = None
     if hs_codex:
         t_codex = n * (hs_codex["t_codex"] + hs_codex["t_codex_khoi_dong"]) + n * hs["t_tick"]
+    swarm_stats = _compute_swarm_bg_metrics(so_giao, batches, hs, hs_swarm, tong_max, chen)
     thang = "đội" if t_doi < t_main else ("main" if t_doi > t_main else "hoà")  # i18n-allow
     if t_codex is not None and t_codex < min(t_main, t_doi):
         thang = "codex"
+    if swarm_stats["t_swarm"] is not None:
+        best_other = min([v for v in (t_main, t_doi, t_codex) if v is not None])
+        if swarm_stats["t_swarm"] < best_other:
+            thang = "swarm"
     return KetQua(
-        so_task=n, so_giao=n - len(tu_lam), so_tu_lam=len(tu_lam), so_dot=len(batches),
+        so_task=n, so_giao=so_giao, so_tu_lam=len(tu_lam), so_dot=len(batches),
         t_main=t_main, t_doi=t_doi, t_doi_kem_tick=t_doi_kem_tick, t_codex=t_codex,
         chen=chen, phi_dot=phi_dot, tong_max=tong_max, he_so_agent=he_so_agent,
-        cap=eff_cap, tcas_mode=eff_tcas, thang=thang,
+        cap=eff_cap, tcas_mode=eff_tcas, thang=thang, **swarm_stats,
     )
 
 
 def mo_phong_van_ban(
     van_ban, hs, he_so_agent=1.0, hs_codex=None,
     *, project_root=None, cap=None, tcas_mode=None, swarm_hooks=False,
+    hs_swarm=None, swarm=False,
 ):
     return mo_phong_tasks(
         _tasks_tu_van_ban(van_ban), hs, he_so_agent, hs_codex,
-        project_root=project_root, cap=cap, tcas_mode=tcas_mode, swarm_hooks=swarm_hooks,
+        project_root=project_root, cap=cap, tcas_mode=tcas_mode,
+        swarm_hooks=swarm_hooks, hs_swarm=hs_swarm, swarm=swarm,
     )
 
 
@@ -605,6 +680,49 @@ def _do_mot_luot(so_task):
         tdq_state.xoa_cay(goc, bo_qua_loi=True)
 
 
+def measure_swarm_bg_round(so_task: int = 3) -> dict[str, list[float]]:
+    """Measure Swarm branch spawn, real async background-task wait/collect, and landing latency."""
+    mau: dict[str, list[float]] = {ten: [] for ten in HANG_SO_SWARM}
+    goc = tempfile.mkdtemp(prefix="tdq-bench-swarm-")
+    repo = None
+    try:
+        slug = "2026-01-01-0000-swarm-bg-bench"
+        repo, _rel = _dung_repo_tam(goc, slug, so_task)
+        wt = os.path.join(goc, "worktrees")
+        _team(repo, "phan-cong", wt=wt)
+        procs = []
+        for i in range(1, so_task + 1):
+            ma = f"T1.{i}"
+            t0 = time.perf_counter()
+            giay_mo, rc_mo, ra_mo = _team(repo, "mo", ma, wt=wt)
+            if rc_mo != 0:
+                raise LoiThieuSo(f"swarm mo {ma} failed: {ra_mo.strip()}")
+            p = subprocess.Popen(
+                [sys.executable, "-c", "import time; time.sleep(0.01)"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            mau["t_swarm_spawn"].append(max(1e-6, time.perf_counter() - t0))
+            procs.append((ma, p, os.path.join(wt, slug, ma.lower())))
+        t_wait_start = time.perf_counter()
+        for _ma, p, _wdir in procs:
+            p.communicate(timeout=15)
+        mau["t_bg_wait"].append(max(1e-6, time.perf_counter() - t_wait_start))
+        for ma, _p, wdir in procs:
+            _agent_stub(wdir, ma)
+            t_land0 = time.perf_counter()
+            for buoc in ("kiem", "hop"):
+                _, rc_b, ra_b = _team(repo, buoc, ma, wt=wt)
+                if rc_b != 0:
+                    raise LoiThieuSo(f"swarm {buoc} {ma} failed: {ra_b.strip()}")
+            mau["t_swarm_land"].append(max(1e-6, time.perf_counter() - t_land0))
+        _team(repo, "don", wt=wt)
+        return mau
+    finally:
+        if repo:
+            _team(repo, "don", wt=os.path.join(goc, "worktrees"))
+        tdq_state.xoa_cay(goc, bo_qua_loi=True)
+
+
 def _do_tick(duong_plan, ma):
     """Measure what the leader does per task: read the plan, flip the tick, write it back."""
     bat_dau = time.perf_counter()
@@ -669,9 +787,9 @@ def _doc_mau_that(chuoi):
             raise LoiThieuSo(f"--mau-that is malformed at \"{phan}\" — use name=seconds.")
         ten, gia_tri = phan.split("=", 1)
         ten = ten.strip()
-        if ten not in HANG_SO and ten not in HANG_SO_CODEX:
+        if ten not in HANG_SO and ten not in HANG_SO_CODEX and ten not in HANG_SO_SWARM:
             raise LoiThieuSo(f"--mau-that: no constant named \"{ten}\". "
-                             f"Accepted: {', '.join(HANG_SO + HANG_SO_CODEX)}")
+                             f"Accepted: {', '.join(HANG_SO + HANG_SO_CODEX + HANG_SO_SWARM)}")
         try:
             ra.setdefault(ten, []).append(float(gia_tri))
         except ValueError:
@@ -757,6 +875,38 @@ def _kiem_so_mau_codex(mau_codex, cho_it_mau):
                              f"{missing} more)" for ten, missing in thieu)))
 
 
+def _gom_mau_swarm(args, that):
+    """-> (dict name -> samples, dict name -> method) when --swarm or Swarm --mau-that is passed."""
+    co_swarm_that = any(that.get(ten) for ten in HANG_SO_SWARM)
+    if not getattr(args, "swarm", False) and not co_swarm_that:
+        return {}, {}
+    mau = {ten: [] for ten in HANG_SO_SWARM}
+    cach = {ten: "may" for ten in HANG_SO_SWARM}
+    if getattr(args, "swarm", False):
+        for _lan in range(args.lap):
+            for ten, vals in measure_swarm_bg_round(args.task).items():
+                mau[ten].extend(vals)
+    for ten in HANG_SO_SWARM:
+        if that.get(ten):
+            mau[ten] = that[ten]
+            cach[ten] = "nhap-tay"
+    return mau, cach
+
+
+def _kiem_so_mau_swarm(mau_swarm, cho_it_mau):
+    if not mau_swarm or cho_it_mau:
+        return
+    thieu = [(ten, SO_MAU_TOI_THIEU - len(mau_swarm[ten])) for ten in HANG_SO_SWARM
+             if len(mau_swarm[ten]) < SO_MAU_TOI_THIEU]
+    if thieu:
+        raise LoiThieuSo(
+            "Not yet {n} samples for the Swarm/bg constant(s): {ds}. Raise --lap or pass --cho-it-mau.".format(
+                n=SO_MAU_TOI_THIEU,
+                ds=", ".join(f"{ten} ({SO_MAU_TOI_THIEU - m} of {SO_MAU_TOI_THIEU})" for ten, m in thieu),
+            )
+        )
+
+
 def _chuan_bi_thuc_do(args):
     """Parse once and reject input/count failures that do not need machine work."""
     # --lap 0 + --mau-that = all 6 constants invented while the file still says nguon=that.
@@ -788,10 +938,13 @@ def lenh_thuc_do(args):
         _log(f"thuc-do → round {lan + 1}/{args.lap} in a temp git repo")
         for ten, gia_tri in _do_mot_luot(args.task).items():
             mau[ten].extend(gia_tri)
+    mau_swarm, cach_swarm = _gom_mau_swarm(args, that)
+    _kiem_gia_tri_mau(mau_swarm)
+    _kiem_so_mau_swarm(mau_swarm, args.cho_it_mau)
     mau_may = {ten: list(gia_tri) for ten, gia_tri in mau.items()}
     for ten, gia_tri in that.items():
-        if ten in HANG_SO_CODEX:
-            continue                  # Codex constants take their own path just below
+        if ten in HANG_SO_CODEX or ten in HANG_SO_SWARM:
+            continue                  # Codex/Swarm constants take their own paths
         mau[ten] = gia_tri            # a real number replaces the stub outright, never mixed
         nguon[ten] = "that"
         cach_do[ten] = "nhap-tay"
@@ -808,11 +961,20 @@ def lenh_thuc_do(args):
             for ten in HANG_SO
         },
     }
-    # A Codex key exists only when it was measured. Absence is a valid answer — `simulate` prints
-    # "not simulated" plus the reason rather than filling the hole with a default number.
     for ten in HANG_SO_CODEX:
         if mau_codex.get(ten):
             du_lieu["hang_so"][ten] = _thong_ke(mau_codex[ten], "that", cach_codex[ten])
+    for ten in HANG_SO_SWARM:
+        if mau_swarm.get(ten):
+            du_lieu["hang_so"][ten] = _thong_ke(
+                mau_swarm[ten], "that" if cach_swarm.get(ten) == "nhap-tay" else "stub", cach_swarm[ten]
+            )
+    if mau_swarm:
+        du_lieu["swarm_bg"] = {
+            "rounds": args.lap,
+            "tasks_per_round": args.task,
+            "workspace_policy": "branch",
+        }
     try:
         os.makedirs(os.path.dirname(os.path.abspath(args.ra)), exist_ok=True)
         with open(args.ra, "w", encoding="utf-8") as f:
@@ -822,7 +984,7 @@ def lenh_thuc_do(args):
         raise LoiThieuSo(f"Cannot write {args.ra}: {loi}. "
                          f"Create the parent directory first, then run again.")
     print(f"Measurement: {args.ra}")
-    for ten in HANG_SO + HANG_SO_CODEX:
+    for ten in HANG_SO + HANG_SO_CODEX + HANG_SO_SWARM:
         rec = du_lieu["hang_so"].get(ten)
         if rec is None:
             continue
@@ -847,8 +1009,18 @@ def _chon_hang_so(args):
     return nap_hang_so(None), None, "", False
 
 
+def _chon_hang_so_swarm(args):
+    if args.thuc_do:
+        return nap_hang_so_swarm(args.thuc_do)
+    if getattr(args, "mac_dinh", False) and getattr(args, "swarm", False):
+        return dict(MAC_DINH_SWARM_HANG_SO), ""
+    return None, "pass --swarm --mac-dinh or calibrate --swarm --ra <file.json>"
+
+
 def lenh_mo_phong(args):
     hs, hs_codex, ly_do_codex, used_default = _chon_hang_so(args)
+    swarm_flag = bool(getattr(args, "swarm", False))
+    hs_swarm, ly_do_swarm = _chon_hang_so_swarm(args)
     if args.plan:
         try:
             with open(args.plan, encoding="utf-8") as f:
@@ -864,6 +1036,8 @@ def lenh_mo_phong(args):
     kq = mo_phong_van_ban(
         van_ban, hs, args.he_so_agent, hs_codex,
         project_root=project_root, swarm_hooks=getattr(args, "swarm_hooks", False),
+        hs_swarm=hs_swarm if (swarm_flag or hs_swarm is not None) else None,
+        swarm=swarm_flag,
     )
     _log(f"simulate → {kq.so_task} task(s) · {kq.so_dot} wave(s) · winner: {kq.thang}")
     print(f"Plan: {kq.so_task} task(s) · assigned {kq.so_giao} · leader keeps {kq.so_tu_lam} "
@@ -872,19 +1046,28 @@ def lenh_mo_phong(args):
         print("Constants: built-in calibrated defaults (--mac-dinh)")
     # The third column grows only when real numbers exist. A "—" cell on every row reads as measured-and-zero.
     co = kq.t_codex is not None
-    dau, ngan = ("| Metric | main | team | codex |", "|---|---|---|---|") if co else \
-                ("| Metric | main | team |", "|---|---|---|")
-    def _o(gia_tri):
-        return f" {gia_tri} |" if co else ""
+    co_sw = kq.t_swarm is not None
+    dau_cols = ["Metric", "main", "team"] + (["codex"] if co else []) + (["swarm"] if co_sw else [])
+    dau = "| " + " | ".join(dau_cols) + " |"
+    ngan = "|" + "|".join(["---"] * len(dau_cols)) + "|"
+    def _opt_cells(val_c, val_s):
+        return (f" {val_c} |" if co else "") + (f" {val_s} |" if co_sw else "")
     print(dau)
     print(ngan)
     print(f"| Model time (minutes) | {_phut(kq.t_main)} | {_phut(kq.t_doi)} |"
-          + _o(_phut(kq.t_codex) if co else ""))
-    print(f"| Fixed fee per wave (minutes) | 0.0 | {_phut(kq.phi_dot)} |" + _o("—"))
-    print(f"| Waiting on the slowest task (minutes) | — | {_phut(kq.tong_max)} |" + _o("—"))
-    print(f"| Leader working in between (minutes) | — | {_phut(kq.chen)} |" + _o("—"))
+          + _opt_cells(_phut(kq.t_codex) if co else "", _phut(kq.t_swarm) if co_sw else ""))
+    print(f"| Fixed fee per wave (minutes) | 0.0 | {_phut(kq.phi_dot)} |" + _opt_cells("—", _phut(kq.swarm_overhead) if co_sw else ""))
+    print(f"| Waiting on the slowest task (minutes) | — | {_phut(kq.tong_max)} |" + _opt_cells("—", _phut(kq.tong_max) if co_sw else ""))
+    print(f"| Leader working in between (minutes) | — | {_phut(kq.chen)} |" + _opt_cells("—", _phut(kq.chen) if co_sw else ""))
     print(f"| Including t_tick (minutes) | {_phut(kq.t_main)} | {_phut(kq.t_doi_kem_tick)} |"
-          + _o(_phut(kq.t_codex) if co else ""))
+          + _opt_cells(_phut(kq.t_codex) if co else "", _phut(kq.t_swarm) if co_sw else ""))
+    if co_sw:
+        print(
+            f"Swarm / bg lifecycle: tasks={kq.bg_tasks} · waves={kq.bg_waves} · "
+            f"spawn={kq.swarm_spawn_s:.2f}s · bg_wait={kq.bg_wait_s:.2f}s · land={kq.swarm_land_s:.2f}s"
+        )
+    elif swarm_flag:
+        print(f"Mode swarm: not simulated — {ly_do_swarm}")
     print(f"Winner: {kq.thang} (gap {_phut(abs(kq.t_main - kq.t_doi))} minutes)")
     if not co:
         print(f"Mode codex: not simulated — {ly_do_codex}")
@@ -899,6 +1082,8 @@ def lenh_quet(args):
             f"--buoc = {args.buoc} — must lie in 1–100. "
             f"Run: python3 scripts/tdq_bench.py scan --buoc 10 --thuc-do {args.thuc_do or '<file.json>'}")
     hs, _, _, used_default = _chon_hang_so(args)
+    swarm_flag = bool(getattr(args, "swarm", False))
+    hs_swarm, _ = _chon_hang_so_swarm(args)
     swarm_hooks = getattr(args, "swarm_hooks", False)
     print(f"Sweep {args.task} task(s) · splittable ratio 0→100% · step {args.buoc}% "
           f"· agent factor {args.he_so_agent}")
@@ -911,7 +1096,10 @@ def lenh_quet(args):
     for phan_tram in range(0, 101, args.buoc):
         chong = round(1 - phan_tram / 100, 4)
         van_ban, _ = sinh_plan(args.task, chong)
-        kq = mo_phong_van_ban(van_ban, hs, args.he_so_agent, swarm_hooks=swarm_hooks)
+        kq = mo_phong_van_ban(
+            van_ban, hs, args.he_so_agent,
+            swarm_hooks=swarm_hooks, hs_swarm=hs_swarm if swarm_flag else None, swarm=swarm_flag,
+        )
         print(f"| {phan_tram}% | {kq.so_dot} | {_phut(kq.t_main)} | "
               f"{_phut(kq.t_doi)} | {kq.thang} |")
         if truoc is not None and kq.thang != truoc:
@@ -944,6 +1132,8 @@ def _add_sim_flags(subparser):
                            help="use built-in calibrated defaults when no --thuc-do JSON exists")
     subparser.add_argument("--swarm-hooks", action="store_true", dest="swarm_hooks",
                            help="allow simulating hooks/ tasks on Swarm branch workers")
+    subparser.add_argument("--swarm", action="store_true", dest="swarm",
+                           help="include Swarm branch-worker & background-task lifecycle latency")
     subparser.add_argument("--task", type=int, default=12)
     subparser.add_argument("--he-so-agent", type=float, default=1.0, dest="he_so_agent",
                            help="how many times slower a sub-agent is than the leader (1.0 = equal)")
@@ -977,6 +1167,8 @@ def build_parser():
                          "the t_codex samples (no separate benchmark round)")
     td.add_argument("--cho-it-mau", action="store_true", dest="cho_it_mau",
                     help="allow writing with fewer than 3 samples (debugging only)")
+    td.add_argument("--swarm", action="store_true", dest="swarm",
+                    help="also measure Swarm spawn, background-task wait, and branch-land latencies")
 
     mp = sub.add_parser("simulate", help=LENH["simulate"][1])
     _add_sim_flags(mp)

@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -33,6 +34,34 @@ finally:
     sys.dont_write_bytecode = _prev_dont_write_bytecode
 
 import install
+
+
+@pytest.fixture(autouse=True)
+def _isolate_home_and_local_bin(monkeypatch: pytest.MonkeyPatch):
+    """Keep HOME, USERPROFILE, TDQ_CAVEMAN_CONFIG, and _local_bin_dir inside TemporaryDirectory."""
+    with tempfile.TemporaryDirectory(prefix="tdq-caveman-iso-") as tmp_dir:
+        root = Path(tmp_dir)
+        fake_home = root / "home"
+        local_bin = root / "local_bin"
+        fake_home.mkdir(parents=True, exist_ok=True)
+        local_bin.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setenv("HOME", str(fake_home))
+        monkeypatch.setenv("USERPROFILE", str(fake_home))
+        monkeypatch.setenv("TDQ_CAVEMAN_CONFIG", str(fake_home / ".tdq" / "caveman.json"))
+        monkeypatch.setattr(
+            install,
+            "TARGET_DIR",
+            fake_home / ".gemini" / "config" / "plugins" / install.PLUGIN_NAME,
+        )
+        orig_install_alias = install._install_tdq_cli_alias
+
+        def _scoped_install_alias(native_bin: Path, installed_dir: Path, local_bin_dir: Path | None = None):
+            return orig_install_alias(
+                native_bin, installed_dir, local_bin_dir=local_bin_dir if local_bin_dir is not None else local_bin
+            )
+
+        monkeypatch.setattr(install, "_install_tdq_cli_alias", _scoped_install_alias)
+        yield {"root": root, "home": fake_home, "_local_bin_dir": local_bin}
 
 
 def _load_plugin_caveman_config():

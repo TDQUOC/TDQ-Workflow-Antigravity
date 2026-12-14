@@ -1,0 +1,339 @@
+{
+  "schema_version": 1,
+  "schema_profile": "report-drilldown",
+  "title": "Báo cáo hoàn tất — Nâng cấp hợp nhất TDQ Workflow v2.8.0 (P0 + P1 + P2), Chống treo 5 tầng, Tương thích Add-on và Eval 2 tầng",
+  "request": "2026-12-14-1611-tdq-v280-upgrade-eval",
+  "evidence_kind": "working-tree",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "meta": {
+    "title": "Báo cáo hoàn tất — Nâng cấp hợp nhất TDQ Workflow v2.8.0 (P0 + P1 + P2), Chống treo 5 tầng, Tương thích Add-on và Eval 2 tầng",
+    "request": "2026-12-14-1611-tdq-v280-upgrade-eval",
+    "schema_profile": "report-drilldown",
+    "reusable_node_ids": [
+      "flow-overview",
+      "mod-mod-antihang-core",
+      "mod-mod-hooks-rtk-swarm",
+      "mod-mod-state-lint-finish",
+      "mod-mod-addons-caveman-lsp",
+      "mod-mod-skills-eval-ci"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Kiến trúc TDQ Workflow v2.8.0 — Chống treo 5 tầng, Tương thích Add-on & Eval 2 tầng",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust (tdq-dispatch)",
+        "Python 3.9.6+",
+        "Node.js ESM",
+        "macOS Seatbelt / Linux bwrap",
+        "Spec Ledger & 2-Tier Eval"
+      ],
+      "natural_explanation": {
+        "summary": "Đợt nâng cấp hợp nhất hoàn tất 13 hạng mục kiến trúc cốt lõi trên nhánh phát triển: khóa chống treo 5 tầng, tách gọn 5 tệp lớn dưới 50 dòng mỗi hàm sản xuất, giữ độ trễ cổng kiểm tra ở mức 3,64 ms và đọc bộ nhớ 2,91 ms, đồng bộ toàn bộ tiện ích mở rộng và kiểm chứng hai tầng đạt 100%.",
+        "what_goes_where": "Năm cụm module phối hợp khép kín từ lõi chống treo và hộp cát hệ điều hành, qua nhân hook nhanh và điều phối bầy đàn, đến máy trạng thái bảy pha, hệ sinh thái tiện ích mở rộng và bộ đánh giá hai tầng.",
+        "why_it_exists": "Chấm dứt triệt để tình trạng treo ngầm ống dẫn và tiến trình mồ côi, vá đồng bộ các lỗ hổng bảy pha và độ trễ, giữ tương thích tuyệt đối với Caveman, RTK, LSP, Graphify, Archify và Python 3.9.6.",
+        "edge_cases": [
+          "Kênh MCP dài hạn (Caveman và LSP) được miễn trừ cắt ngưỡng thời gian ngắn, chỉ thu hồi trọn cụm tiến trình con sau khi client đóng ống dẫn quá 5 giây",
+          "Tác vụ biên dịch dài (cargo/rustc/rtk cargo) được đo mức hoạt động CPU cả nhóm tiến trình để gia hạn tối thiểu 300 giây, không bị giết nhầm do im lặng đầu ra",
+          "Khóa dấu vân tay diff cây làm việc loại trừ thư mục tài liệu yêu cầu và nhật ký nên chuyển pha kiểm định sang báo cáo không bị kẹt trước khi commit"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Yêu cầu từ host Antigravity, sự kiện hook JSON qua stdin, tài liệu Đặc tả/Kế hoạch và bộ ca đánh giá hai tầng"
+        ],
+        "outputs": [
+          "Quyết định cổng kiểm soát dưới 15 ms, sổ cái xác thực 23/23 mục gắn dấu vân tay mã nguồn, hai bản nhị phân cục bộ và báo cáo Archify hiện hành"
+        ],
+        "side_effects": [
+          "Ghi nguyên tử trạng thái phiên và biên nhận xác thực trong thư mục runtime thống nhất, dọn sạch cụm tiến trình con và đồng bộ 6 bề mặt plugin 0 lệch"
+        ]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/anti_hang.rs", "line": 1, "end_line": 60 },
+        { "path": "hooks/rust/tdq-dispatch/src/sandbox.rs", "line": 1, "end_line": 60 },
+        { "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/rtk.rs", "line": 1, "end_line": 60 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd/gates.rs", "line": 463, "end_line": 511 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "1. Chống treo & Hộp cát",
+            "col": 0,
+            "lane": "main",
+            "summary": "Khóa đọc stdin tối đa 500 ms / 4 MB, thu hồi nhóm tiến trình PGID/JobObject, đồng bộ khóa lease PID sống và hộp cát Seatbelt/bwrap hai phía Rust-Python.",
+            "target_node_id": "mod-mod-antihang-core"
+          },
+          {
+            "step_id": "st-2",
+            "label": "2. Hooks, RTK & Bầy đàn",
+            "col": 1,
+            "lane": "main",
+            "summary": "Tách tệp cổng chặn lớn thành 4 module con dưới 50 dòng/hàm, viết lại RTK thuần Rust dưới 0,5 ms (bỏ git grep/JSON/QC), khóa nhánh Swarm và quyền chỉ đọc reviewer.",
+            "target_node_id": "mod-mod-hooks-rtk-swarm"
+          },
+          {
+            "step_id": "st-3",
+            "label": "3. Trạng thái, Lint & Đóng phiên",
+            "col": 2,
+            "lane": "main",
+            "summary": "Tách 4 monolith còn lại dưới 50 dòng/hàm, đọc bộ nhớ thuần Rust dưới 3 ms, khóa dấu vân tay diff mã nguồn ở sổ cái, đóng phiên có hoàn tác nguyên tử và tách từ tiếng Việt R16/R18.",
+            "target_node_id": "mod-mod-state-lint-finish"
+          },
+          {
+            "step_id": "st-4",
+            "label": "4. Tiện ích Caveman, LSP & Test",
+            "col": 3,
+            "lane": "main",
+            "summary": "Nối dọn cụm MCP sau EOF 5 giây, đồng bộ 5/5 timeout hooks.json, mở khóa bộ test trên macOS/uv (loại trừ Cargo target/), tương thích Python 3.9.6 và gom runtime về một thư mục.",
+            "target_node_id": "mod-mod-addons-caveman-lsp"
+          },
+          {
+            "step_id": "st-5",
+            "label": "5. Skills, Eval 2 tầng & CI",
+            "col": 4,
+            "lane": "main",
+            "summary": "Cập nhật 5 tài liệu kỹ năng, đồng bộ 6 bề mặt 0 lệch, biên dịch 2 bản nhị phân cục bộ, vá bộ chạy đánh giá agy stream-json và kiểm chứng trọn gói 2 tầng.",
+            "target_node_id": "mod-mod-skills-eval-ci"
+          }
+        ],
+        "edges": [
+          { "from": "st-1", "to": "st-2" },
+          { "from": "st-2", "to": "st-3" },
+          { "from": "st-3", "to": "st-4" },
+          { "from": "st-4", "to": "st-5" }
+        ]
+      }
+    },
+    "mod-mod-antihang-core": {
+      "node_id": "mod-mod-antihang-core",
+      "title": "Lõi Chống treo 5 tầng, Hộp cát OS & Tương thích Windows/Linux",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust (anti_hang.rs, sandbox.rs, lock.rs)",
+        "Python 3 (tdq_sandbox.py, tdq_lease.py)",
+        "macOS Seatbelt / Linux bwrap",
+        "POSIX PGID & Win32 JobObject"
+      ],
+      "natural_explanation": {
+        "summary": "Xây dựng lõi chống treo 5 tầng đồng nhất giữa Rust và Python: chặn treo stdin 500 ms/4 MB, giám sát CPU nhóm tiến trình biên dịch, thu hồi sạch cây con kể cả nhánh tách phiên, kiểm chứng PID sống cho khóa lease và chạy thực tế hộp cát Seatbelt/bwrap.",
+        "what_goes_where": "Tách riêng lõi chống treo và hộp cát trong nhân Rust (anti_hang.rs, sandbox.rs, lock.rs, storage.rs, verify_cmd.rs) song hành với bản Python (tdq_sandbox.py, tdq_lease.py, tdq_test_process.py) và bổ sung bản vá Windows/Linux (WindowsApps, ReplaceFileW, UNC).",
+        "why_it_exists": "Loại bỏ hoàn toàn các ca treo dài hàng chục phút (pipe mở vô hạn, tiến trình cháu mồ côi, khóa chết) và bảo vệ hệ thống khi chạy lệnh xác thực kiểm thử.",
+        "edge_cases": [
+          "Lọc đường dẫn cấm tuyệt đối Chrome profile và thư mục cấu hình cá nhân trong cả Seatbelt lẫn bwrap",
+          "Ép tắt RTK và khởi tạo nền trong hộp cát để tránh lỗi khóa cơ sở dữ liệu chỉ đọc",
+          "Kiểm tra trùng khớp đường dẫn UNC và bỏ qua stub rỗng WindowsApps trên Windows"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Luong stdin/argv từ hook/CLI, lệnh kiểm thử từ sổ cái và danh sách thư mục được phép ghi"
+        ],
+        "outputs": [
+          "Mã thoát rõ ràng khi quá hạn (124/2), 0 tiến trình nhóm sống sót (live_pgids=0) và môi trường hộp cát an toàn"
+        ],
+        "side_effects": [
+          "Ghi vết đo OTel-JSONL gọn ngoài đường nóng, dọn sạch khóa lease của PID đã chết và thu hồi toàn cụm tiến trình"
+        ]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/anti_hang.rs", "line": 1, "end_line": 60 },
+        { "path": "hooks/rust/tdq-dispatch/src/sandbox.rs", "line": 94, "end_line": 157 },
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_sandbox.py", "line": 1, "end_line": 60 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-mod-hooks-rtk-swarm": {
+      "node_id": "mod-mod-hooks-rtk-swarm",
+      "title": "Nhân Hooks O(1), Sync RTK Fast-Path & Bảo vệ Bầy đàn Swarm",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust (events/pre_tool_use/, session_start.rs, stop_streak.rs)",
+        "Python 3 (rtk_integration.py)"
+      ],
+      "natural_explanation": {
+        "summary": "Phân rã tệp cổng kiểm tra 7.898 dòng thành 4 module con dưới 50 dòng mỗi hàm sản xuất, giữ độ trễ đồng bộ p95 ở 3,64 ms nhờ viết lại RTK thuần Rust (chênh lệch p50 chỉ 0,019 ms), đồng thời vá triệt để lỗ hổng bỏ qua cổng trên nhánh Swarm cô lập.",
+        "what_goes_where": "Bốn module con trong hooks/rust/tdq-dispatch/src/events/pre_tool_use/ (mod.rs, rtk.rs, guards.rs, swarm_scope.rs) phối hợp cùng session_start.rs, stop_streak.rs và rtk_integration.py.",
+        "why_it_exists": "Khắc phục độ trễ 32,7 ms khi gọi subprocess ngoài, lỗi viết lại nhầm lệnh tìm kiếm hoặc đầu ra JSON/QC, lệch khóa tắt nhắc Caveman/RTK và tình trạng bỏ qua cổng bảo vệ trên worktree cô lập.",
+        "edge_cases": [
+          "Miễn trừ RTK cho git grep, grep/rg, --json, node --test, kịch bản nội bộ TDQ và vai trò kiểm định/phản biện",
+          "Đọc state gốc qua TDQ_PROJECT_DIR khi chạy trên nhánh Swarm tách biệt, chặn ghi cứng đối với tdq-reviewer nhưng mở cho thao tác đọc open().read()",
+          "Đặt lại bộ đếm lượt phỏng vấn theo từng mã yêu cầu và không chặn lệnh chờ bảng tin bầy đàn swarm_wait"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Payload PreToolUse, SessionStart, Stop và tệp tùy chọn tắt nhắc Caveman/RTK"
+        ],
+        "outputs": [
+          "Quyết định cho phép/chặn tức thì, lệnh đã tối ưu RTK không làm hỏng JSON và cấu hình đường nhanh"
+        ],
+        "side_effects": [
+          "Cập nhật bộ đếm phiên theo request và đọc/ghi đệm dò RTK trong docs/tdq/.tdq-runtime/"
+        ]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/rtk.rs", "line": 1, "end_line": 60 },
+        { "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs", "line": 1, "end_line": 60 },
+        { "path": "plugins/tdq-workflow-agy/scripts/rtk_integration.py", "line": 1, "end_line": 60 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-mod-state-lint-finish": {
+      "node_id": "mod-mod-state-lint-finish",
+      "title": "Máy Trạng thái 7 Pha, Sổ cái Chống sửa lén, Linter Việt & Đóng phiên Nguyên tử",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust (state_cmd/, doc_lint_cmd/, team_cmd/, memory_cmd.rs, finish_cmd.rs)",
+        "Python 3 (tdq_state*.py, doc_lint.py, tdq_finish.py, tdq_memory.py, tdq_meta_gate.py)"
+      ],
+      "natural_explanation": {
+        "summary": "Tách bốn tệp lõi còn lại về cấu trúc module dưới 50 dòng mỗi hàm sản xuất, chuyển lệnh đọc bộ nhớ sang Rust thuần đạt 2,91 ms (nhanh gấp 11,9 lần), khóa dấu vân tay diff mã nguồn ở cả Rust và Python, sửa đóng phiên hoàn tác nguyên tử và chuẩn hóa tách từ tiếng Việt.",
+        "what_goes_where": "Các thư mục con state_cmd/, doc_lint_cmd/, team_cmd/ cùng memory_cmd.rs, finish_cmd.rs ở Rust đối xứng hoàn toàn với tdq_state_{io,gates,lifecycle,render}.py, doc_lint.py, tdq_finish.py và tdq_meta_gate.py ở Python.",
+        "why_it_exists": "Chấm dứt lệch cổng giữa kiểm tra kế hoạch và duyệt kế hoạch, bịt kẽ hở sửa mã sau bước xác thực mà chưa commit, chấm dứt rò rỉ pha khi đóng sổ và giữ đủ ống kính chuyên môn như bảo mật.",
+        "edge_cases": [
+          "Tương thích ngược nâng cấp mã băm kế hoạch từ v1 sang v2 cho các kế hoạch mở sẵn mà vẫn khóa chặt dòng đầu trên kế hoạch mới",
+          "Hoàn tác state.json, STATE.md và timing.jsonl dùng khóa sidecar tdq_lease nếu bất kỳ bước nào trong tdq finish thất bại và đặt canonical_hash_version = 2 khi escalations --inline-fix",
+          "Cấp cổng máy chủ tài liệu động trong dải 127.0.0.1:18470-18490 tránh đụng cổng cố định"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Lệnh quản trị trạng thái, tài liệu Brief/Spec/Plan/Report và bản ghi xác thực sổ cái"
+        ],
+        "outputs": [
+          "Trạng thái schema v6 nhất quán, phản hồi bộ nhớ dưới 3 ms, kiểm tra đồng bộ 100% và đóng phiên không rò rỉ"
+        ],
+        "side_effects": [
+          "Ghi nguyên tử sổ cái, khóa phạm vi git diff đối chiếu mã băm và lưu dấu vết thời gian v2"
+        ]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/cli/memory_cmd.rs", "line": 1, "end_line": 60 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd/gates.rs", "line": 463, "end_line": 511 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd/vi_prose.rs", "line": 1, "end_line": 60 },
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_state_io.py", "line": 1, "end_line": 60 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-mod-addons-caveman-lsp": {
+      "node_id": "mod-mod-addons-caveman-lsp",
+      "title": "Hệ sinh thái Tiện ích Mở rộng (Caveman, LSP, Archify, Graphify) & Bộ Kiểm thử macOS/Py3.9",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Node.js ESM (tdq_mcp_launcher.mjs)",
+        "Python 3.9.6+ (tdq_mcp_shrink.py, tdq_test*.py, tdq_archify.py, tdq_graphify.py)",
+        "Antigravity hooks.json"
+      ],
+      "natural_explanation": {
+        "summary": "Đảm bảo toàn bộ tiện ích mở rộng chạy ổn định chung với hệ thống mới: kênh MCP thu hồi sạch cụm tiến trình con sau EOF 5 giây, 5/5 mục hooks.json có hạn mức thời gian, bộ kiểm thử mở khóa hoàn toàn trên macOS/uv (bỏ băm thư mục biên dịch Rust) và toàn bộ kịch bản lõi chạy sạch trên Python 3.9.6.",
+        "what_goes_where": "Chỉnh sửa tại nguồn gốc plugins/tdq-workflow-agy/scripts/ (tdq_mcp_launcher.mjs, tdq_mcp_shrink.py, tdq_test*.py, archify_*.py, tdq_lsp.py, tdq_setup.py, tdq_graphify.py, tdq_simulate_verify.py) rồi đồng bộ ra scripts/.",
+        "why_it_exists": "Xử lý dứt điểm lỗi sót tiến trình Chromium/Node khi tắt phiên MCP, lỗi gãy symlink uv và trôi ảnh chụp target/ khi chạy bộ test trọn bộ, và lỗi cú pháp kiểu chú thích trên macOS Python 3.9.6.",
+        "edge_cases": [
+          "Lọc đúng cảnh báo tham khảo 64 ký tự tên công cụ MCP của agy 1.5.30 mà vẫn fail-closed với mọi lỗi thực sự",
+          "Loại trừ thư mục biên dịch Cargo target/ khỏi ảnh chụp đầu vào của trình chạy test giúp loại bỏ báo chưa hoàn tất giả và giảm 20 giây băm dư thừa",
+          "Cập nhật Archify BA đọc thẳng mục hoàn chỉnh MVP trong đặc tả thay vì sinh neo giả dòng 1"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Cấu hình MCP Caveman/LSP, mã nguồn kiểm thử trên macOS/uv và mô hình kiến trúc Archify/Graphify"
+        ],
+        "outputs": [
+          "Kênh MCP sạch 0 tiến trình mồ côi, kết quả kiểm thử trọn bộ 3.262 ca xanh hoàn chỉnh và kiến trúc tổng phủ 132/132"
+        ],
+        "side_effects": [
+          "Ghi biên nhận bộ kiểm thử trong thư mục cache riêng, đồng bộ tệp runtime về docs/tdq/.tdq-runtime/"
+        ]
+      },
+      "sources": [
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_mcp_launcher.mjs", "line": 636, "end_line": 720 },
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_test_receipt.py", "line": 29, "end_line": 83 },
+        { "path": "plugins/tdq-workflow-agy/hooks.json", "line": 1, "end_line": 50 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-mod-skills-eval-ci": {
+      "node_id": "mod-mod-skills-eval-ci",
+      "title": "Kỹ năng, Đóng gói 6 Bề mặt, Nhị phân Cục bộ, CI 4-Target & Đánh giá 2 Tầng",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3 (run_v280_eval.py, tdq_eval_hosts.py, tdq_skill_eval.py)",
+        "Antigravity CLI (agy --print --output-format stream-json)",
+        "GitHub Actions CI & Cargo Release"
+      ],
+      "natural_explanation": {
+        "summary": "Hoàn thiện 5 tài liệu kỹ năng, đăng ký đủ module mới vào manifest và đồng bộ 6 bề mặt đạt 0 lệch, biên dịch 2 bản nhị phân cục bộ giữ nhãn 2.7.0 trước duyệt phát hành, gia cố CI 4 nền tảng kèm kiểm Python 3.9 và hoàn thành trọn bộ đánh giá hai tầng.",
+        "what_goes_where": "Gồm 5 tệp kỹ năng đồng bộ sang plugin, manifest.json, workflow build-rust-hooks.yml, hai bản nhị phân darwin-arm64 và exe, cùng bộ đánh giá evals/run_v280_eval.py và scripts/tdq_{eval_hosts,skill_eval}.py.",
+        "why_it_exists": "Khôi phục khả năng chạy đánh giá trực tiếp trên Antigravity CLI, tách bạch chỉ số bất biến với ca sửa lỗi và bảo đảm mọi thay đổi đều đi kèm chứng cứ đo cứng không miễn trừ.",
+        "edge_cases": [
+          "Hỗ trợ biến môi trường TDQ_EVAL_MODEL để chọn mô hình phản hồi ổn định khi chạy đánh giá tự động tránh quá hạn mặc định",
+          "Giữ ngân sách nạp JIT Pha 1 ở 23.661 B / 7.018 token dưới trần 24 KB / 7.500 token và AGENTS.md ở 2.120 B",
+          "Dừng sạch trên nhánh phát triển trước bước tăng số phiên bản và đẩy từ xa theo quyết định người dùng"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Bộ 16 ca ngoại tuyến, 5 probe chống treo, 10 tiện ích mở rộng và tập 4 ca chạy thực tế trên agy CLI"
+        ],
+        "outputs": [
+          "Báo cáo đo xác định 12/12 PASS, báo cáo chạy thực tế 4/4 PASS (0 hành vi cấm), 2 bản nhị phân khớp SHA-256 và gói plugin 0 lệch"
+        ],
+        "side_effects": [
+          "Xuất tạo tác JSON có chữ ký SHA-256 trong thư mục artifacts của yêu cầu và cập nhật cổng mô hình kiến trúc tổng"
+        ]
+      },
+      "sources": [
+        { "path": "evals/run_v280_eval.py", "line": 1, "end_line": 60 },
+        { "path": "scripts/tdq_skill_eval.py", "line": 560, "end_line": 620 },
+        { "path": ".github/workflows/build-rust-hooks.yml", "line": 1, "end_line": 60 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    }
+  }
+}

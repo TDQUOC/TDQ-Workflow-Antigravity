@@ -43,6 +43,11 @@
       "path": "scripts/tdq_memory.py",
       "line": 1,
       "end_line": 959
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/cli/memory_cmd.rs",
+      "line": 1,
+      "end_line": 474
     }
   ],
   "reused_by": [
