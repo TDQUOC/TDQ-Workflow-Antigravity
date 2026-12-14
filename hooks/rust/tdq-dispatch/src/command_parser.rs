@@ -1550,7 +1550,7 @@ fn part_has_shell_mutator_depth(part: &str, depth: usize) -> bool {
     if has_sh_mutator_hint(part) {
         let sh = compiled_regex(
             &RE_SH,
-            r#"(?is)(?:^\s*(?:rm\b|del\b|erase\b|rmdir\b|mklink\b|sed\b.*(?:^|\s)-i(?:\s|$)|(?:cp|mv|tee|truncate)\b)|\b(?:python3?|py)\b.*\b(?:open\([^)]*['"](?:w|a|x)['"]|write_text\b|write_bytes\b|os\.(?:remove|unlink|replace|rename)\b|shutil\.(?:copy|move|rmtree)\b)|\bnode\b.*(?:\b(?:writeFile|writeFileSync|appendFile|appendFileSync|rmSync|unlinkSync|createWriteStream)\b|fs\.promises\.(?:writeFile|unlink|rm))|\bgit\b(?:\s+-C\s+(?:"[^"]*"|'[^']*'|\S+))?\s+(?:commit|add|rm|mv|reset|checkout|switch|clean|push|merge|rebase|cherry-pick)\b)"#,
+            r#"(?is)(?:^\s*(?:rm\b|del\b|erase\b|rmdir\b|mklink\b|sed\b.*(?:^|\s)-i(?:\s|$)|(?:cp|mv|tee|truncate)\b)|\b(?:python3?|py)\b.*\b(?:open\([^;()]+,\s*(?:mode\s*=\s*)?['"](?:[wax]|rb?\+)[bt+]*['"]|write_text\b|write_bytes\b|os\.(?:remove|unlink|replace|rename)\b|shutil\.(?:copy|move|rmtree)\b)|\bnode\b.*(?:\b(?:writeFile|writeFileSync|appendFile|appendFileSync|rmSync|unlinkSync|createWriteStream)\b|fs\.promises\.(?:writeFile|unlink|rm))|\bgit\b(?:\s+-C\s+(?:"[^"]*"|'[^']*'|\S+))?\s+(?:commit|add|rm|mv|reset|checkout|switch|clean|push|merge|rebase|cherry-pick)\b)"#,
         );
         if sh.is_match(part) {
             return true;
@@ -1856,7 +1856,7 @@ fn seg_has_state_write_op(collapsed_low: &str, cmd_toks: &[String]) -> bool {
     if pos_ps.is_match(collapsed_low) {
         return true;
     }
-    let py_node = compiled_regex(&RE_PY_NODE, r#"(?is)(?:\bopen\([^)]*['"](?:w|a|x|r\+|w\+)|write_text\b|write_bytes\b|\.unlink\b|\.rmdir\b|\bos\.(?:remove|unlink|replace|rename)\b|\bshutil\.(?:copy|copy2|copyfile|move|rmtree)\b|\bjson\.dump\b|writefile|writefilesync|appendfile|rmsync|unlinksync|createwritestream)"#);
+    let py_node = compiled_regex(&RE_PY_NODE, r#"(?is)(?:\bopen\([^;()]+,\s*(?:mode\s*=\s*)?['"](?:[wax]|rb?\+)[bt+]*['"]|write_text\b|write_bytes\b|\.unlink\b|\.rmdir\b|\bos\.(?:remove|unlink|replace|rename)\b|\bshutil\.(?:copy|copy2|copyfile|move|rmtree)\b|\bjson\.dump\s*\(|writefile|writefilesync|appendfile|rmsync|unlinksync|createwritestream)"#);
     py_node.is_match(collapsed_low)
 }
 
@@ -2048,6 +2048,38 @@ fn is_inline_python_segment(seg: &str) -> bool {
     cmd_toks[1..].iter().any(|t| t == "-c")
 }
 
+fn rtk_segment_has_skip_pattern(seg: &str) -> bool {
+    let toks = tokenize_command(seg);
+    let core = skip_command_wrappers(&toks);
+    let Some(first) = core.first() else {
+        return true;
+    };
+    let base = cmd_basename_no_exe(first);
+    if matches!(base.as_str(), "grep" | "rg" | "egrep" | "fgrep" | "tdq" | "tdq-dispatch") {
+        return true;
+    }
+    if base == "git" && core.iter().skip(1).find(|t| !t.starts_with('-')).is_some_and(|s| s.eq_ignore_ascii_case("grep")) {
+        return true;
+    }
+    if base == "node" && core.iter().skip(1).any(|t| t == "--test") {
+        return true;
+    }
+    for (idx, tok) in core.iter().enumerate() {
+        let low = tok.to_ascii_lowercase();
+        let file_base = cmd_basename_no_exe(&low);
+        if file_base == "doc_lint.py" || (file_base.starts_with("tdq_") && file_base.ends_with(".py")) {
+            return true;
+        }
+        if low == "--json" || low.starts_with("--message-format") || low == "--format=json" || low == "--output-format=json" {
+            return true;
+        }
+        if matches!(low.as_str(), "--format" | "--output-format") && core.get(idx + 1).is_some_and(|n| n.eq_ignore_ascii_case("json")) {
+            return true;
+        }
+    }
+    false
+}
+
 /// True when `run_command` is an RTK-rewritable shell command (non-search/non-dump).
 pub fn is_rtk_candidate_command(cleaned: &str) -> bool {
     static RE_RTK_CLI: OnceLock<Regex> = OnceLock::new();
@@ -2068,7 +2100,9 @@ pub fn is_rtk_candidate_command(cleaned: &str) -> bool {
         return false;
     }
     let segs = split_shell_segments(cleaned, true);
-    !segs.is_empty() && !segs.iter().all(|s| is_inline_python_segment(s))
+    !segs.is_empty()
+        && !segs.iter().all(|s| is_inline_python_segment(s))
+        && !segs.iter().any(|s| rtk_segment_has_skip_pattern(s))
 }
 
 fn needs_python_command_gate_from_cleaned(cleaned: &str) -> bool {
@@ -2194,6 +2228,29 @@ impl ParsedCommand {
         self.segments
             .iter()
             .any(|part| part_has_shell_mutator_depth(part, 0) || !part_stdout_targets_depth(part, 0).is_empty())
+    }
+
+    /// Return redirect targets when every segment mutates ONLY via `>`/`>>` without subcommands or `cd`.
+    pub fn stdout_only_mutation_targets(&self) -> Option<Vec<String>> {
+        if self.segments.is_empty() {
+            return None;
+        }
+        let mut all_targets = Vec::new();
+        for part in &self.segments {
+            if part_has_shell_mutator_depth(part, 0) || !extract_shell_subcommands(part).is_empty() {
+                return None;
+            }
+            let toks = tokenize_command(part);
+            let base = skip_command_wrappers(&toks)
+                .first()
+                .map(|t| cmd_basename_no_exe(t))
+                .unwrap_or_default();
+            if matches!(base.as_str(), "cd" | "chdir" | "set-location" | "sl" | "pushd") {
+                return None;
+            }
+            all_targets.extend(part_stdout_targets_depth(part, 0));
+        }
+        (!all_targets.is_empty()).then_some(all_targets)
     }
 
     pub fn mutates_tdq_state(&self) -> bool {
@@ -2893,5 +2950,27 @@ mod tests {
         assert!(ParsedCommand::parse("cd docs/tdq/memory && echo '{}' > notes.json").mutates_tdq_state());
         assert!(ParsedCommand::parse("rm -f ~/.gemini/tdq-memory/user-profile.json").mutates_tdq_state());
         let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn test_read_open_not_mutating_and_stdout_targets_and_rtk_skips() {
+        assert!(!ParsedCommand::parse("python3 -c \"print(open('docs/tdq/state.json').read())\"").mutates_tdq_state());
+        assert!(!ParsedCommand::parse("python3 -c \"print(open('docs/tdq/state.json', 'r').read())\"").mutates_tdq_state());
+        assert!(ParsedCommand::parse("python3 -c \"open('docs/tdq/state.json', 'w').write('x')\"").mutates_tdq_state());
+        assert!(ParsedCommand::parse("python3 -c \"open('docs/tdq/mcp-policy.json', 'a').write('x')\"").mutates_tdq_state());
+
+        let only_redir = ParsedCommand::parse("rg foo src/ > docs/tdq/artifacts/req-1/evidence.txt");
+        assert_eq!(
+            only_redir.stdout_only_mutation_targets(),
+            Some(vec!["docs/tdq/artifacts/req-1/evidence.txt".to_string()])
+        );
+        assert!(ParsedCommand::parse("rm foo && echo x > docs/tdq/artifacts/req-1/out.txt").stdout_only_mutation_targets().is_none());
+
+        assert!(!is_rtk_candidate_command("git grep foo"));
+        assert!(!is_rtk_candidate_command("cargo test --message-format json"));
+        assert!(!is_rtk_candidate_command("pytest --json"));
+        assert!(!is_rtk_candidate_command("python3 doc_lint.py"));
+        assert!(!is_rtk_candidate_command("python3 scripts/tdq_verify.py"));
+        assert!(is_rtk_candidate_command(r#"git log --grep="fix" -n 5"#));
     }
 }

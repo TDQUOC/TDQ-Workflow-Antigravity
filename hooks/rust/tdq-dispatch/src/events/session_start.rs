@@ -54,6 +54,19 @@ fn on_path(exe_names: &[&str]) -> bool {
     false
 }
 
+fn resolve_home_dir() -> Option<PathBuf> {
+    if cfg!(windows) {
+        env::var_os("USERPROFILE")
+            .filter(|v| !v.is_empty())
+            .or_else(|| env::var_os("HOME").filter(|v| !v.is_empty()))
+    } else {
+        env::var_os("HOME")
+            .filter(|v| !v.is_empty())
+            .or_else(|| env::var_os("USERPROFILE").filter(|v| !v.is_empty()))
+    }
+    .map(PathBuf::from)
+}
+
 fn caveman_ready_or_muted(workspace_root: &Path, sid: &str) -> bool {
     if already_reminded(workspace_root, sid, "SETUP-CAVEMAN") {
         return true;
@@ -64,18 +77,37 @@ fn caveman_ready_or_muted(workspace_root: &Path, sid: &str) -> bool {
     let cfg_path = env::var_os("TDQ_CAVEMAN_CONFIG")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .or_else(|| {
-            env::var_os("USERPROFILE")
-                .or_else(|| env::var_os("HOME"))
-                .map(|h| PathBuf::from(h).join(".tdq").join("caveman.json"))
-        });
+        .or_else(|| resolve_home_dir().map(|h| h.join(".tdq").join("caveman.json")));
     let Some(path) = cfg_path else {
         return false;
     };
     fs::read_to_string(path)
         .ok()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .is_some_and(|v| v.get("enabled").and_then(|b| b.as_bool()) == Some(true) || v.get("mute_prompt").and_then(|b| b.as_bool()) == Some(true))
+        .is_some_and(|v| {
+            v.get("enabled").and_then(|b| b.as_bool()) == Some(true)
+                || v.get("prompt_muted").and_then(|b| b.as_bool()) == Some(true)
+                || v.get("mute_prompt").and_then(|b| b.as_bool()) == Some(true)
+        })
+}
+
+fn rtk_prefs_muted_at(home: Option<&Path>) -> bool {
+    let Some(path) = home.map(|h| h.join(".gemini").join("config").join("tdq-rtk-prefs.json")) else {
+        return false;
+    };
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .is_some_and(|v| {
+            v.get("mute_prompt").and_then(|b| b.as_bool()) == Some(true)
+                || v.get("prompt_muted").and_then(|b| b.as_bool()) == Some(true)
+        })
+}
+
+fn rtk_ready_or_muted(workspace_root: &Path, sid: &str) -> bool {
+    already_reminded(workspace_root, sid, "SETUP-RTK")
+        || env::var("TDQ_MUTE_RTK_PROMPT").as_deref() == Ok("1")
+        || rtk_prefs_muted_at(resolve_home_dir().as_deref())
 }
 
 fn update_notice_exists() -> bool {
@@ -327,7 +359,7 @@ fn can_run_rust_session_start(payload: &HookPayload, workspace_root: &Path, host
     let graphify_ok = on_path(if cfg!(windows) { &["graphify.exe", "graphify.cmd", "graphify"] } else { &["graphify"] });
     let rtk_ok = on_path(if cfg!(windows) { &["rtk.exe", "rtk"] } else { &["rtk"] });
     let rg_ok = on_path(if cfg!(windows) { &["rg.exe", "rg"] } else { &["rg"] });
-    if !graphify_ok || ((!rtk_ok || !rg_ok) && !already_reminded(workspace_root, sid, "SETUP-RTK") && env::var("TDQ_MUTE_RTK_PROMPT").as_deref() != Ok("1")) {
+    if !graphify_ok || ((!rtk_ok || !rg_ok) && !rtk_ready_or_muted(workspace_root, sid)) {
         return false;
     }
     !workspace_root.join("docs/tdq/test-ledger.json").is_file()
@@ -385,13 +417,15 @@ pub fn handle_session_start(
     host: HostKind,
 ) -> RouteOutcome {
     let sid = payload.canonical_session_id();
-    if !can_run_rust_session_start(payload, workspace_root, host, &sid) {
+    let state_root = crate::events::pre_tool_use::resolve_state_root(workspace_root);
+    crate::events::stop_streak::flush_stranded_analyze_wait(&state_root, &sid);
+    if !can_run_rust_session_start(payload, &state_root, host, &sid) {
         return RouteOutcome::DelegatePython;
     }
-    let Some(plugin_root) = resolve_plugin_root(workspace_root) else {
+    let Some(plugin_root) = resolve_plugin_root(workspace_root).or_else(|| resolve_plugin_root(&state_root)) else {
         return RouteOutcome::DelegatePython;
     };
-    let state = read_tdq_state(workspace_root).unwrap_or_default();
+    let state = read_tdq_state(&state_root).unwrap_or_default();
     let pkey = phase_key_str(&state);
     if matches!(pkey, "qc" | "report") {
         return RouteOutcome::DelegatePython;
@@ -400,15 +434,15 @@ pub fn handle_session_start(
     let Some(than) = filter_gon_law_body(&plugin_root, muc) else {
         return RouteOutcome::DelegatePython;
     };
-    let head = render_compact_head(workspace_root, &state);
+    let head = render_compact_head(&state_root, &state);
     let (remind_code, law_text, so_dong) =
-        build_session_law_text(workspace_root, &sid, &state, pkey, muc, &than);
+        build_session_law_text(&state_root, &sid, &state, pkey, muc, &than);
     let combined = if law_text.is_empty() { head } else { format!("{}\n\n{}", head, law_text) };
-    let rewritten = rewrite_project_script_paths(&combined, workspace_root, &plugin_root);
+    let rewritten = rewrite_project_script_paths(&combined, &state_root, &plugin_root);
     let final_out = cap_lines_and_chars(&rewritten, FULL_MAX_LINES, FULL_MAX_CHARS);
     if let Some(code) = remind_code {
         append_turn_row(
-            workspace_root,
+            &state_root,
             &sid,
             &serde_json::json!({
                 "ts": now_iso_utc(), "kind": "remind", "event": "remind", "session": sid,
@@ -419,8 +453,11 @@ pub fn handle_session_start(
     RouteOutcome::Decided(HookDecision::inject(final_out, None))
 }
 
-fn handle_session_start_silent_on_idle(workspace_root: &Path) -> RouteOutcome {
-    let Some(state) = read_tdq_state(workspace_root) else {
+fn handle_session_start_silent_on_idle(payload: &HookPayload, workspace_root: &Path) -> RouteOutcome {
+    let state_root = crate::events::pre_tool_use::resolve_state_root(workspace_root);
+    let sid = payload.canonical_session_id();
+    crate::events::stop_streak::flush_stranded_analyze_wait(&state_root, &sid);
+    let Some(state) = read_tdq_state(&state_root) else {
         return RouteOutcome::Decided(HookDecision::empty_json());
     };
     let req = state
@@ -432,7 +469,7 @@ fn handle_session_start_silent_on_idle(workspace_root: &Path) -> RouteOutcome {
     if req.is_empty() || phase == "idle" {
         return RouteOutcome::Decided(HookDecision::empty_json());
     }
-    crate::storage::reset_stop_streak(workspace_root);
+    crate::storage::reset_stop_streak(&state_root);
     let lane = state
         .lane
         .as_deref()
@@ -464,7 +501,7 @@ pub fn handle_session_start_v2(
     silent_on_idle: bool,
 ) -> RouteOutcome {
     if silent_on_idle {
-        return handle_session_start_silent_on_idle(workspace_root);
+        return handle_session_start_silent_on_idle(payload, workspace_root);
     }
     handle_session_start(payload, workspace_root, host)
 }
@@ -718,6 +755,47 @@ mod tests {
         assert!(wait_out.contains("hat:CONSULT"), "{wait_out}");
         assert!(wait_out.contains("lens:code-build"), "{wait_out}");
 
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_caveman_prompt_muted_and_rtk_prefs_mute() {
+        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = std::env::temp_dir().join(format!("tdq_ss_mute_prefs_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq")).unwrap();
+        let cav_cfg = tmp.join("caveman.json");
+        let prev_cav = env::var_os("TDQ_CAVEMAN_CONFIG");
+        let prev_rtk = env::var_os("TDQ_MUTE_RTK_PROMPT");
+        env::set_var("TDQ_CAVEMAN_CONFIG", &cav_cfg);
+        env::remove_var("TDQ_MUTE_RTK_PROMPT");
+
+        // Unmuted by default
+        assert!(!caveman_ready_or_muted(&tmp, "s-mute"));
+        assert!(!rtk_ready_or_muted(&tmp, "s-mute"));
+
+        // caveman_config.py writes `prompt_muted: true`
+        fs::write(&cav_cfg, r#"{"enabled":false,"prompt_muted":true}"#).unwrap();
+        assert!(caveman_ready_or_muted(&tmp, "s-mute"));
+
+        // legacy `mute_prompt: true` still works
+        fs::write(&cav_cfg, r#"{"enabled":false,"mute_prompt":true}"#).unwrap();
+        assert!(caveman_ready_or_muted(&tmp, "s-mute"));
+
+        // ~/.gemini/config/tdq-rtk-prefs.json (`mute_prompt: true`)
+        let fake_home = tmp.join("fake-home");
+        fs::create_dir_all(fake_home.join(".gemini/config")).unwrap();
+        assert!(!rtk_prefs_muted_at(Some(&fake_home)));
+        fs::write(fake_home.join(".gemini/config/tdq-rtk-prefs.json"), r#"{"mute_prompt":true}"#).unwrap();
+        assert!(rtk_prefs_muted_at(Some(&fake_home)));
+
+        // TDQ_MUTE_RTK_PROMPT=1
+        env::set_var("TDQ_MUTE_RTK_PROMPT", "1");
+        assert!(rtk_ready_or_muted(&tmp, "s-mute"));
+
+        match prev_cav { Some(v) => env::set_var("TDQ_CAVEMAN_CONFIG", v), None => env::remove_var("TDQ_CAVEMAN_CONFIG") }
+        match prev_rtk { Some(v) => env::set_var("TDQ_MUTE_RTK_PROMPT", v), None => env::remove_var("TDQ_MUTE_RTK_PROMPT") }
         let _ = fs::remove_dir_all(&tmp);
     }
 }
