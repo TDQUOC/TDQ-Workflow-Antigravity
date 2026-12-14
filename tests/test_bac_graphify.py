@@ -3,6 +3,7 @@
 Tách ra từ `test_bac_lumen_hieu_ung.py` ở 0.58.0, khi bậc lumen bị gỡ và thang còn 7 bậc.
 Mọi ca đều vá lớp chạm máy thật để suite chạy được trên máy chưa cài gì. Chạy riêng: `-k graphify`.
 """
+import json
 import os
 import shutil
 import sys
@@ -14,6 +15,7 @@ from unittest import mock
 from helper import ROOT
 
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import tdq_graphify  # noqa: E402
 import tdq_lsp  # noqa: E402
 
 
@@ -80,6 +82,74 @@ class Bac7Graphify(unittest.TestCase):
         b = tdq_lsp.chay_kiem(ROOT)
         self.assertEqual([x.so for x in b], [1, 2, 3, 4, 5, 6, 7, 8])
         self.assertEqual(b[6].ten, "đồ thị graphify")
+
+
+class GraphifyProvenanceAndSoftDriftTests(unittest.TestCase):
+    """Verify docs/tdq exclusions, .graphifyignore, stat pre-check, and soft-stale query semantics."""
+
+    def setUp(self):
+        self.thu_muc = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.thu_muc, True)
+        os.makedirs(os.path.join(self.thu_muc, "scripts"), exist_ok=True)
+        os.makedirs(os.path.join(self.thu_muc, "docs", "tdq"), exist_ok=True)
+        os.makedirs(os.path.join(self.thu_muc, "tests"), exist_ok=True)
+        with open(os.path.join(self.thu_muc, ".graphifyignore"), "w", encoding="utf-8") as fh:
+            fh.write("tests/\n")
+        with open(os.path.join(self.thu_muc, "scripts", "core.py"), "w", encoding="utf-8") as fh:
+            fh.write("def Core():\n    return 1\n")
+        with open(os.path.join(self.thu_muc, "docs", "tdq", "plan.md"), "w", encoding="utf-8") as fh:
+            fh.write("# Plan\n")
+        with open(os.path.join(self.thu_muc, "tests", "test_core.py"), "w", encoding="utf-8") as fh:
+            fh.write("assert True\n")
+
+    def _run_extract(self):
+        def _runner(command, cwd, _timeout):
+            if command == ["graphify", "wiki"]:
+                wiki_dir = os.path.join(cwd, "graphify-out", "wiki")
+                os.makedirs(wiki_dir, exist_ok=True)
+                with open(os.path.join(wiki_dir, "index.md"), "w", encoding="utf-8") as fh:
+                    fh.write("# Wiki\n")
+            return 0, "ok"
+
+        return tdq_graphify.full_extract(self.thu_muc, runner=_runner)
+
+    def test_docs_tdq_and_ignored_tests_keep_graphify_fresh(self):
+        self.assertTrue(self._run_extract().ok)
+        graph_file = os.path.join(self.thu_muc, "graphify-out", "graph.json")
+        with open(graph_file, "w", encoding="utf-8") as fh:
+            json.dump({"nodes": [{"id": "n1", "label": "Core", "norm_label": "core"}], "links": []}, fh)
+        future = time.time() + 10
+        os.utime(graph_file, (future, future))
+
+        with open(os.path.join(self.thu_muc, "docs", "tdq", "plan.md"), "a", encoding="utf-8") as fh:
+            fh.write("edited\n")
+        with open(os.path.join(self.thu_muc, "tests", "test_core.py"), "a", encoding="utf-8") as fh:
+            fh.write("# ignored\n")
+
+        self.assertFalse(tdq_graphify.freshness(self.thu_muc).stale)
+        with mock.patch.object(tdq_lsp.shutil, "which", return_value="/usr/bin/graphify"):
+            rung = tdq_lsp.bac7_graphify(self.thu_muc)
+        self.assertTrue(rung.dat, rung.chi_tiet)
+
+    def test_soft_stale_query_returns_matches_with_warning_while_strict_refuses(self):
+        self.assertTrue(self._run_extract().ok)
+        graph_file = os.path.join(self.thu_muc, "graphify-out", "graph.json")
+        with open(graph_file, "w", encoding="utf-8") as fh:
+            json.dump({"nodes": [{"id": "n1", "label": "Core", "norm_label": "core"}], "links": []}, fh)
+
+        with open(os.path.join(self.thu_muc, "scripts", "core.py"), "w", encoding="utf-8") as fh:
+            fh.write("def Core():\n    return 2\n")
+
+        soft = tdq_graphify._query_graph(self.thu_muc, "Core")
+        self.assertTrue(soft["ok"])
+        self.assertTrue(soft["stale"])
+        self.assertEqual(soft["matches"][0]["id"], "n1")
+        self.assertTrue(soft.get("stale_warning"))
+
+        strict = tdq_graphify._query_graph(self.thu_muc, "Core", strict=True)
+        self.assertFalse(strict["ok"])
+        self.assertEqual(strict["matches"], [])
+        self.assertIn("Stale graph refused", strict["error"])
 
 
 if __name__ == "__main__":
