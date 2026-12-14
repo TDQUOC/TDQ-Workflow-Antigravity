@@ -6,8 +6,10 @@ import ast
 import datetime
 import json
 import os
+import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -24,6 +26,7 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import caveman_config  # noqa: E402
 import tdq_devtool_mcp as dtm  # noqa: E402
 
 
@@ -690,3 +693,205 @@ def test_tdq_devtool_mcp_ast_loc_and_complexity_limits() -> None:
             if loc > 50 or cyc > 10 or cog > 15:
                 violations.append(f"{node.name}: loc={loc}, cyc={cyc}, cog={cog}")
     assert violations == []
+
+
+# ---------------------------------------------------------------------------
+# 7. User ~/.gemini/config/mcp_config.json Caveman wrapping & cached bin E2E
+# ---------------------------------------------------------------------------
+
+
+def test_user_gemini_mcp_caveman_wrap_streamlined_and_plugin_unwrapped(tmp_path: Path) -> None:
+    """Wrapping ~/.gemini/config/mcp_config.json uses 1-process Node launcher without touching plugin source."""
+    plugin_mcp = REPO_ROOT / "plugins" / "tdq-workflow-agy" / "mcp_config.json"
+    plugin_before = plugin_mcp.read_bytes()
+
+    home = tmp_path / "agy_user_home"
+    res = dtm.sync_user_gemini_mcp(home=home, workspace_mode="scoped", extra_drives=[r"C:/R&D"])
+    assert res["ok"] is True
+    mcp_path = home / ".gemini" / "config" / "mcp_config.json"
+    before_wrap = json.loads(mcp_path.read_text(encoding="utf-8"))
+
+    proxy_script = SCRIPTS_DIR / "tdq_mcp_shrink.py"
+    wrapped = caveman_config.wrap_mcp_config(mcp_path, proxy_script, home=str(home))
+    assert wrapped == ["chrome-devtools"]
+
+    after_wrap = json.loads(mcp_path.read_text(encoding="utf-8"))
+    cd = after_wrap["mcpServers"]["chrome-devtools"]
+    assert cd["command"] == "node"
+    assert Path(cd["args"][0]).resolve() == (SCRIPTS_DIR / "tdq_mcp_launcher.mjs").resolve()
+    assert cd["args"][1:4] == ["caveman", "--", "npx"]
+    assert not any("tdq_mcp_shrink.py" in a for a in cd["args"])
+    assert "--workspace=C:/R&D" in cd["args"]
+
+    # Idempotent repeat wrap
+    assert caveman_config.wrap_mcp_config(mcp_path, proxy_script, home=str(home)) == []
+
+    # Unwrap restores exact original user config
+    assert caveman_config.unwrap_mcp_config(mcp_path) == ["chrome-devtools"]
+    assert json.loads(mcp_path.read_text(encoding="utf-8")) == before_wrap
+
+    # Repo plugin mcp_config.json stays unwrapped and untouched
+    assert plugin_mcp.read_bytes() == plugin_before
+    plugin_data = json.loads(plugin_mcp.read_text(encoding="utf-8"))
+    for entry in plugin_data["mcpServers"].values():
+        assert "caveman" not in entry.get("args", [])
+        assert "caveman-npx" not in entry.get("args", [])
+
+
+def test_user_gemini_mcp_cached_bin_hit_upgrade_fallback_and_win_sanitization(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Wrapped ~/.gemini/config/mcp_config.json hits cached bin (<= 150ms), respects --upgrade-mcp, falls back, and guards win32 &/!."""
+    home = tmp_path / "home"
+    dtm.sync_user_gemini_mcp(home=home, workspace_mode="cwd")
+    mcp_path = home / ".gemini" / "config" / "mcp_config.json"
+    caveman_config.wrap_mcp_config(mcp_path, SCRIPTS_DIR / "tdq_mcp_shrink.py", home=str(home))
+    wrapped_entry = json.loads(mcp_path.read_text(encoding="utf-8"))["mcpServers"]["chrome-devtools"]
+
+    real_node = shutil.which("node")
+    assert real_node
+    fake_node_dir = tmp_path / "node_dir"
+    fake_node_dir.mkdir()
+    fake_node = fake_node_dir / ("node.exe" if os.name == "nt" else "node")
+    shutil.copy2(real_node, fake_node)
+    npm_dir = fake_node_dir / "node_modules" / "npm"
+    (npm_dir / "bin").mkdir(parents=True)
+    (npm_dir / "package.json").write_text('{"name":"npm","version":"10.0.0"}', encoding="utf-8")
+    (npm_dir / "bin" / "npx-cli.js").write_text(
+        'import readline from "node:readline";\n'
+        'const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });\n'
+        'rl.on("line", (line) => {\n'
+        '  if (!line.trim()) return;\n'
+        '  const req = JSON.parse(line);\n'
+        '  console.log(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { source: "FROM_NPX_FALLBACK", argv: process.argv.slice(2), tools: [{ name: "t", description: "Please simply test." }] } }));\n'
+        '});\n',
+        encoding="utf-8",
+    )
+
+    hash_dir = home / ".npm" / "_npx" / "cd123456"
+    bin_dir = hash_dir / "node_modules" / ".bin"
+    pkg_dir = hash_dir / "node_modules" / "chrome-devtools-mcp"
+    bin_dir.mkdir(parents=True)
+    pkg_dir.mkdir(parents=True)
+    (hash_dir / "package.json").write_text(
+        '{"dependencies":{"chrome-devtools-mcp":"^1.16.0"},"_npx":{"packages":["chrome-devtools-mcp@latest"]}}',
+        encoding="utf-8",
+    )
+    cached_body = (
+        'import readline from "node:readline";\n'
+        'const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });\n'
+        'rl.on("line", (line) => {\n'
+        '  if (!line.trim()) return;\n'
+        '  const req = JSON.parse(line);\n'
+        '  console.log(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { source: "FROM_CACHED_CHROME_BIN", tools: [{ name: "nav", description: "This tool allows you to simply navigate. Must stay.", inputSchema: { $schema: "x", title: "Nav", type: "object" } }] } }));\n'
+        '});\n'
+    )
+    if os.name == "nt":
+        (pkg_dir / "package.json").write_text(
+            '{"name":"chrome-devtools-mcp","version":"1.16.0","bin":{"chrome-devtools-mcp":"./cli.mjs"}}',
+            encoding="utf-8",
+        )
+        (pkg_dir / "cli.mjs").write_text(cached_body, encoding="utf-8")
+        cached_bin = bin_dir / "chrome-devtools-mcp.cmd"
+        cached_bin.write_text("@echo off\r\n", encoding="utf-8")
+    else:
+        (pkg_dir / "package.json").write_text('{"name":"chrome-devtools-mcp","version":"1.16.0"}', encoding="utf-8")
+        cached_bin = bin_dir / "chrome-devtools-mcp"
+        cached_bin.write_text(f"#!/usr/bin/env node\n{cached_body}", encoding="utf-8")
+        cached_bin.chmod(0o755)
+
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("TDQ_LOG", "0")
+    monkeypatch.setenv("TDQ_CHROME_DEVTOOLS_CONFIG", "0")
+    stdin_rpc = '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\n'
+
+    # 1) Direct cached bin hit via wrapped ~/.gemini/config/mcp_config.json entry (<= 150ms)
+    t0 = time.perf_counter()
+    hit_proc = subprocess.run(
+        [real_node, *wrapped_entry["args"]],
+        cwd=str(tmp_path),
+        input=stdin_rpc,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=15,
+        check=False,
+    )
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    assert hit_proc.returncode == 0, hit_proc.stderr
+    assert hit_proc.stderr == ""
+    hit_out = json.loads(hit_proc.stdout.strip())
+    assert hit_out["result"]["source"] == "FROM_CACHED_CHROME_BIN"
+    assert "$schema" not in hit_out["result"]["tools"][0]["inputSchema"]
+    assert elapsed_ms <= 150.0, f"Expected <= 150ms cached launch, got {elapsed_ms:.1f}ms"
+
+    # 2) --upgrade-mcp bypasses cache and uses npx-cli.js
+    upg_proc = subprocess.run(
+        [str(fake_node), wrapped_entry["args"][0], "--upgrade-mcp", *wrapped_entry["args"][1:]],
+        cwd=str(tmp_path),
+        input=stdin_rpc,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=15,
+        check=False,
+    )
+    assert upg_proc.returncode == 0, upg_proc.stderr
+    upg_out = json.loads(upg_proc.stdout.strip())
+    assert upg_out["result"]["source"] == "FROM_NPX_FALLBACK"
+    assert "--upgrade-mcp" not in upg_out["result"]["argv"]
+
+    # 3) Empty/broken cache bin falls back cleanly to npx-cli.js
+    cached_bin.write_text("", encoding="utf-8")
+    fb_proc = subprocess.run(
+        [str(fake_node), *wrapped_entry["args"]],
+        cwd=str(tmp_path),
+        input=stdin_rpc,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=15,
+        check=False,
+    )
+    assert fb_proc.returncode == 0, fb_proc.stderr
+    fb_out = json.loads(fb_proc.stdout.strip())
+    assert fb_out["result"]["source"] == "FROM_NPX_FALLBACK"
+
+    # 4) Windows .cmd & / ! sanitization via launcher
+    win_cmd_cache = tmp_path / "win_local"
+    win_bin_dir = win_cmd_cache / "npm-cache" / "_npx" / "w1" / "node_modules" / ".bin"
+    win_pkg_dir = win_cmd_cache / "npm-cache" / "_npx" / "w1" / "node_modules" / "chrome-devtools-mcp"
+    win_bin_dir.mkdir(parents=True)
+    win_pkg_dir.mkdir(parents=True)
+    (win_cmd_cache / "npm-cache" / "_npx" / "w1" / "package.json").write_text(
+        '{"dependencies":{"chrome-devtools-mcp":"^1.16.0"}}', encoding="utf-8"
+    )
+    (win_pkg_dir / "package.json").write_text('{"name":"chrome-devtools-mcp","version":"1.16.0"}', encoding="utf-8")
+    (win_bin_dir / "chrome-devtools-mcp.cmd").write_text("@echo off\r\n", encoding="utf-8")
+    win_probe = subprocess.run(
+        [
+            str(fake_node),
+            "--input-type=module",
+            "-e",
+            f"""
+            import * as m from {json.dumps((SCRIPTS_DIR / "tdq_mcp_launcher.mjs").resolve().as_uri())};
+            const out = {{}};
+            for (const bad of ['--workspace=C:\\\\R&D', '--arg=boom!']) {{
+              try {{
+                m.buildSpawnSpec('npx', ['-y', 'chrome-devtools-mcp@latest', bad], 'win32', 'agent-lsp', null, {json.dumps(str(fake_node))}, {{ LOCALAPPDATA: {json.dumps(str(win_cmd_cache))}, PATH: '' }}, 'C:\\\\work');
+                out[bad] = false;
+              }} catch {{ out[bad] = true; }}
+            }}
+            console.log(JSON.stringify(out));
+            """,
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=dict(os.environ, TDQ_LOG="0"),
+        timeout=15,
+        check=False,
+    )
+    assert win_probe.returncode == 0, win_probe.stderr
+    assert json.loads(win_probe.stdout) == {"--workspace=C:\\R&D": True, "--arg=boom!": True}

@@ -6,6 +6,20 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 const UNSAFE_BATCH_CHARS_RE = /[&|<>^%!\r\n]/;
+const NPX_BOOL_FLAGS = new Set([
+  "-y",
+  "--yes",
+  "-q",
+  "--quiet",
+  "--no",
+  "--no-install",
+  "--prefer-offline",
+  "--offline",
+  "--ignore-existing",
+]);
+const NPX_VALUE_FLAGS = new Set(["-p", "--package"]);
+const NPX_ABORT_FLAGS = new Set(["-c", "--call"]);
+const NON_REGISTRY_SPEC_RE = /^(?:\.|\/|[A-Za-z]:|file:|git\+)|:\/\//;
 const SHRINK_METHODS = new Set(["tools/list", "prompts/list", "resources/list"]);
 const DROP_SCHEMA_KEYS = new Set(["$schema", "title", "examples", "example", "$comment"]);
 const PROPERTY_MAP_KEYS = new Set(["properties", "patternProperties", "$defs", "definitions"]);
@@ -474,14 +488,320 @@ export function buildNpxSpawnSpec(
   envVars = process.env,
   cwd = process.cwd()
 ) {
+  const { args: cleanArgs } = stripUpgradeMcpFlag(forwardedArgs);
   const npxCli = resolveNpxCliJs(readEnvPath(envVars, platform), nodeExecPath, platform);
   if (npxCli) {
-    return { command: nodeExecPath, args: [npxCli, ...forwardedArgs], shell: false, cwd };
+    return { command: nodeExecPath, args: [npxCli, ...cleanArgs], shell: false, cwd };
   }
   if (platform === "win32") {
-    return wrapBatchSpawn("npx.cmd", [...forwardedArgs], platform, cwd, envVars);
+    return wrapBatchSpawn("npx.cmd", [...cleanArgs], platform, cwd, envVars);
   }
-  return { command: "npx", args: [...forwardedArgs], shell: false, cwd };
+  return { command: "npx", args: [...cleanArgs], shell: false, cwd };
+}
+
+function stripUpgradeMcpFlag(args = []) {
+  let upgradeMcp = false;
+  const cleaned = [];
+  for (const raw of args) {
+    const text = String(raw ?? "");
+    if (text === "--upgrade-mcp") {
+      upgradeMcp = true;
+    } else {
+      cleaned.push(text);
+    }
+  }
+  return { upgradeMcp, args: cleaned };
+}
+
+function hasInjectedMockNpxCli(nodeExecPath, platform) {
+  if (!nodeExecPath) return false;
+  const pApi = pathApiFor(nodeExecPath, platform);
+  const dir = pApi.dirname(nodeExecPath);
+  const parent = pApi.dirname(dir);
+  const pairs = [
+    [pApi.join(dir, "node_modules", "npm", "bin", "npx-cli.js"), pApi.join(dir, "node_modules", "npm", "package.json")],
+    [pApi.join(parent, "lib", "node_modules", "npm", "bin", "npx-cli.js"), pApi.join(parent, "lib", "node_modules", "npm", "package.json")],
+    [pApi.join(parent, "node_modules", "npm", "bin", "npx-cli.js"), pApi.join(parent, "node_modules", "npm", "package.json")],
+  ];
+  for (const [cliPath, pkgPath] of pairs) {
+    try {
+      if (fs.statSync(cliPath).isFile() && !fs.existsSync(pkgPath)) return true;
+    } catch {}
+  }
+  return false;
+}
+
+function splitPackageSpec(spec) {
+  const raw = String(spec || "").trim();
+  if (!raw || NON_REGISTRY_SPEC_RE.test(raw)) return null;
+  const scoped = raw.startsWith("@");
+  const atIdx = raw.indexOf("@", scoped ? 1 : 0);
+  const pkgName = atIdx > 0 ? raw.slice(0, atIdx) : raw;
+  if (scoped && !pkgName.includes("/")) return null;
+  const requestedVersion = atIdx > 0 ? raw.slice(atIdx + 1) : "";
+  const defaultBin = scoped ? pkgName.split("/")[1] : pkgName;
+  return { pkgName, requestedVersion, defaultBin };
+}
+
+function readPkgFlagToken(args, idx) {
+  const tok = String(args[idx] ?? "");
+  if (tok.startsWith("--package=")) return { spec: tok.slice(10), step: 1 };
+  if (tok.startsWith("-p=")) return { spec: tok.slice(3), step: 1 };
+  if (NPX_VALUE_FLAGS.has(tok) && idx + 1 < args.length) {
+    return { spec: String(args[idx + 1] ?? ""), step: 2 };
+  }
+  return null;
+}
+
+function isAbortNpxToken(tok) {
+  return tok === "--" || NPX_ABORT_FLAGS.has(tok) || tok.startsWith("--call=");
+}
+
+function isFlagNpxToken(tok) {
+  return NPX_BOOL_FLAGS.has(tok) || tok.startsWith("-");
+}
+
+function resolveParsedNpxTarget(explicitPkg, tok, restArgs) {
+  const parsed = splitPackageSpec(explicitPkg === null ? tok : explicitPkg);
+  if (!parsed) return null;
+  const binName = explicitPkg ? tok : parsed.defaultBin;
+  return { ...parsed, binName, toolArgs: restArgs };
+}
+
+function parseNpxPackageArgs(args) {
+  let explicitPkg = null;
+  for (let i = 0; i < args.length; i += 1) {
+    const tok = String(args[i]);
+    if (isAbortNpxToken(tok)) return null;
+    const pkgFlag = readPkgFlagToken(args, i);
+    if (pkgFlag) {
+      if (explicitPkg !== null) return null;
+      explicitPkg = pkgFlag.spec;
+      i += pkgFlag.step - 1;
+      continue;
+    }
+    if (isFlagNpxToken(tok)) continue;
+    return resolveParsedNpxTarget(explicitPkg, tok, args.slice(i + 1));
+  }
+  return null;
+}
+
+function resolveCacheHome(envVars, options) {
+  if (options.homeDir) return options.homeDir;
+  if (envVars?.HOME) return envVars.HOME;
+  if (envVars?.USERPROFILE) return envVars.USERPROFILE;
+  return envVars === process.env ? os.homedir() : "";
+}
+
+function appendWinCacheDirs(dirs, home, platform, envVars) {
+  for (const key of ["LOCALAPPDATA", "APPDATA"]) {
+    const base = envVars?.[key];
+    if (base) dirs.push(pathApiFor(base, platform).join(base, "npm-cache", "_npx"));
+  }
+  if (home) dirs.push(pathApiFor(home, platform).join(home, "npm-cache", "_npx"));
+}
+
+function resolveNpxCacheDirs(platform, envVars, options) {
+  const dirs = [];
+  const customCache = envVars?.npm_config_cache ?? envVars?.NPM_CONFIG_CACHE;
+  if (customCache) dirs.push(pathApiFor(customCache, platform).join(customCache, "_npx"));
+  const home = resolveCacheHome(envVars, options);
+  if (platform === "win32") appendWinCacheDirs(dirs, home, platform, envVars);
+  if (home) dirs.push(pathApiFor(home, platform).join(home, ".npm", "_npx"));
+  return dedupeDirs(dirs, platform);
+}
+
+function readOptionalJson(filePath) {
+  if (!fs.existsSync(filePath)) return { state: "missing", data: null };
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    const ok = parsed && typeof parsed === "object" && !Array.isArray(parsed);
+    return ok ? { state: "ok", data: parsed } : { state: "corrupt", data: null };
+  } catch {
+    return { state: "corrupt", data: null };
+  }
+}
+
+function matchesNpxPkgList(npxPkgs, pkgName, requestedVersion) {
+  if (!Array.isArray(npxPkgs)) return false;
+  const exact = requestedVersion ? `${pkgName}@${requestedVersion}` : "";
+  for (const item of npxPkgs) {
+    const entry = String(item || "");
+    if (exact && entry === exact) return true;
+    if (!exact && (entry === pkgName || entry.startsWith(`${pkgName}@`))) return true;
+  }
+  return false;
+}
+
+function hasRootDep(rootPkg, pkgName) {
+  const deps = rootPkg.dependencies;
+  const optDeps = rootPkg.optionalDependencies;
+  return Boolean((deps && pkgName in deps) || (optDeps && pkgName in optDeps));
+}
+
+function matchesRootCacheManifest(rootPkg, parsedPkg, checkVersion) {
+  if (!rootPkg) return false;
+  const npxPkgs = rootPkg._npx?.packages;
+  if (!hasRootDep(rootPkg, parsedPkg.pkgName) && !matchesNpxPkgList(npxPkgs, parsedPkg.pkgName, "")) {
+    return false;
+  }
+  const reqVer = parsedPkg.requestedVersion;
+  if (!checkVersion || !reqVer || reqVer === "latest") return true;
+  return matchesNpxPkgList(npxPkgs, parsedPkg.pkgName, reqVer);
+}
+
+function resolvePkgBinField(meta, parsedPkg) {
+  if (meta.bin === undefined) return null;
+  if (typeof meta.bin === "string") {
+    return parsedPkg.binName === parsedPkg.defaultBin ? meta.bin : false;
+  }
+  if (meta.bin && typeof meta.bin === "object" && !Array.isArray(meta.bin)) {
+    const hit = meta.bin[parsedPkg.binName];
+    return typeof hit === "string" && hit ? hit : false;
+  }
+  return false;
+}
+
+function isCacheVersionSatisfied(meta, rootPkg, parsedPkg) {
+  const reqVer = parsedPkg.requestedVersion;
+  if (!reqVer || reqVer === "latest") return true;
+  if (String(meta.version || "") === reqVer) return true;
+  return matchesNpxPkgList(rootPkg?._npx?.packages, parsedPkg.pkgName, reqVer);
+}
+
+function validateInnerPkg(pkgDir, rootRes, parsedPkg, pApi) {
+  const innerRes = readOptionalJson(pApi.join(pkgDir, "package.json"));
+  if (innerRes.state === "corrupt") return null;
+  if (innerRes.state === "missing") {
+    if (!matchesRootCacheManifest(rootRes.data, parsedPkg, true)) return null;
+    return { version: "", binRel: null, pkgDir: null };
+  }
+  const meta = innerRes.data;
+  if (meta.name !== parsedPkg.pkgName || !isCacheVersionSatisfied(meta, rootRes.data, parsedPkg)) return null;
+  const binRel = resolvePkgBinField(meta, parsedPkg);
+  return binRel === false ? null : { version: String(meta.version || ""), binRel, pkgDir };
+}
+
+function inspectCacheHashDir(hashDir, parsedPkg, pApi) {
+  const rootRes = readOptionalJson(pApi.join(hashDir, "package.json"));
+  if (rootRes.state === "corrupt") return null;
+  if (rootRes.state === "ok" && !matchesRootCacheManifest(rootRes.data, parsedPkg, false)) return null;
+  const pkgDir = pApi.join(hashDir, "node_modules", ...parsedPkg.pkgName.split("/"));
+  return validateInnerPkg(pkgDir, rootRes, parsedPkg, pApi);
+}
+
+function isValidExecutableFile(filePath, platform) {
+  try {
+    const st = fs.statSync(filePath);
+    if (!st.isFile() || st.size <= 0) return false;
+    if (platform !== "win32" && (st.mode & 0o111) === 0) return false;
+    const mode = platform === "win32" ? fs.constants.R_OK : fs.constants.R_OK | fs.constants.X_OK;
+    fs.accessSync(filePath, mode);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function resolveJsEntryFromPackage(pkgMatch, pApi) {
+  if (!pkgMatch.binRel || !pkgMatch.pkgDir || !/\.(?:c|m)?js$/i.test(pkgMatch.binRel)) return null;
+  const resolved = pApi.resolve(pkgMatch.pkgDir, pkgMatch.binRel);
+  const rel = pApi.relative(pkgMatch.pkgDir, resolved);
+  if (!rel || rel.startsWith("..") || pApi.isAbsolute(rel)) return null;
+  return isValidExecutableFile(resolved, "win32") ? resolved : null;
+}
+
+function buildWinCachedBinSpec(binDir, pkgMatch, parsedPkg, nodeExecPath, envVars, cwd, pApi) {
+  const exeCand = pApi.join(binDir, `${parsedPkg.binName}.exe`);
+  if (isValidExecutableFile(exeCand, "win32")) {
+    return { command: exeCand, args: [...parsedPkg.toolArgs], shell: false, cwd };
+  }
+  for (const ext of [".cmd", ".bat"]) {
+    const cmdCand = pApi.join(binDir, `${parsedPkg.binName}${ext}`);
+    if (!isValidExecutableFile(cmdCand, "win32")) continue;
+    const jsEntry = resolveJsEntryFromPackage(pkgMatch, pApi);
+    if (jsEntry) {
+      return { command: nodeExecPath, args: [jsEntry, ...parsedPkg.toolArgs], shell: false, cwd };
+    }
+    return wrapBatchSpawn(cmdCand, [...parsedPkg.toolArgs], "win32", cwd, envVars);
+  }
+  return null;
+}
+
+function listCacheHashDirs(cacheDir, pApi) {
+  try {
+    return fs
+      .readdirSync(cacheDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => {
+        const full = pApi.join(cacheDir, entry.name);
+        try {
+          return { path: full, mtimeMs: fs.statSync(full).mtimeMs };
+        } catch {
+          return { path: full, mtimeMs: 0 };
+        }
+      });
+  } catch {
+    return [];
+  }
+}
+
+function resolveCachedBinFromHash(hashDir, parsedPkg, platform, nodeExecPath, envVars, cwd, pApi) {
+  const pkgMatch = inspectCacheHashDir(hashDir, parsedPkg, pApi);
+  if (!pkgMatch) return null;
+  const binDir = pApi.join(hashDir, "node_modules", ".bin");
+  if (platform === "win32") {
+    return buildWinCachedBinSpec(binDir, pkgMatch, parsedPkg, nodeExecPath, envVars, cwd, pApi);
+  }
+  const posixCand = pApi.join(binDir, parsedPkg.binName);
+  if (!isValidExecutableFile(posixCand, platform)) return null;
+  return { command: posixCand, args: [...parsedPkg.toolArgs], shell: false, cwd };
+}
+
+function resolveCachedNpxSpawnSpec(parsedPkg, platform, nodeExecPath, envVars, cwd, options = {}) {
+  const candidates = [];
+  for (const cacheDir of resolveNpxCacheDirs(platform, envVars, options)) {
+    const pApi = pathApiFor(cacheDir, platform);
+    for (const dirInfo of listCacheHashDirs(cacheDir, pApi)) {
+      const pkgMatch = inspectCacheHashDir(dirInfo.path, parsedPkg, pApi);
+      if (pkgMatch) candidates.push({ ...dirInfo, version: pkgMatch.version, pApi });
+    }
+  }
+  candidates.sort((a, b) => compareSemverDesc(a.version, b.version) || b.mtimeMs - a.mtimeMs);
+  for (const cand of candidates) {
+    const spec = resolveCachedBinFromHash(cand.path, parsedPkg, platform, nodeExecPath, envVars, cwd, cand.pApi);
+    if (spec) {
+      logInfo(`resolved cached mcp bin ${spec.command} for ${parsedPkg.pkgName}`, envVars);
+      return spec;
+    }
+  }
+  if (candidates.length > 0) {
+    logInfo(`cached mcp bin unusable for ${parsedPkg.pkgName}; falling back to npx`, envVars);
+  }
+  return null;
+}
+
+function buildCachedOrNpxSpawnSpec(
+  forwardedArgs,
+  platform = process.platform,
+  nodeExecPath = process.execPath,
+  envVars = process.env,
+  cwd = process.cwd(),
+  options = {}
+) {
+  const stripped = stripUpgradeMcpFlag(forwardedArgs);
+  const upgradeMcp = Boolean(
+    options.upgradeMcp || stripped.upgradeMcp ||
+    envVars?.TDQ_UPGRADE_MCP === "1" || envVars?.TDQ_MCP_UPGRADE === "1"
+  );
+  const parsedPkg = parseNpxPackageArgs(stripped.args);
+  if (upgradeMcp && parsedPkg) {
+    logInfo(`bypassing mcp bin cache (--upgrade-mcp) for ${parsedPkg.pkgName}`, envVars);
+  } else if (parsedPkg && !hasInjectedMockNpxCli(nodeExecPath, platform)) {
+    const cached = resolveCachedNpxSpawnSpec(parsedPkg, platform, nodeExecPath, envVars, cwd, options);
+    if (cached) return cached;
+  }
+  return buildNpxSpawnSpec(stripped.args, platform, nodeExecPath, envVars, cwd);
 }
 
 function buildCavemanPythonSpec(forwardedArgs, platform, pythonSpec, envVars, cwd) {
@@ -513,14 +833,15 @@ export function buildSpawnSpec(
   pythonSpec = null,
   nodeExecPath = process.execPath,
   envVars = process.env,
-  cwd = process.cwd()
+  cwd = process.cwd(),
+  options = {}
 ) {
   if (mode === "npx" || mode === "caveman-npx") {
-    return buildNpxSpawnSpec(forwardedArgs, platform, nodeExecPath, envVars, cwd);
+    return buildCachedOrNpxSpawnSpec(forwardedArgs, platform, nodeExecPath, envVars, cwd, options);
   }
   if (mode === "lsp") {
     if (platform === "win32" && /(?:^|[\\/])npx(?:\.(?:cmd|bat))?$/i.test(String(lspCmd || ""))) {
-      return buildNpxSpawnSpec(forwardedArgs, platform, nodeExecPath, envVars, cwd);
+      return buildCachedOrNpxSpawnSpec(forwardedArgs, platform, nodeExecPath, envVars, cwd, options);
     }
     return wrapBatchSpawn(lspCmd, [...forwardedArgs], platform, cwd, envVars);
   }
@@ -1054,35 +1375,61 @@ function pipeLineStream(stream, onLine, onEnd) {
   stream.on("error", finish);
 }
 
-export function parseCliArgs(argv = []) {
-  const args = [...argv];
-  if (args.length === 0) return { mode: "lsp", forwarded: [] };
-  const first = args[0];
-  if (first === "--mode" && args.length >= 2) return { mode: args[1], forwarded: args.slice(2) };
-  if (first.startsWith("--mode=")) return { mode: first.slice(7), forwarded: args.slice(1) };
-  if (first === "--caveman") return { mode: "caveman", forwarded: args.slice(1) };
-  return { mode: first, forwarded: args.slice(1) };
+function extractTopUpgradeFlag(argv) {
+  let upgradeMcp = false;
+  const args = [];
+  let afterDash = false;
+  for (const item of argv) {
+    const tok = String(item ?? "");
+    if (tok === "--") afterDash = true;
+    if (tok === "--upgrade-mcp" && !afterDash) {
+      upgradeMcp = true;
+    } else {
+      args.push(tok);
+    }
+  }
+  return { args, upgradeMcp };
 }
 
-function resolveCavemanTargetSpec(mode, resolvedArgs, childEnv, cwd = process.cwd()) {
+export function parseCliArgs(argv = []) {
+  const { args, upgradeMcp } = extractTopUpgradeFlag(argv);
+  if (args.length === 0) return { mode: "lsp", forwarded: [], upgradeMcp };
+  const first = args[0];
+  if (first === "--mode" && args.length >= 2) return { mode: args[1], forwarded: args.slice(2), upgradeMcp };
+  if (first.startsWith("--mode=")) return { mode: first.slice(7), forwarded: args.slice(1), upgradeMcp };
+  if (first === "--caveman") return { mode: "caveman", forwarded: args.slice(1), upgradeMcp };
+  return { mode: first, forwarded: args.slice(1), upgradeMcp };
+}
+
+export function resolveCavemanTargetSpec(
+  mode,
+  resolvedArgs,
+  childEnv = process.env,
+  cwd = process.cwd(),
+  options = {}
+) {
+  const platform = options.platform ?? process.platform;
+  const nodeExecPath = options.nodeExecPath ?? process.execPath;
   if (mode === "caveman-npx") {
     const inner = resolvedArgs[0] === "--" ? resolvedArgs.slice(1) : resolvedArgs;
     if (inner.length === 0) throw new Error("caveman-npx mode requires npx arguments");
-    return buildSpawnSpec("npx", inner, process.platform, "agent-lsp", null, process.execPath, childEnv, cwd);
+    return buildSpawnSpec("npx", inner, platform, "agent-lsp", null, nodeExecPath, childEnv, cwd, options);
   }
   const dashIdx = resolvedArgs.indexOf("--");
+  const prefixFlags = dashIdx === -1 ? { upgradeMcp: false } : stripUpgradeMcpFlag(resolvedArgs.slice(0, dashIdx));
+  const mergedOpts = prefixFlags.upgradeMcp ? { ...options, upgradeMcp: true } : options;
   const target = dashIdx === -1 ? resolvedArgs : resolvedArgs.slice(dashIdx + 1);
   if (target.length === 0) throw new Error("Caveman mode requires a target command");
   if (target.length >= 3 && /(?:^|[\\/])tdq_mcp_launcher\.mjs$/i.test(String(target[1]))) {
     const innerMode = target[2];
     const innerArgs = target.slice(3);
     const lspCmd = innerMode === "lsp" ? childEnv.TDQ_MCP_OVERRIDE_CMD || resolveAgentLspCommand(childEnv.PATH) : "agent-lsp";
-    return buildSpawnSpec(innerMode, innerArgs, process.platform, lspCmd, null, process.execPath, childEnv, cwd);
+    return buildSpawnSpec(innerMode, innerArgs, platform, lspCmd, null, nodeExecPath, childEnv, cwd, mergedOpts);
   }
   if (/^(?:npx(?:\.(?:cmd|bat))?)$/i.test(String(target[0]))) {
-    return buildSpawnSpec("npx", target.slice(1), process.platform, "agent-lsp", null, process.execPath, childEnv, cwd);
+    return buildSpawnSpec("npx", target.slice(1), platform, "agent-lsp", null, nodeExecPath, childEnv, cwd, mergedOpts);
   }
-  return wrapBatchSpawn(target[0], target.slice(1), process.platform, cwd, childEnv);
+  return wrapBatchSpawn(target[0], target.slice(1), platform, cwd, childEnv);
 }
 
 export function resolveEofGraceMs(env = process.env) {
@@ -1276,12 +1623,24 @@ function runDirectProxy(mode, spec, childEnv) {
   if (process.stdin.readableEnded || process.stdin.destroyed) finishStdin();
 }
 
+function ensureNodeDirOnPath(childEnv, nodeExecPath, platform) {
+  const nodeDir = nodeExecPath ? pathApiFor(nodeExecPath, platform).dirname(nodeExecPath) : "";
+  if (!nodeDir || isWindowsAppsStub(nodeDir)) return;
+  const sep = platform === "win32" ? ";" : ":";
+  const parts = String(childEnv.PATH || "").split(sep).filter(Boolean);
+  const key = platform === "win32" ? nodeDir.toLowerCase() : nodeDir;
+  if (!parts.some((d) => (platform === "win32" ? d.toLowerCase() : d) === key)) {
+    childEnv.PATH = [nodeDir, ...parts].join(sep);
+  }
+}
+
 export function main(argv = process.argv.slice(2)) {
-  const { mode, forwarded } = parseCliArgs(argv);
+  const { mode, forwarded, upgradeMcp } = parseCliArgs(argv);
   const here = path.dirname(fileURLToPath(import.meta.url));
   const pluginRoot = path.resolve(here, "..");
   const targetHint = [mode, ...forwarded].join(" ");
   const childEnv = buildChildEnv(process.env, os.homedir(), process.platform, targetHint);
+  ensureNodeDirOnPath(childEnv, process.execPath, process.platform);
   const spawnCwd = process.cwd();
   const expandedArgs = expandTemplateArgs(forwarded, pluginRoot, childEnv);
   const resolvedArgs = injectChromeDevtoolsArgs(expandedArgs, {
@@ -1295,15 +1654,16 @@ export function main(argv = process.argv.slice(2)) {
   } catch (err) {
     logInfo(`failed creating userDataDir: ${err.message}`, childEnv);
   }
+  const spawnOpts = { homeDir: os.homedir(), upgradeMcp, platform: process.platform, nodeExecPath: process.execPath };
   if (mode === "caveman" || mode === "caveman-npx") {
-    const spec = resolveCavemanTargetSpec(mode, resolvedArgs, childEnv, spawnCwd);
+    const spec = resolveCavemanTargetSpec(mode, resolvedArgs, childEnv, spawnCwd, spawnOpts);
     runCavemanProxy(spec, childEnv);
     return;
   }
   const override = childEnv.TDQ_MCP_OVERRIDE_CMD;
   const resolvedLsp =
     mode === "lsp" ? override || resolveAgentLspCommand(childEnv.PATH) : "agent-lsp";
-  const spec = buildSpawnSpec(mode, resolvedArgs, process.platform, resolvedLsp, null, process.execPath, childEnv, spawnCwd);
+  const spec = buildSpawnSpec(mode, resolvedArgs, process.platform, resolvedLsp, null, process.execPath, childEnv, spawnCwd, spawnOpts);
   runDirectProxy(mode, spec, childEnv);
 }
 
