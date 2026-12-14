@@ -1,4 +1,6 @@
 """Run TDQ's full Graphify transaction and verify its provenance (stdlib only)."""
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
@@ -9,13 +11,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 MANIFEST = Path("graphify-out") / "tdq-full-manifest.json"
+BUILD_FILE = Path("graphify-out") / ".graphify_build.json"
 GRAPH_FILE = Path("graphify-out") / "graph.json"
 WIKI_INDEX = Path("graphify-out") / "wiki" / "index.md"
 OUTPUT_DIRS = {".git", ".venv", "__pycache__", "graphify-out", "node_modules"}
-INPUT_SUFFIXES = {".adoc", ".c", ".cc", ".cpp", ".cs", ".go", ".h", ".html",
-                  ".java", ".js", ".json", ".jsx", ".kt", ".md", ".mdx", ".org",
-                  ".php", ".py", ".rb", ".rs", ".rst", ".sh", ".swift", ".ts",
-                  ".tsx", ".txt", ".yaml", ".yml"}
+CODE_SUFFIXES = frozenset({
+    ".c", ".cc", ".cpp", ".cs", ".go", ".h", ".java", ".js", ".jsx",
+    ".kt", ".php", ".py", ".rb", ".rs", ".sh", ".swift", ".ts", ".tsx",
+})
+INPUT_SUFFIXES = set(CODE_SUFFIXES) | {
+    ".adoc", ".html", ".json", ".md", ".mdx", ".org", ".rst", ".txt", ".yaml", ".yml",
+}
 CONFIG_NAMES = {".graphifyignore", "graphify.yaml", "graphify.yml"}
 
 
@@ -35,14 +41,15 @@ def _stable_digest(items):
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
-def input_files(project):
-    """Return source and documentation inputs, never Graphify's derived output."""
+def input_files(project, *, code_only=False):
+    """Return source (and optional doc/data) inputs, never Graphify's derived output."""
     root = Path(project)
+    allowed = CODE_SUFFIXES if code_only else INPUT_SUFFIXES
     files = []
     for path in root.rglob("*"):
         if not path.is_file() or any(part in OUTPUT_DIRS for part in path.relative_to(root).parts):
             continue
-        if path.suffix.lower() in INPUT_SUFFIXES:
+        if path.suffix.lower() in allowed:
             files.append(path)
     return sorted(files)
 
@@ -59,10 +66,10 @@ def _runtime_marker():
             or os.environ.get("ANTHROPIC_MODEL") or "auto"}
 
 
-def _fingerprint(project):
+def _fingerprint(project, *, code_only=False):
     root = Path(project)
     inputs = {str(path.relative_to(root)).replace("\\", "/"): _sha256(path)
-              for path in input_files(root)}
+              for path in input_files(root, code_only=code_only)}
     configs = {str(path.relative_to(root)).replace("\\", "/"): _sha256(path)
                for path in _config_files(root)}
     return {"inputs": inputs, "input_digest": _stable_digest(inputs),
@@ -70,15 +77,28 @@ def _fingerprint(project):
             "runtime": _runtime_marker()}
 
 
+def _is_code_only_mode(project, saved, explicit=None):
+    if explicit is not None:
+        return bool(explicit)
+    if isinstance(saved, dict):
+        if "code_only" in saved:
+            return bool(saved.get("code_only"))
+        if saved.get("mode") == "code-only":
+            return True
+    build_meta = _read_json_safe(Path(project) / BUILD_FILE) or {}
+    return bool(build_meta.get("code_only") or build_meta.get("mode") == "code-only")
+
+
 def _fail(detail):
     return Outcome(False, True, f"Graphify full extraction failed: {detail}. Use LSP + grep until it is fresh.")
 
 
-def full_extract(project, *, runner, timeout=900):
+def full_extract(project, *, runner, timeout=900, code_only=False):
     """Extract code and semantic inputs, export wiki, then atomically publish provenance."""
     project = Path(project)
-    fingerprint = _fingerprint(project)
-    code, output = runner(["graphify", "extract", "."], str(project), timeout)
+    fingerprint = _fingerprint(project, code_only=code_only)
+    extract_cmd = ["graphify", "extract", ".", "--code-only"] if code_only else ["graphify", "extract", "."]
+    code, output = runner(extract_cmd, str(project), timeout)
     if code != 0:
         return _fail(output or f"exit {code}")
     code, output = runner(["graphify", "wiki"], str(project), timeout)
@@ -86,7 +106,8 @@ def full_extract(project, *, runner, timeout=900):
         return _fail(output or f"wiki exit {code}")
     manifest = project / MANIFEST
     manifest.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"status": "fresh", "generated_at": datetime.now(timezone.utc).isoformat(),
+    payload = {"status": "fresh", "mode": "code-only" if code_only else "full",
+               "code_only": bool(code_only), "generated_at": datetime.now(timezone.utc).isoformat(),
                **fingerprint, "wiki": "graphify-out/wiki/index.md"}
     temp = manifest.with_suffix(".tmp")
     temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -94,7 +115,7 @@ def full_extract(project, *, runner, timeout=900):
     return Outcome(True, False, "Graphify full extraction and wiki are fresh.")
 
 
-def freshness(project):
+def freshness(project, *, code_only=None):
     """Treat absent, malformed, incomplete or changed provenance as stale."""
     manifest = Path(project) / MANIFEST
     if not manifest.is_file():
@@ -103,7 +124,8 @@ def freshness(project):
         saved = json.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         return Outcome(False, True, f"Graphify full manifest is unreadable: {error}. Use LSP + grep until it is fresh.")
-    current = _fingerprint(project)
+    effective_code_only = _is_code_only_mode(project, saved, explicit=code_only)
+    current = _fingerprint(project, code_only=effective_code_only)
     if saved.get("status") != "fresh" or saved.get("inputs") != current["inputs"]:
         return Outcome(False, True, "Graphify full inputs changed. Use LSP + grep until it is fresh.")
     if saved.get("configs") != current["configs"] or saved.get("runtime") != current["runtime"]:
@@ -185,31 +207,31 @@ def _score_node(node, term_low):
     return None
 
 
-def _query_graph(project, term, limit=20):
-    graph_path = Path(project) / GRAPH_FILE
+def _query_graph(project, term, limit=20, *, allow_stale=False):
+    root = Path(project)
+    fresh_out = freshness(root)
+    manifest_exists = (root / MANIFEST).is_file()
+    graph_path = root / GRAPH_FILE
     data = _read_json_safe(graph_path)
     if data is None:
         return {
-            "ok": False,
-            "query": term,
-            "matches": [],
-            "edges": [],
+            "ok": False, "fresh": False, "stale": True, "query": term,
+            "matches": [], "edges": [],
             "error": f"Graph file missing or unreadable: {GRAPH_FILE}",
         }
-    term_low = term.lower()
-    nodes = [n for n in (data.get("nodes") or []) if isinstance(n, dict)]
-    scored = []
-    for node in nodes:
-        rank = _score_node(node, term_low)
-        if rank is not None:
-            scored.append((rank, node))
-    scored.sort(key=lambda item: (-item[0][0], item[0][1].lower(), str(item[1].get("id") or "")))
+    if not fresh_out.ok:
+        _log(f"stale_warning: {fresh_out.message}")
+        if manifest_exists and not allow_stale:
+            return {
+                "ok": False, "fresh": False, "stale": True, "query": term,
+                "matches": [], "edges": [],
+                "error": f"Stale graph refused: {fresh_out.message}",
+            }
+    scored = _rank_graph_nodes(data, term.lower())
     top_nodes = [
         {
-            "id": n.get("id"),
-            "label": n.get("label"),
-            "source_file": n.get("source_file"),
-            "source_location": n.get("source_location"),
+            "id": n.get("id"), "label": n.get("label"),
+            "source_file": n.get("source_file"), "source_location": n.get("source_location"),
             "community_name": n.get("community_name"),
         }
         for _, n in scored[:limit]
@@ -221,11 +243,28 @@ def _query_graph(project, term, limit=20):
         for e in raw_edges
         if isinstance(e, dict) and (e.get("source") in matched_ids or e.get("target") in matched_ids)
     ][: limit * 2]
-    return {"ok": True, "query": term, "total_matches": len(scored), "matches": top_nodes, "edges": edges}
+    res = {
+        "ok": True, "fresh": fresh_out.ok, "stale": fresh_out.stale,
+        "query": term, "total_matches": len(scored), "matches": top_nodes, "edges": edges,
+    }
+    if not fresh_out.ok:
+        res["stale_warning"] = fresh_out.message
+    return res
 
 
-def _cmd_freshness(project, as_json):
-    out = freshness(project)
+def _rank_graph_nodes(data, term_low):
+    nodes = [n for n in (data.get("nodes") or []) if isinstance(n, dict)]
+    scored = []
+    for node in nodes:
+        rank = _score_node(node, term_low)
+        if rank is not None:
+            scored.append((rank, node))
+    scored.sort(key=lambda item: (-item[0][0], item[0][1].lower(), str(item[1].get("id") or "")))
+    return scored
+
+
+def _cmd_freshness(project, as_json, *, code_only=False):
+    out = freshness(project, code_only=True if code_only else None)
     payload = {
         "ok": out.ok,
         "stale": out.stale,
@@ -251,14 +290,16 @@ def _cmd_status(project, as_json):
     return 0
 
 
-def _cmd_query(project, term, limit, as_json):
-    payload = _query_graph(project, term, limit=limit)
+def _cmd_query(project, term, limit, as_json, *, allow_stale=False):
+    payload = _query_graph(project, term, limit=limit, allow_stale=allow_stale)
     if as_json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0 if payload["ok"] else 1
     if not payload["ok"]:
         print(payload["error"], file=sys.stderr)
         return 1
+    if payload.get("stale_warning"):
+        print(f"Warning: {payload['stale_warning']}", file=sys.stderr)
     if not payload["matches"]:
         print(f"No matches for {term!r}.")
         return 0
@@ -278,13 +319,15 @@ def _build_parser():
         description="Verify TDQ Graphify provenance, inspect graph status, and query graph.json.",
         parents=[common],
     )
-    parser.set_defaults(project=None, json=False)
+    parser.set_defaults(project=None, json=False, code_only=False, allow_stale=False)
     sub = parser.add_subparsers(dest="command")
-    sub.add_parser("freshness", parents=[common], help="Check full-extract provenance freshness.")
+    fp = sub.add_parser("freshness", parents=[common], help="Check full-extract provenance freshness.")
+    fp.add_argument("--code-only", action="store_true", help="Check freshness against code suffixes only.")
     sub.add_parser("status", parents=[common], help="Inspect manifest, graph.json, and wiki status.")
     qp = sub.add_parser("query", parents=[common], help="Query nodes and edges in graphify-out/graph.json.")
     qp.add_argument("term", nargs="+", help="Search term or symbol fragment.")
     qp.add_argument("--limit", type=int, default=20, help="Maximum matched nodes to return.")
+    qp.add_argument("--allow-stale", action="store_true", help="Allow querying even when manifest is stale.")
     return parser
 
 
@@ -302,14 +345,14 @@ def main(argv=None) -> int:
     project = Path(args.project or os.environ.get("TDQ_PROJECT_DIR") or ".").resolve()
     _log(f"command={args.command} project={project}")
     if args.command == "freshness":
-        return _cmd_freshness(project, args.json)
+        return _cmd_freshness(project, args.json, code_only=args.code_only)
     if args.command == "status":
         return _cmd_status(project, args.json)
     term = " ".join(args.term).strip()
     if not term:
         print("Query term must be non-empty.", file=sys.stderr)
         return 2
-    return _cmd_query(project, term, max(1, args.limit), args.json)
+    return _cmd_query(project, term, max(1, args.limit), args.json, allow_stale=args.allow_stale)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+"""OS-level command sandboxing (macOS Seatbelt `sandbox-exec`, Linux `bwrap`).
+
+Allows broad read access while restricting writes strictly to declared
+workspace build/state directories and temporary directories, never touching
+`~/.tdq` or Chrome `--userDataDir` profiles. Always injects `TDQ_RTK=0`,
+`RTK_DISABLED=1`, and `TDQ_KHOI_TAO_NEN=0` into sandboxed child environments.
+
+Env: TDQ_LOG=0 silences ISO-8601 stderr diagnostics.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+
+import tdq_test_process  # noqa: E402
+import utf8_io  # noqa: E402,F401
+
+SANDBOX_ENV_OVERRIDES = {
+    "TDQ_RTK": "0",
+    "RTK_DISABLED": "1",
+    "TDQ_KHOI_TAO_NEN": "0",
+}
+_WORKSPACE_RW_REL = ("target", os.path.join("docs", "tdq"), ".pytest_cache")
+
+
+def _log(message: str) -> None:
+    """Emit one ISO-8601 diagnostic line to stderr unless TDQ_LOG=0."""
+    if os.environ.get("TDQ_LOG", "1") != "0":
+        stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        print(f"[{stamp}] tdq_sandbox: {message}", file=sys.stderr)
+
+
+def sandbox_env(base_env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Return a copy of `base_env` with RTK and background-init disabled."""
+    merged = dict(os.environ if base_env is None else base_env)
+    merged.update(SANDBOX_ENV_OVERRIDES)
+    return merged
+
+
+def _home_candidates(env: Mapping[str, str]) -> list[Path]:
+    homes: list[Path] = []
+    for key in ("HOME", "USERPROFILE"):
+        raw = str(env.get(key) or "").strip()
+        if raw:
+            homes.append(Path(raw).expanduser())
+    try:
+        homes.append(Path.home())
+    except RuntimeError:
+        pass
+    return _dedupe_resolved(homes)
+
+
+def _dedupe_resolved(paths: Sequence[Path]) -> list[Path]:
+    out: list[Path] = []
+    seen: set[str] = set()
+    for raw in paths:
+        for cand in (raw, Path(os.path.realpath(os.fspath(raw)))):
+            key = os.fspath(cand)
+            if key and key not in seen:
+                seen.add(key)
+                out.append(cand)
+    return out
+
+
+def _extract_user_data_args(extra_argv: Sequence[str]) -> list[Path]:
+    found: list[Path] = []
+    items = [str(a) for a in extra_argv]
+    for idx, arg in enumerate(items):
+        for prefix in ("--user-data-dir=", "--userDataDir="):
+            if arg.startswith(prefix):
+                val = arg[len(prefix):].strip()
+                if val:
+                    found.append(Path(val).expanduser())
+        if arg in ("--user-data-dir", "--userDataDir") and idx + 1 < len(items):
+            val = items[idx + 1].strip()
+            if val:
+                found.append(Path(val).expanduser())
+    return found
+
+
+def denied_write_paths(
+    env: Mapping[str, str] | None = None,
+    extra_argv: Sequence[str] = (),
+) -> list[Path]:
+    """Return paths that sandboxed processes must NEVER write to."""
+    active_env = os.environ if env is None else env
+    candidates: list[Path] = []
+    for home in _home_candidates(active_env):
+        candidates.extend([
+            home / ".tdq",
+            home / "Library" / "Application Support" / "Google" / "Chrome",
+            home / "Library" / "Application Support" / "Chromium",
+            home / ".config" / "google-chrome",
+            home / ".config" / "chromium",
+        ])
+    for key in ("CHROME_USER_DATA_DIR", "USER_DATA_DIR"):
+        raw = str(active_env.get(key) or "").strip()
+        if raw:
+            candidates.append(Path(raw).expanduser())
+    candidates.extend(_extract_user_data_args(extra_argv))
+    return _dedupe_resolved(candidates)
+
+
+def _is_under_any(path: Path, roots: Sequence[Path]) -> bool:
+    real_p = Path(os.path.realpath(os.fspath(path)))
+    for root in roots:
+        real_r = Path(os.path.realpath(os.fspath(root)))
+        if real_p == real_r or real_p.is_relative_to(real_r):
+            return True
+    return False
+
+
+def allowed_rw_paths(
+    workspace_root: str | os.PathLike[str],
+    extra_rw_dirs: Sequence[str | os.PathLike[str]] = (),
+    env: Mapping[str, str] | None = None,
+    extra_argv: Sequence[str] = (),
+) -> list[Path]:
+    """Return resolved RW paths excluding `~/.tdq` and Chrome profile roots."""
+    active_env = os.environ if env is None else env
+    ws = Path(workspace_root).resolve()
+    raw: list[Path] = [ws / rel for rel in _WORKSPACE_RW_REL]
+    for var in ("TMPDIR", "TMP", "TEMP", "TDQ_TEST_JOB_ROOT"):
+        val = str(active_env.get(var) or "").strip()
+        if val:
+            raw.append(Path(val))
+    if os.name != "nt":
+        raw.extend([Path("/private/tmp"), Path("/tmp"), Path("/private/var/folders")])
+    raw.extend(Path(p) for p in extra_rw_dirs)
+    denied = denied_write_paths(active_env, extra_argv=extra_argv)
+    filtered = [p for p in _dedupe_resolved(raw) if not _is_under_any(p, denied)]
+    return filtered
+
+
+def _sbpl_escape(path: Path) -> str:
+    text = os.fspath(path).replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{text}"'
+
+
+def build_seatbelt_profile(
+    workspace_root: str | os.PathLike[str],
+    extra_rw_dirs: Sequence[str | os.PathLike[str]] = (),
+    env: Mapping[str, str] | None = None,
+    extra_argv: Sequence[str] = (),
+) -> str:
+    """Build macOS Seatbelt SBPL profile allowing reads and scoped RW writes."""
+    rw_paths = allowed_rw_paths(workspace_root, extra_rw_dirs, env=env, extra_argv=extra_argv)
+    denied = denied_write_paths(env, extra_argv=extra_argv)
+    allow_rules = " ".join(f"(subpath {_sbpl_escape(p)})" for p in rw_paths)
+    deny_rules = " ".join(f"(subpath {_sbpl_escape(p)})" for p in denied)
+    lines = [
+        "(version 1)",
+        "(allow default)",
+        "(deny file-write*)",
+        '(allow file-write* (literal "/dev/null") (literal "/dev/zero") '
+        '(literal "/dev/dtracehelper") (literal "/dev/tty") (regex #"^/dev/fd/"))',
+    ]
+    if allow_rules:
+        lines.append(f"(allow file-write* {allow_rules})")
+    if deny_rules:
+        lines.append(f"(deny file-write* {deny_rules})")
+    return "\n".join(lines)
+
+
+def build_bwrap_command(
+    argv: Sequence[str],
+    workspace_root: str | os.PathLike[str],
+    extra_rw_dirs: Sequence[str | os.PathLike[str]] = (),
+    env: Mapping[str, str] | None = None,
+) -> list[str]:
+    """Build Linux bubblewrap command mounting `/` RO and binding scoped RW dirs."""
+    bwrap_bin = shutil.which("bwrap") or "bwrap"
+    cmd = [bwrap_bin, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
+    for rw in allowed_rw_paths(workspace_root, extra_rw_dirs, env=env, extra_argv=argv):
+        if rw.exists():
+            cmd.extend(["--bind", os.fspath(rw), os.fspath(rw)])
+    for denied in denied_write_paths(env, extra_argv=argv):
+        if denied.is_dir():
+            cmd.extend(["--ro-bind", os.fspath(denied), os.fspath(denied)])
+    cmd.append("--")
+    cmd.extend(os.fspath(a) for a in argv)
+    return cmd
+
+
+def detect_sandbox_backend() -> tuple[str, str] | tuple[None, None]:
+    """Detect `(backend_name, executable_path)` for the active host OS."""
+    if sys.platform == "darwin":
+        sb = shutil.which("sandbox-exec") or ("/usr/bin/sandbox-exec" if os.path.isfile("/usr/bin/sandbox-exec") else None)
+        return ("sandbox-exec", sb) if sb else (None, None)
+    if sys.platform.startswith("linux"):
+        bw = shutil.which("bwrap")
+        return ("bwrap", bw) if bw else (None, None)
+    return None, None
+
+
+def wrap_sandbox_command(
+    argv: Sequence[str],
+    workspace_root: str | os.PathLike[str],
+    extra_rw_dirs: Sequence[str | os.PathLike[str]] = (),
+    env: Mapping[str, str] | None = None,
+    *,
+    require_sandbox: bool = False,
+) -> tuple[list[str], dict[str, str], str]:
+    """Wrap `argv` with OS sandbox + sanitized child env; return `(cmd, env, backend)`."""
+    if not argv:
+        raise ValueError("argv must not be empty")
+    child_env = sandbox_env(env)
+    cmd_strs = [os.fspath(a) for a in argv]
+    backend, exe = detect_sandbox_backend()
+    if backend == "sandbox-exec" and exe:
+        profile = build_seatbelt_profile(
+            workspace_root, extra_rw_dirs=extra_rw_dirs, env=child_env, extra_argv=cmd_strs
+        )
+        return [exe, "-p", profile, *cmd_strs], child_env, "sandbox-exec"
+    if backend == "bwrap" and exe:
+        return build_bwrap_command(cmd_strs, workspace_root, extra_rw_dirs=extra_rw_dirs, env=child_env), child_env, "bwrap"
+    if require_sandbox:
+        raise RuntimeError(f"OS sandbox backend unavailable on platform {sys.platform}")
+    _log(f"sandbox backend unavailable on {sys.platform}; executing with env isolation only")
+    return cmd_strs, child_env, "none"
+
+
+def _filter_sandbox_stderr(stderr_text: str) -> str:
+    lines = [
+        ln for ln in stderr_text.splitlines(keepends=True)
+        if not ln.startswith(("sandbox-exec:", "bwrap:"))
+    ]
+    return "".join(lines)
+
+
+def run_sandboxed(
+    argv: Sequence[str],
+    workspace_root: str | os.PathLike[str],
+    *,
+    extra_rw_dirs: Sequence[str | os.PathLike[str]] = (),
+    timeout_seconds: float = 120.0,
+    env: Mapping[str, str] | None = None,
+    require_sandbox: bool = False,
+) -> dict[str, Any]:
+    """Execute `argv` inside the OS sandbox under OwnedProcessJob PGID ownership."""
+    wrapped, child_env, backend = wrap_sandbox_command(
+        argv, workspace_root, extra_rw_dirs=extra_rw_dirs, env=env, require_sandbox=require_sandbox
+    )
+    _log(f"running backend={backend} workspace={workspace_root}")
+    with tdq_test_process.OwnedProcessJob(
+        workspace_root,
+        timeout_seconds=timeout_seconds,
+        idle_timeout_seconds=min(90.0, timeout_seconds),
+        env=child_env,
+    ) as job:
+        proc = job.run(wrapped, phase="sandbox")
+    clean_err = _filter_sandbox_stderr(proc.get("stderr", ""))
+    exit_code = 124 if proc.get("timed_out") else proc.get("exit_code")
+    ok = exit_code == 0 and not proc.get("timed_out") and proc.get("cleanup_complete")
+    return {
+        "ok": bool(ok),
+        "exit_code": exit_code if exit_code is not None else 1,
+        "backend": backend,
+        "stdout": proc.get("stdout", ""),
+        "stderr": clean_err,
+        "timed_out": bool(proc.get("timed_out")),
+        "cleanup_complete": bool(proc.get("cleanup_complete")),
+    }
+
+
+def _parse_cli_args(argv: Sequence[str]) -> tuple[dict[str, Any], list[str], int]:
+    opts: dict[str, Any] = {
+        "workspace": os.getcwd(), "rw": [], "timeout": 120.0,
+        "require_sandbox": False, "json": False,
+    }
+    i = 0
+    items = list(argv)
+    while i < len(items):
+        arg = items[i]
+        if arg == "--":
+            return opts, items[i + 1:], -1
+        if arg in ("-h", "--help"):
+            print("Usage: tdq_sandbox.py [--workspace DIR] [--rw DIR] [--timeout SEC] [--require-sandbox] [--json] -- <cmd...>")
+            return opts, [], 0
+        if arg == "--json":
+            opts["json"] = True
+        elif arg == "--require-sandbox":
+            opts["require_sandbox"] = True
+        elif arg in ("--workspace", "--rw", "--timeout") and i + 1 < len(items):
+            val = items[i + 1]
+            if arg == "--workspace":
+                opts["workspace"] = val
+            elif arg == "--rw":
+                opts["rw"].append(val)
+            else:
+                opts["timeout"] = float(val)
+            i += 1
+        elif arg.startswith("-"):
+            print(f"Unknown option: {arg}", file=sys.stderr)
+            return opts, [], 2
+        else:
+            return opts, items[i:], -1
+        i += 1
+    return opts, [], -1
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entrypoint for executing commands inside the OS sandbox."""
+    import json
+    raw = sys.argv[1:] if argv is None else argv
+    try:
+        opts, cmd, rc = _parse_cli_args(raw)
+    except ValueError as exc:
+        print(f"Invalid argument: {exc}", file=sys.stderr)
+        return 2
+    if rc >= 0:
+        return rc
+    if not cmd:
+        print("Missing command to run inside sandbox.", file=sys.stderr)
+        return 2
+    try:
+        res = run_sandboxed(
+            cmd, opts["workspace"], extra_rw_dirs=opts["rw"],
+            timeout_seconds=opts["timeout"], require_sandbox=opts["require_sandbox"],
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"Sandbox execution failed: {exc}", file=sys.stderr)
+        return 1
+    if opts["json"]:
+        print(json.dumps(res, ensure_ascii=False))
+    else:
+        if res["stdout"]:
+            sys.stdout.write(res["stdout"])
+        if res["stderr"]:
+            sys.stderr.write(res["stderr"])
+    return 0 if res["ok"] else int(res["exit_code"] or 1)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

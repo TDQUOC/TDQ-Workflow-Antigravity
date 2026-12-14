@@ -320,8 +320,22 @@ main() {
     node "$probe_script" --json >/dev/null
   fi
 
+  local py_bin=""
+  py_bin="$(command -v python3 || command -v python || true)"
+
+  local install_script="$repo_root/install.py"
   local plugin_dir="$repo_root/plugins/tdq-workflow-agy"
-  if command -v agy >/dev/null 2>&1 && [[ -d "$plugin_dir" ]]; then
+  if [[ -f "$install_script" && -d "$plugin_dir" ]]; then
+    if is_dry; then
+      log_info "[dry-run] Would run python3 -X utf8 \"$install_script\" --src \"$plugin_dir\" --skip-rtk --skip-caveman"
+    else
+      if [[ -z "$py_bin" ]]; then
+        printf 'No usable Python 3 interpreter found after bootstrap.\n' >&2
+        exit 1
+      fi
+      "$py_bin" -X utf8 "$install_script" --src "$plugin_dir" --skip-rtk --skip-caveman
+    fi
+  elif command -v agy >/dev/null 2>&1 && [[ -d "$plugin_dir" ]]; then
     if is_dry; then
       log_info "[dry-run] Would run agy plugin install \"$plugin_dir\" && agy plugin enable tdq-workflow-agy"
     else
@@ -341,8 +355,6 @@ main() {
     return 0
   fi
 
-  local py_bin
-  py_bin="$(command -v python3 || command -v python || true)"
   if [[ -z "$py_bin" ]]; then
     printf 'No usable Python 3 interpreter found after bootstrap.\n' >&2
     exit 1

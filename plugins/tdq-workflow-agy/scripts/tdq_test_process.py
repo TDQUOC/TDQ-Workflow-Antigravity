@@ -6,6 +6,8 @@ uses a new process group; children that deliberately leave it are unsupported.
 Load this module as a pytest plugin to isolate xdist worker homes as well.
 Logs contain lifecycle metadata only; TDQ_LOG=0 disables them.
 """
+from __future__ import annotations
+
 import ctypes
 from ctypes import wintypes
 from datetime import datetime, timezone
@@ -13,11 +15,13 @@ import json
 import math
 import os
 from pathlib import Path
+import shlex
 import signal
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 
 _BOOTSTRAP = (
@@ -169,6 +173,204 @@ class _WindowsJob:
             self.handle = None
 
 
+_EXEMPT_COMMS = frozenset({
+    "cargo", "rustc", "ld", "lld", "ld.lld", "rust-lld",
+    "gcc", "g++", "clang", "clang++", "cc", "cc1", "cc1plus",
+    "pytest", "py.test", "node", "tsc",
+})
+_WRAPPER_COMMS = frozenset({"rtk", "env", "uv", "npx", "nice", "nohup", "timeout"})
+
+
+def _parse_ps_cpu_seconds(raw: str) -> float:
+    text = raw.strip()
+    if not text:
+        return 0.0
+    days = 0
+    if "-" in text:
+        d_part, text = text.split("-", 1)
+        try:
+            days = int(d_part)
+        except ValueError:
+            return 0.0
+    parts = text.split(":")
+    try:
+        if len(parts) == 3:
+            return days * 86400 + int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
+        if len(parts) == 2:
+            return days * 86400 + int(parts[0]) * 60 + float(parts[1])
+        return float(parts[0])
+    except ValueError:
+        return 0.0
+
+
+def _posix_ps_snapshot() -> list[dict]:
+    try:
+        out = subprocess.check_output(
+            ["ps", "-eo", "pid=,pgid=,ppid=,time=,comm="],
+            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            text=True, encoding="utf-8", errors="replace", timeout=3,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    rows = []
+    for line in out.splitlines():
+        parts = line.split(None, 4)
+        if len(parts) < 5:
+            continue
+        try:
+            rows.append({
+                "pid": int(parts[0]), "pgid": int(parts[1]), "ppid": int(parts[2]),
+                "cpu": _parse_ps_cpu_seconds(parts[3]), "comm": parts[4].strip(),
+            })
+        except ValueError:
+            continue
+    return rows
+
+
+def _posix_pid_args(pids: set[int]) -> dict[int, str]:
+    if not pids:
+        return {}
+    pid_arg = ",".join(str(p) for p in sorted(pids))
+    try:
+        out = subprocess.check_output(
+            ["ps", "-p", pid_arg, "-o", "pid=,args="],
+            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            text=True, encoding="utf-8", errors="replace", timeout=3,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    result = {}
+    for line in out.splitlines():
+        parts = line.split(None, 1)
+        if len(parts) == 2 and parts[0].isdigit():
+            result[int(parts[0])] = parts[1].strip()
+    return result
+
+
+def _collect_tree_pids(rows: list[dict], root_pid: int | None, root_pgid: int | None) -> set[int]:
+    pids: set[int] = set()
+    if root_pid is not None:
+        pids.add(root_pid)
+    for row in rows:
+        if root_pgid is not None and row["pgid"] == root_pgid:
+            pids.add(row["pid"])
+    changed = True
+    while changed:
+        changed = False
+        for row in rows:
+            if row["ppid"] in pids and row["pid"] not in pids:
+                pids.add(row["pid"])
+                changed = True
+    return pids
+
+
+def _norm_cmd_token(token: str) -> str:
+    base = os.path.basename(token.strip()).lower()
+    return base[:-4] if base.endswith(".exe") else base
+
+
+def _has_exempt_process(tree_rows: list[dict], pid_args: dict[int, str]) -> bool:
+    for row in tree_rows:
+        comm_base = _norm_cmd_token(row["comm"])
+        if comm_base in _EXEMPT_COMMS:
+            return True
+        raw_args = pid_args.get(row["pid"], "")
+        if not raw_args:
+            continue
+        try:
+            tokens = shlex.split(raw_args)
+        except ValueError:
+            tokens = raw_args.split()
+        scan_all = comm_base in _WRAPPER_COMMS or any(_norm_cmd_token(t) == "rtk" for t in tokens[:3])
+        for idx, tok in enumerate(tokens[:12]):
+            if not scan_all and idx > 0 and tok in ("-c", "-e"):
+                break
+            if _norm_cmd_token(tok) in _EXEMPT_COMMS:
+                return True
+    return False
+
+
+def _find_token_pids(run_token: str | None) -> set[int]:
+    if os.name == "nt" or not run_token:
+        return set()
+    marker = f"TDQ_RUN_TOKEN={run_token}"
+    self_pid = os.getpid()
+    if os.path.isdir("/proc"):
+        return _find_token_pids_proc(marker.encode("utf-8"), self_pid)
+    return _find_token_pids_ps(marker, self_pid)
+
+
+def _find_token_pids_proc(marker_bytes: bytes, self_pid: int) -> set[int]:
+    found: set[int] = set()
+    for name in os.listdir("/proc"):
+        if not name.isdigit() or int(name) == self_pid:
+            continue
+        try:
+            raw = Path("/proc", name, "environ").read_bytes()
+        except OSError:
+            continue
+        if marker_bytes in raw.split(b"\x00"):
+            found.add(int(name))
+    return found
+
+
+def _token_matches_line(text: str, marker: str) -> bool:
+    idx = text.find(marker)
+    while idx != -1:
+        before_ok = idx == 0 or text[idx - 1].isspace()
+        after_pos = idx + len(marker)
+        after_ok = after_pos == len(text) or text[after_pos].isspace()
+        if before_ok and after_ok:
+            return True
+        idx = text.find(marker, idx + 1)
+    return False
+
+
+def _find_token_pids_ps(marker: str, self_pid: int) -> set[int]:
+    try:
+        out = subprocess.check_output(
+            ["ps", "eww", "-ax", "-o", "pid=,command="],
+            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            text=True, encoding="utf-8", errors="replace", timeout=3,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    found: set[int] = set()
+    for line in out.splitlines():
+        parts = line.split(None, 1)
+        if len(parts) >= 2 and parts[0].isdigit():
+            pid = int(parts[0])
+            if pid != self_pid and _token_matches_line(parts[1], marker):
+                found.add(pid)
+    return found
+
+
+def _sweep_posix_pids(pids: set[int], deadline: float) -> bool:
+    for pid in sorted(pids):
+        if pid == os.getpid():
+            continue
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    while time.monotonic() < deadline:
+        alive = False
+        for pid in pids:
+            if pid == os.getpid():
+                continue
+            try:
+                os.kill(pid, 0)
+                alive = True
+            except ProcessLookupError:
+                continue
+            except PermissionError:
+                alive = True
+        if not alive:
+            return True
+        time.sleep(0.01)
+    return False
+
+
 class _PosixGroup:
     mechanism = "posix-process-group"
 
@@ -206,22 +408,31 @@ class _PosixGroup:
 class OwnedProcessJob:
     """Own a process tree with bounded cleanup while preserving caller env."""
 
-    def __init__(self, repo, *, timeout_seconds=1800, env=None,
+    def __init__(self, repo, *, timeout_seconds=1800, idle_timeout_seconds=90,
+                 compile_exemption_seconds=300, env=None,
                  temp_parent=None, cancel_event=None):
         if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be finite and positive")
+        if idle_timeout_seconds is not None and (
+                not math.isfinite(idle_timeout_seconds) or idle_timeout_seconds <= 0):
+            raise ValueError("idle_timeout_seconds must be finite and positive")
+        if not math.isfinite(compile_exemption_seconds) or compile_exemption_seconds <= 0:
+            raise ValueError("compile_exemption_seconds must be finite and positive")
         self.repo = Path(repo).resolve(strict=True)
         if not self.repo.is_dir():
             raise ValueError("repo must be a directory")
         self.original_env = dict(os.environ)
         self.env = {**self.original_env, **(env or {})}
         self.timeout_seconds = timeout_seconds
+        self.idle_timeout_seconds = idle_timeout_seconds
+        self.compile_exemption_seconds = compile_exemption_seconds
         self.cancel_event = cancel_event
         self.temp_parent = temp_parent
         self.root = None
         self.deadline = None
         self._temporary = None
         self._sequence = 0
+        self._active_run = None
 
     def __enter__(self):
         self.deadline = time.monotonic() + self.timeout_seconds
@@ -267,9 +478,66 @@ class OwnedProcessJob:
             return "timeout"
         return None
 
+    def _output_bytes(self) -> int:
+        active = self._active_run
+        if not active:
+            return 0
+        total = 0
+        for key in ("out", "err"):
+            path = active.get(key)
+            if path is not None:
+                try:
+                    total += path.stat().st_size
+                except OSError:
+                    pass
+        return total
+
+    def _check_idle_exemption(self, child, prev_cpu: float | None) -> tuple[bool, float | None]:
+        if os.name == "nt":
+            owner = (self._active_run or {}).get("owner")
+            if owner is not None and getattr(owner, "handle", None):
+                acc = _Accounting()
+                if owner.api.QueryInformationJobObject(owner.handle, 1, ctypes.byref(acc), ctypes.sizeof(acc), None):
+                    cpu_total = float(acc.user_time + acc.kernel_time)
+                    return (prev_cpu is not None and cpu_total > prev_cpu), cpu_total
+            return False, prev_cpu
+        rows = _posix_ps_snapshot()
+        root_row = next((r for r in rows if r["pid"] == child.pid), None)
+        root_pgid = root_row["pgid"] if root_row else child.pid
+        tree_pids = _collect_tree_pids(rows, child.pid, root_pgid)
+        tree_pids |= _find_token_pids((self._active_run or {}).get("token"))
+        tree_rows = [r for r in rows if r["pid"] in tree_pids]
+        curr_cpu = sum(r["cpu"] for r in tree_rows)
+        cpu_active = prev_cpu is not None and curr_cpu > prev_cpu
+        pid_args = _posix_pid_args(tree_pids)
+        return (_has_exempt_process(tree_rows, pid_args) or cpu_active), curr_cpu
+
+    def _idle_tick(self, child, state: dict) -> str | None:
+        idle_limit = self.idle_timeout_seconds
+        if idle_limit is None:
+            return None
+        now = time.monotonic()
+        cur_bytes = self._output_bytes()
+        if cur_bytes != state["bytes"]:
+            state["bytes"], state["active"] = cur_bytes, now
+            return None
+        if now - state["sample"] >= min(1.0, idle_limit * 0.4):
+            _, state["cpu"] = self._check_idle_exemption(child, state["cpu"])
+            state["sample"] = now
+        if now - state["active"] >= idle_limit and now >= state["exempt_until"]:
+            exempt, state["cpu"] = self._check_idle_exemption(child, state["cpu"])
+            if exempt:
+                state["exempt_until"] = now + self.compile_exemption_seconds
+                state["active"] = now
+                return None
+            return "idle-timeout"
+        return None
+
     def _wait(self, child):
+        now = time.monotonic()
+        state = {"bytes": self._output_bytes(), "active": now, "sample": now, "exempt_until": 0.0, "cpu": None}
         while True:
-            reason = self._interruption()
+            reason = self._interruption() or self._idle_tick(child, state)
             if reason:
                 return None, reason
             try:
@@ -279,12 +547,15 @@ class OwnedProcessJob:
             except KeyboardInterrupt:
                 return None, "cancelled"
 
-    def _launch(self, argv, owner, stdout, stderr):
+    def _launch(self, argv, owner, stdout, stderr, run_token=None):
         options = {"start_new_session": True} if os.name != "nt" else {
             "creationflags": subprocess.CREATE_NO_WINDOW}
+        spawn_env = dict(self.env)
+        if run_token:
+            spawn_env["TDQ_RUN_TOKEN"] = run_token
         child = subprocess.Popen(
             [sys.executable, "-I", "-S", "-c", _BOOTSTRAP],
-            cwd=self.repo, env=self.env, stdin=subprocess.PIPE,
+            cwd=self.repo, env=spawn_env, stdin=subprocess.PIPE,
             stdout=stdout, stderr=stderr, **options)
         try:
             owner.assign(child)
@@ -298,10 +569,14 @@ class OwnedProcessJob:
             raise
 
     @staticmethod
-    def _cleanup(owner, child):
+    def _cleanup(owner, child, *, run_token=None):
         started = time.monotonic()
         deadline = started + 5
         complete = True
+        pre_pids: set[int] = set()
+        if os.name != "nt" and run_token and child is not None:
+            rows = _posix_ps_snapshot()
+            pre_pids = _collect_tree_pids(rows, child.pid, getattr(owner, "pid", None)) | _find_token_pids(run_token)
         try:
             if owner is not None:
                 complete = owner.stop(deadline=deadline)
@@ -309,6 +584,10 @@ class OwnedProcessJob:
                 child.wait(timeout=max(0, deadline - time.monotonic()))
             if isinstance(owner, _PosixGroup):
                 complete = owner.verify(deadline=deadline) and complete
+            if os.name != "nt" and run_token:
+                post_pids = pre_pids | _find_token_pids(run_token)
+                if post_pids:
+                    complete = _sweep_posix_pids(post_pids, deadline=deadline) and complete
         except (OSError, subprocess.TimeoutExpired):
             complete = False
         finally:
@@ -316,14 +595,16 @@ class OwnedProcessJob:
                 owner.close()
         return complete, time.monotonic() - started
 
-    def _execute(self, argv, stdout, stderr):
+    def _execute(self, argv, stdout, stderr, out_path=None, err_path=None):
         owner = child = None
         exit_code = None
+        run_token = uuid.uuid4().hex
         reason = self._interruption()
         try:
             if reason is None:
                 owner = _WindowsJob() if os.name == "nt" else _PosixGroup()
-                child = self._launch(argv, owner, stdout, stderr)
+                self._active_run = {"token": run_token, "out": out_path, "err": err_path, "owner": owner}
+                child = self._launch(argv, owner, stdout, stderr, run_token=run_token)
                 exit_code, reason = self._wait(child)
         except KeyboardInterrupt:
             reason = "cancelled"
@@ -331,13 +612,17 @@ class OwnedProcessJob:
             reason = "launch-error"
         finally:
             self._cleanup_deadline = time.monotonic() + 5
-            complete, cleanup_seconds = self._cleanup(owner, child)
+            complete, cleanup_seconds = self._cleanup(owner, child, run_token=run_token)
+            self._active_run = None
         return {
             "exit_code": exit_code, "reason": reason,
-            "timed_out": reason == "timeout", "cancelled": reason == "cancelled",
+            "timed_out": reason in ("timeout", "idle-timeout"),
+            "idle_timed_out": reason == "idle-timeout",
+            "cancelled": reason == "cancelled",
             "cleanup_complete": complete, "cleanup_seconds": cleanup_seconds,
             "ownership": {"mechanism": owner.mechanism if owner else "not-started",
                           "root_pid": child.pid if child else None,
+                          "run_token": run_token,
                           "assignment_verified": child is not None,
                           "verified": child is not None and complete,
                           "cleanup_scope": "job-object" if os.name == "nt"
@@ -359,7 +644,7 @@ class OwnedProcessJob:
         out_path = self.root / f"{self._sequence}.out"
         err_path = self.root / f"{self._sequence}.err"
         with out_path.open("wb") as stdout, err_path.open("wb") as stderr:
-            result = self._execute(argv, stdout, stderr)
+            result = self._execute(argv, stdout, stderr, out_path=out_path, err_path=err_path)
         wall_seconds = time.monotonic() - started
         result.update({
             "schema_version": 1, "phase": phase,
@@ -377,10 +662,14 @@ class OwnedProcessJob:
 class IsolatedJob(OwnedProcessJob):
     """Layer private pytest homes onto the shared process ownership primitive."""
 
-    def __init__(self, repo, *, timeout_seconds=1800, env=None,
+    def __init__(self, repo, *, timeout_seconds=1800, idle_timeout_seconds=90,
+                 compile_exemption_seconds=300, env=None,
                  temp_parent=None, cancel_event=None):
-        super().__init__(repo, timeout_seconds=timeout_seconds, env=env,
-                         temp_parent=temp_parent, cancel_event=cancel_event)
+        super().__init__(repo, timeout_seconds=timeout_seconds,
+                         idle_timeout_seconds=idle_timeout_seconds,
+                         compile_exemption_seconds=compile_exemption_seconds,
+                         env=env, temp_parent=temp_parent,
+                         cancel_event=cancel_event)
         for key in ("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT",
                     "PYTEST_XDIST_TESTRUNUID", "PYTEST_CURRENT_TEST"):
             self.env.pop(key, None)
