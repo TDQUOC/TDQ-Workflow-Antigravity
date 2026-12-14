@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "request": "2026-12-13-2031-tdq-sdd-2-0",
+  "lane": "full",
+  "evidence_kind": "planned",
+  "revision": null,
+  "document_path": "docs/tdq/spec/2026-12-13-2031-tdq-sdd-2-0.md",
+  "document_digest": "e49a57f3838233c5d6f95581e51cd81e3b492fa0ecc4c9819233b5f5936759d5",
+  "candidate_path": "docs/tdq/artifacts/2026-12-13-2031-tdq-sdd-2-0/preview-drilldown.json",
+  "candidate_digest": "557fcad9b64e2bc73a615cccf7e05613b619479fd8e45215a2e133b391808f7e",
+  "artifact_path": "docs/tdq/spec/2026-12-13-2031-tdq-sdd-2-0-preview.html",
+  "artifact_digest": "35a8dd89bd40b911c56073902d3709ff20a4cefe7cae98d42bdfc266969c8d72",
+  "source_paths": [
+    "docs/kien-truc.md",
+    "docs/tdq/artifacts/2026-12-13-2031-tdq-sdd-2-0/preview-drilldown.json",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs",
+    "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+    "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+    "scripts/doc_lint.py",
+    "scripts/tdq_archify.py",
+    "skills/tdq-deep/references/interview.md",
+    "skills/tdq-plan/references/plan-template.md"
+  ],
+  "source_files": {
+    "docs/kien-truc.md": "cfb4584270c8be16aa3504adede19e3e223400978b8c0ad9c6c7312025dbb85f",
+    "docs/tdq/artifacts/2026-12-13-2031-tdq-sdd-2-0/preview-drilldown.json": "557fcad9b64e2bc73a615cccf7e05613b619479fd8e45215a2e133b391808f7e",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs": "54004392713adad9d0e6951dd4d3ceff0a7a726086c050d222a61b349b7bb8cd",
+    "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs": "c7466b701142061feb93e53853d3fd1b86729f327f586b0fed908cafefb5e183",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs": "e22bee616521eba8fb7f08b366ba78a26196261e1b41f482522e8ce0226fc792",
+    "hooks/rust/tdq-dispatch/src/events/stop_streak.rs": "6eaa48368ab58aa888d94c83b6eecdfe7f12e6ea814fa4b58d1b17081c0ae34c",
+    "scripts/doc_lint.py": "bbeb17c520d494b31ae3c1ffd14cf8847b0894cd5020a795b388ced036c922a1",
+    "scripts/tdq_archify.py": "b0ad2a2502f53200892a29e820e713ffd35f9d083420a8b45dd6315caf144eaf",
+    "skills/tdq-deep/references/interview.md": "72d88ec512a4a9c658be24bc6dff349f1226239b689a09b90802f52c33e428a0",
+    "skills/tdq-plan/references/plan-template.md": "52c8e4f44478bb331e475f8065fd8bfd40460b7cf03de66e42c3ce7d42b90a30"
+  },
+  "coverage": {},
+  "engine": "archify-portal",
+  "receipt": {
+    "ok": true,
+    "status": "pass",
+    "engine": "archify-portal",
+    "diagram_type": "drilldown"
+  }
+}

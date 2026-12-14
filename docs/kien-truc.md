@@ -1,6 +1,6 @@
-# Hồ sơ kiến trúc — TDQ Workflow (`AGY-Native v2.6.1`)
+# Hồ sơ kiến trúc — TDQ Workflow (`AGY-Native v2.7.0`)
 
-Trạng thái: **Đã chốt — kiến trúc AGY-Native v2.6.1** (cập nhật từ gốc 2026-08-15 lên thuần Antigravity v2.6.1 ngày 2026-12-13).
+Trạng thái: **Đã chốt — kiến trúc AGY-Native v2.7.0** (cập nhật từ gốc 2026-08-15 lên thuần Antigravity v2.7.0 ngày 2026-12-14).
 
 Nguồn sinh: cây thư mục repo · `plugins/tdq-workflow-agy/` · `hooks/rust/tdq-dispatch/` · `tdq-config.json`.
 
@@ -37,7 +37,7 @@ Mọi Spec trích dẫn mã `K-x` tại `§5` thay cho chép lại nguyên văn:
 
 ## Hub
 
-Các điểm nút liên kết nhiều nhất trong kiến trúc AGY-Native v2.6.1 — sửa các module này phải khai báo ở `Chạm:` và kiểm parity Rust/Python:
+Các điểm nút liên kết nhiều nhất trong kiến trúc AGY-Native v2.7.0 — sửa các module này phải khai báo ở `Chạm:` và kiểm parity Rust/Python:
 
 | # | Module / Ký hiệu | Vai trò trung tâm |
 |---|---|---|

@@ -1,0 +1,245 @@
+{
+  "schema_version": 1,
+  "schema_profile": "ba-preview",
+  "title": "Nâng cấp Hệ thống Đặc tả & Kế hoạch TDQ SDD 2.0 (P0 + P1 + P2) & Phỏng vấn Markdown Table",
+  "request": "2026-12-13-2031-tdq-sdd-2-0",
+  "evidence_kind": "planned",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "meta": {
+    "title": "Nâng cấp Hệ thống Đặc tả & Kế hoạch TDQ SDD 2.0 (P0 + P1 + P2) & Phỏng vấn Markdown Table",
+    "request": "2026-12-13-2031-tdq-sdd-2-0",
+    "schema_profile": "ba-preview",
+    "reusable_node_ids": [
+      "flow-overview",
+      "mod-hook-engine",
+      "mod-state-ledger",
+      "mod-linter-plan",
+      "mod-living-specs-archify",
+      "mod-rules-templates-packaging"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Kiến trúc TDQ SDD 2.0 (P0 + P1 + P2) & Phỏng vấn Markdown Table",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust (tdq-dispatch)",
+        "Python 3",
+        "Markdown Rules & Templates",
+        "Spec Ledger JSON",
+        "Living Delta Specs"
+      ],
+      "natural_explanation": {
+        "summary": "Đợt nâng cấp SDD 2.0 vá lỗi lệch nhãn mẫu và 4 lỗ hổng cưỡng chế (P0), chuyển hoàn toàn phỏng vấn sang bảng Markdown thuần không vỡ widget (P0.5), cắt 35% chữ lặp bằng Hiến chương K-1..Kn kèm EARS 5 mẫu và Sổ cái máy kiểm khóa Chạm: Fail-Closed (P1), và ra mắt kho Đặc tả hành vi sống + 3 hạt nhân + PBT + đo tỷ lệ tài liệu trên mã nguồn (P2).",
+        "what_goes_where": "Điều phối 5 cụm module chính trên một nhánh phát triển chia 3 mốc kiểm thử tăng dần P0 -> P1 -> P2, giữ nguyên 3 hook events / 5 entries và schema_version = 6.",
+        "why_it_exists": "Chấm dứt nghịch lý phình chữ (+151% Spec, +194% Plan) nhưng 14/15 yêu cầu lớn rớt kiểm định vòng 1, đồng thời loại bỏ lỗi vỡ thẻ widget phỏng vấn.",
+        "edge_cases": [
+          "Hash Plan chuẩn hóa bỏ qua [ ]/[~]/[x] và ## QC vòng N chống deadlock",
+          "Luồng quick và investigate được miễn trừ chính xác ở cổng chuyển pha",
+          "Tệp trong tests/ và docs/tdq/ miễn trừ ở khóa Chạm:, lối thoát qua lech add --kind scope"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Yêu cầu người dùng, Brief R21, Spec EARS 5 mẫu và Hiến chương docs/kien-truc.md"
+        ],
+        "outputs": [
+          "Sổ cái .tdq-runtime/spec-ledger-<slug>.json, rào khóa Rust O(1), kho Đặc tả sống docs/tdq/specs/ và bộ phát hành local v2.7.0 chờ duyệt"
+        ],
+        "side_effects": [
+          "Ghi biên nhận vào docs/tdq/.tdq-runtime/ và gộp delta nguyên tử vào docs/tdq/specs/<cap>.md"
+        ]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs", "line": 3355, "end_line": 3399 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs", "line": 2291, "end_line": 2316 }
+      ],
+      "reused_by": ["flow-overview"],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "1. Rules & Templates",
+            "col": 0,
+            "lane": "main",
+            "summary": "Chuyển 100% phỏng vấn sang Markdown Table, rút AGENTS/domain-deep/Spec/Plan, Hiến chương K-1..Kn và EARS 5 mẫu.",
+            "target_node_id": "mod-rules-templates-packaging"
+          },
+          {
+            "step_id": "st-2",
+            "label": "2. Linter & Plan",
+            "col": 1,
+            "lane": "main",
+            "summary": "Vá 6 parser Chạm:, mở rộng R14/R15/R16/R18/R20, hợp nhất parser Python trong Rust và sinh khung PBT.",
+            "target_node_id": "mod-linter-plan"
+          },
+          {
+            "step_id": "st-3",
+            "label": "3. State & Spec Ledger",
+            "col": 2,
+            "lane": "main",
+            "summary": "Khóa state set, mặc định --strict, sửa archify_bo_qua, sinh spec-ledger, thêm tdq verify và tdq finish --pre-qc.",
+            "target_node_id": "mod-state-ledger"
+          },
+          {
+            "step_id": "st-4",
+            "label": "4. Rust Hook Engine",
+            "col": 3,
+            "lane": "main",
+            "summary": "Phục hồi tick gates, đồng bộ spec_sha256, chống sửa lén Spec/Plan, khóa Chạm: Fail-Closed và sửa stop_streak.",
+            "target_node_id": "mod-hook-engine"
+          },
+          {
+            "step_id": "st-5",
+            "label": "5. Living Specs & Archify",
+            "col": 4,
+            "lane": "main",
+            "summary": "Ra mắt docs/tdq/specs/ + 3 hạt nhân, lệnh tdq spec sync, ổn định Archify planned và đo md_to_code_ratio.",
+            "target_node_id": "mod-living-specs-archify"
+          }
+        ],
+        "edges": [
+          { "from": "st-1", "to": "st-2" },
+          { "from": "st-2", "to": "st-3" },
+          { "from": "st-3", "to": "st-4" },
+          { "from": "st-4", "to": "st-5" }
+        ]
+      }
+    },
+    "mod-rules-templates-packaging": {
+      "node_id": "mod-rules-templates-packaging",
+      "title": "Rules, Skills, Templates & 6-Surface Sync",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": ["Markdown", "JSON", "Python 3"],
+      "natural_explanation": {
+        "summary": "Đổi mặc định interview.question_ui_mode sang markdown_table (bỏ hẳn interview HTML widget), khử 6 mâu thuẫn C2..C7, rút AGENTS.md <= 2,150 B và domain-deep-workflow.md <= 2,200 B, thêm quick-template.md, tách Hiến chương K-1..Kn và rút spec-template.md & plan-template.md về <= 2,500 token kèm đồng bộ 6 bề mặt.",
+        "what_goes_where": "plugins/tdq-workflow-agy/rules/, skills/tdq-{deep,spec,plan,qc-report}/, docs/kien-truc.md, tdq-config.json và tools/build_agy_plugin.py.",
+        "why_it_exists": "Xóa bỏ hoàn toàn lỗi vỡ widget phỏng vấn, cắt 35% chữ lặp và khôi phục khoảng thở cho trần ngân sách prompt.",
+        "edge_cases": ["Giữ 0 drift LF trên 6 bề mặt và vượt qua tdq_meta_gate.py + agy plugin validate --strict"]
+      },
+      "io_contract": {
+        "inputs": ["Quy chuẩn phỏng vấn thuần bảng Markdown và Hiến chương K-1..Kn"],
+        "outputs": ["Bộ quy tắc, mẫu tài liệu gọn và gói plugin 0 drift"]
+      },
+      "sources": [
+        { "path": "skills/tdq-plan/references/plan-template.md", "line": 50, "end_line": 75 },
+        { "path": "skills/tdq-deep/references/interview.md", "line": 36, "end_line": 56 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "mod-linter-plan": {
+      "node_id": "mod-linter-plan",
+      "title": "Doc Linter, Plan Engine & PBT Scaffold",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": ["Rust", "Python 3"],
+      "natural_explanation": {
+        "summary": "Sửa toàn bộ 6 parser nhận cả Chạm: lẫn Chạm / Sinh ra:, thống nhất R16/R18 (<= 3/100w) và đưa ranh giới kỹ thuật §1 sang Zone 2, mở rộng R15 EXT_CODE & R14 cấu trúc, kiểm EARS IF/WHILE trên A2/A4, kiểm §2b >= Chạm:, kiểm git diff vs Chạm: ở check_merge_gates, hợp nhất parser Python trong Rust và sinh khung PBT cho Oracle: Property.",
+        "what_goes_where": "hooks/rust/tdq-dispatch/src/cli/{doc_lint_cmd.rs,plan_cmd.rs,team_cmd.rs} và scripts/{doc_lint.py,tdq_plan_scaffold.py,tdq_team.py}.",
+        "why_it_exists": "Khôi phục kiểm chuẩn thật trên 100% đầu việc Plan và nối liền chuỗi Spec -> Plan -> Merge -> PBT.",
+        "edge_cases": ["Giữ tương thích ngược cho các Plan/Spec lịch sử trước mốc SDD 2.0"]
+      },
+      "io_contract": {
+        "inputs": ["Tài liệu Brief, Spec, Plan và git diff nhánh worker"],
+        "outputs": ["Kết quả lint đồng nhất Rust/Python, đồ thị wave sạch và stub PBT"]
+      },
+      "sources": [
+        { "path": "scripts/doc_lint.py", "line": 835, "end_line": 858 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs", "line": 260, "end_line": 275 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "mod-state-ledger": {
+      "node_id": "mod-state-ledger",
+      "title": "State Machine, Spec Ledger & Pre-QC CLI",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": ["Rust", "Python 3", "JSON"],
+      "natural_explanation": {
+        "summary": "Chặn ghi khóa chỉ-đọc qua tdq state set, bật mặc định --strict cho approve, vá lỗi kép archify_bo_qua (cong == report), khóa chuyển pha (miễn trừ quick/investigate), sinh .tdq-runtime/spec-ledger-<slug>.json, thêm lệnh tdq verify <M<k>|Q<n>> chạy lệnh đã khóa hash, thêm tdq finish --pre-qc, gắn full lint/--check-all vào approve và gỡ DELEGATE_EXIT=20 khỏi cmd_init.",
+        "what_goes_where": "hooks/rust/tdq-dispatch/src/cli/{state_cmd.rs,finish_cmd.rs,config_cmd.rs} (+ verify_cmd.rs) và scripts/{tdq_state.py,tdq_finish.py,tdq_config.py} (+ tdq_verify.py).",
+        "why_it_exists": "Đóng kín mọi lỗ hổng giả mạo trạng thái, chấm dứt đánh dấu [x] khống và chặn nhóm lỗi vệ sinh cơ học 64.3% trước QC.",
+        "edge_cases": ["Giữ schema_version = 6, hỗ trợ cờ miễn trừ --bo-qua-archify chính thống và lech add --kind scope"]
+      },
+      "io_contract": {
+        "inputs": ["Lệnh tdq state, approve, verify và finish --pre-qc"],
+        "outputs": ["state.json an toàn, sổ cái spec-ledger-<slug>.json có biên nhận exit 0 và repo sạch vệ sinh"]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs", "line": 2467, "end_line": 2503 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs", "line": 2614, "end_line": 2659 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "mod-hook-engine": {
+      "node_id": "mod-hook-engine",
+      "title": "Rust O(1) Hook Guard Engine",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": ["Rust"],
+      "natural_explanation": {
+        "summary": "Phục hồi check_tick_gates và record_edit_observations trong handle_edit_guard_v2, đồng bộ spec_sha256/plan_sha256 vào storage.rs, chặn sửa lén Spec/Plan đã duyệt (trừ đổi checkbox và thêm ## QC vòng N), bật rào Chạm: Fail-Closed trong implement (miễn tests/, docs/tdq/ và lech scope), và sửa stop_streak.rs chỉ đếm lượt hỏi đáp thật.",
+        "what_goes_where": "hooks/rust/tdq-dispatch/src/{storage.rs,events/pre_tool_use.rs,events/stop_streak.rs}.",
+        "why_it_exists": "Đưa cưỡng chế thật O(1) trở lại tầng hook Rust đang chạy thực tế mà không thêm bất kỳ hook event hay entry nào trong hooks.json.",
+        "edge_cases": ["Chuẩn hóa đường dẫn đa hệ điều hành (Windows/macOS) trước khi đối chiếu Chạm:"]
+      },
+      "io_contract": {
+        "inputs": ["Sự kiện PreToolUse và Stop kèm state.json và spec-ledger-<slug>.json"],
+        "outputs": ["Quyết định allow/deny O(1) p95 <= 15 ms và TurnMeta chính xác"]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs", "line": 3355, "end_line": 3399 },
+        { "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs", "line": 278, "end_line": 306 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "mod-living-specs-archify": {
+      "node_id": "mod-living-specs-archify",
+      "title": "Living Behavioral Specs, Archify & Telemetry",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": ["Rust", "Python 3", "Markdown"],
+      "natural_explanation": {
+        "summary": "Xây dựng kho đặc tả hành vi sống docs/tdq/specs/ kèm 3 đặc tả hạt nhân (interview, spec-plan-engine, qc-report), lệnh tdq spec sync gộp delta ADDED/MODIFIED/REMOVED và đề cử ADR lên docs/kien-truc.md, bảng truy vết M<k>->Diff->Test trong QC, sửa Archify --evidence-kind planned băm theo gốc module ổn định, và ghi md_to_code_ratio vào timing.jsonl.",
+        "what_goes_where": "docs/tdq/specs/, scripts/{tdq_archify.py,tdq_timing.py} (+ tdq_spec_sync.py) và hooks/rust/tdq-dispatch/src/cli/timing_cmd.rs (+ spec_cmd.rs).",
+        "why_it_exists": "Chuyển hệ thống từ Spec-First dùng một lần sang Spec-Anchored sống và đo lường tự động độ phình tài liệu trên mã nguồn.",
+        "edge_cases": ["Ghi nguyên tử temp+rename khi đồng bộ đặc tả sống và hỗ trợ --dry-run để chẩn đoán delta"]
+      },
+      "io_contract": {
+        "inputs": ["Spec đã hoàn tất, lech_spec đã duyệt và số liệu git diff"],
+        "outputs": ["Đặc tả sống docs/tdq/specs/<cap>.md, ứng viên ADR và chỉ số md_to_code_ratio"]
+      },
+      "sources": [
+        { "path": "scripts/tdq_archify.py", "line": 2233, "end_line": 2298 },
+        { "path": "docs/kien-truc.md", "line": 1, "end_line": 53 }
+      ],
+      "reused_by": ["flow-overview"]
+    }
+  }
+}
