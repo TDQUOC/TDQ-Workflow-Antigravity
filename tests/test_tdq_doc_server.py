@@ -14,7 +14,7 @@ from unittest import mock
 import pytest
 
 WORKTREE_DIR = Path(__file__).resolve().parent.parent
-PLUGIN_SCRIPTS_DIR = WORKTREE_DIR / "plugins" / "tdq-workflow-agy" / "scripts"
+PLUGIN_SCRIPTS_DIR = WORKTREE_DIR / "scripts"
 _added_plugin_scripts = str(PLUGIN_SCRIPTS_DIR) not in sys.path
 if _added_plugin_scripts:
     sys.path.insert(0, str(PLUGIN_SCRIPTS_DIR))
@@ -23,6 +23,12 @@ try:
 finally:
     if _added_plugin_scripts and str(PLUGIN_SCRIPTS_DIR) in sys.path:
         sys.path.remove(str(PLUGIN_SCRIPTS_DIR))
+
+
+@pytest.fixture(autouse=True)
+def _isolate_tailscale_probe_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Isolate on-disk Tailscale probe cache per test so mock probes never collide."""
+    monkeypatch.setenv("TDQ_TAILSCALE_CACHE_DIR", str(tmp_path / "_ts_cache"))
 
 
 def _http_request(
@@ -868,7 +874,9 @@ class TestBuildUrlsDaemonAndCli:
         assert cli_proc.returncode != 0
         assert cli_proc.stderr == ""
 
-    def test_server_status_detects_windows_path_mount_and_emits_proxy_hint(self, tmp_path: Path) -> None:
+    def test_server_status_detects_windows_path_mount_and_emits_proxy_hint(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from unittest import mock
 
         repo = _create_sample_repo(tmp_path / "win_ts_repo")
@@ -884,9 +892,9 @@ class TestBuildUrlsDaemonAndCli:
             },
         })
         proc = subprocess.CompletedProcess(["tailscale"], 0, stdout=serve_json, stderr="")
-        with mock.patch.object(tdq_doc_server, "_find_tailscale_exe", return_value="tailscale"), mock.patch.object(
-            tdq_doc_server, "_run_tailscale_cmd", return_value=proc
-        ):
+        with mock.patch("sys.platform", "win32"), mock.patch.object(
+            tdq_doc_server, "_find_tailscale_exe", return_value="tailscale"
+        ), mock.patch.object(tdq_doc_server, "_run_tailscale_cmd", return_value=proc):
             status = tdq_doc_server.server_status(repo)
         assert status["windows_path_mounts"] == [
             {
@@ -900,16 +908,80 @@ class TestBuildUrlsDaemonAndCli:
         assert "--prefix /vlog" in status["proxy_hint"]
 
         # Root '/' mount must NOT emit invalid '--prefix /'
+        monkeypatch.setenv("TDQ_TAILSCALE_CACHE_DIR", str(tmp_path / "_ts_cache_root"))
         root_json = json.dumps({
             "Web": {"box.ts.net:443": {"Handlers": {"/": {"Path": r"E:\Logs"}}}},
         })
         root_proc = subprocess.CompletedProcess(["tailscale"], 0, stdout=root_json, stderr="")
-        with mock.patch.object(tdq_doc_server, "_find_tailscale_exe", return_value="tailscale"), mock.patch.object(
-            tdq_doc_server, "_run_tailscale_cmd", return_value=root_proc
-        ):
+        with mock.patch("sys.platform", "win32"), mock.patch.object(
+            tdq_doc_server, "_find_tailscale_exe", return_value="tailscale"
+        ), mock.patch.object(tdq_doc_server, "_run_tailscale_cmd", return_value=root_proc):
             root_st = tdq_doc_server.server_status(repo)
         assert "--prefix" not in (root_st["proxy_hint"] or "")
         assert "--set-path / http://127.0.0.1:" in (root_st["proxy_hint"] or "")
+
+    def test_non_windows_never_probes_windows_tailscale_path_mounts(self, tmp_path: Path) -> None:
+        repo = _create_sample_repo(tmp_path / "non_win_repo")
+        for plat in ("darwin", "linux"):
+            with mock.patch("sys.platform", plat), mock.patch.dict(
+                os.environ, {"TDQ_PREVIEW_HOST": "127.0.0.1"}
+            ), mock.patch.object(
+                tdq_doc_server, "_find_tailscale_exe", side_effect=AssertionError("must not probe on macOS/Linux")
+            ), mock.patch.object(
+                tdq_doc_server, "_run_tailscale_cmd", side_effect=AssertionError("must not run tailscale")
+            ):
+                win_mounts = tdq_doc_server._detect_windows_tailscale_path_mounts()
+                assert win_mounts == []
+                st = tdq_doc_server.server_status(repo)
+                assert st["windows_path_mounts"] == []
+                assert st["proxy_hint"] is None
+
+    def test_tailscale_status_and_serve_probes_use_60s_ttl_cache(self, tmp_path: Path) -> None:
+        repo = _create_sample_repo(tmp_path / "ts_ttl_repo")
+        fake_ts = tmp_path / "tailscale"
+        fake_ts.write_text("#!/bin/sh\n", encoding="utf-8")
+        status_payload = json.dumps({
+            "BackendState": "Running",
+            "Self": {"TailscaleIPs": ["100.70.184.78"]},
+        })
+        serve_payload = json.dumps({
+            "TCP": {"443": {"HTTPS": True}},
+            "Web": {
+                "box.ts.net:443": {
+                    "Handlers": {"/docs": {"Proxy": "http://127.0.0.1:18470/docs"}}
+                }
+            },
+        })
+        calls: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            calls.append(list(cmd))
+            if len(cmd) >= 2 and cmd[1] == "status":
+                return subprocess.CompletedProcess(cmd, 0, stdout=status_payload, stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout=serve_payload, stderr="")
+
+        now_box = [1000.0]
+        with mock.patch.object(tdq_doc_server, "_find_tailscale_exe", return_value=str(fake_ts)), mock.patch(
+            "subprocess.run", side_effect=fake_run
+        ), mock.patch("time.time", side_effect=lambda: now_box[0]):
+            assert tdq_doc_server.resolve_preview_host(env={}) == {"host": "100.70.184.78", "source": "tailscale"}
+            assert tdq_doc_server.resolve_preview_host(env={}) == {"host": "100.70.184.78", "source": "tailscale"}
+            assert len(calls) == 1
+
+            urls1 = tdq_doc_server.build_doc_urls(
+                repo, ["docs/tdq/spec/preview.html"], ensure=False, base_url="http://127.0.0.1:18470"
+            )
+            urls2 = tdq_doc_server.build_doc_urls(
+                repo, ["docs/tdq/spec/preview.html"], ensure=False, base_url="http://127.0.0.1:18470"
+            )
+            assert urls1[0]["tailscale_url"] == "https://box.ts.net/docs/tdq/spec/preview.html"
+            assert urls2[0]["tailscale_url"] == urls1[0]["tailscale_url"]
+            assert len(calls) == 2
+
+            # Advance clock past 60s TTL -> refreshes
+            now_box[0] = 1061.0
+            assert tdq_doc_server.resolve_preview_host(env={}) == {"host": "100.70.184.78", "source": "tailscale"}
+            assert len(calls) == 3
 
     def test_rust_doc_cmd_prefix_no_reuse_status_and_url_parity(self, tmp_path: Path) -> None:
         rust_bin_name = (

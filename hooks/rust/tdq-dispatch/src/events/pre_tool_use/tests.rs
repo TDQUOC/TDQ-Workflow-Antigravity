@@ -2085,12 +2085,12 @@ fn test_worktree_rel_in_docs_and_selective_rtk_skip() {
         RouteOutcome::DelegatePython => panic!("worktree docs write should stay allow in Rust"),
     }
 
-    // Selective RTK skip: PowerShell aliases & short git subcommands skipped; diff/pytest rewritten
-    for skipped in ["git status", "git branch -a", "git add .", "git -C repo commit -m x", "ls", "dir", "gci", "sls foo a.py"] {
+    // Selective RTK skip: PowerShell aliases, short git subcommands & test runners skipped; diff/log rewritten
+    for skipped in ["git status", "git branch -a", "git add .", "git -C repo commit -m x", "ls", "dir", "gci", "sls foo a.py", "pytest tests/ -q", "cargo test --quiet"] {
         let parsed = ParsedCommand::parse(skipped);
         assert!(should_skip_rtk_rewrite(skipped, None, &parsed), "expected RTK skip for `{}`", skipped);
     }
-    for kept in ["git diff HEAD~1", "git log -n 5", "pytest tests/ -q", "cargo test --quiet"] {
+    for kept in ["git diff HEAD~1", "git log -n 5"] {
         let parsed = ParsedCommand::parse(kept);
         assert!(!should_skip_rtk_rewrite(kept, None, &parsed), "expected RTK rewrite for `{}`", kept);
     }
