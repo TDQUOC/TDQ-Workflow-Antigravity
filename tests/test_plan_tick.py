@@ -3,11 +3,16 @@
 Hàng rào chỉ đúng khi nó phân biệt được "plan đã động trong turn này" với
 "plan đứng yên". Nền của việc đó là `plan_tick_state` + `plan_sha`.
 """
+import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
+from pathlib import Path
 
-from helper import tdq_state, write_state, write_file
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from helper import ROOT, tdq_state, write_state, write_file
 
 PLAN_REL = os.path.join("docs", "tdq", "plan", "2026-08-12-0900-abc.md")
 
@@ -546,6 +551,121 @@ class QcEvidenceParserO04Test(unittest.TestCase):
         self.assertEqual(info["passed"], 0)
         self.assertEqual(info["pending"], 1)
         self.assertFalse(info["all_pass"])
+
+
+class ExternalWorktreeDisjointTickGuardTest(unittest.TestCase):
+    """T1.4 — workspace_root != state_root exempts disjoint [~] worktrees and blocks cross-file edits."""
+
+    _BIN_CACHE = None
+
+    @classmethod
+    def _ensure_rust_bin(cls):
+        if cls._BIN_CACHE is None:
+            toml = os.path.join(ROOT, "hooks", "rust", "tdq-dispatch", "Cargo.toml")
+            target_dir = os.environ.get("CARGO_TARGET_DIR") or os.path.join(ROOT, "hooks", "rust", "tdq-dispatch", "target")
+            exe = "tdq-dispatch.exe" if sys.platform == "win32" else "tdq-dispatch"
+            subprocess.run(
+                ["cargo", "build", "--manifest-path", toml, "--locked"],
+                cwd=ROOT,
+                env={**os.environ, "CARGO_TARGET_DIR": target_dir},
+                check=True,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            cls._BIN_CACHE = os.path.join(target_dir, "debug", exe)
+        return cls._BIN_CACHE
+
+    def _run_edit_guard(self, cwd, sid, target_file):
+        payload = {
+            "conversationId": sid,
+            "agent_type": "tdq-implementer",
+            "tool_name": "edit_file",
+            "tool_input": {"Path": str(target_file)},
+        }
+        proc = subprocess.run(
+            [self._ensure_rust_bin(), "PreToolUse", "--edit-guard"],
+            input=json.dumps(payload),
+            cwd=str(cwd),
+            env={**os.environ, "TDQ_LOG": "0"},
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return json.loads(proc.stdout)
+
+    def _setup_repo_and_worktrees(self, root, plan_text):
+        repo = root / "main_repo"
+        wt1 = root / "ext_wt" / "subagent-T1.1"
+        wt2 = root / "ext_wt" / "subagent-T1.2"
+        for d in (repo / "docs" / "tdq" / "spec", repo / "docs" / "tdq" / "plan",
+                  repo / "docs" / "tdq" / ".tdq-runtime", repo / ".git" / "worktrees" / "w1",
+                  repo / ".git" / "worktrees" / "w2", wt1 / "src", wt2 / "src"):
+            d.mkdir(parents=True, exist_ok=True)
+        slug = "2026-12-15-0330-wt-tick"
+        (repo / "docs" / "tdq" / "spec" / f"{slug}.md").write_text("# Spec\n", encoding="utf-8")
+        plan_rel = f"docs/tdq/plan/{slug}.md"
+        (repo / plan_rel).write_text(plan_text, encoding="utf-8")
+        (repo / "docs" / "tdq" / "state.json").write_text(json.dumps({
+            "schema_version": 6,
+            "active_request": slug,
+            "lane": "full",
+            "phase": "implement",
+            "work_kind": "build",
+            "implement_mode": "subagent",
+            "spec_approved": True,
+            "plan_approved": True,
+            "spec_file": f"docs/tdq/spec/{slug}.md",
+            "plan_file": plan_rel,
+        }), encoding="utf-8")
+        (wt1 / ".git").write_text(f"gitdir: {repo / '.git' / 'worktrees' / 'w1'}\n", encoding="utf-8")
+        (repo / ".git" / "worktrees" / "w1" / "commondir").write_text("../..\n", encoding="utf-8")
+        (wt2 / ".git").write_text(f"gitdir: {repo / '.git' / 'worktrees' / 'w2'}\n", encoding="utf-8")
+        (repo / ".git" / "worktrees" / "w2" / "commondir").write_text("../..\n", encoding="utf-8")
+        (repo / "docs" / "tdq" / ".tdq-runtime" / "sessions.json").write_text(json.dumps({
+            "sid-t1": {"role": "tdq-implementer", "task": "T1.1"},
+            "sid-t2": {"role": "tdq-implementer", "task": "T1.2"},
+        }), encoding="utf-8")
+        return repo, wt1, wt2
+
+    def test_disjoint_external_worktrees_allow_own_files_and_deny_cross_or_overlap(self):
+        disjoint_plan = (
+            "## P1\n"
+            "- [~] **T1.1** Worker 1 — Test: `echo ok`\n  - Chạm: `src/a.rs`\n"
+            "- [~] **T1.2** Worker 2 — Test: `echo ok`\n  - Chạm: `src/b.rs`\n"
+            "- [ ] **T1.3** Pending — Test: `echo ok`\n  - Chạm: `src/c.rs`\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, wt1, wt2 = self._setup_repo_and_worktrees(Path(tmp), disjoint_plan)
+            # Own files allowed despite doing_count == 2
+            d1 = self._run_edit_guard(wt1, "sid-t1", wt1 / "src" / "a.rs")
+            self.assertEqual(d1["decision"], "allow", d1)
+            d2 = self._run_edit_guard(wt2, "sid-t2", wt2 / "src" / "b.rs")
+            self.assertEqual(d2["decision"], "allow", d2)
+            # Cross-worker file edit denied
+            d_cross = self._run_edit_guard(wt1, "sid-t1", wt1 / "src" / "b.rs")
+            self.assertEqual(d_cross["decision"], "deny", d_cross)
+            # Pending task file denied
+            d_pending = self._run_edit_guard(wt1, "sid-t1", wt1 / "src" / "c.rs")
+            self.assertEqual(d_pending["decision"], "deny", d_pending)
+            # Same-repo main checkout still denies Multiple [~] tasks open
+            d_main = self._run_edit_guard(repo, "sid-main", repo / "src" / "a.rs")
+            self.assertEqual(d_main["decision"], "deny", d_main)
+            self.assertIn("Multiple [~]", d_main.get("reason", ""))
+
+        overlap_plan = (
+            "## P1\n"
+            "- [~] **T1.1** Worker 1 — Test: `echo ok`\n  - Chạm: `src/shared.rs`\n"
+            "- [~] **T1.2** Worker 2 — Test: `echo ok`\n  - Chạm: `src/shared.rs`\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp2:
+            _, wt1_ov, _ = self._setup_repo_and_worktrees(Path(tmp2), overlap_plan)
+            d_ov = self._run_edit_guard(wt1_ov, "sid-t1", wt1_ov / "src" / "shared.rs")
+            self.assertEqual(d_ov["decision"], "deny", d_ov)
+            self.assertIn("Multiple [~]", d_ov.get("reason", ""))
 
 
 if __name__ == "__main__":

@@ -250,6 +250,88 @@ class TestV280PhasesAndSandbox(unittest.TestCase):
             self.assertEqual(desc.get("canonical_hash_version"), 2)
             self.assertTrue(isinstance(desc.get("spec_ledger_sha256"), str) and len(desc["spec_ledger_sha256"]) == 64)
 
+    def test_sandbox_sccache_rw_env_fallback_and_worktree_target_isolation(self) -> None:
+        import io
+        from contextlib import redirect_stderr
+        import tdq_sandbox
+        import tdq_team
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proj = root / "repo"
+            wt1 = root / "wt1"
+            wt2 = root / "wt2"
+            scc_dir = root / "sccache_cache"
+            fake_bin = root / "fake_bin"
+            for d in (proj, wt1 / "target", wt2 / "target", scc_dir, fake_bin):
+                d.mkdir(parents=True, exist_ok=True)
+            exe_name = "sccache.exe" if sys.platform == "win32" else "sccache"
+            fake_sccache = fake_bin / exe_name
+            fake_sccache.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            if sys.platform != "win32":
+                fake_sccache.chmod(0o755)
+
+            # 1. collect_sandbox_rw_dirs includes SCCACHE_DIR and rejects ~/.tdq
+            env_with_scc = {
+                "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+                "SCCACHE_DIR": str(scc_dir),
+                "CARGO_TARGET_DIR": str(root / "global_shared_target"),
+                "TDQ_LOG": "0",
+            }
+            rw_dirs = tdq_sandbox.collect_sandbox_rw_dirs(wt1, env=env_with_scc)
+            rw_resolved = {os.path.realpath(p) for p in rw_dirs}
+            self.assertIn(os.path.realpath(scc_dir), rw_resolved)
+
+            bad_scc = Path.home() / ".tdq" / "bad_scc"
+            rw_denied = tdq_sandbox.collect_sandbox_rw_dirs(wt1, env={**env_with_scc, "SCCACHE_DIR": str(bad_scc)})
+            self.assertNotIn(os.path.realpath(bad_scc), {os.path.realpath(p) for p in rw_denied})
+
+            # 2. wrap_sandbox_command configures sccache + SCCACHE_NO_DAEMON=1 + per-slot target
+            cmd, child_env, _backend = tdq_sandbox.wrap_sandbox_command(
+                [sys.executable, "-c", "pass"], wt1, env=env_with_scc
+            )
+            self.assertEqual(child_env.get("RUSTC_WRAPPER"), "sccache")
+            self.assertEqual(child_env.get("SCCACHE_NO_DAEMON"), "1")
+            self.assertIn(os.path.realpath(wt1), child_env.get("SCCACHE_BASEDIRS", ""))
+            self.assertEqual(os.path.realpath(child_env.get("CARGO_TARGET_DIR", "")), os.path.realpath(wt1 / "target"))
+            if sys.platform == "darwin":
+                self.assertIn(os.path.realpath(scc_dir), cmd[2])
+
+            # 3. Missing SCCACHE_DIR under --sandbox unsets inherited RUSTC_WRAPPER
+            err_buf = io.StringIO()
+            with redirect_stderr(err_buf):
+                _, no_dir_env, _ = tdq_sandbox.wrap_sandbox_command(
+                    [sys.executable, "-c", "pass"],
+                    wt1,
+                    env={"PATH": env_with_scc["PATH"], "RUSTC_WRAPPER": "sccache", "TDQ_LOG": "0"},
+                )
+            self.assertNotIn("RUSTC_WRAPPER", no_dir_env)
+            self.assertEqual(err_buf.getvalue(), "")
+
+            # 4. Missing sccache on PATH unsets inherited RUSTC_WRAPPER cleanly
+            _, no_bin_env, _ = tdq_sandbox.wrap_sandbox_command(
+                [sys.executable, "-c", "pass"],
+                wt1,
+                env={"PATH": str(root / "empty_bin"), "SCCACHE_DIR": str(scc_dir), "RUSTC_WRAPPER": "sccache", "TDQ_LOG": "0"},
+            )
+            self.assertNotIn("RUSTC_WRAPPER", no_bin_env)
+
+            # 5. tdq_team._worktree_build_env isolates CARGO_TARGET_DIR per slot & configures sccache
+            b1 = tdq_team._worktree_build_env(str(proj), str(wt1), base_env=env_with_scc)
+            b2 = tdq_team._worktree_build_env(str(proj), str(wt2), base_env=env_with_scc)
+            self.assertNotEqual(b1["CARGO_TARGET_DIR"], b2["CARGO_TARGET_DIR"])
+            self.assertEqual(os.path.realpath(b1["CARGO_TARGET_DIR"]), os.path.realpath(wt1 / "target"))
+            self.assertEqual(os.path.realpath(b2["CARGO_TARGET_DIR"]), os.path.realpath(wt2 / "target"))
+            self.assertEqual(b1["RUSTC_WRAPPER"], "sccache")
+            self.assertEqual(b1["SCCACHE_NO_DAEMON"], "1")
+            self.assertIn(os.path.realpath(proj), b1["SCCACHE_BASEDIRS"])
+            self.assertIn(os.path.realpath(wt1), b1["SCCACHE_BASEDIRS"])
+
+            b_absent = tdq_team._worktree_build_env(
+                str(proj), str(wt1), base_env={"PATH": str(root / "empty_bin"), "RUSTC_WRAPPER": "sccache", "TDQ_LOG": "0"}
+            )
+            self.assertNotIn("RUSTC_WRAPPER", b_absent)
+
 
 if __name__ == "__main__":
     unittest.main()
