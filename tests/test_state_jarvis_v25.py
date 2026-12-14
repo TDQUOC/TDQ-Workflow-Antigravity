@@ -39,6 +39,7 @@ def _resolve_rust_bin() -> Path:
         [cargo, "build", "--release", "--locked", "--manifest-path", str(MANIFEST_PATH)],
         env=env,
         capture_output=True,
+        encoding="utf-8",
         text=True,
         check=False,
     )
@@ -279,6 +280,7 @@ def test_init_domain_alias_persona_set_lenses_and_memory_digest_parity(
         cwd=str(proj_r),
         env=_base_env(proj_r, rust_cli=True),
         capture_output=True,
+        encoding="utf-8",
         text=True,
         check=False,
     )
@@ -346,6 +348,7 @@ def test_escalate_to_build_preserves_lenses_quick_reset_and_approve_plan(
                 cwd=str(proj),
                 env=_base_env(proj, rust_cli=True),
                 capture_output=True,
+                encoding="utf-8",
                 text=True,
                 check=False,
             )
@@ -463,6 +466,11 @@ def test_verify_report_aliases_and_finish_artifact_exclusion_and_memory_harvest(
         fin_spec = run_f(["--files", str(art_py), "--phase", "spec", "--skip-lint"])
         assert "archify=skip" in fin_spec.stdout
 
+        # Create QC artifact required by SDD 2.0 set phase=report gate.
+        qc_md = proj / "docs" / "tdq" / "qc" / f"{slug}.md"
+        qc_md.parent.mkdir(parents=True, exist_ok=True)
+        qc_md.write_text("# QC — Data Audit\nPASS\n", encoding="utf-8")
+
         # --phase report harvests settled brief + state domain/persona (skipping [Disputed]).
         fin_rep = run_f(["--files", str(rep_md), "--phase", "report", "--skip-lint"])
         assert fin_rep.returncode == 0, fin_rep.stderr + fin_rep.stdout
@@ -472,8 +480,8 @@ def test_verify_report_aliases_and_finish_artifact_exclusion_and_memory_harvest(
         assert "invoice line_item" in summaries
         assert "Disputed" not in summaries
 
-        # Multi-domain report section aliases satisfy set phase=idle (with archify_bo_qua for test).
-        assert run_s(["set", "archify_bo_qua=test"]).returncode == 0
-        idle_res = run_s(["set", "phase=idle"])
+        # Multi-domain report section aliases satisfy set phase=idle (using sanctioned --bo-qua-archify waiver).
+        assert run_s(["set", "archify_bo_qua=test"]).returncode != 0
+        idle_res = run_s(["set", "phase=idle", "--bo-qua-archify", "test"])
         assert idle_res.returncode == 0, idle_res.stderr
         assert _read_state(proj)["phase"] == "idle"

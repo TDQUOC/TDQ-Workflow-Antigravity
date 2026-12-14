@@ -371,6 +371,7 @@ def test_live_pretooluse_git_fail_closed_tamper_expire_traversal_junction(rust_b
     plan_path.write_text(orig_plan.replace("Clean task worktrees", "Clean task worktree!"), encoding="utf-8")
     _assert_shell_hook_decision(rust_bin, proj, "stam", wt_cmd, "guided", "force_ask")
     plan_path.write_text(orig_plan, encoding="utf-8")
+    _write_text(proj, f"docs/tdq/qc/{slug}.md", "# QC\n\nVerdict: PASS\n")
     assert _run_rust_tdq(rust_bin, proj, ["state", "set", "phase=report"]).returncode == 0
     _assert_shell_hook_decision(rust_bin, proj, "sph_r", wt_cmd, "guided", "force_ask")
     st_path = proj / "docs" / "tdq" / "state.json"

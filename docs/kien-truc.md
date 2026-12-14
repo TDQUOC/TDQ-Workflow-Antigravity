@@ -1,6 +1,6 @@
-# Hồ sơ kiến trúc — TDQ Workflow (`AGY-Native v2.6.1`)
+# Hồ sơ kiến trúc — TDQ Workflow (`AGY-Native v2.7.0`)
 
-Trạng thái: **Đã chốt — kiến trúc AGY-Native v2.6.1** (cập nhật từ gốc 2026-08-15 lên thuần Antigravity v2.6.1 ngày 2026-12-13).
+Trạng thái: **Đã chốt — kiến trúc AGY-Native v2.7.0** (cập nhật từ gốc 2026-08-15 lên thuần Antigravity v2.7.0 ngày 2026-12-14).
 
 Nguồn sinh: cây thư mục repo · `plugins/tdq-workflow-agy/` · `hooks/rust/tdq-dispatch/` · `tdq-config.json`.
 
@@ -13,7 +13,19 @@ Nguồn sinh: cây thư mục repo · `plugins/tdq-workflow-agy/` · `hooks/rust
 | Hook & CLI Rust | `hooks/rust/tdq-dispatch/`, `plugins/tdq-workflow-agy/bin/` | Binary Rust `tdq-dispatch` chạy O(1) 5 hook entries trên 3 events (`SessionStart`, `PreToolUse`, `Stop`) và `tdq <group>` CLI |
 | Script & Build | `scripts/`, `plugins/tdq-workflow-agy/scripts/`, `tools/` | Script Python fallback/kiểm chứng và `tools/build_agy_plugin.py` (+ `tools/patches/`), giữ 0 drift LF giữa `scripts/` và plugin |
 | Test | `tests/` | Khóa parity Rust/Python, hooks, linter (`doc_lint`), Archify, ngân sách token và contract `tdq-workflow-agy` |
-| Dữ liệu request | `docs/tdq/` | `brief`, `spec`, `plan`, `qc`, `reports`, `research`, `artifacts`, `models/registry`, `state.json`, `STATE.md` |
+| Dữ liệu request | `docs/tdq/` | `brief`, `spec`, `specs` (đặc tả sống), `plan`, `qc`, `reports`, `research`, `artifacts`, `models/registry`, `state.json`, `STATE.md` |
+
+## Hiến chương (K-1..Kn)
+
+Mọi Spec trích dẫn mã `K-x` tại `§5` thay cho chép lại nguyên văn:
+
+| Mã | Tên ngắn | Bất biến bắt buộc |
+|---|---|---|
+| `K-1` | Parity & 6 bề mặt | Rust (`hooks/rust/tdq-dispatch/`) ↔ Python (`scripts/`) giữ 100% parity CLI; `skills/`, `agents/`, `scripts/` ↔ `plugins/tdq-workflow-agy/` khớp byte LF; `skills/` chỉ nhắc `tdq <group>`. |
+| `K-2` | Single-writer & Hooks | Chỉ `tdq state` (`state_cmd.rs`/`tdq_state.py`) ghi `docs/tdq/state.json` & `STATE.md` (`schema_version = 6`); giữ nguyên `hooks.json` ở `3` events / `5` entries. |
+| `K-3` | Clean Code & TDD | Hàm `<= 50` dòng (`cyc <= 10`, `cog <= 15`); `TDQ_LOG=0` tắt log stderr (stdout JSON/text tinh khiết); fail-closed trên đường rẽ bảo mật; không stub; red→green TDD. |
+| `K-4` | Ngân sách & Ngôn ngữ | `AGENTS.md <= 2,500 B` (mục tiêu `<= 2,150 B`), `rules/*.md <= 2,200 B`, `references/*.md <= 3,500` token (`token_budget.py`); tầng 1–2 tiếng Anh (`i18n_check.py`), tài liệu user theo `doc_lang`. |
+| `K-5` | Archify & Hai Vùng | Đổi module lõi/CLI/hook/skill cập nhật `docs/tdq/models/registry/` (`tdq archify sync-master`); tài liệu giữ Zone 1 văn xuôi (`R16`/`R18` `<= 3/100w` backtick) tách biệt Zone 2. |
 
 ## Luật gọi
 
@@ -25,15 +37,17 @@ Nguồn sinh: cây thư mục repo · `plugins/tdq-workflow-agy/` · `hooks/rust
 
 ## Hub
 
-Các điểm nút liên kết nhiều nhất trong kiến trúc AGY-Native v2.6.1 — sửa các module này phải khai báo ở `Chạm:` và kiểm parity Rust/Python:
+Các điểm nút liên kết nhiều nhất trong kiến trúc AGY-Native v2.7.0 — sửa các module này phải khai báo ở `Chạm:` và kiểm parity Rust/Python:
 
 | # | Module / Ký hiệu | Vai trò trung tâm |
 |---|---|---|
-| 1 | `state_cmd.rs` / `tdq_state.py` | Máy trạng thái schema 6 (`init=analyze`), cổng `set phase=spec` & `approve spec|plan|quick` (`--no-ask-reason`), mode & pre-approve |
-| 2 | `doc_lint_cmd.rs` / `doc_lint.py` | Kiểm chuẩn R1–R21 (`brief`, `spec`, `plan`, `report`, `SKILL.md`, `rules/`) |
-| 3 | `pre_tool_use.rs` / `stop_streak.rs` | Guard O(1) cho edit, shell, MCP policy, chặn cứng `ask_question` UI, `swarm` / `invoke_subagent` & đếm lượt chat `analyze_chat_turns` |
-| 4 | `team_cmd.rs` / `tdq_team.py` | Chia đợt Ready-Queue, Symbol-TCAS, worktree isolation, packet |
-| 5 | `archify_status.rs` / `tdq_archify.py` | Master Registry, Spec BA scaffold/preview, Report drilldown & richness gate |
+| 1 | `state_cmd.rs` / `tdq_state.py` | Máy trạng thái schema 6 (`init=analyze`), allowlist `WRITABLE_VIA_SET`, cổng duyệt `--strict`, sổ cái `spec-ledger` & `lech --kind` |
+| 2 | `doc_lint_cmd.rs` / `doc_lint.py` | Kiểm chuẩn R1–R21 (`brief`, `spec` EARS/MADR-lite/SDD2, `plan`, `report`, `SKILL.md`, `rules/`) |
+| 3 | `pre_tool_use.rs` / `stop_streak.rs` | Guard O(1) cho edit, khóa `Chạm:` Fail-Closed (`implement`/`qc`), chặn `ask_question` UI, MCP policy & đếm lượt `analyze_chat_turns` |
+| 4 | `team_cmd.rs` / `tdq_team.py` | Chia đợt Ready-Queue, Symbol-TCAS, worktree isolation, packet & parser `Chạm:` hợp nhất |
+| 5 | `archify_status.rs` / `tdq_archify.py` | Master Registry, Spec BA scaffold/preview (`planned` băm gốc ổn định), Report drilldown & richness gate |
+| 6 | `verify_cmd.rs` / `tdq_verify.py` | Xác minh `tdq verify <M<k>|Q<n>>` từ sổ cái `spec-ledger` (khóa `--cmd`, không tự bịa lệnh) |
+| 7 | `spec_cmd.rs` / `tdq_spec_sync.py` | Gộp delta `ADDED`/`MODIFIED`/`REMOVED` nguyên tử vào kho đặc tả sống `docs/tdq/specs/<cap>.md` và đề cử ADR |
 
 ## Đã chốt
 
@@ -51,3 +65,4 @@ Các điểm nút liên kết nhiều nhất trong kiến trúc AGY-Native v2.6.
 - 2026-12-08 (v2.4.1 → v2.4.2): bổ sung chuẩn trình bày tự nhiên (`presentation-standards.md`, `TDQ-PRES-1..6`, 3–5 chủ đề mở rộng 2 tầng) và thống nhất tìm kiếm `LSP -> Grep -> Graphify`. Gộp mặc định `Mode thực thi:` ở `approve plan`, miễn `--type flow` cho `approve quick` (kèm `R14` nhẹ), và thêm `tdq archify scaffold --from-spec` cùng `tdq plan --check-all`.
 - 2026-12-11 (v2.4.2 → v2.5.0): nâng cấp kiến trúc TDQ-JARVIS đa miền 12+1 gói với quy chế Hai Chiếc Mũ (`TDQ:CONSULT` / `TDQ:GON`) và luật khám phá `R20-1..6`. Bổ sung trí nhớ làm việc 2 tầng (`tdq memory`, `0 B` khi rảnh), 13 hồ sơ QC và bản vẽ Hologram hai nền.
 - 2026-12-13 (v2.5.0 → v2.6.1): triển khai **Plain-Chat Interview 2.0**, tắt cứng `ask_question` UI toàn cục ở Rust `PreToolUse` (`interview.disable_ask_question_ui=true`, ghi đè qua `TDQ_DISABLE_ASK_QUESTION_UI=0` hoặc `docs/tdq/config.json`). Chuẩn hóa thẻ phỏng vấn trong chat (`1B+2B` Widget `<agent-embed>` + Visual Markdown có Ví dụ kèm **Đề xuất có căn cứ**: nhãn `Đề xuất` + `Vì sao đề xuất` + `Chỉ chọn phương án kia nếu...` + `Mặc định an toàn`), bộ đệm `.tdq-runtime/domain-probes.json`, luật `R17`/`R21`/`R19` và cổng `set phase=spec` / `approve quick` (`analyze_chat_turns >= 1` hoặc `--no-ask-reason`).
+- 2026-12-13 (v2.6.1 → v2.7.0, **TDQ SDD 2.0**): chuyển mặc định phỏng vấn sang bảng Markdown thuần (`interview.question_ui_mode="markdown_table"`, bỏ widget phỏng vấn `<agent-embed>`). Khóa máy trạng thái qua allowlist `WRITABLE_VIA_SET`, `--strict` mặc định, sổ cái `spec-ledger` + `tdq verify`, và gác phạm vi `Chạm:` Fail-Closed ở `implement`/`qc`. Bổ sung Hiến chương `K-1..K-5`, EARS 5 mẫu, MADR-lite (`SDD2_MOC=2026-12-14-0000`), kho đặc tả sống `docs/tdq/specs/` + `tdq spec sync`, stub PBT và telemetry `md_to_code_ratio`.

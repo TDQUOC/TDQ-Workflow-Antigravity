@@ -20,7 +20,7 @@
   },
   "natural_explanation": {
     "summary": "Quét git, state.json, spec/plan và worktree để tái dựng trạng thái chính xác khi tiếp nối phiên làm việc, đồng thời gộp nhiều cổng kiểm tra vào meta-gate.",
-    "what_goes_where": "tdq_checkstatus.py đối chiếu bằng chứng đĩa để chấm ca lệch (cham_ca_lech) và đề xuất bước tiếp theo; tdq_meta_gate.py gộp doc_lint, i18n, token_budget và git check.",
+    "what_goes_where": "tdq_checkstatus.py đối chiếu bằng chứng đĩa để chấm ca lệch (cham_ca_lech); tdq_meta_gate.py gộp doc_lint, i18n, token_budget và git check; tdq_verify.py xác minh các mục M<k>/Q<n> từ sổ cái spec-ledger.",
     "why_it_exists": "Tránh mất dữ liệu hoặc lặp lại công việc khi phiên bị ngắt giữa chừng hoặc đổi agent tiếp quản.",
     "edge_cases": [
       "Khi state.json thiếu hoặc sai lệch với git working tree sẽ ưu tiên báo lệch kèm bằng chứng đĩa.",
@@ -48,6 +48,11 @@
       "path": "scripts/tdq_meta_gate.py",
       "line": 1,
       "end_line": 503
+    },
+    {
+      "path": "scripts/tdq_verify.py",
+      "line": 1,
+      "end_line": 784
     }
   ],
   "reused_by": [

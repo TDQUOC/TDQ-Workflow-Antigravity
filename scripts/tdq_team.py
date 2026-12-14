@@ -40,8 +40,8 @@ GIT_TIMEOUT = 120
 
 U09_STATUS = "HOLD"
 U09_REASON = (
-    "Chưa đủ history/corpus case để mở advisory hoặc speculative probe; "
-    "giữ nguyên git merge-tree probe hiện hữu phân biệt clean/conflict/error."
+    "Chưa đủ history/corpus case để bật advisory/speculative probe; "  # i18n-allow
+    "giữ probe git merge-tree hiện hành tách rõ clean/conflict/error."  # i18n-allow
 )
 
 # --- plan reading rules ------------------------------------------------------
@@ -189,9 +189,24 @@ def _line_indent(line):
     return len(prefix.expandtabs(4))
 
 
+def _is_cham_label(clean_lower):
+    """Return True when a lowered bullet starts with `chạm:` or `chạm / sinh ra:`."""  # i18n-allow
+    for prefix in ("chạm", "cham"):  # i18n-allow
+        if not clean_lower.startswith(prefix):
+            continue
+        rest = clean_lower[len(prefix):].lstrip()
+        if rest.startswith(":"):
+            return True
+        if rest.startswith("/"):
+            sub = rest[1:].lstrip()
+            if sub.startswith("sinh ra") and sub[len("sinh ra"):].lstrip().startswith(":"):
+                return True
+    return False
+
+
 def _classify_section(body):
-    low = body.strip().lstrip("*").lower()
-    if low.startswith(("chạm:", "cham:")):  # i18n-allow
+    low = body.strip().replace("**", "").lower()
+    if _is_cham_label(low):  # i18n-allow
         return "cham"
     if low.startswith(("tham chiếu:", "tham chieu:")):  # i18n-allow
         return "tham_chieu"
@@ -357,33 +372,48 @@ def _finalize_tasks(tasks):
             t.worktree_required = False
 
 
+def _is_ignored_qc_round_task(in_qc_round, tid, existing_tasks):
+    return in_qc_round and (
+        not tid.lower().startswith("qc")
+        or any(t.ma.lower() == tid.lower() for t in existing_tasks)
+    )
+
+
 def doc_plan(duong_dan):
     """Return the list of Tasks in the exact order they appear in the plan."""
+    import tdq_verify
     with open(duong_dan, encoding="utf-8") as f:
         lines = f.read().splitlines()
     tasks = []
-    phase = "P0"
-    hien_tai = None
+    phase, hien_tai = "P0", None
     sec_state = {"sec": None, "indent": None}
-    task_indent = 0
-    fence_marker = None
+    task_indent, fence_marker = 0, None
+    in_qc_round, skip_qc_task = False, False
     for line in lines:
         fence_marker, toggled = _update_fence(fence_marker, line)
         if toggled or fence_marker is not None:
             continue
+        if line.lstrip().startswith("## "):
+            in_qc_round = tdq_verify._is_qc_round_heading(line.lstrip())
+            skip_qc_task = False
         m_phase = _PHASE.match(line)
         if m_phase:
-            phase = m_phase.group(1)
-            hien_tai = None
+            phase, hien_tai = m_phase.group(1), None
             continue
         m_task = _TASK.match(line)
         if m_task:
             task_indent = _line_indent(line)
+            sec_state = {"sec": None, "indent": None}
+            if _is_ignored_qc_round_task(in_qc_round, m_task.group(3), tasks):
+                hien_tai, skip_qc_task = None, True
+                continue
+            skip_qc_task = False
             hien_tai = Task(m_task.group(3), m_task.group(2), phase)
             hien_tai.text.append(m_task.group(4))
             hien_tai._sections.append("header")
-            sec_state = {"sec": None, "indent": None}
             tasks.append(hien_tai)
+            continue
+        if skip_qc_task:
             continue
         if hien_tai is not None and not _feed_task_line(hien_tai, line, sec_state, task_indent):
             hien_tai = None
@@ -451,9 +481,9 @@ def chieu_phan_cong(tasks):
     task order, phase, task code (ID), contract/description, test, dependencies,
     file zones, MCP requirements, and estimates.
 
-    In explicit mode (at least one task declares explicit `Cần:`), progress checkbox
+    In explicit mode (at least one task declares explicit dependency `Can:`), progress checkbox
     states and progress note lines are excluded from the projection.
-    In legacy-conservative mode (no task declares explicit `Cần:`), checkbox states
+    In legacy-conservative mode (no task declares explicit dependency `Can:`), checkbox states
     are included to preserve conservative legacy behavior.
     """
     phu_thuoc = doc_phu_thuoc(tasks)
@@ -523,7 +553,7 @@ def kiem_tra_stale(plan_path, ban_do):
 
     proj_version = ban_do.get("projection_version")
     if proj_version is not None and proj_version != "v1":
-        # Unknown future version — per spec: Unknown version/unparseable không giả current.
+        # Unknown future version — per spec: never assume unknown/unparseable is current.
         return True, f"Unknown projection version '{proj_version}'"
 
     if not os.path.isfile(plan_path):
@@ -1718,7 +1748,7 @@ def _nhanh_hien_tai(project):
 def _nhanh_tich_hop(project, slug):
     """The branch every task branch merges into — the REQUEST branch when there is one.
 
-    `tdq-intake` step 3b opens `<loại>/<mô tả>` for the request and records it in state, so
+    `tdq-intake` step 3b opens `<kind>/<slug>` for the request and records it in state, so
     the team has a branch of its own to gather into and the old middle tier disappears: that
     third branch was what stayed behind as an orphan when a request ended. Only a project
     whose request never opened a branch (no git at intake time, or a plan run by hand) falls
@@ -2539,25 +2569,23 @@ TOAN_TU_SHELL = ("&&", "||", "|", ">", "<")
 
 
 def chuan_hoa_lenh_test(lenh):
-    """`Test:` của plan → (lệnh chạy được ở máy này, danh sách cảnh báo).
+    """Normalize a plan `Test:` command into `(runnable_cmd, warnings)`.
 
-    Mọi plan trong repo viết `Test: python3 -m pytest …`, mà Windows không có tên lệnh `python3`
-    trên PATH — dòng test sẽ đỏ vì lý do sai hoàn toàn, và `merge` từ chối một nhánh thực ra lành
-    lặn. Đổi đúng token ĐẦU TIÊN sang chính Python đang chạy: chắc chắn tồn tại, chắc chắn cùng
-    phiên bản với tiến trình gọi. Mọi dạng khác (`pytest`, `mypython3 x`) giữ nguyên.
+    Plans often write `Test: python3 -m pytest ...`, while Windows lacks `python3` on PATH.
+    Replace ONLY the leading `python3` token with `sys.executable` so the exact same Python
+    interpreter runs; leave all other commands (`pytest`, `mypython3 x`) unchanged.
 
-    Toán tử shell chỉ CẢNH BÁO chứ không chặn: cú pháp của `cmd.exe` khác `sh`, nhưng nhiều plan
-    cũ đang dùng, và từ chối chạy sẽ hỏng chúng.
+    Shell operators emit a warning instead of blocking because `cmd.exe` differs from `sh`,
+    while older plans may still rely on them.
     """
     canh_bao = []
     phan = lenh.split(" ", 1)
     if phan[0] == "python3":
-        # Đường dẫn có dấu cách (rất thường gặp trên Windows: `C:\Program Files\…`) phải bọc
-        # nháy, nếu không shell cắt đôi nó thành hai tham số.
+        # Quote interpreter paths containing spaces (common on Windows).
         exe = f'"{sys.executable}"' if " " in sys.executable else sys.executable
         lenh = " ".join([exe] + phan[1:])
     if any(t in lenh for t in TOAN_TU_SHELL):
-        canh_bao.append(f"dòng `Test:` dùng toán tử shell — cú pháp cmd.exe khác sh: {lenh}")
+        canh_bao.append(f"`Test:` line uses shell operators — cmd.exe syntax differs from sh: {lenh}")
     return lenh, canh_bao
 
 
@@ -2659,10 +2687,67 @@ def _rebase_len_tich_hop(project, slug, ma, nhanh, tich_hop):
     return None
 
 
+def _intersect_task_files_with_ledger(task_files, ledger_allowed):
+    import tdq_verify
+    kept = []
+    for raw_f in task_files:
+        for exp in tdq_verify.expand_brace_globs(raw_f):
+            if any(tdq_verify.scope_pattern_matches(lp, exp) for lp in ledger_allowed) and exp not in kept:
+                kept.append(exp)
+    return kept
+
+
+def _resolve_merge_allowed_files(project, slug, ma, state, lpath):
+    import tdq_verify
+    plan_rel = state.get("plan_file") or os.path.join("docs", "tdq", "plan", f"{slug}.md")
+    plan_path = plan_rel if os.path.isabs(plan_rel) else os.path.join(project, plan_rel)
+    task_files = []
+    if os.path.isfile(plan_path):
+        with open(plan_path, encoding="utf-8") as fh:
+            tasks, _ = tdq_verify._iter_plan_tasks_and_dod(fh.read())
+        match = next((t for t in tasks if t["id"].lower() == ma.lower()), None)
+        if match:
+            task_files = list(match["files"])
+    ledger_allowed = None
+    if lpath.is_file():
+        try:
+            ledger_allowed = list((json.loads(lpath.read_text(encoding="utf-8"))).get("allowed_files") or [])
+        except (OSError, ValueError):
+            ledger_allowed = []
+    if task_files and ledger_allowed is not None:
+        return _intersect_task_files_with_ledger(task_files, ledger_allowed)
+    if task_files:
+        return task_files
+    return ledger_allowed if ledger_allowed is not None else []
+
+
+def _check_merge_scope_gate(project: str, slug: str, ma: str, nhanh: str, tich_hop: str, duong_wt: str) -> bool:
+    """Block merging a task branch that touches undeclared files on >= SDD2_MOC or active ledger."""
+    import tdq_verify
+    state = tdq_state.load(project, heal=False) or {}
+    if tdq_state.work_kind_hieu_luc(state, warn=False) == "investigate":
+        return True
+    lpath = tdq_verify.spec_ledger_path(project, slug)
+    if not (tdq_verify.is_sdd2_slug(slug) or lpath.is_file()):
+        return True
+    allowed = _resolve_merge_allowed_files(project, slug, ma, state, lpath)
+    lech_targets = tdq_verify.extract_lech_scope_targets(state.get("lech_spec"))
+    bad = tdq_verify.check_git_diff_scope(
+        project, tich_hop, allowed, lech_targets, head_ref=nhanh, include_working_tree=False
+    )
+    if not bad:
+        return True
+    _log(f"merge {nhanh} → BLOCKED by out-of-scope file(s): {', '.join(bad)}")
+    _loi(f"BLOCKED: {nhanh} modified undeclared file(s) outside Chạm:/Sinh ra:: {', '.join(bad[:5])}.")  # i18n-allow
+    _loi(f"Declare with: tdq state lech add --kind scope --target {bad[0]} --ly-do \"<reason>\"")
+    _in_goi_y([{"ma_task": ma, "nhanh": nhanh, "ly_do": "ngoai-pham-vi", "duong_dan": duong_wt}])
+    return False
+
+
 def _run_hop_gates(
     project: str, slug: str, ma: str, nhanh: str, tich_hop: str, duong_wt: str, reuse_cache: bool
 ) -> bool:
-    """Run rebase, merge-tree conflict check, and check-cache-aware Test gate."""
+    """Run rebase, merge-tree conflict check, scope diff check, and check-cache-aware Test gate."""
     loi_rebase = _rebase_len_tich_hop(project, slug, ma, nhanh, tich_hop)
     if loi_rebase is not None:
         _log(f"merge {nhanh} → BLOCKED by a failed rebase")
@@ -2679,6 +2764,8 @@ def _run_hop_gates(
              f"{', '.join(file_dung) or '(file unknown)'}.")
         _loi(f"Run `python3 scripts/tdq_team.py check {ma}` for the detail, merge only once it is resolved.")
         _in_goi_y([{"ma_task": ma, "nhanh": nhanh, "ly_do": "xung-dot", "duong_dan": duong_wt}])
+        return False
+    if not _check_merge_scope_gate(project, slug, ma, nhanh, tich_hop, duong_wt):
         return False
     if reuse_cache and _check_cache_hit(project, slug, ma, nhanh, tich_hop, duong_wt):
         _log(f"merge {nhanh} → check-cache HIT (skipping duplicate Test:)")
@@ -4047,14 +4134,15 @@ def suggest_escalation(project, slug, task_id, max_retries=None):
 
 
 _MINI_SPEC_OTHER_KEYS = (
-    "chạm:", "cần:", "dùng:", "tham chiếu:", "giao tiếp:",
-    "neo & công cụ:", "trước → sau:", "sinh ra:", "tiến độ inline:",
+    "chạm:", "chạm / sinh ra:", "chạm/sinh ra:", "cham:", "cham / sinh ra:", "cham/sinh ra:",  # i18n-allow
+    "cần:", "dùng:", "tham chiếu:", "giao tiếp:",  # i18n-allow
+    "neo & công cụ:", "trước → sau:", "sinh ra:", "tiến độ inline:",  # i18n-allow
 )
 
 
 def _split_req_giu_nguyen(req_part):
     low = req_part.lower()
-    for sep in ("ngoài phạm vi:", "giữ nguyên:"):
+    for sep in ("ngoài phạm vi:", "giữ nguyên:"):  # i18n-allow
         if sep in low:
             idx = low.index(sep)
             return req_part[:idx].rstrip(" ·").strip(), req_part[idx + len(sep):].strip()
@@ -4075,18 +4163,18 @@ def _extract_mini_spec_fields(task):
             fields["req"] = req
             if giu:
                 fields["giu_nguyen"] = giu
-        elif low.startswith(("ngoài phạm vi:", "giữ nguyên:")):
+        elif low.startswith(("ngoài phạm vi:", "giữ nguyên:")):  # i18n-allow
             in_logic = False
             fields["giu_nguyen"] = body.split(":", 1)[1].strip()
-        elif low.startswith(("tiêu chí chấp nhận", "ears:")):
+        elif low.startswith(("tiêu chí chấp nhận", "ears:")):  # i18n-allow
             in_logic = False
             fields["ears"] = body.split(":", 1)[1].strip()
-        elif low.startswith("logic cốt lõi:"):
+        elif low.startswith("logic cốt lõi:"):  # i18n-allow
             in_logic = True
             val = body.split(":", 1)[1].strip()
             if val:
                 logic_lines.append(val)
-        elif low.startswith("ca góc hiểm"):
+        elif low.startswith("ca góc hiểm"):  # i18n-allow
             in_logic = False
             fields["ca_goc"] = body.split(":", 1)[1].strip()
         elif raw_stripped.startswith("- ") or low.startswith(_MINI_SPEC_OTHER_KEYS):
@@ -4095,7 +4183,7 @@ def _extract_mini_spec_fields(task):
             logic_lines.append(body)
     fields["logic"] = " ".join(logic_lines).strip()
     vung = ", ".join(task.vung_file) if task.vung_file else "(none declared)"
-    fields["ranh_gioi"] = "; ".join(p for p in (fields["giu_nguyen"], f"Chỉ sửa {vung}") if p)
+    fields["ranh_gioi"] = "; ".join(p for p in (fields["giu_nguyen"], f"Chỉ sửa {vung}") if p)  # i18n-allow
     cmd = lay_lenh_test(task) or "(none declared)"
     fields["tu_kiem"] = "; ".join(p for p in (fields["ca_goc"], f"Test: {cmd}") if p)
     return fields

@@ -275,6 +275,38 @@ fn is_deep_paused(state: &TdqState) -> bool {
     }
 }
 
+fn has_nonempty_extra_value(val: &serde_json::Value) -> bool {
+    match val {
+        serde_json::Value::String(s) => !s.trim().is_empty(),
+        serde_json::Value::Array(a) => !a.is_empty(),
+        serde_json::Value::Object(o) => !o.is_empty(),
+        serde_json::Value::Number(_) => true,
+        serde_json::Value::Bool(b) => *b,
+        serde_json::Value::Null => false,
+    }
+}
+
+fn has_interactive_stop_turn(payload: &HookPayload) -> bool {
+    if payload.continuation_active == Some(true)
+        || payload.extra.get("internal").and_then(|v| v.as_bool()) == Some(true)
+    {
+        return false;
+    }
+    if payload.effective_prompt().is_some()
+        || payload.notification_message.as_deref().is_some_and(|s| !s.trim().is_empty())
+    {
+        return true;
+    }
+    const MARKER_KEYS: &[&str] = &[
+        "last_assistant_message", "lastAssistantMessage", "assistant_message",
+        "assistantMessage", "assistant_response", "assistantResponse",
+        "response", "message_id", "messageId",
+    ];
+    MARKER_KEYS
+        .iter()
+        .any(|k| payload.extra.get(*k).is_some_and(has_nonempty_extra_value))
+}
+
 fn record_analyze_chat_turn(workspace_root: &Path, sid: &str, req: &str) {
     let mut meta = crate::storage::read_turn_meta(workspace_root, sid).unwrap_or_default();
     if meta.analyze_request_slug.as_deref() != Some(req) {
@@ -301,7 +333,9 @@ fn handle_stop_deep_only(payload: &HookPayload, workspace_root: &Path) -> RouteO
     let req = state.active_request.as_deref().map(str::trim).unwrap_or("");
     let phase = effective_phase(&state);
     if !req.is_empty() && phase == "analyze" {
-        record_analyze_chat_turn(workspace_root, &sid, req);
+        if has_interactive_stop_turn(payload) {
+            record_analyze_chat_turn(workspace_root, &sid, req);
+        }
         return RouteOutcome::Decided(HookDecision::empty_json());
     }
     if req.is_empty() || phase == "idle" || !matches!(phase, "implement" | "qc") || is_deep_paused(&state) {
@@ -683,6 +717,52 @@ mod tests {
             handle_stop_streak_v2(&HookPayload::default(), &tmp, true),
             RouteOutcome::Decided(HookDecision::empty_json())
         );
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_stop_analyze_ignores_bare_envelope_counts_assistant_message() {
+        let tmp = std::env::temp_dir().join(format!("tdq_stop_m2_env_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs").join("tdq")).unwrap();
+        fs::write(
+            tmp.join("docs").join("tdq").join("state.json"),
+            r#"{"active_request":"2026-12-15-0100-m2","phase":"analyze","lane":"full"}"#,
+        )
+        .unwrap();
+
+        let mut extra = std::collections::HashMap::new();
+        extra.insert("step_idx".to_string(), serde_json::json!(3));
+        let envelope_only = HookPayload {
+            conversation_id: Some("m2-env".to_string()),
+            cwd: Some(tmp.to_string_lossy().into_owned()),
+            transcript_path: Some("/tmp/transcript.jsonl".to_string()),
+            trajectory_id: Some("traj-1".to_string()),
+            termination_reason: Some("STOP_REASON_TOOL_USE".to_string()),
+            extra,
+            ..Default::default()
+        };
+        assert_eq!(
+            handle_stop_streak_v2(&envelope_only, &tmp, true),
+            RouteOutcome::Decided(HookDecision::empty_json())
+        );
+        assert!(crate::storage::read_turn_meta(&tmp, "m2-env").is_none());
+
+        let mut real_extra = std::collections::HashMap::new();
+        real_extra.insert("last_assistant_message".to_string(), serde_json::json!("Summary + table"));
+        let real_turn = HookPayload {
+            conversation_id: Some("m2-real".to_string()),
+            cwd: Some(tmp.to_string_lossy().into_owned()),
+            extra: real_extra,
+            ..Default::default()
+        };
+        assert_eq!(
+            handle_stop_streak_v2(&real_turn, &tmp, true),
+            RouteOutcome::Decided(HookDecision::empty_json())
+        );
+        let meta = crate::storage::read_turn_meta(&tmp, "m2-real").unwrap();
+        assert_eq!(meta.analyze_chat_turns, 1);
 
         let _ = fs::remove_dir_all(&tmp);
     }

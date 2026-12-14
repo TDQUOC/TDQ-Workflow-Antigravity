@@ -31,6 +31,12 @@ def _project(tmp):
                     "init", "2026-08-05-0900-thu", "full"],
                    cwd=tmp, capture_output=True, encoding="utf-8", text=True,
                    env={**os.environ, "TDQ_PROJECT_DIR": tmp})
+    st_path = os.path.join(tmp, "docs", "tdq", "state.json")
+    with open(st_path, encoding="utf-8") as fh:
+        st_obj = json.load(fh)
+    st_obj["plan_approved"] = True
+    with open(st_path, "w", encoding="utf-8") as fh:
+        json.dump(st_obj, fh, indent=2)
     return doc
 
 

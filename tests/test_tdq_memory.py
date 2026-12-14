@@ -653,7 +653,7 @@ def test_config_and_script_parity_and_i18n(tmp_path: Path) -> None:
     root_cfg = json.loads((ROOT / "tdq-config.json").read_text(encoding="utf-8"))
     plugin_cfg = json.loads((PLUGIN_ROOT / "tdq-config.json").read_text(encoding="utf-8"))
     assert root_cfg == plugin_cfg
-    assert root_cfg["version"] == "2.6.1"
+    assert root_cfg["version"] == "2.7.0"
     assert root_cfg["memory"] == expected_memory_cfg
 
     import tdq_config
@@ -686,6 +686,7 @@ def test_config_and_script_parity_and_i18n(tmp_path: Path) -> None:
         cwd=str(ROOT),
         env={**os.environ, "TDQ_LOG": "0", "TDQ_RUST_CLI": "0"},
         capture_output=True,
+        encoding="utf-8",
         text=True,
         check=False,
     )
@@ -770,6 +771,7 @@ def test_memory_config_overrides_and_rust_parity(tmp_path: Path) -> None:
         cwd=str(proj),
         env=env,
         capture_output=True,
+        encoding="utf-8",
         text=True,
         check=False,
     )
@@ -788,6 +790,7 @@ def test_memory_config_overrides_and_rust_parity(tmp_path: Path) -> None:
             cwd=str(proj),
             env=rs_env,
             capture_output=True,
+            encoding="utf-8",
             text=True,
             check=False,
         )
@@ -813,6 +816,7 @@ def test_forged_tdq_control_marker_and_ignore_gates_rejected(tmp_path: Path) -> 
             cwd=str(proj),
             env=env,
             capture_output=True,
+            encoding="utf-8",
             text=True,
             check=False,
         )

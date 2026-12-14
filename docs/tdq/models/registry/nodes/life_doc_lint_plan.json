@@ -11,16 +11,16 @@
     "ast_symbol_sha256": "78fc72c829c9fd7e801fff7ff00d567532db29605ea77a92391b3e95636fd86a",
     "span_binding": {
       "path": "scripts/doc_lint.py",
-      "line": 3326,
-      "end_line": 3361
+      "line": 3544,
+      "end_line": 3579
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
     "hash_mode": "tree_sitter_ast"
   },
   "natural_explanation": {
-    "summary": "Thực thi 18 quy tắc kiểm định R1–R18 lên Spec, Plan, Rules, Skills và đối chiếu biểu tượng thật trong codebase trước khi chốt kế hoạch.",
-    "what_goes_where": "doc_lint.py kiểm tra tính nhất quán liên tài liệu (--pair), định dạng task và giới hạn dòng; tdq_plan_scaffold.py trích symbol thật và phân wave không đụng VÙNG FILE.",
+    "summary": "Thực thi bộ quy tắc kiểm định R1–R21 lên Spec/Plan/Report/Skills, dựng Plan Wave (kèm stub PBT), xác minh sổ cái `spec-ledger` và gộp đặc tả sống.",
+    "what_goes_where": "doc_lint.py kiểm tra tính nhất quán liên tài liệu (`--pair`) và chuẩn SDD 2.0; tdq_plan_scaffold.py trích symbol thật và phân wave; tdq_verify.py chạy xác minh `M<k>/Q<n>` từ sổ cái; tdq_spec_sync.py gộp delta `ADDED/MODIFIED/REMOVED` vào `docs/tdq/specs/`.",
     "why_it_exists": "Ngăn kế hoạch chứa đường dẫn ảo, tên hàm bịa hoặc task phụ thuộc vòng trước khi bước vào pha implement.",
     "edge_cases": [
       "Các lỗi mức error trong doc_lint làm cổng finish chặn chuyển pha ngay lập tức.",
@@ -41,13 +41,18 @@
   "sources": [
     {
       "path": "scripts/doc_lint.py",
-      "line": 3326,
-      "end_line": 3361
+      "line": 3544,
+      "end_line": 3579
     },
     {
       "path": "scripts/tdq_plan_scaffold.py",
       "line": 1,
       "end_line": 1180
+    },
+    {
+      "path": "scripts/tdq_spec_sync.py",
+      "line": 1,
+      "end_line": 747
     }
   ],
   "reused_by": [

@@ -219,9 +219,12 @@ class TestArchifyGate(unittest.TestCase):
         rc, out, err = run_state_cli(self.cwd, "set", "phase=idle")
         self.assertNotEqual(rc, 0)
 
-        # Du 4 muc, khong co manifest -> van qua nho archify_bo_qua
+        # SDD 2.0: spec waiver (cong="spec") must NOT bypass report Archify gate at idle
         rep_path.write_text(_make_report_content(), encoding="utf-8")
         rc, out, err = run_state_cli(self.cwd, "set", "phase=idle")
+        self.assertNotEqual(rc, 0)
+        # Explicit idle waiver (--bo-qua-archify) succeeds once all 4 report sections exist
+        rc, out, err = run_state_cli(self.cwd, "set", "phase=idle", "--bo-qua-archify", "bo qua")
         self.assertEqual(rc, 0, err)
         state = read_state(self.cwd)
         self.assertEqual(state.get("phase"), "idle")

@@ -61,7 +61,7 @@ class TestState(unittest.TestCase):
     def test_init_set_reset_in_mot_dong_khong_json(self):
         """Tối ưu token: init/set/reset mặc định in 1 dòng, không dump nguyên state."""
         for args in (("init", "2026-08-04-0900-demo", "quick"),
-                     ("set", "phase=implement"),
+                     ("set", "phase=spec"),
                      ("reset",)):
             rc, out, _ = run_state_cli(self.cwd, *args)
             with self.subTest(cmd=args[0]):
@@ -80,6 +80,7 @@ class TestState(unittest.TestCase):
 
     def test_dong_tom_tat_co_du_request_lane_phase(self):
         run_state_cli(self.cwd, "init", "2026-08-04-0900-demo", "quick")
+        run_state_cli(self.cwd, "approve", "quick", "--by", "ok")
         rc, out, _ = run_state_cli(self.cwd, "set", "phase=implement")
         self.assertEqual(rc, 0)
         for chunk in ("2026-08-04-0900-demo", "quick", "implement"):
@@ -94,16 +95,18 @@ class TestState(unittest.TestCase):
         self.assertEqual(state["spec_file"], "docs/tdq/spec/x.md")
 
     def test_cli_can_set_approval_keys(self):
-        # 0.2.0: không còn field bảo vệ — không còn hook độc quyền ghi state.
+        # SDD 2.0: WRITABLE_VIA_SET blocks direct approval/sha forgery while allowing implement_mode.
         run_state_cli(self.cwd, "init", "2026-08-04-0900-r1", "full")
         for pair in ("spec_approved=true", "plan_approved=true", "quick_approved=true",
-                     "spec_sha256=abc", "plan_approved_at=now", "implement_mode=main"):
-            rc, _, err = run_state_cli(self.cwd, "set", pair)
-            self.assertEqual(rc, 0, f"{pair}: {err}")
+                     "spec_sha256=abc", "plan_approved_at=now"):
+            rc, _, _ = run_state_cli(self.cwd, "set", pair)
+            self.assertNotEqual(rc, 0, f"{pair} must be blocked by WRITABLE_VIA_SET")
+        rc, _, err = run_state_cli(self.cwd, "set", "implement_mode=main")
+        self.assertEqual(rc, 0, err)
         state = read_state(self.cwd)
-        self.assertTrue(state["spec_approved"])
-        self.assertTrue(state["plan_approved"])
-        self.assertTrue(state["quick_approved"])
+        self.assertFalse(state["spec_approved"])
+        self.assertFalse(state["plan_approved"])
+        self.assertFalse(state["quick_approved"])
         self.assertEqual(state["implement_mode"], "main")
 
     def test_cli_rejects_invalid_lane_phase_key(self):
@@ -154,8 +157,13 @@ class TestState(unittest.TestCase):
         self.assertIsNone(read_state(self.cwd)["previous_request"])
 
     def test_init_over_finished_request_is_silent(self):
-        run_state_cli(self.cwd, "init", "2026-08-04-0900-req-cu", "full")
-        run_state_cli(self.cwd, "set", "phase=report")
+        run_state_cli(self.cwd, "init", "2026-08-04-0900-req-cu", "full", "--kind", "investigate")
+        qc_p = os.path.join(self.cwd, "docs", "tdq", "qc", "2026-08-04-0900-req-cu.md")
+        os.makedirs(os.path.dirname(qc_p), exist_ok=True)
+        with open(qc_p, "w", encoding="utf-8") as f:
+            f.write("# QC\nPASS\n")
+        rc_rep, _, err_rep = run_state_cli(self.cwd, "set", "phase=report")
+        self.assertEqual(rc_rep, 0, err_rep)
         rc, _, err = run_state_cli(self.cwd, "init", "2026-08-04-0910-req-moi", "quick")
         self.assertEqual(rc, 0)
         self.assertEqual(err, "")
@@ -163,9 +171,9 @@ class TestState(unittest.TestCase):
 
     def test_previous_request_is_settable(self):
         run_state_cli(self.cwd, "init", "2026-08-04-0900-r1", "full")
+        # SDD 2.0: previous_request is system-managed via init, not directly writable via set
         rc, _, _ = run_state_cli(self.cwd, "set", "previous_request=r0")
-        self.assertEqual(rc, 0)
-        self.assertEqual(read_state(self.cwd)["previous_request"], "r0")
+        self.assertNotEqual(rc, 0)
 
     def test_load_backfills_approved_by(self):
         # state ghi bởi schema 2 (chưa có *_approved_by) vẫn nạp đủ, không mất dữ liệu
@@ -199,6 +207,10 @@ class TestState(unittest.TestCase):
         self.assertEqual(state["spec_approved_by"], "duyệt spec")
         self.assertEqual(state["spec_sha256"], tdq_state.sha256_noi_dung(spec))
 
+        plan = os.path.join(self.cwd, "docs", "tdq", "plan", "x.md")
+        os.makedirs(os.path.dirname(plan), exist_ok=True)
+        with open(plan, "w", encoding="utf-8") as f:
+            f.write("# plan\n- [ ] **T1** demo — Test: `python3 -m unittest`\n")
         rc, _, err = run_state_cli(self.cwd, "set", "plan_file=docs/tdq/plan/x.md")
         rc, out, err = run_state_cli(self.cwd, "approve", "plan", "--mode", "main",
                                      "--by", "x" * 500)
@@ -251,8 +263,8 @@ class TestState(unittest.TestCase):
 
     def test_approve_accepts_bare_mode(self):
         run_state_cli(self.cwd, "init", "2026-08-04-0900-r1", "full")
-        run_state_cli(self.cwd, "approve", "spec")
-        rc, _, err = run_state_cli(self.cwd, "approve", "plan", "subagent")
+        run_state_cli(self.cwd, "approve", "spec", "--legacy")
+        rc, _, err = run_state_cli(self.cwd, "approve", "plan", "--legacy", "subagent")
         self.assertEqual(rc, 0, err)
         self.assertEqual(read_state(self.cwd)["implement_mode"], "subagent")
 
@@ -279,6 +291,10 @@ class TestState(unittest.TestCase):
         rc, _, err = run_state_cli(self.cwd, "set", "phase=idle")
         self.assertNotEqual(rc, 0, err)
         self.assertEqual(read_state(self.cwd)["phase"], "implement")
+        qc_p = os.path.join(self.cwd, "docs", "tdq", "qc", "2026-11-03-0715-express-report.md")
+        os.makedirs(os.path.dirname(qc_p), exist_ok=True)
+        with open(qc_p, "w", encoding="utf-8") as f:
+            f.write("# QC\nPASS\n")
         rc, _, err = run_state_cli(self.cwd, "set", "phase=report")
         self.assertEqual(rc, 0, err)
         self.assertEqual(tdq_state.phase_key(read_state(self.cwd)), "report")
@@ -310,8 +326,10 @@ class TestState(unittest.TestCase):
 
     def test_approve_warns_but_records(self):
         run_state_cli(self.cwd, "init", "2026-08-04-0900-r1", "quick")
-        # sai lane + duyệt plan trước spec + chưa đăng ký plan_file → cảnh báo, vẫn ghi
-        rc, _, err = run_state_cli(self.cwd, "approve", "plan", "--mode", "main", "--by", "ok plan")
+        # SDD 2.0 default --strict blocks mismatched lane/missing spec; --legacy keeps opt-in warn behavior
+        rc_strict, _, _ = run_state_cli(self.cwd, "approve", "plan", "--mode", "main", "--by", "ok plan")
+        self.assertNotEqual(rc_strict, 0)
+        rc, _, err = run_state_cli(self.cwd, "approve", "plan", "--legacy", "--mode", "main", "--by", "ok plan")
         self.assertEqual(rc, 0)
         self.assertIn("lane quick", err)
         self.assertIn("no spec approval is recorded", err)
@@ -438,6 +456,7 @@ class TestProjectRootResolution(unittest.TestCase):
         self.assertEqual(read_state(self.root)["active_request"], "2026-08-04-0900-r1")
         self.assertIn("Project root", err)
 
+        run_state_cli_in(self.sub, "approve", "quick", "--by", "ok")
         rc, _, err = run_state_cli_in(self.sub, "set", "phase=implement")
         self.assertEqual(rc, 0, err)
         self.assertEqual(read_state(self.root)["phase"], "implement")
@@ -510,7 +529,11 @@ class ChanWorktreeTest(unittest.TestCase):
         self.cwd = self.tmp.name
         self.addCleanup(self.tmp.cleanup)
         write_state(self.cwd, active_request="2026-08-22-1033-x", lane="full",
-                    phase="implement")
+                    phase="implement", spec_approved=True, plan_approved=True, implement_mode="main")
+        qc_p = os.path.join(self.cwd, "docs", "tdq", "qc", "2026-08-22-1033-x.md")
+        os.makedirs(os.path.dirname(qc_p), exist_ok=True)
+        with open(qc_p, "w", encoding="utf-8") as f:
+            f.write("# QC\nPASS\n")
 
     def _so(self, noi_dung):
         duong = os.path.join(self.cwd, "docs", "tdq", "worktrees.json")
@@ -798,24 +821,24 @@ class WorkKindAndInvestigateV2Test(unittest.TestCase):
     def test_cli_approve_records_implement_and_mode_phase_history(self):
         # 1) approve plan --mode main records implement in phase_history
         run_state_cli(self.cwd, "init", self.SLUG_NEW, "full")
-        run_state_cli(self.cwd, "approve", "spec", "--by", "ok", "--bo-qua-archify", "test")
-        run_state_cli(self.cwd, "approve", "plan", "--mode", "main", "--by", "ok plan")
+        run_state_cli(self.cwd, "approve", "spec", "--legacy", "--by", "ok", "--bo-qua-archify", "test")
+        run_state_cli(self.cwd, "approve", "plan", "--legacy", "--mode", "main", "--by", "ok plan")
         hist1 = [m["phase"] for m in read_state(self.cwd)["phase_history"]]
         self.assertIn("implement", hist1)
 
         # 2) approve plan without mode records "mode", then settling mode records "implement"
         run_state_cli(self.cwd, "init", self.SLUG_NEW, "full")
-        run_state_cli(self.cwd, "approve", "spec", "--by", "ok", "--bo-qua-archify", "test")
-        run_state_cli(self.cwd, "approve", "plan", "--by", "ok plan")
+        run_state_cli(self.cwd, "approve", "spec", "--legacy", "--by", "ok", "--bo-qua-archify", "test")
+        run_state_cli(self.cwd, "approve", "plan", "--legacy", "--by", "ok plan")
         hist_mode = [m["phase"] for m in read_state(self.cwd)["phase_history"]]
         self.assertEqual(hist_mode[-1], "mode")
-        run_state_cli(self.cwd, "approve", "plan", "--mode", "subagent", "--by", "use subagent")
+        run_state_cli(self.cwd, "approve", "plan", "--legacy", "--mode", "subagent", "--by", "use subagent")
         hist2 = [m["phase"] for m in read_state(self.cwd)["phase_history"]]
         self.assertEqual(hist2[-2:], ["mode", "implement"])
 
         # 3) approve quick records implement in phase_history
         run_state_cli(self.cwd, "init", self.SLUG_NEW, "quick")
-        run_state_cli(self.cwd, "approve", "quick", "--by", "ok", "--bo-qua-archify", "test")
+        run_state_cli(self.cwd, "approve", "quick", "--legacy", "--by", "ok", "--bo-qua-archify", "test")
         hist3 = [m["phase"] for m in read_state(self.cwd)["phase_history"]]
         self.assertIn("implement", hist3)
 
@@ -849,6 +872,7 @@ class WorkKindAndInvestigateV2Test(unittest.TestCase):
         self.assertTrue(read_state(self.cwd)["quick_approved"])
 
         # Report gate at idle is NOT bypassed for investigate (express enters report first).
+        self._write_doc(f"docs/tdq/qc/{self.SLUG_NEW}.md", "# QC\nPASS\n")
         run_state_cli(self.cwd, "set", "phase=report")
         rep_rel = f"docs/tdq/reports/{self.SLUG_NEW}.md"
         self._write_doc(
@@ -897,7 +921,8 @@ class WorkKindAndInvestigateV2Test(unittest.TestCase):
         run_state_cli(self.cwd, "init", self.SLUG_NEW, "full", "--kind", "investigate")
         run_state_cli(self.cwd, "set", "phase=spec", f"spec_file={spec_rel}")
         run_state_cli(self.cwd, "approve", "spec", "--by", "ok")
-        run_state_cli(self.cwd, "approve", "plan", "--mode", "main", "--by", "ok")
+        rc_pl, _, err_pl = run_state_cli(self.cwd, "approve", "plan", "--legacy", "--mode", "main", "--by", "ok")
+        self.assertEqual(rc_pl, 0, err_pl)
         state = read_state(self.cwd)
 
         self.assertFalse(tdq_state.spec_drifted(self.cwd, state))

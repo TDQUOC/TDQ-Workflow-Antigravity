@@ -62,6 +62,10 @@ class PhaMoiTest(unittest.TestCase):
         mo_request(self.cwd)
         ma, _, err = run_state_cli(self.cwd, "set", "phase=spec")
         self.assertEqual(ma, 0, err)
+        spec_p = os.path.join(self.cwd, "docs", "tdq", "spec", "x.md")
+        os.makedirs(os.path.dirname(spec_p), exist_ok=True)
+        with open(spec_p, "w", encoding="utf-8") as f:
+            f.write("# SPEC\n\n## 1. Goal\nDemo.\n")
         ma, _, err = run_state_cli(self.cwd, "set",
                                    "spec_file=docs/tdq/spec/x.md")
         self.assertEqual(ma, 0, err)

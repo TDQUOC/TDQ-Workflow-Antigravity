@@ -8,7 +8,7 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
-    "ast_symbol_sha256": "c50d8014c01398ffb7e830c349cf124143e2e19faab10f25e1138dc119b9f61d",
+    "ast_symbol_sha256": "2d8a5040ae835268e2fb027c59d026ec11aabd619d4cd773d00835724376bde0",
     "span_binding": {
       "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
       "line": 1,

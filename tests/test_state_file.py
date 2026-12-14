@@ -184,6 +184,10 @@ class StateFileTest(unittest.TestCase):
 
     def test_save_writes_mirror(self):
         self._init()
+        spec_p = os.path.join(self.cwd, "docs", "tdq", "spec", "x.md")
+        os.makedirs(os.path.dirname(spec_p), exist_ok=True)
+        with open(spec_p, "w", encoding="utf-8") as fh:
+            fh.write("# Spec\n")
         run_state_cli(self.cwd, "set", "spec_file=docs/tdq/spec/x.md", "phase=spec")
         md = _read(tdq_state.state_md_path(self.cwd))
         self.assertIn("docs/tdq/spec/x.md — ⏳ awaiting approval", md)

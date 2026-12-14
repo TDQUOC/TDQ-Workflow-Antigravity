@@ -22,6 +22,8 @@ import json
 import math
 import os
 from pathlib import Path
+import re
+import subprocess
 import sys
 import time
 import uuid
@@ -88,6 +90,17 @@ METRIC_NAMES = {"api": "api_request_seconds", "tool": "tool_call_seconds",
 METRIC_LABELS = ("API request", "Tool wait", "Background job", "Observed union", "Unattributed")
 METRIC_KEYS = tuple(METRIC_NAMES.values()) + ("unattributed_seconds",)
 MAX_COMPACT_SOURCES = 16
+MD_BLOAT_THRESHOLD = 2.5
+_MD_CODE_EXTS = frozenset({
+    ".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts",
+    ".go", ".rs", ".c", ".cc", ".cpp", ".h", ".hpp", ".cs", ".rb", ".php",
+    ".java", ".sh", ".ps1", ".sql", ".html", ".css", ".scss", ".svelte",
+    ".vue", ".kt", ".swift",
+})
+_MD_SKIP_PREFIXES = (
+    "docs/tdq/", "docs/workinglog/", "docs/architecture/",
+    ".venv/", "target/", "node_modules/", ".tdq-worktrees/", ".tdq-runtime/",
+)
 
 
 # ----------------------------------------------------------------- log service
@@ -789,6 +802,25 @@ def _write_snap(ctx, intervals, quality, attribution, compacted, start):
             pass
 
 
+def _resolve_timing_intervals(resolved_dir, state, transcript_dir, host, session_ids, cache, cache_stats, start):
+    ctx = _snap_context(resolved_dir, state, transcript_dir, host, session_ids, cache)
+    hit = _load_snap(ctx)
+    if hit is not None:
+        if cache_stats is not None:
+            cache_stats["hits"] = cache_stats.get("hits", 0) + 1
+        _log("timing-snap: hit")
+        return hit
+    source = read_transcripts(resolved_dir, transcript_dir,
+                              host=host, session_ids=session_ids, cache=cache,
+                              request_id=state["active_request"], cache_stats=cache_stats,
+                              started_at=state.get("started_at"))
+    intervals = _prepared_intervals(source["spans"], source.get("user_gate_spans", ()))
+    qualities, attribution = source["quality"], source["attribution"]
+    compacted = _compact_sources_fields({"sources": source["sources"]})
+    _write_snap(ctx, intervals, qualities, attribution, compacted, start)
+    return intervals, qualities, attribution, compacted
+
+
 def tong_hop(state, ket_thuc, transcript_dir=None, *, project_dir=None, host="auto", session_ids=None,
              cache="off", cache_stats=None):
     """Return timing v2; retain the legacy positional caller and never write state."""
@@ -798,22 +830,9 @@ def tong_hop(state, ket_thuc, transcript_dir=None, *, project_dir=None, host="au
     diagnostics = []
     windows = cua_so_phase(state, ket_thuc, diagnostics)
     resolved_dir = project_dir or tdq_state.resolve_project_dir()
-    ctx = _snap_context(resolved_dir, state, transcript_dir, host, session_ids, cache)
-    hit = _load_snap(ctx)
-    if hit is not None:
-        intervals, qualities, attribution, compacted = hit
-        if cache_stats is not None:
-            cache_stats["hits"] = cache_stats.get("hits", 0) + 1
-        _log("timing-snap: hit")
-    else:
-        source = read_transcripts(resolved_dir, transcript_dir,
-                                  host=host, session_ids=session_ids, cache=cache,
-                                  request_id=state["active_request"], cache_stats=cache_stats,
-                                  started_at=state.get("started_at"))
-        intervals = _prepared_intervals(source["spans"], source.get("user_gate_spans", ()))
-        qualities, attribution = source["quality"], source["attribution"]
-        compacted = _compact_sources_fields({"sources": source["sources"]})
-        _write_snap(ctx, intervals, qualities, attribution, compacted, start)
+    intervals, qualities, attribution, compacted = _resolve_timing_intervals(
+        resolved_dir, state, transcript_dir, host, session_ids, cache, cache_stats, start
+    )
     wall = None
     if start is not None and end is not None and end >= start:
         wall = (end - start).total_seconds()
@@ -834,10 +853,164 @@ def tong_hop(state, ket_thuc, transcript_dir=None, *, project_dir=None, host="au
         "rejected_counts": compacted["rejected_counts"], "attribution": attribution,
         "current_phase": windows[-1][0] if windows else None,
         "diagnostics": sorted(set(diagnostics)), "role_telemetry": roles,
+        "md_to_code": collect_md_to_code(resolved_dir, state),
     }
     if "accepted_total" in compacted:
         payload["accepted_total"] = compacted["accepted_total"]
     return payload
+
+
+def compute_md_ratio(spec_lines, plan_lines, changed_code_lines):
+    """Return rounded (spec+plan)/changed_code ratio, or None when changed_code_lines <= 0."""
+    if changed_code_lines is None or changed_code_lines <= 0:
+        return None
+    total_md = max(0, int(spec_lines or 0)) + max(0, int(plan_lines or 0))
+    return round(total_md / int(changed_code_lines), 2)
+
+
+md_to_code_ratio = compute_md_ratio
+
+
+def build_md_to_code_telemetry(spec_lines, plan_lines, changed_code_lines):
+    """Build additive md_to_code telemetry payload matching Rust timing_cmd."""
+    s_n = max(0, int(spec_lines or 0))
+    p_n = max(0, int(plan_lines or 0))
+    c_n = max(0, int(changed_code_lines or 0))
+    ratio = compute_md_ratio(s_n, p_n, c_n)
+    return {
+        "spec_lines": s_n,
+        "plan_lines": p_n,
+        "changed_code_lines": c_n,
+        "ratio": ratio,
+        "bloat_warning": bool(ratio is not None and ratio > MD_BLOAT_THRESHOLD),
+    }
+
+
+def _is_code_rel_path(rel_path):
+    norm = str(rel_path or "").replace("\\", "/").strip()
+    while norm.startswith("./"):
+        norm = norm[2:]
+    if not norm or any(norm.startswith(pfx) for pfx in _MD_SKIP_PREFIXES):
+        return False
+    _, ext = os.path.splitext(norm)
+    return ext.lower() in _MD_CODE_EXTS
+
+
+def _normalize_numstat_path(raw_path):
+    cleaned = raw_path.strip()
+    if " => " not in cleaned:
+        return cleaned
+    m_brace = re.sub(r"\{[^{}]*? => ([^{}]*)\}", r"\1", cleaned)
+    if " => " not in m_brace:
+        return m_brace
+    return m_brace.split(" => ", 1)[1].strip()
+
+
+def _count_doc_lines(project_dir, raw_path, fallback_rel):
+    rel_or_abs = str(raw_path).strip() if isinstance(raw_path, str) and raw_path.strip() else fallback_rel
+    if not rel_or_abs:
+        return 0
+    root_res = Path(project_dir).resolve()
+    cand = Path(rel_or_abs)
+    target = cand if cand.is_absolute() else (root_res / cand)
+    try:
+        resolved = target.resolve()
+        resolved.relative_to(root_res)
+    except (OSError, ValueError):
+        return 0
+    if not resolved.is_file():
+        return 0
+    try:
+        return len(resolved.read_text(encoding="utf-8", errors="replace").splitlines())
+    except OSError:
+        return 0
+
+
+def _run_git_stdout(project_dir, args):
+    try:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=os.fspath(project_dir),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def _resolve_git_diff_base(project_dir, state):
+    head_sha = _run_git_stdout(project_dir, ["rev-parse", "--verify", "HEAD"])
+    if head_sha is None:
+        return None
+    head_sha = head_sha.strip()
+    base_branch = state.get("nhanh_goc") if isinstance(state, dict) else None
+    if isinstance(base_branch, str) and base_branch.strip() and not base_branch.strip().startswith("-"):
+        mb = _run_git_stdout(project_dir, ["merge-base", base_branch.strip(), "HEAD"])
+        if mb is not None and mb.strip() and mb.strip() != head_sha:
+            return mb.strip()
+    return "HEAD"
+
+
+def _parse_numstat_code_lines(raw_numstat):
+    total = 0
+    seen = set()
+    for line in (raw_numstat or "").splitlines():
+        parts = line.split("\t", 2)
+        if len(parts) != 3 or parts[0] == "-" or parts[1] == "-":
+            continue
+        path = _normalize_numstat_path(parts[2])
+        if not _is_code_rel_path(path):
+            continue
+        try:
+            total += int(parts[0]) + int(parts[1])
+            seen.add(path.replace("\\", "/"))
+        except ValueError:
+            continue
+    return total, seen
+
+
+def _changed_code_lines_git(project_dir, state):
+    root = Path(project_dir)
+    if not (root / ".git").exists():
+        return 0
+    diff_base = _resolve_git_diff_base(root, state)
+    diff_args = (
+        ["-c", "core.quotePath=false", "diff", "--numstat", diff_base]
+        if diff_base is not None
+        else ["-c", "core.quotePath=false", "diff", "--cached", "--numstat"]
+    )
+    total, seen = _parse_numstat_code_lines(_run_git_stdout(root, diff_args))
+    untracked = _run_git_stdout(root, ["-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard"])
+    root_res = root.resolve()
+    for rel in (untracked or "").splitlines():
+        norm_rel = rel.strip().replace("\\", "/")
+        if not _is_code_rel_path(norm_rel) or norm_rel in seen:
+            continue
+        fp = root_res / norm_rel
+        try:
+            resolved = fp.resolve()
+            resolved.relative_to(root_res)
+            if resolved.is_file() and resolved.stat().st_size <= 2_000_000:
+                total += len(resolved.read_text(encoding="utf-8", errors="replace").splitlines())
+        except (OSError, ValueError):
+            continue
+    return total
+
+
+def collect_md_to_code(project_dir, state):
+    """Collect Spec/Plan markdown lines vs git changed code lines and compute ratio."""
+    slug = state.get("active_request") or ""
+    spec_fb = f"docs/tdq/spec/{slug}.md" if slug else None
+    plan_fb = f"docs/tdq/plan/{slug}.md" if slug else None
+    spec_lines = _count_doc_lines(project_dir, state.get("spec_file"), spec_fb)
+    plan_lines = _count_doc_lines(project_dir, state.get("plan_file"), plan_fb)
+    changed_code = _changed_code_lines_git(project_dir, state)
+    return build_md_to_code_telemetry(spec_lines, plan_lines, changed_code)
 
 
 def _read_analyze_chat_stats(project_dir, slug):
@@ -920,6 +1093,18 @@ def _metric_reason_lines(so_lieu, all_unavailable):
     ]
 
 
+def _md_to_code_markdown(md_code):
+    if not isinstance(md_code, dict) or md_code.get("ratio") is None:
+        return []
+    ratio = float(md_code["ratio"])
+    warn = " [BLOAT > 2.5x]" if (md_code.get("bloat_warning") or ratio > MD_BLOAT_THRESHOLD) else ""
+    return [
+        f"MD/Code ratio: {ratio:.2f}x "
+        f"(spec {md_code.get('spec_lines', 0)}L + plan {md_code.get('plan_lines', 0)}L "
+        f"/ code {md_code.get('changed_code_lines', 0)}L){warn}"
+    ]
+
+
 def bang_markdown(so_lieu):
     """Present the same measured values and quality as JSON, including v1 labels."""
     lines = [
@@ -934,18 +1119,14 @@ def bang_markdown(so_lieu):
     rows = so_lieu["phases"] + [dict(so_lieu, phase="Total", so_lan="")]
     all_unavailable = _all_metrics_unavailable(rows)
     if all_unavailable:
-        _log(
-            f"timing: hid {len(METRIC_KEYS)} unavailable host metric columns "
-            f"for {so_lieu['slug']}"
-        )
+        _log(f"timing: hid {len(METRIC_KEYS)} unavailable host metric columns for {so_lieu['slug']}")
     lines.extend(_v2_table_lines(rows, all_unavailable))
     lines.extend([
         "",
         (
             "Model compute time is unavailable (`model_giay=null`). "
             "API includes network/provider latency; tool time is host wait. "
-            "Observed metrics may overlap; unattributed time is not assumed "
-            "user/model time."
+            "Observed metrics may overlap; unattributed time is not assumed user/model time."
         ),
         (
             f"Transcript attribution: {so_lieu['attribution']}. "
@@ -962,6 +1143,7 @@ def bang_markdown(so_lieu):
         lines.append(f"Chat interview wait: {dinh_dang(chat_wait)} ({chat_turns} turn(s))")
     if so_lieu["diagnostics"]:
         lines.append("Phase diagnostics: " + ", ".join(so_lieu["diagnostics"]))
+    lines.extend(_md_to_code_markdown(so_lieu.get("md_to_code")))
     lines.extend(_role_telemetry_markdown(so_lieu.get("role_telemetry") or []))
     return "\n".join(lines)
 

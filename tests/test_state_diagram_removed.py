@@ -114,6 +114,10 @@ class BangTrangThaiTest(unittest.TestCase):
             self.assertNotIn("Diagrams", out + err)
 
     def test_cong_plan_khong_doi_so_do(self):
+        spec_p = os.path.join(self.cwd, "docs", "tdq", "spec", "x.md")
+        os.makedirs(os.path.dirname(spec_p), exist_ok=True)
+        with open(spec_p, "w", encoding="utf-8") as fh:
+            fh.write("# Spec\n")
         for pair in ("phase=spec", "spec_file=docs/tdq/spec/x.md"):
             ma, _, err = run_state_cli(self.cwd, "set", pair)
             self.assertEqual(ma, 0, err)

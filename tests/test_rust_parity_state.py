@@ -476,7 +476,7 @@ def test_approve_protected_ops_exclude_no_preapprove_and_quick_parity(
 def test_approve_rejects_out_of_workspace_plan_file_for_preapprove(
     tmp_path: Path, rust_bin: Path
 ) -> None:
-    """QC1.2 parity: out-of-workspace plan_file never populates pre_approved_ops in Python or Rust."""
+    """QC1.2 + H4 parity: `set plan_file` rejects out-of-workspace path AND direct tampered state never pre-approves."""
     ext_plan = tmp_path / "ext_plan.md"
     ext_plan.write_text("# PLAN\n\n## Protected Operations\n- `git:repo-clean` — Escape\n", encoding="utf-8")
     slug = "2026-12-05-2212-ext-plan"
@@ -485,7 +485,11 @@ def test_approve_rejects_out_of_workspace_plan_file_for_preapprove(
         proj.mkdir(parents=True)
         runner = (lambda a, d=proj: _run_rust(rust_bin, d, a)) if is_rs else (lambda a, d=proj: _run_py(d, a))
         assert runner(["init", slug, "quick"]).returncode == 0
-        assert runner(["set", f"plan_file={ext_plan}"]).returncode == 0
+        assert runner(["set", f"plan_file={ext_plan}"]).returncode == 1
+        st_path = proj / "docs" / "tdq" / "state.json"
+        st_seed = json.loads(st_path.read_text(encoding="utf-8"))
+        st_seed["plan_file"] = str(ext_plan)
+        st_path.write_text(json.dumps(st_seed), encoding="utf-8")
         assert runner(["approve", "quick", "--mode", "main", "--by", "ok", "--bo-qua-archify", "t"]).returncode == 0
         st = _read_state(proj)
         assert st["quick_descriptor"].get("pre_approved_ops") is None

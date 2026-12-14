@@ -136,6 +136,13 @@ MAX_SENTENCE_WORDS = 40
 # a skill must point at at least one output-template file
 NEEDS_TEMPLATE = ("tdq-spec", "tdq-plan", "tdq-qc-report")
 OPT_V242_MOC = "2026-12-08-2113"
+SDD2_MOC = "2026-12-14-0000"
+
+
+def _slug_at_least_sdd2(path):
+    """Return True when basename starts with YYYY-MM-DD-HHMM >= SDD2_MOC."""
+    ten = posixpath.basename(str(path).replace("\\", "/"))
+    return bool(re.match(r"^\d{4}-\d{2}-\d{2}-\d{4}", ten)) and ten[:15] >= SDD2_MOC
 
 HEADING = re.compile(r"^(#+)\s+(.*)$")
 STEP = re.compile(r"^(\d+)\.\s+\S")
@@ -648,6 +655,7 @@ R15_MOC = "2026-11-20"
 EXT_MA_NGUON = (
     ".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs",
     ".c", ".cpp", ".cs", ".rb", ".php", ".java",
+    ".sh", ".sql", ".html", ".css", ".svelte", ".vue", ".kt", ".swift",
 )
 EXT_CAU_HINH = (".json", ".yaml", ".yml", ".toml", ".ini", ".cfg")
 _DIAGNOSTIC_PREFIXES = ("docs/tdq/artifacts/", "docs/tdq/bench/")
@@ -670,9 +678,18 @@ def _is_diagnostic_artifact_path(rel: str) -> bool:
     return is_abs and any(f"/{prefix}" in low for prefix in _DIAGNOSTIC_PREFIXES)
 
 
+def _is_tdq_workflow_path(rel: str) -> bool:
+    """Return True when `rel` resides inside TDQ workflow storage `docs/tdq/`."""
+    low = _normalize_posix_rel(rel).lower()
+    if low.startswith("docs/tdq/"):
+        return True
+    is_abs = low.startswith("/") or (len(low) >= 2 and low[1] == ":")
+    return is_abs and "/docs/tdq/" in low
+
+
 def is_product_source_path(rel: str) -> bool:
-    """Return True when `rel` is a product source file outside `docs/tdq/{artifacts,bench}/`."""
-    if not rel or _is_diagnostic_artifact_path(rel):
+    """Return True when `rel` is a product source file outside `docs/tdq/`."""
+    if not rel or _is_diagnostic_artifact_path(rel) or _is_tdq_workflow_path(rel):
         return False
     return _normalize_posix_rel(rel).lower().endswith(EXT_MA_NGUON)
 TU_KHOA_LOGIC = ("đặc tả", "logic", "giải thuật", "thuật toán", "pseudo-code")  # i18n-allow
@@ -698,6 +715,8 @@ ANTI2_PATTERNS = (
     ("assert True", re.compile(r"\bassert\s*\(?\s*True\s*\)?(?=$|[\s,;)\"'`])")),
     ("assert 1 == 1", re.compile(r"\bassert\s*\(?\s*(\d+)\s*==\s*\1\s*\)?")),
     ("assert len(...) >= 0", re.compile(r"\bassert\s+len\([^)]*\)\s*>=\s*0\b")),
+    ("assert len(...) > -1", re.compile(r"\blen\([^)]*\)\s*>\s*-1\b")),
+    ("assert bool(", re.compile(r"\bassert\s*\(?\s*bool\s*\(")),
     ("bare os.path.exists", re.compile(r"\bos\.path\.exists\s*\(")),
     ("bare Test-Path", re.compile(r"\bTest-Path\b", re.IGNORECASE)),
 )
@@ -727,8 +746,30 @@ _R15_MAX_FULL_LINES = 35
 _R15_MAX_SWEEP_FILES = 6
 _R15_MAX_SYNC_SIG_FILES = 5
 
+def _is_cham_label(clean_lower):
+    """Return True when a lowered bullet starts with `chạm:` or `chạm / sinh ra:`."""  # i18n-allow
+    for prefix in ("chạm", "cham"):  # i18n-allow
+        if not clean_lower.startswith(prefix):
+            continue
+        rest = clean_lower[len(prefix):].lstrip()
+        if rest.startswith(":"):
+            return True
+        if rest.startswith("/"):
+            sub = rest[1:].lstrip()
+            if sub.startswith("sinh ra") and sub[len("sinh ra"):].lstrip().startswith(":"):
+                return True
+    return False
+
+
+def _has_cham_marker(body_norm):
+    """Return True when a normalized task body declares any `Chạm` label."""  # i18n-allow
+    if "chạm:" in body_norm or "cham:" in body_norm:  # i18n-allow
+        return True
+    return any(_is_cham_label(re.sub(r"^\s*[-*]\s*", "", ln).strip()) for ln in body_norm.splitlines())
+
+
 _R15_COMPACT_RULES = (
-    ("Chạm/Sinh ra", lambda s: any(k in s for k in ("chạm:", "cham:", "sinh ra:"))),  # i18n-allow
+    ("Chạm/Sinh ra", lambda s: _has_cham_marker(s) or "sinh ra:"),  # i18n-allow
     ("Vị trí neo/Quy luật", lambda s: any(k in s for k in ("vị trí neo:", "vi tri neo:", "neo & công cụ:", "quy luật:", "quy luat:"))),  # i18n-allow
     ("Trước → Sau", lambda s: any(k in s for k in ("trước → sau:", "trước -> sau:", "truoc -> sau:"))),  # i18n-allow
     ("Logic", lambda s: bool(_R15_LOGIC_LABEL_RE.search(s))),
@@ -737,7 +778,7 @@ _R15_COMPACT_RULES = (
 _R15_FULL_RULES = (
     ("Req", lambda s: bool(_R15_REQ_RE.search(s))),
     ("Ngoài phạm vi/GIỮ NGUYÊN", lambda s: any(k in s for k in ("ngoài phạm vi:", "ngoai pham vi:", "giữ nguyên"))),  # i18n-allow
-    ("Chạm", lambda s: "chạm:" in s or "cham:" in s),  # i18n-allow
+    ("Chạm", _has_cham_marker),  # i18n-allow
     ("Neo & Công cụ/Vị trí neo", lambda s: any(k in s for k in ("neo & công cụ:", "vị trí neo:", "vi tri neo:"))),  # i18n-allow
     ("Trước → Sau", lambda s: any(k in s for k in ("trước → sau:", "trước -> sau:", "truoc -> sau:"))),  # i18n-allow
     ("Tiêu chí chấp nhận/EARS", lambda s: "tiêu chí chấp nhận" in s or bool(re.search(r"\bears\b", s))),  # i18n-allow
@@ -785,8 +826,8 @@ def _extract_legacy_tasks(doc):
 
 def _legacy_has_code(indented):
     for line in indented:
-        low = line.lower()
-        if ("chạm:" in low or "cham:" in low) and any(  # i18n-allow
+        clean = re.sub(r"^\s*[-*]\s*", "", line).replace("**", "").strip().lower()
+        if (_is_cham_label(clean) or "chạm:" in clean or "cham:" in clean) and any(  # i18n-allow
             is_product_source_path(p) for p in _R15_PATH_RE.findall(line)
         ):
             return True
@@ -839,7 +880,7 @@ def _cham_paths(body_items):
             continue
         indent = _line_indent(line)
         clean = re.sub(r"^\s*[-*]\s*", "", line).replace("**", "").strip().lower()
-        if clean.startswith(("chạm:", "cham:")):  # i18n-allow
+        if _is_cham_label(clean):  # i18n-allow
             in_cham, cham_indent = True, indent
             for p in _R15_PATH_RE.findall(line.partition(":")[2]):
                 if p not in paths:
@@ -1632,6 +1673,49 @@ OUTPUT_DIRS = (os.path.join("docs", "tdq"), os.path.join("docs", "workinglog"),
                "graphify-out")
 
 
+_CONTRACT_FIELD_RE = re.compile(
+    r"(?:^|[|])\s*(?:[-*]\s*)?(Để|Ra|Kiểm|Không dùng cho)\s*:"  # i18n-allow
+)
+_DUNG_INLINE_SPLIT_RE = re.compile(
+    r"(?:\s*[—–]\s*|\s+)(?=(?:Để|Ra|Kiểm|Không dùng cho)\s*:)"  # i18n-allow
+)
+
+
+def _mask_inline_code_keep_len(text):
+    """Replace inline backtick spans with equal-length spaces so pipe splits skip code."""
+    return INLINE_CODE.sub(lambda m: " " * len(m.group(0)), text)
+
+
+def _extract_contract_fields(text, fields):
+    """Collect non-empty CONTRACT_FIELDS from single-line or pipe-separated contract text."""
+    masked = _mask_inline_code_keep_len(text)
+    matches = list(_CONTRACT_FIELD_RE.finditer(masked))
+    for pos, match in enumerate(matches):
+        val_start = match.end()
+        next_pipe = masked.find("|", val_start)
+        val_end = len(text)
+        if pos + 1 < len(matches):
+            val_end = min(val_end, matches[pos + 1].start())
+        if next_pipe != -1:
+            val_end = min(val_end, next_pipe)
+        if text[val_start:val_end].strip():
+            fields.add(match.group(1))
+
+
+def _parse_dung_header(rest):
+    """Return `(skill_name, inline_fields_tail)` parsed from `- Dùng: <rest>`."""  # i18n-allow
+    split_m = _DUNG_INLINE_SPLIT_RE.search(rest)
+    if split_m:
+        head = rest[:split_m.start()].strip()
+        tail = rest[split_m.end():].strip()
+    else:
+        head = rest.strip()
+        tail = ""
+    if head.endswith("(mcp)"):
+        head = head[:-len("(mcp)")].strip()
+    return head.strip("`*"), tail
+
+
 def _plan_contracts(lines):
     """{skill name: (line index, set of fields present)} from the `- Dùng:` blocks of a plan."""  # i18n-allow
     blocks = {}
@@ -1639,18 +1723,15 @@ def _plan_contracts(lines):
         stripped = line.strip()
         if not stripped.startswith("- Dùng:"):  # i18n-allow
             continue
-        name = stripped[len("- Dùng:"):].strip()  # i18n-allow
-        if name.endswith("(mcp)"):
-            name = name[: -len("(mcp)")].strip()
-        name = name.strip("`*")
+        name, inline_tail = _parse_dung_header(stripped[len("- Dùng:"):].strip())  # i18n-allow
         fields = set()
+        if inline_tail:
+            _extract_contract_fields(inline_tail, fields)
         for j in range(i + 1, min(i + 1 + CONTRACT_SCAN, len(lines))):
             body = lines[j].strip()
-            if body.startswith("- Dùng:"):  # i18n-allow
+            if body.startswith("- Dùng:") or HEADING.match(body) or _R15_TASK_RE.match(body):  # i18n-allow
                 break
-            for field in CONTRACT_FIELDS:
-                if body.startswith(f"- {field}:"):
-                    fields.add(field)
+            _extract_contract_fields(body, fields)
         if name and name not in blocks:
             blocks[name] = (i, fields)
     return blocks
@@ -1804,6 +1885,15 @@ R14_SO_SANH = re.compile(
 R14_GIOI_TU = re.compile(r"(?<!\w)(?:trên|dưới)\s*~?\s*" + R14_SO + r"\s*" + R14_DON_VI,  # i18n-allow
                          re.IGNORECASE)
 R14_SO_DON_VI = re.compile(R14_SO + r"\s*" + R14_DON_VI)
+R14_METRIC_DON_VI = (
+    r"(?:MB|mb|GB|gb|KB|kb|B|(?i:bytes?|%|ms|giây|phút|min|hours?|giờ|s|sec|"  # i18n-allow
+    r"tok|tokens?|ký\s*tự|chars?|dòng|lines?))(?!\w)"  # i18n-allow
+)
+R14_GIOI_TU_METRIC = re.compile(
+    r"(?<!\w)(?i:trên|dưới)\s*~?\s*" + R14_SO + r"\s*" + R14_METRIC_DON_VI  # i18n-allow
+)
+R14_SO_METRIC = re.compile(R14_SO + r"\s*" + R14_METRIC_DON_VI)
+_R14_INV_RE = re.compile(r"\[INV\]|\bINV(?:-\d+|\d+)?\b")
 R14_RONG = {"", "—", "-", "–"}
 
 
@@ -1820,6 +1910,16 @@ def _r14_mask_stat_ratios(cell):
     """Mask statistical p-values and WCAG contrast ratios on non-code domains."""
     masked = _R14_EXEMPT_PVAL_RE.sub(" ", cell)
     return _R14_EXEMPT_RATIO_RE.sub(" ", masked)
+
+
+def _r14_has_metric_threshold(cell, allow_stat_exempt=False):
+    """True when PASS cell holds a numeric threshold carrying a physical/budget unit."""
+    target = _r14_mask_stat_ratios(cell) if allow_stat_exempt else cell
+    for mau in (R14_GIOI_TU_METRIC, R14_SO_METRIC):
+        for m in mau.finditer(target):
+            if m.group(1) not in ("0", "1"):
+                return True
+    return False
 
 
 def _r14_nguong(cell, allow_stat_exempt=False):
@@ -1855,12 +1955,21 @@ def _r14_cot(header, ten):
     return None
 
 
-def _check_r14_row(line_no, cells, cols, allow_stat_exempt=False):
+def _check_r14_row(line_no, cells, cols, allow_stat_exempt=False, is_sdd2=False):
     """Validate one `| Qn |` row of spec §6; return error message or None."""
     c_pass, c_do, c_du = cols
     if not cells or not re.fullmatch(r"Q\d+", cells[0]):
         return None
-    if c_pass >= len(cells) or not _r14_nguong(cells[c_pass], allow_stat_exempt):
+    if c_pass >= len(cells):
+        return None
+    item_text = cells[1] if len(cells) > 1 else ""
+    is_inv = bool(_R14_INV_RE.search(f"{cells[0]} {item_text} {cells[c_pass]}"))
+    has_threshold = (
+        _r14_has_metric_threshold(cells[c_pass], allow_stat_exempt)
+        if (is_sdd2 or is_inv)
+        else _r14_nguong(cells[c_pass], allow_stat_exempt)
+    )
+    if not has_threshold:
         return None
     if c_do is None or c_du is None:
         return (f"{cells[0]} states a numeric threshold but the §6 table lacks "
@@ -1912,6 +2021,7 @@ def r14_loi(text, ten_file):
     if _is_investigate_doc(lines):
         return []
     allow_stat_exempt = _doc_domain(lines) in _R14_EXEMPT_STAT_DOMAINS
+    is_sdd2 = _slug_at_least_sdd2(ten)
     loi = []
     cols = (2, None, None)
     for line_no, line in _r14_section6_lines(lines):
@@ -1924,7 +2034,7 @@ def r14_loi(text, ten_file):
         if re.match(r"^\s*\|?\s*:?-{3,}", nxt):
             cols = _r14_header_cols(line)
             continue
-        msg = _check_r14_row(line_no, _r14_o(line), cols, allow_stat_exempt)
+        msg = _check_r14_row(line_no, _r14_o(line), cols, allow_stat_exempt, is_sdd2)
         if msg:
             loi.append((line_no, msg))
     return loi
@@ -1947,6 +2057,7 @@ R16_TARGET_DIRS = ("spec", "plan", "reports")
 R16_MAX_CALLOUT_WORDS = 120
 R16_MAX_SENTENCE_WORDS = 35
 R16_MAX_BACKTICKS_PER_100 = 6
+R16_MAX_BACKTICKS_PER_100_SDD2 = 3
 R16_MAX_MIDDLE_DOTS = 2
 R16_MAX_META_MIDDLE_DOTS = 5
 _R16_SCOPE_RE = re.compile(r"(?:^|/)docs/tdq/(?:spec|plan|reports)/[^/]+$")
@@ -1966,6 +2077,8 @@ _R16_EXT_LREF_RE = re.compile(
     r"[\w./-]+\.(?:rs|py|ts|tsx|js|jsx|go|java|kt|sql|md|json|ya?ml|toml|sh|html|css|c|cpp|h|hpp|cs|swift|lua):\d+\b",
     re.IGNORECASE,
 )
+_R16_URL_RE = re.compile(r"(?:https?|file)://\S+", re.IGNORECASE)
+_R16_SLASH_LREF_RE = re.compile(r"(?<![:/\w])[\w.-]+/[\w./-]+:\d+\b")
 _R16_BARE_LREF_RE = re.compile(r":\d+\b")
 _R16_META_DOT_RE = re.compile(
     r"^(?:\*\*)?(?:domain|persona|secondary\s+lenses|work\s+kind|lane|ng\u00e0y|date|soul)(?:\*\*)?\s*:",
@@ -1973,10 +2086,13 @@ _R16_META_DOT_RE = re.compile(
 )
 
 
-def _r16_has_line_ref(text):
-    """Return True for file-ext:line references or standalone `:line` tokens, ignoring CVSS/ratios."""
+def _r16_has_line_ref(text, is_sdd2=False):
+    """Return True for file:line references; from SDD2_MOC avoid bare `:port` false positives."""
     if _R16_EXT_LREF_RE.search(text):
         return True
+    if is_sdd2:
+        no_urls = _R16_URL_RE.sub(" ", text)
+        return bool(_R16_SLASH_LREF_RE.search(no_urls))
     for m in _R16_BARE_LREF_RE.finditer(text):
         idx = m.start()
         if idx == 0 or text[idx - 1].isspace() or text[idx - 1] in "([`'\"":
@@ -2048,7 +2164,7 @@ def _r16_extract_callout(opening):
     return None
 
 
-def _r16_check_callout(lines, start_idx, body, loi):
+def _r16_check_callout(lines, start_idx, body, loi, is_sdd2=False):
     """Validate summary callout length, sentence cap, backtick density, and raw tech refs."""
     if _r16_line_allowed(lines, start_idx):
         return
@@ -2065,19 +2181,20 @@ def _r16_check_callout(lines, start_idx, body, loi):
         s_count = len(sentence.split())
         if s_count > R16_MAX_SENTENCE_WORDS:
             loi.append((line_no, f"summary callout sentence has {s_count} words (> {R16_MAX_SENTENCE_WORDS}) — split it"))
+    max_bt = R16_MAX_BACKTICKS_PER_100_SDD2 if is_sdd2 else R16_MAX_BACKTICKS_PER_100
     bt_pairs = len(INLINE_CODE.findall(clean_body))
-    if bt_pairs * 100 > R16_MAX_BACKTICKS_PER_100 * word_count:
+    if bt_pairs * 100 > max_bt * word_count:
         rate = bt_pairs * 100.0 / word_count
         loi.append((
             line_no,
             (
                 f"summary callout backtick density {bt_pairs}/{word_count}w "
-                f"({rate:.1f}/100w > {R16_MAX_BACKTICKS_PER_100}/100w)"
+                f"({rate:.1f}/100w > {max_bt}/100w)"
             ),
         ))
     if _R16_PATH_RE.search(clean_body):
         loi.append((line_no, "summary callout contains raw file path — move paths to Layer 2"))
-    if _r16_has_line_ref(clean_body):
+    if _r16_has_line_ref(clean_body, is_sdd2=is_sdd2):
         loi.append((line_no, "summary callout contains raw `:line` reference — move references to Layer 2"))
 
 
@@ -2110,7 +2227,7 @@ def r16_loi(text, ten_file):
         if not _r16_line_allowed(lines, 0):
             loi.append((1, "missing Layer-1 summary callout `> **Tóm tắt dễ hiểu:**`"))  # i18n-allow
     else:
-        _r16_check_callout(lines, callout[0], callout[1], loi)
+        _r16_check_callout(lines, callout[0], callout[1], loi, is_sdd2=_slug_at_least_sdd2(ten_file))
     _r16_check_middle_dots(lines, opening, loi)
     return loi
 
@@ -2165,6 +2282,10 @@ _R18_SPEC_ZONE1_H2_RE = re.compile(
     r"^##\s+(?:1(?:\.|\s|$)|2c(?:\.|\s|$)|3d(?:\.|\s|$))",
     re.IGNORECASE,
 )
+_R18_SPEC_SDD2_ZONE1_H2_RE = re.compile(
+    r"^##\s+(?:2c(?:\.|\s|$)|3d(?:\.|\s|$))",
+    re.IGNORECASE,
+)
 _R18_PLAN_ZONE1_H2_RE = re.compile(
     r"^##\s+(?:thi\u1ebft\s+k\u1ebf\s+tr\u01b0\u1edbc\s+vs\s+sau|tr\u01b0\u1edbc\s+vs\s+sau|before\s+(?:vs\.?|&)\s+after)\b",
     re.IGNORECASE,
@@ -2193,7 +2314,17 @@ _R18_RAW_PATH_RE = re.compile(
 _R18_FUNC_CALL_RE = re.compile(r"(?<![A-Za-z0-9_])_?[a-z][a-z0-9]*(?:_[a-z0-9]+)+\([^)\n]*\)")
 _R18_CLI_FLAG_RE = re.compile(r"(?<![A-Za-z0-9_-])--[a-z][a-z0-9-]+(?![A-Za-z0-9_-])")
 _R18_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?…])\s+")
-_R18_CONCRETE_NUM_RE = re.compile(r"(?<![A-Za-z_.])\d+")
+_R18_CONCRETE_METRIC_RE = re.compile(
+    r"(?<![A-Za-z_.])\d+(?:[.,]\d+)?\s*(?:[a-z]+\s+)?"
+    r"(?:MB|GB|KB|B|(?i:ms|s|sec|giây|phút|min|hours?|giờ|%|bytes?|tok(?:ens?)?|"  # i18n-allow
+    r"lines?|dòng|ký\s+tự|chars?|lỗi|bugs?|errors?|tests?|files?|tệp|"  # i18n-allow
+    r"tasks?|rows?|hàng|cases?|ca|lần|rps|qps|fps|mbps))(?!\w)"  # i18n-allow
+)
+_R18_CONCRETE_CHANGE_RE = re.compile(
+    r"(?:(?<![A-Za-z_.])\d+(?:[.,]\d+)?\s*(?:/|->|→|\bto\b|\bđến\b|\bxuống\b|\blên\b)\s*\d+"  # i18n-allow
+    r"|(?:<=|>=|≤|≥)\s*\d+)",
+    re.IGNORECASE,
+)
 _R18_VAGUE_RES = tuple(
     (phrase, re.compile(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", re.IGNORECASE))
     for phrase in R18_VAGUE_PHRASES
@@ -2316,11 +2447,14 @@ def _r18_section_indices(clean_lines, fenced, h2_re):
     return callout_stop, indices
 
 
-def _r18_zone1_indices(clean_lines, fenced, kind):
+def _r18_zone1_indices(clean_lines, fenced, kind, allow_s1_zone2=False):
     """Return (callout_stop_idx, zone1_candidate_indices) for report, spec, or plan."""
     if kind == "reports":
         return _r18_report_indices(clean_lines, fenced)
-    h2_re = _R18_SPEC_ZONE1_H2_RE if kind == "spec" else _R18_PLAN_ZONE1_H2_RE
+    if kind == "spec":
+        h2_re = _R18_SPEC_SDD2_ZONE1_H2_RE if allow_s1_zone2 else _R18_SPEC_ZONE1_H2_RE
+    else:
+        h2_re = _R18_PLAN_ZONE1_H2_RE
     return _r18_section_indices(clean_lines, fenced, h2_re)
 
 
@@ -2361,6 +2495,11 @@ def _r18_sanitize_line(line):
     return prose or None
 
 
+def _r18_has_concrete_metric(sentence):
+    """Return True when sentence cites a concrete measured metric or transition, not bare digits."""
+    return bool(_R18_CONCRETE_METRIC_RE.search(sentence) or _R18_CONCRETE_CHANGE_RE.search(sentence))
+
+
 def _r18_check_callout_vague(lines, callout, loi):
     """Check (d): flag hollow boilerplate phrases in summary callout unless concrete or waived."""
     if callout is None:
@@ -2372,7 +2511,7 @@ def _r18_check_callout_vague(lines, callout, loi):
     plain = sanitized.replace("`", "")
     seen = set()
     for sentence in _R18_SENTENCE_SPLIT_RE.split(plain):
-        if _R18_CONCRETE_NUM_RE.search(sentence):
+        if _r18_has_concrete_metric(sentence):
             continue
         for phrase, rx in _R18_VAGUE_RES:
             if phrase not in seen and rx.search(sentence):
@@ -2513,8 +2652,12 @@ def r18_loi(text, ten_file):
     if kind is None:
         return []
     fenced, clean_lines = _r18_fenced_and_clean(lines)
-    callout_stop, indices = _r18_zone1_indices(clean_lines, fenced, kind)
+    callout_stop, indices = _r18_zone1_indices(clean_lines, fenced, kind, allow_s1_zone2=False)
     callout = _r18_extract_callout(clean_lines, fenced, callout_stop)
+    if kind == "spec" and _slug_at_least_sdd2(ten_file):
+        has_clean_callout = callout is not None and bool(callout[1].replace("`", "").strip())
+        if has_clean_callout:
+            _, indices = _r18_zone1_indices(clean_lines, fenced, kind, allow_s1_zone2=True)
     loi = []
     _r18_check_callout_vague(lines, callout, loi)
     _r18_check_zone1_items(lines, clean_lines, callout, indices, loi)
@@ -2544,6 +2687,7 @@ _R19_H2_1B_RE = re.compile(r"^##\s+1b(?:\.|\s|$)", re.IGNORECASE)
 _R19_H2_7_RE = re.compile(r"^##\s+7(?:\.|\s|$)")
 _R19_RESEARCH_RE = re.compile(r"^research(?:\s+web)?$", re.IGNORECASE)
 _R19_INTERVIEW_RE = re.compile(r"^interview$", re.IGNORECASE)
+_R19_UX_AUDIT_RE = re.compile(r"^pre[-\s]?spec[-\s]?ux[-\s]?audit$", re.IGNORECASE)
 _R19_GROUNDING_RE = re.compile(
     r"^(?:dataset\s+audit|source\s+triangulation|threat\s+(?:scope|model)|baseline\s+run)$",
     re.IGNORECASE,
@@ -2657,6 +2801,17 @@ def _r19_allows_domain_grounding(lines):
     return dom is not None and dom not in _PRODUCT_UI_R19_DOMAINS
 
 
+def _r19_requires_ux_audit(lines, file_path):
+    """Return True for build software Specs >= SDD2_MOC with Archetype A2 or A4."""
+    if not file_path or not _slug_at_least_sdd2(file_path) or _is_investigate_doc(lines):
+        return False
+    dom = _doc_domain(lines)
+    if dom is not None and dom not in _SOFTWARE_R20_DOMAINS:
+        return False
+    summary = _parse_spec_1c_slices(lines)
+    return bool(summary and summary["archetype"] in ("A2", "A4"))
+
+
 def _r19_check_1b(lines, clean_lines, fenced, loi, file_path=""):
     """Check §1b section exists and contains valid Research/Interview or domain grounding rows."""
     sec = _r19_find_h2_section(clean_lines, fenced, _R19_H2_1B_RE)
@@ -2667,7 +2822,7 @@ def _r19_check_1b(lines, clean_lines, fenced, loi, file_path=""):
     if _r19_line_allowed(lines, fenced, sec_start):
         return
     allow_grounding = _r19_allows_domain_grounding(lines)
-    seen_research = seen_interview = False
+    seen_research = seen_interview = seen_ux_audit = False
     grounding_count = 0
     for idx in range(sec_start + 1, sec_end):
         stripped = clean_lines[idx].strip()
@@ -2684,6 +2839,9 @@ def _r19_check_1b(lines, clean_lines, fenced, loi, file_path=""):
             seen_interview = True
             _r19_validate_1b_row("Interview", idx, cells, lines, fenced, loi)
             _r19_crosscheck_brief_interview(idx, cells, lines, file_path, loi)
+        elif _R19_UX_AUDIT_RE.match(col0):
+            seen_ux_audit = True
+            _r19_validate_1b_row("PRE-SPEC-UX-AUDIT", idx, cells, lines, fenced, loi)
         elif allow_grounding and _R19_GROUNDING_RE.match(col0):
             grounding_count += 1
             _r19_validate_1b_row(col0, idx, cells, lines, fenced, loi)
@@ -2697,6 +2855,8 @@ def _r19_check_1b(lines, clean_lines, fenced, loi, file_path=""):
             loi.append((sec_start + 1, "\u00a71b roadmap table missing `Research` row"))
         if not seen_interview and grounding_count == 0:
             loi.append((sec_start + 1, "\u00a71b roadmap table missing `Interview` row"))
+    if _r19_requires_ux_audit(lines, file_path) and not seen_ux_audit:
+        loi.append((sec_start + 1, "\u00a71b roadmap table missing `PRE-SPEC-UX-AUDIT` row"))
 
 
 def _r19_is_empty_7_line(clean_line):
@@ -2824,6 +2984,48 @@ _R20_REQ_OOS_SPLIT_RE = re.compile(
 _R20_EXPLICIT_1C_M_RE = re.compile(r"\u00a7\s*1c\s*[#:]\s*(M\d+)\b", re.IGNORECASE)
 _R20_BARE_M_RE = re.compile(r"\b(M\d+)\b", re.IGNORECASE)
 _R20_OTHER_SEC_PFX_RE = re.compile(r"\u00a7\s*[2-9][A-Za-z]?\s*[#:]\s*$")
+_R20_SDD2_EARS_RE = re.compile(
+    r"(?i)(?:\b(?:if|while)\b|\bn\u1ebfu(?:\s+l\u1ed7i)?\b|\bkhi\s+\u0111ang\b)"  # i18n-allow
+)
+_R20_SDD2_ORACLE_RE = re.compile(r"(?i)\b(?:example[-_\s]?gwt|property|metric)\b")
+
+
+def _r20_1c_col_map(cells):
+    """Return `(oracle_idx, ref_idx)` inferred from a §1c header row."""
+    lows = [c.strip().lower() for c in cells]
+    oracle_idx = next((k for k, c in enumerate(lows) if "oracle" in c), None)
+    ref_idx = next(
+        (k for k, c in enumerate(lows) if any(w in c for w in ("\u0111\u1ed1i chi\u1ebfu", "doi chieu", "ref", "\u00a72"))),  # i18n-allow
+        None,
+    )
+    return oracle_idx, ref_idx
+
+
+def _r20_build_slice(idx, cells, oracle_idx, ref_idx):
+    """Build normalized §1c slice dict supporting 4-, 5-, and 6-column tables."""
+    sid = cells[0].replace("*", "").strip("` ").strip().upper()
+    title = cells[1].strip() if len(cells) >= 2 else ""
+    raw_st = cells[2].replace("*", "").strip("` ").strip() if len(cells) >= 3 else ""
+    reason = cells[3].strip() if len(cells) >= 4 else ""
+    if oracle_idx is not None:
+        oracle = cells[oracle_idx].strip() if oracle_idx < len(cells) else ""
+    elif len(cells) >= 6:
+        oracle = cells[4].strip()
+    else:
+        oracle = ""
+    if ref_idx is not None:
+        ref_col = cells[ref_idx].strip() if ref_idx < len(cells) else ""
+    elif len(cells) >= 6:
+        ref_col = cells[5].strip()
+    elif oracle_idx is None and len(cells) >= 5:
+        ref_col = cells[4].strip()
+    else:
+        ref_col = ""
+    return {
+        "idx": idx, "id": sid, "title": title, "raw_status": raw_st,
+        "status": _r20_status_kind(raw_st), "reason": reason,
+        "oracle": oracle, "ref": ref_col,
+    }
 
 
 def _r20_normalize_archetype(raw):
@@ -2861,6 +3063,7 @@ def _parse_spec_1c_slices(lines):
         return None
     sec_start, sec_end = sec
     arch = None
+    oracle_idx = ref_idx = None
     slices = []
     for idx in range(sec_start + 1, sec_end):
         if fenced[idx]:
@@ -2879,16 +3082,9 @@ def _parse_spec_1c_slices(lines):
             continue
         nxt = clean_lines[idx + 1] if idx + 1 < sec_end else ""
         if re.match(r"^\s*\|?\s*:?-{3,}", nxt) or cells[0].strip("`* ").lower() in ("id", "#", "m\u00e3"):
+            oracle_idx, ref_idx = _r20_1c_col_map(cells)
             continue
-        sid = cells[0].replace("*", "").strip("` ").strip().upper()
-        title = cells[1].strip() if len(cells) >= 2 else ""
-        raw_st = cells[2].replace("*", "").strip("` ").strip() if len(cells) >= 3 else ""
-        reason = cells[3].strip() if len(cells) >= 4 else ""
-        ref_col = cells[4].strip() if len(cells) >= 5 else ""
-        slices.append({
-            "idx": idx, "id": sid, "title": title, "raw_status": raw_st,
-            "status": _r20_status_kind(raw_st), "reason": reason, "ref": ref_col,
-        })
+        slices.append(_r20_build_slice(idx, cells, oracle_idx, ref_idx))
     return {"sec_start": sec_start, "sec_end": sec_end, "archetype": arch, "slices": slices}
 
 
@@ -3024,8 +3220,29 @@ def _r20_check_counts_and_safety(summary, lines, clean_lines, fenced, loi):
             loi.append((ln, f"R20-6: Archetype {arch} requires >= 1 INCLUDED/C\u00d3 row covering core safety/recovery dimension"))
 
 
+def _r20_check_sdd2_ears_oracle(summary, ten_file, loi):
+    """From SDD2_MOC onward, A2/A4 Specs require >=1 INCLUDED IF/WHILE EARS row with Oracle tag."""
+    arch = summary["archetype"]
+    if not _slug_at_least_sdd2(ten_file) or arch not in ("A2", "A4"):
+        return
+    inc_rows = [s for s in summary["slices"] if s["status"] == "included"]
+    if not inc_rows:
+        return
+    ok = any(
+        _R20_SDD2_EARS_RE.search(f"{r['title']} {r['reason']}")
+        and _R20_SDD2_ORACLE_RE.search(f"{r.get('oracle', '')} {r['reason']}")
+        for r in inc_rows
+    )
+    if not ok:
+        loi.append((
+            summary["sec_start"] + 1,
+            f"R20-7: Archetype {arch} (>= {SDD2_MOC}) requires >= 1 INCLUDED row with "
+            "IF/N\u1ebeU or WHILE/KHI \u0110ANG EARS clause and Oracle tag (Example-GWT/Property/Metric)",  # i18n-allow
+        ))
+
+
 def r20_loi(lines_or_text, ten_file):
-    """-> [(line_number, message)] for R20-1..6 MVP completeness gate."""
+    """-> [(line_number, message)] for R20-1..7 MVP completeness gate."""
     lines = lines_or_text.splitlines() if isinstance(lines_or_text, str) else list(lines_or_text)
     fenced, clean_lines = _r18_fenced_and_clean(lines)
     if not _r20_in_scope(ten_file, lines, clean_lines, fenced):
@@ -3038,6 +3255,7 @@ def r20_loi(lines_or_text, ten_file):
     loi = []
     _r20_check_rows(summary, loi)
     _r20_check_counts_and_safety(summary, lines, clean_lines, fenced, loi)
+    _r20_check_sdd2_ears_oracle(summary, ten_file, loi)
     return loi
 
 

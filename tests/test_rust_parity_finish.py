@@ -121,6 +121,10 @@ def _init_project(proj: Path) -> Path:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
+    st_path = proj / "docs" / "tdq" / "state.json"
+    st_obj = json.loads(st_path.read_text(encoding="utf-8"))
+    st_obj["plan_approved"] = True
+    st_path.write_text(json.dumps(st_obj, indent=2) + "\n", encoding="utf-8")
     return doc
 
 
@@ -317,6 +321,8 @@ def test_finish_tdq_log_toggle_and_verbose_order(
     assert off.returncode == 0
     assert off.stderr.strip() == ""
 
+    (proj / "docs" / "tdq" / "qc").mkdir(parents=True, exist_ok=True)
+    (proj / "docs" / "tdq" / "qc" / "2026-12-01-0100-demo.md").write_text("# QC\nPASS\n", encoding="utf-8")
     on = _run_tdq(
         tdq_bin,
         ["finish", "--files", str(doc), "--log", "entry 2", "--phase", "report", "--verbose"],

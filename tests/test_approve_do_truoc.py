@@ -136,16 +136,16 @@ class TestApproveDoTruoc(_Base):
     def test_cu_plan_khong_bi_cham(self):
         # The gate is spec-only: approving the plan never runs R14.
         self.dung(_spec(HEADER + DONG_DU))
-        rc, _, err = run_state_cli(self.cwd, "approve", "spec", "--by", "ok")
+        rc, _, err = run_state_cli(self.cwd, "approve", "spec", "--legacy", "--by", "ok")
         self.assertEqual(rc, 0, err)
-        rc, _, err = run_state_cli(self.cwd, "approve", "plan", "--by", "ok", "--mode", "inline")
+        rc, _, err = run_state_cli(self.cwd, "approve", "plan", "--legacy", "--by", "ok", "--mode", "inline")
         self.assertEqual(rc, 0, err)
         self.assertNotIn("[R14]", err)
 
     def test_spec_file_khong_doc_duoc_van_duyet(self):
         self.dung(_spec(HEADER + DONG_THIEU))
         os.remove(os.path.join(self.cwd, "docs", "tdq", "spec", f"{SLUG_MOI}.md"))
-        rc, _, err = run_state_cli(self.cwd, "approve", "spec", "--by", "ok")
+        rc, _, err = run_state_cli(self.cwd, "approve", "spec", "--legacy", "--by", "ok")
         self.assertEqual(rc, 0, err)
         self.assertTrue(read_state(self.cwd)["spec_approved"])
 

@@ -208,7 +208,9 @@ def test_tdq_state_investigate_waives_lsp_next_skips_rust_and_clean_refs(
     monkeypatch.setattr(lsp_mod, "cong_init", lambda _cwd: (False, ["python: unproven"]))
     (tmp_path / "app.py").write_text("x = 1\n", encoding="utf-8")
 
+    monkeypatch.setenv("TDQ_RUST_CLI", "0")
     state_mod.cli(["init", "2026-11-30-0100-inv-test", "full", "--kind", "investigate"])
+    monkeypatch.delenv("TDQ_RUST_CLI", raising=False)
     err = capsys.readouterr().err
     assert "investigate" in err.lower()
     saved = state_mod.load(tmp_path)
