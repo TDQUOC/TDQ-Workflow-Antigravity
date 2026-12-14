@@ -1255,14 +1255,17 @@ class HtmlDataAndWorkerAutoTests(RepoTam):
         self.assertIn("selected=0/", proc.stdout)
 
     def test_worker_count_auto_caps_at_six_and_preserves_defaults(self):
-        self.assertEqual(tdq_test._worker_count(None, False), 1)
+        self.assertEqual(tdq_test._worker_count(1, False), 1)
         self.assertEqual(tdq_test._worker_count(None, True), 2)
         with mock.patch.object(tdq_test.os, "cpu_count", return_value=24):
+            self.assertEqual(tdq_test._worker_count(None, False), 6)
             self.assertEqual(tdq_test._worker_count("auto", False), 6)
             self.assertEqual(tdq_test._worker_count("AUTO", False), 6)
         with mock.patch.object(tdq_test.os, "cpu_count", return_value=4):
+            self.assertEqual(tdq_test._worker_count(None, False), 4)
             self.assertEqual(tdq_test._worker_count("auto", False), 4)
         with mock.patch.object(tdq_test.os, "cpu_count", return_value=None):
+            self.assertEqual(tdq_test._worker_count(None, False), 1)
             self.assertEqual(tdq_test._worker_count("auto", False), 1)
 
     def test_worker_count_and_parser_reject_invalid_and_conflicting_flags(self):
@@ -1284,12 +1287,13 @@ class HtmlDataAndWorkerAutoTests(RepoTam):
     def test_chay_tron_bo_result_workers_auto_runs_with_bounded_workers(self):
         lam_repo_vung_cham(self.goc)
         ghi(self.goc, "tests/test_b.py", TEST_DAT)
+        expected_workers = 6 if tdq_test.importlib.util.find_spec("xdist") is not None else 1
         with mock.patch.object(tdq_test.os, "cpu_count", return_value=16):
             result = tdq_test.chay_tron_bo_result(
                 self.goc, stream=io.StringIO(), workers="auto", fresh=True, reuse="off",
             )
         self.assertEqual(result["status"], "PASS", result)
-        self.assertEqual(result["run_options"]["workers"], 6)
+        self.assertEqual(result["run_options"]["workers"], expected_workers)
 
 
 class AstIndexCacheTests(RepoTam):
@@ -1343,6 +1347,111 @@ class AstIndexCacheTests(RepoTam):
         with open(cache_path, encoding="utf-8") as fh:
             repaired = json.load(fh)
         self.assertIn("scripts/lib_b.py", repaired.get("entries", {}))
+
+
+class XdistAutoFallbackAndVenvTests(RepoTam):
+    """Auto worker mode falls back smoothly without xdist, while explicit --workers N fails closed."""
+
+    def _mock_no_xdist(self):
+        real_find_spec = tdq_test.importlib.util.find_spec
+        return mock.patch.object(
+            tdq_test.importlib.util, "find_spec",
+            side_effect=lambda name, *a, **kw: None if name == "xdist" else real_find_spec(name, *a, **kw),
+        )
+
+    def _run_with_xdist_blocked(self, *args, tdq_log="1"):
+        shim_dir = tempfile.mkdtemp(prefix="tdq-no-xdist-shim-")
+        self.addCleanup(shutil.rmtree, shim_dir, ignore_errors=True)
+        ghi(shim_dir, "sitecustomize.py", (
+            "import importlib.util as _u\n"
+            "_orig_find_spec = _u.find_spec\n"
+            "_u.find_spec = lambda name, *a, **kw: None if name == 'xdist' else _orig_find_spec(name, *a, **kw)\n"
+        ))
+        env = dict(os.environ)
+        env["TDQ_LOG"] = tdq_log
+        env["PYTHONIOENCODING"] = "utf-8"
+        existing_pp = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = shim_dir + (os.pathsep + existing_pp if existing_pp else "")
+        return subprocess.run(
+            [sys.executable, SCRIPT, *args],
+            capture_output=True, text=True, encoding="utf-8", env=env, timeout=120,
+        )
+
+    def test_validate_prereqs_auto_fallback_vs_explicit_workers(self):
+        lam_repo_vung_cham(self.goc)
+        with mock.patch.object(tdq_test.os, "cpu_count", return_value=8), self._mock_no_xdist():
+            err_buf = io.StringIO()
+            with mock.patch.dict(os.environ, {"TDQ_LOG": "1"}), redirect_stderr(err_buf):
+                auto_res = tdq_test._validate_pytest_prereqs(self.goc, "auto", "loadgroup")
+            self.assertIsNone(auto_res)
+            self.assertEqual(len(err_buf.getvalue().strip().splitlines()), 1)
+            self.assertIn("workers=1", err_buf.getvalue())
+
+            silent_err = io.StringIO()
+            with mock.patch.dict(os.environ, {"TDQ_LOG": "0"}), redirect_stderr(silent_err):
+                auto_res_silent = tdq_test._validate_pytest_prereqs(self.goc, "auto", "loadgroup")
+            self.assertIsNone(auto_res_silent)
+            self.assertEqual(silent_err.getvalue(), "")
+
+            explicit_res = tdq_test._validate_pytest_prereqs(self.goc, 4, "loadgroup")
+            self.assertEqual(explicit_res["status"], "ERROR")
+            self.assertIn("before launch", explicit_res["reason"])
+
+    def test_cli_modes_auto_fallback_without_xdist_and_explicit_workers_4_fails(self):
+        lam_repo_vung_cham(self.goc)
+        ghi(self.goc, "tests/test_b.py", TEST_DAT)
+        ghi(self.goc, "tests/test_a.py", (
+            "import pytest\n"
+            "@pytest.mark.smoke\n"
+            "def test_ok():\n"
+            "    assert True\n"
+        ))
+        for mode_args in (
+            ("tron-bo", "--repo", self.goc, "--json"),
+            ("vung-cham", "--repo", self.goc, "--files", "tests/test_a.py", "--json"),
+            ("smoke-e2e", "--repo", self.goc, "--files", "tests/test_a.py", "--json"),
+        ):
+            with self.subTest(mode=mode_args[0]):
+                quiet = self._run_with_xdist_blocked(*mode_args, tdq_log="0")
+                self.assertEqual(quiet.returncode, 0, quiet.stdout + quiet.stderr)
+                self.assertEqual(quiet.stderr, "")
+                payload = json.loads(quiet.stdout)
+                self.assertTrue(payload["ok"], payload)
+                self.assertEqual(payload["status"], "PASS")
+                self.assertTrue(payload["details_complete"])
+
+                logged = self._run_with_xdist_blocked(*mode_args, tdq_log="1")
+                self.assertEqual(logged.returncode, 0, logged.stdout + logged.stderr)
+                json.loads(logged.stdout)
+                self.assertIn("falling back to workers=1", logged.stderr)
+                self.assertEqual(sum(1 for ln in logged.stderr.splitlines() if "falling back to workers=1" in ln), 1)
+
+        explicit = self._run_with_xdist_blocked(
+            "tron-bo", "--repo", self.goc, "--workers", "4", "--json", tdq_log="0",
+        )
+        self.assertEqual(explicit.returncode, 1, explicit.stdout + explicit.stderr)
+        self.assertEqual(explicit.stderr, "")
+        explicit_payload = json.loads(explicit.stdout)
+        self.assertEqual(explicit_payload["status"], "ERROR")
+
+    def test_existing_venv_python_reused_when_current_python_lacks_pytest(self):
+        lam_repo_vung_cham(self.goc)
+        ghi(self.goc, "tests/test_b.py", TEST_DAT)
+        if os.name == "nt":
+            venv_py = os.path.join(self.goc, ".venv", "Scripts", "python.exe")
+            os.makedirs(os.path.dirname(venv_py), exist_ok=True)
+            shutil.copy2(sys.executable, venv_py)
+        else:
+            venv_py = os.path.join(self.goc, ".venv", "bin", "python")
+            os.makedirs(os.path.dirname(venv_py), exist_ok=True)
+            with open(venv_py, "w", encoding="utf-8") as fh:
+                fh.write(f"#!/bin/sh\nexec {sys.executable!r} \"$@\"\n")
+            os.chmod(venv_py, 0o755)
+        tdq_test._VENV_PROBE_CACHE.clear()
+        with mock.patch.object(tdq_test.importlib.util, "find_spec", return_value=None):
+            resolved, has_pytest, _ = tdq_test._resolve_pytest_env(self.goc)
+        self.assertEqual(os.path.abspath(resolved), os.path.abspath(venv_py))
+        self.assertTrue(has_pytest)
 
 
 if __name__ == "__main__":
