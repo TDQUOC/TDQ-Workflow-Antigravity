@@ -616,3 +616,55 @@ def test_probe_optional_chrome_sandbox_launcher_and_tdq_log_zero(
         assert res_no_node["launcher_verified"] is False
     assert capsys.readouterr().err == ""
 
+
+def test_validate_bin_metadata_catches_sha_magic_and_version_skew(tmp_path: Path) -> None:
+    """_validate_manifest_files verifies bin/bin-versions.json and bin/SHA256SUMS when present."""
+    import hashlib
+
+    bundle = tmp_path / "bundle_meta"
+    (bundle / "bin").mkdir(parents=True)
+    (bundle / "plugin.json").write_text('{"name": "tdq-workflow-agy", "version": "2.8.1"}\n', encoding="utf-8")
+    (bundle / "hooks.json").write_text('{"hooks": {"SessionStart": []}}\n', encoding="utf-8")
+    (bundle / "mcp_config.json").write_text('{"mcpServers": {}}\n', encoding="utf-8")
+    linux_bytes = b"\x7fELF\x02\x01\x01\x00ok"
+    (bundle / "bin" / "tdq-dispatch-linux-x86_64").write_bytes(linux_bytes)
+    sha = hashlib.sha256(linux_bytes).hexdigest()
+    (bundle / "bin" / "SHA256SUMS").write_text(f"{sha}  tdq-dispatch-linux-x86_64\n", encoding="utf-8")
+    (bundle / "bin" / "bin-versions.json").write_text(
+        json.dumps({"tdq-dispatch-linux-x86_64": {"version": "2.8.1", "sha256": sha}}),
+        encoding="utf-8",
+    )
+    assert sim_verify._validate_manifest_files("compiled", bundle, tmp_path) == []
+
+    (bundle / "bin" / "tdq-dispatch-linux-x86_64").write_bytes(b"NOTELFbad")
+    errs = sim_verify._validate_manifest_files("compiled", bundle, tmp_path)
+    assert any("tdq-dispatch-linux-x86_64" in e for e in errs)
+
+
+def test_t2_runs_native_cli_expect_version_probe_without_rc20(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """_run_t2_lifecycle_hooks runs native `cli --expect-version` probe when rust binary is present."""
+    fake_plugin = tmp_path / "p_cli"
+    (fake_plugin / "bin").mkdir(parents=True)
+    (fake_plugin / "plugin.json").write_text('{"name": "tdq-workflow-agy", "version": "2.8.1"}\n', encoding="utf-8")
+    stub = fake_plugin / "bin" / ("tdq-dispatch.exe" if os.name == "nt" else "tdq-dispatch")
+    if os.name == "nt":
+        py_stub = tmp_path / "stub_cli.py"
+        py_stub.write_text('import sys; print("{}")\n', encoding="utf-8")
+        stub = py_stub
+    else:
+        stub.write_text(
+            "#!/bin/sh\nif [ \"$1\" = \"cli\" ]; then echo '{\"status\":\"missing\"}'; exit 0; fi\necho '{}'\n",
+            encoding="utf-8",
+        )
+        stub.chmod(0o755)
+    repo = sim_verify._create_sample_repo(tmp_path / "repo_cli")
+    monkeypatch.setenv("TDQ_LOG", "0")
+    with mock.patch.object(sim_verify, "_resolve_rust_binary", return_value=stub):
+        t2 = sim_verify._run_t2_lifecycle_hooks(fake_plugin, repo, dict(os.environ), time.monotonic() + 15.0, None)
+    assert t2["status"] == "PASS"
+    cli_probe = t2["details"]["cli_probe"]
+    assert cli_probe["ok"] is True
+    assert cli_probe["returncode"] == 0
+

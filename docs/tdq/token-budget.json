@@ -32,8 +32,8 @@
     "token": 3172
   },
   "skills/tdq-plan/references/plan-template.md": {
-    "sha256": "0cc304124d15ca78ef10a7926db936d57496c8f6f260188bc1053a9091ed20f6",
-    "token": 2306
+    "sha256": "204b1ef82e1bdad6577c0b202862f0ab67c4b6ee864443b7870cba9184094824",
+    "token": 2413
   },
   "skills/tdq-plan/references/quick-template.md": {
     "sha256": "2e3d23cb16a71757f616c7a71acd61b5290fd24ea36b613946794c14e04da15b",
@@ -44,8 +44,8 @@
     "token": 3301
   },
   "skills/tdq-qc-report/references/qc.md": {
-    "sha256": "498480dd76c38103c57133847de37e05414604517d32adac3a87fd3bdff4ef6e",
-    "token": 3265
+    "sha256": "c0afdd7b94efc56051e4dbb7aff2945f0eb3fae925e5e4c7c46b8fa707e05a88",
+    "token": 3447
   },
   "skills/tdq-qc-report/references/report-template.md": {
     "sha256": "a18342bf19a46fe5bd9facb4802b49a8afedeb57ebe9194a039cd3de4ec1df4f",

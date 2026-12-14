@@ -88,12 +88,16 @@ def _chmod_executable_scripts(scripts_dir: Path) -> None:
 
 
 def _prepare_unix_binary(bin_dir: Path) -> str | None:
-    """Copy arch-specific tdq-dispatch binary into bin/tdq-dispatch and chmod 0755."""
+    """Refresh `bin/tdq-dispatch` from arch-specific binary cleanly and mark 0755."""
     target_name = _unix_target_binary_name()
     unix_bin = bin_dir / "tdq-dispatch"
     specific_bin = bin_dir / target_name
-    if specific_bin.is_file() and not unix_bin.exists():
-        shutil.copy2(specific_bin, unix_bin)
+    if specific_bin.is_file():
+        needs_copy = not unix_bin.is_file() or specific_bin.read_bytes() != unix_bin.read_bytes()
+        if needs_copy:
+            tmp_bin = bin_dir / f".tdq-dispatch.{os.getpid()}.tmp"
+            shutil.copy2(specific_bin, tmp_bin)
+            os.replace(tmp_bin, unix_bin)
     if not unix_bin.is_file():
         return None
     try:

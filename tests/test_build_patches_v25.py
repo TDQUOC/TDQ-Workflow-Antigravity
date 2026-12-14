@@ -484,3 +484,79 @@ def test_owned_patch_functions_respect_50_loc_limit() -> None:
         if isinstance(n, ast.FunctionDef) and n.name == "_patch_remaining_a"
     )
     assert (patch_rem.end_lineno - patch_rem.lineno + 1) <= 50
+
+
+def _seed_4target_bins(bin_dir: Path, version: str, host_exe: Path | None) -> None:
+    """Populate 4 target binaries with valid magic bytes (using real host exe when given)."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    magic_map = {
+        "tdq-dispatch.exe": b"MZ\x90\x00test-win",
+        "tdq-dispatch-linux-x86_64": b"\x7fELF\x02\x01\x01\x00test-lin",
+        "tdq-dispatch-darwin-arm64": b"\xcf\xfa\xed\xfetest-arm64",
+        "tdq-dispatch-darwin-x64": b"\xcf\xfa\xed\xfetest-x64",
+    }
+    for _, name in build_agy_plugin._BINARY_TARGETS:
+        dst = bin_dir / name
+        if host_exe is not None and build_agy_plugin._is_host_target(
+            "darwin" if "darwin" in name else ("windows" if name.endswith(".exe") else "linux"), name
+        ):
+            dst.write_bytes(host_exe.read_bytes())
+        else:
+            dst.write_bytes(magic_map[name])
+        if os.name != "nt":
+            dst.chmod(0o755)
+
+
+def test_build_writes_merged_bin_versions_and_strict_verify(tmp_path: Path) -> None:
+    """build() and --verify enforce 4/4 magic, bin-versions.json, SHA256SUMS without skew."""
+    upstream = _create_minimal_agy_upstream(tmp_path / "up", include_portable_check=False)
+    ver = build_agy_plugin._expected_plugin_version(upstream, upstream / "bin")
+    host_bin = WORKTREE_ROOT / "plugins" / "tdq-workflow-agy" / "bin" / "tdq-dispatch"
+    real_host = host_bin if host_bin.is_file() else None
+    prebuilt = upstream / "hooks" / "rust" / "tdq-dispatch" / "prebuilt"
+    _seed_4target_bins(prebuilt, ver, real_host)
+    _seed_4target_bins(upstream / "bin", ver, real_host)
+    with mock.patch.object(build_agy_plugin, "_probe_host_binary_version", return_value=(True, ver)):
+        build_agy_plugin.write_bin_metadata_files(prebuilt, ver)
+        build_agy_plugin.write_bin_metadata_files(upstream / "bin", ver)
+        out = tmp_path / "out"
+        res = build_agy_plugin.build(upstream=upstream, output=out, allow_host_only_skew=False)
+        assert res["status"] == "OK"
+        assert (out / "bin" / "bin-versions.json").is_file()
+        assert (out / "bin" / "SHA256SUMS").is_file()
+        v_res = build_agy_plugin.verify_release_bundle(upstream=upstream, output=out)
+        assert v_res["targets_verified"] == 4
+        assert v_res["status"] == "OK"
+
+
+def test_verify_release_bundle_rejects_missing_or_tampered_target(tmp_path: Path) -> None:
+    """Strict verify fails closed on missing darwin-x64 or tampered linux sha256."""
+    upstream = _create_minimal_agy_upstream(tmp_path / "up2", include_portable_check=False)
+    ver = build_agy_plugin._expected_plugin_version(upstream, upstream / "bin")
+    prebuilt = upstream / "hooks" / "rust" / "tdq-dispatch" / "prebuilt"
+    _seed_4target_bins(prebuilt, ver, None)
+    _seed_4target_bins(upstream / "bin", ver, None)
+    with mock.patch.object(build_agy_plugin, "_probe_host_binary_version", return_value=(True, ver)):
+        build_agy_plugin.write_bin_metadata_files(prebuilt, ver)
+        build_agy_plugin.write_bin_metadata_files(upstream / "bin", ver)
+        out = tmp_path / "out2"
+        build_agy_plugin.build(upstream=upstream, output=out, allow_host_only_skew=False)
+        (out / "bin" / "tdq-dispatch-linux-x86_64").write_bytes(b"\x7fELFtampered")
+        with pytest.raises(RuntimeError):
+            build_agy_plugin.verify_release_bundle(upstream=upstream, output=out)
+        (out / "bin" / "tdq-dispatch-darwin-x64").unlink()
+        assert build_agy_plugin.main(["--verify", "--upstream", str(upstream), "--output", str(out)]) == 1
+
+
+def test_install_prepare_unix_binary_refreshes_stale_copy(tmp_path: Path) -> None:
+    """_prepare_unix_binary replaces existing stale tdq-dispatch when target binary changes."""
+    import install_agy_plugin
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    target_name = install_agy_plugin._unix_target_binary_name()
+    (bin_dir / target_name).write_bytes(b"new-v281-binary")
+    (bin_dir / "tdq-dispatch").write_bytes(b"stale-v280-binary")
+    res = install_agy_plugin._prepare_unix_binary(bin_dir)
+    assert res is not None
+    assert (bin_dir / "tdq-dispatch").read_bytes() == b"new-v281-binary"

@@ -11,8 +11,8 @@
     "ast_symbol_sha256": "6e12bf8e879537b0302d4433a65a89ffa8a21f9e0e97c77069905fb67fc60877",
     "span_binding": {
       "path": "scripts/tdq_simulate_verify.py",
-      "line": 1445,
-      "end_line": 1479
+      "line": 1506,
+      "end_line": 1540
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "scripts/tdq_simulate_verify.py",
-      "line": 1445,
-      "end_line": 1479
+      "line": 1506,
+      "end_line": 1540
     },
     {
       "path": "scripts/sync_plugin_scripts.py",

@@ -93,12 +93,12 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "scripts/tdq_lsp.py:bac1_binary",
-      "ast_symbol_sha256": "0446cadb55300bb8c1181825d7b117b548be2285f3f265f62121798f66fa0309",
+      "ast_symbol_sha256": "d0ffcb15c1ab4350246989e1022723452ac78cda62c24626df9b11b6500dfcea",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_lsp.py",
-        "line": 297,
-        "end_line": 309
+        "line": 302,
+        "end_line": 316
       },
       "summary_sha256": "105191592e6a7720d6475fab6bae8c398055fec93e02f03e9b77903ef0a225fc",
       "sub_flow_slice_id": "slice-arch-lsp-ladder",
@@ -325,7 +325,7 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
-      "ast_symbol_sha256": "2c3454282bea88618407c37e4dc3de25497837151e65ccca887ec3d6c28f4fea",
+      "ast_symbol_sha256": "fbc35428412ae82057b63d6023c93f33919d769436d0356473d32bcb764a1576",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
@@ -420,12 +420,12 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "scripts/tdq_setup.py:main",
-      "ast_symbol_sha256": "13b987c582677ada3d59e54f9f7c1253f777aa41c6114e09d82ed883e661a499",
+      "ast_symbol_sha256": "974800fd921e4245b757d6d5f75acceb0a1d04b8b2d85fd1f2b57765556ae981",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_setup.py",
-        "line": 2344,
-        "end_line": 2360
+        "line": 2364,
+        "end_line": 2382
       },
       "summary_sha256": "e33d36072283d30a6d61a83bd51fa988ae6f9c60a7b44c01fd1dbcfe4cdf14e6",
       "sub_flow_slice_id": "slice-flow-setup-mcp-verify",
@@ -444,7 +444,7 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
-      "ast_symbol_sha256": "2c3454282bea88618407c37e4dc3de25497837151e65ccca887ec3d6c28f4fea",
+      "ast_symbol_sha256": "fbc35428412ae82057b63d6023c93f33919d769436d0356473d32bcb764a1576",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
@@ -566,8 +566,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
-        "line": 716,
-        "end_line": 725
+        "line": 757,
+        "end_line": 766
       },
       "summary_sha256": "b513f690fb99ba95b3da2f0134c8339b9edb7808cf7f64d214d7af630f0e9bc3",
       "sub_flow_slice_id": "slice-gate-stop-verify",
@@ -797,8 +797,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_team.py",
-        "line": 5005,
-        "end_line": 5037
+        "line": 5046,
+        "end_line": 5078
       },
       "summary_sha256": "6e7119132d10a7cd1c584723e1c3f91794ab87e6cba7a0b1f7857e9bdfe87a98",
       "sub_flow_slice_id": "slice-life-multi-agent",
@@ -1028,8 +1028,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_rust_cli.py",
-        "line": 290,
-        "end_line": 300
+        "line": 291,
+        "end_line": 301
       },
       "summary_sha256": "7b57b4e8cf74db94aebdb63972842db6f55a82f2b3a5f4b640ccb62fd135e066",
       "sub_flow_slice_id": null,
@@ -1047,12 +1047,12 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/mod.rs:dispatch_frontdoor",
-      "ast_symbol_sha256": "7c0a57bb5554c18155fdd356926a3a0622cf6062b2881578c9968a366184f8bc",
+      "ast_symbol_sha256": "b4b2829c4560fcbacb2545ec64dcbaa5cd55392967a2f7758b9cc0c4159ffd54",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/cli/mod.rs",
-        "line": 162,
-        "end_line": 200
+        "line": 493,
+        "end_line": 523
       },
       "summary_sha256": "3f7578d782b1674a536764626876f47d62a8d8f37a9b57c1693f3c9ad966a0a8",
       "sub_flow_slice_id": null,
@@ -1258,8 +1258,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_doc_server.py",
-        "line": 1213,
-        "end_line": 1237
+        "line": 1300,
+        "end_line": 1324
       },
       "summary_sha256": "dc1a50cdabb652b606937be57b26ddf7a87973bb4a63310d07f2f1b8077db470",
       "sub_flow_slice_id": null,
@@ -1484,7 +1484,7 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
-      "ast_symbol_sha256": "2c3454282bea88618407c37e4dc3de25497837151e65ccca887ec3d6c28f4fea",
+      "ast_symbol_sha256": "fbc35428412ae82057b63d6023c93f33919d769436d0356473d32bcb764a1576",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
@@ -1695,8 +1695,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_simulate_verify.py",
-        "line": 1445,
-        "end_line": 1479
+        "line": 1506,
+        "end_line": 1540
       },
       "summary_sha256": "62d49a54ed2bca0234a06ffc93b7a16765fb30ffe3af64be9c750c44652189c3",
       "sub_flow_slice_id": "slice-verify-simulate-sync",
@@ -1741,8 +1741,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_test.py",
-        "line": 2191,
-        "end_line": 2231
+        "line": 2521,
+        "end_line": 2561
       },
       "summary_sha256": "4fc0b2f3af3242cc06ea95e46063ff95262d9b4fd780f95ba73aa9b64748afed",
       "sub_flow_slice_id": "slice-verify-test-engine",
