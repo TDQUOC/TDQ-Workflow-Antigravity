@@ -578,6 +578,16 @@ function processServerLine(line, pending, passthrough) {
 
 function pipeLineStream(stream, onLine, onEnd) {
   let buf = "";
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    if (buf.length > 0) {
+      onLine(buf.replace(/\r$/, ""));
+      buf = "";
+    }
+    if (onEnd) onEnd();
+  };
   stream.setEncoding("utf8");
   stream.on("data", (chunk) => {
     buf += chunk;
@@ -587,10 +597,9 @@ function pipeLineStream(stream, onLine, onEnd) {
       buf = buf.slice(idx + 1);
     }
   });
-  stream.on("end", () => {
-    if (buf.length > 0) onLine(buf.replace(/\r$/, ""));
-    if (onEnd) onEnd();
-  });
+  stream.on("end", finish);
+  stream.on("close", finish);
+  stream.on("error", finish);
 }
 
 export function parseCliArgs(argv = []) {
@@ -624,20 +633,142 @@ function resolveCavemanTargetSpec(mode, resolvedArgs, childEnv) {
   return wrapBatchSpawn(target[0], target.slice(1), process.platform);
 }
 
-function attachChildLifecycle(child, spec) {
+export function resolveEofGraceMs(env = process.env) {
+  const raw = env?.TDQ_MCP_EOF_GRACE_MS;
+  if (raw === undefined || raw === null || String(raw).trim() === "") return 5000;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 5000;
+}
+
+function killChildProcessTree(child, signal = "SIGTERM", platform = process.platform) {
+  if (!child || !child.pid) return;
+  if (platform === "win32") {
+    try {
+      const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+        windowsHide: true,
+        stdio: "ignore",
+      });
+      killer.unref();
+      return;
+    } catch {}
+    try { child.kill(); } catch {}
+    return;
+  }
+  try {
+    process.kill(-child.pid, signal);
+    return;
+  } catch {}
+  try { child.kill(signal); } catch {}
+}
+
+function exitWithCode(code) {
+  try { process.stdin.pause(); } catch {}
+  if (process.stdout.writableEnded || process.stdout.destroyed) {
+    process.exit(code);
+  }
+  const fallback = setTimeout(() => process.exit(code), 30);
+  fallback.unref();
+  process.stdout.write("", () => process.exit(code));
+}
+
+function endChildStdinSafe(child) {
+  try {
+    if (child.stdin && !child.stdin.destroyed && !child.stdin.writableEnded) {
+      child.stdin.end();
+    }
+  } catch {}
+}
+
+function startGraceEscalation(child, graceMs, state) {
+  if (state.settled || state.graceTimer) return;
+  state.graceTimer = setTimeout(() => {
+    if (state.settled) return;
+    state.killedByEof = true;
+    logInfo(`EOF grace (${graceMs}ms) expired; terminating process group pid=${child.pid}`);
+    killChildProcessTree(child, "SIGTERM");
+    if (process.platform !== "win32" && !state.forceTimer) {
+      state.forceTimer = setTimeout(() => {
+        if (!state.settled) killChildProcessTree(child, "SIGKILL");
+      }, 500);
+      state.forceTimer.unref();
+    }
+  }, graceMs);
+  state.graceTimer.unref();
+}
+
+function clearLifecycleState(state, signalHandlers) {
+  state.settled = true;
+  if (state.graceTimer) { clearTimeout(state.graceTimer); state.graceTimer = null; }
+  if (state.forceTimer) { clearTimeout(state.forceTimer); state.forceTimer = null; }
+  for (const [sig, handler] of signalHandlers.entries()) {
+    process.off(sig, handler);
+  }
+}
+
+function isProcessGroupAlive(pid) {
+  if (!pid || process.platform === "win32") return false;
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (err) {
+    return err && err.code === "EPERM";
+  }
+}
+
+function sweepSurvivingGroup(child, onDone) {
+  if (!child || !child.pid || process.platform === "win32" || !isProcessGroupAlive(child.pid)) {
+    onDone();
+    return;
+  }
+  killChildProcessTree(child, "SIGTERM");
+  const deadline = Date.now() + 300;
+  const tick = () => {
+    if (!isProcessGroupAlive(child.pid)) return onDone();
+    if (Date.now() >= deadline) {
+      killChildProcessTree(child, "SIGKILL");
+      return onDone();
+    }
+    const t = setTimeout(tick, 20);
+    t.unref();
+  };
+  const first = setTimeout(tick, 20);
+  first.unref();
+}
+
+function attachChildLifecycle(child, spec, graceMs = resolveEofGraceMs()) {
+  const state = { settled: false, killedByEof: false, receivedSignal: null, graceTimer: null, forceTimer: null };
+  const signalHandlers = new Map();
+  const triggerEof = () => {
+    endChildStdinSafe(child);
+    startGraceEscalation(child, graceMs, state);
+  };
   for (const sig of ["SIGINT", "SIGTERM"]) {
-    process.on(sig, () => {
-      try { child.kill(sig); } catch {}
-    });
+    const handler = () => {
+      state.receivedSignal = sig;
+      killChildProcessTree(child, sig);
+      triggerEof();
+    };
+    signalHandlers.set(sig, handler);
+    process.on(sig, handler);
   }
   child.on("error", (err) => {
+    clearLifecycleState(state, signalHandlers);
     logInfo(`spawn error for ${spec.command}: ${err.message} (run /tdq-setup if missing)`);
-    process.exit(1);
+    exitWithCode(1);
   });
-  child.on("exit", (code, signal) => {
-    if (signal) process.kill(process.pid, signal);
-    process.exit(code ?? 1);
+  child.on("close", (code, signal) => {
+    clearLifecycleState(state, signalHandlers);
+    const finishExit = () => {
+      if (state.killedByEof) return exitWithCode(code ?? 0);
+      if (signal && !state.receivedSignal) {
+        process.kill(process.pid, signal);
+        return;
+      }
+      exitWithCode(code ?? (state.receivedSignal ? 0 : 1));
+    };
+    sweepSurvivingGroup(child, finishExit);
   });
+  return triggerEof;
 }
 
 function runCavemanProxy(spec, childEnv) {
@@ -647,21 +778,48 @@ function runCavemanProxy(spec, childEnv) {
     env: childEnv,
     stdio: ["pipe", "pipe", "inherit"],
     shell: spec.shell,
+    detached: process.platform !== "win32",
     windowsHide: true,
   });
+  if (child.stdin) child.stdin.on("error", () => {});
+  const onClientEof = attachChildLifecycle(child, spec, resolveEofGraceMs(childEnv));
   const pending = new Map();
   pipeLineStream(
     process.stdin,
     (line) => {
       if (!passthrough) trackRequestLine(line, pending);
-      if (!child.stdin.destroyed) child.stdin.write(`${line}\n`);
+      if (child.stdin && !child.stdin.destroyed) child.stdin.write(`${line}\n`);
     },
-    () => { try { child.stdin.end(); } catch {} }
+    onClientEof
   );
   pipeLineStream(child.stdout, (line) => {
     process.stdout.write(processServerLine(line, pending, passthrough));
   });
-  attachChildLifecycle(child, spec);
+  if (process.stdin.readableEnded || process.stdin.destroyed) onClientEof();
+}
+
+function runDirectProxy(mode, spec, childEnv) {
+  logInfo(`launching mode=${mode} cmd=${spec.command}`);
+  const child = spawn(spec.command, spec.args, {
+    env: childEnv,
+    stdio: ["pipe", "inherit", "inherit"],
+    shell: spec.shell,
+    detached: process.platform !== "win32",
+    windowsHide: true,
+  });
+  if (child.stdin) child.stdin.on("error", () => {});
+  const onClientEof = attachChildLifecycle(child, spec, resolveEofGraceMs(childEnv));
+  const finishStdin = () => {
+    try { process.stdin.unpipe(child.stdin); } catch {}
+    onClientEof();
+  };
+  process.stdin.on("end", finishStdin);
+  process.stdin.on("close", finishStdin);
+  process.stdin.on("error", finishStdin);
+  if (child.stdin) {
+    process.stdin.pipe(child.stdin, { end: false });
+  }
+  if (process.stdin.readableEnded || process.stdin.destroyed) finishStdin();
 }
 
 export function main(argv = process.argv.slice(2)) {
@@ -685,14 +843,7 @@ export function main(argv = process.argv.slice(2)) {
   const resolvedLsp =
     mode === "lsp" ? override || resolveAgentLspCommand(childEnv.PATH) : "agent-lsp";
   const spec = buildSpawnSpec(mode, resolvedArgs, process.platform, resolvedLsp, null, process.execPath);
-  logInfo(`launching mode=${mode} cmd=${spec.command}`);
-  const child = spawn(spec.command, spec.args, {
-    env: childEnv,
-    stdio: "inherit",
-    shell: spec.shell,
-    windowsHide: true,
-  });
-  attachChildLifecycle(child, spec);
+  runDirectProxy(mode, spec, childEnv);
 }
 
 const isCli =

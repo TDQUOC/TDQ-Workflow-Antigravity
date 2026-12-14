@@ -22,11 +22,13 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import threading
+import time
 from datetime import datetime
-from typing import Any
+from typing import Any, Mapping
 
 import utf8_io  # noqa: F401 — forces UTF-8 stdio on Windows
 
@@ -35,6 +37,7 @@ DROP_SCHEMA_KEYS = frozenset({"$schema", "title", "examples", "example", "$comme
 PROPERTY_MAP_KEYS = frozenset({"properties", "patternProperties", "$defs", "definitions"})
 VERBATIM_SCHEMA_KEYS = frozenset({"const", "default", "enum"})
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
 
 _CONSTRAINT_RE = re.compile(
     r"(?:\b(?:not|never|only|must|cannot|required|default|const|warning|deprecated)\b"
@@ -224,14 +227,17 @@ def _resolve_command(cmd: list[str]) -> list[str]:
     head = cmd[0]
     if os.path.exists(head):
         return cmd
-    resolved = shutil.which(head)
+    try:
+        resolved = shutil.which(head)
+    except AttributeError:
+        resolved = None
     if resolved:
         return [resolved, *cmd[1:]]
     return cmd
 
 
 def _build_popen_kwargs(platform: str | None = None) -> dict[str, Any]:
-    """Build subprocess.Popen kwargs with UTF-8/unbuffered env and Windows flag."""
+    """Build subprocess.Popen kwargs with UTF-8/unbuffered env and process-group isolation."""
     env = dict(os.environ)
     env["PYTHONUTF8"] = "1"
     env["PYTHONUNBUFFERED"] = "1"
@@ -243,8 +249,130 @@ def _build_popen_kwargs(platform: str | None = None) -> dict[str, Any]:
     }
     target_platform = platform or sys.platform
     if target_platform.startswith("win"):
-        kwargs["creationflags"] = CREATE_NO_WINDOW
+        kwargs["creationflags"] = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
     return kwargs
+
+
+def _eof_grace_seconds(env: Mapping[str, str] | None = None) -> float:
+    """Resolve EOF shutdown grace window in seconds (default 5.0s)."""
+    source = os.environ if env is None else env
+    raw_s = source.get("TDQ_MCP_EOF_GRACE_S", "").strip()
+    if raw_s:
+        try:
+            val = float(raw_s)
+            if val >= 0.0:
+                return val
+        except ValueError:
+            pass
+    raw_ms = source.get("TDQ_MCP_EOF_GRACE_MS", "").strip()
+    if raw_ms:
+        try:
+            ms_val = float(raw_ms)
+            if ms_val >= 0.0:
+                return max(0.01, (ms_val / 1000.0) * 0.8)
+        except ValueError:
+            pass
+    return 5.0
+
+
+def _pgid_alive(pgid: int) -> bool:
+    if os.name == "nt" or pgid <= 1:
+        return False
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _assign_windows_job(proc: Any) -> int | None:
+    if os.name != "nt":
+        return None
+    handle = getattr(proc, "_handle", None)
+    if not handle:
+        return None
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        job = k32.CreateJobObjectW(None, None)
+        if not job:
+            return None
+        info = ctypes.create_string_buffer(144)
+        # JOBOBJECT_EXTENDED_LIMIT_INFORMATION.BasicLimitInformation.LimitFlags (offset 16) = KILL_ON_JOB_CLOSE (0x2000)
+        ctypes.c_uint32.from_buffer(info, 16).value = 0x2000
+        k32.SetInformationJobObject(job, 9, info, len(info))
+        if not k32.AssignProcessToJobObject(job, handle):
+            k32.CloseHandle(job)
+            return None
+        return int(job)
+    except (OSError, AttributeError, ValueError):
+        return None
+
+
+def _close_windows_job(job: int | None, terminate: bool = False) -> None:
+    if os.name != "nt" or not job:
+        return
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        if terminate:
+            k32.TerminateJobObject(job, 1)
+        k32.CloseHandle(job)
+    except (OSError, AttributeError):
+        pass
+
+
+def _kill_process_group(proc: Any, sigkill_delay: float = 0.5) -> None:
+    pid = getattr(proc, "pid", None)
+    if not isinstance(pid, int) or pid <= 0:
+        return
+    if os.name == "nt":
+        _close_windows_job(getattr(proc, "_tdq_win_job", None), terminate=True)
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
+                check=False,
+                timeout=5,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=CREATE_NO_WINDOW,
+            )
+            return
+        except (OSError, subprocess.SubprocessError):
+            pass
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        return
+    try:
+        os.killpg(pid, signal.SIGTERM)
+    except OSError:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    deadline = time.monotonic() + max(0.05, sigkill_delay)
+    while time.monotonic() < deadline:
+        if proc.poll() is not None and not _pgid_alive(pid):
+            return
+        time.sleep(0.02)
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except OSError:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+    if proc.poll() is None:
+        try:
+            proc.wait(timeout=0.5)
+        except (subprocess.TimeoutExpired, OSError):
+            pass
 
 
 def _track_request_line(
@@ -275,8 +403,9 @@ def _forward_client_to_child(
     pending: dict[tuple[str, Any], str],
     lock: threading.Lock,
     passthrough: bool,
+    eof_event: threading.Event | None = None,
 ) -> None:
-    """Pump lines from client stdin to child stdin and close child stdin at EOF."""
+    """Pump lines from client stdin to child stdin and signal EOF when closed."""
     try:
         while True:
             raw_line = _read_line_bytes(in_stream)
@@ -293,6 +422,8 @@ def _forward_client_to_child(
             child_stdin.close()
         except OSError:
             pass
+        if eof_event is not None:
+            eof_event.set()
 
 
 def _process_server_line(
@@ -323,31 +454,88 @@ def _process_server_line(
     return stripped + b"\n"
 
 
-def run_proxy(cmd: list[str], stdin: Any = None, stdout: Any = None) -> int:
-    """Spawn target MCP stdio server and proxy JSON-RPC lines between stdio pipes."""
-    if not cmd:
-        _log("missing target command")
-        return 2
-    in_stream = stdin if stdin is not None else getattr(sys.stdin, "buffer", sys.stdin)
-    out_stream = stdout if stdout is not None else getattr(sys.stdout, "buffer", sys.stdout)
-    passthrough = os.environ.get("TDQ_CAVEMAN", "1") == "0"
-    resolved_cmd = _resolve_command(cmd)
-    _log(f"starting proxy (passthrough={passthrough}) cmd={resolved_cmd[0]}")
+def _watch_eof_grace(
+    proc: Any,
+    eof_event: threading.Event,
+    stop_event: threading.Event,
+    grace_s: float,
+) -> None:
+    """Wait indefinitely while stdin stays open, then enforce grace + PGID cleanup on EOF."""
+    while not stop_event.is_set():
+        if eof_event.wait(timeout=0.5):
+            break
+    if stop_event.is_set():
+        return
+    if stop_event.wait(timeout=grace_s):
+        return
+    pid = getattr(proc, "pid", None)
+    if isinstance(pid, int) and not isinstance(pid, bool) and proc.poll() is None:
+        _log(f"EOF grace ({grace_s:.2f}s) expired; terminating child group pid={pid}")
+        _kill_process_group(proc)
+
+
+def _install_termination_handlers(
+    proc: Any, eof_event: threading.Event, stop_event: threading.Event
+) -> dict[int, Any]:
+    """Attach SIGINT/SIGTERM handlers on main thread so parent termination cleans up child group."""
+    prev: dict[int, Any] = {}
+    if threading.current_thread() is not threading.main_thread():
+        return prev
+
+    def _on_signal(_signum: int, _frame: Any) -> None:
+        stop_event.set()
+        eof_event.set()
+        try:
+            if proc.stdin is not None:
+                proc.stdin.close()
+        except OSError:
+            pass
+        _kill_process_group(proc, sigkill_delay=0.2)
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            prev[sig] = signal.signal(sig, _on_signal)
+        except (ValueError, OSError):
+            pass
+    return prev
+
+
+def _restore_signal_handlers(prev: dict[int, Any]) -> None:
+    """Restore previous signal handlers registered before proxy start."""
+    for sig, handler in prev.items():
+        try:
+            signal.signal(sig, handler)
+        except (ValueError, OSError):
+            pass
+
+
+def _wait_child_bounded(proc: Any, grace_s: float) -> int:
+    """Wait up to grace_s for child exit, then kill process group to prevent hangs."""
     try:
-        proc = subprocess.Popen(resolved_cmd, **_build_popen_kwargs())
-    except OSError as exc:
-        _log(f"failed to start target command: {exc}")
-        return 1
+        rc = proc.wait(timeout=grace_s)
+        if isinstance(rc, int) and not isinstance(rc, bool):
+            return rc
+    except subprocess.TimeoutExpired:
+        _log(f"child did not exit within {grace_s:.2f}s; killing process group")
+        _kill_process_group(proc)
+        try:
+            rc = proc.wait(timeout=1.0)
+            if isinstance(rc, int) and not isinstance(rc, bool):
+                return rc
+        except subprocess.TimeoutExpired:
+            return 1
+    rc_attr = getattr(proc, "returncode", 0)
+    return int(rc_attr) if isinstance(rc_attr, int) else 0
 
-    pending: dict[tuple[str, Any], str] = {}
-    lock = threading.Lock()
-    writer = threading.Thread(
-        target=_forward_client_to_child,
-        args=(in_stream, proc.stdin, pending, lock, passthrough),
-        daemon=True,
-    )
-    writer.start()
 
+def _pump_server_stdout(
+    proc: Any,
+    out_stream: Any,
+    pending: dict[tuple[str, Any], str],
+    lock: threading.Lock,
+    passthrough: bool,
+) -> None:
+    """Read lines from child stdout, shrink list responses, and write to client stdout."""
     try:
         while proc.stdout is not None:
             raw_line = _read_line_bytes(proc.stdout)
@@ -357,9 +545,57 @@ def run_proxy(cmd: list[str], stdin: Any = None, stdout: Any = None) -> int:
             _write_line_bytes(out_stream, out_line)
     except (BrokenPipeError, OSError):
         pass
+
+
+def run_proxy(cmd: list[str], stdin: Any = None, stdout: Any = None) -> int:
+    """Spawn target MCP stdio server and proxy JSON-RPC lines between stdio pipes."""
+    if not cmd:
+        _log("missing target command")
+        return 2
+    in_stream = stdin if stdin is not None else getattr(sys.stdin, "buffer", sys.stdin)
+    out_stream = stdout if stdout is not None else getattr(sys.stdout, "buffer", sys.stdout)
+    passthrough = os.environ.get("TDQ_CAVEMAN", "1") == "0"
+    grace_s = _eof_grace_seconds()
+    resolved_cmd = _resolve_command(cmd)
+    _log(f"starting proxy (passthrough={passthrough}) cmd={resolved_cmd[0]}")
+    try:
+        proc = subprocess.Popen(resolved_cmd, **_build_popen_kwargs())
+    except OSError as exc:
+        _log(f"failed to start target command: {exc}")
+        return 1
+    win_job = _assign_windows_job(proc)
+    if win_job:
+        setattr(proc, "_tdq_win_job", win_job)
+
+    pending: dict[tuple[str, Any], str] = {}
+    lock = threading.Lock()
+    eof_event = threading.Event()
+    stop_event = threading.Event()
+    prev_signals = _install_termination_handlers(proc, eof_event, stop_event)
+    writer = threading.Thread(
+        target=_forward_client_to_child,
+        args=(in_stream, proc.stdin, pending, lock, passthrough, eof_event),
+        daemon=True,
+    )
+    watcher = threading.Thread(
+        target=_watch_eof_grace,
+        args=(proc, eof_event, stop_event, grace_s),
+        daemon=True,
+    )
+    writer.start()
+    watcher.start()
+    try:
+        _pump_server_stdout(proc, out_stream, pending, lock, passthrough)
     finally:
+        stop_event.set()
+        eof_event.set()
         writer.join(timeout=0.2)
-    rc = proc.wait()
+        watcher.join(timeout=0.5)
+        _restore_signal_handlers(prev_signals)
+    rc = _wait_child_bounded(proc, grace_s)
+    if os.name != "nt" and isinstance(getattr(proc, "pid", None), int) and _pgid_alive(proc.pid):
+        _kill_process_group(proc, sigkill_delay=0.3)
+    _close_windows_job(win_job, terminate=True)
     _log(f"proxy exiting rc={rc}")
     return int(rc)
 

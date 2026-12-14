@@ -3,6 +3,8 @@
 Hashes detect corruption, not an attacker able to rewrite project evidence.
 The executor owns process isolation and timeout; this module bounds coordination.
 """
+from __future__ import annotations
+
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -14,6 +16,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import subprocess
 import sys
 import time
 import uuid
@@ -27,7 +30,7 @@ SCHEMA_VERSION = 1
 POLICY_PATH = Path("docs/tdq/reuse-policy.json")
 CACHE_PATH = Path("docs/tdq/cache")
 EXCLUDED_DIRS = {".git", ".venv", ".venv-tokens", "node_modules", "__pycache__",
-                 ".pytest_cache", ".ruff_cache", ".tdq-worktrees"}
+                 ".pytest_cache", ".ruff_cache", ".tdq-worktrees", "target"}
 # Nested agent checkouts are generated independent worktrees, not project inputs.
 # Keep .claude/settings.json and all other project configuration in the envelope.
 GENERATED_PREFIXES = ("docs/tdq/", ".claude/worktrees/", ".tdq-worktrees/", "docs/workinglog/", "docs/working-log/")
@@ -166,15 +169,17 @@ def _privilege():
 def _runtime_identity():
     packages = sorted((item.metadata.get("Name", ""), item.version)
                       for item in importlib.metadata.distributions())
-    return {"python": sys.version, "executable": str(Path(sys.executable).resolve()),
-            "executable_sha256": _file_digest(Path(sys.executable)),
+    executable = Path(sys.executable).resolve()
+    return {"python": sys.version, "executable": str(executable),
+            "executable_sha256": _file_digest(executable),
             "os": platform.platform(), "architecture": platform.machine(),
             "privileged": _privilege(), "packages": packages}
 
 
 def _implementation_identity():
-    paths = [Path(__file__), Path(tdq_test_manifest.__file__), Path(tdq_test_result.__file__)]
-    return {path.name: {"path": str(path.resolve()), "sha256": _file_digest(path)} for path in paths}
+    paths = [Path(__file__).resolve(), Path(tdq_test_manifest.__file__).resolve(),
+             Path(tdq_test_result.__file__).resolve()]
+    return {path.name: {"path": str(path), "sha256": _file_digest(path)} for path in paths}
 
 
 def build_fingerprint(project, request, manifest, *, flags=None, declarations=None,
@@ -218,6 +223,18 @@ def _windows_identity(pid):
         kernel.CloseHandle(handle)
 
 
+def _posix_ps_start(pid):
+    try:
+        out = subprocess.check_output(
+            ["ps", "-p", str(pid), "-o", "lstart="],
+            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            text=True, encoding="utf-8", errors="replace", timeout=2,
+        ).strip()
+        return out or "unknown"
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
 def _process_identity(pid):
     if type(pid) is not int or pid <= 0:
         return "unknown"
@@ -233,7 +250,7 @@ def _process_identity(pid):
             return None
         except PermissionError:
             return "unknown"
-        return "unknown"
+        return _posix_ps_start(pid)
     except (OSError, IndexError):
         return "unknown"
 
