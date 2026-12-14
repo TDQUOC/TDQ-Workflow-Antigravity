@@ -465,6 +465,145 @@ def summarize(steps):
     return line if len(line) <= MAX_SHORT_OUT else line[:MAX_SHORT_OUT - 1] + "…"
 
 
+def _pre_qc_clean_pyc(project):
+    """Delete .pyc/.pyo files and __pycache__ directories under source/test/plugin trees."""
+    files_removed = 0
+    dirs_removed = 0
+    for rel in ("scripts", "tools", "tests", os.path.join("plugins", "tdq-workflow-agy")):
+        base = os.path.join(project, rel)
+        if not os.path.isdir(base):
+            continue
+        for root, dirs, names in os.walk(base, topdown=False, followlinks=False):
+            for name in names:
+                if name.lower().endswith((".pyc", ".pyo")):
+                    try:
+                        os.remove(os.path.join(root, name))
+                        files_removed += 1
+                    except OSError:
+                        pass
+            if os.path.basename(root) == "__pycache__":
+                try:
+                    shutil.rmtree(root)
+                    dirs_removed += 1
+                except OSError:
+                    pass
+    return files_removed, dirs_removed
+
+
+def _pre_qc_check_token_budget(project, errors):
+    """Verify token-budget.json via token_budget.kiem_khoa and mirror consistency."""
+    skills_dir = os.path.join(project, "skills")
+    if not os.path.isdir(skills_dir):
+        return True
+    has_md = any(n.endswith(".md") for _, _, names in os.walk(skills_dir) for n in names)
+    if not has_md:
+        return True
+    import token_budget
+    if token_budget._resolve_lock_path(project) is None:
+        errors.append("token-budget: missing lockfile docs/tdq/token-budget.json")
+        return False
+    findings = token_budget.kiem_khoa(project)
+    for item in findings:
+        errors.append(f"token-budget: {item}")
+    primary = os.path.join(project, "docs", "tdq", "token-budget.json")
+    if os.path.isfile(primary):
+        with open(primary, encoding="utf-8") as fh:
+            base_lf = fh.read().replace("\r\n", "\n")
+        for mrel in (os.path.join("scripts", "defaults", "token-budget.json"),
+                     os.path.join("plugins", "tdq-workflow-agy", "scripts", "defaults", "token-budget.json")):
+            mp = os.path.join(project, mrel)
+            if os.path.isfile(mp):
+                with open(mp, encoding="utf-8") as mfh:
+                    if mfh.read().replace("\r\n", "\n") != base_lf:
+                        errors.append(f"token-budget mirror mismatch: {mrel.replace(os.sep, '/')} differs")
+    return not findings and not any(e.startswith("token-budget") for e in errors)
+
+
+def _pre_qc_check_r5_r17(project, errors):
+    """Verify R5 and R17 via doc_lint over existing skills/ and rules/ trees."""
+    import doc_lint
+    dirs = [os.path.join(project, d) for d in ("skills", "rules", os.path.join("plugins", "tdq-workflow-agy", "rules"))
+            if os.path.isdir(os.path.join(project, d))]
+    if not dirs:
+        return True
+    md_files = doc_lint.collect(dirs)
+    if not md_files:
+        return True
+    ok = True
+    for path in md_files:
+        for diag in doc_lint.lint_file(path):
+            if "[R5]" in diag or "[R17]" in diag:
+                errors.append(diag)
+                ok = False
+    return ok
+
+
+def _pre_qc_check_i18n(project, errors):
+    """Verify i18n_check over skills/ and rules/ directories."""
+    import i18n_check
+    dirs = [os.path.join(project, d) for d in ("skills", "rules", os.path.join("plugins", "tdq-workflow-agy", "rules"))
+            if os.path.isdir(os.path.join(project, d))]
+    if not dirs:
+        return True
+    ok = True
+    for path in i18n_check.collect(dirs):
+        for f in i18n_check.scan_file(path):
+            errors.append(f"i18n: {f['file']}:{f['line']}: [{f['kind']}] {f['text']}")
+            ok = False
+    return ok
+
+
+def _pre_qc_check_crlf(project, errors):
+    """Ensure zero CRLF line endings in skills/, rules/, and scripts/."""
+    before = len(errors)
+    for rel in ("skills", "rules", os.path.join("plugins", "tdq-workflow-agy", "rules"), "scripts"):
+        base = os.path.join(project, rel)
+        if not os.path.isdir(base):
+            continue
+        for root, dirs, names in os.walk(base, followlinks=False):
+            dirs[:] = [d for d in dirs if d not in ("__pycache__", ".git", ".tdq-worktrees")]
+            for name in names:
+                if not name.endswith((".md", ".py", ".json", ".txt", ".sh")):
+                    continue
+                fp = os.path.join(root, name)
+                try:
+                    with open(fp, "rb") as fh:
+                        if b"\r\n" in fh.read():
+                            errors.append(f"crlf: {fp}")
+                except OSError:
+                    pass
+    return len(errors) == before
+
+
+def execute_pre_qc(project, want_json=False):
+    """Run deterministic pre-QC hygiene sweep: pyc clean, token-budget, R5/R17, i18n, LF."""
+    cleaned_pyc, cleaned_dirs = _pre_qc_clean_pyc(project)
+    errors = []
+    budget_ok = _pre_qc_check_token_budget(project, errors)
+    lint_ok = _pre_qc_check_r5_r17(project, errors)
+    i18n_ok = _pre_qc_check_i18n(project, errors)
+    crlf_ok = _pre_qc_check_crlf(project, errors)
+    ok = not errors
+    if want_json:
+        print(json.dumps({
+            "ok": ok, "cleaned_pyc": cleaned_pyc, "cleaned_pycache_dirs": cleaned_dirs,
+            "checks": {"pyc": True, "token_budget": budget_ok, "r5_r17": lint_ok,
+                       "i18n": i18n_ok, "crlf": crlf_ok},
+            "errors": errors,
+        }))
+    else:
+        mark = "✓" if ok else "✗"
+        print(f"{mark} pre-qc: pyc_cleaned={cleaned_pyc} "
+              f"budget={'ok' if budget_ok else 'fail'} "
+              f"r5_r17={'ok' if lint_ok else 'fail'} "
+              f"i18n={'ok' if i18n_ok else 'fail'} "
+              f"crlf={'ok' if crlf_ok else 'fail'}")
+        for err in errors:
+            print(f"  - {err}")
+    _log(f"pre-qc · ok={ok} · pyc={cleaned_pyc} · errors={len(errors)}")
+    return 0 if ok else 1
+
+
 def parse_args(argv):
     ap = argparse.ArgumentParser(
         description="End-of-turn bookkeeping: token lock → lint → working log → phase → graphify.")
@@ -475,6 +614,9 @@ def parse_args(argv):
     ap.add_argument("--dry-run", action="store_true", help="print the 1-line intention, write nothing")
     ap.add_argument("--verbose", action="store_true", help="print the detail of every step")
     ap.add_argument("--skip-lint", action="store_true", help="skip doc_lint step when already verified")
+    ap.add_argument("--pre-qc", action="store_true", help="run pre-QC hygiene sweep (.pyc, token-budget, R5/R17, i18n, LF)")
+    ap.add_argument("--json", dest="want_json", action="store_true", help="emit JSON output for --pre-qc")
+    ap.add_argument("--cwd", "--project", dest="cwd", help="override project root")
     ap.add_argument("--urls", "--print-urls", dest="print_urls", action="store_true",
                     help="print paired file:/// and Tailscale/LAN URLs for changed .html/.md docs")
     ap.add_argument("--no-start", action="store_true",
@@ -488,7 +630,14 @@ def main(argv):
     if rust_rc is not None:
         return rust_rc
     args = parse_args(argv)
-    project = _project_dir()
+    project = os.path.abspath(args.cwd) if args.cwd else _project_dir()
+    if args.pre_qc:
+        prev_bc = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            return execute_pre_qc(project, want_json=args.want_json)
+        finally:
+            sys.dont_write_bytecode = prev_bc
     files = args.files if args.files is not None else _changed_files(project)
     files = [os.path.abspath(os.path.join(project, f)) for f in files]
 

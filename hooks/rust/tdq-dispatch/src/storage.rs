@@ -7,10 +7,11 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -27,13 +28,23 @@ pub struct TdqState {
     pub muc_qc: Option<String>,
     pub loai_request: Option<String>,
     pub spec_file: Option<String>,
+    #[serde(default)]
+    pub spec_sha256: Option<String>,
+    #[serde(default)]
+    pub spec_drifted: Option<bool>,
     pub plan_file: Option<String>,
+    #[serde(default)]
+    pub plan_sha256: Option<String>,
     pub implement_mode: Option<String>,
     pub implement_pause: Option<Value>,
     pub doc_lang: Option<String>,
     pub work_kind: Option<String>,
     pub domain_id: Option<String>,
     pub downgrade_locked: Option<bool>,
+    #[serde(default)]
+    pub archify_bo_qua: Option<Value>,
+    #[serde(default)]
+    pub eval_enabled: Option<Value>,
     pub plan_descriptor: Option<Value>,
     pub quick_descriptor: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -44,6 +55,10 @@ pub struct TdqState {
     pub origin_domain_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub domain_source: Option<String>,
+    #[serde(default)]
+    pub nhanh_goc: Option<String>,
+    #[serde(default)]
+    pub lech_spec: Vec<Value>,
     pub updated_at: Option<String>,
 }
 
@@ -127,29 +142,233 @@ pub fn effective_phase(state: &TdqState) -> &str {
     }
 }
 
-/// Return the missing approval gate for the active lane, mirroring `tdq_state.cong_dang_cho`.
-pub fn cong_dang_cho(state: &TdqState) -> Option<&'static str> {
-    let lane = state.lane.as_deref();
-    match lane {
-        Some("quick") => {
-            if state.quick_approved != Some(true) {
-                Some("quick")
-            } else {
-                None
+/// Hash document content starting at the first `## ` heading (matching `sha256_noi_dung`).
+pub fn sha256_noi_dung_str(raw: &str) -> String {
+    let norm = raw.replace("\r\n", "\n");
+    let mut offset = 0usize;
+    let mut found = false;
+    for line in norm.split_inclusive('\n') {
+        if line.starts_with("## ") {
+            found = true;
+            break;
+        }
+        offset += line.len();
+    }
+    let slice = if found { &norm.as_bytes()[offset..] } else { norm.as_bytes() };
+    format!("{:x}", Sha256::digest(slice))
+}
+
+/// Return true when a non-fenced heading starts a `## QC vòng <N>` / `## QC round <N>` block.
+pub fn is_qc_round_heading(line: &str) -> bool {
+    let Some(rest) = line.strip_prefix("## ") else {
+        return false;
+    };
+    let lower = rest.trim_start().to_lowercase();
+    let Some(after_qc) = lower.strip_prefix("qc") else {
+        return false;
+    };
+    if !after_qc.starts_with(char::is_whitespace) {
+        return false;
+    }
+    let after_sp = after_qc.trim_start();
+    for kw in ["vòng", "vong", "round"] {
+        if let Some(after_kw) = after_sp.strip_prefix(kw) {
+            if after_kw.starts_with(char::is_whitespace) {
+                let tail = after_kw.trim_start();
+                let digits = tail.bytes().take_while(|b| b.is_ascii_digit()).count();
+                if digits > 0 {
+                    let next = tail[digits..].chars().next();
+                    return next.is_none_or(|c| !c.is_alphanumeric());
+                }
             }
         }
+    }
+    false
+}
+
+fn normalize_plan_checkbox_line(line: &str) -> String {
+    let trimmed = line.trim_start_matches([' ', '\t']);
+    let indent_len = line.len() - trimmed.len();
+    let indent = &line[..indent_len];
+    let Some(after_bullet) = trimmed
+        .strip_prefix("- ")
+        .or_else(|| trimmed.strip_prefix("* "))
+    else {
+        return line.to_string();
+    };
+    let bullet_char = &trimmed[..2];
+    let after_ws = after_bullet.trim_start_matches([' ', '\t']);
+    let bytes = after_ws.as_bytes();
+    if bytes.len() >= 3
+        && bytes[0] == b'['
+        && matches!(bytes[1], b' ' | b'~' | b'x' | b'X' | b'>')
+        && bytes[2] == b']'
+        && (bytes.len() == 3 || matches!(bytes[3], b' ' | b'\t'))
+    {
+        return format!("{}{}[.]{}", indent, bullet_char, &after_ws[3..]);
+    }
+    line.to_string()
+}
+
+fn step_fence_state(fence: Option<char>, line: &str) -> (Option<char>, bool) {
+    let trimmed = line.trim_start();
+    let marker = if trimmed.starts_with("```") {
+        Some('`')
+    } else if trimmed.starts_with("~~~") {
+        Some('~')
+    } else {
+        None
+    };
+    match (fence, marker) {
+        (None, Some(ch)) => (Some(ch), true),
+        (Some(prev), Some(ch)) if prev == ch => (None, true),
+        (prev, _) => (prev, prev.is_some()),
+    }
+}
+
+fn collapse_canonical_lines(kept: Vec<(String, bool)>) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut prev_blank = false;
+    for (line, in_fence) in kept {
+        if !in_fence && line.trim().is_empty() {
+            if !out.is_empty() && !prev_blank {
+                out.push(String::new());
+            }
+            prev_blank = true;
+            continue;
+        }
+        prev_blank = false;
+        out.push(line);
+    }
+    while out.last().is_some_and(|l| l.trim().is_empty()) {
+        out.pop();
+    }
+    if out.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", out.join("\n"))
+    }
+}
+
+fn flush_qc_round_buf(
+    qc_buf: &mut Vec<(String, bool, Option<String>)>,
+    non_qc_ids: &[String],
+    kept: &mut Vec<(String, bool)>,
+) {
+    let has_shadow = qc_buf.iter().any(|(_, _, tid_opt)| {
+        tid_opt.as_ref().is_some_and(|tid| {
+            !tid.to_ascii_lowercase().starts_with("qc")
+                || non_qc_ids.iter().any(|x| x.eq_ignore_ascii_case(tid))
+        })
+    });
+    for (text, raw_flag, _) in qc_buf.drain(..) {
+        if has_shadow {
+            kept.push((text, raw_flag));
+        }
+    }
+}
+
+/// Canonical plan SHA-256 normalizing checkbox states (`[.]`) and stripping safe trailing `## QC vòng <N>` blocks.
+pub fn canonical_plan_sha256_str(raw: &str) -> String {
+    let norm = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let lines: Vec<&str> = norm.lines().collect();
+    let start = lines.iter().position(|l| l.starts_with("## ")).unwrap_or(0);
+    let (mut kept, mut qc_buf, mut non_qc_ids) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut fence, mut in_qc, mut seen_main_task) = (None, false, false);
+    for &line in &lines[start..] {
+        let (next_fence, in_fence) = step_fence_state(fence, line);
+        let toggled = next_fence != fence;
+        fence = next_fence;
+        let plain = !(in_fence || toggled);
+        if plain && line.starts_with("## ") {
+            if in_qc {
+                flush_qc_round_buf(&mut qc_buf, &non_qc_ids, &mut kept);
+            }
+            in_qc = seen_main_task && is_qc_round_heading(line);
+        }
+        let body = if plain { normalize_plan_checkbox_line(line) } else { line.to_string() };
+        let tid = if plain { parse_task_line(line).map(|(_, id, _)| id) } else { None };
+        if in_qc {
+            qc_buf.push((body, !plain, tid));
+            continue;
+        }
+        if let Some(id) = tid {
+            seen_main_task = true;
+            non_qc_ids.push(id);
+        }
+        kept.push((body, !plain));
+    }
+    flush_qc_round_buf(&mut qc_buf, &non_qc_ids, &mut kept);
+    let canonical = collapse_canonical_lines(kept);
+    format!("{:x}", Sha256::digest(canonical.as_bytes()))
+}
+
+/// Compute `canonical_plan_sha256_str` from a plan file on disk.
+pub fn canonical_plan_sha256(path: &Path) -> std::io::Result<String> {
+    let raw = fs::read_to_string(path)?;
+    Ok(canonical_plan_sha256_str(&raw))
+}
+
+fn resolve_state_doc_path(workspace_root: &Path, rel: &str) -> PathBuf {
+    let p = Path::new(rel);
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        workspace_root.join(p)
+    }
+}
+
+/// Return true when approved spec content on disk drifted from stored `spec_sha256`.
+pub fn is_spec_drifted(state: &TdqState, workspace_root: Option<&Path>) -> bool {
+    if state.spec_drifted == Some(true) {
+        return true;
+    }
+    if state.spec_approved != Some(true) {
+        return false;
+    }
+    let (Some(root), Some(rel), Some(sha)) = (
+        workspace_root,
+        state.spec_file.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+        state.spec_sha256.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+    ) else {
+        return false;
+    };
+    let path = resolve_state_doc_path(root, rel);
+    fs::read_to_string(&path)
+        .map(|txt| sha256_noi_dung_str(&txt) != sha)
+        .unwrap_or(true)
+}
+
+/// Return true when approved plan structure on disk drifted from canonical `plan_sha256`.
+pub fn is_plan_drifted(state: &TdqState, workspace_root: Option<&Path>) -> bool {
+    if state.plan_approved != Some(true) {
+        return false;
+    }
+    let (Some(root), Some(rel), Some(sha)) = (
+        workspace_root,
+        state.plan_file.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+        state.plan_sha256.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+    ) else {
+        return false;
+    };
+    let path = resolve_state_doc_path(root, rel);
+    canonical_plan_sha256(&path)
+        .map(|actual| actual != sha)
+        .unwrap_or(true)
+}
+
+/// Return missing or drifted approval gate, checking disk hashes when `workspace_root` is given.
+pub fn cong_dang_cho_with_cwd(state: &TdqState, workspace_root: Option<&Path>) -> Option<&'static str> {
+    let lane = state.lane.as_deref();
+    match lane {
+        Some("quick") => (state.quick_approved != Some(true)).then_some("quick"),
         Some("full") => {
-            if state.spec_approved != Some(true) {
+            if state.spec_approved != Some(true) || is_spec_drifted(state, workspace_root) {
                 Some("spec")
-            } else if state.plan_approved != Some(true) {
+            } else if state.plan_approved != Some(true) || is_plan_drifted(state, workspace_root) {
                 Some("plan")
             } else if effective_phase(state) == "mode"
-                && state
-                    .implement_mode
-                    .as_deref()
-                    .map(str::trim)
-                    .unwrap_or("")
-                    .is_empty()
+                && state.implement_mode.as_deref().map(str::trim).unwrap_or("").is_empty()
             {
                 Some("mode")
             } else {
@@ -157,9 +376,9 @@ pub fn cong_dang_cho(state: &TdqState) -> Option<&'static str> {
             }
         }
         _ => {
-            if state.spec_approved != Some(true) {
+            if state.spec_approved != Some(true) || is_spec_drifted(state, workspace_root) {
                 Some("spec")
-            } else if state.plan_approved != Some(true) {
+            } else if state.plan_approved != Some(true) || is_plan_drifted(state, workspace_root) {
                 Some("plan")
             } else if state.quick_approved != Some(true) {
                 Some("quick")
@@ -168,6 +387,11 @@ pub fn cong_dang_cho(state: &TdqState) -> Option<&'static str> {
             }
         }
     }
+}
+
+/// Return the missing approval gate for the active lane, mirroring `tdq_state.cong_dang_cho`.
+pub fn cong_dang_cho(state: &TdqState) -> Option<&'static str> {
+    cong_dang_cho_with_cwd(state, None)
 }
 
 /// Compute canonical runtime directory (`docs/tdq/.tdq-runtime/`) without creating it on disk.
@@ -1024,30 +1248,45 @@ pub fn pop_pending_reminders(workspace_root: &Path, sid: &str) -> Vec<ReminderEn
     rows
 }
 
-/// Clean stale runtime files in legacy and canonical `.tdq-runtime/` dirs older than max_age.
+fn should_clean_runtime_entry(
+    path: &Path,
+    now: SystemTime,
+    max_age: Duration,
+    keep_ledger_name: Option<&str>,
+) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    if keep_ledger_name.is_some_and(|keep| path.file_name().and_then(|n| n.to_str()) == Some(keep)) {
+        return false;
+    }
+    path.metadata()
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|mod_t| now.duration_since(mod_t).ok())
+        .is_some_and(|elapsed| elapsed > max_age)
+}
+
+/// Clean stale runtime files in legacy and canonical `.tdq-runtime/` dirs, keeping active ledger.
 pub fn clean_old_runtime_files(workspace_root: &Path, max_age: Duration) -> usize {
     let mut cleaned = 0;
     let dirs = [
         workspace_root.join(".tdq-runtime"),
         workspace_root.join("docs").join("tdq").join(".tdq-runtime"),
     ];
-
+    let keep_ledger = read_tdq_state(workspace_root)
+        .and_then(|s| s.active_request)
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| format!("spec-ledger-{}.json", s.trim()));
     let now = SystemTime::now();
-
     for dir in &dirs {
         if let Ok(entries) = fs::read_dir(dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                if path.is_file() {
-                    if let Ok(meta) = path.metadata() {
-                        if let Ok(modified) = meta.modified() {
-                            if let Ok(elapsed) = now.duration_since(modified) {
-                                if elapsed > max_age && fs::remove_file(&path).is_ok() {
-                                    cleaned += 1;
-                                }
-                            }
-                        }
-                    }
+                if should_clean_runtime_entry(&path, now, max_age, keep_ledger.as_deref())
+                    && fs::remove_file(&path).is_ok()
+                {
+                    cleaned += 1;
                 }
             }
         }
@@ -1439,6 +1678,1125 @@ pub fn lsp_circuit_breaker_reason(workspace_root: &Path, khoa: &str, sid: &str) 
         return Some("nhieu_loi_lien_tiep");
     }
     None
+}
+
+pub const SDD2_MOC: &str = "2026-12-14-0000";
+
+const SDD2_ROOT_FILES: [&str; 7] = [
+    "CLAUDE.md",
+    "AGENTS.md",
+    "Cargo.toml",
+    "pyproject.toml",
+    "package.json",
+    "pyrightconfig.json",
+    "tdq-config.json",
+];
+
+const SDD2_MIRROR_PAIRS: [(&str, &str); 3] = [
+    ("skills/", "plugins/tdq-workflow-agy/skills/"),
+    ("scripts/", "plugins/tdq-workflow-agy/scripts/"),
+    ("agents/", "plugins/tdq-workflow-agy/agents/"),
+];
+
+#[derive(Debug, Clone)]
+pub struct ParsedPlanTask {
+    pub id: String,
+    pub files: Vec<String>,
+    pub m_ids: Vec<String>,
+    pub test_cmd: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SpecLedgerEntry {
+    pub id: String,
+    pub kind: String,
+    pub owner_task: String,
+    pub allowed_files: Vec<String>,
+    pub test_cmd: String,
+    pub cmd_sha256: String,
+    pub receipt: Option<Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SpecLedger {
+    pub schema_version: u32,
+    pub slug: String,
+    pub plan_sha256: String,
+    pub allowed_files: Vec<String>,
+    pub entries: Vec<SpecLedgerEntry>,
+}
+
+/// Compute lowercase hex SHA-256 over arbitrary bytes.
+pub fn sha256_hex_bytes(data: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(data))
+}
+
+/// Compute lowercase hex SHA-256 over UTF-8 text.
+pub fn sha256_hex_str(s: &str) -> String {
+    sha256_hex_bytes(s.as_bytes())
+}
+
+/// Return true when slug begins with `YYYY-MM-DD-HHMM` and is `>= SDD2_MOC`.
+pub fn is_sdd2_slug(slug: Option<&str>) -> bool {
+    let Some(s) = slug else {
+        return false;
+    };
+    let b = s.as_bytes();
+    let valid_prefix = b.len() >= 15
+        && b[0..4].iter().all(u8::is_ascii_digit)
+        && b[4] == b'-'
+        && b[5..7].iter().all(u8::is_ascii_digit)
+        && b[7] == b'-'
+        && b[8..10].iter().all(u8::is_ascii_digit)
+        && b[10] == b'-'
+        && b[11..15].iter().all(u8::is_ascii_digit);
+    valid_prefix && &s[..15] >= SDD2_MOC
+}
+
+/// Canonical path `docs/tdq/.tdq-runtime/spec-ledger-<slug>.json`.
+pub fn spec_ledger_path(workspace_root: &Path, slug: &str) -> PathBuf {
+    runtime_dir_path(workspace_root).join(format!("spec-ledger-{}.json", slug))
+}
+
+/// Normalize slash direction, `./`, `//`, and `..` segments cleanly.
+pub fn normalize_scope_path(raw: &str, keep_trailing_slash: bool) -> String {
+    let s = raw.trim().replace('\\', "/");
+    if s.is_empty() {
+        return String::new();
+    }
+    let had_slash = s.ends_with('/');
+    let leading_slash = s.starts_with('/');
+    let mut stack: Vec<&str> = Vec::new();
+    for part in s.split('/') {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        if part == ".." {
+            if stack.last().is_some_and(|p| *p != "..") {
+                stack.pop();
+            } else if !leading_slash {
+                stack.push("..");
+            }
+        } else {
+            stack.push(part);
+        }
+    }
+    let mut out = if leading_slash { "/".to_string() } else { String::new() };
+    out.push_str(&stack.join("/"));
+    if keep_trailing_slash && had_slash && !out.is_empty() && !out.ends_with('/') {
+        out.push('/');
+    }
+    out
+}
+
+fn split_top_level_braces(inner: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut buf = String::new();
+    let mut depth = 0i32;
+    for ch in inner.chars() {
+        match ch {
+            '{' => {
+                depth += 1;
+                buf.push(ch);
+            }
+            '}' => {
+                depth -= 1;
+                buf.push(ch);
+            }
+            ',' if depth == 0 => {
+                parts.push(std::mem::take(&mut buf));
+            }
+            _ => buf.push(ch),
+        }
+    }
+    parts.push(buf);
+    parts
+}
+
+/// Expand `{a,b}` brace globs deterministically up to `cap` variants.
+pub fn expand_brace_globs(pattern: &str, cap: usize) -> Vec<String> {
+    let Some(open_idx) = pattern.find('{') else {
+        return vec![pattern.to_string()];
+    };
+    let mut depth = 0i32;
+    let mut close_idx = None;
+    for (idx, ch) in pattern[open_idx..].char_indices() {
+        if ch == '{' {
+            depth += 1;
+        } else if ch == '}' {
+            depth -= 1;
+            if depth == 0 {
+                close_idx = Some(open_idx + idx);
+                break;
+            }
+        }
+    }
+    let Some(close_i) = close_idx else {
+        return vec![pattern.to_string()];
+    };
+    let (prefix, inner, suffix) = (&pattern[..open_idx], &pattern[open_idx + 1..close_i], &pattern[close_i + 1..]);
+    let mut out = Vec::new();
+    for alt in split_top_level_braces(inner) {
+        for tail in expand_brace_globs(suffix, cap) {
+            let combined = format!("{}{}{}", prefix, alt, tail);
+            for expanded in expand_brace_globs(&combined, cap) {
+                if !out.contains(&expanded) {
+                    out.push(expanded);
+                }
+                if out.len() >= cap {
+                    return out;
+                }
+            }
+        }
+    }
+    if out.is_empty() { vec![pattern.to_string()] } else { out }
+}
+
+/// Return pattern plus bidirectional 6-surface plugin mirror counterparts.
+pub fn mirror_variants(norm_pat: &str) -> Vec<String> {
+    let mut out = vec![norm_pat.to_string()];
+    let low = norm_pat.to_lowercase();
+    for (a, b) in SDD2_MIRROR_PAIRS {
+        let a_dir = a.trim_end_matches('/');
+        let b_dir = b.trim_end_matches('/');
+        if low.starts_with(a) {
+            let cand = format!("{}{}", b, &norm_pat[a.len()..]);
+            if !out.contains(&cand) {
+                out.push(cand);
+            }
+        } else if low == a_dir && !out.iter().any(|x| x == b_dir) {
+            out.push(b_dir.to_string());
+        } else if low.starts_with(b) {
+            let cand = format!("{}{}", a, &norm_pat[b.len()..]);
+            if !out.contains(&cand) {
+                out.push(cand);
+            }
+        } else if low == b_dir && !out.iter().any(|x| x == a_dir) {
+            out.push(a_dir.to_string());
+        }
+    }
+    out
+}
+
+/// Exempt `tests/`, `docs/tdq/`, and `docs/workinglog/` from product `Chạm:` lock.
+pub fn is_exempt_scope_path(rel_norm: &str) -> bool {
+    let low = normalize_scope_path(rel_norm, false).to_lowercase();
+    matches!(low.as_str(), "tests" | "docs/tdq" | "docs/workinglog")
+        || low.starts_with("tests/")
+        || low.starts_with("docs/tdq/")
+        || low.starts_with("docs/workinglog/")
+}
+
+fn fold_scope_case(s: &str) -> String {
+    if cfg!(any(target_os = "macos", target_os = "windows")) {
+        s.to_lowercase()
+    } else {
+        s.to_string()
+    }
+}
+
+fn strip_glob_prefix(pat: &str) -> Option<&str> {
+    if let Some(p) = pat.strip_suffix("/**") {
+        Some(p.trim_end_matches('/'))
+    } else if let Some(p) = pat.strip_suffix("/*") {
+        Some(p.trim_end_matches('/'))
+    } else {
+        pat.strip_suffix('/').map(|p| p.trim_end_matches('/'))
+    }
+}
+
+fn glob_to_regex(pat: &str) -> Option<Regex> {
+    let mut rx = String::from(if cfg!(any(target_os = "macos", target_os = "windows")) {
+        "(?i)^"
+    } else {
+        "^"
+    });
+    let mut rest = pat;
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix("**/") {
+            rx.push_str("(?:.*/)?");
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("**") {
+            rx.push_str(".*");
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix('*') {
+            rx.push_str("[^/]*");
+            rest = after;
+        } else if let Some(ch) = rest.chars().next() {
+            rx.push_str(&regex::escape(&ch.to_string()));
+            rest = &rest[ch.len_utf8()..];
+        }
+    }
+    rx.push('$');
+    Regex::new(&rx).ok()
+}
+
+fn has_windows_drive_prefix(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
+}
+
+fn is_bare_wildcard_scope_pattern(np: &str) -> bool {
+    let clean = np.trim_end_matches('/');
+    if clean.is_empty()
+        || clean == "."
+        || clean == ".."
+        || clean.starts_with('/')
+        || clean.starts_with("../")
+        || has_windows_drive_prefix(clean)
+    {
+        return true;
+    }
+    clean.split('/').all(|seg| matches!(seg, "" | "." | "*" | "**"))
+}
+
+fn is_protected_scope_path(norm_rel: &str) -> bool {
+    let low = norm_rel.trim_end_matches('/').to_ascii_lowercase();
+    matches!(
+        low.as_str(),
+        "docs/tdq"
+            | "docs/tdq/state.json"
+            | "docs/tdq/state.md"
+            | "docs/tdq/mcp-policy.json"
+            | "docs/tdq/.tdq-runtime"
+            | ".tdq-runtime"
+            | ".git"
+            | "docs/tdq/memory"
+            | ".gemini/tdq-memory"
+    ) || low.starts_with("docs/tdq/.tdq-runtime/")
+        || low.starts_with(".tdq-runtime/")
+        || low.starts_with(".git/")
+        || low.starts_with("docs/tdq/memory/")
+        || low.starts_with(".gemini/tdq-memory/")
+}
+
+fn has_balanced_braces(s: &str) -> bool {
+    let mut depth = 0i32;
+    for ch in s.chars() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    depth == 0
+}
+
+fn is_valid_single_scope_target(raw_clean: &str) -> bool {
+    let mut t = raw_clean.trim();
+    while let Some(rest) = t.strip_prefix("./") {
+        t = rest;
+    }
+    let clean = t.trim_end_matches('/');
+    if clean.is_empty()
+        || clean == "."
+        || clean == ".."
+        || clean.starts_with('/')
+        || has_windows_drive_prefix(clean)
+        || clean.contains('\0')
+        || clean.chars().any(|c| matches!(c, '*' | '?' | '[' | ']'))
+        || clean.split('/').any(|seg| seg == "..")
+    {
+        return false;
+    }
+    let norm = normalize_scope_path(clean, false);
+    !norm.is_empty() && !is_bare_wildcard_scope_pattern(&norm) && !is_protected_scope_path(&norm)
+}
+
+/// Validate and normalize `tdq state lech add --kind scope --target <rel_path>`.
+pub fn validate_lech_scope_target(raw_target: &str) -> Result<String, String> {
+    let s = raw_target.trim().replace('\\', "/");
+    let mut trimmed = s.as_str();
+    while let Some(rest) = trimmed.strip_prefix("./") {
+        trimmed = rest;
+    }
+    if trimmed.is_empty() || !has_balanced_braces(trimmed) {
+        return Err("lech add --kind scope requires a valid workspace-relative --target <rel_path>.".into());
+    }
+    let first_brace = trimmed.find('{');
+    let first_slash = trimmed.find('/');
+    if first_brace.is_some_and(|bi| first_slash.is_none_or(|si| bi < si)) {
+        return Err("lech add --kind scope rejects root-wide brace expansions.".into());
+    }
+    let expanded = expand_brace_globs(trimmed, 256);
+    if expanded.iter().any(|exp| !is_valid_single_scope_target(exp)) {
+        return Err("lech add --kind scope rejects wildcards, '..', external paths, and protected TDQ/git paths.".into());
+    }
+    let norm_t = normalize_scope_path(trimmed, true);
+    if norm_t.is_empty() || is_bare_wildcard_scope_pattern(&norm_t) || is_protected_scope_path(&norm_t) {
+        return Err("lech add --kind scope requires a non-protected workspace-relative --target <rel_path>.".into());
+    }
+    Ok(norm_t)
+}
+
+/// Return true when target matches pattern after brace, mirror, prefix, and glob expansion.
+pub fn scope_pattern_matches(pattern: &str, target: &str) -> bool {
+    let norm_t = normalize_scope_path(target, false);
+    if norm_t.is_empty() || norm_t.starts_with('/') || norm_t == ".." || norm_t.starts_with("../") {
+        return false;
+    }
+    let t_cmp = fold_scope_case(&norm_t);
+    for exp in expand_brace_globs(pattern, 256) {
+        let np = normalize_scope_path(&exp, true);
+        if is_bare_wildcard_scope_pattern(&np) {
+            continue;
+        }
+        for var in mirror_variants(&np) {
+            if is_bare_wildcard_scope_pattern(&var) {
+                continue;
+            }
+            if let Some(dir_base) = strip_glob_prefix(&var) {
+                if dir_base.is_empty() {
+                    continue;
+                }
+                let b_cmp = fold_scope_case(dir_base);
+                if t_cmp == b_cmp || t_cmp.starts_with(&format!("{}/", b_cmp)) {
+                    return true;
+                }
+            } else if var.contains('*') {
+                if glob_to_regex(&var).is_some_and(|re| re.is_match(&norm_t)) {
+                    return true;
+                }
+            } else if t_cmp == fold_scope_case(&var) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Return normalized targets for active `lech_spec` entries with `kind == "scope"`.
+pub fn extract_lech_scope_targets(lech_spec: &[Value]) -> Vec<String> {
+    let mut out = Vec::new();
+    for item in lech_spec {
+        if item.get("kind").and_then(Value::as_str) != Some("scope") {
+            continue;
+        }
+        let st = item.get("trang_thai").and_then(Value::as_str).unwrap_or("");
+        if !matches!(st, "cho" | "duyet") {
+            continue;
+        }
+        let raw = item.get("target").and_then(Value::as_str).unwrap_or("");
+        let tgt = normalize_scope_path(raw, true);
+        if !tgt.is_empty() && !out.contains(&tgt) {
+            out.push(tgt);
+        }
+    }
+    out
+}
+
+/// Return true when rel_target is exempt, matches allowed patterns, or matches `lech(scope)`.
+pub fn check_path_in_allowed_scope(
+    rel_target: &str,
+    allowed_patterns: &[String],
+    lech_targets: &[String],
+) -> bool {
+    let norm_t = normalize_scope_path(rel_target, false);
+    if norm_t.is_empty() || norm_t.starts_with('/') || norm_t == ".." || norm_t.starts_with("../") {
+        return false;
+    }
+    if is_exempt_scope_path(&norm_t) {
+        return true;
+    }
+    allowed_patterns
+        .iter()
+        .chain(lech_targets.iter())
+        .any(|pat| scope_pattern_matches(pat, &norm_t))
+}
+
+fn step_fence(marker: Option<&'static str>, line: &str) -> (Option<&'static str>, bool) {
+    let t = line.trim_start();
+    let tok = if t.starts_with("```") {
+        Some("```")
+    } else if t.starts_with("~~~") {
+        Some("~~~")
+    } else {
+        None
+    };
+    match (tok, marker) {
+        (None, Some(_)) => (marker, true),
+        (None, None) => (None, false),
+        (Some(tk), None) => (Some(tk), true),
+        (Some(tk), Some(m)) if tk == m => (None, true),
+        (Some(_), Some(_)) => (marker, true),
+    }
+}
+
+fn is_cham_or_sinh_ra_label(clean_lower: &str) -> Option<&'static str> {
+    if clean_lower.starts_with("sinh ra:") {
+        return Some("sinh_ra");
+    }
+    for pfx in ["chạm", "cham"] {
+        if let Some(after) = clean_lower.strip_prefix(pfx) {
+            let rest = after.trim_start();
+            if rest.starts_with(':') {
+                return Some("cham");
+            }
+            if let Some(sub) = rest.strip_prefix('/') {
+                let sub_t = sub.trim_start();
+                if let Some(after_sr) = sub_t.strip_prefix("sinh ra") {
+                    if after_sr.trim_start().starts_with(':') {
+                        return Some("cham");
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn extract_backtick_tokens(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(s) = rest.find('`') {
+        let after = &rest[s + 1..];
+        let Some(e) = after.find('`') else { break };
+        out.push(after[..e].to_string());
+        rest = &after[e + 1..];
+    }
+    out
+}
+
+/// Extract relative path tokens (backtick-first, regex fallback) from Plan/Spec text.
+pub fn extract_paths_from_text(text: &str) -> Vec<String> {
+    static TOKEN_RE: OnceLock<Regex> = OnceLock::new();
+    let mut found = Vec::new();
+    for tok in extract_backtick_tokens(text) {
+        let c = tok.trim().replace('\\', "/");
+        if (c.contains('/') || SDD2_ROOT_FILES.contains(&c.as_str())) && !found.contains(&c) {
+            found.push(c);
+        }
+    }
+    if found.is_empty() {
+        let re = TOKEN_RE.get_or_init(|| {
+            Regex::new(r#"(?:^|[\s,'"(])([A-Za-z0-9_./{}*-]+(?:/[A-Za-z0-9_./{}*-]*|\.[A-Za-z0-9]+))"#).unwrap()
+        });
+        for cap in re.captures_iter(text) {
+            let c = cap[1].trim().replace('\\', "/");
+            if (c.contains('/') || SDD2_ROOT_FILES.contains(&c.as_str())) && !found.contains(&c) {
+                found.push(c);
+            }
+        }
+    }
+    found
+}
+
+fn extract_req_m_ids_ledger(body: &str) -> Vec<String> {
+    static OOS_RE: OnceLock<Regex> = OnceLock::new();
+    static M_RE: OnceLock<Regex> = OnceLock::new();
+    static NON_1C_RE: OnceLock<Regex> = OnceLock::new();
+    let oos = OOS_RE.get_or_init(|| {
+        Regex::new(r"(?i)·\s*(?:\*\*)?(?:ngoài\s+phạm\s+vi|ngoai\s+pham\s+vi|out\s+of\s+scope|giữ\s+nguyên)\b").unwrap()
+    });
+    let m_re = M_RE.get_or_init(|| Regex::new(r"(?i)\b(M\d+)\b").unwrap());
+    let non_1c = NON_1C_RE.get_or_init(|| Regex::new(r"§\s*[2-9][A-Za-z]?\s*[#:]\s*$").unwrap());
+    let req_part = oos.splitn(body, 2).next().unwrap_or(body);
+    let mut ids = Vec::new();
+    for m in m_re.find_iter(req_part) {
+        if non_1c.is_match(&req_part[..m.start()]) {
+            continue;
+        }
+        let mid = m.as_str().to_ascii_uppercase();
+        if !ids.contains(&mid) {
+            ids.push(mid);
+        }
+    }
+    ids
+}
+
+fn extract_dod_cmd(tail: &str) -> Option<String> {
+    for sep in [" — ", "Test:", "test:"] {
+        if let Some((_, after)) = tail.rsplit_once(sep) {
+            let cmds = extract_backtick_tokens(after);
+            if let Some(last) = cmds.last().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                return Some(last.to_string());
+            }
+        }
+    }
+    if tail.trim_end().ends_with('`') {
+        let cmds = extract_backtick_tokens(tail);
+        if let Some(last) = cmds.last().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            return Some(last.to_string());
+        }
+    }
+    None
+}
+
+fn extract_task_test_cmd(header_rest: &str, body_lines: &[String]) -> String {
+    static TEST_RE: OnceLock<Regex> = OnceLock::new();
+    let re = TEST_RE.get_or_init(|| Regex::new(r"(?s)\bTest\s*:\s*(.*)$").unwrap());
+    for ln in std::iter::once(header_rest).chain(body_lines.iter().map(String::as_str)) {
+        if let Some(cap) = re.captures(ln) {
+            if let Some(cmd) = extract_backtick_tokens(&cap[1]).into_iter().next() {
+                let t = cmd.trim();
+                if !t.is_empty() {
+                    return t.to_string();
+                }
+            }
+        }
+    }
+    String::new()
+}
+
+fn expanded_indent(line: &str) -> usize {
+    let mut cols = 0usize;
+    for ch in line.chars() {
+        match ch {
+            ' ' => cols += 1,
+            '\t' => cols += 4 - (cols % 4),
+            _ => break,
+        }
+    }
+    cols
+}
+
+fn push_unique_items(dst: &mut Vec<String>, items: Vec<String>) {
+    for item in items {
+        if !dst.contains(&item) {
+            dst.push(item);
+        }
+    }
+}
+
+fn feed_task_block_line(
+    ln: &str,
+    files: &mut Vec<String>,
+    m_ids: &mut Vec<String>,
+    sec_kind: &mut Option<&'static str>,
+    sec_indent: &mut usize,
+) {
+    let stripped = ln.trim();
+    if stripped.is_empty() {
+        *sec_kind = None;
+        return;
+    }
+    let indent = expanded_indent(ln);
+    if let Some(body) = stripped.strip_prefix("- ").or_else(|| stripped.strip_prefix("* ")) {
+        let body_t = body.trim();
+        let clean_low = body_t.replace("**", "").trim().to_lowercase();
+        *sec_indent = indent;
+        let after_colon = body_t.split_once(':').map(|(_, r)| r).unwrap_or("");
+        if let Some(kind) = is_cham_or_sinh_ra_label(&clean_low) {
+            *sec_kind = Some(kind);
+            push_unique_items(files, extract_paths_from_text(after_colon));
+        } else if clean_low.starts_with("req:") {
+            *sec_kind = Some("req");
+            push_unique_items(m_ids, extract_req_m_ids_ledger(after_colon));
+        } else {
+            *sec_kind = None;
+        }
+    } else if matches!(*sec_kind, Some("cham" | "sinh_ra")) && indent > *sec_indent {
+        push_unique_items(files, extract_paths_from_text(stripped));
+    } else {
+        *sec_kind = None;
+    }
+}
+
+fn parse_task_block(task_id: &str, header_rest: &str, body_lines: &[String]) -> ParsedPlanTask {
+    let (mut files, mut m_ids) = (Vec::new(), Vec::new());
+    let (mut sec_kind, mut sec_indent) = (None, 0usize);
+    for ln in body_lines {
+        feed_task_block_line(ln, &mut files, &mut m_ids, &mut sec_kind, &mut sec_indent);
+    }
+    ParsedPlanTask {
+        id: task_id.to_string(),
+        files,
+        m_ids,
+        test_cmd: extract_task_test_cmd(header_rest, body_lines),
+    }
+}
+
+fn parse_task_line(line: &str) -> Option<(usize, String, String)> {
+    parse_task_checkbox(line)?;
+    let start = line.find("**")?;
+    let after = &line[start + 2..];
+    let end = after.find("**")?;
+    Some((
+        expanded_indent(line),
+        after[..end].to_string(),
+        after[end + 2..].trim_start().to_string(),
+    ))
+}
+
+fn parse_dod_q_line(line: &str) -> Option<(String, String)> {
+    parse_dod_q_checkbox(line)?;
+    let box_end = line.find(']')?;
+    let after_box = line[box_end + 1..].trim_start();
+    if let Some(inner) = after_box.strip_prefix("**") {
+        let end = inner.find("**")?;
+        return Some((inner[..end].to_ascii_uppercase(), inner[end + 2..].to_string()));
+    }
+    let digits_len = after_box[1..].bytes().take_while(u8::is_ascii_digit).count();
+    let end = 1 + digits_len;
+    Some((after_box[..end].to_ascii_uppercase(), after_box[end..].to_string()))
+}
+
+fn is_dod_heading(line: &str) -> bool {
+    let Some(rest) = line.trim().strip_prefix("## ") else {
+        return false;
+    };
+    let low = rest.trim_start().to_lowercase();
+    for kw in ["definition of done", "dod", "định nghĩa xong"] {
+        if let Some(after) = low.strip_prefix(kw) {
+            return after.chars().next().is_none_or(|c| !c.is_alphanumeric() && c != '_');
+        }
+    }
+    false
+}
+
+fn collect_task_body(
+    lines: &[&str],
+    start_idx: usize,
+    t_indent: usize,
+    mut fence: Option<&'static str>,
+) -> (Vec<String>, usize, Option<&'static str>) {
+    let mut body = Vec::new();
+    let mut j = start_idx + 1;
+    while j < lines.len() {
+        let nxt = lines[j];
+        let (nf, nskip) = step_fence(fence, nxt);
+        fence = nf;
+        if nskip {
+            j += 1;
+            continue;
+        }
+        if nxt.trim_start().starts_with("## ") || parse_task_line(nxt).is_some() {
+            break;
+        }
+        if !nxt.trim().is_empty() && expanded_indent(nxt) <= t_indent {
+            break;
+        }
+        body.push(nxt.to_string());
+        j += 1;
+    }
+    (body, j, fence)
+}
+
+/// Extract parsed Plan tasks and `(Qid, cmd)` DoD entries, skipping `## QC vòng N` blocks.
+pub fn iter_plan_tasks_and_dod(plan_text: &str) -> (Vec<ParsedPlanTask>, Vec<(String, String)>) {
+    let lines: Vec<&str> = plan_text.lines().collect();
+    let (mut fence, mut in_dod, mut in_qc_round) = (None, false, false);
+    let (mut tasks, mut dod_items, mut i) = (Vec::new(), Vec::new(), 0usize);
+    while i < lines.len() {
+        let line = lines[i];
+        let (nf, skip) = step_fence(fence, line);
+        fence = nf;
+        if skip {
+            i += 1;
+            continue;
+        }
+        if line.trim_start().starts_with("## ") {
+            in_dod = is_dod_heading(line);
+            in_qc_round = is_qc_round_heading(line.trim_start());
+            i += 1;
+            continue;
+        }
+        if in_qc_round {
+            i += 1;
+            continue;
+        }
+        if in_dod {
+            if let Some((qid, tail)) = parse_dod_q_line(line) {
+                if let Some(cmd) = extract_dod_cmd(&tail) {
+                    dod_items.push((qid, cmd));
+                }
+            }
+            i += 1;
+            continue;
+        }
+        if let Some((t_indent, tid, header_rest)) = parse_task_line(line) {
+            let (body, next_i, nf2) = collect_task_body(&lines, i, t_indent, fence);
+            fence = nf2;
+            tasks.push(parse_task_block(&tid, &header_rest, &body));
+            i = next_i;
+        } else {
+            i += 1;
+        }
+    }
+    (tasks, dod_items)
+}
+
+struct MBucket {
+    mid: String,
+    owners: Vec<String>,
+    files: Vec<String>,
+    cmds: Vec<String>,
+}
+
+fn push_task_into_bucket(m_buckets: &mut Vec<MBucket>, parsed: &ParsedPlanTask, mid: &str) {
+    let pos = match m_buckets.iter().position(|b| b.mid == mid) {
+        Some(idx) => idx,
+        None => {
+            m_buckets.push(MBucket { mid: mid.to_string(), owners: Vec::new(), files: Vec::new(), cmds: Vec::new() });
+            m_buckets.len() - 1
+        }
+    };
+    let b = &mut m_buckets[pos];
+    if !b.owners.contains(&parsed.id) {
+        b.owners.push(parsed.id.clone());
+    }
+    for p in &parsed.files {
+        if !b.files.contains(p) {
+            b.files.push(p.clone());
+        }
+    }
+    if !parsed.test_cmd.is_empty() && !b.cmds.contains(&parsed.test_cmd) {
+        b.cmds.push(parsed.test_cmd.clone());
+    }
+}
+
+/// Deterministically extract `allowed_files` union and `M<k>`/`Q<n>` ledger entries from Plan.
+pub fn extract_plan_ledger_spec(plan_text: &str) -> (Vec<String>, Vec<SpecLedgerEntry>) {
+    let (tasks, dod_items) = iter_plan_tasks_and_dod(plan_text);
+    let mut all_allowed: Vec<String> = Vec::new();
+    let mut m_buckets: Vec<MBucket> = Vec::new();
+    for parsed in &tasks {
+        for p in &parsed.files {
+            if !all_allowed.contains(p) {
+                all_allowed.push(p.clone());
+            }
+        }
+        for mid in &parsed.m_ids {
+            push_task_into_bucket(&mut m_buckets, parsed, mid);
+        }
+    }
+    let mut entries: Vec<SpecLedgerEntry> = m_buckets
+        .into_iter()
+        .filter(|b| !b.cmds.is_empty())
+        .map(|b| {
+            let cmd = b.cmds.join(" && ");
+            SpecLedgerEntry {
+                id: b.mid, kind: "M".to_string(), owner_task: b.owners.join(", "),
+                allowed_files: b.files, cmd_sha256: sha256_hex_str(&cmd), test_cmd: cmd, receipt: None,
+            }
+        })
+        .collect();
+    for (qid, qcmd) in dod_items {
+        entries.push(SpecLedgerEntry {
+            id: qid, kind: "Q".to_string(), owner_task: "DoD".to_string(),
+            allowed_files: Vec::new(), cmd_sha256: sha256_hex_str(&qcmd), test_cmd: qcmd, receipt: None,
+        });
+    }
+    (all_allowed, entries)
+}
+
+fn entry_core_value(e: &SpecLedgerEntry) -> Value {
+    let mut m = serde_json::Map::new();
+    m.insert("allowed_files".to_string(), serde_json::json!(e.allowed_files));
+    m.insert("cmd_sha256".to_string(), Value::String(e.cmd_sha256.clone()));
+    m.insert("id".to_string(), Value::String(e.id.clone()));
+    m.insert("kind".to_string(), Value::String(e.kind.clone()));
+    m.insert("owner_task".to_string(), Value::String(e.owner_task.clone()));
+    m.insert("receipt".to_string(), Value::Null);
+    m.insert("test_cmd".to_string(), Value::String(e.test_cmd.clone()));
+    Value::Object(m)
+}
+
+/// Compute canonical SHA-256 over structural ledger fields (receipts nulled, parity with Python).
+pub fn compute_spec_ledger_core_sha256(ledger: &SpecLedger) -> String {
+    let mut map: BTreeMap<&str, Value> = BTreeMap::new();
+    map.insert("allowed_files", serde_json::json!(ledger.allowed_files));
+    let entries_val: Vec<Value> = ledger.entries.iter().map(entry_core_value).collect();
+    map.insert("entries", Value::Array(entries_val));
+    map.insert("plan_sha256", serde_json::json!(ledger.plan_sha256));
+    map.insert("schema_version", serde_json::json!(ledger.schema_version));
+    map.insert("slug", serde_json::json!(ledger.slug));
+    let raw = serde_json::to_string(&map).unwrap_or_default();
+    sha256_hex_str(&raw)
+}
+
+/// Atomically serialize and write a SpecLedger JSON file.
+pub fn write_spec_ledger_atomic(path: &Path, ledger: &SpecLedger) -> Result<(), String> {
+    let mut raw = serde_json::to_string_pretty(ledger).map_err(|e| e.to_string())?;
+    raw.push('\n');
+    atomic_write_file(path, raw.as_bytes()).map_err(|e| e.to_string())
+}
+
+/// Read SpecLedger from `docs/tdq/.tdq-runtime/spec-ledger-<slug>.json` if present & valid.
+pub fn read_spec_ledger(workspace_root: &Path, slug: &str) -> Option<SpecLedger> {
+    let raw = fs::read_to_string(spec_ledger_path(workspace_root, slug)).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+/// Mint authoritative `docs/tdq/.tdq-runtime/spec-ledger-<slug>.json` on `approve plan`.
+pub fn mint_spec_ledger(
+    workspace_root: &Path,
+    slug: &str,
+    plan_rel: &str,
+    plan_sha256: &str,
+) -> Result<(PathBuf, String), String> {
+    let p = Path::new(plan_rel);
+    let plan_path = if p.is_absolute() { p.to_path_buf() } else { workspace_root.join(p) };
+    let plan_text = fs::read_to_string(&plan_path).map_err(|e| format!("cannot read plan: {e}"))?;
+    let (allowed_files, entries) = extract_plan_ledger_spec(&plan_text);
+    let ledger = SpecLedger {
+        schema_version: 1,
+        slug: slug.to_string(),
+        plan_sha256: plan_sha256.to_string(),
+        allowed_files,
+        entries,
+    };
+    let out_path = spec_ledger_path(workspace_root, slug);
+    write_spec_ledger_atomic(&out_path, &ledger)?;
+    let core_sha = compute_spec_ledger_core_sha256(&ledger);
+    Ok((out_path, core_sha))
+}
+
+/// Canonicalize `path` or its nearest existing ancestor without following dangling symlinks.
+pub fn canonical_or_ancestor(path: &Path) -> Option<String> {
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    for anc in path.ancestors() {
+        if fs::symlink_metadata(anc).is_ok() {
+            let canon = fs::canonicalize(anc).ok()?;
+            let mut full = canon;
+            for seg in tail.into_iter().rev() {
+                full.push(seg);
+            }
+            let s = full.to_string_lossy().into_owned();
+            return Some(s.strip_prefix(r"\\?\").unwrap_or(&s).replace('\\', "/"));
+        }
+        if matches!(anc.components().next_back(), Some(std::path::Component::CurDir)) {
+            continue;
+        }
+        let name = anc.file_name()?;
+        if name == ".." {
+            return None;
+        }
+        tail.push(name.to_os_string());
+    }
+    None
+}
+
+/// Resolve `raw_target` relative to `workspace_root` using `canonical_or_ancestor` (None if escaping).
+pub fn resolve_rel_within_workspace(raw_target: &str, workspace_root: &Path) -> Option<String> {
+    let trimmed = raw_target.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return None;
+    }
+    let cleaned = if trimmed.starts_with(r"\\?\") { trimmed.to_string() } else { trimmed.replace('\\', "/") };
+    let abs = if Path::new(&cleaned).is_absolute() { PathBuf::from(&cleaned) } else { workspace_root.join(&cleaned) };
+    let norm_root = canonical_or_ancestor(workspace_root)?;
+    let trim_root = norm_root.trim_end_matches('/');
+    let norm_abs = canonical_or_ancestor(&abs)?;
+    if cfg!(windows) {
+        let low_r = format!("{}/", trim_root.to_ascii_lowercase());
+        if norm_abs.to_ascii_lowercase().starts_with(&low_r) {
+            return Some(norm_abs[low_r.len()..].to_string());
+        }
+    } else if let Some(rest) = norm_abs.strip_prefix(&format!("{}/", trim_root)) {
+        return Some(rest.to_string());
+    }
+    None
+}
+
+fn resolve_rel_file_within_cwd(workspace_root: &Path, rel: &str) -> Option<PathBuf> {
+    let p = Path::new(rel);
+    let cand = if p.is_absolute() { p.to_path_buf() } else { workspace_root.join(p) };
+    let rc = fs::canonicalize(workspace_root).ok()?;
+    let rp = fs::canonicalize(&cand).ok()?;
+    if rp == rc || !rp.starts_with(&rc) {
+        return None;
+    }
+    cand.is_file().then_some(cand)
+}
+
+fn resolve_plan_within_cwd(workspace_root: &Path, state: &TdqState) -> Option<PathBuf> {
+    let rel = state.plan_file.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+    resolve_rel_file_within_cwd(workspace_root, rel)
+}
+
+fn verify_ledger_core_hash(state: &TdqState, slug: &str, ledger: &SpecLedger) -> Result<(), String> {
+    let require_core = is_sdd2_slug(Some(slug))
+        && !state.work_kind.as_deref().is_some_and(|w| w.eq_ignore_ascii_case("investigate"))
+        && !state.lane.as_deref().is_some_and(|l| l.eq_ignore_ascii_case("quick"));
+    let exp_core = state
+        .plan_descriptor
+        .as_ref()
+        .and_then(|d| d.get("spec_ledger_sha256"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if require_core && exp_core.is_none() {
+        return Err("Missing plan_descriptor.spec_ledger_sha256 for >= SDD2_MOC build plan; re-approve plan.".to_string());
+    }
+    if let Some(ec) = exp_core {
+        if compute_spec_ledger_core_sha256(ledger) != ec {
+            return Err("Spec ledger core hash mismatch with plan_descriptor.spec_ledger_sha256.".to_string());
+        }
+    }
+    Ok(())
+}
+
+/// Verify ledger binding to approved `state.json` and `plan_file` on disk.
+pub fn verify_ledger_against_state_and_plan(
+    workspace_root: &Path,
+    state: &TdqState,
+    ledger: &SpecLedger,
+) -> Result<(), String> {
+    if state.plan_approved != Some(true) {
+        return Err("Plan is not approved (plan_approved != true).".to_string());
+    }
+    let slug = state.active_request.as_deref().map(str::trim).unwrap_or("");
+    if slug.is_empty() || ledger.slug != slug {
+        return Err(format!("Spec ledger slug mismatch (expected '{}', got '{}').", slug, ledger.slug));
+    }
+    let st_sha = state.plan_sha256.as_deref().map(str::trim).unwrap_or("");
+    if st_sha.is_empty() || ledger.plan_sha256 != st_sha {
+        return Err("Spec ledger plan_sha256 mismatch with state.json.".to_string());
+    }
+    let plan_path = resolve_plan_within_cwd(workspace_root, state)
+        .ok_or_else(|| "Approved plan_file is missing or outside workspace.".to_string())?;
+    if canonical_plan_sha256(&plan_path).map_err(|e| e.to_string())? != st_sha {
+        return Err("Approved plan_file drifted from canonical plan_sha256; re-approve plan.".to_string());
+    }
+    verify_ledger_core_hash(state, slug, ledger)?;
+    let plan_text = fs::read_to_string(&plan_path).map_err(|e| e.to_string())?;
+    let (_allowed, exp_entries) = extract_plan_ledger_spec(&plan_text);
+    for entry in &ledger.entries {
+        if entry.test_cmd.is_empty() || sha256_hex_str(&entry.test_cmd) != entry.cmd_sha256 {
+            return Err(format!("Tampered cmd_sha256 for ledger entry {}.", entry.id));
+        }
+        let exp = exp_entries.iter().find(|e| e.id == entry.id);
+        if exp.is_none_or(|e| e.test_cmd != entry.test_cmd || e.cmd_sha256 != entry.cmd_sha256) {
+            return Err(format!("Ledger entry {} test_cmd does not match approved plan_file.", entry.id));
+        }
+    }
+    Ok(())
+}
+
+/// Resolve declared `Chạm:`/`Sinh ra:` patterns from active ledger or plan_file (if any).
+pub fn read_plan_allowed_files_for_guard(workspace_root: &Path, state: &TdqState) -> Result<Option<Vec<String>>, String> {
+    let Some(slug) = state.active_request.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let lpath = spec_ledger_path(workspace_root, slug);
+    if lpath.is_file() {
+        let raw = fs::read_to_string(&lpath).map_err(|e| format!("Corrupt spec-ledger at {}: {e}", lpath.display()))?;
+        let ledger: SpecLedger = serde_json::from_str(&raw)
+            .map_err(|e| format!("Corrupt spec-ledger at {}: {e}", lpath.display()))?;
+        return Ok(Some(ledger.allowed_files));
+    }
+    if !is_sdd2_slug(Some(slug)) {
+        return Ok(None);
+    }
+    let plan_path = if state.plan_file.as_deref().map(str::trim).is_some_and(|s| !s.is_empty()) {
+        resolve_plan_within_cwd(workspace_root, state)
+    } else {
+        resolve_rel_file_within_cwd(workspace_root, &format!("docs/tdq/plan/{}.md", slug))
+    };
+    if let Some(path) = plan_path {
+        let plan_text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        return Ok(Some(extract_plan_ledger_spec(&plan_text).0));
+    }
+    Ok(None)
+}
+
+/// Run `git -C <cwd> <args>` returning exit code and non-empty stripped stdout lines.
+pub fn git_cmd_lines(cwd: &Path, args: &[&str]) -> (i32, Vec<String>) {
+    let Ok(out) = Command::new("git").arg("-C").arg(cwd).args(args).output() else {
+        return (1, Vec::new());
+    };
+    let rc = out.status.code().unwrap_or(1);
+    let lines = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    (rc, lines)
+}
+
+/// Read current `git rev-parse HEAD` commit SHA or empty string outside git.
+pub fn read_git_head(cwd: &Path) -> String {
+    let (rc, lines) = git_cmd_lines(cwd, &["rev-parse", "HEAD"]);
+    if rc == 0 { lines.into_iter().next().unwrap_or_default() } else { String::new() }
+}
+
+/// Return true when `raw_ref` is a concrete non-HEAD commit ref resolvable in git repo `cwd`.
+pub fn is_valid_git_commit_ref(cwd: &Path, raw_ref: &str) -> bool {
+    let trimmed = raw_ref.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("null")
+        || trimmed.eq_ignore_ascii_case("HEAD")
+        || trimmed == "@"
+        || trimmed.starts_with('-')
+    {
+        return false;
+    }
+    let spec = format!("{}^{{commit}}", trimmed);
+    let (rc, lines) = git_cmd_lines(cwd, &["rev-parse", "--verify", "--quiet", &spec]);
+    rc == 0 && !lines.is_empty()
+}
+
+/// Collect changed paths across `<base_ref>...<head_ref>` and optional working tree.
+pub fn collect_git_changed_paths(
+    cwd: &Path,
+    base_ref: &str,
+    head_ref: &str,
+    include_working_tree: bool,
+) -> Vec<String> {
+    let mut changed = Vec::new();
+    let trimmed_base = base_ref.trim();
+    if !trimmed_base.is_empty() {
+        let (rc_v, _) = git_cmd_lines(cwd, &["rev-parse", "--verify", "--quiet", trimmed_base]);
+        if rc_v == 0 {
+            let three = format!("{}...{}", trimmed_base, head_ref);
+            let (rc_d, lines) = git_cmd_lines(cwd, &["diff", "--name-only", &three]);
+            let diff_lines = if rc_d == 0 {
+                lines
+            } else {
+                git_cmd_lines(cwd, &["diff", "--name-only", &format!("{}..{}", trimmed_base, head_ref)]).1
+            };
+            push_unique_items(&mut changed, diff_lines);
+        }
+    }
+    if include_working_tree {
+        for args in [
+            vec!["diff", "--name-only"],
+            vec!["diff", "--cached", "--name-only"],
+            vec!["diff", "--name-only", "HEAD"],
+            vec!["ls-files", "--others", "--exclude-standard"],
+        ] {
+            let (rc, lines) = git_cmd_lines(cwd, &args);
+            if rc == 0 {
+                push_unique_items(&mut changed, lines);
+            }
+        }
+    }
+    changed
+}
+
+/// Return undeclared product files changed in git diff / working tree.
+pub fn check_git_diff_scope(
+    cwd: &Path,
+    base_ref: &str,
+    head_ref: &str,
+    include_working_tree: bool,
+    allowed_patterns: &[String],
+    lech_targets: &[String],
+) -> Vec<String> {
+    let paths = collect_git_changed_paths(cwd, base_ref, head_ref, include_working_tree);
+    let mut violations = Vec::new();
+    for rel in paths {
+        let norm = normalize_scope_path(&rel, false);
+        if norm.is_empty()
+            || norm.starts_with(".tdq-worktrees/")
+            || norm.starts_with(".tdq-runtime/")
+            || norm.starts_with("target/")
+            || norm.starts_with("__pycache__/")
+        {
+            continue;
+        }
+        if !check_path_in_allowed_scope(&norm, allowed_patterns, lech_targets) {
+            violations.push(norm);
+        }
+    }
+    violations
 }
 
 #[cfg(test)]
@@ -1878,5 +3236,39 @@ mod tests {
         let legacy: TdqState = serde_json::from_str(r#"{"active_request":"legacy"}"#).unwrap();
         assert_eq!(legacy.plan_descriptor, None);
         assert_eq!(legacy.quick_descriptor, None);
+    }
+
+    #[test]
+    fn test_sdd2_scope_matching_gc_and_ledger_parity() {
+        assert!(is_sdd2_slug(Some("2026-12-14-0000-demo")));
+        assert!(!is_sdd2_slug(Some("2026-12-13-2031-tdq-sdd-2-0")));
+        assert!(scope_pattern_matches(
+            "hooks/rust/tdq-dispatch/src/cli/{state_cmd,verify_cmd}.rs",
+            "./hooks\\rust\\tdq-dispatch\\src\\cli\\verify_cmd.rs"
+        ));
+        assert!(scope_pattern_matches(
+            "skills/tdq/SKILL.md",
+            "plugins/tdq-workflow-agy/skills/tdq/SKILL.md"
+        ));
+        assert!(!scope_pattern_matches("scripts/tdq_state.py", "scripts/other.py"));
+
+        let tmp = std::env::temp_dir().join(format!("tdq_ledger_gc_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let rt = runtime_dir_path(&tmp);
+        fs::create_dir_all(&rt).unwrap();
+        fs::create_dir_all(tmp.join("docs/tdq")).unwrap();
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"2026-12-14-0100-active"}"#,
+        )
+        .unwrap();
+        let active_ledger = rt.join("spec-ledger-2026-12-14-0100-active.json");
+        let stale_other = rt.join("spec-ledger-2026-12-14-0001-old.json");
+        fs::write(&active_ledger, "{}").unwrap();
+        fs::write(&stale_other, "{}").unwrap();
+        assert_eq!(clean_old_runtime_files(&tmp, Duration::ZERO), 1);
+        assert!(active_ledger.exists(), "active spec-ledger must survive GC");
+        assert!(!stale_other.exists(), "inactive spec-ledger can be GCed");
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

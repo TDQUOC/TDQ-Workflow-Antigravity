@@ -3,7 +3,8 @@
 
 Sub-modes (CLI):
     --files <path...> [--refs <path...>] [--from-spec <spec.md>] [--summary] [--allow-empty-3c]
-    --emit-cards [<plan.md>] [--files ...] [--refs ...] [--from-spec <spec.md>] [--summary] [--allow-empty-3c]
+    --emit-cards [<plan.md>] [--files ...] [--refs ...] [--from-spec <spec.md>] [--emit-pbt] [--summary] [--allow-empty-3c]
+    --emit-pbt [<plan.md>] [--files ...] [--from-spec <spec.md>] [--summary]
     --verify-plan <plan.md> [--from-spec <spec.md>] [--root <dir>]
     --check-wave <plan.md> [--root <dir>]
     --check-all <plan.md> [--from-spec <spec.md>] [--root <dir>]
@@ -737,6 +738,138 @@ def _load_spec_1c_hints(spec_path: Optional[str], root: str) -> List[Tuple[str, 
         return doc_lint.spec_1c_included_hints(fh.read().splitlines())
 
 
+def _is_property_oracle(oracle: str, reason: str, title: str) -> bool:
+    o_low = oracle.strip().lower()
+    if o_low:
+        is_placeholder = "/" in o_low and "example-gwt" in o_low and "property" in o_low and "metric" in o_low
+        if not is_placeholder and re.search(r"\bproperty\b", o_low):
+            return True
+    return bool(re.search(r"\boracle\s*:\s*property\b", f"{reason} {title}", re.IGNORECASE))
+
+
+def _load_spec_1c_property_ids(spec_path: Optional[str], root: str) -> Set[str]:
+    """Return Spec §1c INCLUDED `M<k>` IDs tagged with `Oracle: Property`."""
+    if not spec_path:
+        return set()
+    abs_spec = _resolve_path(spec_path, root)
+    if not os.path.isfile(abs_spec):
+        return set()
+    import doc_lint
+    with open(abs_spec, encoding="utf-8") as fh:
+        summary = doc_lint._parse_spec_1c_slices(fh.read().splitlines())
+    if not summary:
+        return set()
+    return {
+        s["id"]
+        for s in summary["slices"]
+        if s["status"] == "included"
+        and re.match(r"^M\d+$", s["id"])
+        and _is_property_oracle(s.get("oracle", ""), s.get("reason", ""), s.get("title", ""))
+    }
+
+
+def _matching_property_ids(
+    task: tdq_team.Task, req_line: str, property_ids: Set[str]
+) -> List[str]:
+    if not property_ids:
+        return []
+    found: List[str] = []
+    sources = [req_line] + [
+        ln for ln in task.text[1:] if re.match(r"^\s*(?:[-*]\s*)?(?:\*\*)?req(?:\*\*)?\s*:", ln, re.I)
+    ]
+    for src in sources:
+        for m in re.finditer(r"\b(M\d+)\b", src, re.IGNORECASE):
+            mid = m.group(1).upper()
+            if mid in property_ids and mid not in found:
+                found.append(mid)
+    return found
+
+
+def _pbt_framework_for_ext(ext: str) -> Optional[Tuple[str, str]]:
+    if ext == ".py":
+        return ("Hypothesis", "python")
+    if ext == ".rs":
+        return ("proptest", "rust")
+    if ext in (".ts", ".tsx", ".mts", ".cts"):
+        return ("fast-check", "ts")
+    if ext in (".js", ".jsx", ".mjs", ".cjs"):
+        return ("fast-check", "js")
+    return None
+
+
+def _select_pbt_targets(targets: Sequence[str]) -> List[Tuple[str, str, str]]:
+    chosen: Dict[str, Tuple[str, str, str]] = {}
+    order: List[str] = []
+    for raw in targets:
+        norm = _norm(raw)
+        info = _pbt_framework_for_ext(os.path.splitext(norm)[1].lower())
+        if not info:
+            continue
+        fw, lang = info
+        if fw not in chosen:
+            chosen[fw] = (fw, lang, norm)
+            order.append(fw)
+        elif _is_test_path(chosen[fw][2]) and not _is_test_path(norm):
+            chosen[fw] = (fw, lang, norm)
+    return [chosen[fw] for fw in order]
+
+
+def _sanitize_prop_ident(rel_path: str) -> str:
+    stem = os.path.splitext(os.path.basename(rel_path))[0].lower()
+    cleaned = re.sub(r"[^a-z0-9_]+", "_", stem).strip("_")
+    return cleaned or "target"
+
+
+def _pbt_stub_lines(fw: str, lang: str, norm_path: str, tag: str, summary: bool) -> List[str]:
+    ident = _sanitize_prop_ident(norm_path)
+    if fw == "Hypothesis":
+        head = f"  - PBT (Hypothesis){tag}: `@given(...)` + `@settings(max_examples=100)` on `{norm_path}`"
+        if summary:
+            return [head]
+        return [
+            head, "    ```python",
+            "    from hypothesis import given, settings, strategies as st", "",
+            "    @given(x=st.integers())", "    @settings(max_examples=100)",
+            f"    def test_prop_{ident}(x: int) -> None:",
+            f"        assert prop_{ident}(x) == prop_{ident}(x)", "    ```",
+        ]
+    if fw == "proptest":
+        head = f"  - PBT (proptest){tag}: `proptest! {{ #[test] fn prop_{ident}(...) }}` on `{norm_path}`"
+        if summary:
+            return [head]
+        return [
+            head, "    ```rust", "    proptest! {", "        #[test]",
+            f"        fn prop_{ident}(x in any::<i64>()) {{",
+            f"            prop_assert_eq!(prop_{ident}(x), prop_{ident}(x));",
+            "        }", "    }", "    ```",
+        ]
+    head = f"  - PBT (fast-check){tag}: `fc.assert(fc.property(...), {{ numRuns: 100 }})` on `{norm_path}`"
+    if summary:
+        return [head]
+    return [
+        head, f"    ```{lang}", '    import fc from "fast-check";', "",
+        "    fc.assert(", f"      fc.property(fc.integer(), (x) => prop_{ident}(x) === prop_{ident}(x)),",
+        "      { numRuns: 100 }", "    );", "    ```",
+    ]
+
+
+def _append_pbt_stubs(
+    lines: List[str],
+    targets: Sequence[str],
+    matched_prop_ids: Sequence[str],
+    emit_pbt: bool,
+    summary: bool,
+) -> None:
+    if not emit_pbt and not matched_prop_ids:
+        return
+    selected = _select_pbt_targets(targets)
+    if not selected:
+        return
+    tag = (" (" + ", ".join(f"\u00a71c#{pid}" for pid in matched_prop_ids) + ")") if matched_prop_ids else ""
+    for fw, lang, norm_path in selected:
+        lines.extend(_pbt_stub_lines(fw, lang, norm_path, tag, summary))
+
+
 def _prefill_1c_req(
     task_idx: int, total_tasks: int, targets: Sequence[str], hints: Sequence[Tuple[str, str, str]]
 ) -> str:
@@ -774,6 +907,8 @@ def _render_task_card(
     summary: bool = False,
     task_skills: Sequence[Dict[str, Any]] = (),
     req_line: str = "  - Req: <spec \u00a7req>",
+    property_ids: Set[str] = frozenset(),
+    emit_pbt: bool = False,
 ) -> str:
     targets = list(task.vung_file)
     if not targets:
@@ -799,6 +934,8 @@ def _render_task_card(
     lines.append(f"  - Cần: {_extract_dep_text(task, doc_lang)}")  # i18n-allow
     _render_card_body(lines, doc_lang, anchor_line, detail_line, conf, summary)
     _append_skill_stubs(lines, task_skills, summary)
+    matched_prop = _matching_property_ids(task, req_line, property_ids)
+    _append_pbt_stubs(lines, targets, matched_prop, emit_pbt, summary)
     return "\n".join(lines)
 
 
@@ -854,6 +991,7 @@ def emit_cards(
     root_dir: Optional[str] = None,
     summary: bool = False,
     allow_empty_3c: bool = False,
+    emit_pbt: bool = False,
 ) -> str:
     """Emit Per-Task Mini-Spec cards with verified anchors, §3b stubs, and §3c contracts."""
     root = _resolve_root_dir(plan_path, spec_path, root_dir)
@@ -861,23 +999,51 @@ def emit_cards(
     target_files = [f for t in tasks for f in t.vung_file]
     contracts, use_skills = _load_contracts_or_fail(spec_path, root, target_files, allow_empty_3c)
     hints_1c = _load_spec_1c_hints(spec_path, root)
+    property_ids = _load_spec_1c_property_ids(spec_path, root)
     doc_lang = _read_doc_lang(root)
-    cards = [
-        _render_task_card(
-            t,
-            _merge_unique(t.tham_chieu, refs),
-            root,
-            spec_path,
-            contracts,
-            doc_lang=doc_lang,
-            summary=summary,
-            task_skills=_skills_for_task(t, idx, use_skills, tasks),
-            req_line=_prefill_1c_req(idx, len(tasks), t.vung_file, hints_1c),
+    cards = []
+    for idx, t in enumerate(tasks):
+        req_line = _prefill_1c_req(idx, len(tasks), t.vung_file, hints_1c)
+        cards.append(
+            _render_task_card(
+                t,
+                _merge_unique(t.tham_chieu, refs),
+                root,
+                spec_path,
+                contracts,
+                doc_lang=doc_lang,
+                summary=summary,
+                task_skills=_skills_for_task(t, idx, use_skills, tasks),
+                req_line=req_line,
+                property_ids=property_ids,
+                emit_pbt=emit_pbt,
+            )
         )
-        for idx, t in enumerate(tasks)
-    ]
     _log(f"emit_cards -> {len(cards)} card(s), contracts={len(contracts)}")
     return "\n\n".join(cards) + "\n"
+
+
+def emit_pbt_only(
+    plan_path: Optional[str] = None,
+    spec_path: Optional[str] = None,
+    files: Sequence[str] = (),
+    root_dir: Optional[str] = None,
+    summary: bool = False,
+) -> str:
+    """Emit standalone property-based test scaffolding stubs for plan tasks or files."""
+    root = _resolve_root_dir(plan_path, spec_path, root_dir)
+    if spec_path and not os.path.isfile(_resolve_path(spec_path, root)):
+        raise ScaffoldError(f"Spec file not found for --from-spec: {spec_path}")
+    tasks = _collect_cards_tasks(plan_path, files, root)
+    hints_1c = _load_spec_1c_hints(spec_path, root)
+    property_ids = _load_spec_1c_property_ids(spec_path, root)
+    out: List[str] = []
+    for idx, t in enumerate(tasks):
+        req_line = _prefill_1c_req(idx, len(tasks), t.vung_file, hints_1c)
+        matched = _matching_property_ids(t, req_line, property_ids)
+        _append_pbt_stubs(out, t.vung_file, matched, True, summary)
+    _log(f"emit_pbt -> {len(tasks)} task(s)")
+    return ("\n".join(out) + "\n") if out else ""
 
 
 def _format_file_anchors(
@@ -1761,6 +1927,12 @@ def _run_pair_for_check_all(abs_spec: str, abs_plan: str) -> List[str]:
     return [ln for ln in buf.getvalue().splitlines() if ln.strip()] if rc != 0 else []
 
 
+def check_spec_2b_covers_plan_cham(spec_path: str, plan_path: str) -> List[str]:
+    """Verify Spec §2b module boundaries cover all Plan Chạm:/Sinh ra: targets."""  # i18n-allow
+    import tdq_verify
+    return tdq_verify.check_spec_2b_covers_plan_cham(spec_path, plan_path)
+
+
 def check_all(
     plan_path: str, root_dir: Optional[str] = None, spec_path: Optional[str] = None
 ) -> Tuple[int, List[str]]:
@@ -1808,6 +1980,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--from-spec", default=None, help="path to approved spec markdown (§3c)")
     parser.add_argument("--root", "--root-dir", dest="root_dir", default=None, help="project root dir")
     parser.add_argument("--emit-cards", nargs="?", const="__FLAG__", default=None, help="emit Per-Task Mini-Spec cards")
+    parser.add_argument("--emit-pbt", action="store_true", help="emit property-based test scaffolding stubs")
     parser.add_argument("--verify-plan", nargs="?", const="__FLAG__", default=None, help="verify symbols and asserts in plan")
     parser.add_argument("--check-wave", nargs="?", const="__FLAG__", default=None, help="verify CONTRACT-DELTA across waves")
     parser.add_argument("--check-all", nargs="?", const="__FLAG__", default=None, help="run --verify-plan, --check-wave, and lint --pair")
@@ -1861,7 +2034,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             plan = _pick_plan(args.emit_cards, args)
             out = emit_cards(
                 plan, refs=refs, spec_path=args.from_spec, files=files,
-                root_dir=args.root_dir, summary=args.summary, allow_empty_3c=args.allow_empty_3c,
+                root_dir=args.root_dir, summary=args.summary,
+                allow_empty_3c=args.allow_empty_3c, emit_pbt=args.emit_pbt,
+            )
+            print(out, end="")
+            return 0
+        if args.emit_pbt:
+            plan = args.plan or args.plan_pos
+            out = emit_pbt_only(
+                plan, spec_path=args.from_spec, files=files,
+                root_dir=args.root_dir, summary=args.summary,
             )
             print(out, end="")
             return 0

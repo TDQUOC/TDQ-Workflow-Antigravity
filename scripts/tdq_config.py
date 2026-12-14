@@ -180,7 +180,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "interview": {
         "disable_ask_question_ui": True,
         "channel": "plain_chat",
-        "question_ui_mode": "widget_plus_markdown",
+        "question_ui_mode": "markdown_table",
         "option_include_example": True,
         "max_questions_per_round": 4,
         "auto_derive_muc_qc": True,
@@ -811,7 +811,7 @@ def resolve_interview_config(cwd: str | Path | None = None) -> dict[str, Any]:
     else:
         channel = channel.strip().lower()
     ui_mode = raw_iv.get("question_ui_mode")
-    valid_modes = ("widget_plus_markdown", "markdown_only", "hybrid")
+    valid_modes = ("markdown_table", "widget_plus_markdown", "markdown_only", "hybrid")
     if not isinstance(ui_mode, str) or ui_mode.strip().lower() not in valid_modes:
         ui_mode = defaults["question_ui_mode"]
     else:

@@ -11,9 +11,11 @@ pub mod passthrough;
 pub mod plan_cmd;
 pub mod scanners;
 pub mod skill_cmd;
+pub mod spec_cmd;
 pub mod state_cmd;
 pub mod team_cmd;
 pub mod timing_cmd;
+pub mod verify_cmd;
 pub mod worktree_registry;
 
 use crate::storage::now_iso_utc;
@@ -60,6 +62,8 @@ Groups (Rust-first + transparent Python/Node passthrough for Group C):\n\
   doc | url   Tailscale/LAN doc server & preview URLs\n\
   archify     Verify/status (render/sync-master passthrough)\n\
   plan        Plan scaffold --verify-plan / --check-wave\n\
+  spec        Sync living behavioral specs (tdq spec sync --from <spec>)\n\
+  verify      Execute spec-ledger Test/DoD commands & record receipts\n\
   timing      Phase wall-clock & transcript telemetry\n\
   team        Multi-agent waves, worktrees, blackboard, evidence\n\
   domains     Route domain packs (UTF-8 Vietnamese)\n\
@@ -104,6 +108,8 @@ fn dispatch_native_group(group: &str, rest: &[String], workspace_root: &Path) ->
         "readiness" => config_cmd::run_readiness_cmd(rest, workspace_root),
         "lsp" => config_cmd::run_lsp_cmd(rest, workspace_root),
         "team" => team_cmd::run_team_cmd(rest, workspace_root),
+        "spec" => spec_cmd::run_spec_cmd(rest, workspace_root),
+        "verify" => verify_cmd::run_verify_cmd(rest, workspace_root),
         _ => DELEGATE_EXIT,
     }
 }
@@ -132,6 +138,12 @@ pub fn dispatch_frontdoor(args: &[String], workspace_root: &Path) -> i32 {
         (lowered, args[1..].to_vec())
     };
     if rust_cli_disabled() {
+        if group == "spec" {
+            return passthrough::run_passthrough_group_c("tdq_spec_sync.py", &owned_rest, workspace_root);
+        }
+        if group == "verify" {
+            return passthrough::run_passthrough_group_c("tdq_verify.py", &owned_rest, workspace_root);
+        }
         if let Some(script) = passthrough::script_for_group(&group) {
             return passthrough::run_passthrough_group_c(script, &owned_rest, workspace_root);
         }
@@ -141,6 +153,12 @@ pub fn dispatch_frontdoor(args: &[String], workspace_root: &Path) -> i32 {
     let rc = dispatch_native_group(&group, &owned_rest, workspace_root);
     if rc != DELEGATE_EXIT {
         return rc;
+    }
+    if group == "spec" {
+        return passthrough::run_passthrough_group_c("tdq_spec_sync.py", &owned_rest, workspace_root);
+    }
+    if group == "verify" {
+        return passthrough::run_passthrough_group_c("tdq_verify.py", &owned_rest, workspace_root);
     }
     if let Some(script) = passthrough::script_for_group(&group) {
         return passthrough::run_passthrough_group_c(script, &owned_rest, workspace_root);

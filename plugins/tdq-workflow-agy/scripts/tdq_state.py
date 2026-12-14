@@ -776,6 +776,108 @@ def sha256_noi_dung(path):
     return hashlib.sha256(than.encode("utf-8")).hexdigest()
 
 
+def _is_qc_round_heading(line):
+    """Return True when a non-fenced `## ` heading begins a `QC vòng N` / `QC round N` section."""  # i18n-allow
+    if not line.startswith("## "):
+        return False
+    low = line[3:].lstrip().lower()
+    if not low.startswith("qc"):
+        return False
+    after_qc = low[2:]
+    if not after_qc[:1].isspace():
+        return False
+    after_sp = after_qc.lstrip()
+    for kw in ("vòng", "vong", "round"):  # i18n-allow
+        if after_sp.startswith(kw) and after_sp[len(kw):len(kw) + 1].isspace():
+            tail = after_sp[len(kw):].lstrip()
+            digits = len(tail) - len(tail.lstrip("0123456789"))
+            if digits > 0:
+                nxt = tail[digits:digits + 1]
+                return not nxt or not nxt.isalnum()
+    return False
+
+
+def _normalize_plan_checkbox_line(line):
+    """Replace `- [ ]`/`[~]`/`[x]`/`[>]` status marks outside fences with `[.]`."""
+    trimmed = line.lstrip(" \t")
+    indent = line[:len(line) - len(trimmed)]
+    if not (trimmed.startswith("- ") or trimmed.startswith("* ")):
+        return line
+    bullet, after_ws = trimmed[:2], trimmed[2:].lstrip(" \t")
+    if (len(after_ws) >= 3 and after_ws[0] == "[" and after_ws[1] in " ~xX>"
+            and after_ws[2] == "]" and (len(after_ws) == 3 or after_ws[3] in " \t")):
+        return f"{indent}{bullet}[.]{after_ws[3:]}"
+    return line
+
+
+def _collapse_canonical_lines(kept):
+    """Collapse redundant non-fenced blank lines and strip trailing blanks."""
+    out, prev_blank = [], False
+    for line, in_fence in kept:
+        if not in_fence and not line.strip():
+            if out and not prev_blank:
+                out.append("")
+            prev_blank = True
+            continue
+        prev_blank = False
+        out.append(line)
+    while out and not out[-1].strip():
+        out.pop()
+    return ("\n".join(out) + "\n") if out else ""
+
+
+def _flush_qc_round_buf(qc_buf, non_qc_ids, kept):
+    """Discard `## QC vòng N` block only if it introduces no non-QC or colliding task IDs."""  # i18n-allow
+    lower_non_qc = {x.lower() for x in non_qc_ids}
+    has_shadow = any(
+        tid is not None and (not tid.lower().startswith("qc") or tid.lower() in lower_non_qc)
+        for _body, _raw, tid in qc_buf
+    )
+    if has_shadow:
+        for body, raw_flag, _tid in qc_buf:
+            kept.append((body, raw_flag))
+    qc_buf.clear()
+
+
+def canonical_plan_sha256_text(raw):
+    """Compute canonical plan SHA-256 normalizing checkboxes and stripping safe trailing `## QC vòng N` sections."""  # i18n-allow
+    norm = raw.replace("\r\n", "\n").replace("\r", "\n")
+    if not norm:
+        return hashlib.sha256(b"").hexdigest()
+    lines = (norm[:-1] if norm.endswith("\n") else norm).split("\n")
+    start = next((idx for idx, ln in enumerate(lines) if ln.startswith("## ")), 0)
+    kept, qc_buf, non_qc_ids = [], [], []
+    fence, in_qc, seen_main_task = None, False, False
+    for line in lines[start:]:
+        next_fence, in_fence = _step_fence(fence, line)
+        toggled = next_fence != fence
+        fence = next_fence
+        plain = not (in_fence or toggled)
+        if plain and line.startswith("## "):
+            if in_qc:
+                _flush_qc_round_buf(qc_buf, non_qc_ids, kept)
+            in_qc = seen_main_task and _is_qc_round_heading(line)
+        body = _normalize_plan_checkbox_line(line) if plain else line
+        m_task = _TASK_LINE.match(line) if plain else None
+        tid = m_task.group(2) if m_task else None
+        if in_qc:
+            qc_buf.append((body, not plain, tid))
+            continue
+        if tid:
+            seen_main_task = True
+            non_qc_ids.append(tid)
+        kept.append((body, not plain))
+    _flush_qc_round_buf(qc_buf, non_qc_ids, kept)
+    canonical = _collapse_canonical_lines(kept)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def canonical_plan_sha256(path):
+    """Compute canonical plan SHA-256 from a plan file on disk."""
+    with open(path, encoding="utf-8") as f:
+        return canonical_plan_sha256_text(f.read())
+
+
 # ------------------------------------------- turn-start effect snapshot (0.3.1)
 #
 # The turn log only sees actions going through the Edit/Write tools; anything done
@@ -1474,23 +1576,30 @@ def spec_drifted(cwd, state):
         return True
 
 
-def cong_dang_cho(state, cwd=None):
-    """The approval gate still missing for the running lane, or None when all passed.
+def plan_drifted(cwd, state):
+    """Return True when an approved plan's canonical hash differs from disk."""
+    if not isinstance(state, dict) or not state.get("plan_approved"):
+        return False
+    rel, sha = state.get("plan_file"), state.get("plan_sha256")
+    if not rel or not sha or not cwd:
+        return False
+    path = rel if os.path.isabs(rel) else os.path.join(cwd, rel)
+    try:
+        return canonical_plan_sha256(path) != sha
+    except OSError:
+        return True
 
-    Why one shared function: `edit_gate` and `stop_gate` both need this answer. Back
-    when each wrote its own, `stop_gate` walked a hard-coded list ("spec", "plan",
-    "quick") without looking at the lane — lane quick has no `spec` gate at all, so
-    `spec_approved` stayed False forever and the hook kept saying "the spec is not
-    approved" even for a closed request. When `cwd` is provided (or `spec_drifted`
-    is set on state), a spec whose content changed after approval also returns `"spec"`.
-    """
+
+def cong_dang_cho(state, cwd=None):
+    """The approval gate still missing for the running lane, or None when all passed."""
     lane = effective_lane(state, warn=False)
     for cong in CONG_THEO_LANE.get(lane, CONG_THEO_LANE[None]):
         if not (state or {}).get(f"{cong}_approved"):
             return cong
-        has_drift = (state or {}).get("spec_drifted") or (cwd and spec_drifted(cwd, state))
-        if cong == "spec" and has_drift:
+        if cong == "spec" and ((state or {}).get("spec_drifted") or (cwd and spec_drifted(cwd, state))):
             return "spec"
+        if cong == "plan" and cwd and plan_drifted(cwd, state):
+            return "plan"
     return None
 
 
@@ -1534,12 +1643,12 @@ PHASE_TABLE = {
     },
     "analyze": {
         "entry": "A request is open, deep mode",
-        "action": "Read the code, research, interview the user in plain chat (Widget + Visual Markdown) until nothing is vague",
+        "action": "Read the code, research, interview the user in plain chat (Pure Visual Markdown Tables + Grounded Recommendation) until nothing is vague",
         "cmd": "python3 scripts/tdq_state.py set phase=spec",
         "checklist": [
             "Read skills/tdq-deep/references/interview.md and product-discovery.md; route domain probes (`tdq domains route`) into .tdq-runtime/domain-probes.json",
             "Recon (B0/B1/B2): read related code via LSP/Grep/Graphify and write findings into docs/tdq/research/<slug>.md",
-            "B3 Mirror + Plain-Chat Discovery: present scope & current-state summary, ask <=4 substantive questions via Inline Widget + Visual Markdown cards (Pro/Risk/Example; 0 Meta Qs; never call ask_question)",
+            "B3 Mirror + Plain-Chat Discovery: present scope & current-state summary, ask <=4 substantive questions via Pure Visual Markdown Tables + Grounded Recommendation (Pro/Risk/Example; 0 Meta Qs; never call ask_question)",
             "Record settled answers, rejected options, and >=2 pre-mortem risks into docs/tdq/brief/<slug>.md (must pass R21)",
             "No question left that changes the outcome (or Verified Exemption `--no-ask-reason prd|deterministic|followup`) → run the command above",
         ],
@@ -1548,11 +1657,12 @@ PHASE_TABLE = {
     },
     "spec": {
         "entry": "Analysis is finished",
-        "action": "Write the spec (with its roadmap section), register spec_file, present the summary and STOP for the user's approval",
+        "action": "Write the spec (with its roadmap section), register spec_file, run PRE-SPEC-UX-AUDIT if UI/flow, present the summary and STOP for the user's approval",
         "cmd": "python3 scripts/tdq_state.py approve spec --by \"<the user's sentence verbatim>\"",
         "checklist": [
             "Write docs/tdq/spec/<slug>.md (scope in/out, outputs, roadmap, QC + DoD)",
             "Run: python3 scripts/tdq_state.py set spec_file=docs/tdq/spec/<slug>.md",
+            "Run PRE-SPEC-UX-AUDIT (`tdq-reviewer`) before presenting summary and record status in §1b",
             "Present a spec summary in chat",
             "Print the approval invite line, then STOP",
             "The user approves → run the approve command above RIGHT AWAY, then write the "
@@ -1632,9 +1742,7 @@ PHASE_TABLE = {
         "action": "Write docs/tdq/reports/<slug>.html + Markdown: before/after state & flow, what was tested & actual test results; ask about commit",
         "cmd": "python3 scripts/tdq_state.py set phase=idle",
         "checklist": [
-            "Write docs/tdq/reports/<slug>.md and docs/tdq/reports/<slug>.html briefly (10-20 lines recommended, "
-            "plain, visual & complete): before/after state & flow, what was done, what was tested & actual test results, "
-            "the QC result, and what is still limited",
+            "Write docs/tdq/reports/<slug>.md and docs/tdq/reports/<slug>.html briefly (plain, visual & complete): before/after state & flow, what was done, what was tested & actual test results, the QC result, and what is still limited",
             "Render Archify report HTML after all Markdown edits and verify manifest status is current (gate idle blocks on missing/stale manifest)",
             "Append to the working log docs/workinglog/<today>.md",
             "Spec deviations still waiting (`tdq_state.py lech list`): ask the user to approve or reject "
@@ -1662,9 +1770,9 @@ PHASE_TABLE = {
         "cmd": "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"",
         "checklist": [
             "B1 read the code — ALWAYS, never skipped (LSP -> Grep -> Graphify); run B0/B2 only when precedent or external unknown requires it",
-            "Check substantive ambiguities via domain probes (.tdq-runtime/domain-probes.json): >=2 substantive gaps -> upgrade lane=full; 1 gap -> ask in plain chat (Widget + Visual Markdown, never ask_question)",
+            "Check substantive ambiguities via domain probes (.tdq-runtime/domain-probes.json): >=2 substantive gaps -> upgrade lane=full; 1 gap -> ask in plain chat (Pure Visual Markdown Tables + Grounded Recommendation, never ask_question)",
             "Write settled decisions, Q&A (or Verified Exemption `<!-- interview-skip: ... -->` + >=2 risks), and skipped B0/B2 reasons into docs/tdq/brief/<slug>.md (must pass R21)",
-            "Draft the concise mini spec/plan in docs/tdq/plan/<slug>.md, present in plain chat, and STOP for user approval",
+            "Draft the concise mini spec/plan in docs/tdq/plan/<slug>.md (<=60 lines, tolerance 65), present in plain chat, and STOP for user approval",
         ],
         "done_when": "Brief passes R21 with analyze_chat_turns >= 1 (or Verified Exemption) and mini spec/plan is ready for approval",
         "forbidden": "Skipping B1; calling ask_question UI; skipping Brief R21; approving quick with 0 chat turns and no Verified Exemption",
@@ -1676,11 +1784,10 @@ PHASE_TABLE = {
         "checklist": [
             "Analyse: read the related code; an unknown outside the repo (a library, an API, a "
             "version) → web search through tavily-primary before writing anything",
-            "Interview while a question can still CHANGE the outcome — per interview.md; "
-            "close the round with the 'anything to add?' question only when that round holds "
-            "at least one question, otherwise go straight on",
-            "Write the mini spec/plan MERGED into docs/tdq/plan/<slug>.md (<=40 lines: scope in/out, "
-            "tasks with tests, DoD) then present a summary in chat, "
+            "Interview while a question can still CHANGE the outcome via Pure Visual Markdown Tables "
+            "+ Grounded Recommendation — per interview.md",
+            "Write the mini spec/plan MERGED into docs/tdq/plan/<slug>.md (<=60 lines, tolerance 65: "
+            "scope in/out, tasks with tests, DoD) then present a summary in chat, "
             "with one line naming the capabilities that will be used",
             "Ask the QC level in the SAME block as the approval invite (lite|full|ultra, "
             "default full), record it with `set muc_qc=<level>`, then STOP",
@@ -1689,17 +1796,15 @@ PHASE_TABLE = {
             "Implement task by task: mark [~] on the task BEFORE editing code "
             "(the edit_gate hook BLOCKS when the plan has no [~]), red→green, "
             "flip to [x] AS SOON AS that task's test is green — never batch the ticks",
-            "QC at the level in `muc_qc`: one command per DoD line, plus an item running each "
-            "task's test. The evidence goes into the QC section of the plan. "
-            "At muc_qc=off that section holds a single line "
-            "'SKIPPED at the user's request: \"<verbatim>\"'",
+            "QC at the level in `muc_qc` (lite|full|ultra): one command per DoD line, plus an item running each "
+            "task's test. Record concrete verification evidence in docs/tdq/qc/<slug>.md.",
             "QC FAIL or a bug spotted → fix it. "
             "Add tasks to the plan's 'QC round N — fixes' section, fix red→green. "
             "Re-run the FAILed items plus any item the fix could have broken. "
             "Three rounds maximum; over the cap STOP, tell the user, propose switching to deep mode",
             "QC passes → run `python3 scripts/tdq_state.py set phase=report`; write the shared visual report before closing to idle",
         ],
-        "done_when": "quick_approved = true, the log is written, the plan's QC section exists (evidence or the skipped-at-user's-request line), no red test is left, phase is report",
+        "done_when": "quick_approved = true, the log is written, docs/tdq/qc/<slug>.md exists, no red test is left, phase is report",
         "forbidden": "Implementing before the working log is written; batching the ticks at the end of the turn or leaving several tasks marked [~]; entering report with a red test or a known bug; entering report after the 3-round fix cap without telling the user",
     },
 }
@@ -1958,22 +2063,22 @@ INVESTIGATE_PHASE_ROWS = {
     },
     "quick_analyze": {
         "entry": "lane = quick, work_kind = investigate, phase = analyze",
-        "action": "Record 2-3 hypotheses in brief and write mini-plan (<=65L)",
+        "action": "Record 2-3 hypotheses in brief and write mini-plan (<=60L, tol 65L)",
         "cmd": "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"",
         "checklist": [
             "Skim surface entrypoints via LSP/grep and record 2-3 hypotheses in docs/tdq/brief/<slug>.md",
-            "Write mini-plan in docs/tdq/plan/<slug>.md (<=65 lines: hypotheses, sources, QC-I1..I4 DoD)",
+            "Write mini-plan in docs/tdq/plan/<slug>.md (<=60 lines, tolerance 65L: hypotheses, sources, QC-I1..I4 DoD)",
             "Proceed directly to approval invite (skip Archify flow preview for investigate)",
         ],
-        "done_when": "Hypotheses and mini-plan <=65L ready",
+        "done_when": "Hypotheses and mini-plan <=60L (tolerance 65L) ready",
         "forbidden": "Running full deep investigation inside analyze or rendering Archify flow preview",
     },
     "quick": {
         "entry": "lane = quick, work_kind = investigate",
-        "action": "Mini-plan (<=65L) -> approve quick -> investigate & draft -> QC-I1..I4",
+        "action": "Mini-plan (<=60L, tol 65L) -> approve quick -> investigate & draft -> QC-I1..I4",
         "cmd": "python3 scripts/tdq_state.py approve quick --by \"<the user's sentence verbatim>\"",
         "checklist": [
-            "Write mini-plan in docs/tdq/plan/<slug>.md (<=65 lines), ask QC level, STOP for approval (no Archify flow preview)",
+            "Write mini-plan in docs/tdq/plan/<slug>.md (<=60 lines, tolerance 65L), ask QC level, STOP for approval (no Archify flow preview)",
             "After approve quick: append working log, mark [~] -> investigate -> log evidence/raw snapshots -> flip [x]",
             "Draft directly into docs/tdq/reports/<slug>.md, run QC-I1..I4 (failsafe QC-F1..F4 only if git diff touches outside docs/tdq/)",
             "QC passes -> set phase=report, render single final Archify HTML, then set phase=idle",
@@ -2454,7 +2559,7 @@ def _parse_approve_args(rest):
     opts = {
         "mode": None, "by": None, "bo_qua_do": None, "bo_qua_archify": None,
         "no_ask_reason": None,
-        "expected_sha": None, "strict": False, "exclude_ops": [], "no_preapprove": False,
+        "expected_sha": None, "strict": False, "legacy": False, "exclude_ops": [], "no_preapprove": False,
     }
     value_flags = ("--mode", "--by", "--bo-qua-do", "--bo-qua-archify", "--no-ask-reason", "--expected-sha", "--exclude-op")
     i = 1
@@ -2472,6 +2577,9 @@ def _parse_approve_args(rest):
         elif flag == "--strict":
             opts["strict"] = True
             i += 1
+        elif flag == "--legacy":
+            opts["legacy"] = True
+            i += 1
         elif flag == "--no-preapprove":
             opts["no_preapprove"] = True
             i += 1
@@ -2480,15 +2588,20 @@ def _parse_approve_args(rest):
             i += 1
         else:
             _fail(f"Invalid argument: {flag}")
+    if opts["strict"] and opts["legacy"]:
+        _fail("Cannot combine --strict and --legacy.")
     return (target, opts["mode"], opts["by"], opts["bo_qua_do"], opts["bo_qua_archify"],
-            opts["expected_sha"], opts["strict"], opts["exclude_ops"], opts["no_preapprove"],
+            opts["expected_sha"], opts["strict"], opts["legacy"], opts["exclude_ops"], opts["no_preapprove"],
             opts["no_ask_reason"])
 
 
+def _doc_target_sha256(path, target):
+    """Hash spec via `sha256_noi_dung` and plan via `canonical_plan_sha256`."""
+    return canonical_plan_sha256(path) if target == "plan" else sha256_noi_dung(path)
+
+
 def _file_changed_since_approval(cwd, state, target):
-    """True when the spec/plan file changed since it was approved. It tells
-    'a redundant re-approve command' apart from 'the file was edited during QC and
-    re-approved' — the latter must re-record the sha256, or the mismatch warning hangs forever."""
+    """True when the spec/plan file changed since it was approved."""
     if target not in ("spec", "plan"):
         return False
     old = state.get(f"{target}_sha256")
@@ -2497,7 +2610,7 @@ def _file_changed_since_approval(cwd, state, target):
         return False
     path = rel if os.path.isabs(rel) else os.path.join(cwd, rel)
     try:
-        return sha256_noi_dung(path) != old
+        return _doc_target_sha256(path, target) != old
     except OSError:
         return False
 
@@ -2975,7 +3088,7 @@ def _emit_precondition_outcome(strict, target, lane, rel, has_active, lane_ok, o
         emit(f"Cannot read {rel} — skipping the sha256{sfx}")
 
 
-def _check_approve_preconditions(cwd, state, target, expected_sha, strict):
+def _check_approve_preconditions(cwd, state, target, expected_sha, strict, legacy=False):
     """Validate lane, order, file hash -> (lane, rel, actual_sha, assurance)."""
     lane = effective_lane(state)
     has_active = bool(state.get("active_request"))
@@ -2989,18 +3102,83 @@ def _check_approve_preconditions(cwd, state, target, expected_sha, strict):
         else:
             path = rel if os.path.isabs(rel) else os.path.join(cwd, rel)
             try:
-                actual_sha = sha256_noi_dung(path)
+                actual_sha = _doc_target_sha256(path, target)
                 state[f"{target}_sha256"] = actual_sha
             except OSError:
                 file_ok = False
-    _emit_precondition_outcome(strict, target, lane, rel, has_active, lane_ok, order_ok, file_reg, file_ok)
+    eff_strict = bool(strict or (has_active and not legacy))
+    _emit_precondition_outcome(eff_strict, target, lane, rel, has_active, lane_ok, order_ok, file_reg, file_ok)
     if expected_sha and (actual_sha is None or actual_sha != expected_sha):
         _fail(f"Approval hash mismatch: expected {expected_sha}, computed {actual_sha}.")
     assurance = "cli-verified" if (has_active and lane_ok and order_ok and file_reg and file_ok) else "legacy-unverified"
     return lane, rel, actual_sha, assurance
 
 
-def _record_approval_fields(state, target, lane, rel, actual_sha, by, assurance, settled_mode, preapprove_fields):
+def _sdd2_approve_spec_lint_gate(cwd, state, target, rel, bo_qua_do, legacy):
+    """Run full doc_lint on spec_file when approving spec >= SDD2_MOC (unless --legacy)."""
+    import tdq_verify
+    slug = state.get("active_request") or ""
+    if legacy or target != "spec" or not rel or not tdq_verify.is_sdd2_slug(slug):
+        return
+    spec_path = rel if os.path.isabs(rel) else os.path.join(cwd, rel)
+    if not os.path.isfile(spec_path):
+        return
+    doc_lint = _import_doc_lint()
+    if doc_lint is None:
+        _refuse_gate("approve spec refused: doc_lint unavailable for SDD 2.0 full spec lint.")
+    errs = list(doc_lint.lint_file(spec_path))
+    if bo_qua_do:
+        errs = [e for e in errs if ": [R14] " not in e]
+    if errs:
+        for err in errs:
+            print(err, file=sys.stderr)
+        _refuse_gate(f"approve spec refused by doc_lint ({len(errs)} finding(s)) on {rel}.")
+
+
+def _mint_sdd2_ledger_for_approve(cwd, state, slug, rel, plan_path, actual_sha):
+    """Verify non-empty build ledger entries on >= SDD2_MOC and mint spec-ledger."""
+    import tdq_verify
+    if not (os.path.isfile(plan_path) and actual_sha):
+        return None
+    if work_kind_hieu_luc(state, warn=False) != "investigate" and effective_lane(state, warn=False) == "full":
+        with open(plan_path, encoding="utf-8") as fh:
+            entries = tdq_verify.extract_plan_ledger_spec(fh.read())["entries"]
+        if not entries:
+            _refuse_gate(
+                f"approve plan refused: build plan {rel} (>= SDD2_MOC) has 0 verification entries "
+                "(`Req: M<k>` + `Test:` or DoD `Q<n>`)."
+            )
+    _path, core_sha = tdq_verify.mint_spec_ledger(cwd, slug, rel, actual_sha)
+    return core_sha
+
+
+def _sdd2_approve_plan_gate(cwd, state, target, rel, actual_sha, legacy):
+    """Run check-all + §2b ⊇ Chạm: on >= SDD2_MOC (unless --legacy) and mint spec-ledger."""  # i18n-allow
+    import tdq_verify
+    slug = state.get("active_request") or ""
+    if target != "plan" or not rel or not tdq_verify.is_sdd2_slug(slug):
+        return None
+    plan_path = rel if os.path.isabs(rel) else os.path.join(cwd, rel)
+    if not legacy and os.path.isfile(plan_path):
+        import tdq_plan_scaffold
+        with open(plan_path, encoding="utf-8") as fh:
+            plan_lines = fh.read().splitlines()
+        spec_rel = state.get("spec_file") or tdq_plan_scaffold._resolve_plan_spec_path(
+            plan_lines, plan_path, cwd, None
+        )
+        rc, errs = tdq_plan_scaffold.check_all(rel, root_dir=cwd, spec_path=spec_rel)
+        if spec_rel and os.path.isfile(spec_rel if os.path.isabs(spec_rel) else os.path.join(cwd, spec_rel)):
+            abs_spec = spec_rel if os.path.isabs(spec_rel) else os.path.join(cwd, spec_rel)
+            if work_kind_hieu_luc(state, warn=False) != "investigate":
+                errs.extend(tdq_verify.check_spec_2b_covers_plan_cham(abs_spec, plan_path))
+        if rc != 0 or errs:
+            for err in errs:
+                print(err, file=sys.stderr)
+            _refuse_gate(f"approve plan refused by SDD 2.0 check-all/§2b gate on {rel}.")
+    return _mint_sdd2_ledger_for_approve(cwd, state, slug, rel, plan_path, actual_sha)
+
+
+def _record_approval_fields(state, target, lane, rel, actual_sha, by, assurance, settled_mode, preapprove_fields, ledger_sha=None):
     """Persist approval timestamp, descriptor, implement_mode, and next phase."""
     now = now_iso()
     old_desc = state.get(f"{target}_descriptor") or {}
@@ -3012,6 +3190,8 @@ def _record_approval_fields(state, target, lane, rel, actual_sha, by, assurance,
     }
     if preapprove_fields is not None:
         desc.update(preapprove_fields)
+    if ledger_sha and target == "plan":
+        desc["spec_ledger_sha256"] = ledger_sha
     state[f"{target}_approved"] = True
     state[f"{target}_approved_at"] = now
     state[f"{target}_approved_by"] = by
@@ -3028,26 +3208,32 @@ def _record_approval_fields(state, target, lane, rel, actual_sha, by, assurance,
 
 
 def _cli_approve(cwd, rest):
-    """Record user approval after running R21, R15, R14, Archify, and pre-approve gates."""
-    (target, mode, by, bo_qua_do, bo_qua_archify, expected_sha, strict,
+    """Record user approval after running R21, R15, R14, Archify, SDD2, and pre-approve gates."""
+    (target, mode, by, bo_qua_do, bo_qua_archify, expected_sha, strict, legacy,
      exclude_ops, no_preapprove, no_ask_reason) = _parse_approve_args(rest)
     state = load(cwd)
     if state is None:
         _warn("No state yet — building the default state then recording the approval. Run init first.")
         state = default_state()
+    import tdq_verify
+    if legacy and tdq_verify.is_sdd2_slug(state.get("active_request")):
+        _refuse_gate("--legacy is restricted to historical requests prior to SDD2_MOC (2026-12-14-0000) and cannot be used on this request.")
     stamp = state.get("updated_at")
     if _handle_already_approved(cwd, state, stamp, target, mode, exclude_ops, no_preapprove):
         return
     reapproved = bool(state.get(f"{target}_approved"))
-    lane, rel, actual_sha, assurance = _check_approve_preconditions(cwd, state, target, expected_sha, strict)
+    lane, rel, actual_sha, assurance = _check_approve_preconditions(
+        cwd, state, target, expected_sha, strict, legacy=legacy)
     if target == "quick":
         _chan_brief_interview_gate(cwd, state, "approve quick", no_ask_reason=no_ask_reason)
     _r15_gate_approve(cwd, state, target, lane)
     _r14_gate(cwd, state, target, bo_qua_do)
+    _sdd2_approve_spec_lint_gate(cwd, state, target, rel, bo_qua_do, legacy)
     _archify_gate(cwd, state, target, bo_qua_archify)
     preapprove_fields, _ = _compute_preapprove_fields(cwd, state, target, exclude_ops, no_preapprove, fail_on_error=True)
+    ledger_sha = _sdd2_approve_plan_gate(cwd, state, target, rel, actual_sha, legacy)
     settled_mode = _resolve_approve_mode(cwd, state, target, mode)
-    now = _record_approval_fields(state, target, lane, rel, actual_sha, by, assurance, settled_mode, preapprove_fields)
+    now = _record_approval_fields(state, target, lane, rel, actual_sha, by, assurance, settled_mode, preapprove_fields, ledger_sha=ledger_sha)
     save(cwd, state, expect_updated_at=stamp)
     if not by:
         _warn("Missing --by \"<the user's exact words>\" — record it so who approved what stays checkable.")
@@ -3176,6 +3362,21 @@ def _add_backtick_targets(text, targets):
             targets.append(clean)
 
 
+def _is_cham_label(clean_lower):
+    """Return True when a lowered bullet starts with `chạm:` or `chạm / sinh ra:`."""  # i18n-allow
+    for prefix in ("chạm", "cham"):  # i18n-allow
+        if not clean_lower.startswith(prefix):
+            continue
+        rest = clean_lower[len(prefix):].lstrip()
+        if rest.startswith(":"):
+            return True
+        if rest.startswith("/"):
+            sub = rest[1:].lstrip()
+            if sub.startswith("sinh ra") and sub[len("sinh ra"):].lstrip().startswith(":"):
+                return True
+    return False
+
+
 def _extract_plan_targets(cwd, state):
     """Extract all target paths declared on single-line or multi-line `Chạm:` fields."""  # i18n-allow
     lines = _read_plan_lines(_plan_path(cwd, state))
@@ -3189,7 +3390,7 @@ def _extract_plan_targets(cwd, state):
             continue
         indent = len((line[:len(line) - len(line.lstrip(" \t"))]).expandtabs(4))
         clean = re.sub(r"^\s*[-*]\s*", "", line).replace("**", "").strip().lower()
-        if clean.startswith(("chạm:", "cham:")):  # i18n-allow
+        if _is_cham_label(clean):  # i18n-allow
             in_cham, cham_indent = True, indent
             _add_backtick_targets(line.split(":", 1)[1], targets)
         elif in_cham and indent > cham_indent:
@@ -3324,7 +3525,14 @@ def _check_report_required_sections(rep_path, rep_rel):
         _fail(f"Report {rep_rel} is missing required section(s):\n  - " + "\n  - ".join(thieu))
 
 
-def _chan_report_thieu(cwd, state):
+def _is_report_archify_waived(state):
+    """Return True only when archify_bo_qua explicitly waives the `report` gate."""
+    waiver = (state or {}).get("archify_bo_qua")
+    return (isinstance(waiver, dict) and waiver.get("cong") == "report"
+            and bool(str(waiver.get("ly_do") or "").strip()))
+
+
+def _chan_report_thieu(cwd, state, bo_qua_archify=None):
     """Gate `set phase=idle`: require 4 report sections and current Archify manifest."""
     if not _archify_bat_buoc(state) or not (state.get("spec_approved") or state.get("quick_approved")):
         return
@@ -3332,7 +3540,11 @@ def _chan_report_thieu(cwd, state):
     rep_rel = os.path.join("docs", "tdq", "reports", f"{slug}.md")
     rep_path = rep_rel if os.path.isabs(rep_rel) else os.path.join(cwd, rep_rel)
     _check_report_required_sections(rep_path, rep_rel)
-    if state.get("archify_bo_qua"):
+    if _is_report_archify_waived(state):
+        return
+    if bo_qua_archify and bo_qua_archify.strip():
+        state["archify_bo_qua"] = {"ly_do": bo_qua_archify.strip()[:200], "at": now_iso(), "cong": "report"}
+        _warn("Archify report gate skipped via --bo-qua-archify on set phase=idle.")
         return
     man_rel = os.path.join("docs", "tdq", "reports", f"{slug}.manifest.json")
     man_path = man_rel if os.path.isabs(man_rel) else os.path.join(cwd, man_rel)
@@ -3878,6 +4090,103 @@ def lech_cho(state):
             if isinstance(m, dict) and m.get("trang_thai") == "cho"]
 
 
+LECH_KINDS = ("metric", "scope", "behavior")
+
+
+def _build_lech_item(flags, kind, raw_target):
+    """Validate flags for `lech add` and build the core dictionary fields."""
+    import tdq_verify
+    if kind == "metric":
+        missing = [f for f, _ in LECH_TRUONG if not flags.get(f)]
+        if missing:
+            _fail(f"lech add is missing: {', '.join(missing)}.")
+        if not re.fullmatch(r"Q\d+", flags["--q"]):
+            _fail(f"lech add: --q must look like Q3, got {flags['--q']!r}.")
+        return {key: flags[flag][:400] for flag, key in LECH_TRUONG}, raw_target
+    if kind == "scope":
+        try:
+            norm_t = tdq_verify.validate_lech_scope_target(raw_target)
+        except ValueError as exc:
+            _fail(str(exc))
+        if not flags.get("--ly-do"):
+            _fail("lech add --kind scope requires --ly-do \"<reason>\".")
+        return {
+            "q": (flags.get("--q") or "SCOPE")[:400],
+            "nguong": (flags.get("--nguong") or "declared Chạm:")[:400],  # i18n-allow
+            "do": (flags.get("--do") or norm_t)[:400],
+            "chon": (flags.get("--chon") or norm_t)[:400],
+            "ly_do": flags["--ly-do"][:400],
+        }, norm_t
+    if not (raw_target or flags.get("--q")):
+        _fail("lech add --kind behavior requires --target <M<k>|Q<n>|path> or --q.")
+    if not flags.get("--ly-do"):
+        _fail("lech add --kind behavior requires --ly-do \"<reason>\".")
+    return {
+        "q": (flags.get("--q") or raw_target)[:400],
+        "nguong": (flags.get("--nguong") or "approved spec")[:400],
+        "do": (flags.get("--do") or raw_target)[:400],
+        "chon": (flags.get("--chon") or flags["--ly-do"])[:400],
+        "ly_do": flags["--ly-do"][:400],
+    }, raw_target
+
+
+def _cli_lech_add(cwd, rest, state, items, stamp, want_json):
+    """Handle `lech add` with optional `--kind <metric|scope|behavior>` and `--target`."""
+    allowed_flags = {f for f, _ in LECH_TRUONG} | {"--kind", "--target"}
+    flags = _flag_pairs(rest, allowed_flags, "lech")
+    kind = (flags.get("--kind") or "metric").strip().lower()
+    if kind not in LECH_KINDS:
+        _fail(f"lech add: invalid --kind {kind!r} (expected metric|scope|behavior).")
+    item, target_val = _build_lech_item(flags, kind, (flags.get("--target") or "").strip())
+    new_id = max((m.get("id") or 0 for m in items), default=0) + 1
+    item.update({"id": new_id, "kind": kind, "trang_thai": "cho", "at": now_iso(), "by": "claude"})
+    if target_val:
+        item["target"] = target_val[:400]
+    items.append(item)
+    state["lech_spec"] = items
+    save(cwd, state, expect_updated_at=stamp)
+    _info(f"spec deviation #{new_id} recorded on {item['q']}: pending user decision")
+    if want_json:
+        print(json.dumps(item, ensure_ascii=False, indent=2))
+    else:
+        print(f"✅ lech add: id={new_id} q={item['q']} trang_thai=cho")
+
+
+def _cli_lech_list(rest, state, items, want_json):
+    if rest:
+        _fail("lech list takes no argument besides --json.")
+    _info(f"spec deviation list: {len(items)} item(s), {len(lech_cho(state))} pending")
+    if want_json:
+        print(json.dumps(items, ensure_ascii=False, indent=2))
+    elif not items:
+        print("no spec deviation recorded")
+    else:
+        for m in items:
+            print(f"#{m.get('id')} [{m.get('trang_thai')}] {m.get('q')}: "
+                  f"threshold {m.get('nguong')!r}, measured {m.get('do')!r} -> "
+                  f"chose {m.get('chon')!r} ({m.get('ly_do')})")
+
+
+def _cli_lech_decide(cwd, sub, rest, state, items, stamp, want_json):
+    if not rest:
+        _fail(f"lech {sub} needs an id: lech {sub} <id> --by \"<user sentence>\".")
+    raw_id, rest = rest[0], rest[1:]
+    by = _flag_pairs(rest, {"--by"}, "lech").get("--by")
+    if not by:
+        _fail(f"lech {sub} needs --by \"<the user's own words>\".")
+    item = next((m for m in items if str(m.get("id")) == raw_id), None)
+    if item is None:
+        _fail(f"lech {sub}: no spec deviation with id {raw_id!r}.")
+    before = item.get("trang_thai")
+    if before != "cho":
+        print(f"note: deviation #{raw_id} was already decided ({before}); overriding.", file=sys.stderr)
+    item.update({"trang_thai": sub, "quyet_at": now_iso(), "quyet_by": by[:400]})
+    state["lech_spec"] = items
+    save(cwd, state, expect_updated_at=stamp)
+    _info(f"spec deviation #{raw_id} set to {item['trang_thai']}")
+    print(json.dumps(item, ensure_ascii=False, indent=2) if want_json else f"✅ lech {sub}: id={raw_id} trang_thai={item['trang_thai']}")
+
+
 def _cli_lech(cwd, rest):
     """`lech add|list|duyet|bac` — record and decide spec deviations."""
     rest, want_json = _pop_json_flag(list(rest))
@@ -3891,69 +4200,11 @@ def _cli_lech(cwd, rest):
         _fail("No state yet — run init first.")
     stamp = state.get("updated_at")
     items = [m for m in state.get("lech_spec") or [] if isinstance(m, dict)]
-
     if sub == "list":
-        if rest:
-            _fail("lech list takes no argument besides --json.")
-        _info(f"spec deviation list: {len(items)} item(s), {len(lech_cho(state))} pending")
-        if want_json:
-            print(json.dumps(items, ensure_ascii=False, indent=2))
-        elif not items:
-            print("no spec deviation recorded")
-        else:
-            for m in items:
-                print(f"#{m.get('id')} [{m.get('trang_thai')}] {m.get('q')}: "
-                      f"threshold {m.get('nguong')!r}, measured {m.get('do')!r} -> "
-                      f"chose {m.get('chon')!r} ({m.get('ly_do')})")
-        return
-
+        return _cli_lech_list(rest, state, items, want_json)
     if sub == "add":
-        flags = _flag_pairs(rest, {f for f, _ in LECH_TRUONG}, "lech")
-        missing = [f for f, _ in LECH_TRUONG if not flags.get(f)]
-        if missing:
-            _fail(f"lech add is missing: {', '.join(missing)}.")
-        if not re.fullmatch(r"Q\d+", flags["--q"]):
-            _fail(f"lech add: --q must look like Q3, got {flags['--q']!r}.")
-        new_id = max((m.get("id") or 0 for m in items), default=0) + 1
-        item = {"id": new_id}
-        for flag, key in LECH_TRUONG:
-            item[key] = flags[flag][:400]
-        item.update({"trang_thai": "cho", "at": now_iso(), "by": "claude"})
-        items.append(item)
-        state["lech_spec"] = items
-        save(cwd, state, expect_updated_at=stamp)
-        _info(f"spec deviation #{new_id} recorded on {item['q']}: pending user decision")
-        if want_json:
-            print(json.dumps(item, ensure_ascii=False, indent=2))
-        else:
-            print(f"✅ lech add: id={new_id} q={item['q']} trang_thai=cho")
-        return
-
-    # duyet | bac
-    if not rest:
-        _fail(f"lech {sub} needs an id: lech {sub} <id> --by \"<user sentence>\".")
-    raw_id, rest = rest[0], rest[1:]
-    by = _flag_pairs(rest, {"--by"}, "lech").get("--by")
-    if not by:
-        _fail(f"lech {sub} needs --by \"<the user's own words>\".")
-    item = next((m for m in items if str(m.get("id")) == raw_id), None)
-    if item is None:
-        _fail(f"lech {sub}: no spec deviation with id {raw_id!r}.")
-    before = item.get("trang_thai")
-    if before != "cho":
-        # stderr, not stdout: `--json` callers parse stdout and a note there breaks them.
-        print(f"note: deviation #{raw_id} was already decided ({before}); overriding.",
-              file=sys.stderr)
-    item["trang_thai"] = sub
-    item["quyet_at"] = now_iso()
-    item["quyet_by"] = by[:400]
-    state["lech_spec"] = items
-    save(cwd, state, expect_updated_at=stamp)
-    _info(f"spec deviation #{raw_id} set to {item['trang_thai']}")
-    if want_json:
-        print(json.dumps(item, ensure_ascii=False, indent=2))
-    else:
-        print(f"✅ lech {sub}: id={raw_id} trang_thai={item['trang_thai']}")
+        return _cli_lech_add(cwd, rest, state, items, stamp, want_json)
+    return _cli_lech_decide(cwd, sub, rest, state, items, stamp, want_json)
 
 
 READ_ONLY_CLI_CMDS = frozenset({"get", "next", "modes", "phases-doc"})
@@ -4088,7 +4339,155 @@ def _cli_init(cwd, argv):
             print(mem_line)
 
 
-def _apply_set_lens_or_phase(cwd, state, key, value, no_ask_reason=None):
+WRITABLE_VIA_SET = frozenset({
+    "lane", "doc_lang", "muc_gat", "muc_qc", "work_kind", "domain_id",
+    "active_persona", "secondary_lenses", "downgrade_locked", "phase",
+    "brief_file", "spec_file", "plan_file", "implement_mode", "nhanh_goc",
+    "nhanh_request", "loai_request", "diagrams", "eval_plan_file",
+})
+
+
+def _refuse_set(msg):
+    """Print gate refusal to stderr and exit 1 cleanly."""
+    print(msg, file=sys.stderr)
+    _warn(msg)
+    sys.exit(1)
+
+
+def _plan_open_task_count(cwd, state):
+    """Count open main plan tasks (excluding Q* DoD checkboxes) when plan exists."""
+    has_explicit = bool((state.get("plan_file") or "").strip())
+    if not has_explicit and effective_lane(state, warn=False) != "quick":
+        return 0
+    path = _plan_path(cwd, state)
+    if not path or not os.path.isfile(path):
+        return 0
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return 0
+    return sum(1 for ln in lines if (m := _TASK_LINE.match(ln)) and m.group(1) != "x")
+
+
+def _resolve_guard_allowed_files(cwd, state, slug, lpath):
+    import tdq_verify
+    if lpath.is_file():
+        try:
+            return list((json.loads(lpath.read_text(encoding="utf-8"))).get("allowed_files") or [])
+        except (OSError, ValueError):
+            _refuse_set(f"Corrupt spec-ledger at {lpath}.")
+    pp = None
+    if str(state.get("plan_file") or "").strip():
+        pp = tdq_verify._resolve_plan_within_cwd(cwd, state)
+    else:
+        fb = Path(cwd) / "docs" / "tdq" / "plan" / f"{slug}.md"
+        if tdq_verify.resolve_rel_within_workspace(f"docs/tdq/plan/{slug}.md", cwd) and fb.is_file():
+            pp = fb
+    if pp and os.path.isfile(pp):
+        with open(pp, encoding="utf-8") as fh:
+            return tdq_verify.extract_plan_ledger_spec(fh.read())["allowed_files"]
+    return None
+
+
+def _check_git_diff_scope_state(cwd, state):
+    """Reject undeclared product edits vs `nhanh_goc` and working tree on active ledger or >= SDD2_MOC."""
+    import tdq_verify
+    slug = str(state.get("active_request") or "").strip()
+    if not slug or work_kind_hieu_luc(state, warn=False) != "build" or not os.path.exists(os.path.join(cwd, ".git")):
+        return
+    lpath = tdq_verify.spec_ledger_path(cwd, slug)
+    if not (tdq_verify.is_sdd2_slug(slug) or lpath.is_file()):
+        return
+    base_ref = str(state.get("nhanh_goc") or "").strip()
+    if base_ref and not tdq_verify.is_valid_git_commit_ref(cwd, base_ref):
+        _refuse_set(f"Invalid or unresolved nhanh_goc '{base_ref}' in git repository; cannot verify git diff scope.")
+    allowed = _resolve_guard_allowed_files(cwd, state, slug, lpath)
+    if allowed is None:
+        return
+    if not allowed and effective_lane(state, warn=False) == "quick" and not lpath.is_file():
+        return
+    lech_targets = tdq_verify.extract_lech_scope_targets(state.get("lech_spec"))
+    bad = tdq_verify.check_git_diff_scope(cwd, base_ref, allowed, lech_targets)
+    if bad:
+        _refuse_set(
+            f"Undeclared product file(s) changed outside Chạm:/Sinh ra: ({', '.join(bad[:5])}). "  # i18n-allow
+            f"Run: tdq state lech add --kind scope --target {bad[0]} --ly-do \"<reason>\""
+        )
+
+
+def _check_report_ledger_gate(cwd, state):
+    """Require all spec-ledger entries verified (`receipt.exit == 0`) before report on >= SDD2_MOC."""
+    import tdq_verify
+    slug = str(state.get("active_request") or "").strip()
+    if not slug or work_kind_hieu_luc(state, warn=False) != "build" or not tdq_verify.is_sdd2_slug(slug):
+        return
+    lpath = tdq_verify.spec_ledger_path(cwd, slug)
+    if effective_lane(state, warn=False) == "quick" and not lpath.is_file():
+        return
+    if not lpath.is_file():
+        _refuse_set(f"Cannot enter phase=report: missing authoritative spec-ledger {lpath}; re-run `approve plan`.")
+    try:
+        ledger = json.loads(lpath.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        _refuse_set(f"Cannot enter phase=report: invalid spec-ledger ({exc}).")
+    err = tdq_verify.verify_ledger_against_state_and_plan(cwd, state, ledger)
+    if err:
+        _refuse_set(f"Cannot enter phase=report: {err}")
+    unverified = [
+        str(e.get("id")) for e in (ledger.get("entries") or [])
+        if not (isinstance(e, dict) and isinstance(e.get("receipt"), dict)
+                and e["receipt"].get("exit") == 0 and e["receipt"].get("output_sha256"))
+    ]
+    if unverified:
+        _refuse_set(
+            f"Cannot enter phase=report: unverified spec-ledger entry/entries: {', '.join(unverified)}. "
+            f"Run: tdq verify {unverified[0]}"
+        )
+
+
+def _check_phase_execution_gates(cwd, state, value):
+    """Enforce plan/quick approval, open task, QC report, ledger, git diff, and eval preconditions."""
+    has_active = bool(state.get("active_request"))
+    work_kind = work_kind_hieu_luc(state, warn=False)
+    exec_ok = bool(state.get("plan_approved") or state.get("quick_approved"))
+    if value == "implement":
+        if has_active and not exec_ok:
+            msg = ("Cannot enter phase=implement without approved plan/quick (`approve plan` or `approve quick`); "
+                   "investigate workflows can move directly from analyze to phase=qc."
+                   if work_kind == "investigate"
+                   else "Cannot enter phase=implement: plan_approved or quick_approved is required (`approve plan` or `approve quick`).")
+            _refuse_set(msg)
+        if has_active and state.get("plan_approved") and effective_mode(state, warn=False) is None:
+            _refuse_set("Cannot enter phase=implement: implement_mode must be set (`approve plan --mode <main|subagent|codex>`).")
+        _chan_eval_plan_chua_co(cwd, state)
+    elif value == "qc":
+        _chan_worktree_con_mo(cwd, state)
+        if has_active and work_kind != "investigate":
+            if not exec_ok:
+                _refuse_set("Cannot enter phase=qc on build request: plan_approved or quick_approved is required.")
+            open_tasks = _plan_open_task_count(cwd, state)
+            if open_tasks > 0:
+                _refuse_set(f"Cannot enter phase=qc: {open_tasks} open task(s) remain in plan_file.")
+            _check_git_diff_scope_state(cwd, state)
+    elif value == "report":
+        if has_active:
+            if work_kind != "investigate" and not exec_ok:
+                _refuse_set("Cannot enter phase=report on build request: plan_approved or quick_approved is required.")
+            slug = state.get("active_request") or ""
+            qc_path = os.path.join(cwd, "docs", "tdq", "qc", f"{slug}.md")
+            try:
+                qc_ok = os.path.isfile(qc_path) and bool(open(qc_path, encoding="utf-8").read().strip())
+            except OSError:
+                qc_ok = False
+            if not qc_ok:
+                _refuse_set(f"Cannot enter phase=report: QC report docs/tdq/qc/{slug}.md is missing or empty.")
+            _check_git_diff_scope_state(cwd, state)
+            _check_report_ledger_gate(cwd, state)
+        _chan_eval_evidence_chua_co(cwd, state)
+
+
+def _apply_set_lens_or_phase(cwd, state, key, value, no_ask_reason=None, bo_qua_archify=None):
     """Validate and apply lens/domain/phase constraints for `set`."""
     if key == "domain_id":
         value = _validate_domain_id_set(cwd, state, value)
@@ -4118,27 +4517,96 @@ def _apply_set_lens_or_phase(cwd, state, key, value, no_ask_reason=None):
                 and effective_phase(state, warn=False) == "implement"):
             _fail("Express must enter phase=report before closing to idle.")
         if value == "idle":
-            _chan_report_thieu(cwd, state)
+            pend = lech_cho(state)
+            if pend:
+                _refuse_set(f"Cannot enter phase=idle: {len(pend)} pending spec deviation(s) (`lech_spec` trang_thai='cho') must be resolved first.")
+            _chan_report_thieu(cwd, state, bo_qua_archify=bo_qua_archify)
         elif value == "spec":
             _chan_brief_interview_gate(cwd, state, "set phase=spec", no_ask_reason=no_ask_reason)
-        elif value == "qc":
-            _chan_worktree_con_mo(cwd, state)
         elif value == "plan":
             _chan_spec_chua_duyet(state)
-        elif value == "implement":
-            _chan_eval_plan_chua_co(cwd, state)
-        elif value == "report":
-            _chan_eval_evidence_chua_co(cwd, state)
+        elif value in ("implement", "qc", "report"):
+            _check_phase_execution_gates(cwd, state, value)
     return value
 
 
-def _apply_set_pair(cwd, state, pair, no_ask_reason=None):
+def _check_post_approval_lock(state, key):
+    """Refuse mutating spec_file, plan_file, lane, or nhanh_goc after approval is recorded."""
+    if key == "spec_file" and state.get("spec_approved"):
+        _refuse_set("Cannot change spec_file after spec_approved=true; re-open approval explicitly.")
+    if key == "plan_file" and state.get("plan_approved"):
+        _refuse_set("Cannot change plan_file after plan_approved=true; re-open approval explicitly.")
+    approved_any = bool(state.get("spec_approved") or state.get("plan_approved") or state.get("quick_approved"))
+    if key == "lane" and approved_any:
+        _refuse_set("Cannot change lane after an approval has been recorded.")
+    if key == "nhanh_goc" and approved_any:
+        _refuse_set("Cannot change nhanh_goc after an approval has been recorded.")
+
+
+def _validate_nhanh_goc_set(cwd, state, value):
+    """Validate `nhanh_goc` branch/commit ref (allow null only when idle or no active request)."""
+    import tdq_verify
+    if value is None:
+        if effective_phase(state, warn=False) == "idle" or not (state.get("active_request") or "").strip():
+            return None
+        _refuse_set("Cannot clear nhanh_goc=null while an active request is non-idle.")
+    if not isinstance(value, str):
+        _refuse_set("Invalid nhanh_goc: expected a git branch/commit ref string or null.")
+    s = value.strip()
+    if not s or s.lower() in ("null", "head") or s == "@" or s.startswith("-"):
+        _refuse_set(f"Invalid nhanh_goc {s!r}: must be a concrete git ref (not empty, null, HEAD, or @).")
+    if os.path.exists(os.path.join(cwd, ".git")) and not tdq_verify.is_valid_git_commit_ref(cwd, s):
+        _refuse_set(f"Invalid nhanh_goc {s!r}: ref failed git rev-parse --verify --quiet <ref>^{{commit}}.")
+    return s
+
+
+def _is_protected_tdq_doc_rel(rel_low):
+    clean = rel_low.rstrip("/")
+    protected = (
+        "docs/tdq", "docs/tdq/state.json", "docs/tdq/state.md",
+        "docs/tdq/mcp-policy.json", "docs/tdq/.tdq-runtime", "docs/tdq/memory",
+    )
+    return clean in protected or clean.startswith(("docs/tdq/.tdq-runtime/", "docs/tdq/memory/"))
+
+
+def _validate_doc_path_set(cwd, state, key, value):
+    """Normalize and confine `brief_file`/`spec_file`/`plan_file` inside workspace `docs/tdq/`."""
+    import tdq_verify
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        _fail(f"Invalid {key} (expected path string or null).")
+    trimmed = value.strip()
+    if not trimmed:
+        return ""
+    cleaned = trimmed.replace("\\", "/")
+    if "\0" in cleaned or ".." in cleaned.split("/"):
+        _refuse_set(f"{key} must not contain '..' or NUL (got: {value}).")
+    rel = tdq_verify.resolve_rel_within_workspace(cleaned, cwd)
+    if not rel:
+        _refuse_set(f"{key} must resolve inside workspace docs/tdq/ (got: {value}).")
+    rel_low = rel.lower()
+    if not rel_low.startswith("docs/tdq/") or _is_protected_tdq_doc_rel(rel_low):
+        _refuse_set(f"{key} must point under docs/tdq/ (non-protected), got: {value}.")
+    if key == "brief_file":
+        _check_brief_exists_for_set(cwd, state, rel)
+    elif key == "plan_file":
+        _kiem_r15_plan(cwd, rel, effective_lane(state, warn=False))
+    return rel
+
+
+def _apply_set_pair(cwd, state, pair, no_ask_reason=None, bo_qua_archify=None):
     """Validate and apply one key=value argument in `set`."""
     if "=" not in pair:
         _fail(f"Invalid argument: {pair} (expected the shape key=value)")
     key, raw = pair.split("=", 1)
+    if key == "diagrams":
+        _fail(LOI_SO_DO_DA_GO)
     if key not in default_state():
         _fail(f"Key does not exist in the schema: {key}")
+    if key not in WRITABLE_VIA_SET:
+        _refuse_set(f"Key '{key}' cannot be modified via `set` (WRITABLE_VIA_SET allowlist).")
+    _check_post_approval_lock(state, key)
     value = _parse_value(raw)
     if key == "lane" and value not in VALID_LANES:
         _fail("Invalid lane (quick|full|null).")
@@ -4159,23 +4627,54 @@ def _apply_set_pair(cwd, state, pair, no_ask_reason=None):
         if value != cu:
             _info(f"muc_qc: {cu} → {value} (QC depth for this request; "
                   "the level table lives in skills/tdq-qc-report/references/qc.md)")
-    elif key == "diagrams":
-        _fail(LOI_SO_DO_DA_GO)
     elif key in ("domain_id", "active_persona", "secondary_lenses", "phase"):
-        value = _apply_set_lens_or_phase(cwd, state, key, value, no_ask_reason=no_ask_reason)
-    elif key == "brief_file" and value:
-        _check_brief_exists_for_set(cwd, state, value)
-    elif key == "plan_file" and value:
-        _kiem_r15_plan(cwd, value, effective_lane(state, warn=False))
+        value = _apply_set_lens_or_phase(
+            cwd, state, key, value, no_ask_reason=no_ask_reason, bo_qua_archify=bo_qua_archify)
+    elif key == "nhanh_goc":
+        value = _validate_nhanh_goc_set(cwd, state, value)
+    elif key in ("brief_file", "spec_file", "plan_file"):
+        value = _validate_doc_path_set(cwd, state, key, value)
     state[key] = value
     if key == "phase":
         ghi_moc_phase(state, value)
+
+
+def _pop_bo_qua_archify_set(argv):
+    """Strip `--bo-qua-archify [--ly-do] <reason>` out of `set` argv."""
+    out, reason, i = [], None, 0
+    while i < len(argv):
+        cur = argv[i]
+        if cur == "--bo-qua-archify":
+            if i + 1 >= len(argv):
+                _fail("--bo-qua-archify needs a reason — an empty reason is refused.")
+            if argv[i + 1] == "--ly-do":
+                if i + 2 >= len(argv):
+                    _fail("--bo-qua-archify --ly-do needs a reason — an empty reason is refused.")
+                cand = argv[i + 2]
+                i += 3
+            else:
+                cand = argv[i + 1]
+                i += 2
+            if not cand.strip() or cand.startswith("--"):
+                _fail("--bo-qua-archify needs a reason — an empty reason is refused.")
+            reason = cand.strip()
+        elif cur.startswith("--bo-qua-archify="):
+            cand = cur.split("=", 1)[1].strip()
+            if not cand:
+                _fail("--bo-qua-archify needs a reason — an empty reason is refused.")
+            reason = cand
+            i += 1
+        else:
+            out.append(cur)
+            i += 1
+    return out, reason
 
 
 def _cli_set(cwd, argv):
     """Execute `set` subcommand cleanly."""
     argv, want_json = _pop_json_flag(argv)
     argv, no_ask_raw = _pop_value_flag(argv, "--no-ask-reason")
+    argv, bo_qua_archify = _pop_bo_qua_archify_set(argv)
     no_ask_reason = _normalize_no_ask_reason(no_ask_raw) if no_ask_raw is not None else None
     state = load(cwd)
     if state is None:
@@ -4184,8 +4683,10 @@ def _cli_set(cwd, argv):
     stamp = state.get("updated_at")
     if len(argv) < 2:
         _fail("Missing the key=value pair.")
+    if bo_qua_archify and "phase=idle" not in argv[1:]:
+        _fail("--bo-qua-archify on `set` requires `phase=idle`.")
     for pair in argv[1:]:
-        _apply_set_pair(cwd, state, pair, no_ask_reason=no_ask_reason)
+        _apply_set_pair(cwd, state, pair, no_ask_reason=no_ask_reason, bo_qua_archify=bo_qua_archify)
     save(cwd, state, expect_updated_at=stamp)
     _echo_state("set", state, want_json, cwd=cwd)
 
