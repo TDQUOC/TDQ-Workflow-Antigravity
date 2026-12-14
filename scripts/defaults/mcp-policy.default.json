@@ -28,7 +28,12 @@
     "preview_",
     "take_snapshot",
     "take_screenshot",
-    "wait_for"
+    "wait_for",
+    "query_",
+    "analyze_",
+    "compare_",
+    "close_heapsnapshot",
+    "take_heapsnapshot"
   ],
   "write_prefixes": [
     "write_",
@@ -55,7 +60,12 @@
     "press_",
     "type_text",
     "evaluate_script",
-    "handle_dialog"
+    "handle_dialog",
+    "mock_",
+    "install_",
+    "emulate",
+    "resize_",
+    "set_"
   ],
   "approved_tools": {}
 }
