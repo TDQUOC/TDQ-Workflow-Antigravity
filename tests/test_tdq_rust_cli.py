@@ -884,3 +884,88 @@ def test_real_rust_binary_symmetry_across_all_seven_scripts(
         mp.setenv("TDQ_RUST_CLI", "0")
         fp_py = archify_artifacts.source_fingerprint(proj)
     assert fp_rust == fp_py
+
+
+def test_read_expected_version_installed_plugin_root_and_forwarding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Installed plugin `<PLUGIN_ROOT>/plugin.json` is read directly without false rc=20."""
+    import importlib.util
+
+    inst = tmp_path / "installed" / "plugins" / "tdq-workflow-agy"
+    (inst / "scripts").mkdir(parents=True)
+    (inst / "bin").mkdir(parents=True)
+    (inst / ".claude-plugin").mkdir(parents=True)
+    shutil.copy2(SCRIPTS_DIR / "tdq_rust_cli.py", inst / "scripts" / "tdq_rust_cli.py")
+    shutil.copy2(SCRIPTS_DIR / "utf8_io.py", inst / "scripts" / "utf8_io.py")
+    (inst / "plugin.json").write_text(json.dumps({"version": "2.8.0"}), encoding="utf-8")
+    (inst / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": "2.7.0"}), encoding="utf-8")
+
+    spec = importlib.util.spec_from_file_location("_inst_tdq_rust_cli", inst / "scripts" / "tdq_rust_cli.py")
+    assert spec is not None and spec.loader is not None
+    inst_mod = importlib.util.module_from_spec(spec)
+    sys.dont_write_bytecode = True
+    spec.loader.exec_module(inst_mod)
+
+    assert inst_mod._read_expected_version(None) == "2.8.0"
+
+    # Also verify repo layout & .claude-plugin fallback
+    repo_root = tmp_path / "repo"
+    (repo_root / "plugins" / "tdq-workflow-agy").mkdir(parents=True)
+    (repo_root / ".claude-plugin").mkdir(parents=True)
+    (repo_root / "plugins" / "tdq-workflow-agy" / "plugin.json").write_text(json.dumps({"version": "2.9.0"}), encoding="utf-8")
+    (repo_root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": "2.7.0"}), encoding="utf-8")
+    assert inst_mod._read_expected_version(repo_root) == "2.9.0"
+
+    # Single-spawn forwarding succeeds with installed version when binary matches 2.8.0
+    log_file = tmp_path / "inst_calls.jsonl"
+    fake_bin = _write_fake_binary(
+        inst / "bin",
+        version_out="tdq-dispatch 2.8.0 (inst)\n",
+        cli_rc=0,
+        cli_stdout="spec\n",
+        record_log=log_file,
+    )
+    monkeypatch.setenv("TDQ_RUST_BIN", str(fake_bin))
+    monkeypatch.setenv("TDQ_LOG", "0")
+    rc = inst_mod.try_forward_to_rust_cli("state-get", ["phase"], single_spawn=True)
+    assert rc == 0
+    assert capsys.readouterr().out == "spec\n"
+    assert json.loads(log_file.read_text(encoding="utf-8").splitlines()[0]) == [
+        "cli", "--expect-version", "2.8.0", "state-get", "phase"
+    ]
+
+    # TDQ_RUST_CLI=0 keeps Python fallback intact
+    monkeypatch.setenv("TDQ_RUST_CLI", "0")
+    assert inst_mod.try_forward_to_rust_cli("state-get", ["phase"], single_spawn=True) is None
+
+
+def test_try_forward_to_rust_cli_fast_path_latency(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    compiled_rust_bin: Path | None,
+) -> None:
+    """Warm single_spawn Rust CLI forwarding completes cleanly without rc=20."""
+    if compiled_rust_bin is None:
+        pytest.skip("cargo not available")
+    import time
+    import tdq_rust_cli
+
+    proj = tmp_path / "fast_proj"
+    _write_v6_state(proj, active_request="2026-12-15-0100-fast", lane="full", phase="implement")
+    monkeypatch.setenv("TDQ_RUST_BIN", str(compiled_rust_bin))
+    monkeypatch.setenv("TDQ_PROJECT_DIR", str(proj))
+    monkeypatch.setenv("TDQ_LOG", "0")
+    monkeypatch.chdir(proj)
+
+    # Warm once for OS page cache, then measure
+    assert tdq_rust_cli.try_forward_to_rust_cli("state-get", ["phase"], single_spawn=True) == 0
+    capsys.readouterr()
+
+    t0 = time.perf_counter()
+    rc = tdq_rust_cli.try_forward_to_rust_cli("state-get", ["phase"], single_spawn=True)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    assert rc == 0
+    assert capsys.readouterr().out.strip() == "implement"
+    assert elapsed_ms <= 25.0, f"expected fast Rust spawn, got {elapsed_ms:.2f}ms"
