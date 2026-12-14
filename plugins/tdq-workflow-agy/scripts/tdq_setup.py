@@ -28,6 +28,8 @@ graphify graph) under a pid lock, ending in the readiness stamp
 
 Env: TDQ_PROJECT_DIR anchors the project; TDQ_LOG=0 silences the log.
 """
+from __future__ import annotations
+
 import argparse
 from contextlib import contextmanager
 import ctypes

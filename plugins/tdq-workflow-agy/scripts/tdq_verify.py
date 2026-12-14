@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -836,107 +837,211 @@ def _read_git_head(cwd: Path) -> str:
     return lines[0] if rc == 0 and lines else ""
 
 
-def _parse_verify_args(argv: list[str]) -> tuple[str | None, bool, str | None, int]:
-    target_id: str | None = None
-    want_json = False
-    cwd_arg: str | None = None
+_VERIFY_USAGE = "Usage: tdq verify (<M<k>|Q<n>> | --all) [--json] [--cwd <dir>] [--sandbox] [--timeout <sec>]"
+_DEFAULT_VERIFY_TIMEOUT = 120.0
+
+
+def _parse_timeout_val(raw_val: str) -> float | None:
+    try:
+        val = float(raw_val)
+    except ValueError:
+        return None
+    return val if math.isfinite(val) and val > 0 else None
+
+
+def _consume_verify_kv(argv: list[str], idx: int, opts: dict[str, Any]) -> tuple[int, int]:
+    a = argv[idx]
+    if a in ("--cwd", "--timeout"):
+        if idx + 1 >= len(argv):
+            print(f"Missing value after {a}.", file=sys.stderr)
+            return idx, 2
+        val, next_idx = argv[idx + 1], idx + 2
+    else:
+        val, next_idx = a.split("=", 1)[1], idx + 1
+    if a.startswith("--cwd"):
+        opts["cwd"] = val
+        return next_idx, -1
+    parsed = _parse_timeout_val(val)
+    if parsed is None:
+        print(f"Invalid timeout: {val}", file=sys.stderr)
+        return idx, 2
+    opts["timeout"] = parsed
+    return next_idx, -1
+
+
+def _parse_verify_args(argv: list[str]) -> tuple[dict[str, Any], int]:
+    opts: dict[str, Any] = {
+        "target_id": None, "all": False, "json": False, "cwd": None,
+        "sandbox": False, "timeout": _DEFAULT_VERIFY_TIMEOUT,
+    }
     i = 0
     while i < len(argv):
         a = argv[i]
         if a == "--cmd" or a.startswith("--cmd="):
             print("Security refusal: --cmd override is forbidden in tdq verify; test_cmd is bound to the approved spec-ledger.", file=sys.stderr)
-            return None, False, None, 1
+            return opts, 1
         if a in ("-h", "--help"):
-            print("Usage: tdq verify <M<k>|Q<n>> [--json] [--cwd <dir>]")
-            return None, False, None, 0
-        if a == "--json":
-            want_json = True
-        elif a == "--cwd":
-            if i + 1 >= len(argv):
-                print("Missing value after --cwd.", file=sys.stderr)
-                return None, False, None, 2
-            cwd_arg = argv[i + 1]
+            print(_VERIFY_USAGE)
+            return opts, 0
+        if a in ("--json", "--all", "--sandbox"):
+            opts[a[2:]] = True
             i += 1
-        elif a.startswith("--cwd="):
-            cwd_arg = a.split("=", 1)[1]
+        elif a in ("--cwd", "--timeout") or a.startswith(("--cwd=", "--timeout=")):
+            i, err_rc = _consume_verify_kv(argv, i, opts)
+            if err_rc >= 0:
+                return opts, err_rc
         elif a.startswith("-"):
             print(f"Unknown flag: {a}", file=sys.stderr)
-            return None, False, None, 2
-        elif target_id is None:
-            target_id = a.strip().upper()
+            return opts, 2
+        elif opts["target_id"] is None:
+            opts["target_id"], i = a.strip().upper(), i + 1
         else:
             print(f"Unexpected argument: {a}", file=sys.stderr)
-            return None, False, None, 2
-        i += 1
-    if not target_id or not _VERIFY_ID_RE.match(target_id):
-        print("Usage: tdq verify <M<k>|Q<n>> [--json] [--cwd <dir>]", file=sys.stderr)
-        return None, False, None, 2
-    return target_id, want_json, cwd_arg, -1
+            return opts, 2
+    if opts["all"] and opts["target_id"] is not None:
+        print("Cannot combine --all with a specific <M<k>|Q<n>> target.", file=sys.stderr)
+        return opts, 2
+    if not opts["all"] and (not opts["target_id"] or not _VERIFY_ID_RE.match(opts["target_id"])):
+        print(_VERIFY_USAGE, file=sys.stderr)
+        return opts, 2
+    return opts, -1
 
 
-def _run_verify_cmd(target_id: str, want_json: bool, cwd: Path) -> int:
+def _load_verified_ledger(cwd: Path) -> tuple[str, Path, dict[str, Any]] | tuple[None, None, None]:
     import tdq_state
     state = tdq_state.load(str(cwd), heal=False)
     if not isinstance(state, dict) or not state.get("active_request"):
         print("No active TDQ request in state.json.", file=sys.stderr)
-        return 1
+        return None, None, None
     slug = str(state["active_request"])
     lpath = spec_ledger_path(cwd, slug)
     if not lpath.is_file():
         print(f"Authoritative spec-ledger not found: {lpath}", file=sys.stderr)
-        return 1
+        return None, None, None
     try:
         ledger = json.loads(lpath.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         print(f"Failed to read spec-ledger: {exc}", file=sys.stderr)
-        return 1
+        return None, None, None
     err = verify_ledger_against_state_and_plan(cwd, state, ledger)
     if err:
         print(f"Spec ledger verification failed: {err}", file=sys.stderr)
+        return None, None, None
+    return slug, lpath, ledger
+
+
+def _execute_verify_cmd(cmd: str, cwd: Path, *, timeout_sec: float, use_sandbox: bool) -> tuple[int, bytes, bool, str]:
+    import tdq_test_process
+    argv = ["cmd", "/C", cmd] if os.name == "nt" else ["sh", "-c", cmd]
+    run_env = dict(os.environ)
+    sb_backend = "none"
+    if use_sandbox:
+        import tdq_sandbox
+        argv, run_env, sb_backend = tdq_sandbox.wrap_sandbox_command(argv, cwd, env=run_env)
+    with tdq_test_process.OwnedProcessJob(
+        cwd, timeout_seconds=timeout_sec, idle_timeout_seconds=min(90.0, timeout_sec), env=run_env
+    ) as job:
+        proc = job.run(argv, phase="verify")
+    timed_out = bool(proc.get("timed_out"))
+    rc = 124 if timed_out else (proc["exit_code"] if proc["exit_code"] is not None else 1)
+    if not proc.get("cleanup_complete") and rc == 0:
+        rc = 1
+    out_bytes = (proc.get("stdout", "") + proc.get("stderr", "")).encode("utf-8", errors="replace")
+    return rc, out_bytes, timed_out, sb_backend
+
+
+def _verify_one_entry(entry: dict[str, Any], cwd: Path, git_head: str, *, timeout_sec: float, use_sandbox: bool) -> dict[str, Any]:
+    target_id = str(entry["id"])
+    cmd = str(entry["test_cmd"])
+    rc, out_bytes, timed_out, sb_backend = _execute_verify_cmd(
+        cmd, cwd, timeout_sec=timeout_sec, use_sandbox=use_sandbox
+    )
+    out_sha = _sha256_bytes(out_bytes)
+    receipt = None
+    if rc == 0:
+        receipt = {"exit": 0, "at": _now_iso_offset(), "output_sha256": out_sha, "git_head": git_head}
+        entry["receipt"] = receipt
+    _log(f"verify {target_id} rc={rc} timed_out={timed_out} sandbox={sb_backend} output_sha256={out_sha[:12]}")
+    return {
+        "ok": rc == 0, "id": target_id, "exit": rc, "timed_out": timed_out,
+        "sandbox": sb_backend, "receipt": receipt, "output_sha256": out_sha,
+        "git_head": git_head, "out_bytes": out_bytes,
+    }
+
+
+def _emit_single_verify(res: dict[str, Any], want_json: bool) -> None:
+    if want_json:
+        payload = {k: v for k, v in res.items() if k != "out_bytes"}
+        print(json.dumps(payload, ensure_ascii=False))
+    elif res["ok"]:
+        short_git = res["git_head"][:8] or "none"
+        print(f"✅ verify {res['id']}: exit=0 sha256={res['output_sha256'][:12]} git={short_git}")
+    else:
+        suffix = " (timed out)" if res["timed_out"] else ""
+        print(f"❌ verify {res['id']}: exit={res['exit']}{suffix}", file=sys.stderr)
+        if res["out_bytes"]:
+            sys.stderr.write(res["out_bytes"].decode("utf-8", errors="replace")[-2000:])
+
+
+def _run_verify_cmd(opts: dict[str, Any], cwd: Path) -> int:
+    slug, lpath, ledger = _load_verified_ledger(cwd)
+    if ledger is None or lpath is None:
         return 1
     entries = ledger.get("entries") or []
+    if opts["all"]:
+        return _run_verify_all(opts, cwd, slug or "", lpath, ledger, entries)
+    target_id = str(opts["target_id"])
     entry = next((e for e in entries if isinstance(e, dict) and e.get("id") == target_id), None)
     if entry is None:
         print(f"Entry {target_id} not found in spec-ledger-{slug}.json.", file=sys.stderr)
         return 1
-    cmd = str(entry["test_cmd"])
-    proc = subprocess.run(cmd, shell=True, cwd=str(cwd), capture_output=True, stdin=subprocess.DEVNULL)
-    out_bytes = (proc.stdout or b"") + (proc.stderr or b"")
-    out_sha = _sha256_bytes(out_bytes)
-    git_head = _read_git_head(cwd)
-    receipt = None
-    if proc.returncode == 0:
-        receipt = {"exit": 0, "at": _now_iso_offset(), "output_sha256": out_sha, "git_head": git_head}
-        entry["receipt"] = receipt
+    res = _verify_one_entry(entry, cwd, _read_git_head(cwd), timeout_sec=opts["timeout"], use_sandbox=opts["sandbox"])
+    if res["ok"]:
         _atomic_write_json(lpath, ledger)
-    _log(f"verify {target_id} rc={proc.returncode} output_sha256={out_sha[:12]}")
-    if want_json:
+    _emit_single_verify(res, opts["json"])
+    return 0 if res["ok"] else 1
+
+
+def _run_verify_all(
+    opts: dict[str, Any], cwd: Path, slug: str, lpath: Path, ledger: dict[str, Any], entries: list[Any]
+) -> int:
+    valid_entries = [e for e in entries if isinstance(e, dict) and e.get("id") and e.get("test_cmd")]
+    if not valid_entries:
+        print(f"No verifiable entries in spec-ledger-{slug}.json.", file=sys.stderr)
+        return 1
+    git_head = _read_git_head(cwd)
+    results = [
+        _verify_one_entry(e, cwd, git_head, timeout_sec=opts["timeout"], use_sandbox=opts["sandbox"])
+        for e in valid_entries
+    ]
+    if any(r["ok"] for r in results):
+        _atomic_write_json(lpath, ledger)
+    all_ok = all(r["ok"] for r in results)
+    if opts["json"]:
+        clean = [{k: v for k, v in r.items() if k != "out_bytes"} for r in results]
         print(json.dumps({
-            "ok": proc.returncode == 0, "id": target_id, "exit": proc.returncode,
-            "receipt": receipt, "output_sha256": out_sha, "git_head": git_head,
+            "ok": all_ok, "all": True, "passed": sum(1 for r in results if r["ok"]),
+            "total": len(results), "results": clean,
         }, ensure_ascii=False))
-    elif proc.returncode == 0:
-        print(f"✅ verify {target_id}: exit=0 sha256={out_sha[:12]} git={git_head[:8] or 'none'}")
     else:
-        print(f"❌ verify {target_id}: exit={proc.returncode}", file=sys.stderr)
-        if out_bytes:
-            sys.stderr.write(out_bytes.decode("utf-8", errors="replace")[-2000:])
-    return 0 if proc.returncode == 0 else 1
+        for r in results:
+            _emit_single_verify(r, False)
+    return 0 if all_ok else 1
 
 
 def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
-    import tdq_rust_cli
-    rust_rc = tdq_rust_cli.try_forward_to_rust_cli("verify", raw)
-    if rust_rc is not None:
-        return rust_rc
-    target_id, want_json, cwd_arg, parse_rc = _parse_verify_args(raw)
+    if not any(a == "--timeout" or a.startswith("--timeout=") for a in raw):
+        import tdq_rust_cli
+        rust_rc = tdq_rust_cli.try_forward_to_rust_cli("verify", raw)
+        if rust_rc is not None:
+            return rust_rc
+    opts, parse_rc = _parse_verify_args(raw)
     if parse_rc >= 0:
         return parse_rc
-    assert target_id is not None
     import tdq_state
-    cwd = Path(cwd_arg) if cwd_arg else Path(tdq_state.resolve_project_dir(os.getcwd()))
-    return _run_verify_cmd(target_id, want_json, cwd)
+    cwd = Path(opts["cwd"]) if opts["cwd"] else Path(tdq_state.resolve_project_dir(os.getcwd()))
+    return _run_verify_cmd(opts, cwd)
 
 
 if __name__ == "__main__":
