@@ -48,6 +48,7 @@ from archify_artifacts import (
     mark_stale,
     publish_bundle,
     source_fingerprint,
+    spec_arch_digest,
 )
 from archify_delivery import (
     FinalizeResult,
@@ -111,6 +112,7 @@ __all__ = [
     "scaffold_from_spec",
     "serve_directory",
     "source_fingerprint",
+    "spec_arch_digest",
     "sync_master",
     "test_bridge",
     "validate_hologram_data",
@@ -2405,6 +2407,17 @@ def _extract_planned_source_paths(
     return _extract_planned_source_evidence(project_root, cand_path, output_excluded)[0]
 
 
+def _candidate_digest_scope(cand_path: Path) -> str | None:
+    """Return 'ba-preview' when candidate uses the compact BA preview profile."""
+    try:
+        cand_data = json.loads(cand_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if isinstance(cand_data, dict) and cand_data.get("schema_profile") == "ba-preview":
+        return "ba-preview"
+    return None
+
+
 def _deliver_render_manifest(
     project_root: Path,
     doc_path: Path,
@@ -2434,9 +2447,11 @@ def _deliver_render_manifest(
         if _is_within(cand_path, project_root):
             excluded_rel.add(cand_path.resolve().relative_to(project_root).as_posix())
         clean_sources = [s for s in all_sources if s not in excluded_rel]
+    digest_scope = _candidate_digest_scope(cand_path) if evidence_kind == "planned" else None
     manifest = build_manifest(
         project=project_root, document=doc_path, candidate=cand_path, artifact=out_path,
-        receipt=receipt, evidence_kind=evidence_kind, request=request, lane=lane, source_paths=clean_sources,
+        receipt=receipt, evidence_kind=evidence_kind, request=request, lane=lane,
+        source_paths=clean_sources, document_digest_scope=digest_scope,
     )
     if evidence_kind == "planned":
         manifest["planned_missing_targets"] = missing_targets
@@ -2933,7 +2948,7 @@ def _publish_render_outputs(
     backup_out, backup_manifest, backup_receipt = backups
     had_out, had_manifest, had_receipt = hads
     manifest_path, receipt_path = out_path.with_suffix(".manifest.json"), out_path.with_suffix(".receipt.json")
-    for had, src, bak in zip(hads, (out_path, manifest_path, receipt_path), backups, strict=True):
+    for had, src, bak in zip(hads, (out_path, manifest_path, receipt_path), backups):
         if had:
             shutil.copy2(src, bak)
     _promote_staged_artifacts(temp_out, out_path)
@@ -2954,7 +2969,7 @@ def _publish_render_outputs(
         project_root, doc_path, cand_path, out_path, manifest_path,
         receipt, args.evidence_kind or "planned", args.request, args.lane, widget_path=widget_tx[0],
     )
-    for had, bpath in zip(hads, backups, strict=True):
+    for had, bpath in zip(hads, backups):
         if had and bpath.exists():
             bpath.unlink()
     _cleanup_or_rollback_widget(*widget_tx, ok=True)
@@ -3071,6 +3086,7 @@ def handle_sync_master(args: argparse.Namespace) -> int:
 MAX_STDOUT_REASONS = 20
 _SPEC_TITLE_RE = re.compile(r"^#\s+(?:SPEC\s*[—:-]\s*)?(.+?)\s*$", re.IGNORECASE)
 _SPEC_CALLOUT_RE = re.compile(r"^>\s*\*\*[^*]+:\*\*\s*(.+?)\s*$")
+_SPEC_1C_HEADING_RE = re.compile(r"^##\s+1c\b", re.IGNORECASE)
 _SPEC_2B_HEADING_RE = re.compile(r"^##\s+2b\b", re.IGNORECASE)
 _SPEC_3C_HEADING_RE = re.compile(r"^##\s+3c\b", re.IGNORECASE)
 _SPEC_2_HEADING_RE = re.compile(r"^##\s+2\.", re.IGNORECASE)
@@ -3178,13 +3194,16 @@ def _extract_spec_header(lines: list[str], spec_path: Path, request_arg: str | N
 def _collect_section_lines(lines: list[str], heading_re: re.Pattern[str]) -> list[str]:
     """Collect lines belonging to the first matching level-2 markdown section."""
     collecting = False
+    in_fence = False
     collected: list[str] = []
     for line in lines:
         stripped = line.strip()
-        if heading_re.match(stripped):
+        if stripped.startswith(("```", "~~~")):
+            in_fence = not in_fence
+        if not in_fence and heading_re.match(stripped):
             collecting = True
             continue
-        if collecting and stripped.startswith("## "):
+        if collecting and not in_fence and stripped.startswith("## "):
             break
         if collecting:
             collected.append(line)
@@ -3194,6 +3213,14 @@ def _collect_section_lines(lines: list[str], heading_re: re.Pattern[str]) -> lis
 def _clean_cell_title(raw: str) -> str:
     """Strip markdown code/bold formatting from a module name cell."""
     return re.sub(r"[`*]+", "", raw).strip()
+
+
+def _is_template_placeholder(raw: str) -> bool:
+    """Return True when markdown cell is empty or an unedited <placeholder> token."""
+    text = _clean_cell_title(raw)
+    if not text or text in ("...", "—", "-", "TBD", "N/A"):
+        return True
+    return text.startswith("<") and text.endswith(">")
 
 
 def _parse_module_table_rows(sec_lines: list[str]) -> list[dict[str, Any]]:
@@ -3213,20 +3240,110 @@ def _parse_module_table_rows(sec_lines: list[str]) -> list[dict[str, Any]]:
         if not saw_sep:
             continue
         mod_title = _clean_cell_title(cells[0])
-        if not mod_title:
+        if _is_template_placeholder(mod_title):
             continue
         files = _extract_safe_spec_paths(" ".join(cells[1:]))
+        if not files and all(_is_template_placeholder(c) for c in cells[1:]):
+            continue
         deps = _clean_cell_title(cells[2]) if len(cells) > 2 else ""
         modules.append({"title": mod_title, "files": files, "deps": deps, "detail": " ".join(cells[1:])})
     return modules
 
 
-def _parse_spec_modules(lines: list[str]) -> list[dict[str, Any]]:
-    """Parse §2b module boundaries, falling back to §3c headings/bullets or §2 items."""
-    sec_2b = _collect_section_lines(lines, _SPEC_2B_HEADING_RE)
-    modules = _parse_module_table_rows(sec_2b)
-    if modules:
+def _parse_1c_table_rows(sec_1c: list[str]) -> list[dict[str, Any]]:
+    """Parse §1c MVP completeness table rows into normalized module/item dictionaries."""
+    items: list[dict[str, Any]] = []
+    header_cells: list[str] = []
+    saw_sep = False
+    for line in sec_1c:
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            continue
+        cells = [c.strip() for c in stripped.strip("|").split("|")]
+        if len(cells) < 2:
+            continue
+        if all(set(c) <= {"-", ":", " "} for c in cells if c):
+            saw_sep = True
+            continue
+        if not saw_sep:
+            header_cells = [_clean_cell_title(c).lower() for c in cells]
+            continue
+        has_id_col = len(cells) >= 3 and (
+            (header_cells and header_cells[0] in ("id", "#", "mã", "ma"))
+            or bool(re.match(r"^(?:M|B|Q)?\d+$", _clean_cell_title(cells[0]), re.IGNORECASE))
+        )
+        row_id = _clean_cell_title(cells[0]) if has_id_col else ""
+        item_title = _clean_cell_title(cells[1] if has_id_col else cells[0])
+        if _is_template_placeholder(item_title):
+            continue
+        bucket = _clean_cell_title(cells[2] if has_id_col else cells[1]) if len(cells) > (2 if has_id_col else 1) else "INCLUDED"
+        tail_idx = 3 if has_id_col else 2
+        criteria = _clean_cell_title(cells[tail_idx]) if len(cells) > tail_idx else ""
+        oracle = _clean_cell_title(cells[tail_idx + 1]) if len(cells) > tail_idx + 1 else ""
+        ref = _clean_cell_title(cells[tail_idx + 2]) if len(cells) > tail_idx + 2 else ""
+        title = f"{row_id}: {item_title}" if row_id and not item_title.lower().startswith(row_id.lower()) else item_title
+        items.append({
+            "id": row_id,
+            "title": title,
+            "item_title": item_title,
+            "bucket": bucket or "INCLUDED",
+            "files": _extract_safe_spec_paths(" ".join(cells)),
+            "deps": ref or bucket or "INCLUDED",
+            "criteria": criteria,
+            "oracle": oracle,
+            "detail": " | ".join(p for p in (bucket, criteria, oracle) if p),
+        })
+    return items
+
+
+def _parse_1c_rows(sec_1c: list[str]) -> list[dict[str, Any]]:
+    """Parse §1c table rows or bullet entries while ignoring Archetype headers."""
+    rows = _parse_1c_table_rows(sec_1c)
+    if rows:
+        return rows
+    items: list[dict[str, Any]] = []
+    for line in sec_1c:
+        stripped = line.strip()
+        if not stripped.startswith(("- ", "* ")):
+            continue
+        body = stripped[2:].strip()
+        raw_title = body.split(":", 1)[0].split("—", 1)[0]
+        title = _clean_cell_title(raw_title)[:60]
+        if len(title) >= 3 and not _is_template_placeholder(title):
+            items.append({
+                "id": "", "title": title, "item_title": title, "bucket": "INCLUDED",
+                "files": _extract_safe_spec_paths(body), "deps": "INCLUDED",
+                "criteria": body, "oracle": "", "detail": body,
+            })
+    return items
+
+
+def _merge_1c_into_modules(modules: list[dict[str, Any]], mvp_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Attach matching §1c acceptance items onto §2b modules without altering §2b boundaries."""
+    if not mvp_rows:
         return modules
+    for mod in modules:
+        mod_files = set(mod.get("files") or [])
+        mod_tok = mod.get("title", "").lower()
+        matched: list[dict[str, Any]] = []
+        for row in mvp_rows:
+            row_files = set(row.get("files") or [])
+            if (mod_files & row_files) or (mod_tok and mod_tok in row.get("detail", "").lower()):
+                matched.append(row)
+        if matched:
+            mod["mvp_items"] = matched
+    return modules
+
+
+def _parse_spec_modules(lines: list[str]) -> list[dict[str, Any]]:
+    """Parse §2b module boundaries and §1c MVP rows, falling back to §3c or §2 items."""
+    sec_2b = _collect_section_lines(lines, _SPEC_2B_HEADING_RE)
+    modules_2b = _parse_module_table_rows(sec_2b)
+    mvp_rows = _parse_1c_rows(_collect_section_lines(lines, _SPEC_1C_HEADING_RE))
+    if modules_2b:
+        return _merge_1c_into_modules(modules_2b, mvp_rows)
+    if mvp_rows:
+        return mvp_rows
     sec_3c = _collect_section_lines(lines, _SPEC_3C_HEADING_RE)
     modules = _parse_module_table_rows(sec_3c)
     if modules:
@@ -3235,12 +3352,12 @@ def _parse_spec_modules(lines: list[str]) -> list[dict[str, Any]]:
         stripped = line.strip()
         if stripped.startswith("### "):
             title = _clean_cell_title(stripped[4:])
-            if title:
+            if title and not _is_template_placeholder(title):
                 modules.append({"title": title, "files": _extract_safe_spec_paths(stripped), "deps": "", "detail": title})
         elif stripped.startswith(("- ", "* ")):
             raw_title = stripped[2:].split(":", 1)[0].split("—", 1)[0]
             title = _clean_cell_title(raw_title)[:60]
-            if title and len(title) >= 3:
+            if len(title) >= 3 and not _is_template_placeholder(title):
                 modules.append({"title": title, "files": _extract_safe_spec_paths(stripped), "deps": "", "detail": stripped[2:]})
     if modules:
         return modules
@@ -3279,21 +3396,57 @@ def _compact_module_groups(modules: list[dict[str, Any]]) -> list[dict[str, Any]
     return kept
 
 
+def _resolve_scaffold_repo_root(spec_path: Path) -> Path | None:
+    """Infer repository root when spec_path resides under docs/tdq or a git repo."""
+    resolved = spec_path.resolve()
+    for parent in resolved.parents:
+        if (parent / "docs" / "tdq").is_dir() or (parent / ".git").exists():
+            return parent
+    return None
+
+
+def _verified_scaffold_sources(files: list[str], repo_root: Path | None) -> list[dict[str, Any]]:
+    """Build span entries strictly for files verified on disk; never invent line:1 for planned code."""
+    if repo_root is None:
+        return []
+    sources: list[dict[str, Any]] = []
+    for rel in files:
+        if len(sources) >= 3:
+            break
+        cand = (repo_root / rel).resolve()
+        if not _is_within(cand, repo_root) or not cand.is_file():
+            continue
+        try:
+            line_count = len(cand.read_text(encoding="utf-8", errors="replace").splitlines())
+        except OSError:
+            continue
+        if line_count > 0:
+            sources.append({"path": rel, "line": 1, "end_line": line_count})
+    return sources
+
+
 def _build_l2_scaffold_node(
     mod: dict[str, Any],
     root_id: str,
     req_slug: str,
     used_ids: set[str],
+    repo_root: Path | None = None,
 ) -> dict[str, Any]:
     """Construct one validated L2 planned Logic Node dictionary."""
     nid = _alloc_id(_slugify_archify_id(mod["title"], prefix="mod"), used_ids)
     files = list(mod.get("files") or [])
-    sources = [{"path": p, "line": 1, "end_line": 1} for p in files[:3]]
-    file_desc = ", ".join(files[:3]) if files else "components defined in Spec §2b/§3c"
+    sources = _verified_scaffold_sources(files, repo_root)
+    file_desc = ", ".join(files[:3]) if files else "components defined in Spec §1c/§2b/§3c"
     deps = (mod.get("deps") or "").strip() or "standalone"
     summary = f"Implements planned {mod['title']} responsibilities for {req_slug}."
     if len(summary) < 15 or summary.lower() == mod["title"].lower():
         summary = f"Planned module handling {mod['title']} behavior and interfaces."
+    edge_cases = [
+        f"{item['title']} [{item.get('bucket', 'INCLUDED')}]"
+        for item in (mod.get("mvp_items") or [])[:4]
+    ]
+    if not edge_cases and mod.get("criteria"):
+        edge_cases = [str(mod["criteria"])[:140]]
     return {
         "node_id": nid,
         "title": mod["title"],
@@ -3307,7 +3460,7 @@ def _build_l2_scaffold_node(
             "summary": summary,
             "what_goes_where": f"Scoped to {file_desc}.",
             "why_it_exists": f"Isolates {mod['title']} boundary (dependencies: {deps}).",
-            "edge_cases": [],
+            "edge_cases": edge_cases,
         },
         "io_contract": {
             "inputs": [f"Dependency context: {deps}"],
@@ -3355,16 +3508,16 @@ def _build_l1_root_node(
         "tech_stack": _infer_tech_stack(all_files),
         "natural_explanation": {
             "summary": summary,
-            "what_goes_where": "Coordinates L1-L2 planned module boundaries defined in Spec §2b/§3c.",
+            "what_goes_where": "Coordinates L1-L2 planned module boundaries defined in Spec §1c/§2b/§3c.",
             "why_it_exists": "Provides a compact BA preview whose node IDs carry into report-drilldown.json.",
             "edge_cases": [],
         },
         "io_contract": {
-            "inputs": ["Approved specification §2b and §3c"],
+            "inputs": ["Approved specification §1c, §2b, and §3c"],
             "outputs": [f"L1-L2 architecture flow ({len(l2_nodes)} module(s))"],
             "side_effects": [],
         },
-        "sources": [{"path": p, "line": 1, "end_line": 1} for p in all_files[:3]],
+        "sources": [],
         "reused_by": [root_id],
     }
     if l2_nodes:
@@ -3388,10 +3541,11 @@ def scaffold_from_spec(
     if summary.lower() == final_title.lower():
         summary = f"Planned L1-L2 architecture preview for {final_title}."
     modules = _compact_module_groups(_parse_spec_modules(lines))
+    repo_root = _resolve_scaffold_repo_root(sp)
     root_id = "flow-overview"
     used_ids: set[str] = {root_id}
-    l2_nodes = [_build_l2_scaffold_node(m, root_id, req_slug, used_ids) for m in modules]
-    all_files = []
+    l2_nodes = [_build_l2_scaffold_node(m, root_id, req_slug, used_ids, repo_root) for m in modules]
+    all_files: list[str] = []
     for mod in modules:
         for fp in mod.get("files") or []:
             if fp not in all_files:
@@ -3399,17 +3553,11 @@ def scaffold_from_spec(
     root_node = _build_l1_root_node(root_id, final_title, summary, l2_nodes, all_files)
     nodes_dict = {root_id: root_node, **{n["node_id"]: n for n in l2_nodes}}
     payload: dict[str, Any] = {
-        "schema_version": 1,
-        "schema_profile": "ba-preview",
-        "title": final_title,
-        "request": req_slug,
-        "evidence_kind": "planned",
-        "max_depth": 2,
-        "root_flows": [root_id],
+        "schema_version": 1, "schema_profile": "ba-preview", "title": final_title,
+        "request": req_slug, "evidence_kind": "planned", "max_depth": 2,
+        "root_flows": [root_id], "source_paths": all_files,
         "meta": {
-            "title": final_title,
-            "request": req_slug,
-            "schema_profile": "ba-preview",
+            "title": final_title, "request": req_slug, "schema_profile": "ba-preview",
             "reusable_node_ids": list(nodes_dict.keys()),
         },
         "nodes": nodes_dict,
@@ -3599,12 +3747,39 @@ def _build_cli_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _is_scoped_ba_verify(argv: list[str]) -> bool:
+    """Return True when verify targets a manifest using ba-preview scoped Spec digest."""
+    if not argv or argv[0] != "verify":
+        return False
+    man_val: str | None = None
+    proj_val: str | None = None
+    for idx, tok in enumerate(argv[1:], start=1):
+        if tok == "--manifest" and idx + 1 < len(argv):
+            man_val = argv[idx + 1]
+        elif tok.startswith("--manifest="):
+            man_val = tok.split("=", 1)[1]
+        elif tok == "--project" and idx + 1 < len(argv):
+            proj_val = argv[idx + 1]
+        elif tok.startswith("--project="):
+            proj_val = tok.split("=", 1)[1]
+    if not man_val:
+        return False
+    base = Path(proj_val).resolve() if proj_val else Path.cwd().resolve()
+    man_path = Path(man_val) if Path(man_val).is_absolute() else (base / man_val)
+    try:
+        data = json.loads(man_path.read_text(encoding="utf-8"))
+        return isinstance(data, dict) and data.get("document_digest_scope") == "ba-preview"
+    except (OSError, ValueError):
+        return False
+
+
 def main() -> int:
     """CLI entrypoint for tdq_archify."""
-    import tdq_rust_cli
-    rust_rc = tdq_rust_cli.try_forward_to_rust_cli("archify", sys.argv[1:])
-    if rust_rc is not None:
-        return rust_rc
+    if not _is_scoped_ba_verify(sys.argv[1:]):
+        import tdq_rust_cli
+        rust_rc = tdq_rust_cli.try_forward_to_rust_cli("archify", sys.argv[1:])
+        if rust_rc is not None:
+            return rust_rc
     parser = _build_cli_parser()
     args = parser.parse_args()
     handlers = {

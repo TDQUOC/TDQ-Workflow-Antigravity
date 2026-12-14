@@ -4,7 +4,8 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "bin\\tdq-dispatch.exe --event SessionStart --silent-on-idle"
+        "command": "bin\\tdq-dispatch.exe --event SessionStart --silent-on-idle",
+        "timeout": 10
       }
     ]
   },
@@ -16,7 +17,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bin\\tdq-dispatch.exe --event PreToolUse --profile guided --edit-guard"
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --profile guided --edit-guard",
+            "timeout": 10
           }
         ]
       },
@@ -25,7 +27,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bin\\tdq-dispatch.exe --event PreToolUse --profile guided --shell-guard"
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --profile guided --shell-guard",
+            "timeout": 10
           }
         ]
       },
@@ -34,7 +37,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bin\\tdq-dispatch.exe --event PreToolUse --profile guided --mcp-guard"
+            "command": "bin\\tdq-dispatch.exe --event PreToolUse --profile guided --mcp-guard",
+            "timeout": 10
           }
         ]
       }
@@ -45,7 +49,8 @@
     "Stop": [
       {
         "type": "command",
-        "command": "bin\\tdq-dispatch.exe --event Stop --deep-only"
+        "command": "bin\\tdq-dispatch.exe --event Stop --deep-only",
+        "timeout": 15
       }
     ]
   }
