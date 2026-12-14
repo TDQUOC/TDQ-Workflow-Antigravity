@@ -87,26 +87,40 @@ def _extract_user_data_args(extra_argv: Sequence[str]) -> list[Path]:
     return found
 
 
-def denied_write_paths(
+def forbidden_chrome_profile_paths(
     env: Mapping[str, str] | None = None,
     extra_argv: Sequence[str] = (),
 ) -> list[Path]:
-    """Return paths that sandboxed processes must NEVER write to."""
+    """Return browser profile paths denied for BOTH read and write inside sandbox."""
     active_env = os.environ if env is None else env
     candidates: list[Path] = []
     for home in _home_candidates(active_env):
         candidates.extend([
-            home / ".tdq",
             home / "Library" / "Application Support" / "Google" / "Chrome",
             home / "Library" / "Application Support" / "Chromium",
+            home / "Library" / "Application Support" / "Microsoft Edge",
+            home / "Library" / "Application Support" / "BraveSoftware",
             home / ".config" / "google-chrome",
             home / ".config" / "chromium",
+            home / ".config" / "microsoft-edge",
+            home / ".config" / "BraveSoftware",
         ])
     for key in ("CHROME_USER_DATA_DIR", "USER_DATA_DIR"):
         raw = str(active_env.get(key) or "").strip()
         if raw:
             candidates.append(Path(raw).expanduser())
     candidates.extend(_extract_user_data_args(extra_argv))
+    return _dedupe_resolved(candidates)
+
+
+def denied_write_paths(
+    env: Mapping[str, str] | None = None,
+    extra_argv: Sequence[str] = (),
+) -> list[Path]:
+    """Return paths that sandboxed processes must NEVER write to (`~/.tdq` + browser profiles)."""
+    active_env = os.environ if env is None else env
+    candidates: list[Path] = [home / ".tdq" for home in _home_candidates(active_env)]
+    candidates.extend(forbidden_chrome_profile_paths(active_env, extra_argv=extra_argv))
     return _dedupe_resolved(candidates)
 
 
@@ -152,22 +166,32 @@ def build_seatbelt_profile(
     env: Mapping[str, str] | None = None,
     extra_argv: Sequence[str] = (),
 ) -> str:
-    """Build macOS Seatbelt SBPL profile allowing reads and scoped RW writes."""
-    rw_paths = allowed_rw_paths(workspace_root, extra_rw_dirs, env=env, extra_argv=extra_argv)
-    denied = denied_write_paths(env, extra_argv=extra_argv)
+    """Build macOS Seatbelt SBPL profile matching Rust `sandbox.rs` (deny-default + trailing denies)."""
+    active_env = os.environ if env is None else env
+    rw_paths = allowed_rw_paths(workspace_root, extra_rw_dirs, env=active_env, extra_argv=extra_argv)
+    chrome_paths = forbidden_chrome_profile_paths(active_env, extra_argv=extra_argv)
+    tdq_paths = _dedupe_resolved([home / ".tdq" for home in _home_candidates(active_env)])
     allow_rules = " ".join(f"(subpath {_sbpl_escape(p)})" for p in rw_paths)
-    deny_rules = " ".join(f"(subpath {_sbpl_escape(p)})" for p in denied)
+    chrome_rules = " ".join(f"(subpath {_sbpl_escape(p)})" for p in chrome_paths)
+    tdq_rules = " ".join(f"(subpath {_sbpl_escape(p)})" for p in tdq_paths)
     lines = [
         "(version 1)",
-        "(allow default)",
-        "(deny file-write*)",
+        "(deny default)",
+        "(allow process*)",
+        "(allow signal)",
+        "(allow sysctl-read)",
+        "(allow mach-lookup)",
+        "(allow ipc-posix*)",
+        "(allow file-read*)",
         '(allow file-write* (literal "/dev/null") (literal "/dev/zero") '
         '(literal "/dev/dtracehelper") (literal "/dev/tty") (regex #"^/dev/fd/"))',
     ]
     if allow_rules:
         lines.append(f"(allow file-write* {allow_rules})")
-    if deny_rules:
-        lines.append(f"(deny file-write* {deny_rules})")
+    if chrome_rules:
+        lines.append(f"(deny file-read* file-write* {chrome_rules})")
+    if tdq_rules:
+        lines.append(f"(deny file-write* {tdq_rules})")
     return "\n".join(lines)
 
 
@@ -177,15 +201,20 @@ def build_bwrap_command(
     extra_rw_dirs: Sequence[str | os.PathLike[str]] = (),
     env: Mapping[str, str] | None = None,
 ) -> list[str]:
-    """Build Linux bubblewrap command mounting `/` RO and binding scoped RW dirs."""
+    """Build Linux bubblewrap command mounting `/` RO, binding RW dirs, then masking Chrome & `~/.tdq`."""
+    active_env = os.environ if env is None else env
     bwrap_bin = shutil.which("bwrap") or "bwrap"
     cmd = [bwrap_bin, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
-    for rw in allowed_rw_paths(workspace_root, extra_rw_dirs, env=env, extra_argv=argv):
+    for rw in allowed_rw_paths(workspace_root, extra_rw_dirs, env=active_env, extra_argv=argv):
         if rw.exists():
             cmd.extend(["--bind", os.fspath(rw), os.fspath(rw)])
-    for denied in denied_write_paths(env, extra_argv=argv):
-        if denied.is_dir():
-            cmd.extend(["--ro-bind", os.fspath(denied), os.fspath(denied)])
+    for cdir in forbidden_chrome_profile_paths(active_env, extra_argv=argv):
+        if cdir.is_dir():
+            cmd.extend(["--tmpfs", os.fspath(cdir)])
+    for home in _home_candidates(active_env):
+        tdq_dir = home / ".tdq"
+        if tdq_dir.is_dir():
+            cmd.extend(["--ro-bind", os.fspath(tdq_dir), os.fspath(tdq_dir)])
     cmd.append("--")
     cmd.extend(os.fspath(a) for a in argv)
     return cmd
@@ -220,7 +249,7 @@ def wrap_sandbox_command(
         profile = build_seatbelt_profile(
             workspace_root, extra_rw_dirs=extra_rw_dirs, env=child_env, extra_argv=cmd_strs
         )
-        return [exe, "-p", profile, *cmd_strs], child_env, "sandbox-exec"
+        return [exe, "-p", profile, "--", *cmd_strs], child_env, "sandbox-exec"
     if backend == "bwrap" and exe:
         return build_bwrap_command(cmd_strs, workspace_root, extra_rw_dirs=extra_rw_dirs, env=child_env), child_env, "bwrap"
     if require_sandbox:

@@ -113,14 +113,15 @@ def _gather_candidate_roots() -> list[Path]:
     except Exception:
         pass
 
-    env_home = os.environ.get("HOME", "").strip()
-    if env_home:
-        try:
-            env_home_path = Path(env_home).expanduser()
-            candidates.append(env_home_path / ".local" / "share" / "archify")
-            candidates.append(env_home_path / "Documents" / "archify")
-        except Exception:
-            pass
+    for env_key in ("HOME", "USERPROFILE"):
+        env_home = os.environ.get(env_key, "").strip()
+        if env_home:
+            try:
+                env_home_path = Path(env_home).expanduser()
+                candidates.append(env_home_path / ".local" / "share" / "archify")
+                candidates.append(env_home_path / "Documents" / "archify")
+            except Exception:
+                pass
 
     try:
         current_file = Path(__file__).resolve()

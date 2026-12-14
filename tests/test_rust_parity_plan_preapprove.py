@@ -387,6 +387,8 @@ def test_live_pretooluse_subagent_and_tier1_unconditional_deny(rust_bin: Path, t
     slug = "2026-12-05-2204-tier1-deny"
     proj = tmp_path / "t1_git"
     _seed_approved_workspace(rust_bin, proj, slug, ["- `git:worktree-clean` — Clean wt", "- `git:push` — Push branch"])
+    # v2.8.0: Writer subagent CAN clean an approved worktree via Plan git:worktree-clean,
+    # while push and read-only subagent worktree clean remain unconditionally denied.
     sub_dec, _ = _run_pretool_hook(
         rust_bin, proj,
         {
@@ -399,7 +401,25 @@ def test_live_pretooluse_subagent_and_tier1_unconditional_deny(rust_bin: Path, t
         },
         profile="guided", guard_flag="--shell-guard",
     )
-    assert sub_dec["decision"] == "deny"
+    assert sub_dec["decision"] == "allow"
+
+    for role, cmd in (
+        ("tdq-implementer", "git push origin dev"),
+        ("tdq-reviewer", f"git -C .tdq-worktrees/{slug}/wt-1 clean -fdx"),
+    ):
+        deny_dec, _ = _run_pretool_hook(
+            rust_bin, proj,
+            {
+                "conversationId": "sub2",
+                "cwd": str(proj),
+                "agent_type": role,
+                "agent_id": "worker-2",
+                "tool_name": "run_command",
+                "arguments": {"CommandLine": cmd},
+            },
+            profile="guided", guard_flag="--shell-guard",
+        )
+        assert deny_dec["decision"] == "deny"
 
     for bad_cmd in (
         "git push --force origin dev",

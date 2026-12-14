@@ -1332,7 +1332,9 @@ fn resolve_doc_urls_json(project: &Path, doc_files: &[PathBuf], should_ensure: b
     let (rc, out, err) = capture_stdio(|| doc_cmd::run_doc_cmd(&cmd_args, project));
     if rc == DELEGATE_EXIT && should_ensure {
         if let Some(res) = spawn_doc_url_script(project, doc_files) {
-            return res;
+            if res.0 == 0 {
+                return res;
+            }
         }
         let mut fallback_args = vec!["url".into(), "--no-start".into(), "--json".into(), "--root".into(), project.to_string_lossy().into_owned()];
         fallback_args.extend(doc_files.iter().map(|p| p.to_string_lossy().into_owned()));
@@ -1400,6 +1402,7 @@ fn capture_finish_snapshot(project: &Path) -> FinishSnapshot {
         project.join("docs/tdq/state.json"),
         project.join("docs/tdq/STATE.md"),
         project.join("docs/tdq/timing.jsonl"),
+        project.join("docs/tdq/memory/project-memory.json"),
     ];
     let entries = paths
         .into_iter()
@@ -1412,6 +1415,10 @@ fn capture_finish_snapshot(project: &Path) -> FinishSnapshot {
 }
 
 fn restore_finish_snapshot(snap: &FinishSnapshot) {
+    let state_guard = snap
+        .entries
+        .first()
+        .and_then(|(p, _)| crate::lock::acquire_sidecar_lock(p, Duration::from_secs(5)).ok());
     for (p, bytes_opt) in &snap.entries {
         match bytes_opt {
             Some(bytes) => {
@@ -1424,6 +1431,7 @@ fn restore_finish_snapshot(snap: &FinishSnapshot) {
             }
         }
     }
+    drop(state_guard);
 }
 
 fn run_transactional_phase_timing_memory(

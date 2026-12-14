@@ -11,8 +11,8 @@
     "ast_symbol_sha256": "89d21ad4aaa361590cadf1e9de94b928affd7eadb46efffc8f00f3698388e5a9",
     "span_binding": {
       "path": "scripts/token_budget.py",
-      "line": 136,
-      "end_line": 160
+      "line": 152,
+      "end_line": 176
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "scripts/token_budget.py",
-      "line": 136,
-      "end_line": 160
+      "line": 152,
+      "end_line": 176
     },
     {
       "path": "scripts/i18n_check.py",

@@ -394,6 +394,10 @@ fn text_is_discovery_turn(text: &str) -> bool {
     if trimmed.contains('➤') || has_markdown_table(trimmed) {
         return true;
     }
+    let low = trimmed.to_ascii_lowercase();
+    if low.starts_with("b3 ") || low.contains("summary & table") || low.contains("bucket") {
+        return true;
+    }
     let no_urls = strip_urls_for_question_check(trimmed);
     no_urls.contains('?') || no_urls.contains('？')
 }

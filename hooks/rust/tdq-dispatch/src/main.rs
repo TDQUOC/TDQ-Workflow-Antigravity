@@ -226,20 +226,20 @@ fn find_project_ancestor(start: &Path) -> PathBuf {
 }
 
 fn resolve_workspace_root(payload: &HookPayload) -> PathBuf {
-    if let Ok(env_dir) = env::var("TDQ_PROJECT_DIR") {
-        let trimmed = env_dir.trim();
-        if !trimmed.is_empty() {
-            let p = PathBuf::from(trimmed);
-            return if is_inside_plugin_root(&p) { find_project_ancestor(&p) } else { p };
-        }
-    }
     for raw in [payload.cwd.clone(), payload.working_directory.clone(), payload.first_workspace_path()]
         .into_iter()
         .flatten()
     {
         let p = PathBuf::from(raw.trim());
-        if !raw.trim().is_empty() && p.exists() {
+        if !raw.trim().is_empty() && p.exists() && !is_inside_plugin_root(&p) {
             return find_project_ancestor(&p);
+        }
+    }
+    if let Ok(env_dir) = env::var("TDQ_PROJECT_DIR") {
+        let trimmed = env_dir.trim();
+        if !trimmed.is_empty() {
+            let p = PathBuf::from(trimmed);
+            return if is_inside_plugin_root(&p) { find_project_ancestor(&p) } else { p };
         }
     }
     let fallback = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));

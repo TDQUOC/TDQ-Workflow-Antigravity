@@ -1,0 +1,185 @@
+{
+  "plan_assignment_sha": "6d3a9e87c5cbee31d8c7582b7e3f7abcb82a57f9bfd614cd3ad1ec43c9e1b6bd",
+  "plan_file": "docs/tdq/plan/2026-12-14-1611-tdq-v280-upgrade-eval.md",
+  "plan_sha": "977ca37599ab8ea7bcc622294c75b8bf4d52563385695c751069b5eeaa13d286",
+  "projection_mode": "explicit",
+  "projection_version": "v1",
+  "slug": "2026-12-14-1611-tdq-v280-upgrade-eval",
+  "tasks": {
+    "T1.1": {
+      "dot": 1,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/main.rs",
+        "hooks/rust/tdq-dispatch/src/lock.rs",
+        "hooks/rust/tdq-dispatch/src/storage.rs",
+        "hooks/rust/tdq-dispatch/src/lib.rs",
+        "hooks/rust/tdq-dispatch/src/cli/passthrough.rs",
+        "hooks/rust/tdq-dispatch/src/cli/verify_cmd.rs",
+        "hooks/rust/tdq-dispatch/src/cli/skill_cmd.rs",
+        "hooks/rust/tdq-dispatch/src/cli/doc_cmd.rs",
+        "hooks/rust/tdq-dispatch/src/cli/timing_cmd.rs",
+        "hooks/rust/tdq-dispatch/src/cli/ccr_hash.rs"
+      ]
+    },
+    "T1.2": {
+      "dot": 1,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/scripts/tdq_mcp_launcher.mjs",
+        "plugins/tdq-workflow-agy/scripts/tdq_mcp_shrink.py",
+        "plugins/tdq-workflow-agy/scripts/caveman_config.py",
+        "plugins/tdq-workflow-agy/scripts/archify_delivery.py",
+        "plugins/tdq-workflow-agy/scripts/archify_artifacts.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_archify.py",
+        "plugins/tdq-workflow-agy/hooks.json"
+      ]
+    },
+    "T1.3": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/scripts/tdq_test.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_test_receipt.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_test_process.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_verify.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_lease.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_lsp.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_setup.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_graphify.py",
+        "scripts/setup_status.py",
+        "scripts/tdq_runtime_bench.py",
+        "scripts/bootstrap.sh",
+        "tests/test_install_caveman.py"
+      ]
+    },
+    "T1.4": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "scripts/tdq_eval_hosts.py",
+        "scripts/tdq_skill_eval.py"
+      ]
+    },
+    "T2.1": {
+      "dot": 2,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/events/mod.rs",
+        "hooks/rust/tdq-dispatch/src/events/session_start.rs",
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
+        "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+        "hooks/rust/tdq-dispatch/src/command_parser.rs",
+        "plugins/tdq-workflow-agy/scripts/rtk_integration.py"
+      ]
+    },
+    "T2.2": {
+      "dot": 2,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/mod.rs",
+        "hooks/rust/tdq-dispatch/src/cli/state_cmd.rs",
+        "hooks/rust/tdq-dispatch/src/cli/finish_cmd.rs",
+        "plugins/tdq-workflow-agy/scripts/tdq_finish.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_memory.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_domains.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_doc_server.py",
+        "scripts/tdq_meta_gate.py"
+      ]
+    },
+    "T2.3": {
+      "dot": 2,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd.rs",
+        "plugins/tdq-workflow-agy/scripts/doc_lint.py",
+        "plugins/tdq-workflow-agy/scripts/token_budget.py"
+      ]
+    },
+    "T2.4": {
+      "dot": 2,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
+        "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
+        "plugins/tdq-workflow-agy/scripts/tdq_team.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_plan_scaffold.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_bench.py"
+      ]
+    },
+    "T2.5": {
+      "dot": 2,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/scripts/tdq_state.py"
+      ]
+    },
+    "T3.1": {
+      "dot": 3,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "skills/tdq-deep/references/swarm-orchestration.md",
+        "skills/tdq-spec/SKILL.md",
+        "skills/tdq-plan/references/plan-template.md",
+        "skills/tdq-qc-report/references/qc.md",
+        "skills/tdq-qc-report/references/report-template.md",
+        "plugins/tdq-workflow-agy/manifest.json",
+        ".github/workflows/build-rust-hooks.yml"
+      ]
+    },
+    "T3.2": {
+      "dot": 4,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/bin/tdq-dispatch.exe",
+        "bin/tdq-dispatch.exe"
+      ]
+    },
+    "T4.1": {
+      "dot": 5,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/scripts/tdq_sandbox.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_state_io.py",
+        "hooks/rust/tdq-dispatch/src/anti_hang.rs",
+        "hooks/rust/tdq-dispatch/src/sandbox.rs"
+      ]
+    },
+    "T4.2": {
+      "dot": 6,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "tests/test_rust_dispatch_parity.py"
+      ]
+    },
+    "T5.1": {
+      "dot": 7,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "evals/run_v280_eval.py"
+      ]
+    },
+    "T5.2": {
+      "dot": 8,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "scripts/tdq_skill_eval.py"
+      ]
+    }
+  }
+}

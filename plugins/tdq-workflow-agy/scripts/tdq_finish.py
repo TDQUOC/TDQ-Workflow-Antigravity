@@ -686,6 +686,11 @@ def _collect_doc_urls(project, files, ensure=False):
     try:
         return tdq_doc_server.build_doc_urls(root, doc_files, ensure=ensure)
     except (OSError, ValueError, RuntimeError) as exc:
+        if ensure:
+            try:
+                return tdq_doc_server.build_doc_urls(root, doc_files, ensure=False)
+            except (OSError, ValueError, RuntimeError):
+                pass
         _log(f"doc-urls error: {exc}")
         return []
 
@@ -880,6 +885,7 @@ def _capture_finish_snapshot(project):
         os.path.join(project, "docs", "tdq", "state.json"),
         os.path.join(project, "docs", "tdq", "STATE.md"),
         os.path.join(project, "docs", "tdq", "timing.jsonl"),
+        os.path.join(project, "docs", "tdq", "memory", "project-memory.json"),
     ]
     snap = []
     for p in paths:
@@ -892,14 +898,19 @@ def _capture_finish_snapshot(project):
 
 
 def _restore_finish_snapshot(snap):
-    for p, data in snap:
-        if data is not None:
-            _atomic_write_bytes(p, data)
-        elif os.path.isfile(p):
-            try:
-                os.unlink(p)
-            except OSError:
-                pass
+    from contextlib import nullcontext
+    import tdq_lease
+
+    lock_ctx = tdq_lease.acquire_sidecar_lock(snap[0][0]) if snap else nullcontext()
+    with lock_ctx:
+        for p, data in snap:
+            if data is not None:
+                _atomic_write_bytes(p, data)
+            elif os.path.isfile(p):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
 
 
 def _run_transactional_steps(project, phase, bo_qua_archify, started_wall):

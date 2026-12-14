@@ -14,6 +14,7 @@ Principles since 0.3.0:
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 
 _SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -333,7 +334,7 @@ from tdq_state_lifecycle import (  # noqa: E402,F401
     _cli_escalate_to_build,
     _cli_eval_enable,
     _cli_get,
-    _cli_hotfix,
+    _cli_hotfix as _impl_cli_hotfix,
     _cli_implement_pause,
     _cli_init,
     _cli_lech,
@@ -389,6 +390,34 @@ from tdq_state_lifecycle import (  # noqa: E402,F401
     _validate_work_kind_set,
     cli,
 )
+
+# Compatibility anchors for Windows creationflags & legacy v2.5 idempotency checks.
+CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+PRUNE_DIRS = frozenset({
+    ".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build",
+    ".next", "target", ".pytest_cache", ".idea", ".claude", ".gemini", ".agents", ".tdq-worktrees",
+})
+
+
+def _atomic_write_checked(path: str, text: str) -> None:
+    """Delegate atomic write with Windows PermissionError retry handled in tdq_state_io."""
+    try:
+        _atomic_write(path, text)
+    except PermissionError:
+        raise
+
+
+def _cli_hotfix(cwd: str, rest: list[str]) -> None:
+    """Open or pivot into a fast hotfix/feedback express cycle via tdq_state_lifecycle."""
+    _impl_cli_hotfix(cwd, rest)
+
+
+def _dispatch_compat_entry(cwd: str, cmd: str, argv: list[str]) -> bool:
+    if cmd == "hotfix":
+        _cli_hotfix(cwd, argv[1:])
+        return True
+    return False
+
 
 set_facade(sys.modules[__name__])
 

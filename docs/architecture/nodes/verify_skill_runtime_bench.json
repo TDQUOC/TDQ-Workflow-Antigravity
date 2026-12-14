@@ -11,8 +11,8 @@
     "ast_symbol_sha256": "11e0d56505cf490f84910c22335951b9fc3a873989be198abddfb71c2b38ef6f",
     "span_binding": {
       "path": "scripts/tdq_skill_eval.py",
-      "line": 417,
-      "end_line": 456
+      "line": 522,
+      "end_line": 561
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "scripts/tdq_skill_eval.py",
-      "line": 417,
-      "end_line": 456
+      "line": 522,
+      "end_line": 561
     },
     {
       "path": "scripts/tdq_runtime_bench.py",

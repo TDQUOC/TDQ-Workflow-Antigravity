@@ -989,10 +989,12 @@ def _wait_for_health(
 
 
 def _resolve_target_host(host: str | None) -> tuple[str, str]:
-    """Return validated (bind_host, source) from explicit host or 3-tier resolver."""
+    """Return validated (bind_host, source); default to 127.0.0.1 unless host or TDQ_PREVIEW_HOST is set."""
     if host is None:
-        resolved = resolve_preview_host()
-        return resolved["host"], resolved["source"]
+        raw_override = os.environ.get("TDQ_PREVIEW_HOST")
+        if raw_override is not None and raw_override.strip() != "":
+            return validate_bind_host(raw_override), "env"
+        return _LOOPBACK_IP, "loopback"
     validated = validate_bind_host(host)
     return validated, _classify_host_source(validated)
 

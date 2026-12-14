@@ -138,7 +138,7 @@ def _load_memory_cfg(cwd: Path) -> dict[str, Any]:
         import tdq_config
 
         return tdq_config.resolve_memory_config(cwd=cwd)
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, KeyError, TypeError) as exc:
         _log(f"WARN falling back to default memory config: {exc.__class__.__name__}")
         return copy.deepcopy(DEFAULT_MEMORY_CFG)
 

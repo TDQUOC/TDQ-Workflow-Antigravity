@@ -705,6 +705,36 @@ function clearLifecycleState(state, signalHandlers) {
   }
 }
 
+function isProcessGroupAlive(pid) {
+  if (!pid || process.platform === "win32") return false;
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (err) {
+    return err && err.code === "EPERM";
+  }
+}
+
+function sweepSurvivingGroup(child, onDone) {
+  if (!child || !child.pid || process.platform === "win32" || !isProcessGroupAlive(child.pid)) {
+    onDone();
+    return;
+  }
+  killChildProcessTree(child, "SIGTERM");
+  const deadline = Date.now() + 300;
+  const tick = () => {
+    if (!isProcessGroupAlive(child.pid)) return onDone();
+    if (Date.now() >= deadline) {
+      killChildProcessTree(child, "SIGKILL");
+      return onDone();
+    }
+    const t = setTimeout(tick, 20);
+    t.unref();
+  };
+  const first = setTimeout(tick, 20);
+  first.unref();
+}
+
 function attachChildLifecycle(child, spec, graceMs = resolveEofGraceMs()) {
   const state = { settled: false, killedByEof: false, receivedSignal: null, graceTimer: null, forceTimer: null };
   const signalHandlers = new Map();
@@ -728,12 +758,15 @@ function attachChildLifecycle(child, spec, graceMs = resolveEofGraceMs()) {
   });
   child.on("close", (code, signal) => {
     clearLifecycleState(state, signalHandlers);
-    if (state.killedByEof) return exitWithCode(code ?? 0);
-    if (signal && !state.receivedSignal) {
-      process.kill(process.pid, signal);
-      return;
-    }
-    exitWithCode(code ?? (state.receivedSignal ? 0 : 1));
+    const finishExit = () => {
+      if (state.killedByEof) return exitWithCode(code ?? 0);
+      if (signal && !state.receivedSignal) {
+        process.kill(process.pid, signal);
+        return;
+      }
+      exitWithCode(code ?? (state.receivedSignal ? 0 : 1));
+    };
+    sweepSurvivingGroup(child, finishExit);
   });
   return triggerEof;
 }

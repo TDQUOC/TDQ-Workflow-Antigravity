@@ -1,0 +1,72 @@
+{
+  "plan_assignment_sha": "ba762e9fcc58b67578591cda212154f152f1a74f4a4903ce6598ddee1a8850c1",
+  "plan_file": "docs/tdq/plan/2026-12-14-1430-deep-phase-hang-audit.md",
+  "plan_sha": "493777bcf6feb21d6f92a1b396552a6bcf7b91ece563f11a7df3b32435ff1078",
+  "projection_mode": "explicit",
+  "projection_version": "v1",
+  "slug": "2026-12-14-1430-deep-phase-hang-audit",
+  "tasks": {
+    "T1.1": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-14-1430-deep-phase-hang-audit/shards/shard-1-phases-early.md",
+        "docs/tdq/artifacts/2026-12-14-1430-deep-phase-hang-audit/shards/shard-1.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T1.2": {
+      "dot": 1,
+      "ly_do": "mcp",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-14-1430-deep-phase-hang-audit/shards/shard-2-phases-late.md",
+        "docs/tdq/artifacts/2026-12-14-1430-deep-phase-hang-audit/shards/shard-2.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T1.3": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-14-1430-deep-phase-hang-audit/shards/shard-3-hang-swarm.md",
+        "docs/tdq/artifacts/2026-12-14-1430-deep-phase-hang-audit/shards/shard-3.ev.jsonl",
+        "docs/tdq/artifacts/2026-12-14-1430-deep-phase-hang-audit/probes/hang_probes.py",
+        "docs/tdq/artifacts/2026-12-14-1430-deep-phase-hang-audit/probes/probe_results.json"
+      ],
+      "worktree_required": false
+    },
+    "T2.1": {
+      "dot": 2,
+      "ly_do": "mcp",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-14-1430-deep-phase-hang-audit/sources.jsonl",
+        "docs/tdq/artifacts/2026-12-14-1430-deep-phase-hang-audit/evidence.jsonl",
+        "docs/tdq/research/2026-12-14-1430-deep-phase-hang-audit.md"
+      ],
+      "worktree_required": false
+    },
+    "T3.1": {
+      "dot": 3,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/qc/2026-12-14-1430-deep-phase-hang-audit.md"
+      ]
+    },
+    "T3.2": {
+      "dot": 4,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-14-1430-deep-phase-hang-audit/report-drilldown.json",
+        "docs/tdq/reports/2026-12-14-1430-deep-phase-hang-audit.md",
+        "docs/tdq/reports/2026-12-14-1430-deep-phase-hang-audit.html",
+        "docs/tdq/reports/2026-12-14-1430-deep-phase-hang-audit.manifest.json"
+      ]
+    }
+  }
+}

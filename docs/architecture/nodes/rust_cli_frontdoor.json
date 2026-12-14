@@ -8,11 +8,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/mod.rs:dispatch_frontdoor",
-    "ast_symbol_sha256": "d39def09f4a43e17996d895fcb134e4f6ea6fe2140a89d221b22395d00649141",
+    "ast_symbol_sha256": "7c0a57bb5554c18155fdd356926a3a0622cf6062b2881578c9968a366184f8bc",
     "span_binding": {
       "path": "hooks/rust/tdq-dispatch/src/cli/mod.rs",
-      "line": 118,
-      "end_line": 168
+      "line": 162,
+      "end_line": 200
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -51,8 +51,8 @@
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/mod.rs",
-      "line": 118,
-      "end_line": 168
+      "line": 162,
+      "end_line": 200
     }
   ],
   "reused_by": [

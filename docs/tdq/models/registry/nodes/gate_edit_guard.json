@@ -6,16 +6,16 @@
   "hydration_tier": "eager_l1_l2",
   "evidence_kind": "working-tree",
   "fingerprint": {
-    "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs:handle_edit_guard_v2",
-    "ast_symbol_sha256": "7cbcaceb99fb54dc09175e7772cfa80c9669f3caef733c1d6cb075cafecc733f",
+    "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs:handle_edit_guard_v2",
+    "ast_symbol_sha256": "7ddfff11303bf43fbc9db6080c5ba67a49a16dbbf9e10a3b24c3dd70b3e628e3",
     "span_binding": {
-      "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-      "line": 3556,
-      "end_line": 3600
+      "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
+      "line": 1,
+      "end_line": 487
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
-    "hash_mode": "tree_sitter_ast"
+    "hash_mode": "file_fallback"
   },
   "natural_explanation": {
     "summary": "Quan sát mọi thao tác sửa tệp và chặn sửa mã nguồn khi chưa duyệt cổng hoặc sai vùng phân công ngay trong Rust `events/pre_tool_use.rs::handle_edit_guard_v2`.",
@@ -39,14 +39,19 @@
   },
   "sources": [
     {
-      "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-      "line": 3556,
-      "end_line": 3600
+      "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
+      "line": 1,
+      "end_line": 487
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/storage.rs",
       "line": 1,
       "end_line": 1531
+    },
+    {
+      "path": "hooks/rust/tdq-dispatch/src/sandbox.rs",
+      "line": 1,
+      "end_line": 333
     }
   ],
   "reused_by": [

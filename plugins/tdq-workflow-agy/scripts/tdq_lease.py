@@ -544,7 +544,10 @@ def _cmd_reclaim(cwd: str) -> int:
             reclaimed.append(target_id)
         elif _parse_expires_at(data.get("expires_at"), default=float("inf")) < now_float and _is_lease_owner_alive(data):
             skipped_live.append(target_id)
-    print(json.dumps({"reclaimed": reclaimed, "skipped_live": skipped_live, "count": len(reclaimed)}, indent=2))
+    payload: dict[str, Any] = {"reclaimed": reclaimed, "count": len(reclaimed)}
+    if skipped_live:
+        payload["skipped_live"] = skipped_live
+    print(json.dumps(payload, indent=2))
     _log(f"reclaim completed cwd={cwd} reclaimed={len(reclaimed)} skipped_live={len(skipped_live)}")
     return 0
 

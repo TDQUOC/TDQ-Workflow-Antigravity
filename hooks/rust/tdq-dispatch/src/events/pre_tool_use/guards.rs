@@ -1152,6 +1152,11 @@ pub(super) fn check_edit_role_scope_with_state(
         }
         return Some(RouteOutcome::Decided(if ok {
             HookDecision::allow()
+        } else if active_req.is_empty() {
+            HookDecision::deny(format!(
+                "[TDQ:SCOPED-WRITE] Role `{}` cannot write files without an active TDQ request.",
+                role
+            ))
         } else {
             HookDecision::deny(format!(
                 "[TDQ:SCOPED-WRITE] Role `{}` may only write inside docs/tdq/artifacts/{}/ or docs/tdq/research/{}*.md.",
@@ -1288,7 +1293,7 @@ pub(super) fn check_approved_plan_edit(
         .unwrap_or_else(|| crate::storage::canonical_plan_sha256_str(&disk_text));
     match simulate_proposed_doc_text(norm, &plan_path) {
         Some(Some(proposed)) => {
-            if crate::storage::canonical_plan_sha256_str(&proposed) != base_sha {
+            if !crate::storage::plan_text_matches_stored_sha(&proposed, &base_sha, state.plan_descriptor.as_ref()) {
                 return Some(deny_with_block(
                     workspace_root,
                     sid,
@@ -1306,7 +1311,9 @@ pub(super) fn check_approved_plan_edit(
             ));
         }
         None => {
-            if !disk_text.is_empty() && crate::storage::canonical_plan_sha256_str(&disk_text) != base_sha {
+            if !disk_text.is_empty()
+                && !crate::storage::plan_text_matches_stored_sha(&disk_text, &base_sha, state.plan_descriptor.as_ref())
+            {
                 return Some(deny_with_block(
                     workspace_root,
                     sid,
@@ -1429,39 +1436,26 @@ pub(super) fn handle_edit_guard_v2_with_state(
         return RouteOutcome::Decided(HookDecision::allow());
     };
     if is_state_target_in_ws_or_state(raw_target, workspace_root, state_root) {
-        return deny_with_block(
-            state_root,
-            sid,
-            "STATE",
-            "Direct edit of protected TDQ state/policy/runtime file is prohibited; use tdq_state.py.",
-        );
+        return deny_with_block(state_root, sid, "STATE", "Direct edit of protected TDQ state/policy/runtime file is prohibited; use tdq_state.py.");
+    }
+    let active_req = ctx.state().and_then(|s| s.active_request.as_deref()).map(str::trim).unwrap_or("");
+    if let Some(outcome) = role_opt.and_then(|r| check_edit_role_scope_with_state(workspace_root, state_root, sid, raw_target, r, active_req)) {
+        return outcome;
     }
     let Some(state) = ctx.state() else {
         return RouteOutcome::Decided(HookDecision::allow());
     };
-    let active_req = state.active_request.as_deref().map(str::trim).unwrap_or("");
     if active_req.is_empty() || effective_phase(state) == "idle" {
         return RouteOutcome::Decided(HookDecision::allow());
     }
-    if let Some(outcome) = role_opt.and_then(|r| {
-        check_edit_role_scope_with_state(workspace_root, state_root, sid, raw_target, r, active_req)
-    }) {
-        return outcome;
-    }
-    let allow_brain = is_agy_brain_artifact_target_in_ws(raw_target, role_opt, Some(workspace_root));
-    if allow_brain {
+    if is_agy_brain_artifact_target_in_ws(raw_target, role_opt, Some(workspace_root)) {
         return RouteOutcome::Decided(HookDecision::allow());
     }
     let Some(rel_target) = resolve_rel_in_project_or_state(raw_target, workspace_root, state_root) else {
         if let Some(deny) = check_code_edit_gates(state_root, sid, state, effective_phase(state)) {
             return deny;
         }
-        return deny_with_block(
-            state_root,
-            sid,
-            "SCOPE",
-            "Target path escapes workspace or follows a symlink outside the project root.",
-        );
+        return deny_with_block(state_root, sid, "SCOPE", "Target path escapes workspace or follows a symlink outside the project root.");
     };
     apply_doc_code_and_tick_gates(state_root, norm, sid, state, &rel_target, false)
 }

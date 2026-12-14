@@ -147,9 +147,15 @@ fn probe_help_flags(script_path: &Path, subcommand: Option<&str>) -> HashSet<Str
             cmd.arg(sub);
         }
         cmd.arg("--help").env("TDQ_LOG", "0").stdin(Stdio::null());
-        if let Ok(out) = cmd.output() {
-            let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-            return flag_re.find_iter(&text).map(|m| m.as_str().to_string()).collect();
+        if let Ok(out) = crate::anti_hang::run_command_with_timeout_pgid(
+            cmd,
+            std::time::Duration::from_secs(10),
+            std::time::Duration::from_millis(crate::anti_hang::DEFAULT_KILL_GRACE_MS),
+        ) {
+            if !out.timed_out {
+                let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+                return flag_re.find_iter(&text).map(|m| m.as_str().to_string()).collect();
+            }
         }
     }
     HashSet::new()

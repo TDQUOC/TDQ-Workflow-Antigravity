@@ -171,3 +171,32 @@ jobs:
           name: ${{ matrix.binary_name }}
           path: artifact/
           if-no-files-found: error
+
+  python39-sync-check:
+    name: Python 3.9 Compat & Plugin Sync Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.9
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+
+      - name: Verify plugin script parity and Python 3.9 syntax
+        run: |
+          python -B -X utf8 scripts/sync_plugin_scripts.py --check
+          python -m py_compile \
+            plugins/tdq-workflow-agy/scripts/doc_lint.py \
+            plugins/tdq-workflow-agy/scripts/tdq_lsp.py \
+            plugins/tdq-workflow-agy/scripts/tdq_setup.py \
+            plugins/tdq-workflow-agy/scripts/tdq_team.py \
+            plugins/tdq-workflow-agy/scripts/tdq_sandbox.py \
+            plugins/tdq-workflow-agy/scripts/tdq_state.py \
+            plugins/tdq-workflow-agy/scripts/tdq_state_io.py \
+            plugins/tdq-workflow-agy/scripts/tdq_state_gates.py \
+            plugins/tdq-workflow-agy/scripts/tdq_state_lifecycle.py \
+            plugins/tdq-workflow-agy/scripts/tdq_state_render.py \
+            scripts/setup_status.py \
+            scripts/tdq_runtime_bench.py

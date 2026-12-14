@@ -253,7 +253,7 @@ def test_mcp_launcher_caveman_spawn_spec_and_windowsapps_avoidance(tmp_path: Pat
     assert data["winSpec"]["args"][3:] == ["--", "node", "tdq_mcp_launcher.mjs", "lsp"]
     assert data["winSpec"]["shell"] is False
 
-    assert data["macSpec"]["command"] == "python3"
+    assert Path(data["macSpec"]["command"]).name == "python3"
     assert data["macSpec"]["args"][0] == "-u"
     assert Path(data["macSpec"]["args"][1]).resolve() == Path(shrink_path)
     assert data["macSpec"]["args"][2:] == ["--", "node", "tdq_mcp_launcher.mjs", "lsp"]

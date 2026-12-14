@@ -317,9 +317,12 @@ fn run_single_entry(
     let out_sha = sha256_hex_bytes(&out_bytes);
     let mut receipt = None;
     if rc == 0 && !timed_out {
-        let rec = json!({
+        let mut rec = json!({
             "exit": 0, "at": now_iso_utc(), "output_sha256": out_sha, "git_head": git_head,
         });
+        if let Some(wd_sha) = crate::cli::state_cmd::compute_worktree_diff_sha256(cwd) {
+            rec["worktree_diff_sha256"] = json!(wd_sha);
+        }
         ledger.entries[pos].receipt = Some(rec.clone());
         receipt = Some(rec);
     }

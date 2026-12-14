@@ -143,9 +143,12 @@ def load_config(home: str | None = None) -> dict[str, Any]:
     if not isinstance(raw, dict):
         return cfg
     servers = raw.get("wrapped_servers")
+    raw_muted = raw.get("prompt_muted")
+    if raw_muted is None:
+        raw_muted = raw.get("mute_prompt", False)
     cfg.update({
         "enabled": bool(raw.get("enabled", False)),
-        "prompt_muted": bool(raw.get("prompt_muted", False)),
+        "prompt_muted": bool(raw_muted),
         "wrapped_servers": (
             [str(item) for item in servers] if isinstance(servers, list) else []
         ),

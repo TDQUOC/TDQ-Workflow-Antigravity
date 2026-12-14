@@ -517,7 +517,7 @@ class TestBuildUrlsDaemonAndCli:
 
     def test_ensure_reuse_host_change_and_stop_lifecycle(self, tmp_path: Path) -> None:
         repo = _create_sample_repo(tmp_path)
-        state_file = repo / ".tdq-runtime" / "doc-server.json"
+        state_file = repo / "docs" / "tdq" / ".tdq-runtime" / "doc-server.json"
         state_file.unlink(missing_ok=True)
         try:
             started = tdq_doc_server.ensure_server(repo, host="127.0.0.1", port=0)
@@ -738,7 +738,7 @@ class TestBuildUrlsDaemonAndCli:
             server.server_close()
 
         # Stale state file with an unverified PID must NOT trigger _terminate_pid
-        state_file = repo / ".tdq-runtime" / "doc-server.json"
+        state_file = repo / "docs" / "tdq" / ".tdq-runtime" / "doc-server.json"
         state_file.parent.mkdir(parents=True, exist_ok=True)
         state_file.write_text(
             json.dumps({"pid": 999999, "host": "127.0.0.1", "port": 1, "repo_root": str(repo)}),

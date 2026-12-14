@@ -220,13 +220,14 @@ def _run_cmd(
 
 
 def _kill_process_group(proc: subprocess.Popen[bytes]) -> None:
-    """Terminate an active subprocess tree across Windows and POSIX."""
-    if proc.poll() is not None:
+    """Terminate an active subprocess tree (including surviving grandchildren) across Windows and POSIX."""
+    pid = getattr(proc, "pid", None)
+    if not isinstance(pid, int) or pid <= 1:
         return
     if os.name == "nt":
         try:
             tdq_ten_lenh.chay_subprocess(
-                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                ["taskkill", "/F", "/T", "/PID", str(pid)],
                 capture_output=True,
                 timeout=3,
             )
@@ -234,7 +235,7 @@ def _kill_process_group(proc: subprocess.Popen[bytes]) -> None:
             pass
     else:
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
+            os.killpg(pid, signal.SIGKILL)
         except OSError:
             pass
     if proc.poll() is None:
@@ -555,6 +556,18 @@ def _validate_manifest_files(layout: str, bundle_root: Path, plugin_root: Path) 
     return errors
 
 
+def _is_advisory_mcp_prefix_warning(finding: Any) -> bool:
+    """Return True only for agy >=1.5.30 static 64-char MCP server prefix warnings."""
+    if not isinstance(finding, dict):
+        return False
+    if str(finding.get("severity") or "").lower() != "warning":
+        return False
+    if str(finding.get("file") or "") != "mcp_config.json":
+        return False
+    msg = str(finding.get("message") or "")
+    return "tools with names longer than" in msg and "at most 64" in msg
+
+
 def _run_agy_validate(bundle_root: Path, env: dict[str, str], timeout_sec: float) -> dict[str, Any]:
     """Execute `agy plugin validate --strict --json` when `agy` and plugin.json exist."""
     agy_bin = shutil.which("agy.EXE") or shutil.which("agy")
@@ -566,14 +579,23 @@ def _run_agy_validate(bundle_root: Path, env: dict[str, str], timeout_sec: float
         env,
         timeout_sec,
     )
-    if rc != 0:
-        return {"ok": False, "skipped": False, "elapsed_ms": ms, "detail": (out or err)[:200]}
     try:
         parsed = json.loads(out)
     except ValueError:
-        return {"ok": False, "skipped": False, "elapsed_ms": ms, "detail": "invalid_validate_json"}
+        detail = (out or err)[:200] if rc != 0 else "invalid_validate_json"
+        return {"ok": False, "skipped": False, "elapsed_ms": ms, "detail": detail}
     findings = parsed.get("findings") or []
-    return {"ok": len(findings) == 0, "skipped": False, "elapsed_ms": ms, "findings": findings}
+    top_errors = parsed.get("errors") or []
+    blocking = [f for f in findings if not _is_advisory_mcp_prefix_warning(f)]
+    advisory = [f for f in findings if _is_advisory_mcp_prefix_warning(f)]
+    strict_only_advisory = rc != 0 and bool(advisory) and not blocking and not top_errors
+    ok = (rc == 0 and not blocking and not top_errors) or strict_only_advisory
+    res: dict[str, Any] = {"ok": ok, "skipped": False, "elapsed_ms": ms, "findings": blocking}
+    if advisory:
+        res["advisory_warnings"] = advisory
+    if not ok and rc != 0:
+        res["detail"] = (out or err)[:200]
+    return res
 
 
 def _run_toolchain_probe(plugin_root: Path, env: dict[str, str], timeout_sec: float) -> dict[str, Any]:
@@ -1204,18 +1226,9 @@ def _validate_agent_markdown(path: Path, *, require_tools: bool = True) -> bool:
     )
 
 
-def _simulate_subagent_hooks(
-    plugin_root: Path,
-    sample_repo: Path,
-    sandbox_env: dict[str, str],
-    deadline: float,
-) -> tuple[bool, dict[str, dict[str, Any]]]:
-    """Simulate v2 PreToolUse --profile guided --edit-guard for tdq-explorer inside sandbox."""
-    rust_bin = _resolve_rust_binary(plugin_root)
-    _, cmd = _hook_cmd_for_event(plugin_root, "PreToolUse", rust_bin)
-    if cmd is None:
-        return True, {}
-    cases: dict[str, dict[str, Any]] = {
+def _subagent_hook_cases(sample_repo: Path) -> dict[str, dict[str, Any]]:
+    """Build PreToolUse payloads for tdq-explorer allow and state-deny probes."""
+    return {
         "PreToolUse:explorer_artifact": {
             "cwd": str(sample_repo),
             "conversation_id": "sim-sub-1",
@@ -1231,28 +1244,51 @@ def _simulate_subagent_hooks(
             "toolInput": {"Path": str(sample_repo / "docs" / "tdq" / "state.json")},
         },
     }
+
+
+def _simulate_subagent_hooks(
+    plugin_root: Path,
+    sample_repo: Path,
+    sandbox_env: dict[str, str],
+    deadline: float,
+) -> tuple[bool, dict[str, dict[str, Any]]]:
+    """Simulate v2 PreToolUse --profile guided --edit-guard for tdq-explorer inside sandbox."""
+    rust_bin = _resolve_rust_binary(plugin_root)
+    _, cmd = _hook_cmd_for_event(plugin_root, "PreToolUse", rust_bin)
+    if cmd is None:
+        return True, {}
+    state_path = sample_repo / "docs" / "tdq" / "state.json"
+    prev_state = state_path.read_text(encoding="utf-8") if state_path.exists() else None
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(
+        json.dumps({"schema_version": 6, "active_request": "sim", "phase": "analyze"}),
+        encoding="utf-8",
+    )
     sub_events: dict[str, dict[str, Any]] = {}
     hooks_ok = True
-    for label, payload in cases.items():
-        rc, out, err, ms = _run_cmd(
-            cmd, sample_repo, sandbox_env, _remaining_sec(deadline, 10.0), json.dumps(payload)
-        )
-        parsed = _parse_json_dict_output(out)
-        json_ok = parsed is not None
-        decision = str((parsed or {}).get("decision", ""))
-        if rust_bin is not None:
-            decision_ok = (decision != "deny") if label.endswith("artifact") else (decision == "deny")
+    try:
+        for label, payload in _subagent_hook_cases(sample_repo).items():
+            rc, out, err, ms = _run_cmd(
+                cmd, sample_repo, sandbox_env, _remaining_sec(deadline, 10.0), json.dumps(payload)
+            )
+            parsed = _parse_json_dict_output(out)
+            json_ok = parsed is not None
+            decision = str((parsed or {}).get("decision", ""))
+            decision_ok = True if rust_bin is None else ((decision != "deny") if label.endswith("artifact") else (decision == "deny"))
+            case_ok = (rc == 0) and json_ok and decision_ok
+            hooks_ok = hooks_ok and case_ok
+            sub_events[label] = {
+                "returncode": rc,
+                "elapsed_ms": ms,
+                "json_ok": json_ok,
+                "decision": decision,
+                "err_head": "" if case_ok else err.strip()[:120],
+            }
+    finally:
+        if prev_state is None:
+            state_path.unlink(missing_ok=True)
         else:
-            decision_ok = True
-        case_ok = (rc == 0) and json_ok and decision_ok
-        hooks_ok = hooks_ok and case_ok
-        sub_events[label] = {
-            "returncode": rc,
-            "elapsed_ms": ms,
-            "json_ok": json_ok,
-            "decision": decision,
-            "err_head": "" if case_ok else err.strip()[:120],
-        }
+            state_path.write_text(prev_state, encoding="utf-8")
     return hooks_ok, sub_events
 
 

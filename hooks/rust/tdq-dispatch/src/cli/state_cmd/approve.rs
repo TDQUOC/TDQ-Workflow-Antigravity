@@ -561,8 +561,11 @@ pub(super) fn record_approval_fields(state: &mut Value, parsed: &ApproveArgs, ct
         desc_obj.insert("pre_approved_scope".to_string(), json!(pre.pre_approved_scope));
     }
     if target == "plan" {
-        if let (Some(lsha), Some(desc_obj)) = (ctx.ledger_sha, desc.as_object_mut()) {
-            desc_obj.insert("spec_ledger_sha256".to_string(), json!(lsha));
+        if let Some(desc_obj) = desc.as_object_mut() {
+            desc_obj.insert("canonical_hash_version".to_string(), json!(2));
+            if let Some(lsha) = ctx.ledger_sha {
+                desc_obj.insert("spec_ledger_sha256".to_string(), json!(lsha));
+            }
         }
     }
     let has_mode = effective_mode(state, false).is_some() || ctx.settled_mode.is_some();

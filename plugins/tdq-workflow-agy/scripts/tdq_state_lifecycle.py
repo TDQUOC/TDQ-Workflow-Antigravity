@@ -545,8 +545,10 @@ def _record_approval_fields(
     }
     if preapprove_fields is not None:
         desc.update(preapprove_fields)
-    if ledger_sha and target == "plan":
-        desc["spec_ledger_sha256"] = ledger_sha
+    if target == "plan":
+        desc["canonical_hash_version"] = 2
+        if ledger_sha:
+            desc["spec_ledger_sha256"] = ledger_sha
     state[f"{target}_approved"] = True
     state[f"{target}_approved_at"] = now
     state[f"{target}_approved_by"] = by
@@ -792,6 +794,7 @@ def _ensure_inline_fix_ledger_sha(cwd: str, state: dict[str, Any]) -> None:
     if core_sha:
         new_desc = dict(desc)
         new_desc["spec_ledger_sha256"] = core_sha
+        new_desc["canonical_hash_version"] = 2
         state["plan_descriptor"] = new_desc
 
 

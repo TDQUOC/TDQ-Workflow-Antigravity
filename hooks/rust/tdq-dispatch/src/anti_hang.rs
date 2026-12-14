@@ -7,9 +7,10 @@ use std::fmt;
 use std::io::{self, IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
@@ -341,15 +342,62 @@ fn collect_pipe(rx: Receiver<Vec<u8>>, timed_out: bool) -> Vec<u8> {
     rx.recv_timeout(wait).unwrap_or_default()
 }
 
-fn configure_child_isolation(cmd: &mut Command, capture: bool) {
+fn next_run_token() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(1);
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    format!("tdq-rs-{}-{}-{}", std::process::id(), seq, nanos)
+}
+
+#[cfg(unix)]
+fn sweep_run_token_survivors(token: &str) {
+    if token.is_empty() {
+        return;
+    }
+    let needle = format!("TDQ_RUN_TOKEN={}", token);
+    let my_pid = std::process::id() as i32;
+    let Ok(out) = Command::new("ps")
+        .args(["eww", "-axo", "pid,command"])
+        .stdin(Stdio::null())
+        .output()
+    else {
+        return;
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    for line in text.lines() {
+        if !line.contains(&needle) {
+            continue;
+        }
+        let Some(pid_s) = line.split_whitespace().next() else { continue };
+        let Ok(pid) = pid_s.parse::<i32>() else { continue };
+        if pid > 1 && pid != my_pid {
+            let _ = send_signal_tree(pid, 9);
+        }
+    }
+}
+
+fn configure_child_isolation(cmd: &mut Command, capture: bool, run_token: Option<&str>) {
     cmd.stdin(Stdio::null());
     if capture {
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     } else {
         cmd.stdout(Stdio::inherit()).stderr(Stdio::inherit());
     }
+    if let Some(tok) = run_token {
+        cmd.env("TDQ_RUN_TOKEN", tok);
+    }
     #[cfg(unix)]
     cmd.process_group(0);
+    #[cfg(target_os = "linux")]
+    unsafe {
+        cmd.pre_exec(|| {
+            extern "C" {
+                fn prctl(option: i32, a2: usize, a3: usize, a4: usize, a5: usize) -> i32;
+            }
+            let _ = prctl(36, 1, 0, 0, 0); // PR_SET_CHILD_SUBREAPER
+            Ok(())
+        });
+    }
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
 }
@@ -415,7 +463,9 @@ fn run_command_inner(
     capture: bool,
 ) -> Result<CommandOutput, String> {
     let started = Instant::now();
-    configure_child_isolation(&mut cmd, capture);
+    let is_ps = cmd.get_program().to_string_lossy().eq_ignore_ascii_case("ps");
+    let run_token = (!is_ps).then(next_run_token);
+    configure_child_isolation(&mut cmd, capture, run_token.as_deref());
     let mut child = cmd.spawn().map_err(|e| format!("spawn failed: {}", e))?;
     #[cfg(windows)]
     let job = win_job::JobGuard::assign(child.as_raw_handle().cast());
@@ -429,6 +479,12 @@ fn run_command_inner(
     };
     #[cfg(unix)]
     let (exit_code, timed_out, pgid_killed) = wait_child_bounded(&mut child, timeout, kill_grace)?;
+    #[cfg(unix)]
+    if timed_out {
+        if let Some(tok) = run_token.as_deref() {
+            sweep_run_token_survivors(tok);
+        }
+    }
     #[cfg(windows)]
     let (exit_code, timed_out, pgid_killed) =
         wait_child_bounded(&mut child, timeout, kill_grace, job.as_ref())?;

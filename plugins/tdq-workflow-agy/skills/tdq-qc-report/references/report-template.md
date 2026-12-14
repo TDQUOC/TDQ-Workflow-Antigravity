@@ -17,8 +17,8 @@
    - `"commit"` (when `nhanh_request` is set): commit clean changes on `<nhanh_request>` (auto-carry clean `docs/**`, `*.md`, `logs/**`, `graphify-out/**`; never add `Co-Authored-By:`), then merge back, clear branch keys, and close to `idle`:
      ```sh
      git switch <nhanh_goc> && git merge --no-ff <nhanh_request> && git branch -d <nhanh_request>
+     tdq finish --phase idle --log "Closed request cleanly"
      tdq state set loai_request=null nhanh_goc=null nhanh_request=null
-     tdq state set phase=idle
      ```
    - `"chưa"`: inspect `git status --porcelain` and leave edits uncommitted cleanly on `<nhanh_request>` without running `git merge` or `git branch -d`; run `tdq state set phase=idle` only if the user explicitly closes uncommitted (otherwise keep branch state keys intact). <!-- i18n-allow -->
    - Never `--force` on merge conflict; if dirty files outside docs/logs/graphify or a merge conflict occur, STOP and ask the user in plain chat.

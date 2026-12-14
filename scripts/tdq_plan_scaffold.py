@@ -92,6 +92,7 @@ _TIER1_FORBIDDEN_RE = re.compile(
 )
 _PROTECTED_EMPTY_INDICATORS = frozenset({"không có", "(không có)", "none", "(none)"})  # i18n-allow
 OPT_V242_MOC = "2026-12-08-2113"
+SDD2_MOC = "2026-12-14-0000"
 SUMMARY_MAX_SYMS = 8
 SUMMARY_MAX_SIG_LEN = 100
 _H2_3B_RE = re.compile(r"^##\s+3\s*b\b", re.IGNORECASE)
@@ -212,19 +213,34 @@ def _read_doc_lang(root: str) -> str:
         cur = parent
 
 
+def _extract_plan_spec_link(plan_lines: Sequence[str]) -> Optional[str]:
+    for line in plan_lines[:15]:
+        m_spec = re.search(r"Spec:\s*([^\s·]+)", line)
+        if m_spec:
+            clean = m_spec.group(1).strip("`").strip()
+            if clean:
+                return clean
+    return None
+
+
+def _resolve_plan_spec_link_path(raw_link: str, abs_plan: str, root: str) -> Optional[str]:
+    cand_plan = os.path.normpath(os.path.join(os.path.dirname(abs_plan), raw_link))
+    if os.path.isfile(cand_plan):
+        return cand_plan
+    cand_root = _resolve_path(raw_link, root)
+    if os.path.isfile(cand_root):
+        return cand_root
+    return None
+
+
 def _resolve_plan_spec_path(
     plan_lines: Sequence[str], abs_plan: str, root: str, spec_path: Optional[str]
 ) -> Optional[str]:
     """Resolve spec path from explicit `--from-spec` or plan header `Spec:` link."""
     if spec_path:
         return _resolve_path(spec_path, root)
-    for line in plan_lines[:15]:
-        m_spec = re.search(r"Spec:\s*([^\s·]+)", line)
-        if m_spec:
-            cand = os.path.normpath(os.path.join(os.path.dirname(abs_plan), m_spec.group(1)))
-            if os.path.isfile(cand):
-                return cand
-    return None
+    raw_link = _extract_plan_spec_link(plan_lines)
+    return _resolve_plan_spec_link_path(raw_link, abs_plan, root) if raw_link else None
 
 
 # ------------------------------------------------------------------ symbol extraction
@@ -967,7 +983,39 @@ def _make_synthetic_task(file_path: str, idx: int = 1) -> tdq_team.Task:
     return t
 
 
-def _collect_cards_tasks(plan_path: Optional[str], files: Sequence[str], root: str) -> List[tdq_team.Task]:
+def _spec_target_files_for_cards(abs_spec: str) -> List[str]:
+    import doc_lint
+    out: List[str] = []
+    for c in parse_spec_contracts(abs_spec):
+        nf = _norm(c.get("file") or "")
+        if nf and "*" not in nf and "?" not in nf and nf not in out:
+            out.append(nf)
+    try:
+        with open(abs_spec, encoding="utf-8", errors="replace") as fh:
+            spec_lines = fh.read().splitlines()
+    except OSError:
+        return out
+    for _sid, title, ref_col in doc_lint.spec_1c_included_hints(spec_lines):
+        for cand in tdq_team._extract_paths(f"{title} {ref_col}", allow_bare=True):
+            nf = _norm(cand)
+            ext = os.path.splitext(nf)[1].lower()
+            if "*" not in nf and "?" not in nf and (ext == ".py" or ext in _NON_PY_EXTS) and nf not in out:
+                out.append(nf)
+    if not out:
+        for pat in _extract_spec_2b_patterns(spec_lines):
+            nf = _norm(pat)
+            ext = os.path.splitext(nf)[1].lower()
+            if "*" not in nf and "?" not in nf and _is_file_like(nf) and ext not in _DOC_EXTS and nf not in out:
+                out.append(nf)
+    return out
+
+
+def _collect_cards_tasks(
+    plan_path: Optional[str],
+    files: Sequence[str],
+    root: str,
+    spec_path: Optional[str] = None,
+) -> List[tdq_team.Task]:
     if plan_path:
         abs_plan = _resolve_path(plan_path, root)
         if not os.path.isfile(abs_plan):
@@ -980,7 +1028,14 @@ def _collect_cards_tasks(plan_path: Optional[str], files: Sequence[str], root: s
             raise ScaffoldError(f"Plan contains no tasks: {plan_path}")
     if files:
         return [_make_synthetic_task(f, idx) for idx, f in enumerate(files, start=1)]
-    raise ScaffoldError("Provide a plan path or --files to emit cards.")
+    if spec_path:
+        abs_spec = _resolve_path(spec_path, root)
+        if not os.path.isfile(abs_spec):
+            raise ScaffoldError(f"Spec file not found for --from-spec (§3c): {spec_path}")
+        inferred = _spec_target_files_for_cards(abs_spec)
+        if inferred:
+            return [_make_synthetic_task(f, idx) for idx, f in enumerate(inferred, start=1)]
+    raise ScaffoldError("Provide a plan path, --files, or --from-spec with target files to emit cards.")
 
 
 def emit_cards(
@@ -995,7 +1050,7 @@ def emit_cards(
 ) -> str:
     """Emit Per-Task Mini-Spec cards with verified anchors, §3b stubs, and §3c contracts."""
     root = _resolve_root_dir(plan_path, spec_path, root_dir)
-    tasks = _collect_cards_tasks(plan_path, files, root)
+    tasks = _collect_cards_tasks(plan_path, files, root, spec_path=spec_path)
     target_files = [f for t in tasks for f in t.vung_file]
     contracts, use_skills = _load_contracts_or_fail(spec_path, root, target_files, allow_empty_3c)
     hints_1c = _load_spec_1c_hints(spec_path, root)
@@ -1034,7 +1089,7 @@ def emit_pbt_only(
     root = _resolve_root_dir(plan_path, spec_path, root_dir)
     if spec_path and not os.path.isfile(_resolve_path(spec_path, root)):
         raise ScaffoldError(f"Spec file not found for --from-spec: {spec_path}")
-    tasks = _collect_cards_tasks(plan_path, files, root)
+    tasks = _collect_cards_tasks(plan_path, files, root, spec_path=spec_path)
     hints_1c = _load_spec_1c_hints(spec_path, root)
     property_ids = _load_spec_1c_property_ids(spec_path, root)
     out: List[str] = []
@@ -1933,24 +1988,137 @@ def check_spec_2b_covers_plan_cham(spec_path: str, plan_path: str) -> List[str]:
     return tdq_verify.check_spec_2b_covers_plan_cham(spec_path, plan_path)
 
 
+def _push_unique_errs(dst: List[str], src: Sequence[str]) -> None:
+    for msg in src:
+        if msg not in dst:
+            dst.append(msg)
+
+
+def _path_at_least_sdd2(path: str) -> bool:
+    ten = os.path.basename(path.replace("\\", "/"))
+    return bool(re.match(r"^\d{4}-\d{2}-\d{2}-\d{4}", ten)) and ten[:15] >= SDD2_MOC
+
+
+def _header_declares_investigate(lines: Sequence[str]) -> bool:
+    return any(
+        re.match(r"^#\s+(?:KHẢO\s+SÁT|INVESTIGATE)\b", ln.strip(), re.I)
+        or re.match(r"^(?:Loại|Work\s+kind)\s*:\s*investigate\b", ln.strip(), re.I)
+        for ln in lines[:15]
+    )
+
+
+def _header_declares_quick(lines: Sequence[str]) -> bool:
+    return any(
+        re.match(r"^#\s+QUICK\b", ln.strip(), re.I) or re.match(r"^Lane\s*:\s*quick\b", ln.strip(), re.I)
+        for ln in lines[:15]
+    )
+
+
+def _read_state_field(root: str, key: str) -> str:
+    sp = os.path.join(root, "docs", "tdq", "state.json")
+    if not os.path.isfile(sp):
+        return ""
+    try:
+        with open(sp, encoding="utf-8") as fh:
+            val = json.load(fh).get(key)
+        return val.strip().lower() if isinstance(val, str) else ""
+    except (OSError, ValueError):
+        return ""
+
+
+def _spec_has_2b_section(spec_path: str) -> bool:
+    try:
+        with open(spec_path, encoding="utf-8", errors="replace") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return False
+    fence: Optional[str] = None
+    for line in lines:
+        fence, toggled = tdq_team._update_fence(fence, line)
+        if not toggled and fence is None and re.match(r"^##\s+2b(?:$|[.\s])", line.strip(), re.I):
+            return True
+    return False
+
+
+def _extract_spec_2b_patterns(spec_lines: Sequence[str]) -> List[str]:
+    import tdq_verify
+    body: List[str] = []
+    fence: Optional[str] = None
+    in_2b = False
+    for ln in spec_lines:
+        fence, toggled = tdq_team._update_fence(fence, ln)
+        if toggled or fence is not None:
+            continue
+        s = ln.strip()
+        if s.startswith("## "):
+            if re.match(r"^##\s+2b(?:$|[.\s])", s, re.I):
+                in_2b = True
+                continue
+            if in_2b:
+                break
+        elif in_2b:
+            body.append(ln)
+    pats: List[str] = []
+    for ln in body:
+        s = ln.strip()
+        if s.startswith("|"):
+            cells = [c.strip() for c in s.strip("|").split("|")]
+            if len(cells) >= 2 and not cells[0].lstrip(":").startswith("--") and cells[0].lower() not in ("module", "mô-đun"):
+                pats.extend(tdq_team._extract_paths(cells[1], allow_bare=True))
+        elif s.startswith(("- ", "* ")):
+            pats.extend(tdq_team._extract_paths(s[2:], allow_bare=True))
+    return [exp for pat in pats for exp in tdq_verify._expand_brace_globs(pat, 256)]
+
+
+def _run_r15_for_check_all(abs_plan: str) -> List[str]:
+    import doc_lint
+    if hasattr(doc_lint, "_plan_sau_moc") and not doc_lint._plan_sau_moc(abs_plan):
+        return []
+    return list(doc_lint.r15_loi(doc_lint.Doc(abs_plan), check_dir=False))
+
+
 def check_all(
     plan_path: str, root_dir: Optional[str] = None, spec_path: Optional[str] = None
 ) -> Tuple[int, List[str]]:
-    """Run --verify-plan, --check-wave, and lint --pair in one pass."""
+    """Run --verify-plan, --check-wave, lint --pair, and all approve-plan gates in one pass."""
+    import tdq_verify
     root = _resolve_root_dir(plan_path, spec_path, root_dir)
     abs_plan = _resolve_path(plan_path, root)
     if not os.path.isfile(abs_plan):
         return 1, [f"Plan file not found: {plan_path}"]
     with open(abs_plan, encoding="utf-8") as fh:
-        plan_lines = fh.read().splitlines()
+        raw = fh.read()
+    plan_lines = raw.splitlines()
     v_rc, v_errs = verify_plan(plan_path, root_dir=root_dir, spec_path=spec_path)
     w_rc, w_errs = check_wave(plan_path, root_dir=root_dir)
-    errs = list(v_errs) + list(w_errs)
+    errs: List[str] = []
+    _push_unique_errs(errs, v_errs)
+    _push_unique_errs(errs, w_errs)
+    _ops_keys, _ops_sha, ops_errs = parse_protected_ops_section(raw)
+    _push_unique_errs(errs, ops_errs)
+    _push_unique_errs(errs, _run_r15_for_check_all(abs_plan))
+    is_inv = _header_declares_investigate(plan_lines) or _read_state_field(root, "work_kind") == "investigate"
+    is_quick = _header_declares_quick(plan_lines) or _read_state_field(root, "lane") == "quick"
+    plan_spec_link = _extract_plan_spec_link(plan_lines)
+    if plan_spec_link and not _resolve_plan_spec_link_path(plan_spec_link, abs_plan, root):
+        _push_unique_errs(errs, [f"Plan Spec: link target not found: {plan_spec_link}"])
     abs_spec = _resolve_plan_spec_path(plan_lines, abs_plan, root, spec_path)
+    is_sdd2 = _path_at_least_sdd2(abs_plan) or bool(abs_spec and _path_at_least_sdd2(abs_spec))
+    if is_sdd2 and not is_quick and not plan_spec_link:
+        _push_unique_errs(errs, [f"Plan {plan_path} (>= SDD2_MOC) is missing a `Spec:` link in its header."])
     if not abs_spec:
-        errs.append("--check-all requires --from-spec <spec> (or a Spec: link in plan) for lint --pair.")
-    elif os.path.isfile(abs_spec):
-        errs.extend(_run_pair_for_check_all(abs_spec, abs_plan))
+        _push_unique_errs(errs, ["--check-all requires --from-spec <spec> (or a Spec: link in plan) for lint --pair."])
+    elif not os.path.isfile(abs_spec):
+        _push_unique_errs(errs, [f"Spec file not found: {spec_path or abs_spec}"])
+    else:
+        _push_unique_errs(errs, _run_pair_for_check_all(abs_spec, abs_plan))
+        if not is_inv and (is_sdd2 or _spec_has_2b_section(abs_spec)):
+            _push_unique_errs(errs, check_spec_2b_covers_plan_cham(abs_spec, abs_plan))
+    if is_sdd2 and not is_inv and not is_quick and not tdq_verify.extract_plan_ledger_spec(raw)["entries"]:
+        _push_unique_errs(
+            errs,
+            [f"Plan {plan_path} (>= SDD2_MOC) has 0 verification entries (`Req: M<k>` + `Test:` or DoD `Q<n>`)."],
+        )
     _log(f"check_all -> errors={len(errs)}")
     return (0 if not errs and v_rc == 0 and w_rc == 0 else 1), errs
 

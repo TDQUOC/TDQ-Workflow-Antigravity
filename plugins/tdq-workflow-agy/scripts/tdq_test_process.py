@@ -37,7 +37,7 @@ def _private_environment(root):
     scratch = root / "tmp"
     for directory in (home, scratch, home / "roaming", home / "local"):
         directory.mkdir(parents=True, exist_ok=True)
-    return {
+    env = {
         "HOME": str(home), "USERPROFILE": str(home),
         "TMP": str(scratch), "TEMP": str(scratch), "TMPDIR": str(scratch),
         "APPDATA": str(home / "roaming"), "LOCALAPPDATA": str(home / "local"),
@@ -50,6 +50,25 @@ def _private_environment(root):
         "HOMEDRIVE": home.drive, "HOMEPATH": str(home)[len(home.drive):],
         "TDQ_KHOI_TAO_NEN": "0", "TDQ_KHONG_CHAM_MAY": "1",
     }
+    try:
+        real_home = Path.home()
+    except RuntimeError:
+        real_home = None
+    if real_home is not None:
+        for var_name, subdir in (("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")):
+            existing = os.environ.get(var_name, "").strip()
+            candidate = Path(existing) if existing else (real_home / subdir)
+            if candidate.is_dir():
+                env[var_name] = str(candidate)
+        archify_src = real_home / ".local" / "share" / "archify"
+        archify_dst = home / ".local" / "share" / "archify"
+        if archify_src.is_dir() and not archify_dst.exists():
+            try:
+                archify_dst.parent.mkdir(parents=True, exist_ok=True)
+                os.symlink(archify_src, archify_dst)
+            except OSError:
+                pass
+    return env
 
 
 def pytest_load_initial_conftests(early_config, parser, args):
@@ -569,10 +588,11 @@ class OwnedProcessJob:
             raise
 
     @staticmethod
-    def _cleanup(owner, child, *, run_token=None):
+    def _cleanup(owner, child):
         started = time.monotonic()
         deadline = started + 5
         complete = True
+        run_token = getattr(owner, "run_token", None) if owner is not None else None
         pre_pids: set[int] = set()
         if os.name != "nt" and run_token and child is not None:
             rows = _posix_ps_snapshot()
@@ -603,6 +623,7 @@ class OwnedProcessJob:
         try:
             if reason is None:
                 owner = _WindowsJob() if os.name == "nt" else _PosixGroup()
+                owner.run_token = run_token
                 self._active_run = {"token": run_token, "out": out_path, "err": err_path, "owner": owner}
                 child = self._launch(argv, owner, stdout, stderr, run_token=run_token)
                 exit_code, reason = self._wait(child)
@@ -612,7 +633,7 @@ class OwnedProcessJob:
             reason = "launch-error"
         finally:
             self._cleanup_deadline = time.monotonic() + 5
-            complete, cleanup_seconds = self._cleanup(owner, child, run_token=run_token)
+            complete, cleanup_seconds = self._cleanup(owner, child)
             self._active_run = None
         return {
             "exit_code": exit_code, "reason": reason,
@@ -678,7 +699,18 @@ class IsolatedJob(OwnedProcessJob):
         super().__enter__()
         try:
             self.env.update(_private_environment(self.root / "workers" / "controller"))
-            scripts = str(Path(__file__).resolve().parent)
+            scripts_dir = Path(__file__).resolve().parent
+            repo_scripts = (self.repo / "scripts").resolve()
+            if (
+                repo_scripts.is_dir()
+                and repo_scripts != scripts_dir
+                and (repo_scripts / "tdq_test_manifest.py").is_file()
+                and (scripts_dir / "tdq_test_manifest.py").is_file()
+                and (repo_scripts / "tdq_test_manifest.py").read_bytes()
+                == (scripts_dir / "tdq_test_manifest.py").read_bytes()
+            ):
+                scripts_dir = repo_scripts
+            scripts = str(scripts_dir)
             self.env["PYTHONPATH"] = scripts + os.pathsep + self.env.get("PYTHONPATH", "")
             self.env["TDQ_TEST_JOB_ROOT"] = str(self.root)
             return self

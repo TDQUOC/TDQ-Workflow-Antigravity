@@ -3269,7 +3269,7 @@ def _parse_1c_table_rows(sec_1c: list[str]) -> list[dict[str, Any]]:
             header_cells = [_clean_cell_title(c).lower() for c in cells]
             continue
         has_id_col = len(cells) >= 3 and (
-            (header_cells and header_cells[0] in ("id", "#", "mã", "ma"))
+            (header_cells and header_cells[0] in ("id", "#", "\u006d\u00e3", "ma"))
             or bool(re.match(r"^(?:M|B|Q)?\d+$", _clean_cell_title(cells[0]), re.IGNORECASE))
         )
         row_id = _clean_cell_title(cells[0]) if has_id_col else ""

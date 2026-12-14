@@ -26,6 +26,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from datetime import datetime
 from typing import Any, Mapping
 
@@ -276,12 +277,61 @@ def _eof_grace_seconds(env: Mapping[str, str] | None = None) -> float:
     return 5.0
 
 
-def _kill_process_group(proc: Any, sigkill_delay: float = 0.3) -> None:
-    """Terminate the child process group on POSIX or tree on Windows."""
-    pid = getattr(proc, "pid", None)
-    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+def _pgid_alive(pgid: int) -> bool:
+    if os.name == "nt" or pgid <= 1:
+        return False
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _assign_windows_job(proc: Any) -> int | None:
+    if os.name != "nt":
+        return None
+    handle = getattr(proc, "_handle", None)
+    if not handle:
+        return None
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        job = k32.CreateJobObjectW(None, None)
+        if not job:
+            return None
+        info = ctypes.create_string_buffer(144)
+        # JOBOBJECT_EXTENDED_LIMIT_INFORMATION.BasicLimitInformation.LimitFlags (offset 16) = KILL_ON_JOB_CLOSE (0x2000)
+        ctypes.c_uint32.from_buffer(info, 16).value = 0x2000
+        k32.SetInformationJobObject(job, 9, info, len(info))
+        if not k32.AssignProcessToJobObject(job, handle):
+            k32.CloseHandle(job)
+            return None
+        return int(job)
+    except (OSError, AttributeError, ValueError):
+        return None
+
+
+def _close_windows_job(job: int | None, terminate: bool = False) -> None:
+    if os.name != "nt" or not job:
         return
-    if sys.platform.startswith("win") or os.name == "nt":
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        if terminate:
+            k32.TerminateJobObject(job, 1)
+        k32.CloseHandle(job)
+    except (OSError, AttributeError):
+        pass
+
+
+def _kill_process_group(proc: Any, sigkill_delay: float = 0.5) -> None:
+    pid = getattr(proc, "pid", None)
+    if not isinstance(pid, int) or pid <= 0:
+        return
+    if os.name == "nt":
+        _close_windows_job(getattr(proc, "_tdq_win_job", None), terminate=True)
         try:
             subprocess.run(
                 ["taskkill", "/PID", str(pid), "/T", "/F"],
@@ -306,17 +356,22 @@ def _kill_process_group(proc: Any, sigkill_delay: float = 0.3) -> None:
             proc.terminate()
         except OSError:
             pass
-    try:
-        proc.wait(timeout=sigkill_delay)
-        return
-    except (subprocess.TimeoutExpired, OSError):
-        pass
+    deadline = time.monotonic() + max(0.05, sigkill_delay)
+    while time.monotonic() < deadline:
+        if proc.poll() is not None and not _pgid_alive(pid):
+            return
+        time.sleep(0.02)
     try:
         os.killpg(pid, signal.SIGKILL)
     except OSError:
         try:
             proc.kill()
         except OSError:
+            pass
+    if proc.poll() is None:
+        try:
+            proc.wait(timeout=0.5)
+        except (subprocess.TimeoutExpired, OSError):
             pass
 
 
@@ -508,6 +563,9 @@ def run_proxy(cmd: list[str], stdin: Any = None, stdout: Any = None) -> int:
     except OSError as exc:
         _log(f"failed to start target command: {exc}")
         return 1
+    win_job = _assign_windows_job(proc)
+    if win_job:
+        setattr(proc, "_tdq_win_job", win_job)
 
     pending: dict[tuple[str, Any], str] = {}
     lock = threading.Lock()
@@ -535,6 +593,9 @@ def run_proxy(cmd: list[str], stdin: Any = None, stdout: Any = None) -> int:
         watcher.join(timeout=0.5)
         _restore_signal_handlers(prev_signals)
     rc = _wait_child_bounded(proc, grace_s)
+    if os.name != "nt" and isinstance(getattr(proc, "pid", None), int) and _pgid_alive(proc.pid):
+        _kill_process_group(proc, sigkill_delay=0.3)
+    _close_windows_job(win_job, terminate=True)
     _log(f"proxy exiting rc={rc}")
     return int(rc)
 

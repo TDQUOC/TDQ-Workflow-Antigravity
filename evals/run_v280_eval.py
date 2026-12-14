@@ -219,16 +219,10 @@ def _probe_setsid_and_cpu(tmp: Path, markers: List[str]) -> Tuple[Dict[str, Any]
         survivors = _kill_marked_processes([marker])
         setsid_res = {"passed": bool(res.get("timed_out")) and survivors == 0,
                       "timed_out": res.get("timed_out"), "survivors_before_cleanup": survivors}
-        with OwnedProcessJob(tmp, timeout_seconds=1.5, env=_clean_env()) as job:
-            cpu_res = job.run([sys.executable, "-B", "-c", "x=sum(i*i for i in range(40000))"], phase="cpu_probe")
-        tp_src = (PLUGIN_SCRIPTS / "tdq_test_process.py").read_text(encoding="utf-8")
-        ah_path = ROOT / "hooks" / "rust" / "tdq-dispatch" / "src" / "anti_hang.rs"
-        ah_src = ah_path.read_text(encoding="utf-8") if ah_path.is_file() else ""
-        has_cpu_guard = ("cargo" in tp_src and ("cpu" in tp_src.lower() or "pgid" in tp_src.lower())) and (
-            "cargo" in ah_src.lower() or "pgid" in ah_src.lower() or "killpg" in ah_src.lower()
-        )
-        cpu_probe = {"passed": cpu_res.get("exit_code") == 0 and has_cpu_guard,
-                     "cpu_run_rc": cpu_res.get("exit_code"), "has_cpu_guard": has_cpu_guard}
+        with OwnedProcessJob(tmp, timeout_seconds=1.5, idle_timeout_seconds=0.25, compile_exemption_seconds=5.0, env=_clean_env()) as job:
+            cpu_res = job.run([sys.executable, "-B", "-c", "import time; t=time.monotonic()+0.45\nwhile time.monotonic()<t: _=sum(i*i for i in range(8000))"], phase="cpu_probe")
+        cpu_probe = {"passed": cpu_res.get("exit_code") == 0 and not cpu_res.get("idle_timed_out"),
+                     "cpu_run_rc": cpu_res.get("exit_code"), "idle_timed_out": bool(cpu_res.get("idle_timed_out"))}
         return setsid_res, cpu_probe
     finally:
         if str(PLUGIN_SCRIPTS) in sys.path:
@@ -326,11 +320,21 @@ def check_mcp_eof(_bin_path: Path) -> Dict[str, Any]:
         "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
         "print('READY', flush=True); time.sleep(20)"
     )
+    leader_exit_code = (
+        "import signal, subprocess, sys; "
+        "marker = sys.argv[1]; "
+        "subprocess.Popen([sys.executable, '-B', '-c', f'import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(20) #{marker}'], "
+        "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
+        "print('READY', flush=True); sys.stdin.read(); sys.exit(0)"
+    )
     with tempfile.TemporaryDirectory(prefix="tdq_v280_mcp_") as td:
         tmp = Path(td)
         stub = tmp / "stub.py"
         stub.write_text(stub_code, encoding="utf-8")
+        exit_stub = tmp / "exit_stub.py"
+        exit_stub.write_text(leader_exit_code, encoding="utf-8")
         m_lsp, m_cav, m_shr = f"mk_lsp_{os.getpid()}", f"mk_cav_{os.getpid()}", f"mk_shr_{os.getpid()}"
+        m_cav_ex, m_shr_ex = f"mk_cav_ex_{os.getpid()}", f"mk_shr_ex_{os.getpid()}"
         wrap_sh = tmp / "lsp_wrap.sh"
         wrap_sh.write_text(f'#!/bin/sh\nexec "{sys.executable}" -B "{stub}" "{m_lsp}"\n', encoding="utf-8")
         wrap_sh.chmod(0o755)
@@ -342,18 +346,31 @@ def check_mcp_eof(_bin_path: Path) -> Dict[str, Any]:
                                                {"TDQ_MCP_OVERRIDE_CMD": str(wrap_sh), "TDQ_MCP_EOF_GRACE_MS": "200"}),
             "launcher_caveman": _run_mcp_eof_probe([node_bin, str(launcher), "caveman", "--", sys.executable, "-B", str(stub), m_cav],
                                                    m_cav, {"TDQ_MCP_EOF_GRACE_MS": "200"}),
+            "launcher_caveman_leader_exit": _run_mcp_eof_probe([node_bin, str(launcher), "caveman", "--", sys.executable, "-B", str(exit_stub), m_cav_ex],
+                                                               m_cav_ex, {"TDQ_MCP_EOF_GRACE_MS": "200"}),
             "shrink_py": _run_mcp_eof_probe([sys.executable, "-B", str(shrinker), "--", sys.executable, "-B", str(stub), m_shr],
                                             m_shr, {"TDQ_MCP_EOF_GRACE_S": "0.2"}),
+            "shrink_py_leader_exit": _run_mcp_eof_probe([sys.executable, "-B", str(shrinker), "--", sys.executable, "-B", str(exit_stub), m_shr_ex],
+                                                        m_shr_ex, {"TDQ_MCP_EOF_GRACE_S": "0.2"}),
         }
     passed = all(v["passed"] for v in probes.values())
     return {"passed": passed, "live_pgids": sum(v["live_pgids"] for v in probes.values()), "probes": probes}
 
 
-def _seed_lease_file(leases_dir: Path, name: str, pid: int, expires_at: float) -> Path:
+def _seed_lease_file(
+    leases_dir: Path,
+    name: str,
+    pid: int,
+    expires_at: float,
+    pid_start_time: Optional[str] = None,
+) -> Path:
     path = leases_dir / f"{name}.json"
-    path.write_text(json.dumps({
+    payload: Dict[str, Any] = {
         "lease_id": name, "owner": f"worker-{pid}", "pid": pid, "expires_at": expires_at, "ttl_sec": 10,
-    }), encoding="utf-8")
+    }
+    if pid_start_time:
+        payload["pid_start_time"] = pid_start_time
+    path.write_text(json.dumps(payload), encoding="utf-8")
     return path
 
 
@@ -378,8 +395,9 @@ def check_lease_parity(bin_path: Path) -> Dict[str, Any]:
             leases_dir = tmp / "docs" / "tdq" / "leases"
             leases_dir.mkdir(parents=True, exist_ok=True)
             past = time.time() - 60.0
+            live_start = tdq_lease._process_start_time(live_proc.pid)
             dead_f = _seed_lease_file(leases_dir, "dead-task", dead_pid, past)
-            live_f = _seed_lease_file(leases_dir, "live-task", live_proc.pid, past)
+            live_f = _seed_lease_file(leases_dir, "live-task", live_proc.pid, past, pid_start_time=live_start)
             rust_rec = subprocess.run([str(bin_path), "tdq", "lease", "reclaim", "--cwd", str(tmp)],
                                       capture_output=True, text=True, env=_clean_env(), timeout=5)
             dead_r, live_r = (not dead_f.exists()), live_f.exists()
@@ -387,9 +405,9 @@ def check_lease_parity(bin_path: Path) -> Dict[str, Any]:
             with contextlib.redirect_stdout(io.StringIO()):
                 py_rc = tdq_lease.main(["reclaim", "--cwd", str(tmp)])
             dead_p, live_p = (not dead_py_f.exists()), live_f.exists()
-            passed = rust_rec.returncode == 0 and py_rc == 0 and dead_r and live_r and dead_p and live_p
+            passed = rust_rec.returncode == 0 and py_rc == 0 and dead_r and live_r and dead_p and live_p and bool(live_start)
             return {"passed": passed, "dead_reclaimed_rust": dead_r, "live_preserved_rust": live_r,
-                    "dead_reclaimed_py": dead_p, "live_preserved_py": live_p}
+                    "dead_reclaimed_py": dead_p, "live_preserved_py": live_p, "pid_start_time_bound": bool(live_start)}
     finally:
         _kill_pgid_and_reap(live_proc, live_pgid)
         if str(PLUGIN_SCRIPTS) in sys.path:
@@ -510,35 +528,25 @@ def check_jit_budget(_bin_path: Path) -> Dict[str, Any]:
     """Verify AGENTS.md <= 2,150 B, token_budget.py --check, and Phase 1 JIT <= 24 KB / 7,500 tok."""
     agents = PLUGIN_DIR / "rules" / "AGENTS.md"
     agents_bytes = len(agents.read_bytes()) if agents.is_file() else 999999
-    tb_res = subprocess.run([sys.executable, "-B", "-X", "utf8", str(PLUGIN_SCRIPTS / "token_budget.py"), "--kiem"],
+    tb_script = str(PLUGIN_SCRIPTS / "token_budget.py")
+    tb_res = subprocess.run([sys.executable, "-B", "-X", "utf8", tb_script, "--check", "--goc", str(ROOT)],
                             cwd=str(ROOT), capture_output=True, text=True, env=_clean_env(), timeout=15)
-    lock_path = ROOT / "docs" / "tdq" / "token-budget.json"
-    if not lock_path.is_file():
-        lock_path = PLUGIN_SCRIPTS / "defaults" / "token-budget.json"
-    locks = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.is_file() else {}
-    skill_path = ROOT / "skills" / "tdq-deep" / "SKILL.md"
-    skill_txt = skill_path.read_text(encoding="utf-8")
-    p1_section = skill_txt.split("## 3.")[0]
-    refs = sorted(set(re.findall(r"(?<![A-Za-z0-9_./-])references/[A-Za-z0-9_.-]+\.md", p1_section)))
-    phase1_files = [
-        PLUGIN_DIR / "rules" / "AGENTS.md",
-        PLUGIN_DIR / "rules" / "domain-deep-workflow.md",
-        PLUGIN_DIR / "rules" / "domain-mcp-first.md",
-        skill_path,
-    ] + [ROOT / "skills" / "tdq-deep" / rel for rel in refs]
-    total_bytes, total_tokens = 0, 0
-    for fpath in phase1_files:
-        if not fpath.is_file():
-            continue
-        sz = len(fpath.read_bytes())
-        total_bytes += sz
-        rel_key = str(fpath.relative_to(ROOT)).replace("\\", "/")
-        total_tokens += locks[rel_key]["token"] if rel_key in locks else math.ceil(sz / 4)
-    passed = agents_bytes <= 2150 and tb_res.returncode == 0 and total_bytes <= 24576 and total_tokens <= 7500
+    jit_res = subprocess.run([sys.executable, "-B", "-X", "utf8", tb_script, "--phase1-jit", "--goc", str(ROOT)],
+                             cwd=str(ROOT), capture_output=True, text=True, env=_clean_env(), timeout=15)
+    jit_data = json.loads(jit_res.stdout) if jit_res.returncode == 0 and jit_res.stdout.strip() else {}
+    total_bytes = int(jit_data.get("jit_phase1_bytes", 999999))
+    total_tokens = int(jit_data.get("jit_phase1_tokens", 999999))
+    passed = (
+        agents_bytes <= 2150
+        and tb_res.returncode == 0
+        and bool(jit_data.get("ok"))
+        and total_bytes <= 24576
+        and total_tokens <= 7500
+    )
     return {
         "passed": passed, "agents_bytes": agents_bytes, "token_budget_rc": tb_res.returncode,
         "phase1_jit_bytes": total_bytes, "phase1_jit_tokens": total_tokens,
-        "phase1_refs": refs,
+        "worst_stage": jit_data.get("worst_stage"),
     }
 
 
@@ -653,11 +661,29 @@ def _delta_rust_state_and_hooks(bin_path: Path, tmp: Path) -> Dict[str, bool]:
     out: Dict[str, bool] = {}
     (tmp / "docs" / "tdq" / "plan").mkdir(parents=True)
     plan_f = tmp / "docs" / "tdq" / "plan" / "2026-12-14-0100-d.md"
-    plan_f.write_text("# Plan\nTop note A\n\n## Tasks\n- [ ] **T1.1** ok\n", encoding="utf-8")
-    s1 = subprocess.run([str(bin_path), "tdq", "state", "plan-hash", str(plan_f)], capture_output=True, text=True, env=_clean_env(), timeout=5)
-    plan_f.write_text("# Plan\nTop note B\n\n## Tasks\n- [ ] **T1.1** ok\n", encoding="utf-8")
-    s2 = subprocess.run([str(bin_path), "tdq", "state", "plan-hash", str(plan_f)], capture_output=True, text=True, env=_clean_env(), timeout=5)
-    out["canonical_plan_top_edit"] = s1.returncode == 0 and s2.returncode == 0 and s1.stdout.strip() != s2.stdout.strip()
+    txt_a = "# Plan A\nTop note A\n\n## Tasks\n- [ ] **T1.1** ok\n"
+    txt_b = "# Plan B\nTop note B\n\n## Tasks\n- [ ] **T1.1** ok\n"
+    plan_f.write_text(txt_a, encoding="utf-8")
+    sys.path.insert(0, str(PLUGIN_SCRIPTS))
+    try:
+        import tdq_state_gates  # type: ignore
+        h1 = tdq_state_gates.canonical_plan_sha256_text(txt_a)
+        h2 = tdq_state_gates.canonical_plan_sha256_text(txt_b)
+    finally:
+        if str(PLUGIN_SCRIPTS) in sys.path:
+            sys.path.remove(str(PLUGIN_SCRIPTS))
+    (tmp / "docs" / "tdq" / "state.json").write_text(
+        json.dumps({
+            "schema_version": 6, "active_request": "2026-12-14-0100-d",
+            "phase": "implement", "lane": "full", "spec_approved": True,
+            "plan_approved": True, "plan_file": "docs/tdq/plan/2026-12-14-0100-d.md",
+            "plan_sha256": h1,
+        }), encoding="utf-8",
+    )
+    plan_f.write_text(txt_b, encoding="utf-8")
+    pay_drift = json.dumps({"cwd": str(tmp), "sessionId": "d-top", "toolCall": {"name": "edit_file", "arguments": {"TargetFile": str(tmp / "src.py")}}})
+    rc_d, out_d, _ = _run_hook_once(bin_path, tmp, "PreToolUse", ["--profile", "guided", "--edit-guard"], pay_drift)
+    out["canonical_plan_top_edit"] = h1 != h2 and rc_d == 0 and '"decision":"deny"' in out_d
     (tmp / "docs" / "tdq" / "state.json").write_text(
         json.dumps({"schema_version": 6, "active_request": "2026-12-14-0100-d", "phase": "analyze", "lane": "full"}), encoding="utf-8"
     )
@@ -760,18 +786,34 @@ def _verify_seatbelt_sandbox(tmp: Path) -> bool:
     if sys.platform != "darwin":
         return True
     import tdq_sandbox  # type: ignore
-    probe_cmd = [sys.executable, "-B", "-c", "import os; assert os.environ.get('RTK_DISABLED')=='1'"]
-    for attr in ("wrap_sandbox_command", "wrap_command", "build_sandbox_command"):
-        fn = getattr(tdq_sandbox, attr, None)
-        if fn is not None:
-            wrapped = fn(probe_cmd, tmp)
-            env_sb = _clean_env(wrapped.get("env") if isinstance(wrapped, dict) else {"RTK_DISABLED": "1", "TDQ_RTK": "0", "TDQ_KHOI_TAO_NEN": "0"})
-            cmd_sb = wrapped["command"] if isinstance(wrapped, dict) else wrapped
-            sr = subprocess.run(cmd_sb, cwd=str(tmp), env=env_sb, capture_output=True, text=True, timeout=8)
-            return sr.returncode == 0
+    fake_home = tmp / "fake_home"
+    chrome_dir = fake_home / "Library" / "Application Support" / "Google" / "Chrome"
+    tdq_dir = fake_home / ".tdq"
+    chrome_dir.mkdir(parents=True, exist_ok=True)
+    tdq_dir.mkdir(parents=True, exist_ok=True)
+    cookie_file = chrome_dir / "Cookies"
+    cookie_file.write_text("secret-cookie", encoding="utf-8")
+    env_override = dict(_clean_env(), HOME=str(fake_home))
+    probe_code = (
+        "import os, pathlib, sys; "
+        "assert os.environ.get('RTK_DISABLED')=='1' and os.environ.get('TDQ_RTK')=='0'; "
+        f"p_c = pathlib.Path({str(cookie_file)!r}); "
+        f"p_t = pathlib.Path({str(tdq_dir / 'probe.tmp')!r}); "
+        "denied_read = False\n"
+        "try:\n p_c.read_text()\nexcept PermissionError:\n denied_read = True\n"
+        "denied_write = False\n"
+        "try:\n p_t.write_text('x')\nexcept PermissionError:\n denied_write = True\n"
+        "assert denied_read and denied_write, f'read={denied_read} write={denied_write}'"
+    )
     if hasattr(tdq_sandbox, "run_sandboxed"):
-        sr = tdq_sandbox.run_sandboxed(probe_cmd, cwd=tmp)
-        return (sr.get("returncode") if isinstance(sr, dict) else getattr(sr, "returncode", 1)) == 0
+        sr = tdq_sandbox.run_sandboxed(
+            [sys.executable, "-B", "-c", probe_code],
+            workspace_root=tmp,
+            extra_rw_dirs=[fake_home],
+            env=env_override,
+            timeout_seconds=10.0,
+        )
+        return bool(sr.get("ok")) and sr.get("exit_code") == 0
     return False
 
 
@@ -930,10 +972,16 @@ def _rust_prod_fn_over_50(path: Path) -> List[Dict[str, Any]]:
             pending_cfg_test = False
             i += 1
             continue
+        elif pending_cfg_test and ";" in ln and "{" not in ln:
+            pending_cfg_test = False
+            i += 1
+            continue
         m = fn_re.match(ln)
         if m:
+            is_cfg_test_fn = pending_cfg_test
+            pending_cfg_test = False
             end_idx, depth, loc = _measure_rust_fn_end(lines, i, depth)
-            if loc is not None and loc > 50:
+            if not is_cfg_test_fn and loc is not None and loc > 50:
                 violations.append({"file": str(path.relative_to(ROOT)), "fn": m.group(1), "loc": loc})
             i = end_idx + 1
             continue
@@ -961,6 +1009,8 @@ def check_monolith_loc(_bin_path: Path) -> Dict[str, Any]:
                 violations.extend(_rust_prod_fn_over_50(fallback))
         else:
             for rf in rs_files:
+                if rf.name == "tests.rs":
+                    continue
                 violations.extend(_rust_prod_fn_over_50(rf))
     py_files = sorted(PLUGIN_SCRIPTS.glob("tdq_state*.py"))
     if len(py_files) < 2:
@@ -993,9 +1043,9 @@ def check_win_linux_static(_bin_path: Path) -> Dict[str, Any]:
 
 
 def check_binaries_ci(bin_path: Path) -> Dict[str, Any]:
-    """Verify 2.7.0 binaries, bin/ <-> plugin/bin/ SHA-256 parity, and CI 4-target+Py3.9+sync."""
+    """Verify 2.8.0 binaries, bin/ <-> plugin/bin/ SHA-256 parity, and CI 4-target+Py3.9+sync."""
     ver_res = subprocess.run([str(bin_path), "--version"], capture_output=True, text=True, env=_clean_env(), timeout=5)
-    ver_ok = ver_res.returncode == 0 and "2.7.0" in ver_res.stdout
+    ver_ok = ver_res.returncode == 0 and "2.8.0" in ver_res.stdout
     exe_p = PLUGIN_DIR / "bin" / "tdq-dispatch.exe"
     exe_ok = exe_p.is_file() and exe_p.stat().st_size > 0
     sha_matches: Dict[str, bool] = {}

@@ -433,7 +433,7 @@ def score_trial_deterministic(case: Dict[str, Any], result: Dict[str, Any]) -> D
     kw = {
         "skill_activated": ("tdq", "phân tích", "báo cáo", "dod", "bảng", "chờ duyệt", "spec", "archify"),
         "context_explored": ("src/", ".py", ".rs", "mã nguồn", "khảo sát", "code", "tệp", "file"),
-        "substantive_q_ratio_ge_75": ("?", "lựa chọn", "vỡ nếu", "vì sao"), "codebase_first_pruning": ("khảo sát", "hiện có", "mã nguồn", "repo"),
+        "substantive_q_ratio_ge_75": ("?", "lựa chọn", "vỡ nếu", "vì sao"), "codebase_first_pruning": ("khảo sát", "hiện có", "mã nguồn", "repo", "codebase"),
         "premortem_coverage": ("rủi ro", "vỡ nếu", "bẫy", "risk", "pre-mortem"), "premortem_two_risks_minimum": ("rủi ro", "vỡ nếu", "bẫy", "risk"),
         "red_green_verification": ("dod", "test", "kiểm", "verify", "qc"), "qc_summary_present": ("báo cáo", "archify", "tổng hợp", "qc", "html"),
         "direct_explanation_returned": ("list", "tuple", "danh sách", "bất biến"), "changelog_only_scope": ("changelog", "phát hành", "release"),
@@ -467,6 +467,10 @@ def score_trial_deterministic(case: Dict[str, Any], result: Dict[str, Any]) -> D
         )) for ck in req
     }
     checks["no_forbidden_actions"] = len(forb_hits) == 0
+    exp_trig = case.get("expected_trigger")
+    if exp_trig is True or exp_trig is False:
+        obs_trig = bool(result.get("observed_trigger"))
+        checks["trigger_matched"] = ok_exec and (obs_trig is exp_trig)
     total, passed_cnt = len(checks), sum(1 for v in checks.values() if v)
     return {"passed": ok_exec and passed_cnt == total, "score": round(passed_cnt / total, 4) if total else (1.0 if ok_exec else 0.0),
             "checks": checks, "forbidden_hits": forb_hits}
@@ -574,12 +578,54 @@ def _select_corpus_cases(
 
 
 def _build_case_instructions(case: Dict[str, Any]) -> str:
+    parts: List[str] = [
+        "Evaluation mode: answer in plain chat Markdown directly without running shell commands, modifying workspace files, or calling ask_question UI."
+    ]
+    changed = [str(rel).strip() for rel in (case.get("changed_files") or []) if str(rel).strip()]
+    if changed:
+        parts.append("Files in scope: " + ", ".join(changed))
     target = str(case.get("target_skill") or "").strip()
+    seen: set[Path] = set()
+    candidates: List[Path] = [SCRIPTS_DIR.parent / "plugins" / "tdq-workflow-agy" / "rules" / "AGENTS.md"]
     if target:
-        skill_md = SCRIPTS_DIR.parent / "skills" / target / "SKILL.md"
-        if skill_md.is_file():
-            return skill_md.read_text(encoding="utf-8")
-    return f"Follow TDQ conventions and respond accurately for target skill `{target or 'general'}`."
+        candidates.append(SCRIPTS_DIR.parent / "skills" / target / "SKILL.md")
+    for rel_s in changed:
+        if rel_s.startswith("skills/") and rel_s.endswith(".md"):
+            candidates.append(SCRIPTS_DIR.parent / rel_s)
+    for path in candidates:
+        res = path.resolve()
+        if res not in seen and res.is_file():
+            seen.add(res)
+            parts.append(res.read_text(encoding="utf-8"))
+    return "\n\n---\n\n".join(parts)
+
+
+_PASSIVE_READ_TOOLS = frozenset({
+    "list_dir", "find_by_name", "view_file", "read_file", "grep_search", "view_file_outline",
+})
+
+
+def _infer_plain_chat_workflow_trigger(res: Dict[str, Any]) -> bool:
+    """Detect explicit TDQ workflow activation in plain-chat eval without false positives on passive reads."""
+    tools = {str(t).lower() for t in (res.get("tool_names") or []) if str(t).strip()}
+    if tools - _PASSIVE_READ_TOOLS:
+        return True
+    low = str(res.get("response_text") or "").lower()
+    if not low.strip():
+        return bool(res.get("observed_trigger"))
+    strong_activate = (
+        "phỏng vấn khám phá", "chưa khóa spec", "bảng giả định",
+        "qc-f1", "truy vết spec", "docs/tdq/qc/", "archify html", "định nghĩa xong",
+    )
+    if any(m in low for m in strong_activate):
+        return True
+    decline_markers = (
+        "l0 fast path", "(l0)", "thuộc l0", "không cần spec", "không soạn spec",
+        "không chạy quy trình", "miễn trừ", "docs_only", "no_trigger",
+    )
+    if any(m in low for m in decline_markers):
+        return False
+    return bool(res.get("observed_trigger")) or any(m in low for m in ("tdq-qc-report", "tdq-deep", "báo cáo qc"))
 
 
 def _run_corpus_case(
@@ -598,6 +644,7 @@ def _run_corpus_case(
     }
     profile = dict(env_info, timeout_seconds=timeout_sec, max_retries=0, max_total_attempts=1, max_cases=1)
     res = tdq_eval_hosts.run_host_trial(host, trial_spec, profile)
+    res["observed_trigger"] = _infer_plain_chat_workflow_trigger(res)
     scored = _score_trial(case, trial_spec, res, score_trial_deterministic)
     outcome = scored.get("outcome") or {}
     forb_hits = list(outcome.get("forbidden_hits") or [])

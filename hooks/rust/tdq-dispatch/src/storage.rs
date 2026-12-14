@@ -271,11 +271,25 @@ fn flush_qc_round_buf(
 /// Canonical plan SHA-256 normalizing checkbox states (`[.]`) and stripping safe trailing `## QC vòng <N>` blocks.
 /// Hashes from line 1 (index 0) so top-of-file edits cannot escape integrity checks.
 pub fn canonical_plan_sha256_str(raw: &str) -> String {
+    canonical_plan_sha256_slice(raw, false)
+}
+
+/// Legacy v2.7.0 plan SHA-256 hashing from the first `## ` heading (compatibility only).
+pub fn canonical_plan_sha256_v1_str(raw: &str) -> String {
+    canonical_plan_sha256_slice(raw, true)
+}
+
+fn canonical_plan_sha256_slice(raw: &str, legacy_skip_top: bool) -> String {
     let norm = raw.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = norm.lines().collect();
+    let start = if legacy_skip_top {
+        lines.iter().position(|l| l.starts_with("## ")).unwrap_or(0)
+    } else {
+        0
+    };
     let (mut kept, mut qc_buf, mut non_qc_ids) = (Vec::new(), Vec::new(), Vec::new());
     let (mut fence, mut in_qc, mut seen_main_task) = (None, false, false);
-    for &line in &lines {
+    for &line in &lines[start..] {
         let (next_fence, in_fence) = step_fence_state(fence, line);
         let toggled = next_fence != fence;
         fence = next_fence;
@@ -301,6 +315,22 @@ pub fn canonical_plan_sha256_str(raw: &str) -> String {
     flush_qc_round_buf(&mut qc_buf, &non_qc_ids, &mut kept);
     let canonical = collapse_canonical_lines(kept);
     format!("{:x}", Sha256::digest(canonical.as_bytes()))
+}
+
+/// Match plan text against stored `plan_sha256`, allowing legacy v1 only for pre-v2.8.0 descriptors.
+pub fn plan_text_matches_stored_sha(
+    raw: &str,
+    stored_sha: &str,
+    plan_descriptor: Option<&Value>,
+) -> bool {
+    if canonical_plan_sha256_str(raw) == stored_sha {
+        return true;
+    }
+    let hash_ver = plan_descriptor
+        .and_then(|d| d.get("canonical_hash_version"))
+        .and_then(Value::as_i64)
+        .unwrap_or(1);
+    hash_ver < 2 && canonical_plan_sha256_v1_str(raw) == stored_sha
 }
 
 /// Compute `canonical_plan_sha256_str` from a plan file on disk.
@@ -352,8 +382,8 @@ pub fn is_plan_drifted(state: &TdqState, workspace_root: Option<&Path>) -> bool 
         return false;
     };
     let path = resolve_state_doc_path(root, rel);
-    canonical_plan_sha256(&path)
-        .map(|actual| actual != sha)
+    fs::read_to_string(&path)
+        .map(|txt| !plan_text_matches_stored_sha(&txt, sha, state.plan_descriptor.as_ref()))
         .unwrap_or(true)
 }
 
@@ -476,11 +506,7 @@ pub fn pending_reminders_path(workspace_root: &Path, sid: &str) -> PathBuf {
 }
 
 /// Return ISO timestamp seconds string from Unix epoch without external crates.
-pub fn now_iso_utc() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
+pub fn epoch_secs_to_iso_utc(secs: u64) -> String {
     let days = (secs / 86_400) as i64;
     let rem = secs % 86_400;
     let (y, m, d) = civil_from_days(days);
@@ -493,6 +519,14 @@ pub fn now_iso_utc() -> String {
         (rem % 3_600) / 60,
         rem % 60
     )
+}
+
+pub fn now_iso_utc() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    epoch_secs_to_iso_utc(secs)
 }
 
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
@@ -2691,11 +2725,11 @@ pub fn verify_ledger_against_state_and_plan(
     }
     let plan_path = resolve_plan_within_cwd(workspace_root, state)
         .ok_or_else(|| "Approved plan_file is missing or outside workspace.".to_string())?;
-    if canonical_plan_sha256(&plan_path).map_err(|e| e.to_string())? != st_sha {
+    let plan_text = fs::read_to_string(&plan_path).map_err(|e| e.to_string())?;
+    if !plan_text_matches_stored_sha(&plan_text, st_sha, state.plan_descriptor.as_ref()) {
         return Err("Approved plan_file drifted from canonical plan_sha256; re-approve plan.".to_string());
     }
     verify_ledger_core_hash(state, slug, ledger)?;
-    let plan_text = fs::read_to_string(&plan_path).map_err(|e| e.to_string())?;
     let (_allowed, exp_entries) = extract_plan_ledger_spec(&plan_text);
     for entry in &ledger.entries {
         if entry.test_cmd.is_empty() || sha256_hex_str(&entry.test_cmd) != entry.cmd_sha256 {
@@ -2736,19 +2770,40 @@ pub fn read_plan_allowed_files_for_guard(workspace_root: &Path, state: &TdqState
     Ok(None)
 }
 
+/// Return true when `raw_ref` is empty, null, a flag, or a self-HEAD alias (`HEAD`, `@`, `HEAD~0`, `@{0}`, `HEAD@{0}`, `HEAD^{}`).
+pub fn is_disallowed_self_head_ref(raw_ref: &str) -> bool {
+    static SELF_HEAD_RE: OnceLock<Regex> = OnceLock::new();
+    let trimmed = raw_ref.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("null") || trimmed.starts_with('-') {
+        return true;
+    }
+    let re = SELF_HEAD_RE.get_or_init(|| {
+        Regex::new(r"(?i)^(?:HEAD|@)(?:(?:~|\^)0+|\{0\}|@\{0\}|\^\{\})?$").expect("self head regex")
+    });
+    re.is_match(trimmed)
+}
+
 /// Run `git -C <cwd> <args>` returning exit code and non-empty stripped stdout lines.
 pub fn git_cmd_lines(cwd: &Path, args: &[&str]) -> (i32, Vec<String>) {
-    let Ok(out) = Command::new("git").arg("-C").arg(cwd).args(args).output() else {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(cwd).args(args);
+    let Ok(out) = crate::anti_hang::run_command_with_timeout_pgid(
+        cmd,
+        Duration::from_secs(15),
+        Duration::from_millis(crate::anti_hang::DEFAULT_KILL_GRACE_MS),
+    ) else {
         return (1, Vec::new());
     };
-    let rc = out.status.code().unwrap_or(1);
+    if out.timed_out {
+        return (crate::anti_hang::EXIT_STDIN_TIMEOUT, Vec::new());
+    }
     let lines = String::from_utf8_lossy(&out.stdout)
         .lines()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .collect();
-    (rc, lines)
+    (out.exit_code, lines)
 }
 
 /// Read current `git rev-parse HEAD` commit SHA or empty string outside git.
@@ -2760,12 +2815,7 @@ pub fn read_git_head(cwd: &Path) -> String {
 /// Return true when `raw_ref` is a concrete non-HEAD commit ref resolvable in git repo `cwd`.
 pub fn is_valid_git_commit_ref(cwd: &Path, raw_ref: &str) -> bool {
     let trimmed = raw_ref.trim();
-    if trimmed.is_empty()
-        || trimmed.eq_ignore_ascii_case("null")
-        || trimmed.eq_ignore_ascii_case("HEAD")
-        || trimmed == "@"
-        || trimmed.starts_with('-')
-    {
+    if is_disallowed_self_head_ref(trimmed) {
         return false;
     }
     let spec = format!("{}^{{commit}}", trimmed);

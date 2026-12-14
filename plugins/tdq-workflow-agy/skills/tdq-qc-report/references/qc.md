@@ -22,12 +22,13 @@ tdq state get muc_qc
 | `ultra` | CÓ | CÓ (trọn suite) | CÓ (<60s) | CÓ | CÓ | <!-- i18n-allow -->
 
 - `ultra`: `tdq-qc-tester` runs up to `qc.ultra_max_subagents` parallel shards per `tdq-config.json` (default `5`; `0`/`"unlimited"` = unbounded) plus read-only `tdq-reviewer` Red-Team audit.
+- **Adaptive QC risk-tiering:** Match QC depth to blast radius (`lite` for leaf/doc-only fixes, `full` for standard multi-file features, `ultra` for core hooks, state machine, security, auth, concurrency, or sandbox changes).
 - **Swarm QC:** Keep QC and Red-Team roles on `inherit` (per `swarm.role_models`), verify all writer branches are landed and `tdq team sweep --clean` ran before `phase=qc`, and close opted-in Swarm sessions cleanly after `report` with 1 quiet `[done]` post (no `@`).
 
 ## Execution steps & What to run
 
 1. Run **one fresh CLI or script check per DoD line (`Q1..Qn`)** plus universal gates `QC-F1..F5` and active domain profile(s). Follow the **5-step Fresh Evidence Gate**: identify the exact claim, run a fresh check after final edits, inspect exit code and output, cite fresh counts, and record risk.
-   - `QC-F1`: Run `tdq finish --pre-qc` first, then `tdq test tron-bo` (`lite`: `tdq test vung-cham`) and `tdq test smoke-e2e --changed` (`< 60s` on `full`/`ultra`; run `vung-cham` per fix round and `tron-bo` + `smoke-e2e --changed` after final fix), plus `py -3 -B -X utf8 scripts/tdq_meta_gate.py`, `cargo test --locked` when Rust changed, `agy plugin validate --strict`, and confirm `0 .pyc`.
+   - `QC-F1`: Run `tdq finish --pre-qc` first, then `tdq test tron-bo` (`lite`: `tdq test vung-cham`) and `tdq test smoke-e2e --changed` (`< 60s` on `full`/`ultra`; run `vung-cham` per fix round and `tron-bo` + `smoke-e2e --changed` after final fix), plus `python3 -B -X utf8 scripts/tdq_meta_gate.py` (Windows: `py -3`), `cargo test --locked` when Rust changed, `agy plugin validate --strict`, and confirm `0 .pyc`.
    - `QC-F2`: Touched-area regression for every `Chạm:` module (`KHÔNG CÓ TEST: <node>` if uncovered — never count as PASS). <!-- i18n-allow -->
    - `QC-F3`: Verify every architectural constraint line in Spec `§5` holds against final diff. **Archify Master Coverage Gate:** whenever core modules, CLI, hooks, rules, skills, or workflow stages changed, verify `tdq archify status` reports `status=current` with `0` `spine_errors` and `0` `coverage_gaps` (`master_pipeline_flow` as `root_flows[0]`).
    - `QC-F4`: Clean Code & Log audit (`<= 50` LOC/fn, shallow nesting, fail-closed checks, `TDQ_LOG=1/0` stderr vs pure JSON stdout, zero `ANTI-1/2/5/6`, Skill contract `Kiểm` & `Ra` checks). Without source edits: `KHÔNG ÁP DỤNG — không sửa file code`. <!-- i18n-allow -->

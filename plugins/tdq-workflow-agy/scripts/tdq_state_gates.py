@@ -12,6 +12,7 @@ from typing import Any
 
 from tdq_state_io import (
     _atomic_write,
+    _facade_attr,
     _fail,
     _info,
     _read_git_head,
@@ -137,17 +138,17 @@ def _flush_qc_round_buf(
     qc_buf.clear()
 
 
-def canonical_plan_sha256_text(raw: str) -> str:
-    """Hash canonical plan text from line 1 (index 0) so top-of-file edits are covered."""
+def _canonical_plan_sha256_slice(raw: str, *, legacy_skip_top: bool) -> str:
     norm = raw.replace("\r\n", "\n").replace("\r", "\n")
     if not norm:
         return hashlib.sha256(b"").hexdigest()
     lines = (norm[:-1] if norm.endswith("\n") else norm).split("\n")
+    start = next((i for i, l in enumerate(lines) if l.startswith("## ")), 0) if legacy_skip_top else 0
     kept: list[tuple[str, bool]] = []
     qc_buf: list[tuple[str, bool, str | None]] = []
     non_qc_ids: list[str] = []
     fence, in_qc, seen_main_task = None, False, False
-    for line in lines:
+    for line in lines[start:]:
         next_fence, in_fence = _step_fence(fence, line)
         plain = not (in_fence or next_fence != fence)
         fence = next_fence
@@ -167,6 +168,19 @@ def canonical_plan_sha256_text(raw: str) -> str:
         kept.append((body, not plain))
     _flush_qc_round_buf(qc_buf, non_qc_ids, kept)
     return hashlib.sha256(_collapse_canonical_lines(kept).encode("utf-8")).hexdigest()
+
+
+def canonical_plan_sha256_text(raw: str) -> str:
+    """Hash canonical plan text from line 1 (index 0) so top-of-file edits are covered."""
+    return _canonical_plan_sha256_slice(raw, legacy_skip_top=False)
+
+
+def plan_text_matches_stored_sha(raw: str, stored_sha: str, descriptor: Any = None) -> bool:
+    """Match plan text against stored SHA, allowing legacy v1 only for pre-v2.8.0 descriptors."""
+    if canonical_plan_sha256_text(raw) == stored_sha:
+        return True
+    ver = descriptor.get("canonical_hash_version", 1) if isinstance(descriptor, dict) else 1
+    return int(ver or 1) < 2 and _canonical_plan_sha256_slice(raw, legacy_skip_top=True) == stored_sha
 
 
 def canonical_plan_sha256(path: str) -> str:
@@ -198,7 +212,8 @@ def plan_drifted(cwd: str, state: dict[str, Any] | None) -> bool:
         return False
     path = rel if os.path.isabs(rel) else os.path.join(cwd, rel)
     try:
-        return canonical_plan_sha256(path) != sha
+        with open(path, encoding="utf-8") as f:
+            return not plan_text_matches_stored_sha(f.read(), sha, state.get("plan_descriptor"))
     except OSError:
         return True
 
@@ -480,7 +495,7 @@ def _chan_brief_interview_gate(
             text = fh.read()
     except OSError:
         _refuse_gate(f"{gate_name} refused: Cannot read Brief file: {brief_rel}.")
-    doc_lint = _import_doc_lint()
+    doc_lint = _facade_attr("_import_doc_lint", _import_doc_lint)()
     if doc_lint is None:
         _refuse_gate(f"{gate_name} refused: doc_lint module unavailable to enforce R21 Brief gate.")
     errs = doc_lint.r21_loi(text.splitlines(), brief_rel, enforce_always=True)
@@ -713,7 +728,7 @@ def _kiem_r15_plan(cwd: str, plan_path: str | None, lane: str | None) -> None:
     path = plan_path if os.path.isabs(plan_path) else os.path.join(cwd, plan_path)
     if not os.path.isfile(path):
         return
-    doc_lint = _import_doc_lint()
+    doc_lint = _facade_attr("_import_doc_lint", _import_doc_lint)()
     if doc_lint is None:
         return
     if hasattr(doc_lint, "_plan_sau_moc") and not doc_lint._plan_sau_moc(path):
@@ -745,7 +760,7 @@ def _sdd2_approve_spec_lint_gate(
     spec_path = rel if os.path.isabs(rel) else os.path.join(cwd, rel)
     if not os.path.isfile(spec_path):
         return
-    doc_lint = _import_doc_lint()
+    doc_lint = _facade_attr("_import_doc_lint", _import_doc_lint)()
     if doc_lint is None:
         _refuse_gate("approve spec refused: doc_lint unavailable for SDD 2.0 full spec lint.")
     errs = list(doc_lint.lint_file(spec_path))

@@ -1,0 +1,1280 @@
+{
+  "schema": "tdq-audit-bench/v1",
+  "commit": "fef3b905",
+  "binary": "plugins/tdq-workflow-agy/bin/tdq-dispatch-darwin-arm64",
+  "binary_bytes": 3831360,
+  "platform": "darwin",
+  "machine": "arm64",
+  "n_runs": 20,
+  "methodology": {
+    "isolated-cold": "6/15 stateful workspace/hook commands (use_isolated_cold_ws=True): n=20 sequential subprocesses each against a freshly built temporary SDD 2.0 directory (uncached state/spec/plan/runtime inodes) with no prior warmup; first_run_ms records iteration 0.",
+    "no-warmup": "9/15 read-only repo-level / fallback commands (use_isolated_cold_ws=False): n=20 sequential fresh subprocesses executed before any warmup loop against the shared repo; first_run_ms captures the first uncached invocation while iterations 2..n benefit from OS file/page cache.",
+    "warm": "3 discarded warmup invocations followed by n=20 sequential runs in the warmed directory.",
+    "os_note": "Unprivileged macOS cannot purge kernel VM page cache across repeated invocations of the 3.83 MB binary without root; isolated-cold vs no-warmup are explicitly labeled per benchmark entry.",
+    "state_show_note": "`tdq state show` does not exist in state_cmd.rs (observed rc=2); `tdq state get` is the read command benchmarked here."
+  },
+  "warm_deny_streak_analysis": {
+    "cold_med_ms": 3.375,
+    "warm_med_ms": 2.991,
+    "warm_p95_ms": 3.523,
+    "warm_max_ms": 4.484,
+    "warm_vs_cold_med_ratio": 0.89,
+    "warm_early_half_med_ms": 2.925,
+    "warm_late_half_med_ms": 3.139,
+    "cause": "Repeated denies in the same workspace trigger deny_with_block -> append_turn_row (storage.rs:925-928) writing turns-<sid>.jsonl under sidecar lock and accumulating .tdq-runtime files, whereas allow skips append_turn_row."
+  },
+  "cold": {
+    "state_get": {
+      "measurement_mode": "isolated-cold",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 2.741,
+      "med_ms": 2.928,
+      "p95_ms": 3.283,
+      "max_ms": 3.336,
+      "mean_ms": 2.978,
+      "first_run_ms": 3.28,
+      "samples_ms": [
+        3.28,
+        3.217,
+        3.336,
+        2.925,
+        3.064,
+        2.897,
+        2.787,
+        2.866,
+        3.068,
+        2.932,
+        2.893,
+        2.94,
+        3.196,
+        2.741,
+        2.877,
+        2.832,
+        3.083,
+        2.827,
+        2.814,
+        2.978
+      ]
+    },
+    "state_next": {
+      "measurement_mode": "isolated-cold",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 2.992,
+      "med_ms": 3.209,
+      "p95_ms": 3.544,
+      "max_ms": 3.57,
+      "mean_ms": 3.229,
+      "first_run_ms": 3.156,
+      "samples_ms": [
+        3.156,
+        3.093,
+        3.069,
+        3.157,
+        3.471,
+        3.217,
+        3.212,
+        3.376,
+        3.164,
+        3.02,
+        2.992,
+        3.299,
+        3.241,
+        3.117,
+        3.57,
+        3.157,
+        3.298,
+        3.225,
+        3.206,
+        3.542
+      ]
+    },
+    "state_next_brief": {
+      "measurement_mode": "isolated-cold",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 2.626,
+      "med_ms": 2.888,
+      "p95_ms": 3.293,
+      "max_ms": 3.324,
+      "mean_ms": 2.941,
+      "first_run_ms": 3.291,
+      "samples_ms": [
+        3.291,
+        3.049,
+        2.874,
+        2.626,
+        3.324,
+        2.882,
+        2.902,
+        3.077,
+        2.941,
+        2.895,
+        2.996,
+        2.872,
+        2.86,
+        2.908,
+        2.858,
+        2.844,
+        2.854,
+        3.192,
+        2.8,
+        2.785
+      ]
+    },
+    "lint_spec_real": {
+      "measurement_mode": "no-warmup",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 12.672,
+      "med_ms": 13.38,
+      "p95_ms": 13.647,
+      "max_ms": 13.911,
+      "mean_ms": 13.338,
+      "first_run_ms": 13.389,
+      "samples_ms": [
+        13.389,
+        13.212,
+        13.371,
+        12.933,
+        13.624,
+        13.349,
+        13.47,
+        13.458,
+        13.085,
+        13.911,
+        13.633,
+        13.333,
+        13.235,
+        13.316,
+        13.412,
+        13.411,
+        13.46,
+        13.036,
+        13.446,
+        12.672
+      ]
+    },
+    "lint_plan_real": {
+      "measurement_mode": "no-warmup",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 14.04,
+      "med_ms": 14.434,
+      "p95_ms": 14.795,
+      "max_ms": 14.795,
+      "mean_ms": 14.458,
+      "first_run_ms": 14.335,
+      "samples_ms": [
+        14.335,
+        14.299,
+        14.269,
+        14.795,
+        14.425,
+        14.707,
+        14.652,
+        14.04,
+        14.696,
+        14.225,
+        14.389,
+        14.623,
+        14.493,
+        14.443,
+        14.795,
+        14.507,
+        14.307,
+        14.546,
+        14.265,
+        14.347
+      ]
+    },
+    "plan_check_all_real": {
+      "measurement_mode": "no-warmup",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 13.003,
+      "med_ms": 13.319,
+      "p95_ms": 13.736,
+      "max_ms": 13.839,
+      "mean_ms": 13.334,
+      "first_run_ms": 13.454,
+      "samples_ms": [
+        13.454,
+        13.384,
+        13.286,
+        13.839,
+        13.283,
+        13.549,
+        13.731,
+        13.133,
+        13.392,
+        13.064,
+        13.003,
+        13.094,
+        13.418,
+        13.563,
+        13.644,
+        13.204,
+        13.051,
+        13.045,
+        13.353,
+        13.194
+      ]
+    },
+    "pre_tool_use_read_docs": {
+      "measurement_mode": "isolated-cold",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 2.891,
+      "med_ms": 3.208,
+      "p95_ms": 3.464,
+      "max_ms": 3.599,
+      "mean_ms": 3.211,
+      "first_run_ms": 3.222,
+      "samples_ms": [
+        3.222,
+        3.26,
+        3.069,
+        3.284,
+        3.079,
+        3.013,
+        3.309,
+        3.142,
+        3.194,
+        3.347,
+        3.599,
+        3.457,
+        3.334,
+        3.191,
+        2.891,
+        3.272,
+        3.222,
+        3.051,
+        3.184,
+        3.105
+      ]
+    },
+    "pre_tool_use_edit_docs_allow": {
+      "measurement_mode": "isolated-cold",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 3.146,
+      "med_ms": 3.362,
+      "p95_ms": 3.672,
+      "max_ms": 3.759,
+      "mean_ms": 3.384,
+      "first_run_ms": 3.146,
+      "samples_ms": [
+        3.146,
+        3.38,
+        3.668,
+        3.43,
+        3.429,
+        3.264,
+        3.268,
+        3.463,
+        3.535,
+        3.221,
+        3.428,
+        3.192,
+        3.344,
+        3.651,
+        3.424,
+        3.275,
+        3.307,
+        3.2,
+        3.301,
+        3.759
+      ]
+    },
+    "pre_tool_use_edit_outside_cham_deny": {
+      "measurement_mode": "isolated-cold",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 3.131,
+      "med_ms": 3.375,
+      "p95_ms": 3.705,
+      "max_ms": 3.707,
+      "mean_ms": 3.388,
+      "first_run_ms": 3.189,
+      "samples_ms": [
+        3.189,
+        3.456,
+        3.177,
+        3.374,
+        3.263,
+        3.537,
+        3.429,
+        3.352,
+        3.48,
+        3.707,
+        3.319,
+        3.304,
+        3.391,
+        3.278,
+        3.404,
+        3.705,
+        3.323,
+        3.131,
+        3.556,
+        3.376
+      ]
+    },
+    "delegate_cli_memory_exit20": {
+      "measurement_mode": "no-warmup",
+      "n": 20,
+      "expected_rc": [
+        20
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        20
+      ],
+      "min_ms": 2.183,
+      "med_ms": 2.394,
+      "p95_ms": 2.748,
+      "max_ms": 2.869,
+      "mean_ms": 2.418,
+      "first_run_ms": 2.742,
+      "samples_ms": [
+        2.742,
+        2.438,
+        2.502,
+        2.383,
+        2.352,
+        2.26,
+        2.405,
+        2.869,
+        2.183,
+        2.296,
+        2.225,
+        2.454,
+        2.465,
+        2.628,
+        2.472,
+        2.249,
+        2.299,
+        2.411,
+        2.379,
+        2.343
+      ]
+    },
+    "fallback_tdq_memory_show": {
+      "measurement_mode": "no-warmup",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 32.265,
+      "med_ms": 33.342,
+      "p95_ms": 34.788,
+      "max_ms": 34.853,
+      "mean_ms": 33.461,
+      "first_run_ms": 34.785,
+      "samples_ms": [
+        34.785,
+        34.089,
+        34.321,
+        33.813,
+        34.134,
+        34.853,
+        33.342,
+        33.444,
+        33.761,
+        33.307,
+        32.669,
+        32.927,
+        32.379,
+        32.52,
+        33.342,
+        33.248,
+        32.265,
+        33.137,
+        33.276,
+        33.613
+      ]
+    },
+    "fallback_tdq_test_so": {
+      "measurement_mode": "no-warmup",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 79.886,
+      "med_ms": 83.174,
+      "p95_ms": 100.701,
+      "max_ms": 100.85,
+      "mean_ms": 84.908,
+      "first_run_ms": 100.85,
+      "samples_ms": [
+        100.85,
+        82.471,
+        84.833,
+        83.146,
+        88.06,
+        83.203,
+        83.012,
+        84.968,
+        83.546,
+        100.693,
+        80.436,
+        80.89,
+        79.886,
+        82.959,
+        83.12,
+        81.564,
+        84.041,
+        83.775,
+        83.642,
+        83.059
+      ]
+    },
+    "fallback_tdq_bench_simulate": {
+      "measurement_mode": "no-warmup",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 89.03,
+      "med_ms": 90.43,
+      "p95_ms": 94.689,
+      "max_ms": 96.755,
+      "mean_ms": 91.206,
+      "first_run_ms": 93.732,
+      "samples_ms": [
+        93.732,
+        94.58,
+        89.78,
+        90.986,
+        93.908,
+        94.111,
+        91.14,
+        91.138,
+        96.755,
+        90.308,
+        89.03,
+        89.559,
+        89.166,
+        90.926,
+        89.309,
+        89.159,
+        89.617,
+        90.552,
+        90.297,
+        90.061
+      ]
+    },
+    "fallback_tdq_archify_check": {
+      "measurement_mode": "no-warmup",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 90.957,
+      "med_ms": 93.967,
+      "p95_ms": 95.946,
+      "max_ms": 99.76,
+      "mean_ms": 93.946,
+      "first_run_ms": 99.76,
+      "samples_ms": [
+        99.76,
+        95.745,
+        94.491,
+        93.924,
+        94.429,
+        93.886,
+        94.18,
+        94.619,
+        94.048,
+        91.629,
+        91.559,
+        90.957,
+        93.796,
+        91.473,
+        93.257,
+        94.01,
+        93.211,
+        95.259,
+        93.373,
+        95.306
+      ]
+    },
+    "native_tdq_archify_status": {
+      "measurement_mode": "no-warmup",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 9.193,
+      "med_ms": 9.691,
+      "p95_ms": 11.112,
+      "max_ms": 22.847,
+      "mean_ms": 10.374,
+      "first_run_ms": 22.847,
+      "samples_ms": [
+        22.847,
+        10.274,
+        9.7,
+        9.47,
+        9.686,
+        9.516,
+        9.695,
+        9.235,
+        9.631,
+        10.494,
+        9.846,
+        9.818,
+        9.473,
+        10.259,
+        9.663,
+        9.453,
+        9.77,
+        9.193,
+        9.776,
+        9.683
+      ]
+    }
+  },
+  "warm": {
+    "state_get": {
+      "measurement_mode": "warm",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 2.122,
+      "med_ms": 2.361,
+      "p95_ms": 2.469,
+      "max_ms": 2.534,
+      "mean_ms": 2.349,
+      "first_run_ms": 2.288,
+      "samples_ms": [
+        2.288,
+        2.352,
+        2.388,
+        2.534,
+        2.456,
+        2.391,
+        2.356,
+        2.408,
+        2.122,
+        2.389,
+        2.364,
+        2.276,
+        2.369,
+        2.253,
+        2.357,
+        2.224,
+        2.293,
+        2.466,
+        2.402,
+        2.3
+      ]
+    },
+    "state_next": {
+      "measurement_mode": "warm",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 2.756,
+      "med_ms": 2.895,
+      "p95_ms": 3.237,
+      "max_ms": 3.244,
+      "mean_ms": 2.954,
+      "first_run_ms": 2.86,
+      "samples_ms": [
+        2.86,
+        2.875,
+        2.991,
+        3.102,
+        2.961,
+        2.829,
+        2.842,
+        2.913,
+        3.244,
+        3.106,
+        2.877,
+        2.832,
+        2.788,
+        3.123,
+        3.237,
+        2.981,
+        2.756,
+        2.8,
+        2.874,
+        3.098
+      ]
+    },
+    "state_next_brief": {
+      "measurement_mode": "warm",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 2.179,
+      "med_ms": 2.367,
+      "p95_ms": 2.555,
+      "max_ms": 2.65,
+      "mean_ms": 2.37,
+      "first_run_ms": 2.395,
+      "samples_ms": [
+        2.395,
+        2.65,
+        2.361,
+        2.179,
+        2.269,
+        2.453,
+        2.312,
+        2.339,
+        2.55,
+        2.446,
+        2.349,
+        2.233,
+        2.372,
+        2.306,
+        2.441,
+        2.401,
+        2.295,
+        2.4,
+        2.228,
+        2.429
+      ]
+    },
+    "lint_spec_real": {
+      "measurement_mode": "warm",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 12.791,
+      "med_ms": 13.482,
+      "p95_ms": 13.724,
+      "max_ms": 13.952,
+      "mean_ms": 13.464,
+      "first_run_ms": 12.791,
+      "samples_ms": [
+        12.791,
+        13.535,
+        13.424,
+        13.489,
+        13.542,
+        13.307,
+        13.564,
+        13.338,
+        13.712,
+        13.548,
+        13.695,
+        13.123,
+        13.377,
+        13.52,
+        13.467,
+        13.385,
+        13.475,
+        13.952,
+        13.394,
+        13.648
+      ]
+    },
+    "lint_plan_real": {
+      "measurement_mode": "warm",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 14.26,
+      "med_ms": 14.643,
+      "p95_ms": 15.236,
+      "max_ms": 15.684,
+      "mean_ms": 14.765,
+      "first_run_ms": 14.544,
+      "samples_ms": [
+        14.544,
+        14.754,
+        14.567,
+        14.679,
+        14.983,
+        15.684,
+        15.167,
+        14.565,
+        14.608,
+        14.329,
+        14.301,
+        14.448,
+        14.26,
+        14.771,
+        14.557,
+        14.581,
+        15.208,
+        15.213,
+        15.201,
+        14.889
+      ]
+    },
+    "plan_check_all_real": {
+      "measurement_mode": "warm",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 12.814,
+      "med_ms": 13.189,
+      "p95_ms": 13.439,
+      "max_ms": 13.577,
+      "mean_ms": 13.174,
+      "first_run_ms": 13.214,
+      "samples_ms": [
+        13.214,
+        13.239,
+        13.223,
+        13.168,
+        12.989,
+        13.346,
+        13.204,
+        13.023,
+        13.19,
+        12.915,
+        13.062,
+        13.296,
+        13.014,
+        13.188,
+        13.432,
+        13.577,
+        13.368,
+        12.814,
+        13.035,
+        13.172
+      ]
+    },
+    "pre_tool_use_read_docs": {
+      "measurement_mode": "warm",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 2.432,
+      "med_ms": 2.774,
+      "p95_ms": 3.256,
+      "max_ms": 3.337,
+      "mean_ms": 2.821,
+      "first_run_ms": 3.337,
+      "samples_ms": [
+        3.337,
+        2.854,
+        2.725,
+        2.758,
+        2.952,
+        3.251,
+        2.758,
+        2.625,
+        2.432,
+        2.849,
+        3.009,
+        2.854,
+        2.698,
+        2.696,
+        2.789,
+        2.726,
+        2.999,
+        2.837,
+        2.689,
+        2.572
+      ]
+    },
+    "pre_tool_use_edit_docs_allow": {
+      "measurement_mode": "warm",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 2.691,
+      "med_ms": 2.962,
+      "p95_ms": 3.178,
+      "max_ms": 3.459,
+      "mean_ms": 2.979,
+      "first_run_ms": 2.849,
+      "samples_ms": [
+        2.849,
+        3.164,
+        2.996,
+        2.867,
+        2.97,
+        2.831,
+        2.886,
+        3.157,
+        2.954,
+        2.786,
+        2.866,
+        2.762,
+        3.142,
+        3.459,
+        2.691,
+        3.049,
+        3.113,
+        3.061,
+        3.113,
+        2.858
+      ]
+    },
+    "pre_tool_use_edit_outside_cham_deny": {
+      "measurement_mode": "warm",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 2.768,
+      "med_ms": 2.991,
+      "p95_ms": 3.523,
+      "max_ms": 4.484,
+      "mean_ms": 3.109,
+      "first_run_ms": 3.371,
+      "samples_ms": [
+        3.371,
+        2.85,
+        3.005,
+        2.873,
+        2.768,
+        3.16,
+        2.973,
+        2.834,
+        2.886,
+        2.964,
+        3.473,
+        3.028,
+        2.817,
+        3.195,
+        3.393,
+        4.484,
+        3.219,
+        3.084,
+        2.835,
+        2.977
+      ]
+    },
+    "delegate_cli_memory_exit20": {
+      "measurement_mode": "warm",
+      "n": 20,
+      "expected_rc": [
+        20
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        20
+      ],
+      "min_ms": 2.218,
+      "med_ms": 2.359,
+      "p95_ms": 2.665,
+      "max_ms": 3.099,
+      "mean_ms": 2.427,
+      "first_run_ms": 2.34,
+      "samples_ms": [
+        2.34,
+        2.382,
+        2.359,
+        2.412,
+        3.099,
+        2.526,
+        2.231,
+        2.321,
+        2.309,
+        2.218,
+        2.52,
+        2.642,
+        2.327,
+        2.354,
+        2.368,
+        2.36,
+        2.329,
+        2.613,
+        2.522,
+        2.303
+      ]
+    },
+    "fallback_tdq_memory_show": {
+      "measurement_mode": "warm",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 33.174,
+      "med_ms": 33.919,
+      "p95_ms": 34.453,
+      "max_ms": 34.897,
+      "mean_ms": 33.975,
+      "first_run_ms": 33.879,
+      "samples_ms": [
+        33.879,
+        34.193,
+        33.708,
+        33.751,
+        34.132,
+        33.706,
+        33.823,
+        33.834,
+        33.351,
+        34.897,
+        34.123,
+        34.378,
+        33.174,
+        34.43,
+        34.165,
+        34.366,
+        33.774,
+        33.959,
+        33.998,
+        33.858
+      ]
+    },
+    "fallback_tdq_test_so": {
+      "measurement_mode": "warm",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 81.421,
+      "med_ms": 82.673,
+      "p95_ms": 83.846,
+      "max_ms": 85.082,
+      "mean_ms": 82.745,
+      "first_run_ms": 83.153,
+      "samples_ms": [
+        83.153,
+        82.416,
+        83.005,
+        83.478,
+        83.106,
+        85.082,
+        83.781,
+        82.737,
+        82.119,
+        82.608,
+        82.382,
+        82.276,
+        81.421,
+        82.747,
+        82.759,
+        82.403,
+        81.636,
+        83.135,
+        82.596,
+        82.052
+      ]
+    },
+    "fallback_tdq_bench_simulate": {
+      "measurement_mode": "warm",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 89.302,
+      "med_ms": 90.717,
+      "p95_ms": 92.199,
+      "max_ms": 93.993,
+      "mean_ms": 90.796,
+      "first_run_ms": 91.291,
+      "samples_ms": [
+        91.291,
+        90.295,
+        90.51,
+        90.658,
+        90.745,
+        90.877,
+        90.667,
+        92.104,
+        91.122,
+        90.063,
+        89.302,
+        93.993,
+        89.605,
+        91.278,
+        89.536,
+        89.83,
+        91.072,
+        90.689,
+        91.538,
+        90.752
+      ]
+    },
+    "fallback_tdq_archify_check": {
+      "measurement_mode": "warm",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 90.988,
+      "med_ms": 94.39,
+      "p95_ms": 96.553,
+      "max_ms": 96.91,
+      "mean_ms": 94.175,
+      "first_run_ms": 96.534,
+      "samples_ms": [
+        96.534,
+        96.91,
+        95.83,
+        93.922,
+        94.75,
+        94.915,
+        93.028,
+        93.872,
+        91.817,
+        90.988,
+        91.699,
+        92.313,
+        95.647,
+        93.964,
+        94.179,
+        94.601,
+        94.743,
+        94.828,
+        93.864,
+        95.1
+      ]
+    },
+    "native_tdq_archify_status": {
+      "measurement_mode": "warm",
+      "n": 20,
+      "expected_rc": [
+        0
+      ],
+      "rc_all_expected": true,
+      "observed_rcs": [
+        0
+      ],
+      "min_ms": 9.238,
+      "med_ms": 9.699,
+      "p95_ms": 10.093,
+      "max_ms": 11.141,
+      "mean_ms": 9.753,
+      "first_run_ms": 9.971,
+      "samples_ms": [
+        9.971,
+        11.141,
+        10.001,
+        9.679,
+        9.571,
+        9.635,
+        9.287,
+        9.718,
+        9.643,
+        9.74,
+        9.724,
+        9.311,
+        10.024,
+        9.637,
+        10.038,
+        9.437,
+        9.238,
+        9.979,
+        9.302,
+        9.99
+      ]
+    }
+  },
+  "delegate_exit_20": {
+    "canonical_total_groups": 29,
+    "pure_rust_native_groups": [
+      "plan",
+      "team",
+      "spec",
+      "verify",
+      "budget",
+      "readiness",
+      "skill",
+      "archify-hash"
+    ],
+    "partial_rust_with_delegate_20_subcmds": [
+      "state",
+      "finish",
+      "lint",
+      "mcp",
+      "domains",
+      "i18n-check",
+      "ccr",
+      "archify",
+      "doc",
+      "timing",
+      "config",
+      "lease",
+      "lsp"
+    ],
+    "full_delegate_exit_20_python_groups": [
+      "memory",
+      "test",
+      "setup",
+      "vision-diff",
+      "simulate",
+      "bench",
+      "graphify",
+      "devtool-mcp"
+    ],
+    "pure_native_count": 8,
+    "partial_native_count": 13,
+    "full_python_fallback_count": 8,
+    "full_python_fallback_pct": 27.59,
+    "rust_handled_group_pct": 72.41,
+    "memory_in_frontdoor_help": true,
+    "memory_in_dispatch_native_group": false,
+    "memory_finding": "Listed as first-class group in cli/mod.rs:70 frontdoor_help_text, yet omitted from dispatch_native_group (cli/mod.rs:88-115); 100% DELEGATE_EXIT=20 to scripts/tdq_memory.py despite memory_digest_for_state already existing natively in state_cmd.rs:918.",
+    "native_match_tokens_count": 27,
+    "passthrough_script_entries_count": 26,
+    "live_cli_delegate_probes": {
+      "memory_show": {
+        "rc": 20,
+        "delegate_exit_20": true,
+        "probe_ms": 2.538
+      },
+      "test_so": {
+        "rc": 20,
+        "delegate_exit_20": true,
+        "probe_ms": 2.662
+      },
+      "bench_simulate": {
+        "rc": 20,
+        "delegate_exit_20": true,
+        "probe_ms": 2.551
+      },
+      "archify_check": {
+        "rc": 20,
+        "delegate_exit_20": true,
+        "probe_ms": 2.328
+      },
+      "lsp_check": {
+        "rc": 20,
+        "delegate_exit_20": true,
+        "probe_ms": 2.376
+      },
+      "state_next_legacy_alias": {
+        "rc": 20,
+        "delegate_exit_20": true,
+        "probe_ms": 2.276
+      }
+    }
+  }
+}

@@ -28,12 +28,12 @@
     "token": 3178
   },
   "skills/tdq-deep/references/swarm-orchestration.md": {
-    "sha256": "c51a478ca1b9930756a43bc32871a411cc3536510c765bae24e8003ef6e706be",
-    "token": 3133
+    "sha256": "31031d003d3dd65b967e696f0aa81937112d398d2f89f41aede1fef1d659d531",
+    "token": 3172
   },
   "skills/tdq-plan/references/plan-template.md": {
-    "sha256": "a185a6d971929e89737684655ba3bf6334bd99a70ab834468e54aee8994910f5",
-    "token": 2270
+    "sha256": "0cc304124d15ca78ef10a7926db936d57496c8f6f260188bc1053a9091ed20f6",
+    "token": 2306
   },
   "skills/tdq-plan/references/quick-template.md": {
     "sha256": "2e3d23cb16a71757f616c7a71acd61b5290fd24ea36b613946794c14e04da15b",
@@ -44,12 +44,12 @@
     "token": 3301
   },
   "skills/tdq-qc-report/references/qc.md": {
-    "sha256": "b2a6bb4a92744b684aeb6dbd522770e6800c167cf88e5f07170de1b455776980",
-    "token": 3197
+    "sha256": "498480dd76c38103c57133847de37e05414604517d32adac3a87fd3bdff4ef6e",
+    "token": 3265
   },
   "skills/tdq-qc-report/references/report-template.md": {
-    "sha256": "bf763d442a2c1859b22e297246fbc2a31290717a8675c16628fa3e3bd7491205",
-    "token": 2501
+    "sha256": "a18342bf19a46fe5bd9facb4802b49a8afedeb57ebe9194a039cd3de4ec1df4f",
+    "token": 2507
   },
   "skills/tdq-spec/references/archify-ba.md": {
     "sha256": "6e308a9d53c51733843b0b70bd709526c0dc963056a8ee7ba8042d9ab1838a8c",

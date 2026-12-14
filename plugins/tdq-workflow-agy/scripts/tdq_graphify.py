@@ -10,6 +10,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+import utf8_io  # noqa: F401,E402
+
 MANIFEST = Path("graphify-out") / "tdq-full-manifest.json"
 BUILD_FILE = Path("graphify-out") / ".graphify_build.json"
 GRAPH_FILE = Path("graphify-out") / "graph.json"

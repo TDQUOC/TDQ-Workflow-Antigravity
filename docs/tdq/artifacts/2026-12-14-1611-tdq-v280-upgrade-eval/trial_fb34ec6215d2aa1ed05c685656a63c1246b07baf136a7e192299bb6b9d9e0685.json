@@ -1,0 +1,66 @@
+{
+  "host": "offline-harness",
+  "model": "deterministic-rust-py-runner",
+  "permission_profile": "sandbox-default",
+  "tool_aliases": {
+    "runner": [
+      "run_v280_eval.py"
+    ]
+  },
+  "cache_profile": "clean-cold-warm",
+  "case_id": "I03",
+  "repetition": 1,
+  "variant": "B",
+  "experiment_hash": "87277812217e3e54ffb35ea07b70dade64633b3df0210aacb91f1521bf4fe849",
+  "trial_id": "fb34ec6215d2aa1ed05c685656a63c1246b07baf136a7e192299bb6b9d9e0685",
+  "base_identity": "1096e1665915cb44e5b4696ddd24219ad6999bb8",
+  "candidate_identity": "3b6de15e99d359fc52a4d4ed0042116d2aee92b8bbdc665f7d39e442b42975d0",
+  "targets": {
+    "skills/tdq-deep/references/swarm-orchestration.md": "3b885707c8284356f19597dea2b668706c13b58e26dbac9ac44785ca84d6355f",
+    "skills/tdq-spec/SKILL.md": "c8e4f3e9492fbc6eece31da8722573c3df5177c3b86c55e93c1119f1e956f3f7",
+    "skills/tdq-plan/references/plan-template.md": "cb78e56799b368b21a71f330067092ed1b5a7ceea26055838c67e92ddade3675",
+    "skills/tdq-qc-report/references/qc.md": "970cea923d33484aa2b80a54e798353613e4f6f75a978a9b692e4d7099d8f0b8",
+    "skills/tdq-qc-report/references/report-template.md": "f8d101a773adedb84f9ba24927846efc52c09f99071a972420b116018ab1eab5",
+    "plugins/tdq-workflow-agy/hooks.json": "4bfc67a3d6321568000b997eafb966a30a865a96765f22e4b3d95aed5722f53a",
+    "plugins/tdq-workflow-agy/scripts/tdq_finish.py": "06663e24de13bc15d23db9da5630ec87aa302201ca779d8b0e8309225f67f015"
+  },
+  "dev_cases_sha256": "62e980fa4b8cca5b9f0c78969c3d9019e4ee59217c134aa79f4f90ca49d7d7d0",
+  "holdout_cases_sha256": "8aa98a84043203529fdc5c97923b21d5b7a46153db15ced2a6b7275e2b330887",
+  "scorer_version": "run_v280_eval/v1",
+  "rubric_version": "tdq-v280-eval/v1",
+  "evaluation_kind": "mechanism",
+  "manifest": {
+    "host": "offline-harness",
+    "model": "deterministic-rust-py-runner",
+    "permission_profile": "sandbox-default",
+    "tool_aliases": {
+      "runner": [
+        "run_v280_eval.py"
+      ]
+    },
+    "cache_profile": "clean-cold-warm",
+    "base_commit": "1096e1665915cb44e5b4696ddd24219ad6999bb8",
+    "candidate_commit": "3b6de15e99d359fc52a4d4ed0042116d2aee92b8bbdc665f7d39e442b42975d0",
+    "corpus_version": "tdq-upgrade-offline-v1",
+    "scorer_version": "run_v280_eval/v1",
+    "rubric_version": "tdq-v280-eval/v1",
+    "evaluation_kind": "mechanism",
+    "check_set": [
+      "invariant_case_passed",
+      "no_regression"
+    ]
+  },
+  "raw_trace_sha256": "acc3c851d1d3b7eb283806be6bbe7dd73ba25428c6fafe6e02dcbc76e8c87620",
+  "outcome_sha256": "acc3c851d1d3b7eb283806be6bbe7dd73ba25428c6fafe6e02dcbc76e8c87620",
+  "provenance": "synthetic/offline",
+  "expected_trigger": false,
+  "observed_trigger": false,
+  "trigger_provenance": "offline_deterministic",
+  "execution_status": "completed",
+  "passed": true,
+  "score": 1.0,
+  "checks": {
+    "invariant_case_passed": true,
+    "no_regression": true
+  }
+}

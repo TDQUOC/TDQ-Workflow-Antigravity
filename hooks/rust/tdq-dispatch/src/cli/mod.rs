@@ -134,7 +134,7 @@ fn dispatch_native_group(group: &str, rest: &[String], workspace_root: &Path) ->
         "timing" => timing_cmd::run_timing_cmd(rest, workspace_root),
         "plan" => plan_cmd::run_plan_cmd(rest, workspace_root),
         "config" => config_cmd::run_config_cmd(rest, workspace_root),
-        "lease" => config_cmd::run_lease_cmd(rest, workspace_root),
+        "lease" => crate::lock::run_lease_cmd(rest, workspace_root),
         "readiness" => config_cmd::run_readiness_cmd(rest, workspace_root),
         "lsp" => config_cmd::run_lsp_cmd(rest, workspace_root),
         "team" => team_cmd::run_team_cmd(rest, workspace_root),
@@ -187,6 +187,14 @@ pub fn dispatch_frontdoor(args: &[String], workspace_root: &Path) -> i32 {
     let rc = dispatch_native_group(&group, &owned_rest, workspace_root);
     if rc != DELEGATE_EXIT {
         return rc;
+    }
+    if group == "doc"
+        && owned_rest.first().map(String::as_str) == Some("url")
+        && passthrough::resolve_script_path("tdq_doc_server.py", workspace_root).is_none()
+    {
+        let mut fallback_args = owned_rest.clone();
+        fallback_args.push("--no-start".to_string());
+        return doc_cmd::run_doc_cmd(&fallback_args, workspace_root);
     }
     passthrough_fallback(&group, &owned_rest, first, workspace_root, "tdq error: unknown command group '{}'. Run `tdq --help`.")
 }

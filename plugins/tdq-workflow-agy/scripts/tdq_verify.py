@@ -689,13 +689,14 @@ def verify_ledger_against_state_and_plan(cwd: str | Path, state: dict[str, Any],
     plan_path = _resolve_plan_within_cwd(cwd, state)
     if plan_path is None:
         return "Approved plan_file is missing or outside workspace."
-    import tdq_state
-    if tdq_state.canonical_plan_sha256(str(plan_path)) != st_sha:
+    import tdq_state_gates
+    plan_text = plan_path.read_text(encoding="utf-8")
+    if not tdq_state_gates.plan_text_matches_stored_sha(plan_text, st_sha, state.get("plan_descriptor")):
         return "Approved plan_file drifted from canonical plan_sha256; re-approve plan."
     core_err = _verify_ledger_core_hash(state, slug, ledger)
     if core_err:
         return core_err
-    expected_spec = extract_plan_ledger_spec(plan_path.read_text(encoding="utf-8"))
+    expected_spec = extract_plan_ledger_spec(plan_text)
     exp_by_id = {e["id"]: e for e in expected_spec["entries"]}
     for entry in ledger.get("entries") or []:
         if not isinstance(entry, dict):
@@ -774,10 +775,13 @@ def _git_lines(cwd: str | Path, args: list[str]) -> tuple[int, list[str]]:
     return proc.returncode, [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
 
 
+_SELF_HEAD_REF_RE = re.compile(r"^(?:HEAD|@)(?:(?:~|\^)0+|\{0\}|@\{0\}|\^\{\})?$", re.IGNORECASE)
+
+
 def is_valid_git_commit_ref(cwd: str | Path, raw_ref: str) -> bool:
     """Return True when `raw_ref` is a concrete non-HEAD commit ref resolvable in git repo `cwd`."""
     trimmed = str(raw_ref or "").strip()
-    if not trimmed or trimmed.lower() in ("null", "head", "@") or trimmed.startswith("-"):
+    if not trimmed or trimmed.lower() == "null" or trimmed.startswith("-") or _SELF_HEAD_REF_RE.match(trimmed):
         return False
     rc, lines = _git_lines(cwd, ["rev-parse", "--verify", "--quiet", f"{trimmed}^{{commit}}"])
     return rc == 0 and bool(lines)
@@ -960,7 +964,20 @@ def _verify_one_entry(entry: dict[str, Any], cwd: Path, git_head: str, *, timeou
     receipt = None
     if rc == 0:
         receipt = {"exit": 0, "at": _now_iso_offset(), "output_sha256": out_sha, "git_head": git_head}
-        entry["receipt"] = receipt
+        if (cwd / ".git").exists():
+            try:
+                import tdq_state_io
+                wd_sha = tdq_state_io.worktree_diff_sha256(str(cwd))
+            except (ImportError, OSError, subprocess.SubprocessError, ValueError) as exc:
+                _log(f"verify {target_id} failed-closed computing worktree_diff_sha256: {exc}")
+                wd_sha = ""
+            if not wd_sha:
+                rc = 1
+                receipt = None
+            else:
+                receipt["worktree_diff_sha256"] = wd_sha
+        if receipt is not None:
+            entry["receipt"] = receipt
     _log(f"verify {target_id} rc={rc} timed_out={timed_out} sandbox={sb_backend} output_sha256={out_sha[:12]}")
     return {
         "ok": rc == 0, "id": target_id, "exit": rc, "timed_out": timed_out,

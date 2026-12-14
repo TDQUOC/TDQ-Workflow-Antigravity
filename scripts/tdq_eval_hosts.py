@@ -34,9 +34,10 @@ CODEX_EVENT_TYPES = {
 }
 AGY_EVENT_TYPES = {"USER_INPUT", "PLANNER_RESPONSE", "SYSTEM", "TOOL_RESPONSE"}
 AGY_STREAM_EVENT_TYPES = {
-    "init", "system", "user", "assistant", "message", "content_block_start",
-    "content_block_delta", "content_block_stop", "tool_use", "tool_result",
-    "tool_call", "tool_output", "result", "error", "turn.completed", "done",
+    "init", "system", "user", "assistant", "message", "step_update",
+    "content_block_start", "content_block_delta", "content_block_stop",
+    "tool_use", "tool_result", "tool_call", "tool_output",
+    "result", "error", "turn.completed", "done",
 }
 KNOWN_EVENT_TYPES = (
     CLAUDE_EVENT_TYPES | CODEX_EVENT_TYPES | AGY_EVENT_TYPES
@@ -365,8 +366,11 @@ def _extract_model_name(record: Dict[str, Any]) -> Optional[str]:
     message = record.get("message") if isinstance(record.get("message"), dict) else {}
     payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
     meta = record.get("metadata") if isinstance(record.get("metadata"), dict) else {}
+    init_obj = record.get("init") if isinstance(record.get("init"), dict) else {}
+    done_obj = record.get("done") if isinstance(record.get("done"), dict) else {}
     model = (
         message.get("model") or record.get("model") or payload.get("model")
+        or init_obj.get("model") or done_obj.get("model")
         or record.get("modelVersion") or meta.get("model")
     )
     if isinstance(model, str) and model.strip():
@@ -432,20 +436,31 @@ def _process_codex_response(record, state, stats, tokens) -> Optional[Dict[str, 
 
 def _extract_agy_usage(record: Dict[str, Any], tokens: Dict[str, Optional[int]]) -> None:
     msg = record.get("message") if isinstance(record.get("message"), dict) else {}
-    usage = record.get("usage") or msg.get("usage") or record.get("usageMetadata")
+    res_obj = record.get("result") if isinstance(record.get("result"), dict) else {}
+    su_obj = record.get("step_update") if isinstance(record.get("step_update"), dict) else {}
+    usage = (
+        record.get("usage")
+        or res_obj.get("usage")
+        or su_obj.get("usage")
+        or msg.get("usage")
+        or record.get("usageMetadata")
+    )
     if not isinstance(usage, dict):
         return
     mapping = (
         ("input_tokens", ("input_tokens", "prompt_tokens", "inputTokens")),
         ("output_tokens", ("output_tokens", "completion_tokens", "outputTokens")),
-        ("cache_read_tokens", ("cache_read_input_tokens", "cached_input_tokens")),
-        ("cache_write_tokens", ("cache_creation_input_tokens",)),
+        ("cache_read_tokens", ("cache_read_tokens", "cache_read_input_tokens", "cached_input_tokens")),
+        ("cache_write_tokens", ("cache_creation_input_tokens", "cache_write_tokens")),
     )
     for dst_key, src_keys in mapping:
         for src in src_keys:
             val = usage.get(src)
             if type(val) is int and val >= 0:
-                tokens[dst_key] = (tokens[dst_key] or 0) + val
+                if res_obj:
+                    tokens[dst_key] = val
+                else:
+                    tokens[dst_key] = (tokens[dst_key] or 0) + val
                 break
 
 
@@ -464,6 +479,14 @@ def _text_from_blocks(blocks: Any) -> str:
 
 
 def _extract_agy_text(record: Dict[str, Any]) -> str:
+    res_obj = record.get("result")
+    if isinstance(res_obj, dict) and isinstance(res_obj.get("response"), str) and res_obj["response"]:
+        return res_obj["response"]
+    su_obj = record.get("step_update")
+    if isinstance(su_obj, dict):
+        for k in ("text_delta", "response", "text"):
+            if isinstance(su_obj.get(k), str) and su_obj[k]:
+                return su_obj[k]
     for key in ("result", "response", "text"):
         if isinstance(record.get(key), str) and record[key]:
             return record[key]
@@ -514,6 +537,30 @@ def _record_agy_tools(record: Dict[str, Any], event_type: str, stats: Dict[str, 
     return added
 
 
+def _process_agy_step_update(
+    su: Dict[str, Any],
+    state: Dict[str, Any],
+    stats: Dict[str, Any],
+) -> None:
+    step_type = str(su.get("step_type") or "").lower()
+    st_state = str(su.get("state") or "").upper()
+    delta = su.get("text_delta")
+    if step_type == "agent_response" and isinstance(delta, str) and delta:
+        state["response_text"] = state["response_text"] + delta
+    if step_type == "agent_response" and st_state == "DONE":
+        stats["model_calls"] += 1
+        state["agy_final_candidate"] = True
+    t_name = su.get("tool_name") or su.get("tool")
+    if t_name and st_state in ("ACTIVE", "DONE", ""):
+        _bump_tool_stat(stats, "step_update", t_name)
+    elif (
+        step_type
+        and (step_type.startswith("tool") or step_type.startswith("skill"))
+        and st_state == "DONE"
+    ):
+        _bump_tool_stat(stats, "step_update", step_type)
+
+
 def _process_agy_event(
     record: Dict[str, Any],
     event_type: str,
@@ -523,6 +570,9 @@ def _process_agy_event(
 ) -> None:
     _extract_agy_usage(record, tokens)
     tool_hits = _record_agy_tools(record, event_type, stats)
+    if event_type == "step_update" and isinstance(record.get("step_update"), dict):
+        _process_agy_step_update(record["step_update"], state, stats)
+        return
     text = _extract_agy_text(record)
     msg = record.get("message") if isinstance(record.get("message"), dict) else {}
     role = record.get("role") or msg.get("role")
@@ -539,11 +589,18 @@ def _process_agy_event(
         if event_type == "PLANNER_RESPONSE" and tool_hits == 0:
             state["agy_final_candidate"] = True
     elif event_type in ("result", "turn.completed", "done"):
-        state["terminal"] = record.get("is_error") is not True
+        res_obj = record.get("result") if isinstance(record.get("result"), dict) else None
+        if res_obj is not None:
+            status_u = str(res_obj.get("status") or "").upper()
+            state["terminal"] = status_u == "SUCCESS" and not res_obj.get("error")
+            if isinstance(res_obj.get("model"), str) and res_obj["model"].strip():
+                state["observed_model"] = res_obj["model"].strip()
+        else:
+            state["terminal"] = record.get("is_error") is not True
         if text:
             state["response_text"] = text
         if stats["model_calls"] == 0 and state["response_text"].strip():
-            stats["model_calls"] = 1
+            stats["model_calls"] = max(1, int((res_obj or {}).get("num_turns") or 1))
 
 
 def _infer_event_host(
@@ -687,12 +744,12 @@ def _build_antigravity_command(trial_spec: Dict[str, Any]) -> List[str]:
     if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError("missing_prompt_model_or_instructions")
     instructions = trial_spec.get("instructions")
-    model = trial_spec.get("model")
+    model = trial_spec.get("model") or os.environ.get("TDQ_EVAL_MODEL")
     timeout_sec = int(max(1, round(float(trial_spec.get("timeout_seconds", 120)))))
     full_prompt = prompt.strip()
     if isinstance(instructions, str) and instructions.strip():
         full_prompt = f"[System Instructions]\n{instructions.strip()}\n\n[User Request]\n{full_prompt}"
-    cmd = ["agy", "--output-format", "stream-json", "--print-timeout", f"{timeout_sec}s"]
+    cmd = ["agy", "--output-format", "stream-json", "--new-project", "--print-timeout", f"{timeout_sec}s"]
     if trial_spec.get("disable_slash_commands", True):
         cmd.append("--disable-slash-commands")
     if isinstance(model, str) and model.strip():
@@ -734,7 +791,40 @@ def _parse_attempt(result, trace_file, trial_spec, canonical) -> Dict[str, Any]:
         parsed.get("observed_model") != trial_spec["model"] or parsed.get("host") != canonical
     ):
         parsed.update(execution_status="incomplete", reason="unverified_host_model")
+    if canonical == "antigravity" and parsed.get("execution_status") == "completed" and not parsed.get("observed_model"):
+        parsed.update(execution_status="incomplete", reason="missing_observed_model")
     return parsed
+
+
+_LIVE_AGY_ENV_ALLOW = {
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "LC_ALL", "LC_CTYPE",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "SYSTEMROOT", "COMSPEC",
+    "WINDIR", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PATHEXT", "TDQ_EVAL_MODEL",
+}
+_LIVE_AGY_ENV_PREFIXES = ("XDG_", "LC_", "AGY_", "ANTIGRAVITY_")
+
+
+def _sanitized_live_agy_env(workspace: Path) -> Dict[str, str]:
+    """Build allowlisted env for live `agy` (session auth only, zero secret/token passthrough)."""
+    tmp_dir = workspace / "_tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    clean: Dict[str, str] = {}
+    for k, v in os.environ.items():
+        if k in _LIVE_AGY_ENV_ALLOW or k.startswith(_LIVE_AGY_ENV_PREFIXES):
+            clean[k] = v
+    clean["TMPDIR"] = str(tmp_dir)
+    clean["TMP"] = str(tmp_dir)
+    clean["TEMP"] = str(tmp_dir)
+    clean["TDQ_DISABLE_GLOBAL_PLUGINS"] = "1"
+    return clean
+
+
+def _run_live_agy_command(command: List[str], workspace: Path, timeout_sec: int) -> Dict[str, Any]:
+    """Run live `agy` CLI inside `OwnedProcessJob` with sanitized allowlisted env and PGID/Job cleanup."""
+    sanitized = _sanitized_live_agy_env(workspace)
+    with OwnedProcessJob(workspace, timeout_seconds=timeout_sec, env=sanitized) as job:
+        job.env = dict(sanitized)
+        return job.run(command, phase="live_agy_trial")
 
 
 def _run_attempts(command, workspace, active_env, profile, trial_spec, canonical):
@@ -742,17 +832,25 @@ def _run_attempts(command, workspace, active_env, profile, trial_spec, canonical
     max_retries = int(profile.get("max_retries", 0))
     max_attempts = int(profile.get("max_total_attempts", max_retries + 1))
     attempts_cap = min(max_retries + 1, max_attempts)
+    use_live_agy = (
+        canonical == "antigravity"
+        and bool(command)
+        and Path(str(command[0])).stem.lower() == "agy"
+    )
     attempts = []
     parsed = {"execution_status": "failed", "reason": "retry_cap_exceeded"}
     for attempt_idx in range(attempts_cap):
         trace_file = workspace / f"trace_{attempt_idx + 1}.jsonl"
-        with OwnedProcessJob(workspace, timeout_seconds=timeout_sec, env=active_env) as job:
-            result = job.run(command, phase=f"trial_attempt_{attempt_idx + 1}")
-            trace_file.write_text(result.get("stdout", ""), encoding="utf-8")
-            attempts.append(_record_attempt(result, trace_file))
-            parsed = _parse_attempt(result, trace_file, trial_spec, canonical)
-            if result.get("exit_code") == 0 and not result.get("timed_out"):
-                return attempts, parsed
+        if use_live_agy:
+            result = _run_live_agy_command(command, workspace, timeout_sec)
+        else:
+            with OwnedProcessJob(workspace, timeout_seconds=timeout_sec, env=active_env) as job:
+                result = job.run(command, phase=f"trial_attempt_{attempt_idx + 1}")
+        trace_file.write_text(result.get("stdout", ""), encoding="utf-8")
+        attempts.append(_record_attempt(result, trace_file))
+        parsed = _parse_attempt(result, trace_file, trial_spec, canonical)
+        if result.get("exit_code") == 0 and not result.get("timed_out"):
+            return attempts, parsed
     if parsed["execution_status"] != "timeout":
         parsed["reason"] = "retry_cap_exceeded"
     return attempts, parsed

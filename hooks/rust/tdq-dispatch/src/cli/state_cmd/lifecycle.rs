@@ -657,6 +657,7 @@ fn mint_ledger_for_inline_fix(root: &Path, state: &mut Value, slug: &str) -> Res
     if let Some(core_sha) = core_sha_opt {
         let mut desc = obj.get("plan_descriptor").and_then(Value::as_object).cloned().unwrap_or_default();
         desc.insert("spec_ledger_sha256".to_string(), json!(core_sha));
+        desc.insert("canonical_hash_version".to_string(), json!(2));
         obj.insert("plan_descriptor".to_string(), Value::Object(desc));
     }
     Ok(())

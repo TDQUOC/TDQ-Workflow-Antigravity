@@ -1,0 +1,83 @@
+{
+  "plan_assignment_sha": "3a8efdfe0ba509a71a91793e587aed71a3668f78ec492c4db405c1d869147548",
+  "plan_file": "docs/tdq/plan/2026-12-14-1203-audit-tdq-phases.md",
+  "plan_sha": "9af9a4a782de6996ddd9f1674d05d11f084febc0272e64a1361c85af026e21e0",
+  "projection_mode": "explicit",
+  "projection_version": "v1",
+  "slug": "2026-12-14-1203-audit-tdq-phases",
+  "tasks": {
+    "T1.1": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/shards/shard-1-early-phases.md",
+        "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/shards/shard-1.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T1.2": {
+      "dot": 1,
+      "ly_do": "mcp",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/shards/shard-2-exec-phases.md",
+        "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/shards/shard-2.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T1.3": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/shards/shard-3-close-phases.md",
+        "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/shards/shard-3.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T1.4": {
+      "dot": 1,
+      "ly_do": "mcp",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/benchmarks/run_bench.py",
+        "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/benchmarks/bench_results.json",
+        "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/benchmarks/timing_qc_summary.json",
+        "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/sources.jsonl",
+        "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/shards/shard-4-sota-bench.md",
+        "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/shards/shard-4.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T2.1": {
+      "dot": 2,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/evidence.jsonl",
+        "docs/tdq/research/2026-12-14-1203-audit-tdq-phases.md"
+      ],
+      "worktree_required": false
+    },
+    "T3.1": {
+      "dot": 3,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/qc/2026-12-14-1203-audit-tdq-phases.md"
+      ]
+    },
+    "T3.2": {
+      "dot": 4,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-14-1203-audit-tdq-phases/report-drilldown.json",
+        "docs/tdq/reports/2026-12-14-1203-audit-tdq-phases.md",
+        "docs/tdq/reports/2026-12-14-1203-audit-tdq-phases.html",
+        "docs/tdq/reports/2026-12-14-1203-audit-tdq-phases.manifest.json"
+      ]
+    }
+  }
+}

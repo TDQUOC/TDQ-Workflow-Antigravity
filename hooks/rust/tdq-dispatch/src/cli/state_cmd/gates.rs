@@ -368,16 +368,7 @@ pub(super) fn is_exec_approved(state: &Value) -> bool {
 }
 
 pub(super) fn is_disallowed_nhanh_goc_ref(s: &str) -> bool {
-    s.is_empty()
-        || s.eq_ignore_ascii_case("null")
-        || s.eq_ignore_ascii_case("HEAD")
-        || s.eq_ignore_ascii_case("HEAD~0")
-        || s.eq_ignore_ascii_case("HEAD^0")
-        || s == "@"
-        || s == "@{0}"
-        || s == "@~0"
-        || s == "@^0"
-        || s.starts_with('-')
+    crate::storage::is_disallowed_self_head_ref(s)
 }
 
 fn is_excluded_diff_rel(rel: &str) -> bool {
@@ -504,8 +495,9 @@ fn entry_receipt_valid(rec: &Map<String, Value>, cur_head: &str, in_git: bool, c
     if !cur_head.is_empty() && rec.get("git_head").and_then(Value::as_str).map(str::trim) != Some(cur_head) {
         return false;
     }
-    match rec.get("worktree_diff_sha256").filter(|v| !v.is_null()) {
+    match rec.get("worktree_diff_sha256") {
         None => true,
+        Some(Value::Null) => false,
         Some(v) => v.as_str().map(str::trim).filter(|s| !s.is_empty()).is_some_and(|s| cur_diff == Some(s)),
     }
 }

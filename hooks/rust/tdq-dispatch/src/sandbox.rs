@@ -146,13 +146,14 @@ pub fn build_seatbelt_profile(workspace_root: &Path, extra_rw_dirs: &[PathBuf]) 
         "(allow ipc-posix*)".to_string(),
         "(allow file-read*)".to_string(),
     ];
+    lines.push("(allow file-write* (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/dtracehelper\"))".to_string());
+    let rw_dirs = collect_sandbox_rw_dirs(workspace_root, extra_rw_dirs);
+    push_sbpl_subpaths(&mut lines, &rw_dirs, "allow file-write*");
+    // SBPL is last-match-wins: emit denies AFTER all allow rules so ancestor RW mounts cannot override them.
     let chrome_dirs = forbidden_chrome_profile_dirs();
     push_sbpl_subpaths(&mut lines, &chrome_dirs, "deny file-read* file-write*");
     let user_tdq: Vec<PathBuf> = home_dirs_for_sandbox().into_iter().map(|h| h.join(".tdq")).collect();
     push_sbpl_subpaths(&mut lines, &user_tdq, "deny file-write*");
-    lines.push("(allow file-write* (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/dtracehelper\"))".to_string());
-    let rw_dirs = collect_sandbox_rw_dirs(workspace_root, extra_rw_dirs);
-    push_sbpl_subpaths(&mut lines, &rw_dirs, "allow file-write*");
     lines.join("\n")
 }
 
@@ -168,16 +169,26 @@ pub fn build_bwrap_args(
         "--dev".into(), "/dev".into(),
         "--proc".into(), "/proc".into(),
     ];
+    for rw in collect_sandbox_rw_dirs(workspace_root, extra_rw_dirs) {
+        if rw.exists() {
+            let s = rw.to_string_lossy().into_owned();
+            out.push("--bind".into());
+            out.push(s.clone());
+            out.push(s);
+        }
+    }
+    // Mount protective overlays AFTER RW binds so ancestor binds cannot expose Chrome or ~/.tdq.
     for cdir in forbidden_chrome_profile_dirs() {
         if cdir.is_dir() {
             out.push("--tmpfs".into());
             out.push(cdir.to_string_lossy().into_owned());
         }
     }
-    for rw in collect_sandbox_rw_dirs(workspace_root, extra_rw_dirs) {
-        if rw.exists() {
-            let s = rw.to_string_lossy().into_owned();
-            out.push("--bind".into());
+    for home in home_dirs_for_sandbox() {
+        let tdq_dir = home.join(".tdq");
+        if tdq_dir.is_dir() {
+            let s = tdq_dir.to_string_lossy().into_owned();
+            out.push("--ro-bind".into());
             out.push(s.clone());
             out.push(s);
         }

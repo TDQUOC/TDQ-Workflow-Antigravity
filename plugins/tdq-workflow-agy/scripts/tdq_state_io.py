@@ -106,7 +106,7 @@ PRUNE_DIRS = {
     ".next", "target", ".pytest_cache", ".idea", ".claude", ".gemini", ".agents", ".tdq-worktrees",
 }
 
-GIT_STATUS_TIMEOUT = 2
+GIT_STATUS_TIMEOUT = 10
 UNTRACKED_STAT_CAP = 200
 UNTRACKED_HASH_MAX_BYTES = 262144
 UNTRACKED_HASH_BUDGET = 4194304
@@ -118,21 +118,30 @@ _ROOT_CACHE: dict[str, str | None] = {}
 _REPO_ROOT_CACHE_MAX = 64
 TURN_STALE_SECONDS = 6 * 3600
 
-_FACADE: Any = None
+_FACADES: list[Any] = []
 
 
 def set_facade(mod: Any) -> None:
-    """Register the `tdq_state` facade module so test patches propagate."""
-    global _FACADE
-    _FACADE = mod
+    """Register a `tdq_state` facade module so test patches propagate."""
+    if mod is not None and mod not in _FACADES:
+        _FACADES.append(mod)
 
 
 def _facade_attr(name: str, default: Any = None) -> Any:
-    """Resolve an attribute from the active `tdq_state` facade if loaded."""
-    mod = _FACADE if _FACADE is not None else sys.modules.get("tdq_state")
-    if mod is not None and hasattr(mod, name):
-        return getattr(mod, name)
-    return default
+    """Resolve an attribute from registered `tdq_state` facades, preferring patched overrides."""
+    mods = list(_FACADES)
+    for mod_name in ("tdq_state", "scripts.tdq_state"):
+        m = sys.modules.get(mod_name)
+        if m is not None and m not in mods:
+            mods.append(m)
+    fallback = default
+    for mod in mods:
+        if hasattr(mod, name):
+            val = getattr(mod, name)
+            if val is not default:
+                return val
+            fallback = val
+    return fallback
 
 
 def log_enabled() -> bool:
@@ -957,10 +966,22 @@ def _git_impl(cwd: str, *args: str) -> bytes | None:
     return proc.stdout if proc.returncode == 0 else None
 
 
+_IN_FACADE_GIT = False
+
+
 def _git(cwd: str, *args: str) -> bytes | None:
     """Return stdout bytes of a git command with explicit timeout, or None on error."""
+    global _IN_FACADE_GIT
+    if _IN_FACADE_GIT:
+        return _git_impl(cwd, *args)
     fn = _facade_attr("_git", _git)
-    return _git_impl(cwd, *args) if fn is _git else fn(cwd, *args)
+    if fn is _git:
+        return _git_impl(cwd, *args)
+    _IN_FACADE_GIT = True
+    try:
+        return fn(cwd, *args)
+    finally:
+        _IN_FACADE_GIT = False
 
 
 def _read_git_head(cwd: str) -> str:
@@ -1172,9 +1193,79 @@ def repo_status_digest(cwd: str, status: bytes | None = None) -> str | None:
     return _git_status_and_diff_sha256(cwd, _EXCLUDE, status=status)
 
 
+def _is_excluded_diff_rel(rel: str) -> bool:
+    norm = rel.strip().replace("\\", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm in ("docs/tdq", "docs/workinglog") or norm.startswith(("docs/tdq/", "docs/workinglog/"))
+
+
+def _unquote_git_path(raw: str) -> str:
+    s = raw.strip()
+    if len(s) >= 2 and s.startswith('"') and s.endswith('"'):
+        return s[1:-1].replace("\\\\", "\\").replace('\\"', '"')
+    return s
+
+
+def _parse_porcelain_filtered(raw: bytes) -> tuple[list[str], list[str]]:
+    kept, untracked = [], []
+    for line in raw.decode("utf-8", "replace").splitlines():
+        if len(line) < 4:
+            continue
+        xy, body = line[:2], line[3:]
+        if xy[:1] in ("R", "C") and " -> " in body:
+            old_p, new_p = body.split(" -> ", 1)
+            excl = _is_excluded_diff_rel(_unquote_git_path(old_p)) and _is_excluded_diff_rel(_unquote_git_path(new_p))
+        else:
+            excl = _is_excluded_diff_rel(_unquote_git_path(body))
+        if excl:
+            continue
+        kept.append(line)
+        if xy == "??":
+            untracked.append(_unquote_git_path(body).replace("\\", "/"))
+    kept.sort()
+    return kept, sorted(set(untracked))
+
+
+def _hash_untracked_canonical(h: Any, cwd: str, rel: str) -> None:
+    h.update(rel.encode("utf-8") + b"\0")
+    full = os.path.join(cwd, rel)
+    if os.path.islink(full):
+        h.update(b"SYMLINK\0")
+        return
+    try:
+        with open(full, "rb") as f:
+            data = f.read()
+        h.update(f"{len(data)}\0".encode("utf-8") + data + b"\0")
+    except OSError:
+        h.update(b"UNREADABLE\0")
+
+
 def worktree_diff_sha256(cwd: str) -> str:
-    """Hash git status + diff + untracked files excluding `docs/tdq/` and `docs/workinglog/`."""
-    return _git_status_and_diff_sha256(cwd, _WORKTREE_DIFF_EXCLUDE) or ""
+    """Hash git status + diff + untracked files matching Rust `compute_worktree_diff_sha256`."""
+    if not os.path.exists(os.path.join(cwd, ".git")):
+        return ""
+    status_raw = _git(cwd, "-c", "core.quotePath=false", "status", "--porcelain", "-uall")
+    if status_raw is None:
+        return ""
+    kept, untracked = _parse_porcelain_filtered(status_raw)
+    h = hashlib.sha256()
+    h.update(b"STATUS\0" + "\n".join(kept).encode("utf-8") + b"\0DIFF\0")
+    ex = (":(exclude)docs/tdq/", ":(exclude)docs/workinglog/")
+    has_head = bool((_git(cwd, "rev-parse", "HEAD") or b"").strip())
+    if has_head:
+        diff_b = _git(cwd, "-c", "core.quotePath=false", "diff", "HEAD", "--", ".", *ex)
+        if diff_b is None:
+            return ""
+        h.update(diff_b)
+    else:
+        staged = _git(cwd, "-c", "core.quotePath=false", "diff", "--cached", "--", ".", *ex) or b""
+        unstaged = _git(cwd, "-c", "core.quotePath=false", "diff", "--", ".", *ex) or b""
+        h.update(staged + b"\0" + unstaged)
+    h.update(b"\0UNTRACKED\0")
+    for rel in untracked:
+        _hash_untracked_canonical(h, cwd, rel)
+    return h.hexdigest()
 
 
 def repo_status_paths(cwd: str, limit: int = 400, status: bytes | None = None) -> list[str]:

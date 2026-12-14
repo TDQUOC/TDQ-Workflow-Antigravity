@@ -7,12 +7,12 @@
   "hydration_tier": "lazy_l3_plus",
   "evidence_kind": "working-tree",
   "fingerprint": {
-    "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs:run_team_cmd",
+    "symbol_ref": "hooks/rust/tdq-dispatch/src/cli/team_cmd/mod.rs:run_team_cmd",
     "ast_symbol_sha256": "489423c8ded51fe1ff26c1fcedef5ce582c752e04483826dd275a4235f1d2697",
     "span_binding": {
-      "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
-      "line": 4539,
-      "end_line": 4575
+      "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd/mod.rs",
+      "line": 378,
+      "end_line": 414
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,9 +40,9 @@
   },
   "sources": [
     {
-      "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd.rs",
-      "line": 4539,
-      "end_line": 4575
+      "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd/mod.rs",
+      "line": 378,
+      "end_line": 414
     },
     {
       "path": "hooks/rust/tdq-dispatch/src/cli/worktree_registry.rs",

@@ -135,8 +135,8 @@
             "sources": [
               {
                 "path": "scripts/tdq_state.py",
-                "line": 2642,
-                "end_line": 2834
+                "line": 1,
+                "end_line": 396
               }
             ]
           },
@@ -234,9 +234,9 @@
             "detail": "Kiểm tra mốc LSP/Graphify trước khi cho phép Grep",
             "sources": [
               {
-                "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-                "line": 1731,
-                "end_line": 1755
+                "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
+                "line": 1,
+                "end_line": 50
               }
             ]
           },
@@ -246,9 +246,9 @@
             "detail": "command_gate gộp search + bash + rtk rewrite qua overwrite.CommandLine",
             "sources": [
               {
-                "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-                "line": 2939,
-                "end_line": 3097
+                "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
+                "line": 1,
+                "end_line": 487
               },
               {
                 "path": "hooks/rust/tdq-dispatch/src/command_parser.rs",
@@ -263,9 +263,9 @@
             "detail": "Kiểm tra trạng thái duyệt, tick plan và SHA-256 team map",
             "sources": [
               {
-                "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use.rs",
-                "line": 2855,
-                "end_line": 2937
+                "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
+                "line": 1,
+                "end_line": 50
               }
             ]
           },
