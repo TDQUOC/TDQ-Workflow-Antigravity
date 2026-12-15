@@ -405,10 +405,10 @@ def test_apply_private_permissions_windows_icacls_invocation(
         "tvly-win-check-123", data_dir=tmp_path
     )
     assert secret_path.is_file()
-    assert calls
-    assert calls[0][0] == "icacls"
-    assert "/inheritance:r" in calls[0]
-    assert "HOST\\tester:F" in calls[0]
+    icacls_calls = [cmd for cmd in calls if cmd and cmd[0] == "icacls"]
+    assert len(icacls_calls) == 1
+    assert "/inheritance:r" in icacls_calls[0]
+    assert "HOST\\tester:F" in icacls_calls[0]
 
 
 def test_logging_iso_timestamp_and_tdq_log_mute(

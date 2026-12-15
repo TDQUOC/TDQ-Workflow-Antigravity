@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
 import json
 import os
 import platform
@@ -553,7 +554,44 @@ def _validate_manifest_files(layout: str, bundle_root: Path, plugin_root: Path) 
             errors.append(f"non_object_json:{path.name}")
         if path.name in ("mcp_config.json", "hooks.json") and _PERSONAL_PATH_RE.search(raw):
             errors.append(f"personal_path_leak:{path.name}")
+    if layout == "compiled":
+        errors.extend(_validate_bin_metadata(bundle_root))
     return errors
+
+
+def _validate_bin_metadata(bundle_root: Path) -> list[str]:
+    """Validate SHA256SUMS, bin-versions.json, and magic headers for present bin/ targets."""
+    bin_dir = bundle_root / "bin"
+    ver_file, sum_file = bin_dir / "bin-versions.json", bin_dir / "SHA256SUMS"
+    if not (ver_file.is_file() or sum_file.is_file()):
+        return []
+    magic_hdr = {
+        "tdq-dispatch.exe": (b"MZ",),
+        "tdq-dispatch-linux-x86_64": (b"\x7fELF",),
+        "tdq-dispatch-darwin-arm64": (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xca\xfe\xba\xbe"),
+        "tdq-dispatch-darwin-x64": (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xca\xfe\xba\xbe"),
+    }
+    errs: list[str] = []
+    meta = json.loads(ver_file.read_text(encoding="utf-8")) if ver_file.is_file() else {}
+    sums = {ln.split()[1].lstrip("*"): ln.split()[0].lower() for ln in sum_file.read_text(encoding="utf-8").splitlines() if len(ln.split()) >= 2} if sum_file.is_file() else {}
+    exp_ver = str((json.loads((bundle_root / "plugin.json").read_text(encoding="utf-8"))).get("version") or "").strip() if (bundle_root / "plugin.json").is_file() else ""
+    for name, prefixes in magic_hdr.items():
+        cand = bin_dir / name
+        if not cand.is_file():
+            continue
+        raw = cand.read_bytes()
+        if not any(raw.startswith(p) for p in prefixes):
+            errs.append(f"bad_binary_magic:{name}")
+        digest = hashlib.sha256(raw).hexdigest().lower()
+        if sums and sums.get(name) != digest:
+            errs.append(f"sha256sums_mismatch:{name}")
+        entry = (meta.get("binaries") if isinstance(meta.get("binaries"), dict) else meta).get(name) if isinstance(meta, dict) else None
+        if isinstance(entry, dict):
+            if str(entry.get("sha256") or "").lower() not in ("", digest):
+                errs.append(f"bin_versions_sha_mismatch:{name}")
+            if exp_ver and str(entry.get("version") or "").strip() not in ("", exp_ver):
+                errs.append(f"bin_versions_skew:{name}")
+    return errs
 
 
 def _is_advisory_mcp_prefix_warning(finding: Any) -> bool:
@@ -702,9 +740,12 @@ def _parse_json_dict_output(out: str) -> dict[str, Any] | None:
     if not stripped:
         return {}
     try:
-        parsed = json.loads(stripped.splitlines()[-1])
+        parsed = json.loads(stripped)
     except ValueError:
-        return None
+        try:
+            parsed = json.loads(stripped.splitlines()[-1])
+        except ValueError:
+            return None
     return parsed if isinstance(parsed, dict) else None
 
 
@@ -784,6 +825,26 @@ def _run_single_lifecycle_hook(
     return _format_hook_result(rc, json_ok, hot_ok, best_ms, err)
 
 
+def _run_cli_version_probe(
+    plugin_root: Path,
+    rust_bin: Path | None,
+    sample_repo: Path,
+    sandbox_env: dict[str, str],
+    deadline: float,
+) -> dict[str, Any]:
+    """Verify compiled Rust CLI executes native graphify status with --expect-version without rc=20."""
+    manifest = plugin_root / "plugin.json"
+    if rust_bin is None or not manifest.is_file():
+        return {"skipped": True}
+    ver = str(json.loads(manifest.read_text(encoding="utf-8")).get("version") or "").strip()
+    if not ver:
+        return {"skipped": True}
+    cmd = [str(rust_bin), "cli", "--expect-version", ver, "graphify", "status", "--project", str(sample_repo), "--json"]
+    rc, out, err, ms = _run_cmd(cmd, sample_repo, sandbox_env, _remaining_sec(deadline, 10.0))
+    ok = rc == 0 and _parse_json_dict_output(out) is not None and ms < HOT_HOOK_BUDGET_MS
+    return {"ok": ok, "skipped": False, "returncode": rc, "elapsed_ms": ms, "err_head": "" if ok else err.strip()[:120]}
+
+
 def _run_t2_lifecycle_hooks(
     plugin_root: Path,
     sample_repo: Path,
@@ -803,13 +864,16 @@ def _run_t2_lifecycle_hooks(
         )
         passed = passed and ev_ok
         results[event] = row
+    cli_probe = _run_cli_version_probe(plugin_root, rust_bin, sample_repo, sandbox_env, deadline)
+    if not cli_probe.get("skipped") and not cli_probe.get("ok"):
+        passed = False
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
     _log(f"T2 status={'PASS' if passed else 'FAIL'} engine={engine} ms={elapsed_ms}", log_file)
     return {
         "status": "PASS" if passed else "FAIL",
         "gate": "core",
         "elapsed_ms": elapsed_ms,
-        "details": {"engine": engine, "events": results},
+        "details": {"engine": engine, "events": results, "cli_probe": cli_probe},
     }
 
 

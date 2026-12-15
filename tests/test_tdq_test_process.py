@@ -357,7 +357,8 @@ def test_worker_homes_and_tmp_path(tmp_path):
     assert len({row[1] for row in records}) == 2
 
 
-def test_log_scrubs_command_and_can_disable(tmp_path, capsys):
+def test_log_scrubs_command_and_can_disable(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("TDQ_LOG", "1")
     secret = "secret-value-not-a-log"
     with process.IsolatedJob(tmp_path) as job:
         job.run(python(f"print({secret!r})"), phase="run")
@@ -367,3 +368,89 @@ def test_log_scrubs_command_and_can_disable(tmp_path, capsys):
     with process.IsolatedJob(tmp_path, env={"TDQ_LOG": "0"}) as job:
         job.run(python("pass"), phase="run")
     assert capsys.readouterr().err == ""
+
+
+def test_bootstrap_windows_cmd_slash_s_c_avoids_list2cmdline_quoting():
+    cases = [
+        (
+            ["cmd", "/S", "/C", 'python3 -c "print(\\"hello\\")"'],
+            'cmd /S /C "python3 -c "print(\\"hello\\")""',
+        ),
+        (
+            ["cmd.exe", "/S", "/C", "echo hi"],
+            'cmd /S /C "echo hi"',
+        ),
+        (
+            ["python3", "-c", "pass"],
+            ["python3", "-c", "pass"],
+        ),
+    ]
+    probe = (
+        "import io, json, os, subprocess, sys\n"
+        "os.name = 'nt'\n"
+        "captured = []\n"
+        "class _FakeProc:\n"
+        "    def wait(self): return 0\n"
+        "def _fake_popen(cmd, **kw):\n"
+        "    captured.append((cmd, kw.get('stdin') is subprocess.DEVNULL))\n"
+        "    return _FakeProc()\n"
+        "subprocess.Popen = _fake_popen\n"
+        "payload = sys.stdin.buffer.read()\n"
+        "sys.stdin = type('S', (), {'buffer': io.BytesIO(payload)})()\n"
+        "try:\n"
+        f"    exec({process._BOOTSTRAP!r}, {{}})\n"
+        "except SystemExit:\n"
+        "    pass\n"
+        "sys.stdout.write(json.dumps(captured[0]))\n"
+    )
+    for raw_argv, expected_cmd in cases:
+        proc = subprocess.run(
+            [sys.executable, "-I", "-S", "-c", probe],
+            input=(json.dumps(raw_argv) + "\n").encode("utf-8"),
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr.decode("utf-8", errors="replace")
+        got_cmd, devnull_ok = json.loads(proc.stdout.decode("utf-8"))
+        assert got_cmd == expected_cmd
+        assert devnull_ok is True
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process group proof")
+def test_posix_group_permission_error_verifies_dead_vs_live(monkeypatch):
+    group = process._PosixGroup()
+    group.pid = 424242
+    killed_pids: list[int] = []
+    monkeypatch.setattr(
+        process.os,
+        "killpg",
+        lambda _pid, _sig: (_ for _ in ()).throw(PermissionError(1, "EPERM")),
+    )
+
+    def _fake_kill(pid, sig):
+        if sig == 0:
+            raise ProcessLookupError()
+        killed_pids.append(pid)
+
+    monkeypatch.setattr(process.os, "kill", _fake_kill)
+    monkeypatch.setattr(
+        process,
+        "_posix_ps_snapshot",
+        lambda: [{"pid": 424243, "pgid": 424242, "ppid": 424242, "cpu": 0.0, "comm": "child"}],
+    )
+    assert group.stop() is True
+    assert set(killed_pids) == {424242, 424243}
+
+    monkeypatch.setattr(process, "_posix_ps_snapshot", lambda: [])
+    assert group.verify(deadline=time.monotonic() + 0.1) is True
+
+    monkeypatch.setattr(process, "_posix_ps_snapshot", lambda: None)
+    assert group.verify(deadline=time.monotonic() + 0.05) is False
+
+    monkeypatch.setattr(
+        process,
+        "_posix_ps_snapshot",
+        lambda: [{"pid": 424243, "pgid": 424242, "ppid": 1, "cpu": 0.0, "comm": "python3"}],
+    )
+    assert group.verify(deadline=time.monotonic() + 0.05) is False

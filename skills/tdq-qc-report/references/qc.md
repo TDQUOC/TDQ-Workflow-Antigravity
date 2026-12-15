@@ -1,8 +1,8 @@
 # QC — quality control
 <!-- muc-luc-dong:
-  The QC level — what each level runs=10-26 · Execution steps & What to run=27-37 ·
-  Domain QC Matrix (13 Profiles)=38-57 · 120s Cap & Investigate Mode=58-62 ·
-  Recording the result (`docs/tdq/qc/<slug>.md`)=63
+  The QC level — what each level runs=10-29 · Execution steps & What to run=30-40 ·
+  Domain QC Matrix (13 Profiles)=41-60 · 120s Cap & Investigate Mode=61-65 ·
+  Recording the result (`docs/tdq/qc/<slug>.md`)=66
 -->
 
 QC means running things for real and pasting fresh evidence. Never mark "probably fine".
@@ -22,6 +22,8 @@ tdq state get muc_qc
 | `ultra` | CÓ | CÓ (trọn suite) | CÓ (<60s) | CÓ | CÓ | <!-- i18n-allow -->
 
 - `ultra`: `tdq-qc-tester` runs up to `qc.ultra_max_subagents` parallel shards per `tdq-config.json` (default `5`; `0`/`"unlimited"` = unbounded) plus read-only `tdq-reviewer` Red-Team audit.
+- **Batch `ultra` QC receipts:** When `git_head` and global `worktree_diff_sha256` match the end of `implement`, pass verified `tdq verify` and `tdq_test` (`tron-bo` / `smoke-e2e`) receipt digests directly to parallel `tdq-qc-tester` and `tdq-reviewer`. Focus shards on independent adversarial probing, edge cases, multi-OS checks, and `Q<n>` audit instead of re-running identical suites.
+- **Hard reset on QC edit:** Any code edit during `qc` invalidates the digest. It REQUIRES a fresh `tdq test tron-bo`, `tdq test smoke-e2e --changed`, and `tdq verify Q<n>` (`--all`) run after the final edit.
 - **Adaptive QC risk-tiering:** Match QC depth to blast radius (`lite` for leaf/doc-only fixes, `full` for standard multi-file features, `ultra` for core hooks, state machine, security, auth, concurrency, or sandbox changes).
 - **Swarm QC:** Keep QC and Red-Team roles on `inherit` (per `swarm.role_models`), verify all writer branches are landed and `tdq team sweep --clean` ran before `phase=qc`, and close opted-in Swarm sessions cleanly after `report` with 1 quiet `[done]` post (no `@`).
 

@@ -138,7 +138,7 @@ class Sample(unittest.TestCase):
 
     def test_timeout_preserves_incomplete_and_cleanup(self):
         self.source("import time\ndef test_sleep(): time.sleep(10)\n")
-        result = self.run_full(timeout_seconds=1)
+        result = self.run_full(workers=1, timeout_seconds=1)
         self.assertNotEqual(result["status"], "PASS")
         self.assertFalse(result["details_complete"])
         self.assertTrue(result["process"]["execution"]["timed_out"])
@@ -578,3 +578,120 @@ def test_mutate():
         result["slow_tests"]["quality"]["issues"] = [{"case_id": "case", "reason": "missing"}] * 10000
         self.assertEqual(tdq_test._ledger_result(result), small)
         self.assertNotIn("slow_tests", small)
+
+    def test_default_workers_auto_respects_xdist_group_loadgroup(self):
+        log_dir = tempfile.TemporaryDirectory(prefix="tdq-xdist-group-")
+        self.addCleanup(log_dir.cleanup)
+        worker_log = Path(log_dir.name) / "worker_ids.txt"
+        self.source(f'''import os
+from pathlib import Path
+import pytest
+
+@pytest.mark.xdist_group("shared_fixture")
+def test_group_one():
+    with Path({str(worker_log)!r}).open("a", encoding="utf-8") as fh:
+        fh.write(os.environ.get("PYTEST_XDIST_WORKER", "master") + "\\n")
+    assert True
+
+@pytest.mark.xdist_group("shared_fixture")
+def test_group_two():
+    with Path({str(worker_log)!r}).open("a", encoding="utf-8") as fh:
+        fh.write(os.environ.get("PYTEST_XDIST_WORKER", "master") + "\\n")
+    assert True
+''')
+        expected_workers = 6 if tdq_test.importlib.util.find_spec("xdist") is not None else 1
+        with mock.patch.object(tdq_test.os, "cpu_count", return_value=12):
+            result = self.run_full(fresh=True, reuse="off")
+        self.assertEqual(result["status"], "PASS", result)
+        self.assertTrue(result["details_complete"])
+        self.assertEqual(result["run_options"]["workers"], expected_workers)
+        launch = result["process"]["execution"]["launch_options"]
+        if tdq_test.importlib.util.find_spec("xdist") is not None:
+            self.assertEqual(launch["dist"], "loadgroup")
+        recorded = worker_log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(recorded), 2)
+        self.assertEqual(len(set(recorded)), 1, recorded)
+
+    def test_case_inventory_cache_avoids_second_collect_and_invalidates_on_edit(self):
+        self.source("def test_one():\n    assert True\n")
+        phases = []
+        original_run_phase = tdq_test._run_phase
+
+        def tracked_run_phase(job, directory, selectors, workers, scope, phase, *, dist=tdq_test.DEFAULT_XDIST_DIST):
+            phases.append(phase)
+            return original_run_phase(job, directory, selectors, workers, scope, phase, dist=dist)
+
+        with mock.patch.object(tdq_test, "_run_phase", side_effect=tracked_run_phase):
+            first = self.run_full(fresh=False, reuse="off")
+            second = self.run_full(fresh=False, reuse="off")
+            self.source("def test_one():\n    assert True\n\ndef test_two():\n    assert True\n")
+            third = self.run_full(fresh=False, reuse="off")
+
+        self.assertEqual(first["status"], "PASS", first)
+        self.assertEqual(second["status"], "PASS", second)
+        self.assertEqual(third["status"], "PASS", third)
+        self.assertTrue(second["details_complete"])
+        self.assertEqual(third["tests_run"], 2)
+        self.assertEqual(phases, ["collection", "execution", "execution", "collection", "execution"])
+        self.assertGreater(second["timings"]["collection_seconds"], 0)
+        raw = Path(second["result_artifact"]["path"]).read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), second["result_artifact"]["sha256"])
+
+    def test_large_output_over_32kb_offloads_via_tdq_ccr_preserving_digest_and_details(self):
+        import tdq_ccr
+        (self.repo / "pytest.ini").write_text("[pytest]\naddopts = -s\n", encoding="utf-8")
+        self.source('''def test_verbose_payload():
+    print("LARGE_OUTPUT_LINE_" + ("A" * 40000))
+    assert True
+''')
+        stream = io.StringIO()
+        with mock.patch.dict(os.environ, {"TDQ_LOG": "0"}):
+            result = tdq_test.chay_tron_bo_result(self.repo, stream=stream, workers=1, fresh=True, reuse="off")
+        self.assertEqual(result["status"], "PASS", result)
+        self.assertTrue(result["details_complete"])
+        self.assertTrue(result.get("ccr_records"), result)
+        rec = result["ccr_records"][0]
+        self.assertGreater(rec["bytes"], tdq_ccr.CCR_MIN_BYTES)
+        self.assertIn("CCR_ID=" + rec["id"], stream.getvalue())
+        self.assertLess(len(stream.getvalue().encode("utf-8")), tdq_ccr.CCR_MIN_BYTES)
+        restored = tdq_ccr.retrieve_record(rec["id"], store_dir=Path(rec["store_dir"])).decode("utf-8")
+        self.assertIn("LARGE_OUTPUT_LINE_" + ("A" * 40000), restored)
+
+        artifact = result["result_artifact"]
+        raw = Path(artifact["path"]).read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), artifact["sha256"])
+        persisted = json.loads(raw)
+        self.assertTrue(persisted["details_complete"])
+        self.assertEqual(persisted["ccr_records"], result["ccr_records"])
+        for ev in persisted["evidence"].values():
+            self.assertEqual(hashlib.sha256(Path(ev["path"]).read_bytes()).hexdigest(), ev["sha256"])
+
+        env = {**os.environ, "TDQ_LOG": "0"}
+        cli_run = subprocess.run(
+            [sys.executable, str(Path(ROOT, "scripts/tdq_test.py")),
+             "tron-bo", "--repo", str(self.repo), "--workers", "1", "--json", "--fresh"],
+            capture_output=True, text=True, encoding="utf-8", env=env, timeout=120,
+        )
+        self.assertEqual(cli_run.returncode, 0, cli_run.stdout + cli_run.stderr)
+        self.assertEqual(cli_run.stderr, "")
+        payload = json.loads(cli_run.stdout)
+        self.assertTrue(payload["ok"])
+        self.assertTrue(payload["details_complete"])
+        art_raw = Path(payload["result_artifact"]["path"]).read_bytes()
+        self.assertEqual(hashlib.sha256(art_raw).hexdigest(), payload["result_artifact"]["sha256"])
+
+        # Also verify >32 KB failure output under default --workers auto (xdist) offloads cleanly.
+        self.source('''def test_verbose_failure():
+    assert False, "LARGE_FAIL_PAYLOAD_" + ("B" * 40000)
+''')
+        fail_stream = io.StringIO()
+        with mock.patch.dict(os.environ, {"TDQ_LOG": "0"}):
+            fail_res = tdq_test.chay_tron_bo_result(self.repo, stream=fail_stream, fresh=True, reuse="off")
+        self.assertEqual(fail_res["status"], "FAIL", fail_res)
+        self.assertTrue(fail_res["details_complete"])
+        self.assertTrue(fail_res.get("ccr_records"), fail_res)
+        fail_rec = fail_res["ccr_records"][0]
+        self.assertIn("CCR_ID=" + fail_rec["id"], fail_stream.getvalue())
+        self.assertLess(len(fail_stream.getvalue().encode("utf-8")), tdq_ccr.CCR_MIN_BYTES)
+        fail_art = fail_res["result_artifact"]
+        self.assertEqual(hashlib.sha256(Path(fail_art["path"]).read_bytes()).hexdigest(), fail_art["sha256"])

@@ -32,9 +32,10 @@ SANDBOX_ENV_OVERRIDES = {
 _WORKSPACE_RW_REL = ("target", os.path.join("docs", "tdq"), ".pytest_cache")
 
 
-def _log(message: str) -> None:
+def _log(message: str, env: Mapping[str, str] | None = None) -> None:
     """Emit one ISO-8601 diagnostic line to stderr unless TDQ_LOG=0."""
-    if os.environ.get("TDQ_LOG", "1") != "0":
+    active = os.environ if env is None else env
+    if str(active.get("TDQ_LOG", os.environ.get("TDQ_LOG", "1"))) != "0":
         stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
         print(f"[{stamp}] tdq_sandbox: {message}", file=sys.stderr)
 
@@ -143,7 +144,7 @@ def allowed_rw_paths(
     active_env = os.environ if env is None else env
     ws = Path(workspace_root).resolve()
     raw: list[Path] = [ws / rel for rel in _WORKSPACE_RW_REL]
-    for var in ("TMPDIR", "TMP", "TEMP", "TDQ_TEST_JOB_ROOT"):
+    for var in ("TMPDIR", "TMP", "TEMP", "TDQ_TEST_JOB_ROOT", "SCCACHE_DIR"):
         val = str(active_env.get(var) or "").strip()
         if val:
             raw.append(Path(val))
@@ -153,6 +154,16 @@ def allowed_rw_paths(
     denied = denied_write_paths(active_env, extra_argv=extra_argv)
     filtered = [p for p in _dedupe_resolved(raw) if not _is_under_any(p, denied)]
     return filtered
+
+
+def collect_sandbox_rw_dirs(
+    workspace_root: str | os.PathLike[str],
+    extra_rw_dirs: Sequence[str | os.PathLike[str]] = (),
+    env: Mapping[str, str] | None = None,
+    extra_argv: Sequence[str] = (),
+) -> list[Path]:
+    """Alias matching Rust `sandbox::collect_sandbox_rw_dirs`."""
+    return allowed_rw_paths(workspace_root, extra_rw_dirs=extra_rw_dirs, env=env, extra_argv=extra_argv)
 
 
 def _sbpl_escape(path: Path) -> str:
@@ -231,6 +242,73 @@ def detect_sandbox_backend() -> tuple[str, str] | tuple[None, None]:
     return None, None
 
 
+def _linked_git_project_root(workspace_root: Path, env: Mapping[str, str]) -> Path | None:
+    """Resolve linked worktree's parent repository root via TDQ_PROJECT_DIR or .git commondir."""
+    env_dir = str(env.get("TDQ_PROJECT_DIR") or "").strip()
+    if env_dir and os.path.isdir(env_dir):
+        return Path(env_dir)
+    git_file = workspace_root / ".git"
+    if not git_file.is_file():
+        return None
+    try:
+        raw = git_file.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    gd_raw = next((ln.strip()[7:].strip() for ln in raw.splitlines() if ln.strip().startswith("gitdir:")), "")
+    if not gd_raw:
+        return None
+    gd = Path(gd_raw) if Path(gd_raw).is_absolute() else (workspace_root / gd_raw)
+    try:
+        common_raw = (gd / "commondir").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    cp = Path(common_raw) if Path(common_raw).is_absolute() else (gd / common_raw)
+    return cp.parent if common_raw else None
+
+
+def _resolve_sccache_basedirs(workspace_root: Path, env: Mapping[str, str]) -> str:
+    """Build OS-separated deduplicated absolute `SCCACHE_BASEDIRS` for repo and worktree roots."""
+    roots: list[Path] = [workspace_root.resolve()]
+    proj = _linked_git_project_root(workspace_root, env)
+    if proj is not None:
+        roots.append(proj.resolve())
+    ordered = [os.fspath(p) for p in _dedupe_resolved(roots) if p.is_absolute()]
+    existing = str(env.get("SCCACHE_BASEDIRS") or "").strip()
+    if existing:
+        for item in existing.split(os.pathsep):
+            clean = item.strip()
+            if clean and os.path.isabs(clean) and clean not in ordered:
+                ordered.append(clean)
+    return os.pathsep.join(ordered)
+
+
+def _configure_sandbox_build_env(
+    child_env: dict[str, str],
+    workspace_root: str | os.PathLike[str],
+    extra_rw_dirs: Sequence[str | os.PathLike[str]],
+    extra_argv: Sequence[str],
+) -> None:
+    """Enforce per-workspace CARGO_TARGET_DIR and configure in-process sccache or safe fallback."""
+    ws = Path(workspace_root).resolve()
+    ws_target = Path(os.path.realpath(os.fspath(ws))) / "target"
+    allowed_targets = [ws_target, *(Path(p).resolve() for p in extra_rw_dirs)]
+    cur_tgt = str(child_env.get("CARGO_TARGET_DIR") or "").strip()
+    if not cur_tgt or not _is_under_any(Path(cur_tgt), allowed_targets):
+        child_env["CARGO_TARGET_DIR"] = os.fspath(ws_target)
+    sccache_exe = shutil.which("sccache", path=child_env.get("PATH"))
+    raw_scc = str(child_env.get("SCCACHE_DIR") or "").strip()
+    denied = denied_write_paths(child_env, extra_argv=extra_argv)
+    valid_scc_dir = bool(raw_scc) and not _is_under_any(Path(raw_scc), denied)
+    if sccache_exe and valid_scc_dir:
+        child_env["RUSTC_WRAPPER"] = "sccache"
+        child_env["SCCACHE_NO_DAEMON"] = "1"
+        child_env["SCCACHE_BASEDIRS"] = _resolve_sccache_basedirs(ws, child_env)
+    else:
+        had_wrapper = child_env.pop("RUSTC_WRAPPER", None)
+        if had_wrapper or sccache_exe:
+            _log("sccache disabled in sandbox (missing sccache or SCCACHE_DIR); omitted RUSTC_WRAPPER", env=child_env)
+
+
 def wrap_sandbox_command(
     argv: Sequence[str],
     workspace_root: str | os.PathLike[str],
@@ -244,6 +322,7 @@ def wrap_sandbox_command(
         raise ValueError("argv must not be empty")
     child_env = sandbox_env(env)
     cmd_strs = [os.fspath(a) for a in argv]
+    _configure_sandbox_build_env(child_env, workspace_root, extra_rw_dirs, cmd_strs)
     backend, exe = detect_sandbox_backend()
     if backend == "sandbox-exec" and exe:
         profile = build_seatbelt_profile(
@@ -254,7 +333,7 @@ def wrap_sandbox_command(
         return build_bwrap_command(cmd_strs, workspace_root, extra_rw_dirs=extra_rw_dirs, env=child_env), child_env, "bwrap"
     if require_sandbox:
         raise RuntimeError(f"OS sandbox backend unavailable on platform {sys.platform}")
-    _log(f"sandbox backend unavailable on {sys.platform}; executing with env isolation only")
+    _log(f"sandbox backend unavailable on {sys.platform}; executing with env isolation only", env=child_env)
     return cmd_strs, child_env, "none"
 
 
@@ -279,7 +358,7 @@ def run_sandboxed(
     wrapped, child_env, backend = wrap_sandbox_command(
         argv, workspace_root, extra_rw_dirs=extra_rw_dirs, env=env, require_sandbox=require_sandbox
     )
-    _log(f"running backend={backend} workspace={workspace_root}")
+    _log(f"running backend={backend} workspace={workspace_root}", env=child_env)
     with tdq_test_process.OwnedProcessJob(
         workspace_root,
         timeout_seconds=timeout_seconds,

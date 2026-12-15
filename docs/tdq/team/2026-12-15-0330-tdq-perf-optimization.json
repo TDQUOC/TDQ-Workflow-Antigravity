@@ -1,0 +1,157 @@
+{
+  "plan_assignment_sha": "839b40779a4593ecee3b28c478cdd89ae5f0201743bffcf894f314cb6fad4972",
+  "plan_file": "docs/tdq/plan/2026-12-15-0330-tdq-perf-optimization.md",
+  "plan_sha": "844e71a1a8376a2ee7ff4077e89534d0503dd58751193db2734873d40fde23c6",
+  "projection_mode": "explicit",
+  "projection_version": "v1",
+  "slug": "2026-12-15-0330-tdq-perf-optimization",
+  "tasks": {
+    "T1.1": {
+      "dot": 1,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "scripts/tdq_rust_cli.py",
+        "hooks/rust/tdq-dispatch/src/cli/mod.rs",
+        "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+        "tests/test_tdq_rust_cli.py"
+      ]
+    },
+    "T1.2": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "scripts/tdq_mcp_launcher.mjs",
+        "scripts/caveman_config.py",
+        "tests/test_caveman_agy_launcher.py",
+        "tests/test_tdq_mcp_full_access.py"
+      ]
+    },
+    "T1.3": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "scripts/tdq_graphify.py",
+        "tests/test_tdq_graphify.py",
+        "tests/test_bac_graphify.py"
+      ]
+    },
+    "T1.4": {
+      "dot": 1,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use/guards.rs",
+        "hooks/rust/tdq-dispatch/src/sandbox.rs",
+        "hooks/rust/tdq-dispatch/src/cli/team_cmd/worktree.rs",
+        "scripts/tdq_sandbox.py",
+        "scripts/tdq_team.py",
+        "tests/test_v280_phases_sandbox.py",
+        "tests/test_plan_tick.py"
+      ]
+    },
+    "T1.5": {
+      "dot": 2,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use/rtk.rs",
+        "hooks/rust/tdq-dispatch/src/cli/doc_cmd.rs",
+        "scripts/rtk_integration.py",
+        "scripts/tdq_doc_server.py",
+        "scripts/tdq_lsp.py",
+        "scripts/tdq_setup.py",
+        "tests/test_rtk_integration.py",
+        "tests/test_tdq_doc_server.py",
+        "tests/test_tdq_lsp.py"
+      ]
+    },
+    "T2.1": {
+      "dot": 2,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/verify_cmd.rs",
+        "hooks/rust/tdq-dispatch/src/storage.rs",
+        "scripts/tdq_verify.py",
+        "tests/test_rust_dispatch_parity.py",
+        "tests/test_sdd2_p1_ledger.py"
+      ]
+    },
+    "T2.3": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "scripts/tdq_test.py",
+        "tests/test_tdq_test.py",
+        "tests/test_tdq_runner_integration.py"
+      ]
+    },
+    "T3.1": {
+      "dot": 3,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/state_cmd/gates.rs",
+        "hooks/rust/tdq-dispatch/src/cli/state_cmd/approve.rs",
+        "scripts/tdq_state_gates.py",
+        "tests/test_state_plan_v2_gate.py",
+        "tests/test_mode_phase.py"
+      ]
+    },
+    "T3.2": {
+      "dot": 3,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "skills/tdq-qc-report/references/qc.md",
+        "skills/tdq-plan/SKILL.md",
+        "skills/tdq-plan/references/plan-template.md",
+        "tests/test_doc_lint.py"
+      ]
+    },
+    "T4.1": {
+      "dot": 4,
+      "ly_do": "mcp",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "tools/build_agy_plugin.py",
+        "tools/install_agy_plugin.py",
+        "scripts/tdq_simulate_verify.py",
+        "docs/tdq/models/registry/index.json",
+        "tests/test_tdq_simulate_verify.py",
+        "tests/test_build_patches_v25.py",
+        "tests/test_plugin_scripts_parity.py"
+      ]
+    },
+    "T4.2": {
+      "dot": 5,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "bin/tdq-dispatch.exe"
+      ]
+    },
+    "T5.1": {
+      "dot": 6,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "tests/test_tdq_log_rust_cli.py",
+        "tests/test_tdq_log_v2.py"
+      ]
+    },
+    "T5.2": {
+      "dot": 7,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "tests/test_core_behavior_recovery.py",
+        "tests/test_rust_parity_team.py"
+      ]
+    }
+  }
+}

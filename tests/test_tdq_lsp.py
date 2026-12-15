@@ -32,6 +32,11 @@ class BaseLsp(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        self.cache_dir = os.path.join(self.tmp.name, "_doctor_cache")
+        os.makedirs(self.cache_dir, exist_ok=True)
+        cache_patch = mock.patch.dict(os.environ, {"TDQ_LSP_DOCTOR_CACHE_DIR": self.cache_dir})
+        cache_patch.start()
+        self.addCleanup(cache_patch.stop)
 
     def ghi_json(self, ten, data):
         path = os.path.join(self.tmp.name, ten)
@@ -413,6 +418,115 @@ class P05AgyAndDoctorDedup(BaseLsp):
                 tdq_lsp._doctor_args_for_project(self.tmp.name),
                 ["python:/custom/pyright,--stdio"],
             )
+
+
+class DoctorTtlCacheAndFreshFlag(BaseLsp):
+    """Tests for 60s disk TTL cache, fingerprint invalidation, and --fresh bypass."""
+
+    def _make_project(self):
+        proj = os.path.join(self.tmp.name, "proj")
+        os.makedirs(proj, exist_ok=True)
+        for name in ("a.py", "b.py", "c.py"):
+            with open(os.path.join(proj, name), "w", encoding="utf-8") as fh:
+                fh.write("x = 1\n")
+        with open(os.path.join(proj, "pyproject.toml"), "w", encoding="utf-8") as fh:
+            fh.write("[project]\nname = 'demo'\n")
+        with open(os.path.join(proj, "pyrightconfig.json"), "w", encoding="utf-8") as fh:
+            fh.write("{}\n")
+        return proj
+
+    def test_doctor_ttl_cache_reuses_within_60s_and_invalidates_on_config_version_and_ttl(self):
+        proj = self._make_project()
+        fake_bin = os.path.join(self.tmp.name, "agent-lsp")
+        with open(fake_bin, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\n")
+        doctor_calls = []
+        now_box = [2000.0]
+
+        def fake_run(cmd, cwd=None, timeout=tdq_lsp.CHECK_TIMEOUT):
+            doctor_calls.append(list(cmd))
+            return 0, "agent-lsp doctor\n● python (pyright-langserver)\n  Status:  ok\n"
+
+        with mock.patch.object(tdq_lsp, "_run", side_effect=fake_run), mock.patch(
+            "time.time", side_effect=lambda: now_box[0]
+        ), mock.patch.object(tdq_lsp, "_doc_json", return_value={}):
+            r1 = tdq_lsp.run_doctor_probe(proj, binary=fake_bin)
+            r2 = tdq_lsp.run_doctor_probe(proj, binary=fake_bin)
+            self.assertEqual(r1, r2)
+            self.assertEqual(len(doctor_calls), 1)
+
+            # Updating pyproject.toml content/mtime invalidates cache immediately
+            pyproject = os.path.join(proj, "pyproject.toml")
+            with open(pyproject, "w", encoding="utf-8") as fh:
+                fh.write("[project]\nname = 'demo'\nversion = '0.2.0'\n")
+            os.utime(pyproject, (now_box[0] + 5, now_box[0] + 5))
+            tdq_lsp.run_doctor_probe(proj, binary=fake_bin)
+            self.assertEqual(len(doctor_calls), 2)
+
+            # Changing binary content invalidates cache immediately
+            with open(fake_bin, "w", encoding="utf-8") as fh:
+                fh.write("#!/bin/sh\n# v2\n")
+            tdq_lsp.run_doctor_probe(proj, binary=fake_bin)
+            self.assertEqual(len(doctor_calls), 3)
+
+            # Advancing past 60s TTL invalidates cache
+            now_box[0] = 2061.0
+            tdq_lsp.run_doctor_probe(proj, binary=fake_bin)
+            self.assertEqual(len(doctor_calls), 4)
+
+    def test_fresh_arg_env_and_cli_bypass_cache_and_keep_tdq_log_0_silent(self):
+        import io
+        import tdq_setup
+
+        proj = self._make_project()
+        fake_bin = os.path.join(self.tmp.name, "agent-lsp")
+        with open(fake_bin, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\n")
+        doctor_calls = []
+
+        def fake_run(cmd, cwd=None, timeout=tdq_lsp.CHECK_TIMEOUT):
+            if len(cmd) > 1 and cmd[1] == "doctor":
+                doctor_calls.append(list(cmd))
+                return 0, "agent-lsp doctor\n● python (pyright-langserver)\n  Status:  ok\n"
+            if len(cmd) > 1 and cmd[1] == "--version":
+                return 0, "0.24.4"
+            return 0, "ok"
+
+        err_buf = io.StringIO()
+        with mock.patch.dict(os.environ, {"TDQ_LOG": "0", "TDQ_PROJECT_DIR": proj}), mock.patch.object(
+            tdq_lsp.shutil, "which", return_value=fake_bin
+        ), mock.patch.object(tdq_lsp, "_run", side_effect=fake_run), mock.patch.object(
+            tdq_lsp, "_doc_json", return_value={"mcpServers": {"lsp": {"args": ["tdq_mcp_launcher.mjs", "lsp"]}}}
+        ), mock.patch.object(
+            tdq_lsp, "bac4_quyen_tool", return_value=tdq_lsp.Bac(4, "tool", True)
+        ), mock.patch.object(
+            tdq_lsp, "bac5_hook_xung_dot", return_value=tdq_lsp.Bac(5, "hook", True)
+        ), mock.patch.object(
+            tdq_lsp, "bac7_graphify", return_value=tdq_lsp.Bac(7, "graph", True)
+        ), mock.patch.object(
+            tdq_lsp, "bac8_module", return_value=tdq_lsp.Bac(8, "mod", True)
+        ), mock.patch.object(
+            tdq_setup, "smoke_grep", return_value=(True, "ok")
+        ), mock.patch.object(
+            tdq_setup, "smoke_graphify", return_value=(True, "ok")
+        ), mock.patch("sys.stdout", new_callable=io.StringIO), mock.patch("sys.stderr", err_buf):
+            rc1 = tdq_lsp.main(["check"])
+            rc2 = tdq_lsp.main(["check"])
+            self.assertEqual((rc1, rc2), (tdq_lsp.EXIT_OK, tdq_lsp.EXIT_OK))
+            self.assertEqual(len(doctor_calls), 1)
+
+            rc3 = tdq_lsp.main(["check", "--fresh"])
+            self.assertEqual(rc3, tdq_lsp.EXIT_OK)
+            self.assertEqual(len(doctor_calls), 2)
+
+            with mock.patch.dict(os.environ, {"TDQ_LSP_FRESH": "1"}):
+                tdq_lsp.run_doctor_probe(proj, binary=fake_bin)
+            self.assertEqual(len(doctor_calls), 3)
+
+            tdq_lsp.run_doctor_probe(proj, binary=fake_bin, fresh=True)
+            self.assertEqual(len(doctor_calls), 4)
+        self.assertEqual(err_buf.getvalue(), "")
+        self.assertTrue(tdq_setup.parse_args(["--fresh"]).fresh)
 
 
 if __name__ == "__main__":

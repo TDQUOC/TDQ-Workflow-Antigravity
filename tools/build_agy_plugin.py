@@ -40,6 +40,12 @@ _BINARY_TARGETS: tuple[tuple[str, str], ...] = (
     ("darwin", "tdq-dispatch-darwin-x64"),
 )
 _OPTIONAL_BINARY_TARGETS: tuple[tuple[str, str], ...] = ()
+_TARGET_TRIPLE_MAP: dict[str, str] = {
+    "tdq-dispatch.exe": "x86_64-pc-windows-msvc",
+    "tdq-dispatch-linux-x86_64": "x86_64-unknown-linux-musl",
+    "tdq-dispatch-darwin-arm64": "aarch64-apple-darwin",
+    "tdq-dispatch-darwin-x64": "x86_64-apple-darwin",
+}
 _VERSION_RE = re.compile(r"\b(\d+\.\d+(?:\.\d+)*)\b")
 _LEAKED_PATH_NEEDLES: tuple[str, ...] = (
     "Users\\admin",
@@ -434,19 +440,57 @@ def _stage_rust_binaries(
         )
         if dest is not None:
             staged[bin_name] = dest
-
-    _stage_optional_binaries(
-        staged, stage_bin, host_os, rust_exe, prebuilt_dir, existing_output_bin,
-        upstream_plugin_bin, upstream_root_bin=upstream_root_bin,
-    )
     if failures:
         detail = "; ".join(failures)
         raise RuntimeError(
-            "Missing, invalid, or version-skewed multi-OS Rust binaries; populate "
-            "hooks/rust/tdq-dispatch/prebuilt/ with bin-versions.json or pass "
-            f"--allow-host-only-skew for local dev builds: {detail}"
+            f"Missing/skewed multi-OS Rust binaries (populate prebuilt/ or --allow-host-only-skew): {detail}"
         )
+    if staged:
+        merged = bin_versions_map or _load_bin_versions_map(
+            prebuilt_dir, upstream_root_bin, existing_output_bin, upstream_plugin_bin
+        )
+        write_bin_metadata_files(stage_bin, target_version, existing_meta=merged)
     return staged
+
+
+def _entry_for_bin_meta(
+    bin_path: Path, target_os: str, expected_version: str, existing_meta: dict[str, object] | None
+) -> tuple[str, dict[str, str]]:
+    """Compute SHA-256 and version metadata entry for one binary in bin_dir."""
+    digest = hashlib.sha256(bin_path.read_bytes()).hexdigest()
+    triple = _TARGET_TRIPLE_MAP[bin_path.name]
+    prior = (existing_meta or {}).get(bin_path.name) if isinstance(existing_meta, dict) else None
+    if _is_host_target(target_os, bin_path.name):
+        ok, detail = _probe_host_binary_version(bin_path, expected_version)
+        if not ok:
+            raise RuntimeError(f"Host binary {bin_path.name} version error: {detail}")
+        return digest, {"version": detail, "version_output": f"tdq-dispatch {detail}", "sha256": digest, "target": triple}
+    ver_str = str(prior.get("version") or "") if isinstance(prior, dict) else (prior if isinstance(prior, str) else "")
+    ver = _extract_version_str(ver_str) or expected_version
+    ver_out = str(prior.get("version_output") or f"tdq-dispatch {ver}") if isinstance(prior, dict) else f"tdq-dispatch {ver}"
+    return digest, {"version": ver, "version_output": ver_out, "sha256": digest, "target": triple}
+
+
+def write_bin_metadata_files(
+    bin_dir: Path, expected_version: str, existing_meta: dict[str, object] | None = None
+) -> tuple[Path, Path]:
+    """Write merged bin-versions.json and SHA256SUMS for present _BINARY_TARGETS binaries."""
+    meta_out: dict[str, dict[str, str]] = {}
+    sum_lines: list[str] = []
+    for target_os, bin_name in _BINARY_TARGETS:
+        cand = bin_dir / bin_name
+        if not cand.is_file():
+            continue
+        if not verify_binary_magic(cand, target_os):
+            raise RuntimeError(f"Invalid magic bytes for {cand.name} ({target_os})")
+        digest, entry = _entry_for_bin_meta(cand, target_os, expected_version, existing_meta)
+        meta_out[bin_name] = entry
+        sum_lines.append(f"{digest}  {bin_name}")
+    ver_path = bin_dir / "bin-versions.json"
+    sums_path = bin_dir / "SHA256SUMS"
+    common_utils.write_utf8(ver_path, json.dumps(meta_out, indent=2, ensure_ascii=False) + "\n")
+    common_utils.write_utf8(sums_path, "\n".join(sum_lines) + ("\n" if sum_lines else ""))
+    return ver_path, sums_path
 
 
 def _upstream_sha(upstream: Path) -> str:
@@ -692,10 +736,62 @@ def build(
     }
 
 
+def _parse_sha256sums(sums_path: Path) -> dict[str, str]:
+    """Parse `<hex>  <filename>` entries from SHA256SUMS file."""
+    if not sums_path.is_file():
+        return {}
+    parsed: dict[str, str] = {}
+    for line in sums_path.read_text(encoding="utf-8").splitlines():
+        parts = line.strip().split()
+        if len(parts) >= 2:
+            parsed[parts[1].lstrip("*")] = parts[0].lower()
+    return parsed
+
+
+def _verify_bin_dir_strict(
+    bin_dir: Path, expected_version: str, meta_map: dict[str, object] | None, ref_hashes: dict[str, str]
+) -> None:
+    """Strictly verify all 4 target binaries in `bin_dir` (no skew permitted)."""
+    sums = _parse_sha256sums(bin_dir / "SHA256SUMS")
+    local_meta = _load_bin_versions_map(bin_dir) or meta_map
+    for target_os, bin_name in _BINARY_TARGETS:
+        cand = bin_dir / bin_name
+        if not verify_binary_magic(cand, target_os):
+            raise RuntimeError(f"Missing or invalid magic binary: {cand}")
+        if not verify_binary_version(cand, expected_version, bin_versions_map=local_meta):
+            raise RuntimeError(f"Version/metadata mismatch for {cand} (expected {expected_version})")
+        digest = hashlib.sha256(cand.read_bytes()).hexdigest().lower()
+        if sums and sums.get(bin_name) != digest:
+            raise RuntimeError(f"SHA256SUMS mismatch for {cand}")
+        prev = ref_hashes.setdefault(bin_name, digest)
+        if prev != digest:
+            raise RuntimeError(f"Binary parity mismatch across dirs for {cand}")
+
+
+def verify_release_bundle(upstream: Path = DEFAULT_UPSTREAM, output: Path = PLUGIN_OUT) -> dict:
+    """Strictly verify 4/4 Rust binaries, metadata, bundle integrity, and 0 .pyc without skew."""
+    if not (output / "plugin.json").is_file():
+        raise FileNotFoundError(f"Compiled plugin missing at {output}")
+    expected_version = _expected_plugin_version(upstream, output / "bin")
+    prebuilt = upstream / "hooks" / "rust" / "tdq-dispatch" / "prebuilt"
+    meta_map = _load_bin_versions_map(output / "bin", prebuilt, upstream / "bin")
+    if not meta_map:
+        raise RuntimeError("Missing bin-versions.json metadata across bin/ and prebuilt/")
+    ref_hashes: dict[str, str] = {}
+    for bin_dir in (output / "bin", prebuilt, upstream / "bin"):
+        _verify_bin_dir_strict(bin_dir, expected_version, meta_map, ref_hashes)
+    _verify_staged_bundle(output)
+    pyc_left = [str(p) for p in output.rglob("*.pyc")]
+    if pyc_left:
+        raise RuntimeError(f"Found forbidden .pyc artifacts in output: {pyc_left[:5]}")
+    return {"status": "OK", "version": expected_version, "targets_verified": len(ref_hashes), "output": str(output)}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Compile TDQ-Workflow v2.5.0 into Antigravity plugin.")
     ap.add_argument("--upstream", type=Path, default=DEFAULT_UPSTREAM, help="Source TDQ-Workflow directory.")
     ap.add_argument("--output", type=Path, default=PLUGIN_OUT, help="Destination compiled plugin directory.")
+    ap.add_argument("--verify", action="store_true", help="Strictly verify 4/4 Rust binaries and bundle parity.")
     ap.add_argument(
         "--allow-host-only-skew",
         action="store_true",
@@ -703,10 +799,10 @@ def main(argv=None) -> int:
     )
     args = ap.parse_args(argv)
     try:
-        stats = build(
-            upstream=args.upstream,
-            output=args.output,
-            allow_host_only_skew=args.allow_host_only_skew,
+        stats = (
+            verify_release_bundle(upstream=args.upstream, output=args.output)
+            if args.verify
+            else build(upstream=args.upstream, output=args.output, allow_host_only_skew=args.allow_host_only_skew)
         )
     except (OSError, RuntimeError, FileNotFoundError) as exc:
         _log(f"ERROR: {exc}")

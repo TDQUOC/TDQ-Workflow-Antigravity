@@ -147,8 +147,21 @@ def test_tdq_finish_urls_log_toggle(tmp_path: Path) -> None:
             timeout=30,
         )
 
-    res_on = _run_finish("1")
-    res_off = _run_finish("0")
-    assert ISO_TS_RE.search(res_on.stderr)
-    assert res_off.stderr == ""
-    assert "http://" in res_off.stdout
+    try:
+        res_on = _run_finish("1")
+        res_off = _run_finish("0")
+        assert ISO_TS_RE.search(res_on.stderr)
+        assert res_off.stderr == ""
+        assert "http://" in res_off.stdout
+    finally:
+        subprocess.run(
+            [sys.executable, "-B", "-X", "utf8", str(SCRIPTS_DIR / "tdq_doc_server.py"), "stop", "--root", str(tmp_path)],
+            cwd=str(tmp_path),
+            env={**env_base, "TDQ_LOG": "0"},
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+            check=False,
+        )

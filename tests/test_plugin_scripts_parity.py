@@ -72,3 +72,23 @@ def test_check_parity_detects_single_line_drift_and_sync_repairs(tmp_path: Path)
     assert changed == 1
     assert sync_mod.check_parity(src, dst) == []
     assert b"\r\n" not in (dst / "sample.py").read_bytes()
+
+
+def test_prebuilt_and_bin_targets_declared_for_all_four_platforms() -> None:
+    """build_agy_plugin enforces 4/4 strict OS/arch targets with zero optional leftovers."""
+    import sys
+
+    tools_dir = str(ROOT / "tools")
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import build_agy_plugin
+
+    target_names = {name for _, name in build_agy_plugin._BINARY_TARGETS}
+    assert target_names == {
+        "tdq-dispatch.exe",
+        "tdq-dispatch-linux-x86_64",
+        "tdq-dispatch-darwin-arm64",
+        "tdq-dispatch-darwin-x64",
+    }
+    assert build_agy_plugin._OPTIONAL_BINARY_TARGETS == ()
+    assert set(build_agy_plugin._TARGET_TRIPLE_MAP.keys()) == target_names

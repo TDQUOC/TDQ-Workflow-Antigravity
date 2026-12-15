@@ -1,0 +1,335 @@
+{
+  "schema_version": 1,
+  "schema_profile": "report-drilldown",
+  "title": "Báo cáo hoàn tất — Tối ưu hiệu năng TDQ Workflow giữ nguyên chuẩn & chất lượng",
+  "request": "2026-12-15-0330-tdq-perf-optimization",
+  "evidence_kind": "working-tree",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "meta": {
+    "title": "Báo cáo hoàn tất — Tối ưu hiệu năng TDQ Workflow giữ nguyên chuẩn & chất lượng",
+    "request": "2026-12-15-0330-tdq-perf-optimization",
+    "schema_profile": "report-drilldown",
+    "reusable_node_ids": [
+      "flow-overview",
+      "mod-verify-engine-storage",
+      "mod-state-gates-lifecycle",
+      "mod-rust-hook-guards-cli-dispatch",
+      "mod-mcp-tool-launchers",
+      "mod-test-runner-worktree-pool-peers"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Tối ưu hiệu năng TDQ Workflow giữ nguyên chuẩn & chất lượng",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust (tdq-dispatch)",
+        "Python 3",
+        "Node.js ESM",
+        "Archify Drilldown",
+        "Cross-OS Release (macOS/Linux/Windows)"
+      ],
+      "natural_explanation": {
+        "summary": "Toàn bộ 5 cụm module tối ưu hiệu năng đã hoàn tất và vượt qua 15/15 tiêu chí spec-ledger tại b32913f0, 3 vòng Ultra QC + phụ lục hậu-vá 8c247723, và xác thực thực địa trên đủ 3 hệ điều hành (macOS, Linux 100.67.252.79, Windows 11 100.70.184.78).",
+        "what_goes_where": "Bố trí tối ưu theo tầng: Rust CLI & Stop transcript tại pre_tool_use/cli, bộ đệm MCP/Graphify/LSP ở launchers/scripts, worktree sccache & RTK ở sandbox/rtk, DAG verify & cone diff ở verify_cmd/gates, test song song -n auto ở tdq_test, và đóng gói 4/4 binary tại bin/ + prebuilt/ + plugins/tdq-workflow-agy/bin/.",
+        "why_it_exists": "Loại bỏ độ trễ fallthrough exit=20, lặp lệnh verify tuần tự, mất hiệu lực chéo toàn kho và lệch bản chạy đa hệ điều hành mà vẫn khóa nguyên hiến chương K-1..K-4 và SPE-6.",
+        "edge_cases": [
+          "collect_ready_nodes & _collect_ready_nodes không ngắt sớm sau bước !readonly nên mọi bước nối đuôi sau mutator vẫn chạy đủ và chỉ ngắn mạch khi step trước exit != 0",
+          "_venv_python_candidates nhận diện đúng .venv/bin/python dạng symlink khi realpath trùng Python nền mà vẫn bỏ qua active sys.prefix",
+          "M<k> kiểm cone_diff_sha256 kèm hub lõi và related_tests, còn Q<n> khóa cứng worktree_diff_sha256 toàn kho fail-closed trong .git"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Lệnh CLI/Hook payload, spec-ledger JSON, .graphifyignore, .venv, git HEAD/diff và cấu hình đa HĐH"
+        ],
+        "outputs": [
+          "15/15 verify receipts tại b32913f0, 4/4 bản nhị phân Rust 2.8.1 (8c247723) khớp SHA-256 3 nơi và plugin local 0 .pyc"
+        ],
+        "side_effects": [
+          "Cập nhật docs/architecture/ (132/132 current), cài lại ~/.gemini/config/plugins/tdq-workflow-agy, dọn sạch toàn bộ tệp tạm Mac/Linux/Win"
+        ]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/cli/verify_cmd.rs", "line": 715, "end_line": 821 },
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_verify.py", "line": 1600, "end_line": 1700 },
+        { "path": "plugins/tdq-workflow-agy/scripts/tdq_test.py", "line": 1075, "end_line": 1155 },
+        { "path": "tools/build_agy_plugin.py", "line": 455, "end_line": 505 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "1. Verify Engine & Storage",
+            "col": 0,
+            "lane": "main",
+            "summary": "Khử trùng lặp subcommand bằng SHA-256, chạy song song bước readonly trong DAG, giữ bước nối sau mutator và offload log >32 KB qua tdq_ccr kèm khóa SPE-6 fail-closed.",
+            "target_node_id": "mod-verify-engine-storage"
+          },
+          {
+            "step_id": "st-2",
+            "label": "2. State Gates & Lifecycle",
+            "col": 1,
+            "lane": "main",
+            "summary": "Băm cone_diff_sha256 riêng cho M<k> (kèm hub lõi & related_tests), khóa cứng Q<n> toàn kho, suy luận Mode thực thi để bỏ bước thừa và ghi chuẩn rule QC ultra.",
+            "target_node_id": "mod-state-gates-lifecycle"
+          },
+          {
+            "step_id": "st-3",
+            "label": "3. Rust Hooks, CLI & Packaging",
+            "col": 2,
+            "lane": "main",
+            "summary": "Sửa đọc plugin.json + đếm Stop PLANNER_RESPONSE, đồng bộ RTK bypass test ở implement, thêm RW sccache + Tailscale guard/cache, và nhúng đủ 4/4 binary Rust xác thực trên Mac/Linux/Win.",
+            "target_node_id": "mod-rust-hook-guards-cli-dispatch"
+          },
+          {
+            "step_id": "st-4",
+            "label": "4. MCP & Tool Launchers",
+            "col": 3,
+            "lane": "main",
+            "summary": "Ghim binary cục bộ .npm/_npx trong launcher (<=150ms), lọc .graphifyignore + stat cache (<=0.5s), và bổ sung TTL cache cho tdq_lsp (--fresh bỏ qua).",
+            "target_node_id": "mod-mcp-tool-launchers"
+          },
+          {
+            "step_id": "st-5",
+            "label": "5. Test Runner & Worktree Pool",
+            "col": 4,
+            "lane": "main",
+            "summary": "Mặc định pytest -n auto tự lùi mượt 1 luồng khi thiếu xdist, nhận diện đúng .venv symlink, tách [~] cho worktree rời Chạm: + .git common-dir precedence và xử lý quoting/process reaper.",
+            "target_node_id": "mod-test-runner-worktree-pool-peers"
+          }
+        ],
+        "edges": [
+          { "from": "st-1", "to": "st-2" },
+          { "from": "st-2", "to": "st-3" },
+          { "from": "st-3", "to": "st-4" },
+          { "from": "st-4", "to": "st-5" }
+        ]
+      }
+    },
+    "mod-verify-engine-storage": {
+      "node_id": "mod-verify-engine-storage",
+      "title": "Verify Engine & Storage",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust (verify_cmd.rs, storage.rs)",
+        "Python 3 (tdq_verify.py, tdq_ccr.py)"
+      ],
+      "natural_explanation": {
+        "summary": "Hợp nhất đồ thị subcommand trong tdq verify --all để chỉ chạy mỗi subcommand đúng một lần, chạy song song các nút chỉ đọc và không đánh dấu Skipped cho các bước nối đuôi sau nút ghi.",
+        "what_goes_where": "Triển khai đối xứng tại hooks/rust/tdq-dispatch/src/cli/verify_cmd.rs, hooks/rust/tdq-dispatch/src/storage.rs và plugins/tdq-workflow-agy/scripts/tdq_verify.py (+ scripts/tdq_verify.py).",
+        "why_it_exists": "Tránh chạy lặp hàng chục lần cargo test/pytest giống nhau trong Plan, đồng thời giữ chuẩn SPE-6 fail-closed khi thư mục .git hỏng hoặc thiếu diff.",
+        "edge_cases": [
+          "Xóa lệnh break sớm trên !nodes[u].readonly giúp M10 và Q6 chạy trọn vẹn mọi bước sau build_agy_plugin.py --verify",
+          "Lệnh chứa redirect/pipe hoặc cờ mutating vẫn giữ tuần tự và ngắn mạch ngay nếu bước trước exit != 0",
+          "Log kiểm chứng >32 KB tự offload qua tdq_ccr bảo toàn raw SHA-256"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "spec-ledger entries, flags (--all, --serial, --no-cache, --sandbox), git HEAD/diff"
+        ],
+        "outputs": [
+          "Verified receipts (15/15 PASS ở b32913f0) có cone_diff_sha256/worktree_diff_sha256"
+        ],
+        "side_effects": [
+          "Ghi receipts nguyên tử vào spec-ledger và offload bản raw >32 KB vào CCR"
+        ]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/cli/verify_cmd.rs", "line": 715, "end_line": 850 },
+        { "path": "hooks/rust/tdq-dispatch/src/storage.rs", "line": 1, "end_line": 120 },
+        { "path": "scripts/tdq_verify.py", "line": 1595, "end_line": 1665 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-state-gates-lifecycle": {
+      "node_id": "mod-state-gates-lifecycle",
+      "title": "State Gates & Lifecycle",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust (gates.rs, approve.rs)",
+        "Python 3 (tdq_state_gates.py)"
+      ],
+      "natural_explanation": {
+        "summary": "Áp dụng băm cone_diff_sha256 cô lập cho từng mục M<k> (gồm hub lõi và related_tests cả thư mục dấu /) trong khi khóa cứng Q<n> phải khớp worktree_diff_sha256 toàn kho, kèm suy luận Mode thực thi và chuẩn tái sử dụng receipt trong QC.",
+        "what_goes_where": "Cập nhật đối xứng trong hooks/rust/tdq-dispatch/src/cli/state_cmd/{gates.rs,approve.rs}, scripts/tdq_state_gates.py và tài liệu skills/{tdq-qc-report/references/qc.md,tdq-plan/SKILL.md}.",
+        "why_it_exists": "Chấm dứt tình trạng sửa 1 test ở M2 làm mất hiệu lực receipt của mọi M khác, nhưng vẫn đảm bảo cổng chốt phase=report không nới lỏng Q<n> hay chạm hub.",
+        "edge_cases": [
+          "Giả mạo cone_diff_sha256 trên mục Q1 bị từ chối bắt buộc chạy lại trên diff toàn kho",
+          "Thư mục Test: giữ nguyên trailing slash trong related_tests và ràng buộc trực tiếp vào spec_ledger_core_sha256"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "docs/tdq/state.json, plan.md, spec-ledger JSON, snapshot git worktree"
+        ],
+        "outputs": [
+          "Quyết định mở cổng phase=report, tái sử dụng hay ép xác minh lại từng mục M<k>/Q<n>"
+        ],
+        "side_effects": [
+          "Cập nhật receipt hợp lệ và khóa plan_descriptor.spec_ledger_sha256"
+        ]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd/gates.rs", "line": 1, "end_line": 120 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd/approve.rs", "line": 1, "end_line": 120 },
+        { "path": "scripts/tdq_state_gates.py", "line": 1, "end_line": 120 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-rust-hook-guards-cli-dispatch": {
+      "node_id": "mod-rust-hook-guards-cli-dispatch",
+      "title": "Rust Hook Guards, CLI Dispatch & 4-OS Packaging",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust (tdq-dispatch)",
+        "Python Packaging (build/install/sim)",
+        "Tailscale Multi-OS Verification"
+      ],
+      "natural_explanation": {
+        "summary": "Sửa đọc manifest plugin.json và PLANNER_RESPONSE transcript, đồng bộ RTK + Tailscale cache + sccache sandbox hai phía, và xây dựng quy trình nhúng nghiêm ngặt 4/4 binary (no skew) đã kiểm thật trên Mac, Linux và Windows.",
+        "what_goes_where": "Nằm tại hooks/rust/tdq-dispatch/src/{cli/mod.rs,cli/doc_cmd.rs,sandbox.rs,events/stop_streak.rs,events/pre_tool_use/{guards.rs,rtk.rs,swarm_scope.rs}}, scripts/{tdq_rust_cli.py,rtk_integration.py,tdq_sandbox.py,tdq_doc_server.py} và tools/{build_agy_plugin.py,install_agy_plugin.py}.",
+        "why_it_exists": "Giữ độ trễ hook O(1) <= 15ms trên mọi HĐH, bỏ rơi về Python khi không có skew, giữ nguyên lỗi test fail ở implement và đảm bảo mọi phát hành đủ cả 4 bản chạy thật.",
+        "edge_cases": [
+          "Đọc _read_expected_version từ PLUGIN_ROOT/plugin.json loại bỏ false mismatch -> single_spawn Rust CLI <= 5ms",
+          "Unlink trước khi copy Mach-O trên macOS tránh AMFI SIGKILL -9; Windows OpenSSH resolves *SID/COMPUTERNAME; non-Windows không gọi tailscale path Windows"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Hook JSON stdin, --expect-version, CARGO_BUILD targets, prebuilt/ bin-versions.json"
+        ],
+        "outputs": [
+          "Allow/Deny/Rewrite JSON trong ~0.7-15ms và 4/4 binary 2.8.1 (8c247723) khớp SHA256SUMS"
+        ],
+        "side_effects": [
+          "Cài plugin local ~/.gemini/config/plugins/tdq-workflow-agy với 0 .pyc và hooks timeout chuẩn"
+        ]
+      },
+      "sources": [
+        { "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/guards.rs", "line": 1480, "end_line": 1580 },
+        { "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/rtk.rs", "line": 1, "end_line": 120 },
+        { "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs", "line": 1, "end_line": 120 },
+        { "path": "tools/build_agy_plugin.py", "line": 455, "end_line": 505 },
+        { "path": "tools/install_agy_plugin.py", "line": 1, "end_line": 120 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-mcp-tool-launchers": {
+      "node_id": "mod-mcp-tool-launchers",
+      "title": "MCP & Tool Launchers (Graphify & LSP TTL)",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Node.js ESM",
+        "Python 3 (Graphify & LSP)",
+        "JSON Fingerprint Cache"
+      ],
+      "natural_explanation": {
+        "summary": "Ghim binary cài sẵn trong cache ~/.npm/_npx thay vì npx -y @latest, lọc .graphifyignore + (size, mtime_ns) trong tdq_graphify.py, và thêm bộ nhớ đệm TTL cho tdq_lsp bac3/chay_kiem.",
+        "what_goes_where": "Cài đặt tại scripts/{tdq_mcp_launcher.mjs,caveman_config.py,tdq_graphify.py,tdq_lsp.py} (và bản canonical plugins/tdq-workflow-agy/scripts/).",
+        "why_it_exists": "Loại bỏ hàng giây chờ tải/kiểm tra mạng lúc bật MCP hoặc băm lại 7,205 file tài liệu khi kiểm tra freshness đồ thị mã.",
+        "edge_cases": [
+          "Chế độ --upgrade-mcp hoặc cache thiếu tự động lùi mượt về npx -y",
+          "Chỉnh sửa docs/tdq/ giữ Graphify ở trạng thái fresh (< 0.5s), trong khi thay đổi mã nguồn vẫn đánh dấu stale; --strict giữ chặt từ chối stale"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "MCP server args, .graphifyignore, file stat cache, cờ --fresh / --strict / --upgrade-mcp"
+        ],
+        "outputs": [
+          "Spawn cục bộ <= 150ms, graphify status <= 0.5s, lsp bac3/chay_kiem <= 0.4s"
+        ],
+        "side_effects": [
+          "Cập nhật cache nhỏ cục bộ ở docs/tdq/cache/ (TDQ_LOG=0 im lặng 0 B stderr)"
+        ]
+      },
+      "sources": [
+        { "path": "scripts/tdq_mcp_launcher.mjs", "line": 1, "end_line": 120 },
+        { "path": "scripts/tdq_graphify.py", "line": 1, "end_line": 120 },
+        { "path": "scripts/tdq_lsp.py", "line": 1, "end_line": 120 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-test-runner-worktree-pool-peers": {
+      "node_id": "mod-test-runner-worktree-pool-peers",
+      "title": "Test Runner, Worktree Pool & Process Isolation",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3 (pytest / xdist / ProcessReaper)",
+        "Rust (worktree.rs, swarm_scope.rs)"
+      ],
+      "natural_explanation": {
+        "summary": "Chuyển tdq_test mặc định sang --workers auto tự lùi mượt về 1 luồng khi thiếu xdist, sửa nhận diện .venv symlink, bảo vệ cleanup tiến trình PGID macOS + dọn daemon doc, và khóa cô lập worktree đa nhánh theo Chạm:.",
+        "what_goes_where": "Nằm ở scripts/{tdq_test.py,tdq_test_process.py,tdq_team.py}, hooks/rust/tdq-dispatch/src/cli/team_cmd/{mod.rs,worktree.rs} và hooks/rust/tdq-dispatch/src/events/pre_tool_use/swarm_scope.rs.",
+        "why_it_exists": "Giúp tron-bo 3,363 ca chạy song song an toàn không rò cổng HTTP hay EPERM trên macOS, tự tìm thấy .venv bất kể symlink uv/venv và ngăn worktree chưa đăng ký hoặc giả mạo TDQ_PROJECT_DIR vượt rào.",
+        "edge_cases": [
+          "Truyền tường minh --workers 4 khi thiếu xdist vẫn fail-closed trước khi chạy; chỉ auto lùi mượt về 1",
+          "_venv_python_candidates chỉ bỏ active sys.prefix chứ không bỏ nhầm symlink cùng realpath",
+          "test_tdq_runtime_bench chạy nhóm xdist_group('serial_timing') tránh nhiễu timing dưới -n 6"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Chế độ tron-bo/vung-cham/smoke-e2e, --workers, thư mục .venv, worktree git common-dir"
+        ],
+        "outputs": [
+          "result.json đầy đủ details_complete/cleanup_complete, receipts và cách ly nhánh Chạm:"
+        ],
+        "side_effects": [
+          "Offload log >32 KB vào CCR, dọn PGID con cháu sạch và thu hồi worktree slot qua --reuse"
+        ]
+      },
+      "sources": [
+        { "path": "scripts/tdq_test.py", "line": 1075, "end_line": 1155 },
+        { "path": "scripts/tdq_team.py", "line": 1, "end_line": 120 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd/worktree.rs", "line": 1, "end_line": 120 }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    }
+  }
+}

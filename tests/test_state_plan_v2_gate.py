@@ -387,5 +387,204 @@ class TestEvalReTick(unittest.TestCase):
         )
 
 
+class TestReportLedgerConeAndSpe6Gate(unittest.TestCase):
+    """T3.1 (§1c#M7): cone_diff_sha256 for M<k>, strict global for Q<n>, fail-closed .git diff."""
+
+    def setUp(self):
+        import shutil
+        import subprocess
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.cwd = self.tmp.name
+        self._shutil = shutil
+        self._subp = subprocess
+        _write_file(self.cwd, "Cargo.toml", '[package]\nname = "demo"\nversion = "0.1.0"\n')
+        _write_file(self.cwd, "src/m1.py", "def f1():\n    return 1\n")
+        _write_file(self.cwd, "src/m2.py", "def f2():\n    return 2\n")
+        self._git("init", "-b", "main")
+        self._git("config", "user.email", "t@example.com")
+        self._git("config", "user.name", "Test")
+        self._git("add", "-A")
+        self._git("commit", "-m", "base")
+
+    def _git(self, *args: str) -> None:
+        self._subp.run(["git", "-C", self.cwd, *args], check=True, capture_output=True, encoding="utf-8", text=True)
+
+    def _run_py_state(self, *args: str, tdq_log: str = "0") -> tuple[int, str, str]:
+        env = {**os.environ, "TDQ_RUST_CLI": "0", "TDQ_LOG": tdq_log, "TDQ_PROJECT_DIR": self.cwd}
+        proc = self._subp.run(
+            [sys.executable, "-B", os.path.join(SCRIPTS_DIR, "tdq_state.py"), *args],
+            cwd=self.cwd,
+            capture_output=True,
+            encoding="utf-8",
+            text=True,
+            env=env,
+            timeout=30,
+        )
+        return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
+
+    def _seed_ledger_workspace(self) -> tuple[str, str]:
+        import json
+        import tdq_verify
+
+        slug = "2026-12-15-0330-cone-gate"
+        plan_rel = f"docs/tdq/plan/{slug}.md"
+        plan_md = "\n".join([
+            f"# PLAN — {slug}",
+            "",
+            "Mode thực thi: main",  # i18n-allow
+            "",
+            "## P1 — Slices",
+            "- [x] **T1.1** Slice M1 — Test: `echo m1`",
+            "  - Req: `§1c#M1`",
+            "  - Chạm: `src/m1.py`",  # i18n-allow
+            "- [x] **T1.2** Slice M2 — Test: `echo m2`",
+            "  - Req: `§1c#M2`",
+            "  - Chạm: `src/m2.py`, `Cargo.toml`",  # i18n-allow
+            "",
+            "## Definition of Done",
+            "- [ ] Q1 Global check — `echo q1`",
+            "",
+        ])
+        plan_abs = _write_file(self.cwd, plan_rel, plan_md)
+        plan_sha = tdq_state.canonical_plan_sha256(plan_abs)
+        lpath, core_sha = tdq_verify.mint_spec_ledger(self.cwd, slug, plan_rel, plan_sha)
+        _write_file(self.cwd, f"docs/tdq/qc/{slug}.md", "# QC\nPASS\n")
+        st = tdq_state.default_state()
+        st.update({
+            "active_request": slug,
+            "lane": "full",
+            "work_kind": "build",
+            "phase": "qc",
+            "spec_approved": True,
+            "plan_approved": True,
+            "implement_mode": "main",
+            "plan_file": plan_rel,
+            "plan_sha256": plan_sha,
+            "plan_descriptor": {"spec_ledger_sha256": core_sha, "canonical_hash_version": 2},
+        })
+        _write_file(self.cwd, "docs/tdq/state.json", json.dumps(st, indent=2))
+        return slug, str(lpath)
+
+    def test_m2_edit_keeps_m1_cone_valid_invalidates_m2_and_q1_and_hub_invalidates_all(self):
+        import json
+        import tdq_verify
+
+        _, lpath = self._seed_ledger_workspace()
+        snap0 = tdq_verify.capture_worktree_diff_snapshot(self.cwd)
+        self.assertIsNotNone(snap0)
+        head = snap0["git_head"]
+        c_m1 = tdq_verify.compute_cone_diff_sha256(self.cwd, ["src/m1.py"], snap0)
+        c_m2 = tdq_verify.compute_cone_diff_sha256(self.cwd, ["src/m2.py"], snap0)
+        g0 = snap0["global_diff_sha256"]
+
+        def _write_receipts(r_m1: dict, r_m2: dict, r_q1: dict) -> None:
+            ledger = json.loads(open(lpath, encoding="utf-8").read())
+            mapping = {"M1": r_m1, "M2": r_m2, "Q1": r_q1}
+            for e in ledger["entries"]:
+                e["receipt"] = mapping[e["id"]]
+            open(lpath, "w", encoding="utf-8").write(json.dumps(ledger, indent=2))
+
+        _write_receipts(
+            {"exit": 0, "output_sha256": "aaa", "git_head": head, "cone_diff_sha256": c_m1},
+            {"exit": 0, "output_sha256": "bbb", "git_head": head, "cone_diff_sha256": c_m2},
+            {"exit": 0, "output_sha256": "ccc", "git_head": head, "worktree_diff_sha256": g0},
+        )
+        rc, _, err = self._run_py_state("set", "phase=report")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(err, "")
+
+        # Edit M2's file only -> M1 stays valid, M2 & Q1 invalidate!
+        self._run_py_state("set", "phase=qc")
+        _write_file(self.cwd, "src/m2.py", "def f2():\n    return 22\n")
+        rc_edit, _, err_edit = self._run_py_state("set", "phase=report")
+        self.assertEqual(rc_edit, 1)
+        self.assertIn("M2", err_edit)
+        self.assertIn("Q1", err_edit)
+        self.assertNotIn("M1", err_edit)
+
+        # Re-verify M2 & Q1 ONLY (keep M1's original clean cone receipt!) -> report passes!
+        snap1 = tdq_verify.capture_worktree_diff_snapshot(self.cwd)
+        c_m2_new = tdq_verify.compute_cone_diff_sha256(self.cwd, ["src/m2.py"], snap1)
+        _write_receipts(
+            {"exit": 0, "output_sha256": "aaa", "git_head": head, "cone_diff_sha256": c_m1},
+            {"exit": 0, "output_sha256": "bbb", "git_head": head, "cone_diff_sha256": c_m2_new},
+            {"exit": 0, "output_sha256": "ccc", "git_head": head, "worktree_diff_sha256": snap1["global_diff_sha256"]},
+        )
+        rc_ok, _, err_ok = self._run_py_state("set", "phase=report")
+        self.assertEqual(rc_ok, 0, err_ok)
+
+        # Edit CORE_HUB_FILES (Cargo.toml) -> invalidates ALL M1, M2, and Q1!
+        self._run_py_state("set", "phase=qc")
+        _write_file(self.cwd, "Cargo.toml", '[package]\nname = "demo"\nversion = "0.2.0"\n')
+        rc_hub, _, err_hub = self._run_py_state("set", "phase=report")
+        self.assertEqual(rc_hub, 1)
+        for eid in ("M1", "M2", "Q1"):
+            self.assertIn(eid, err_hub)
+
+    def test_q_cone_forbidden_legacy_m_allowed_and_missing_git_diff_fails_closed(self):
+        import json
+        import tdq_verify
+
+        _, lpath = self._seed_ledger_workspace()
+        snap = tdq_verify.capture_worktree_diff_snapshot(self.cwd)
+        head = snap["git_head"]
+        g0 = snap["global_diff_sha256"]
+
+        def _set_all(rec_by_id: dict) -> None:
+            ledger = json.loads(open(lpath, encoding="utf-8").read())
+            for e in ledger["entries"]:
+                e["receipt"] = rec_by_id[e["id"]]
+            open(lpath, "w", encoding="utf-8").write(json.dumps(ledger, indent=2))
+
+        # 1. Legacy M1/M2 carrying only worktree_diff_sha256 passes against global_diff_sha256
+        _set_all({
+            "M1": {"exit": 0, "output_sha256": "aaa", "git_head": head, "worktree_diff_sha256": g0},
+            "M2": {"exit": 0, "output_sha256": "bbb", "git_head": head, "worktree_diff_sha256": g0},
+            "Q1": {"exit": 0, "output_sha256": "ccc", "git_head": head, "worktree_diff_sha256": g0},
+        })
+        rc_leg, _, err_leg = self._run_py_state("set", "phase=report")
+        self.assertEqual(rc_leg, 0, err_leg)
+
+        # 2. Q1 with cone_diff_sha256 (alone OR alongside worktree_diff_sha256) ALWAYS rejected!
+        self._run_py_state("set", "phase=qc")
+        for q_rec in (
+            {"exit": 0, "output_sha256": "ccc", "git_head": head, "cone_diff_sha256": g0},
+            {"exit": 0, "output_sha256": "ccc", "git_head": head, "worktree_diff_sha256": g0, "cone_diff_sha256": g0},
+        ):
+            _set_all({
+                "M1": {"exit": 0, "output_sha256": "aaa", "git_head": head, "worktree_diff_sha256": g0},
+                "M2": {"exit": 0, "output_sha256": "bbb", "git_head": head, "worktree_diff_sha256": g0},
+                "Q1": q_rec,
+            })
+            rc_q, _, err_q = self._run_py_state("set", "phase=report")
+            self.assertEqual(rc_q, 1)
+            self.assertIn("Q1", err_q)
+
+        # 3. Missing worktree_diff_sha256 on Q1 inside .git is rejected!
+        _set_all({
+            "M1": {"exit": 0, "output_sha256": "aaa", "git_head": head, "worktree_diff_sha256": g0},
+            "M2": {"exit": 0, "output_sha256": "bbb", "git_head": head, "worktree_diff_sha256": g0},
+            "Q1": {"exit": 0, "output_sha256": "ccc", "git_head": head},
+        })
+        rc_missing_diff, _, err_missing_diff = self._run_py_state("set", "phase=report")
+        self.assertEqual(rc_missing_diff, 1)
+        self.assertIn("Q1", err_missing_diff)
+
+        # 4. Corrupt .git fails closed even when receipts exist!
+        self._shutil.rmtree(os.path.join(self.cwd, ".git"))
+        os.makedirs(os.path.join(self.cwd, ".git"), exist_ok=True)
+        _set_all({
+            "M1": {"exit": 0, "output_sha256": "aaa", "git_head": head},
+            "M2": {"exit": 0, "output_sha256": "bbb", "git_head": head},
+            "Q1": {"exit": 0, "output_sha256": "ccc", "git_head": head},
+        })
+        rc_corrupt, _, err_corrupt = self._run_py_state("set", "phase=report", tdq_log="0")
+        self.assertEqual(rc_corrupt, 1)
+        self.assertIn("fail-closed", err_corrupt.lower())
+        self.assertNotRegex(err_corrupt, r"\[\d{4}-\d{2}-\d{2}T")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -94,37 +94,142 @@ fn is_tdq_internal_invocation(stem: &str, core: &[String]) -> bool {
     })
 }
 
+fn is_uv_run_value_flag(tok: &str) -> bool {
+    matches!(
+        tok,
+        "--with" | "-w" | "--with-editable" | "--with-requirements" | "--python" | "-p"
+            | "--directory" | "-C" | "--project" | "--package" | "--from" | "--index"
+            | "--default-index" | "--index-url" | "--extra-index-url" | "--find-links"
+            | "--env-file" | "--config-file" | "--cache-dir" | "--python-preference"
+            | "--color"
+    )
+}
+
+fn is_python_test_module(core: &[String]) -> bool {
+    let mut i = 1usize;
+    while i < core.len() {
+        let tok = core[i].as_str();
+        let low = tok.to_ascii_lowercase();
+        if low == "-m" && core.get(i + 1).is_some_and(|n| matches!(n.to_ascii_lowercase().as_str(), "pytest" | "unittest")) {
+            return true;
+        }
+        if matches!(low.as_str(), "-mpytest" | "-munittest") {
+            return true;
+        }
+        if matches!(tok, "-X" | "-W" | "--check-hash-based-pycs") {
+            i += 2;
+            continue;
+        }
+        if matches!(tok, "-c" | "-") || !tok.starts_with('-') {
+            return false;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn is_uv_run_test_runner(core: &[String]) -> bool {
+    let mut i = 1usize;
+    while i < core.len() && core[i].starts_with('-') {
+        i += if is_uv_run_value_flag(&core[i]) { 2 } else { 1 };
+    }
+    if core.get(i).map(|s| s.to_ascii_lowercase()).as_deref() != Some("run") {
+        return false;
+    }
+    i += 1;
+    while i < core.len() {
+        let tok = core[i].as_str();
+        if tok == "--" {
+            i += 1;
+            break;
+        }
+        if !tok.starts_with('-') {
+            break;
+        }
+        i += if is_uv_run_value_flag(tok) { 2 } else { 1 };
+    }
+    core.get(i).is_some_and(|head| {
+        let inner_stem = cmd_basename_no_exe(head);
+        is_test_runner_invocation(&inner_stem, &core[i..])
+    })
+}
+
+fn is_env_wrapper_test_runner(core: &[String]) -> bool {
+    let mut i = 1usize;
+    while i < core.len() && core[i].starts_with('-') {
+        i += 1;
+    }
+    if core.get(i).map(|s| s.to_ascii_lowercase()).as_deref() != Some("run") {
+        return false;
+    }
+    let Some(next) = core.get(i + 1) else {
+        return false;
+    };
+    let inner_stem = cmd_basename_no_exe(next);
+    is_test_runner_invocation(&inner_stem, &core[i + 1..])
+}
+
+fn is_js_or_go_test_runner(stem: &str, core: &[String]) -> bool {
+    let Some(pos) = core.iter().enumerate().skip(1).find(|(_, t)| !t.starts_with('-')).map(|(idx, _)| idx) else {
+        return false;
+    };
+    let sub = core[pos].to_ascii_lowercase();
+    if stem == "npx" {
+        if matches!(sub.as_str(), "vitest" | "jest" | "mocha" | "ava") {
+            return true;
+        }
+        return sub == "playwright"
+            && core.get(pos + 1).is_some_and(|t| t.eq_ignore_ascii_case("test"));
+    }
+    matches!(sub.as_str(), "test" | "t")
+        || (sub == "run" && core.get(pos + 1).is_some_and(|t| t.to_ascii_lowercase().starts_with("test")))
+}
+
 fn is_test_runner_invocation(stem: &str, core: &[String]) -> bool {
-    if matches!(stem, "pytest" | "py.test" | "vitest" | "jest" | "ava" | "mocha") {
+    if matches!(stem, "pytest" | "py.test" | "unittest" | "vitest" | "jest" | "ava" | "mocha") {
         return true;
     }
-    let first_non_flag = core
-        .iter()
-        .skip(1)
-        .find(|t| !t.starts_with('-'))
-        .map(|s| s.to_ascii_lowercase());
     match stem {
-        "cargo" => matches!(first_non_flag.as_deref(), Some("test" | "nextest")),
-        "go" | "npm" | "pnpm" | "yarn" | "bun" => {
-            matches!(first_non_flag.as_deref(), Some("test" | "t"))
-                || (first_non_flag.as_deref() == Some("run")
-                    && core.iter().any(|t| t.to_ascii_lowercase().starts_with("test")))
+        "uv" => is_uv_run_test_runner(core),
+        "poetry" | "pipenv" | "pdm" => is_env_wrapper_test_runner(core),
+        "cargo" => core
+            .iter()
+            .skip(1)
+            .find(|t| !t.starts_with('-'))
+            .is_some_and(|s| matches!(s.to_ascii_lowercase().as_str(), "test" | "nextest")),
+        "go" | "npm" | "pnpm" | "yarn" | "bun" | "deno" | "npx" => is_js_or_go_test_runner(stem, core),
+        s if matches!(s, "py" | "python" | "python3") || s.starts_with("python3.") => {
+            is_python_test_module(core)
         }
-        "npx" => matches!(first_non_flag.as_deref(), Some("vitest" | "jest" | "mocha" | "playwright")),
-        s if matches!(s, "py" | "python" | "python3") || s.starts_with("python3.") => core
-            .windows(2)
-            .any(|w| w[0] == "-m" && matches!(w[1].to_ascii_lowercase().as_str(), "pytest" | "unittest"))
-            || core.iter().any(|t| matches!(t.to_ascii_lowercase().as_str(), "-mpytest" | "-munittest")),
         _ => false,
     }
+}
+
+fn should_skip_segment(trim_seg: &str) -> bool {
+    let toks = tokenize_command(trim_seg);
+    let core = skip_command_wrappers(&toks);
+    let Some(head) = core.first() else {
+        return true;
+    };
+    let stem = cmd_basename_no_exe(head);
+    is_non_rtk_builtin(&stem)
+        || (stem == "git" && is_short_git_subcmd(trim_seg))
+        || is_inline_py_rtk_skip(&stem, core)
 }
 
 fn segment_triggers_rtk_skip(trim_seg: &str, audit_role: bool) -> Option<bool> {
     let toks = tokenize_command(trim_seg);
     let core = skip_command_wrappers(&toks);
+    let stripped_len = toks.len().saturating_sub(core.len());
+    if toks[..stripped_len].iter().any(|t| cmd_basename_no_exe(t) == "rtk") {
+        return Some(true);
+    }
     let head = core.first()?;
     let low_head = head.to_ascii_lowercase();
-    if low_head.contains(".venv") || low_head.contains("venv") || trim_seg.contains(".tdq-worktrees") {
+    if low_head.contains(".venv")
+        || low_head.contains("venv")
+        || trim_seg.to_ascii_lowercase().contains(".tdq-worktrees")
+    {
         return Some(true);
     }
     let stem = cmd_basename_no_exe(head);
@@ -136,16 +241,13 @@ fn segment_triggers_rtk_skip(trim_seg: &str, audit_role: bool) -> Option<bool> {
         return Some(true);
     }
     let git_sub = git_subcommand_from_tokens(core);
-    if git_sub.as_deref() == Some("grep") {
+    if git_sub.as_deref() == Some("grep") || is_test_runner_invocation(&stem, core) {
         return Some(true);
     }
-    if audit_role && (git_sub.as_deref() == Some("diff") || is_test_runner_invocation(&stem, core)) {
+    if audit_role && git_sub.as_deref() == Some("diff") {
         return Some(true);
     }
-    let is_builtin = is_non_rtk_builtin(&stem)
-        || (stem == "git" && is_short_git_subcmd(trim_seg))
-        || is_inline_py_rtk_skip(&stem, core);
-    Some(!is_builtin).filter(|&non_b| non_b).map(|_| false)
+    Some(!should_skip_segment(trim_seg)).filter(|&non_b| non_b).map(|_| false)
 }
 
 pub(super) fn should_skip_rtk_rewrite(
@@ -249,16 +351,51 @@ pub(super) fn locate_rtk_binary() -> Option<(PathBuf, bool)> {
     is_executable_file(&local_cand).then_some((local_cand, false))
 }
 
+fn qualify_segment_ps(seg: &str, quoted_bin: &str) -> String {
+    let stripped = seg.trim_start_matches([' ', '\t']);
+    let lead = &seg[..seg.len() - stripped.len()];
+    if stripped == "rtk" || stripped.starts_with("rtk ") || stripped.starts_with("rtk\t") {
+        return format!("{}& '{}'{}", lead, quoted_bin, &stripped[3..]);
+    }
+    seg.to_string()
+}
+
 pub(super) fn qualify_rtk_ps(rewritten: &str, bin: &Path, on_path: bool) -> String {
     if !cfg!(windows) || on_path {
         return rewritten.to_string();
     }
-    let trimmed = rewritten.trim_start();
-    if trimmed == "rtk" || trimmed.starts_with("rtk ") || trimmed.starts_with("rtk\t") {
-        let quoted = bin.to_string_lossy().replace('\'', "''");
-        return format!("& '{}'{}", quoted, &trimmed[3..]);
+    let quoted = bin.to_string_lossy().replace('\'', "''");
+    let mut out = String::with_capacity(rewritten.len() + quoted.len() + 8);
+    let (mut start, mut i, bytes) = (0usize, 0usize, rewritten.as_bytes());
+    let (mut in_s, mut in_d) = (false, false);
+    while i < bytes.len() {
+        let ch = bytes[i];
+        if in_s {
+            in_s = ch != b'\'';
+        } else if in_d {
+            if ch == b'\\' && i + 1 < bytes.len() && matches!(bytes[i + 1], b'"' | b'\\') {
+                i += 1;
+            } else {
+                in_d = ch != b'"';
+            }
+        } else if ch == b'\'' || ch == b'"' {
+            in_s = ch == b'\'';
+            in_d = ch == b'"';
+        } else if bytes.get(i..i + 2).is_some_and(|w| w == b"&&" || w == b"||") {
+            out.push_str(&qualify_segment_ps(&rewritten[start..i], &quoted));
+            out.push_str(&rewritten[i..i + 2]);
+            i += 2;
+            start = i;
+            continue;
+        } else if matches!(ch, b';' | b'|' | b'\n') {
+            out.push_str(&qualify_segment_ps(&rewritten[start..i], &quoted));
+            out.push(ch as char);
+            start = i + 1;
+        }
+        i += 1;
     }
-    rewritten.to_string()
+    out.push_str(&qualify_segment_ps(&rewritten[start..], &quoted));
+    out
 }
 
 fn direct_python_pytest_rewrite(toks: &[&str]) -> Option<String> {
@@ -310,15 +447,42 @@ fn direct_single_cmd_rewrite(trimmed: &str, toks: &[&str]) -> Option<String> {
     }
 }
 
+fn rewrite_compound_and_segments(trimmed: &str) -> Option<String> {
+    let mut parts = Vec::new();
+    let mut any_rewritten = false;
+    for raw_seg in trimmed.split("&&") {
+        let seg = raw_seg.trim();
+        if seg.is_empty() || seg.contains('&') {
+            return None;
+        }
+        if should_skip_segment(seg) {
+            parts.push(seg.to_string());
+            continue;
+        }
+        let toks: Vec<&str> = seg.split_whitespace().collect();
+        let rw = direct_single_cmd_rewrite(seg, &toks)?;
+        parts.push(rw);
+        any_rewritten = true;
+    }
+    any_rewritten.then(|| parts.join(" && "))
+}
+
 pub(super) fn try_direct_rtk_rewrite(cmd: &str, bin: &Path, on_path: bool) -> Option<String> {
     let trimmed = cmd.trim();
     if trimmed.is_empty()
-        || trimmed.contains([';', '|', '&', '>', '<', '\n', '\r', '$', '`', '"', '\''])
+        || trimmed.contains([';', '|', '>', '<', '\n', '\r', '$', '`', '"', '\'', '(', ')'])
     {
         return None;
     }
-    let toks: Vec<&str> = trimmed.split_whitespace().collect();
-    let rewritten = direct_single_cmd_rewrite(trimmed, &toks)?;
+    let rewritten = if trimmed.contains("&&") {
+        rewrite_compound_and_segments(trimmed)?
+    } else {
+        if trimmed.contains('&') {
+            return None;
+        }
+        let toks: Vec<&str> = trimmed.split_whitespace().collect();
+        direct_single_cmd_rewrite(trimmed, &toks)?
+    };
     Some(qualify_rtk_ps(&rewritten, bin, on_path))
 }
 
@@ -391,4 +555,94 @@ pub(super) fn try_rtk_rewrite(
     workspace_root: &Path,
 ) -> Option<String> {
     try_rtk_rewrite_with_state(cmd, role_opt, parsed, workspace_root, workspace_root)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_bypass_test_runners_regardless_of_role_and_keep_builds() {
+        let test_cmds = [
+            "pytest -q",
+            "py.test tests/",
+            "python3 -m pytest tests/x.py -q",
+            "python3 -m unittest discover",
+            "unittest discover",
+            "uv run --offline --with pytest pytest -p no:cacheprovider tests/x.py -q",
+            "uv run pytest -q",
+            "cargo test --quiet",
+            "cargo nextest run",
+            "vitest run",
+            "jest --runInBand",
+            "go test ./...",
+            "npm test",
+            "npm run test:unit",
+            "pnpm test",
+            "yarn test",
+            "bun test",
+            "deno test",
+            "npx vitest run",
+            "npx playwright test",
+        ];
+        for cmd in test_cmds {
+            let parsed = ParsedCommand::parse(cmd);
+            for role in [None, Some("implement"), Some("tdq-implementer"), Some("tdq-qc-tester"), Some("tdq-reviewer")] {
+                assert!(should_skip_rtk_rewrite(cmd, role, &parsed), "expected skip for `{cmd}` role={role:?}");
+            }
+        }
+        for kept in [
+            "cargo build --release",
+            "cargo check",
+            "cargo clippy --all-targets",
+            "npm install",
+            "npm run build",
+            "uv pip install pytest",
+            "uv run --with pytest ruff check src/",
+            "ruff check src/",
+            "git diff HEAD~1",
+        ] {
+            let parsed = ParsedCommand::parse(kept);
+            assert!(!should_skip_rtk_rewrite(kept, Some("tdq-implementer"), &parsed), "expected compression for `{kept}`");
+        }
+        assert!(should_skip_rtk_rewrite("rtk recall foo", None, &ParsedCommand::parse("rtk recall foo")));
+    }
+
+    #[test]
+    fn test_tdq_worktrees_parity_and_compound_and_fast_path() {
+        for wt_cmd in [
+            "cd .tdq-worktrees/req1/wt-1 && git diff HEAD~1",
+            "git -C .tdq-worktrees/req1/wt-1 log -n 5",
+            r"Set-Location .TDQ-WORKTREES\req1\wt-1 && git log -n 5",
+        ] {
+            assert!(should_skip_rtk_rewrite(wt_cmd, None, &ParsedCommand::parse(wt_cmd)), "{wt_cmd}");
+        }
+        let ext_wt = "cd /tmp/ext_wt && git diff HEAD~1";
+        assert!(!should_skip_rtk_rewrite(ext_wt, Some("implement"), &ParsedCommand::parse(ext_wt)));
+
+        let bin = Path::new("/usr/local/bin/rtk");
+        assert_eq!(
+            try_direct_rtk_rewrite("cd sub && git diff HEAD~1", bin, true).as_deref(),
+            Some("cd sub && rtk git diff HEAD~1")
+        );
+        assert_eq!(
+            try_direct_rtk_rewrite("git status && git log -n 5", bin, true).as_deref(),
+            Some("git status && rtk git log -n 5")
+        );
+        assert_eq!(
+            try_direct_rtk_rewrite("cargo clippy --all-targets && git diff HEAD~1", bin, true).as_deref(),
+            Some("rtk cargo clippy --all-targets && rtk git diff HEAD~1")
+        );
+        for fallback in [
+            "git diff | head",
+            "git log > out.txt",
+            "cd 'my dir' && git diff",
+            "git log -n 5; echo done",
+            "git diff &&& git log",
+            "cd sub && custom_unknown_tool --flag",
+            "cd sub && echo ok",
+        ] {
+            assert!(try_direct_rtk_rewrite(fallback, bin, true).is_none(), "expected None for `{fallback}`");
+        }
+    }
 }

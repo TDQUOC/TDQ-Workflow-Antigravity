@@ -11,8 +11,8 @@
     "ast_symbol_sha256": "0fbdf7115c3a03df1f3809ee20498af8bab71c7309d808283af1831c248cb050",
     "span_binding": {
       "path": "scripts/tdq_setup_state.py",
-      "line": 558,
-      "end_line": 578
+      "line": 560,
+      "end_line": 580
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -46,8 +46,8 @@
     },
     {
       "path": "scripts/tdq_setup_state.py",
-      "line": 558,
-      "end_line": 578
+      "line": 560,
+      "end_line": 580
     },
     {
       "path": "scripts/setup_status.py",

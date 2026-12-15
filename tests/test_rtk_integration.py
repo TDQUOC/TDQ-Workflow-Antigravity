@@ -251,7 +251,116 @@ class TestSkipAndRewrite(unittest.TestCase):
             rtk.should_skip_rewrite(r".venv\Scripts\python.exe -m pytest -q")[0]
         )
         self.assertTrue(rtk.should_skip_rewrite(".venv/bin/pytest -q")[0])
-        self.assertFalse(rtk.should_skip_rewrite("pytest -q")[0])
+        self.assertTrue(rtk.should_skip_rewrite("pytest -q")[0])
+
+    def test_skip_all_test_runners_regardless_of_role_and_keep_build_compressed(self):
+        test_cmds = (
+            "pytest -q",
+            "py.test tests/",
+            "python3 -m pytest tests/x.py -q",
+            "python3 -m unittest discover",
+            "unittest discover",
+            "uv run --offline --with pytest pytest -p no:cacheprovider tests/x.py -q",
+            "uv run pytest -q",
+            "cargo test --quiet",
+            "cargo nextest run",
+            "vitest run",
+            "jest --runInBand",
+            "go test ./...",
+            "npm test",
+            "npm run test:unit",
+            "pnpm test",
+            "yarn test",
+            "bun test",
+            "deno test",
+            "npx vitest run",
+            "npx playwright test",
+        )
+        for cmd in test_cmds:
+            for role in ("", "implement", "tdq-implementer", "tdq-qc-tester", "tdq-reviewer"):
+                skip, _ = rtk.should_skip_rewrite(cmd, role=role)
+                self.assertTrue(skip, f"expected bypass for {cmd!r} role={role!r}")
+
+        # Build, install, lint, and uv pip/run-non-test remain compressed; rtk recall skips double-wrap
+        for kept_cmd in (
+            "cargo build --release",
+            "cargo check",
+            "cargo clippy --all-targets",
+            "npm install",
+            "npm run build",
+            "uv pip install pytest",
+            "uv run --with pytest ruff check src/",
+            "ruff check src/",
+        ):
+            self.assertFalse(
+                rtk.should_skip_rewrite(kept_cmd, role="tdq-implementer")[0],
+                f"expected compression for {kept_cmd!r}",
+            )
+        self.assertTrue(rtk.should_skip_rewrite("rtk recall foo")[0])
+
+    def test_skip_tdq_worktrees_parity_and_external_worktree_compound(self):
+        for wt_cmd in (
+            "cd .tdq-worktrees/req1/wt-1 && git diff HEAD~1",
+            "git -C .tdq-worktrees/req1/wt-1 log -n 5",
+            r"Set-Location .tdq-worktrees\req1\wt-1 && git log -n 5",
+        ):
+            skip, reason = rtk.should_skip_rewrite(wt_cmd)
+            self.assertTrue(skip, f"expected worktree skip for {wt_cmd!r}")
+            self.assertEqual(reason, "tdq_worktrees")
+
+        # External worktree outside .tdq-worktrees still rewrites cleanly
+        self.assertFalse(
+            rtk.should_skip_rewrite("cd /tmp/ext_wt && git diff HEAD~1", role="implement")[0]
+        )
+
+    def test_fast_path_compound_and_and_safe_fallback(self):
+        bin_path = os.path.join(self.tmp, "rtk.exe")
+        with open(bin_path, "wb") as fh:
+            fh.write(b"fake-rtk")
+
+        def probe_ok(cwd=None):
+            return {"valid": True, "path": bin_path, "version": "1.2.0"}
+
+        with mock.patch("tempfile.gettempdir", return_value=self.tmp), mock.patch(
+            "shutil.which", return_value=bin_path
+        ), mock.patch.object(
+            rtk, "_default_runner", side_effect=AssertionError("must not spawn subprocess")
+        ):
+            out1, ch1, r1 = rtk.rewrite_command("cd sub && git diff HEAD~1", probe_fn=probe_ok)
+            self.assertTrue(ch1 and r1 == "direct")
+            self.assertEqual(out1, "cd sub && rtk git diff HEAD~1")
+
+            out2, ch2, r2 = rtk.rewrite_command("git status && git log -n 5", probe_fn=probe_ok)
+            self.assertTrue(ch2 and r2 == "direct")
+            self.assertEqual(out2, "git status && rtk git log -n 5")
+
+            out3, ch3, _ = rtk.rewrite_command(
+                "cargo clippy --all-targets && git diff HEAD~1", probe_fn=probe_ok
+            )
+            self.assertTrue(ch3)
+            self.assertEqual(out3, "rtk cargo clippy --all-targets && rtk git diff HEAD~1")
+
+            # Complex pipes, redirects, quotes, or unknown segments fall back safely
+            for complex_cmd in (
+                "git diff | head",
+                "git log > out.txt",
+                "cd 'my dir' && git diff",
+                "git log -n 5; echo done",
+                "git diff &&& git log",
+                "cd sub && custom_unknown_tool --flag",
+            ):
+                self.assertIsNone(rtk.try_direct_rtk_rewrite(complex_cmd), complex_cmd)
+
+        # Windows PowerShell qualifies second segment when rtk is not on safe PATH
+        win_bin = r"C:\Users\My Name\.local\bin\rtk.exe"
+
+        def win_probe(cwd=None):
+            return {"valid": True, "path": win_bin, "version": "1.2.0"}
+
+        with mock.patch("sys.platform", "win32"), mock.patch("shutil.which", return_value=None):
+            win_out, win_ch, _ = rtk.rewrite_command("cd sub && git diff HEAD~1", probe_fn=win_probe)
+        self.assertTrue(win_ch)
+        self.assertEqual(win_out, f"cd sub && & '{win_bin}' git diff HEAD~1")
 
     def test_skip_git_diff_only_for_audit_roles(self):
         self.assertTrue(
@@ -389,11 +498,11 @@ class TestSkipAndRewrite(unittest.TestCase):
             self.assertTrue(changed1 and out1 == "rtk git diff HEAD~1")
             self.assertEqual(calls, 1)
             sig = rtk._rewrite_cache_sig(bin_path)
-            rtk._write_rewrite_cache(sig, "git diff HEAD~1", "rtk git diff HEAD~1")
+            rtk._write_rewrite_cache(sig, "npx tsc --noEmit", "rtk tsc --noEmit")
             with mock.patch("scripts.rtk_integration._default_runner", side_effect=AssertionError("should hit cache")) if "scripts.rtk_integration" in sys.modules else mock.patch.object(rtk, "_default_runner", side_effect=AssertionError("should hit cache")):
-                out2, changed2, reason2 = rtk.rewrite_command("git diff HEAD~1", probe_fn=probe_ok)
+                out2, changed2, reason2 = rtk.rewrite_command("npx tsc --noEmit", probe_fn=probe_ok)
             self.assertTrue(changed2)
-            self.assertEqual(out2, "rtk git diff HEAD~1")
+            self.assertEqual(out2, "rtk tsc --noEmit")
             self.assertEqual(reason2, "cached")
 
 

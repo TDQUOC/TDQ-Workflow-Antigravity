@@ -28,6 +28,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -49,6 +50,8 @@ DEFAULT_PORT_START = 18470
 DEFAULT_PORT_END = 18490
 _MAX_TCP_PORT = 65535
 _TAILSCALE_TIMEOUT_S = 2
+_TAILSCALE_CACHE_TTL_S = 60.0
+_TAILSCALE_CACHE_MAX_ENTRIES = 32
 _HEALTH_PROBE_TIMEOUT_S = 0.5
 _STARTUP_WAIT_S = 3.0
 _LOOPBACK_IP = "127.0.0.1"
@@ -275,6 +278,90 @@ def _run_tailscale_cmd(cmd: list[str]) -> subprocess.CompletedProcess[str] | Non
         return None
 
 
+def _tailscale_cache_path() -> Path:
+    """Return on-disk path for the 60s Tailscale probe TTL cache."""
+    base = os.environ.get("TDQ_TAILSCALE_CACHE_DIR", "").strip() or tempfile.gettempdir()
+    return Path(base) / "tdq-tailscale-probe-cache.json"
+
+
+def _tailscale_cache_key(cmd: Sequence[str]) -> str:
+    """Build cache key from binary path, stat (size, mtime_ns), and command args."""
+    exe = str(cmd[0]) if cmd else ""
+    try:
+        st = os.stat(exe)
+        size, mtime_ns = st.st_size, st.st_mtime_ns
+    except OSError:
+        size, mtime_ns = 0, 0
+    joined_args = "\x1f".join(str(a) for a in cmd[1:])
+    return f"{exe}|{size}|{mtime_ns}|{joined_args}"
+
+
+def _read_tailscale_cache(
+    cache_path: Path, key: str, now_s: float
+) -> subprocess.CompletedProcess[str] | None:
+    """Return cached CompletedProcess when unexpired (< 60s), else None."""
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+        entries = data.get("entries") if isinstance(data, dict) else None
+        entry = entries.get(key) if isinstance(entries, dict) else None
+        if not isinstance(entry, dict):
+            return None
+        ts = entry.get("ts")
+        if not isinstance(ts, (int, float)) or not (0.0 <= now_s - float(ts) < _TAILSCALE_CACHE_TTL_S):
+            return None
+        rc = 0 if entry.get("ok") is True else int(entry.get("rc", 1))
+        stdout = str(entry.get("stdout") or "")
+        return subprocess.CompletedProcess([], rc, stdout=stdout, stderr="")
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _write_tailscale_cache(
+    cache_path: Path, key: str, now_s: float, proc: subprocess.CompletedProcess[str]
+) -> None:
+    """Atomically store a completed tailscale probe output in the 60s TTL cache."""
+    entries: dict[str, Any] = {}
+    try:
+        old = json.loads(cache_path.read_text(encoding="utf-8"))
+        if isinstance(old, dict) and isinstance(old.get("entries"), dict):
+            entries = dict(old["entries"])
+    except (OSError, ValueError):
+        pass
+    entries.pop(key, None)
+    entries[key] = {"ts": now_s, "ok": proc.returncode == 0, "rc": proc.returncode, "stdout": proc.stdout or ""}
+    if len(entries) > _TAILSCALE_CACHE_MAX_ENTRIES:
+        keep = list(entries.keys())[-_TAILSCALE_CACHE_MAX_ENTRIES:]
+        entries = {k: entries[k] for k in keep}
+    tmp_path: Path | None = None
+    try:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, raw_tmp = tempfile.mkstemp(dir=str(cache_path.parent), prefix=".ts-cache-", suffix=".tmp")
+        tmp_path = Path(raw_tmp)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"entries": entries}, fh)
+        os.replace(tmp_path, cache_path)
+    except OSError as exc:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+        _log(f"Tailscale cache write skipped: {exc}")
+
+
+def _run_tailscale_cmd_cached(cmd: list[str]) -> subprocess.CompletedProcess[str] | None:
+    """Execute read-only tailscale probe with a 60s disk TTL cache."""
+    if os.environ.get("TDQ_TAILSCALE_CACHE", "1") == "0":
+        return _run_tailscale_cmd(cmd)
+    cache_path = _tailscale_cache_path()
+    key = _tailscale_cache_key(cmd)
+    now_s = time.time()
+    cached = _read_tailscale_cache(cache_path, key, now_s)
+    if cached is not None:
+        return subprocess.CompletedProcess(cmd, cached.returncode, stdout=cached.stdout, stderr="")
+    proc = _run_tailscale_cmd(cmd)
+    if proc is not None:
+        _write_tailscale_cache(cache_path, key, now_s, proc)
+    return proc
+
+
 def _extract_tailscale_status_ip(data: dict[str, Any]) -> str | None:
     """Extract the first 100.64.0.0/10 IPv4 from a Tailscale status JSON payload."""
     self_info = data.get("Self")
@@ -290,7 +377,7 @@ def _extract_tailscale_status_ip(data: dict[str, Any]) -> str | None:
 
 def _tailscale_ip_from_status(exe: str) -> tuple[str, str | None]:
     """Inspect `tailscale status --json`; return (state, ipv4_or_none)."""
-    proc = _run_tailscale_cmd([exe, "status", "--json"])
+    proc = _run_tailscale_cmd_cached([exe, "status", "--json"])
     if proc is None or proc.returncode != 0:
         return "error", None
     try:
@@ -310,7 +397,7 @@ def _tailscale_ip_from_status(exe: str) -> tuple[str, str | None]:
 
 def _tailscale_ip_from_cli(exe: str) -> str | None:
     """Query `tailscale ip -4` and return the first 100.64.0.0/10 address."""
-    proc = _run_tailscale_cmd([exe, "ip", "-4"])
+    proc = _run_tailscale_cmd_cached([exe, "ip", "-4"])
     if proc is None or proc.returncode != 0:
         return None
     for line in proc.stdout.splitlines():
@@ -1286,11 +1373,13 @@ def _parse_windows_path_mounts_from_data(data: Mapping[str, Any]) -> list[dict[s
 
 
 def _detect_windows_tailscale_path_mounts() -> list[dict[str, str]]:
-    """Query `tailscale serve status --json` for unproxied Path/File mounts."""
+    """Query `tailscale serve status --json` on Windows for unproxied Path/File mounts."""
+    if sys.platform != "win32":
+        return []
     exe = _find_tailscale_exe()
     if exe is None:
         return []
-    proc = _run_tailscale_cmd([exe, "serve", "status", "--json"])
+    proc = _run_tailscale_cmd_cached([exe, "serve", "status", "--json"])
     if proc is None or proc.returncode != 0 or not proc.stdout.strip():
         return []
     try:
@@ -1348,8 +1437,8 @@ def server_status(repo_root: str | Path) -> dict[str, Any]:
 
     active_prefix = _extract_active_prefix(state, health) if alive else ""
     hint_port = saved_port if (alive and isinstance(saved_port, int) and saved_port > 0) else DEFAULT_PORT_START
-    path_mounts = _detect_windows_tailscale_path_mounts()
-    proxy_hint = _build_windows_proxy_hint(path_mounts, hint_port)
+    path_mounts = _detect_windows_tailscale_path_mounts() if sys.platform == "win32" else []
+    proxy_hint = _build_windows_proxy_hint(path_mounts, hint_port) if path_mounts else None
 
     return {
         "ok": True,
@@ -1421,7 +1510,7 @@ def _detect_tailscale_serve_mounts(base_url: str, *, strict_host: bool) -> list[
     exe = _find_tailscale_exe()
     if exe is None:
         return []
-    proc = _run_tailscale_cmd([exe, "serve", "status", "--json"])
+    proc = _run_tailscale_cmd_cached([exe, "serve", "status", "--json"])
     if proc is None or proc.returncode != 0 or not proc.stdout.strip():
         return []
     try:

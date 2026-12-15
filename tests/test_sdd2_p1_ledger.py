@@ -19,17 +19,21 @@ import tdq_state  # noqa: E402
 
 CARGO_TOML = os.path.join(ROOT, "hooks", "rust", "tdq-dispatch", "Cargo.toml")
 EXE_NAME = "tdq-dispatch.exe" if sys.platform == "win32" else "tdq-dispatch"
-RUST_BIN = os.path.join(ROOT, "hooks", "rust", "tdq-dispatch", "target", "debug", EXE_NAME)
+_TARGET_DIR = os.environ.get("CARGO_TARGET_DIR", "").strip()
+RUST_BIN = os.path.join(_TARGET_DIR, "debug", EXE_NAME) if _TARGET_DIR else os.path.join(ROOT, "hooks", "rust", "tdq-dispatch", "target", "debug", EXE_NAME)
 SDD2_SLUG = "2026-12-15-1000-sdd2-demo"
+_RUST_BUILT = False
 
 
 def _ensure_rust_bin() -> str:
-    """Return compiled debug `tdq-dispatch` path, building it if missing."""
-    if not os.path.isfile(RUST_BIN):
+    """Return compiled debug `tdq-dispatch` path, rebuilding once per session."""
+    global _RUST_BUILT
+    if not _RUST_BUILT or not os.path.isfile(RUST_BIN):
         subprocess.run(
             ["cargo", "build", "--manifest-path", CARGO_TOML, "--locked"],
             cwd=ROOT, check=True, capture_output=True, encoding="utf-8", text=True,
         )
+        _RUST_BUILT = True
     return RUST_BIN
 
 
@@ -79,6 +83,25 @@ def _write(cwd: str | Path, rel: str, content: str) -> str:
 
 def _read_json(cwd: str | Path, rel: str) -> dict:
     return json.loads(Path(cwd, rel).read_text(encoding="utf-8"))
+
+
+def _rmtree_readonly_safe(path: Path) -> None:
+    """Remove directory tree cleanly when Windows marks .git objects read-only."""
+    import shutil
+    import stat
+
+    def _clear_readonly(func, target, _exc):
+        try:
+            mode = os.stat(target).st_mode
+        except OSError:
+            mode = 0
+        os.chmod(target, mode | stat.S_IWRITE)
+        func(target)
+
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=_clear_readonly)
+    else:
+        shutil.rmtree(path, onerror=_clear_readonly)
 
 
 def _valid_sdd2_spec(slug: str, section_2b_rows: str = "| `mod-app` | `src/{a,b}.py`, `scripts/` | none | 1 |") -> str:
@@ -566,7 +589,7 @@ class TestLechAndScopeGuard(unittest.TestCase):
                 subprocess.run(["git", "commit", "-m", "state before team"], cwd=tmp, check=True, capture_output=True)
                 self.assertEqual(runner("team", tmp, "assign").returncode, 0, label)
                 self.assertEqual(runner("team", tmp, "open", "T1.1").returncode, 0, label)
-                wt_dir = Path(tmp, ".tdq-worktrees", SDD2_SLUG, "T1.1")
+                wt_dir = Path(tmp, ".tdq-worktrees", SDD2_SLUG, "t1.1")
                 _write(wt_dir, "src/sneaky_other_task.py", "x = 1\n")
                 subprocess.run(["git", "add", "-A"], cwd=wt_dir, check=True, capture_output=True)
                 subprocess.run(["git", "commit", "-m", "sneaky"], cwd=wt_dir, check=True, capture_output=True)
@@ -649,7 +672,7 @@ class TestLechAndScopeGuard(unittest.TestCase):
                 subprocess.run(["git", "commit", "-m", "shadow plan"], cwd=tmp, check=True, capture_output=True)
                 self.assertEqual(runner("team", tmp, "assign").returncode, 0, label)
                 self.assertEqual(runner("team", tmp, "open", "T1.1").returncode, 0, label)
-                wt_dir = Path(tmp, ".tdq-worktrees", SDD2_SLUG, "T1.1")
+                wt_dir = Path(tmp, ".tdq-worktrees", SDD2_SLUG, "t1.1")
                 _write(wt_dir, "src/evil.py", "EVIL = 1\n")
                 subprocess.run(["git", "add", "-A"], cwd=wt_dir, check=True, capture_output=True)
                 subprocess.run(["git", "commit", "-m", "evil"], cwd=wt_dir, check=True, capture_output=True)
@@ -753,6 +776,299 @@ class TestApproveGatesAndNativeInitLsp(unittest.TestCase):
             r_dat = _run_rust_cli("state", tmp, "init", SDD2_SLUG, "full", "--cwd", tmp)
             self.assertEqual(r_dat.returncode, 0, r_dat.stderr)
             self.assertIsNone(_read_json(tmp, "docs/tdq/state.json")["lsp_bo_qua"])
+
+
+def _git_run(cwd: str | Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, encoding="utf-8", text=True)
+
+
+class TestVerifyPerfDedupConeAndSpe6(unittest.TestCase):
+    """T2.1 (§1c#M1): verify reuse, --no-cache, sandbox check, SPE-6 fail-closed diff, Q cone reject, CCR."""
+
+    def test_verify_idempotency_receipt_reuse_no_cache_sandbox_and_cone(self):
+        for label, runner in (("rust", _runner_rust), ("python", _runner_py)):
+            with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as hit_dir:
+                hits_log = Path(hit_dir) / "hits.log"
+                _write(tmp, "Cargo.toml", "[package]\nname = \"x\"\nversion = \"0.1.0\"\n")
+                _seed_sdd2_workspace(tmp)
+                # Write a plan with 2 M slices + Q1 writing external hit counters (outside git repo) to detect spawns.
+                plan_rel = f"docs/tdq/plan/{SDD2_SLUG}.md"
+                cmd_m1 = f"python3 -c \"open(r'{hits_log}', 'a').write('M1\\n')\""
+                cmd_m2 = f"python3 -c \"open(r'{hits_log}', 'a').write('M2\\n')\""
+                cmd_q1 = f"python3 -c \"open(r'{hits_log}', 'a').write('Q1\\n')\""
+                _write(tmp, plan_rel, _valid_sdd2_plan(SDD2_SLUG, test_t1=cmd_m1, test_t2=cmd_m2, dod_q1=cmd_q1))
+                _git_run(tmp, "init", "-b", "main")
+                _git_run(tmp, "config", "user.email", "t@example.com")
+                _git_run(tmp, "config", "user.name", "Test")
+                _git_run(tmp, "add", "-A")
+                _git_run(tmp, "commit", "-m", "base")
+                _approve_sdd2(runner, tmp)
+                ledger_rel = f"docs/tdq/.tdq-runtime/spec-ledger-{SDD2_SLUG}.json"
+
+                # 1. Cold run executes all 3 entries.
+                r1 = runner("verify", tmp, "--all", "--json", "--cwd", tmp)
+                self.assertEqual(r1.returncode, 0, f"{label}: {r1.stderr} {r1.stdout}")
+                j1 = json.loads(r1.stdout)
+                self.assertEqual(j1["reused_entries"], 0, label)
+                self.assertEqual(hits_log.read_text(encoding="utf-8").splitlines(), ["M1", "M2", "Q1"], label)
+
+                # 2. Immediate second run reuses ALL 4 entries (M1, M3, M2, Q1) without spawning!
+                hits_log.write_text("", encoding="utf-8")
+                r2 = runner("verify", tmp, "--all", "--json", "--cwd", tmp)
+                self.assertEqual(r2.returncode, 0, f"{label}: {r2.stderr}")
+                j2 = json.loads(r2.stdout)
+                self.assertEqual(j2["reused_entries"], 4, label)
+                self.assertEqual(j2["executed_subcommands"], 0, label)
+                self.assertEqual(hits_log.read_text(encoding="utf-8"), "", label)
+
+                # 3. Edit M2's src/b.py only -> M1 & M3 stay cached, M2 & Q1 re-run!
+                _write(tmp, "src/b.py", "def guard(val: int) -> bool:\n    return val > 10\n")
+                r3 = runner("verify", tmp, "--all", "--json", "--cwd", tmp)
+                self.assertEqual(r3.returncode, 0, f"{label}: {r3.stderr}")
+                by_id3 = {item["id"]: item for item in json.loads(r3.stdout)["results"]}
+                self.assertTrue(by_id3["M1"]["cached"], label)
+                self.assertTrue(by_id3["M3"]["cached"], label)
+                self.assertFalse(by_id3["M2"]["cached"], label)
+                self.assertFalse(by_id3["Q1"]["cached"], label)
+                self.assertEqual(hits_log.read_text(encoding="utf-8").splitlines(), ["M2", "Q1"], label)
+
+                # 4. Edit core hub Cargo.toml -> invalidates ALL M<k> + Q1!
+                hits_log.write_text("", encoding="utf-8")
+                _write(tmp, "Cargo.toml", "[package]\nname = \"x\"\nversion = \"0.2.0\"\n")
+                r4 = runner("verify", tmp, "--all", "--json", "--cwd", tmp)
+                self.assertEqual(r4.returncode, 0, f"{label}: {r4.stderr}")
+                self.assertEqual(json.loads(r4.stdout)["reused_entries"], 0, label)
+                self.assertEqual(hits_log.read_text(encoding="utf-8").splitlines(), ["M1", "M2", "Q1"], label)
+
+                # 5. --no-cache forces fresh run even when clean/unchanged!
+                hits_log.write_text("", encoding="utf-8")
+                r5 = runner("verify", tmp, "--all", "--no-cache", "--json", "--cwd", tmp)
+                self.assertEqual(r5.returncode, 0, f"{label}: {r5.stderr}")
+                self.assertEqual(json.loads(r5.stdout)["reused_entries"], 0, label)
+                self.assertEqual(hits_log.read_text(encoding="utf-8").splitlines(), ["M1", "M2", "Q1"], label)
+
+                # 6. --sandbox mismatch forces fresh run!
+                hits_log.write_text("", encoding="utf-8")
+                r6 = runner("verify", tmp, "--all", "--sandbox", "--json", "--cwd", tmp)
+                self.assertEqual(r6.returncode, 0, f"{label}: {r6.stderr}")
+                self.assertEqual(json.loads(r6.stdout)["reused_entries"], 0, label)
+                self.assertEqual(hits_log.read_text(encoding="utf-8").splitlines(), ["M1", "M2", "Q1"], label)
+                ledger_now = _read_json(tmp, ledger_rel)
+                for entry in ledger_now["entries"]:
+                    self.assertTrue(entry["receipt"]["use_sandbox"], label)
+
+    def test_verify_spe6_fail_closed_missing_diff_and_q_cone_rejection(self):
+        for label, runner in (("rust", _runner_rust), ("python", _runner_py)):
+            with tempfile.TemporaryDirectory() as tmp:
+                _seed_sdd2_workspace(tmp)
+                _git_run(tmp, "init", "-b", "main")
+                _git_run(tmp, "config", "user.email", "t@example.com")
+                _git_run(tmp, "config", "user.name", "Test")
+                _git_run(tmp, "add", "-A")
+                _git_run(tmp, "commit", "-m", "base")
+                _approve_sdd2(runner, tmp)
+                ledger_rel = f"docs/tdq/.tdq-runtime/spec-ledger-{SDD2_SLUG}.json"
+
+                # 1. --cmd is strictly refused (rc = 1).
+                self.assertEqual(runner("verify", tmp, "M1", "--cmd", "true").returncode, 1, label)
+
+                # 2. Verify Q1 gets global worktree_diff_sha256 and NO cone_diff_sha256.
+                self.assertEqual(runner("verify", tmp, "--all", "--json", "--cwd", tmp).returncode, 0, label)
+                ledger = _read_json(tmp, ledger_rel)
+                q1_rec = next(e for e in ledger["entries"] if e["id"] == "Q1")["receipt"]
+                self.assertIn("worktree_diff_sha256", q1_rec, label)
+                self.assertNotIn("cone_diff_sha256", q1_rec, label)
+
+                # 3. Tampering Q1 receipt with cone_diff_sha256 must NOT allow cone reuse on Q1!
+                for e in ledger["entries"]:
+                    if e["id"] == "Q1":
+                        e["receipt"]["cone_diff_sha256"] = e["receipt"].pop("worktree_diff_sha256")
+                Path(tmp, ledger_rel).write_text(json.dumps(ledger, indent=2), encoding="utf-8")
+                r_q = runner("verify", tmp, "Q1", "--json", "--cwd", tmp)
+                self.assertEqual(r_q.returncode, 0, f"{label}: {r_q.stderr}")
+                q_payload = json.loads(r_q.stdout)
+                self.assertFalse(q_payload["cached"], f"{label}: Q1 must never reuse cone receipt")
+                self.assertIn("worktree_diff_sha256", q_payload["receipt"], label)
+                self.assertNotIn("cone_diff_sha256", q_payload["receipt"], label)
+
+                # 4. Corrupt .git so diff computation fails -> MUST fail closed (rc = 1, no receipt)!
+                for e in ledger["entries"]:
+                    e["receipt"] = None
+                Path(tmp, ledger_rel).write_text(json.dumps(ledger, indent=2), encoding="utf-8")
+                _rmtree_readonly_safe(Path(tmp, ".git"))
+                Path(tmp, ".git").mkdir()  # Empty/corrupt .git directory!
+                r_bad_single = runner("verify", tmp, "M1", "--json", "--cwd", tmp)
+                self.assertEqual(r_bad_single.returncode, 1, f"{label}: corrupt .git must fail closed")
+                r_bad_all = runner("verify", tmp, "--all", "--json", "--cwd", tmp)
+                self.assertEqual(r_bad_all.returncode, 1, f"{label}: corrupt .git --all must fail closed")
+                after = _read_json(tmp, ledger_rel)
+                self.assertTrue(all(e["receipt"] is None for e in after["entries"]), label)
+
+    def test_verify_ccr_offload_over_32kb_preserves_raw_sha256(self):
+        for label, runner in (("rust", _runner_rust), ("python", _runner_py)):
+            with tempfile.TemporaryDirectory() as tmp:
+                big_cmd = "python3 -c \"import sys; sys.stdout.buffer.write(b'Authorization: Bearer sk-live-secret-999\\n' + (b'row-data-0123456789\\n' * 2200))\""
+                _seed_sdd2_workspace(tmp, test_t1=big_cmd)
+                _approve_sdd2(runner, tmp)
+                expected_raw = ("Authorization: Bearer sk-live-secret-999\n" + ("row-data-0123456789\n" * 2200)).encode("utf-8")
+                self.assertGreater(len(expected_raw), 32 * 1024)
+                expected_sha = hashlib.sha256(expected_raw).hexdigest()
+
+                res = runner("verify", tmp, "M1", "--json", "--cwd", tmp)
+                self.assertEqual(res.returncode, 0, f"{label}: {res.stderr} {res.stdout}")
+                self.assertEqual(res.stderr, "", label)
+                payload = json.loads(res.stdout)
+                self.assertEqual(payload["output_sha256"], expected_sha, label)
+                self.assertEqual(payload["receipt"]["output_sha256"], expected_sha, label)
+                ccr_id = payload.get("ccr_id") or payload["receipt"].get("ccr_id")
+                self.assertEqual(ccr_id, expected_sha[:12], label)
+                raw_ccr = Path(tmp, "docs", "tdq", ".tdq-runtime", "ccr", f"{ccr_id}.raw")
+                self.assertTrue(raw_ccr.is_file(), f"{label}: missing {raw_ccr}")
+                self.assertEqual(raw_ccr.read_bytes(), expected_raw, label)
+                summary = payload.get("ccr_summary", "")
+                self.assertIn(f"CCR_ID={ccr_id}", summary, label)
+                self.assertLess(len(summary.encode("utf-8")), 4096, label)
+                self.assertNotIn("sk-live-secret-999", summary, label)
+
+    def test_rmtree_readonly_safe_clears_readonly_on_permission_error(self):
+        import stat
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            git_dir = Path(tmp, ".git")
+            obj = git_dir / "objects" / "aa" / "deadbeef"
+            obj.parent.mkdir(parents=True)
+            obj.write_bytes(b"blob")
+            obj.chmod(stat.S_IREAD)
+            real_unlink = os.unlink
+
+            def _win_readonly_unlink(target, *args, **kwargs):
+                if Path(target) == obj and not (os.stat(target).st_mode & stat.S_IWRITE):
+                    raise PermissionError(13, "Access is denied", str(target))
+                return real_unlink(target, *args, **kwargs)
+
+            with mock.patch("os.unlink", side_effect=_win_readonly_unlink):
+                _rmtree_readonly_safe(git_dir)
+            self.assertFalse(git_dir.exists())
+
+    def test_cone_diff_includes_explicit_non_stem_related_tests(self):
+        import tdq_verify
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "src").mkdir()
+            (root / "tests").mkdir()
+            (root / "src" / "alpha.py").write_text("x = 1\n", encoding="utf-8")
+            (root / "src" / "beta.py").write_text("y = 2\n", encoding="utf-8")
+            (root / "tests" / "custom_suite.py").write_text("assert True\n", encoding="utf-8")
+            for args in (
+                ["git", "init", "-b", "main"],
+                ["git", "config", "user.name", "t"],
+                ["git", "config", "user.email", "t@t.local"],
+                ["git", "add", "."],
+                ["git", "commit", "-m", "base"],
+            ):
+                subprocess.run(args, cwd=tmp, check=True, capture_output=True)
+            snap0 = tdq_verify.capture_worktree_diff_snapshot(root)
+            c_a0 = tdq_verify.compute_cone_diff_sha256(root, ["src/alpha.py"], snap0, related_tests=["tests/custom_suite.py"])
+            c_b0 = tdq_verify.compute_cone_diff_sha256(root, ["src/beta.py"], snap0)
+            (root / "tests" / "custom_suite.py").write_text("assert 1 == 1\n", encoding="utf-8")
+            snap1 = tdq_verify.capture_worktree_diff_snapshot(root)
+            c_a1 = tdq_verify.compute_cone_diff_sha256(root, ["src/alpha.py"], snap1, related_tests=["tests/custom_suite.py"])
+            c_b1 = tdq_verify.compute_cone_diff_sha256(root, ["src/beta.py"], snap1)
+            self.assertNotEqual(c_a1, c_a0)
+            self.assertEqual(c_b1, c_b0)
+
+            # Directory Test: path preserves trailing slash and matches nested tests, plus binds in core_sha
+            plan = (
+                "# PLAN\n"
+                "- [x] **T1.1** Alpha — Test: `pytest tests/sub/`\n"
+                "  - Req: `M1`\n"
+                "  - Chạm: `src/alpha.py`\n"
+            )
+            spec = tdq_verify.extract_plan_ledger_spec(plan)
+            self.assertEqual(spec["entries"][0].get("related_tests"), ["tests/sub/"])
+            ledger_a = {"schema_version": 1, "slug": "2026-12-15-0330-t", "plan_sha256": "p", "allowed_files": ["src/alpha.py"], "entries": spec["entries"]}
+            ledger_b = {"schema_version": 1, "slug": "2026-12-15-0330-t", "plan_sha256": "p", "allowed_files": ["src/alpha.py"], "entries": [{**spec["entries"][0], "related_tests": ["tests/other/"]}]}
+            self.assertNotEqual(
+                tdq_verify.compute_spec_ledger_core_sha256(ledger_a),
+                tdq_verify.compute_spec_ledger_core_sha256(ledger_b),
+            )
+            # Stripping related_tests after mint_spec_ledger fails verify_ledger_against_state_and_plan via core_sha
+            plan_path = root / "docs" / "tdq" / "plan" / "2026-12-15-0330-t.md"
+            plan_path.parent.mkdir(parents=True, exist_ok=True)
+            plan_path.write_text(plan, encoding="utf-8")
+            import tdq_state_gates
+            psha = tdq_state_gates.canonical_plan_sha256(str(plan_path))
+            lpath, core_sha = tdq_verify.mint_spec_ledger(root, "2026-12-15-0330-t", "docs/tdq/plan/2026-12-15-0330-t.md", psha)
+            minted = json.loads(lpath.read_text(encoding="utf-8"))
+            st_ok = {
+                "active_request": "2026-12-15-0330-t", "plan_approved": True,
+                "plan_file": "docs/tdq/plan/2026-12-15-0330-t.md", "plan_sha256": psha,
+                "plan_descriptor": {"spec_ledger_sha256": core_sha},
+            }
+            self.assertIsNone(tdq_verify.verify_ledger_against_state_and_plan(root, st_ok, minted))
+            stripped = json.loads(json.dumps(minted))
+            stripped["entries"][0].pop("related_tests", None)
+            self.assertIsNotNone(tdq_verify.verify_ledger_against_state_and_plan(root, st_ok, stripped))
+
+    def test_verify_non_readonly_chain_runs_downstream_steps_rust_and_python(self):
+        for label, runner in (("rust", _runner_rust), ("python", _runner_py)):
+            with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as hit_dir:
+                hits_log = Path(hit_dir) / "hits.log"
+                _seed_sdd2_workspace(tmp)
+                plan_rel = f"docs/tdq/plan/{SDD2_SLUG}.md"
+                cmd_m1 = (
+                    f"python3 -c \"open(r'{hits_log}', 'a').write('M1_0\\n')\" && "
+                    f"python3 -c \"open(r'{hits_log}', 'a').write('M1_1\\n')\" && echo M1_2"
+                )
+                cmd_m2 = (
+                    f"python3 -c \"open(r'{hits_log}', 'a').write('M2_0\\n')\" && "
+                    f"python3 -m unittest --help && "
+                    f"python3 -c \"open(r'{hits_log}', 'a').write('M2_2\\n')\""
+                )
+                cmd_q1 = f"python3 -c \"open(r'{hits_log}', 'a').write('Q1_0\\n')\" && echo Q1_1"
+                _write(tmp, plan_rel, _valid_sdd2_plan(SDD2_SLUG, test_t1=cmd_m1, test_t2=cmd_m2, dod_q1=cmd_q1))
+                _git_run(tmp, "init", "-b", "main")
+                _git_run(tmp, "config", "user.email", "t@example.com")
+                _git_run(tmp, "config", "user.name", "Test")
+                _git_run(tmp, "add", "-A")
+                _git_run(tmp, "commit", "-m", "base")
+                _approve_sdd2(runner, tmp)
+                ledger_rel = f"docs/tdq/.tdq-runtime/spec-ledger-{SDD2_SLUG}.json"
+
+                r_par = runner("verify", tmp, "--all", "--json", "--cwd", tmp)
+                self.assertEqual(r_par.returncode, 0, f"{label} parallel: {r_par.stderr} {r_par.stdout}")
+                self.assertEqual(
+                    set(hits_log.read_text(encoding="utf-8").splitlines()),
+                    {"M1_0", "M1_1", "M2_0", "M2_2", "Q1_0"},
+                    label,
+                )
+                ledger_par = _read_json(tmp, ledger_rel)
+                self.assertTrue(all(e["receipt"] and e["receipt"]["exit"] == 0 for e in ledger_par["entries"]), label)
+
+                hits_log.write_text("", encoding="utf-8")
+                r_ser = runner("verify", tmp, "--all", "--no-cache", "--serial", "--json", "--cwd", tmp)
+                self.assertEqual(r_ser.returncode, 0, f"{label} serial: {r_ser.stderr} {r_ser.stdout}")
+                self.assertEqual(
+                    set(hits_log.read_text(encoding="utf-8").splitlines()),
+                    {"M1_0", "M1_1", "M2_0", "M2_2", "Q1_0"},
+                    label,
+                )
+
+                # Failing non-readonly step 0 must short-circuit step 1 and leave receipt unset.
+                bad_cmd = (
+                    "python3 -c \"import sys; sys.exit(1)\" && "
+                    f"python3 -c \"open(r'{hits_log}', 'a').write('SHOULD_NOT_RUN\\n')\""
+                )
+                _write(tmp, plan_rel, _valid_sdd2_plan(SDD2_SLUG, test_t1=bad_cmd, test_t2=cmd_m2, dod_q1=cmd_q1))
+                _approve_sdd2(runner, tmp)
+                hits_log.write_text("", encoding="utf-8")
+                r_fail = runner("verify", tmp, "M1", "--json", "--cwd", tmp)
+                self.assertEqual(r_fail.returncode, 1, label)
+                self.assertNotIn("SHOULD_NOT_RUN", hits_log.read_text(encoding="utf-8"), label)
+                bad_ledger = _read_json(tmp, ledger_rel)
+                self.assertIsNone(next(e for e in bad_ledger["entries"] if e["id"] == "M1")["receipt"], label)
 
 
 if __name__ == "__main__":

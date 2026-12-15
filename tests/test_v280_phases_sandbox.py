@@ -250,6 +250,152 @@ class TestV280PhasesAndSandbox(unittest.TestCase):
             self.assertEqual(desc.get("canonical_hash_version"), 2)
             self.assertTrue(isinstance(desc.get("spec_ledger_sha256"), str) and len(desc["spec_ledger_sha256"]) == 64)
 
+    def test_sandbox_sccache_rw_env_fallback_and_worktree_target_isolation(self) -> None:
+        import io
+        from contextlib import redirect_stderr
+        import tdq_sandbox
+        import tdq_team
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proj = root / "repo"
+            wt1 = root / "wt1"
+            wt2 = root / "wt2"
+            scc_dir = root / "sccache_cache"
+            fake_bin = root / "fake_bin"
+            for d in (proj, wt1 / "target", wt2 / "target", scc_dir, fake_bin):
+                d.mkdir(parents=True, exist_ok=True)
+            exe_name = "sccache.exe" if sys.platform == "win32" else "sccache"
+            fake_sccache = fake_bin / exe_name
+            fake_sccache.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            if sys.platform != "win32":
+                fake_sccache.chmod(0o755)
+
+            # 1. collect_sandbox_rw_dirs includes SCCACHE_DIR and rejects ~/.tdq
+            env_with_scc = {
+                "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+                "SCCACHE_DIR": str(scc_dir),
+                "CARGO_TARGET_DIR": str(root / "global_shared_target"),
+                "TDQ_LOG": "0",
+            }
+            rw_dirs = tdq_sandbox.collect_sandbox_rw_dirs(wt1, env=env_with_scc)
+            rw_resolved = {os.path.realpath(p) for p in rw_dirs}
+            self.assertIn(os.path.realpath(scc_dir), rw_resolved)
+
+            bad_scc = Path.home() / ".tdq" / "bad_scc"
+            rw_denied = tdq_sandbox.collect_sandbox_rw_dirs(wt1, env={**env_with_scc, "SCCACHE_DIR": str(bad_scc)})
+            self.assertNotIn(os.path.realpath(bad_scc), {os.path.realpath(p) for p in rw_denied})
+
+            # 2. wrap_sandbox_command configures sccache + SCCACHE_NO_DAEMON=1 + per-slot target
+            cmd, child_env, _backend = tdq_sandbox.wrap_sandbox_command(
+                [sys.executable, "-c", "pass"], wt1, env=env_with_scc
+            )
+            self.assertEqual(child_env.get("RUSTC_WRAPPER"), "sccache")
+            self.assertEqual(child_env.get("SCCACHE_NO_DAEMON"), "1")
+            self.assertIn(os.path.realpath(wt1), child_env.get("SCCACHE_BASEDIRS", ""))
+            self.assertEqual(os.path.realpath(child_env.get("CARGO_TARGET_DIR", "")), os.path.realpath(wt1 / "target"))
+            if sys.platform == "darwin":
+                self.assertIn(os.path.realpath(scc_dir), cmd[2])
+
+            # 3. Missing SCCACHE_DIR under --sandbox unsets inherited RUSTC_WRAPPER
+            err_buf = io.StringIO()
+            with redirect_stderr(err_buf):
+                _, no_dir_env, _ = tdq_sandbox.wrap_sandbox_command(
+                    [sys.executable, "-c", "pass"],
+                    wt1,
+                    env={"PATH": env_with_scc["PATH"], "RUSTC_WRAPPER": "sccache", "TDQ_LOG": "0"},
+                )
+            self.assertNotIn("RUSTC_WRAPPER", no_dir_env)
+            self.assertEqual(err_buf.getvalue(), "")
+
+            # 4. Missing sccache on PATH unsets inherited RUSTC_WRAPPER cleanly
+            _, no_bin_env, _ = tdq_sandbox.wrap_sandbox_command(
+                [sys.executable, "-c", "pass"],
+                wt1,
+                env={"PATH": str(root / "empty_bin"), "SCCACHE_DIR": str(scc_dir), "RUSTC_WRAPPER": "sccache", "TDQ_LOG": "0"},
+            )
+            self.assertNotIn("RUSTC_WRAPPER", no_bin_env)
+
+            # 5. tdq_team._worktree_build_env isolates CARGO_TARGET_DIR per slot & configures sccache
+            b1 = tdq_team._worktree_build_env(str(proj), str(wt1), base_env=env_with_scc)
+            b2 = tdq_team._worktree_build_env(str(proj), str(wt2), base_env=env_with_scc)
+            self.assertNotEqual(b1["CARGO_TARGET_DIR"], b2["CARGO_TARGET_DIR"])
+            self.assertEqual(os.path.realpath(b1["CARGO_TARGET_DIR"]), os.path.realpath(wt1 / "target"))
+            self.assertEqual(os.path.realpath(b2["CARGO_TARGET_DIR"]), os.path.realpath(wt2 / "target"))
+            self.assertEqual(b1["RUSTC_WRAPPER"], "sccache")
+            self.assertEqual(b1["SCCACHE_NO_DAEMON"], "1")
+            self.assertIn(os.path.realpath(proj), b1["SCCACHE_BASEDIRS"])
+            self.assertIn(os.path.realpath(wt1), b1["SCCACHE_BASEDIRS"])
+
+            b_absent = tdq_team._worktree_build_env(
+                str(proj), str(wt1), base_env={"PATH": str(root / "empty_bin"), "RUSTC_WRAPPER": "sccache", "TDQ_LOG": "0"}
+            )
+            self.assertNotIn("RUSTC_WRAPPER", b_absent)
+
+    def test_sandbox_tdq_log_zero_silences_fallback_and_run_when_backend_missing(self) -> None:
+        import io
+        from contextlib import redirect_stderr
+        from unittest import mock
+        import tdq_sandbox
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "ws"
+            ws.mkdir()
+            err_buf = io.StringIO()
+            old_log = os.environ.get("TDQ_LOG")
+            os.environ["TDQ_LOG"] = "1"
+            try:
+                with mock.patch.object(tdq_sandbox, "detect_sandbox_backend", return_value=(None, None)), redirect_stderr(err_buf):
+                    cmd, child_env, backend = tdq_sandbox.wrap_sandbox_command(
+                        [sys.executable, "-c", "pass"], ws, env={"TDQ_LOG": "0"}
+                    )
+                    res = tdq_sandbox.run_sandboxed(
+                        [sys.executable, "-c", "pass"], ws, timeout_seconds=10.0, env={"TDQ_LOG": "0"}
+                    )
+            finally:
+                if old_log is None:
+                    os.environ.pop("TDQ_LOG", None)
+                else:
+                    os.environ["TDQ_LOG"] = old_log
+            self.assertEqual(backend, "none")
+            self.assertEqual(child_env.get("TDQ_LOG"), "0")
+            self.assertTrue(cmd)
+            self.assertTrue(res["ok"], res.get("stderr"))
+            self.assertEqual(err_buf.getvalue(), "")
+
+    def test_execute_verify_cmd_uses_cmd_slash_s_c_on_windows(self) -> None:
+        from unittest import mock
+        import tdq_test_process
+        import tdq_verify
+
+        captured: list[list[str]] = []
+
+        class _FakeJob:
+            def __init__(self, *_a, **_kw) -> None:
+                pass
+
+            def __enter__(self) -> "_FakeJob":
+                return self
+
+            def __exit__(self, *_a) -> None:
+                return None
+
+            def run(self, argv: list[str], **_kw) -> dict:
+                captured.append(list(argv))
+                return {"exit_code": 0, "timed_out": False, "cleanup_complete": True, "stdout": "", "stderr": ""}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.object(tdq_verify.os, "name", "nt"),
+                mock.patch.object(tdq_test_process, "OwnedProcessJob", _FakeJob),
+            ):
+                rc, _out, timed_out, _sb = tdq_verify._execute_verify_cmd(
+                    'python3 -c "print(1)"', Path(tmp), timeout_sec=10.0, use_sandbox=False
+                )
+        self.assertEqual(rc, 0)
+        self.assertFalse(timed_out)
+        self.assertEqual(captured, [["cmd", "/S", "/C", 'python3 -c "print(1)"']])
+
 
 if __name__ == "__main__":
     unittest.main()

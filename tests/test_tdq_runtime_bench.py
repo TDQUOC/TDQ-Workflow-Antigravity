@@ -13,6 +13,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import tdq_runtime_bench as bench
 
+pytestmark = pytest.mark.xdist_group("serial_timing")
+
 
 def test_pair_order_and_threshold():
     assert bench.pair_order(3) == [(1, 1), (1, 2), (2, 2), (2, 1), (3, 1), (3, 2)]

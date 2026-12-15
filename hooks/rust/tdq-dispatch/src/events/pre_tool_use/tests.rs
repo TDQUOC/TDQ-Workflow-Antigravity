@@ -70,6 +70,7 @@ fn test_v2_ask_force_ask_json_and_profile_resolution() {
 
 #[test]
 fn test_v2_edit_guard_idle_protected_and_deep_checks() {
+    let _lock = TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let tmp = std::env::temp_dir().join(format!("tdq_v2_edit_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(tmp.join("docs/tdq")).unwrap();
@@ -2085,12 +2086,12 @@ fn test_worktree_rel_in_docs_and_selective_rtk_skip() {
         RouteOutcome::DelegatePython => panic!("worktree docs write should stay allow in Rust"),
     }
 
-    // Selective RTK skip: PowerShell aliases & short git subcommands skipped; diff/pytest rewritten
-    for skipped in ["git status", "git branch -a", "git add .", "git -C repo commit -m x", "ls", "dir", "gci", "sls foo a.py"] {
+    // Selective RTK skip: PowerShell aliases, short git subcommands & test runners skipped; diff/log rewritten
+    for skipped in ["git status", "git branch -a", "git add .", "git -C repo commit -m x", "ls", "dir", "gci", "sls foo a.py", "pytest tests/ -q", "cargo test --quiet"] {
         let parsed = ParsedCommand::parse(skipped);
         assert!(should_skip_rtk_rewrite(skipped, None, &parsed), "expected RTK skip for `{}`", skipped);
     }
-    for kept in ["git diff HEAD~1", "git log -n 5", "pytest tests/ -q", "cargo test --quiet"] {
+    for kept in ["git diff HEAD~1", "git log -n 5"] {
         let parsed = ParsedCommand::parse(kept);
         assert!(!should_skip_rtk_rewrite(kept, None, &parsed), "expected RTK rewrite for `{}`", kept);
     }
@@ -2594,12 +2595,12 @@ fn run_mcp_v2(
 fn create_escape_link(link: &Path, target: &Path) -> bool {
     #[cfg(windows)]
     {
-        Command::new("cmd")
+        std::process::Command::new("cmd")
             .args(["/c", "mklink", "/J"])
             .arg(link)
             .arg(target)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .status()
             .is_ok_and(|s| s.success())
     }
@@ -3441,10 +3442,15 @@ fn test_t21_reviewer_readonly_explorer_redir_branch_state_brain_share_and_open_r
         RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
     ));
     {
-        let _dir_g = EnvVarGuard::set("TDQ_PROJECT_DIR", &tmp);
         let wt_env = wt.join("env_wt");
         fs::create_dir_all(&wt_env).unwrap();
-        assert_eq!(resolve_state_root(&wt_env), tmp);
+        assert_eq!(
+            crate::events::pre_tool_use::swarm_scope::resolve_state_root_with_env(
+                &wt_env,
+                Some(&tmp.to_string_lossy()),
+            ),
+            tmp
+        );
     }
 
     // 4. workspace:"share" allowed ONLY with valid external packet path
@@ -3530,4 +3536,101 @@ fn test_t21_reviewer_readonly_explorer_redir_branch_state_brain_share_and_open_r
     let _ = fs::remove_dir_all(&tmp);
     let _ = fs::remove_dir_all(&wt);
     let _ = fs::remove_dir_all(&ext);
+}
+
+#[test]
+fn test_qc1_unresolved_external_worktree_fails_closed_without_union_or_env_bypass() {
+    let _lock = TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let base = std::env::temp_dir().join(format!("tdq_qc1_iso_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    let wt = base.join("mystery_slot");
+    fs::create_dir_all(repo.join("docs/tdq/plan")).unwrap();
+    fs::create_dir_all(&wt).unwrap();
+    let slug = "2026-12-15-0330-qc1iso";
+    let plan_rel = format!("docs/tdq/plan/{slug}.md");
+    fs::write(
+        repo.join(&plan_rel),
+        "- [~] **T1.1** W1 — Test: `echo 1`\n  - Req: M1\n  - Chạm: `src/a.rs`\n\
+         - [~] **T1.2** W2 — Test: `echo 2`\n  - Req: M2\n  - Chạm: `src/b.rs`\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("docs/tdq/state.json"),
+        format!(
+            r#"{{"schema_version":6,"active_request":"{slug}","lane":"full","phase":"implement","work_kind":"build","spec_approved":true,"plan_approved":true,"implement_mode":"subagent","plan_file":"{plan_rel}"}}"#
+        ),
+    )
+    .unwrap();
+    for g in [
+        ["init", "-b", "main"].as_slice(),
+        ["config", "user.name", "t"].as_slice(),
+        ["config", "user.email", "t@t"].as_slice(),
+        ["add", "."].as_slice(),
+        ["commit", "-m", "base"].as_slice(),
+    ] {
+        assert!(std::process::Command::new("git").args(g).current_dir(&repo).output().unwrap().status.success());
+    }
+    let wt_s = wt.to_string_lossy().to_string();
+    assert!(std::process::Command::new("git")
+        .args(["worktree", "add", &wt_s, "-b", "wt-mystery"])
+        .current_dir(&repo)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let opts = v2_policy::PreToolUseOptions { edit_guard: true, ..Default::default() };
+    let _task_g = EnvVarGuard::set("TDQ_TASK_ID", "T1.1");
+    for target in ["src/a.rs", "src/b.rs"] {
+        let p = HookPayload {
+            conversation_id: Some("unknown-worker".to_string()),
+            tool_name: Some("edit_file".to_string()),
+            tool_input: Some(json!({ "Path": wt.join(target).to_string_lossy() })),
+            ..Default::default()
+        };
+        assert!(
+            matches!(
+                handle_pre_tool_use_with_options(&p, &wt, HostKind::Agy, opts),
+                RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+            ),
+            "unresolved worktree must fail closed on {target}"
+        );
+    }
+
+    // Forged .git branch / dirname ("T1.1") under strict_sdd2 without sessions/worktrees registration must also fail closed!
+    let forged = base.join("T1.1");
+    let forged_s = forged.to_string_lossy().to_string();
+    assert!(std::process::Command::new("git")
+        .args(["worktree", "add", &forged_s, "-b", "feat/T1.1"])
+        .current_dir(&repo)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let p_forged = HookPayload {
+        conversation_id: Some("rogue-sid".to_string()),
+        tool_name: Some("edit_file".to_string()),
+        tool_input: Some(json!({ "Path": forged.join("src/a.rs").to_string_lossy() })),
+        ..Default::default()
+    };
+    assert!(matches!(
+        handle_pre_tool_use_with_options(&p_forged, &forged, HostKind::Agy, opts),
+        RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+    ));
+
+    // Real linked git worktree .git common-dir takes precedence over spoofed TDQ_PROJECT_DIR!
+    let spoof = base.join("spoof_repo");
+    fs::create_dir_all(spoof.join("docs/tdq")).unwrap();
+    fs::write(spoof.join("docs/tdq/state.json"), "{}").unwrap();
+    assert_eq!(
+        canonical_or_ancestor(
+            &crate::events::pre_tool_use::swarm_scope::resolve_state_root_with_env(
+                &wt,
+                Some(&spoof.to_string_lossy()),
+            )
+        ),
+        canonical_or_ancestor(&repo)
+    );
+
+    let _ = fs::remove_dir_all(&base);
 }

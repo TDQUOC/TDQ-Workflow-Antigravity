@@ -319,22 +319,73 @@ fn extract_value_text(val: &serde_json::Value) -> Option<String> {
             (!parts.is_empty()).then(|| parts.join("\n"))
         }
         serde_json::Value::Object(map) => {
-            for k in ["text", "content", "message", "markdown"] {
+            for k in [
+                "response",
+                "modified_response",
+                "text",
+                "content",
+                "message",
+                "markdown",
+                "parts",
+            ] {
                 if let Some(t) = map.get(k).and_then(extract_value_text) {
                     return Some(t);
                 }
             }
-            None
+            map.get("result")
+                .filter(|v| v.is_object())
+                .and_then(extract_value_text)
         }
         _ => None,
     }
+}
+
+fn has_non_empty_tool_calls(v: &serde_json::Value) -> bool {
+    v.get("tool_calls")
+        .or_else(|| v.get("toolCalls"))
+        .and_then(|c| c.as_array())
+        .is_some_and(|arr| !arr.is_empty())
+}
+
+fn classify_transcript_line(v: &serde_json::Value) -> Option<Option<String>> {
+    let etype = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
+    let role = v
+        .get("role")
+        .or_else(|| v.get("author"))
+        .and_then(|r| r.as_str())
+        .unwrap_or("");
+    let source = v.get("source").and_then(|s| s.as_str()).unwrap_or("");
+    if role.eq_ignore_ascii_case("user")
+        || role.eq_ignore_ascii_case("human")
+        || etype.eq_ignore_ascii_case("USER_INPUT")
+        || etype.eq_ignore_ascii_case("TOOL_RESPONSE")
+        || source.eq_ignore_ascii_case("USER_EXPLICIT")
+        || source.eq_ignore_ascii_case("USER")
+    {
+        return Some(None);
+    }
+    if etype.eq_ignore_ascii_case("PLANNER_RESPONSE") {
+        if !source.eq_ignore_ascii_case("MODEL") || has_non_empty_tool_calls(v) {
+            return Some(None);
+        }
+        return Some(extract_value_text(v));
+    }
+    if role.eq_ignore_ascii_case("assistant") || role.eq_ignore_ascii_case("model") {
+        if has_non_empty_tool_calls(v) {
+            return Some(None);
+        }
+        if let Some(txt) = extract_value_text(v) {
+            return Some(Some(txt));
+        }
+    }
+    None
 }
 
 fn read_transcript_last_assistant_text(path_str: &str) -> Option<String> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = fs::File::open(path_str.trim()).ok()?;
     let len = f.metadata().ok()?.len();
-    let start = len.saturating_sub(16_384);
+    let start = len.saturating_sub(65_536);
     let _ = f.seek(SeekFrom::Start(start));
     let mut buf = Vec::new();
     let _ = f.read_to_end(&mut buf);
@@ -343,18 +394,8 @@ fn read_transcript_last_assistant_text(path_str: &str) -> Option<String> {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
             continue;
         };
-        let role = v
-            .get("role")
-            .or_else(|| v.get("author"))
-            .and_then(|r| r.as_str())
-            .unwrap_or("");
-        if role.eq_ignore_ascii_case("user") || role.eq_ignore_ascii_case("human") {
-            return None;
-        }
-        if role.eq_ignore_ascii_case("assistant") || role.eq_ignore_ascii_case("model") {
-            if let Some(txt) = extract_value_text(&v) {
-                return Some(txt);
-            }
+        if let Some(outcome) = classify_transcript_line(&v) {
+            return outcome;
         }
     }
     None
@@ -1261,5 +1302,103 @@ mod tests {
 
         let _ = fs::remove_dir_all(&tmp);
         let _ = fs::remove_dir_all(&wt);
+    }
+
+    #[test]
+    fn test_stop_planner_response_markdown_table_and_empty_tool_edge_cases() {
+        let tmp = std::env::temp_dir().join(format!("tdq_stop_planner_resp_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq")).unwrap();
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-agy-stop","phase":"analyze","lane":"full"}"#,
+        )
+        .unwrap();
+
+        // 1) Real Antigravity PLANNER_RESPONSE with source=="MODEL" and Markdown table in `response` -> turns == 1
+        let t1 = tmp.join("transcript_ok.jsonl");
+        fs::write(
+            &t1,
+            concat!(
+                r#"{"type":"USER_INPUT","source":"USER_EXPLICIT","step_index":1,"content":"Compare A vs B"}"#,
+                "\n",
+                r#"{"type":"PLANNER_RESPONSE","source":"MODEL","step_index":2,"response":"| Option | Tradeoff |\n|---|---|\n| A | Fast |"}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+        let p_ok = HookPayload {
+            conversation_id: Some("agy-ok".to_string()),
+            transcript_path: Some(t1.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        assert_eq!(
+            handle_stop_streak_v2(&p_ok, &tmp, true),
+            RouteOutcome::Decided(HookDecision::empty_json())
+        );
+        assert_eq!(crate::storage::read_turn_meta(&tmp, "agy-ok").unwrap().analyze_chat_turns, 1);
+
+        // 2) Edge cases that MUST NOT falsely increment turns (all stay None / 0)
+        let neg_cases = [
+            (
+                "agy-empty-pr",
+                concat!(
+                    r#"{"type":"PLANNER_RESPONSE","source":"MODEL","step_index":1,"response":"| Old | Table |\n|---|---|"}"#,
+                    "\n",
+                    r#"{"type":"PLANNER_RESPONSE","source":"MODEL","step_index":2}"#,
+                    "\n"
+                ),
+            ),
+            (
+                "agy-tool-pr",
+                concat!(
+                    r#"{"type":"PLANNER_RESPONSE","source":"MODEL","step_index":1,"response":"| Old | Table |\n|---|---|"}"#,
+                    "\n",
+                    r#"{"type":"PLANNER_RESPONSE","source":"MODEL","step_index":2,"tool_calls":[{"name":"read_file"}],"response":"Checking?"}"#,
+                    "\n"
+                ),
+            ),
+            (
+                "agy-thought-only",
+                concat!(
+                    r#"{"type":"PLANNER_RESPONSE","source":"MODEL","step_index":2,"thought":"Should I ask a question?"}"#,
+                    "\n"
+                ),
+            ),
+            (
+                "agy-user-input-model-src",
+                concat!(
+                    r#"{"type":"USER_INPUT","source":"MODEL","step_index":3,"content":"push now?"}"#,
+                    "\n"
+                ),
+            ),
+            (
+                "agy-non-model-pr",
+                concat!(
+                    r#"{"type":"PLANNER_RESPONSE","source":"USER","step_index":4,"response":"| A | B |\n|---|---|"}"#,
+                    "\n"
+                ),
+            ),
+        ];
+        for (sid, body) in neg_cases {
+            let tpath = tmp.join(format!("{}.jsonl", sid));
+            fs::write(&tpath, body).unwrap();
+            let p = HookPayload {
+                conversation_id: Some(sid.to_string()),
+                transcript_path: Some(tpath.to_string_lossy().into_owned()),
+                ..Default::default()
+            };
+            assert_eq!(
+                handle_stop_streak_v2(&p, &tmp, true),
+                RouteOutcome::Decided(HookDecision::empty_json())
+            );
+            assert!(
+                crate::storage::read_turn_meta(&tmp, sid).is_none(),
+                "edge case {} must not increment analyze_chat_turns",
+                sid
+            );
+        }
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }
