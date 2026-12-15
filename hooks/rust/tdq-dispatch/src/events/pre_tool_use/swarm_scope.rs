@@ -126,6 +126,11 @@ fn resolve_linked_git_common_parent(workspace_root: &Path) -> Option<PathBuf> {
 
 /// Resolve root directory holding `docs/tdq/` (handling linked Swarm `branch` worktrees).
 pub(crate) fn resolve_state_root(workspace_root: &Path) -> PathBuf {
+    let env_dir = std::env::var("TDQ_PROJECT_DIR").ok();
+    resolve_state_root_with_env(workspace_root, env_dir.as_deref())
+}
+
+pub(crate) fn resolve_state_root_with_env(workspace_root: &Path, env_dir: Option<&str>) -> PathBuf {
     let has_local_state = workspace_root.join("docs").join("tdq").join("state.json").is_file();
     let is_linked_git_file = workspace_root.join(".git").is_file();
     if has_local_state && !is_linked_git_file {
@@ -140,8 +145,8 @@ pub(crate) fn resolve_state_root(workspace_root: &Path) -> PathBuf {
             }
         }
     }
-    if let Ok(env_dir) = std::env::var("TDQ_PROJECT_DIR") {
-        let trimmed = env_dir.trim();
+    if let Some(raw_env) = env_dir {
+        let trimmed = raw_env.trim();
         if !trimmed.is_empty() {
             let p = PathBuf::from(trimmed);
             if p != workspace_root
