@@ -160,6 +160,8 @@ def test_tdq_finish_urls_log_toggle(tmp_path: Path) -> None:
             env={**env_base, "TDQ_LOG": "0"},
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
             check=False,
         )

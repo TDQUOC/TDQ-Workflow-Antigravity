@@ -201,6 +201,8 @@ def test_tdq_cli_respects_tdq_log_modes(
                 cwd=str(proj),
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 env=env_muted,
                 timeout=10,
                 check=False,
