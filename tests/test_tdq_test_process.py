@@ -417,6 +417,7 @@ def test_bootstrap_windows_cmd_slash_s_c_avoids_list2cmdline_quoting():
         assert devnull_ok is True
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process group proof")
 def test_posix_group_permission_error_verifies_dead_vs_live(monkeypatch):
     group = process._PosixGroup()
     group.pid = 424242

@@ -227,7 +227,7 @@ Trạng thái plan: CHỜ DUYỆT
   - Req: `§1c#M4, §1c#M5, §1c#M10` · Chạm: `scripts/tdq_test_process.py`, `scripts/tdq_setup.py`, `scripts/tdq_lsp.py`, `scripts/tdq_ccr.py`
   - Trước → Sau: `os.killpg(0)` ném `PermissionError` dưới `-n 6` → kiểm ps table trước khi FAIL và khắc phục rớt `tron-bo`
   - Assert: `assert group.verify(...) is True` khi tiến trình đã thoát
-- [~] **QC1.5** (e10m) Build lại `4/4` binary Rust ở commit vá, kiểm chứng giả lập Mac + Linux + Windows, đồng bộ plugin & chạy QC Vòng 2 — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked && python3 -B -X utf8 tools/build_agy_plugin.py --verify && python3 -B -X utf8 scripts/tdq_simulate_verify.py --json`
+- [x] **QC1.5** (e10m) Build lại `4/4` binary Rust ở commit vá, kiểm chứng giả lập Mac + Linux + Windows, đồng bộ plugin & chạy QC Vòng 2 — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked && python3 -B -X utf8 tools/build_agy_plugin.py --verify && python3 -B -X utf8 scripts/tdq_simulate_verify.py --json`
   - Req: `§1c#M10` · Chạm: `bin/`, `hooks/rust/tdq-dispatch/prebuilt/`, `plugins/tdq-workflow-agy/`
   - Trước → Sau: Bản binary cũ `eaa00098` thiếu vá QC1.1/QC1.2 → nhúng đủ 4 binary mới kiểm chứng 3 HĐH & 0 `.pyc`
   - Assert: `targets_verified == 4` và `tron-bo --fresh` `status == "PASS"`

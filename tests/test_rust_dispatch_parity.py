@@ -250,6 +250,8 @@ class TestRustDispatchParity(unittest.TestCase):
     def test_verify_all_dedup_dag_parallel_and_serial_parity(self) -> None:
         with tempfile.TemporaryDirectory() as trace_dir:
             trace_file = Path(trace_dir) / "trace.jsonl"
+            trace_ro1 = Path(trace_dir) / "trace.jsonl.ro1"
+            trace_ro2 = Path(trace_dir) / "trace.jsonl.ro2"
             write_file(
                 str(self.cwd),
                 "tests/test_ro1.py",
@@ -259,7 +261,7 @@ class TestRustDispatchParity(unittest.TestCase):
                 "        t0 = time.monotonic()\n"
                 "        time.sleep(0.25)\n"
                 "        t1 = time.monotonic()\n"
-                "        with open(os.environ['TDQ_TRACE_FILE'], 'a', encoding='utf-8') as f:\n"
+                "        with open(os.environ['TDQ_TRACE_FILE'] + '.ro1', 'a', encoding='utf-8') as f:\n"
                 "            f.write(json.dumps({'name': 'ro1', 's': t0, 'e': t1}) + '\\n')\n",
             )
             write_file(
@@ -271,7 +273,7 @@ class TestRustDispatchParity(unittest.TestCase):
                 "        t0 = time.monotonic()\n"
                 "        time.sleep(0.25)\n"
                 "        t1 = time.monotonic()\n"
-                "        with open(os.environ['TDQ_TRACE_FILE'], 'a', encoding='utf-8') as f:\n"
+                "        with open(os.environ['TDQ_TRACE_FILE'] + '.ro2', 'a', encoding='utf-8') as f:\n"
                 "            f.write(json.dumps({'name': 'ro2', 's': t0, 'e': t1}) + '\\n')\n",
             )
             c1 = "python3 -B -m unittest tests/test_ro1.py"
@@ -300,8 +302,16 @@ class TestRustDispatchParity(unittest.TestCase):
                 ("rust", [rust_bin, "cli", "verify"], {}),
                 ("python", [sys.executable, "-B", os.path.join(SCRIPTS_DIR, "tdq_verify.py")], {"TDQ_RUST_CLI": "0"}),
             ):
+                def _read_spans() -> list[dict]:
+                    items = []
+                    for tf in (trace_ro1, trace_ro2):
+                        if tf.exists():
+                            items.extend(json.loads(ln) for ln in tf.read_text(encoding="utf-8").splitlines() if ln.strip())
+                    return sorted(items, key=lambda row: row["s"])
+
                 # 1. Default parallel mode: 7 raw subcommand appearances -> 3 unique subcommands executed (>= 50% reduction!), ro1 & ro2 overlap.
-                trace_file.write_text("", encoding="utf-8")
+                for tf in (trace_ro1, trace_ro2):
+                    tf.write_text("", encoding="utf-8")
                 env_par = {
                     **os.environ,
                     "TDQ_LOG": "0",
@@ -319,20 +329,21 @@ class TestRustDispatchParity(unittest.TestCase):
                 par_json = json.loads(r_par.stdout)
                 self.assertEqual(par_json["executed_subcommands"], 3, f"{label}: {par_json}")
                 self.assertGreaterEqual(par_json["deduped_subcommands"], 4, f"{label}: {par_json}")
-                spans = [json.loads(ln) for ln in trace_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+                spans = _read_spans()
                 self.assertEqual(len(spans), 2, f"{label}: each unittest must execute exactly once, got {spans}")
                 by_name = {s["name"]: s for s in spans}
                 self.assertLess(max(by_name["ro1"]["s"], by_name["ro2"]["s"]), min(by_name["ro1"]["e"], by_name["ro2"]["e"]),
                                 f"{label}: expected parallel overlap, got {spans}")
 
                 # 2. --serial mode: still deduplicates, but executes sequentially without overlap.
-                trace_file.write_text("", encoding="utf-8")
+                for tf in (trace_ro1, trace_ro2):
+                    tf.write_text("", encoding="utf-8")
                 r_ser = subprocess.run(
                     [*cmd_prefix, "--all", "--serial", "--no-cache", "--json", "--cwd", str(self.cwd)],
                     cwd=str(self.cwd), capture_output=True, text=True, encoding="utf-8", env=env_par, timeout=30,
                 )
                 self.assertEqual(r_ser.returncode, 0, f"{label}: {r_ser.stderr} {r_ser.stdout}")
-                ser_spans = [json.loads(ln) for ln in trace_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+                ser_spans = _read_spans()
                 self.assertEqual(len(ser_spans), 2, label)
                 self.assertLessEqual(ser_spans[0]["e"], ser_spans[1]["s"] + 0.02, f"{label}: --serial must not overlap: {ser_spans}")
 
