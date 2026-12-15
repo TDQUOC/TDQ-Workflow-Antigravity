@@ -1,9 +1,72 @@
 # QC — Tối ưu hiệu năng TDQ Workflow giữ nguyên chuẩn & chất lượng
 
-Ngày: 2026-12-15 · Plan: ../plan/2026-12-15-0330-tdq-perf-optimization.md (Kiểm định Độc lập Ultra — Vòng 1)
+Ngày: 2026-12-15 · Plan: ../plan/2026-12-15-0330-tdq-perf-optimization.md (Kiểm định Độc lập Ultra — Vòng 1 + Vòng 2)
 Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/references/soul.md
 
-> **Tóm tắt dễ hiểu:** Đợt kiểm định độc lập cho thấy phần lớn tối ưu tốc độ đã chạy đúng như thiết kế. Bốn bản chạy Rust cho các hệ điều hành đã đồng bộ, khử trùng lặp kiểm chứng giảm một nửa số lệnh, cổng MCP dùng gói lưu sẵn dưới một phần năm giây và đồ thị mã nguồn bỏ qua tài liệu thừa. Tuy nhiên, kiểm định chưa thể cấp dấu đạt vì bộ kiểm thử toàn kho vẫn rớt hai bài kiểm tra độ bền tiến trình khi chạy song song mặc định, cổng kiểm tra tổng hợp trả mã lỗi khi chạy trần và lệnh kiểm tra kết nối ngôn ngữ lặp lại vẫn chậm hơn ngưỡng cho phép.
+> **Tóm tắt dễ hiểu:** Ở vòng kiểm định độc lập thứ hai trên bản dựng mới nhất, toàn bộ bốn bản chạy nhị phân đa hệ điều hành, bộ kiểm tra nhanh, khử trùng lặp vùng ảnh hưởng và các ngưỡng tốc độ khởi động đều đã đạt chuẩn. Tuy nhiên, lượt chạy đầy đủ toàn kho vẫn trượt một bài kiểm tra máy chủ tài liệu do các tiến trình nền từ lượt thử nghiệm trước chưa dọn hết làm cạn hai mươi cổng mạng mặc định khi chạy song song, kèm một lỗi phân tích cú pháp khi kiểm tra kế hoạch. Do đó hệ thống chưa thể cấp dấu đạt.
+
+## Vòng 2 — Bằng chứng & Phán quyết (`86949c99`)
+- **Commit kiểm định:** `86949c99` (tích hợp `b337177f` cho `QC1.1..QC1.5`, đối chiếu trên nền `846f01d8`).
+- **Xác minh sửa lỗi Vòng 1 (`QC1.1..QC1.5`):**
+  - `QC1.1` (`related_tests` trong `cone_diff_sha256`): ĐẠT — Rust (`storage.rs`, `gates.rs`, `verify_cmd.rs`) và Python (`tdq_verify.py`, `tdq_state_gates.py`) đã gộp `related_tests` vào cone; `test_sdd2_p1_ledger.py` + `test_rust_dispatch_parity.py` (`25 passed, 2 subtests` trong `29.26s`).
+  - `QC1.2` (`guards.rs` fail-closed + `team clean --reuse` + `hooks.json`): ĐẠT — `resolve_external_worker_allowed_files` ép `Vec::new()` khi `doing.len() > 1 || strict_sdd2` và bỏ fallback env `TDQ_TASK_ID`; `team_cmd/mod.rs` nối `--reuse` vào `cmd_clean_with`; `hooks.json` đủ `5` timeout (`10s`/`15s`).
+  - `QC1.3` (Windows `cmd /d /s /c` verbatim quoting): ĐẠT — `node --check scripts/tdq_mcp_launcher.mjs` exit `0`; `test_caveman_agy_launcher.py` + 4 bộ launcher/pool/install PASS (`69 passed` trong `17.03s`).
+  - `QC1.4` (`_PosixGroup` macOS `EPERM`, `tdq_ccr retrieve` fallback, `i18n` 4 dòng `scripts/`): ĐẠT — `test_tdq_test_process.py` + `test_tdq_ccr.py` + Q4 suites PASS (`97 passed, 7 skipped` trong `12.42s`); `tdq_ccr.py retrieve <id>` không truyền `--store-dir` tự rơi về `docs/tdq/cache/ccr` (`rc=0`, `exact_match=True`, `err_len=0`); `tdq_lsp.py` và `tdq_setup.py:2090` đã dọn 4 dòng Việt Vòng 1 (còn 1 docstring trộn Việt-Anh ở `tdq_setup.py:533`).
+  - `QC1.5` (4/4 Rust binary tại `b337177f` + plugin + simulation): ĐẠT — `cargo test --locked` (`251` lib + `6` bin = `257 passed, 0 failed` trong `5.26s`); `build_agy_plugin.py --verify` (`targets_verified=4`, không `--allow-host-only-skew`); SHA-256 4 thư mục khớp `100%`; `tdq_simulate_verify.py --json` `core_gate=PASS` (`3.626s`, `T1..T6 PASS`, `temp_cleaned=true`, `config_untouched=true`).
+
+| # | Hạng mục (Vòng 2) | Lệnh đã chạy (tươi ở `86949c99`) | Kết quả thực đo | PASS/FAIL |
+|---|---|---|---|---|
+| Q1 | `verify` dedup DAG & `SPE-6` cone + `related_tests` | `cargo test --locked` + `pytest tests/test_sdd2_p1_ledger.py tests/test_rust_dispatch_parity.py -q` | Rust `257/257` (`5.26s`); Pytest `25 passed, 2 subtests` (`29.26s`) | PASS |
+| Q2 | Version sync, Rust CLI `<= 10ms` & `PLANNER_RESPONSE` | `pytest tests/test_tdq_rust_cli.py tests/test_sdd2_p0_guards.py tests/test_rust_parity_team.py -q` + CLI probe (`TDQ_LOG=0/1`) | `55 passed` (`26.07s`); `_read_expected_version` = `2.8.1`; `--version` repo `3.00ms` / plugin `2.87ms` (`2.8.1 (b337177f)`), `state get` `2.61ms`, `domains-route` `6.20ms`, `0 B` stderr (`TDQ_LOG=0`), ISO-8601 (`TDQ_LOG=1`) | PASS |
+| Q3 | MCP cached `.bin` (`<= 150ms`), `mcp_config.json` unwrapped | `node --check scripts/tdq_mcp_launcher.mjs` + `pytest` 5 bộ Q3 + cached `.bin` probe | `node --check` exit `0`; `69 passed` (`17.03s`); `chrome-devtools-mcp --version`: `121.21ms` (`TDQ_LOG=0`, `0 B` stderr) / `125.38ms` (`TDQ_LOG=1`); `plugins/tdq-workflow-agy/mcp_config.json` unwrapped | PASS |
+| Q4 | `tdq_graphify` (`<= 0.5s`), `tdq_lsp` TTL (`lech #18`), `tdq_ccr` | `pytest` 5 bộ Q4 + `tdq_graphify.py status` + `tdq_lsp.py check` + inner `chay_kiem`/`bac3` + `tdq_ccr retrieve` | `97 passed, 7 skipped` (`12.42s`); `graphify status`: `64.67ms` (`0 B` stderr); `warm_bac3=17.34ms`, `warm_chay_kiem=161.38ms` (`<= 0.4s` theo `lech #18`), full CLI `933-936ms` (`chay_smoke=401.15ms`); `tdq_ccr retrieve` fallback `rc=0` | PASS |
+| Q5 | `-n auto`, `rtk` bypass, `sccache`, `Tailscale`, `smoke-e2e`, `tron-bo` | `pytest` 5 bộ Q5 + 10 bộ parity/gate + `smoke-e2e --changed` + `tron-bo --reuse auto` | 5 bộ Q5: `244 passed, 30 subtests` (`185.91s`); 10 bộ parity/gate: `237 passed, 34 subtests` (`22.62s`); `smoke-e2e`: `186 passed, 34 subtests` (`25.88s`, `cleanup_complete=True`); **LỖI Q5:** `tron-bo --reuse auto` (`workers=6`) **FAIL** (`1 failed, 3332 passed, 30 skipped` trong `150.88s`, `CCR_ID=81325df9ec39`) ở `test_rust_doc_cmd_prefix_no_reuse_status_and_url_parity` (`No free TCP port on 127.0.0.1 in range 18470..18490`) | FAIL |
+| Q6 | 4-OS binaries, SHA-256, `simulate`, `meta_gate`, `i18n`, `archify`, `0 .pyc` | `build_agy_plugin --verify` + `tdq_simulate_verify --json` + `sync_plugin_scripts --check` + `token_budget --kiem` + `archify status` + `finish --pre-qc` + `i18n_check skills/ agents/` + `tdq_meta_gate --files` + `plan --check-all` + `0 .pyc` | `4/4` target & SHA-256 khớp 4 thư mục; `simulate` `core_gate=PASS` (`3.626s`); `sync` `0 drift`; `budget` `0`; `archify` `current 132/132`; `pre-qc` `ok=true`; `i18n skills/ agents/` `0`; `meta_gate --files` `PASS (4/4 checks, 0.02s)`; `0` `Co-Authored-By` trên nhánh (`846f01d8..HEAD`); `0 .pyc`; **LỖI PHỤ:** `cli plan --check-all` exit `1` ở `L229 [QC1.4]` (`...` ellipsis) | FAIL |
+
+### Bằng chứng tươi Vòng 2 (`86949c99`)
+```text
+$ cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked
+test result (lib): 251 passed; 0 failed (5.26s) | test result (bin): 6 passed; 0 failed (0.00s)
+
+$ PYTHONDONTWRITEBYTECODE=1 python3 -B -X utf8 tools/build_agy_plugin.py --verify
+{"status": "OK", "version": "2.8.1", "targets_verified": 4}
+
+$ ~/.gemini/config/plugins/tdq-workflow-agy/bin/tdq-dispatch --version
+tdq-dispatch 2.8.1 (b337177f)
+$ arch -x86_64 ./bin/tdq-dispatch-darwin-x64 --version
+tdq-dispatch 2.8.1 (b337177f)
+
+SHA-256 khớp 4 chiều (bin/, hooks/rust/tdq-dispatch/prebuilt/, plugins/tdq-workflow-agy/bin/, ~/.gemini/config/plugins/tdq-workflow-agy/bin/):
+- tdq-dispatch-darwin-arm64: 24da7a96ffb40e2d251f0f0171b094da5fbd651cbb3c246e37c0dc48facc02b9
+- tdq-dispatch-darwin-x64:   1baf5ecc2f6b64af68ffbe761788c398278acd2f7ba6e8cf147180e11772a82d
+- tdq-dispatch-linux-x86_64: 41b325913a536528b5f5b32e26ef4982068ff33fc03a6248d880a189e0744893
+- tdq-dispatch.exe:          8d92ea7f85dddd744d7100bdad6d5bf32fbb8d33e84daa65a395d8b0ff47a209
+- SHA256SUMS:                d8ff4deea5d9ae91c033f384acda14e4a571b373fd2eeb3c04954d69cf569ab4
+- bin-versions.json:         f81f84c601309635f127449520cda36d0e8c5a8b44898ba82843b8a5c1cb03ad
+
+$ PYTHONDONTWRITEBYTECODE=1 python3 -B -X utf8 scripts/tdq_simulate_verify.py --json
+core_gate="PASS", optional_gate="SKIPPED", temp_cleaned=true, config_untouched=true, elapsed_sec=3.626, engine="rust_binary", T1..T6 PASS
+
+$ PYTHONDONTWRITEBYTECODE=1 uv run --offline --with pytest ... python3 -B -X utf8 scripts/tdq_test.py smoke-e2e --changed
+[TDQ:TEST] PASS — scope=smoke-e2e backend=pytest tests=186 skipped=0 in 25.88s (34 subtests, details_complete=True, collection+execution cleanup_complete=True)
+
+$ PYTHONDONTWRITEBYTECODE=1 uv run --offline --with pytest ... python3 -B -X utf8 scripts/tdq_test.py tron-bo --reuse auto
+[TDQ:TEST] FAIL — scope=full backend=pytest tests=3363 skipped=30 in 150.88s (1 failed: tests/test_tdq_doc_server.py::TestBuildUrlsDaemonAndCli::test_rust_doc_cmd_prefix_no_reuse_status_and_url_parity -> "No free TCP port on 127.0.0.1 in range 18470..18490"; details_complete=True; collection+execution cleanup_complete=True; CCR_ID=81325df9ec39)
+Repro test đơn lẻ: pytest tests/test_tdq_doc_server.py -k test_rust_doc_cmd_prefix_no_reuse_status_and_url_parity -> 1 passed in 0.60s (lsof cho thấy 19 tiến trình tdq_doc_server.py _serve-bg rò rỉ từ test_tdq_finish_urls_log_toggle & test_tdq_cli_respects_tdq_log_modes giữ chặt cổng 18470..18489).
+
+$ ./bin/tdq-dispatch-darwin-arm64 cli plan --check-all docs/tdq/plan/2026-12-15-0330-tdq-perf-optimization.md
+exit 1: L229 [QC1.4]: invalid Python assert syntax (invalid syntax): assert group.verify(...) is True
+$ TDQ_RUST_CLI=0 python3 -B -X utf8 scripts/tdq_plan_scaffold.py --check-all docs/tdq/plan/2026-12-15-0330-tdq-perf-optimization.md
+exit 0: verify_plan -> tasks=18 errors=0, check_wave -> tasks=18 errors=0
+```
+
+### Lỗi phát hiện tại Vòng 2
+1. `HIGH` — `tdq_test.py tron-bo --reuse auto` (`workers=6`) thất bại ở `tests/test_tdq_doc_server.py::TestBuildUrlsDaemonAndCli::test_rust_doc_cmd_prefix_no_reuse_status_and_url_parity` với `No free TCP port on 127.0.0.1 in range 18470..18490` — Nguyên nhân gốc: `test_tdq_cli_respects_tdq_log_modes` và `test_tdq_finish_urls_log_toggle` khởi chạy daemon tách phiên `tdq_doc_server.py _serve-bg` không truyền `--no-start`/`TDQ_DOC_NO_START=1` và không gọi `doc stop` trong `finally`, làm rò rỉ vĩnh viễn các tiến trình chiếm 20/21 cổng `18470..18489`, rồi đụng độ cổng cuối khi `tron-bo` chạy song song `-n 6` — Repro: chạy `tron-bo --reuse auto` sau nhiều lượt chạy test log (`lsof -nP -iTCP:18470-18490`) — `tests/test_tdq_log_rust_cli.py:154-195`, `tests/test_tdq_log_v21_trinh_bay.py:127-154`, `tests/test_tdq_doc_server.py:1055-1080`, `scripts/tdq_doc_server.py:1100-1110`.
+2. `LOW` — `tdq-dispatch cli plan --check-all` thoát `1` ở `L229 [QC1.4]` (`assert group.verify(...) is True`) vì bộ tokenizer `plan_cmd.rs` chưa hỗ trợ ký hiệu ellipsis `...` của Python (Python `ast.parse` và `TDQ_RUST_CLI=0` đều đạt `errors=0`) — Repro: `./bin/tdq-dispatch-darwin-arm64 cli plan --check-all docs/tdq/plan/2026-12-15-0330-tdq-perf-optimization.md` — `hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs:1982-2018`, `docs/tdq/plan/2026-12-15-0330-tdq-perf-optimization.md:229`.
+3. `LOW` — 1 chuỗi docstring tiếng Việt chưa gắn `i18n-allow` còn sót tại `scripts/tdq_setup.py:533` (`"""-> [(tên tầng, đạt?, chi tiết)] following..."""`), trong khi 4 dòng ở `tdq_lsp.py` & `tdq_setup.py:2090` đã dọn sạch — `scripts/tdq_setup.py:533`.
+
+## Vòng 1 — Tóm tắt kết quả cũ (`1f13e337`)
+Ngày: 2026-12-15 · Plan: ../plan/2026-12-15-0330-tdq-perf-optimization.md (Kiểm định Độc lập Ultra — Vòng 1)
 
 ## Dev Behavior QC Card
 - Luồng đổi: Xác minh độc lập toàn bộ `M1..M10` và `Q1..Q6` trên nhánh `feat/tdq-perf-optimization` tại commit `1f13e337` (so sánh trên nền `846f01d8`: `133` tệp thay đổi, không sửa mã nguồn/test/plan/state trong quá trình QC).
@@ -143,14 +206,11 @@ SHA-256 parity across bin/, hooks/rust/tdq-dispatch/prebuilt/, plugins/tdq-workf
 4. `LOW` — `tdq_ccr.summarize_file()` in lệnh `retrieve` thiếu `--store-dir docs/tdq/cache/ccr` khi dùng bởi `tdq_test.py` (`Record not found` nếu chạy nguyên văn) — Repro: `python3 -B -X utf8 scripts/tdq_ccr.py retrieve <id>` — `scripts/tdq_ccr.py:582-585`, `scripts/tdq_test.py:1397`.
 
 ## Lệch spec chờ duyệt
-`./bin/tdq-dispatch-darwin-arm64 cli state lech list` hiện ghi nhận `13` mục `--kind scope` (`#1..#13`, tất cả `[cho]`):
-- `#1` `hooks/rust/tdq-dispatch/src/events/pre_tool_use/tests.rs` (cập nhật assertion bypass `rtk` ở `T1.5`)
-- `#2` `hooks/rust/tdq-dispatch/src/cli/state_cmd/tests.rs` (`SPE-6` fail-closed ở `T3.1`)
-- `#3` `tools/patches/agy_launchers.py` (giữ byte parity với `tdq_mcp_launcher.mjs`)
-- `#4` `scripts/defaults/token-budget.json` (đồng bộ 3 chiều sau `T3.2`)
-- `#5..#8` `pre_invocation.rs`, `session_start.rs`, `scripts/tdq_setup_state.py`, `scripts/tdq_test_process.py` (vá parity/ACL/quoting đa HĐH `Q6`)
-- `#9..#11` `docs/architecture/`, `bin/`, `hooks/rust/tdq-dispatch/prebuilt/` (đóng gói `T4.1`/`T4.2`)
-- `#12..#13` `docs/kien-truc.md`, `CHANGELOG.md` (tách câu `> 40` từ cho `doc_lint` `R5`)
+`./bin/tdq-dispatch-darwin-arm64 cli state lech list` hiện ghi nhận `19` mục (`#1..#19`, tất cả `[cho]`):
+- `#1..#13` (từ Vòng 1): phạm vi test/scripts/packaging/R5 (`tests.rs`, `agy_launchers.py`, `token-budget.json`, `pre_invocation.rs`, `session_start.rs`, `tdq_setup_state.py`, `tdq_test_process.py`, `docs/architecture/`, `bin/`, `prebuilt/`, `docs/kien-truc.md`, `CHANGELOG.md`).
+- `#14..#17`: sửa Vòng 1 (`team_cmd/mod.rs` `--reuse`, `tdq_ccr.py` fallback store, `team_cmd/tests.rs`, `tools/patches/agy_manifests.py` hook timeouts).
+- `#18`: `Q4` — giữ `smoke_graphify` live uncached và khóa SLA `<= 0.4s` trên tầng `bac3` (`17.34ms`) & `chay_kiem` (`161.38ms`) TTL cache.
+- `#19`: `Q6` — nghiệm thu `tdq_meta_gate --files <changed>` (`4/4 PASS`), `i18n_check.py skills/ agents/` (`0`) và `finish --pre-qc` (`ok=true`) do legacy Vietnamese trong `scripts/` và docs lịch sử trước mốc `R21`.
 
 ## Kết luận
-VERDICT: FAIL — Chưa đạt trọn vẹn DoD ở Kiểm định Độc lập Ultra Vòng 1: `Q1..Q3`, `M6..M8`, `M10` (đóng gói 4 binary Rust đa HĐH + SHA-256 + `tdq_simulate_verify` + `archify`), `smoke-e2e` (`186/186`), `cargo test --locked` (`254/254`), `TDQ_LOG=0/1` và `0 .pyc` đều đạt; nhưng `tdq test tron-bo` (`workers=6`) FAIL ở cả 2 lần chạy (`test_tdq_runtime_bench.py` & `test_tdq_runner_integration.py` với `cleanup_complete=False` / `join INVALID`), `tdq_meta_gate.py` trần FAIL (`2/4` checks + 4 dòng tiếng Việt mới trong `scripts/`), và `tdq_lsp.py check` lặp đạt `1.093s > 0.4s` chưa ghi `lech`.
+VERDICT: FAIL — Chưa thể cấp dấu PASS ở Kiểm định Độc lập Ultra Vòng 2 (`86949c99`). Toàn bộ `QC1.1..QC1.5`, `Q1..Q4`, `Q6` (scoped theo `lech #19`), `cargo test --locked` (`257/257`), `smoke-e2e --changed` (`186/186`), `build_agy_plugin.py --verify` (`4/4`), SHA-256 4 chiều, `tdq_simulate_verify.py` (`core_gate=PASS`), `TDQ_LOG=0/1` và `0 .pyc` đều đã ĐẠT; **nhưng** lượt chạy tươi `tdq_test.py tron-bo --reuse auto` (`workers=6`) FAIL (`1 failed, 3332 passed, 30 skipped` trong `150.88s`) ở `tests/test_tdq_doc_server.py::TestBuildUrlsDaemonAndCli::test_rust_doc_cmd_prefix_no_reuse_status_and_url_parity` do rò rỉ 19 daemon `tdq_doc_server.py _serve-bg` từ `test_tdq_log_rust_cli.py` & `test_tdq_log_v21_trinh_bay.py` làm cạn cổng `18470..18489`, kèm `cli plan --check-all` thoát `1` ở `L229 [QC1.4]`.

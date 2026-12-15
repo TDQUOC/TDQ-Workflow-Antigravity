@@ -1148,3 +1148,13 @@ def test_prepare_batch_execution_quotes_multi_spaced_win_tokens():
     assert out["posixPrep"]["args"] == [
         "/d", "/s", "/c", "C:\\Program Files\\shim.cmd", "--userDataDir=C:\\My Docs\\p",
     ]
+
+    for bad_tok in ('bad"quote', "trailing\\slash\\"):
+        bad_js = (
+            f"import({url!r}).then(m => {{"
+            f"try {{ m.prepareBatchExecution({{command:'cmd.exe', args:['/d','/s','/c','shim.cmd',{bad_tok!r}], shell:false}}, 'win32'); "
+            "process.exit(2); } catch (e) { console.log(e.message); }"
+            "});"
+        )
+        bad_proc = subprocess.run(["node", "-e", bad_js], capture_output=True, text=True, encoding="utf-8", check=True)
+        assert "Unsafe" in bad_proc.stdout

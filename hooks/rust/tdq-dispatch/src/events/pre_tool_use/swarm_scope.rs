@@ -131,6 +131,15 @@ pub(crate) fn resolve_state_root(workspace_root: &Path) -> PathBuf {
     if has_local_state && !is_linked_git_file {
         return workspace_root.to_path_buf();
     }
+    if is_linked_git_file {
+        if let Some(root) = resolve_linked_git_common_parent(workspace_root) {
+            if root.join("docs").join("tdq").join("state.json").is_file()
+                || (!has_local_state && root.join("docs").join("tdq").is_dir())
+            {
+                return root;
+            }
+        }
+    }
     if let Ok(env_dir) = std::env::var("TDQ_PROJECT_DIR") {
         let trimmed = env_dir.trim();
         if !trimmed.is_empty() {
@@ -140,15 +149,6 @@ pub(crate) fn resolve_state_root(workspace_root: &Path) -> PathBuf {
                     || (!has_local_state && p.is_dir()))
             {
                 return p;
-            }
-        }
-    }
-    if is_linked_git_file {
-        if let Some(root) = resolve_linked_git_common_parent(workspace_root) {
-            if root.join("docs").join("tdq").join("state.json").is_file()
-                || (!has_local_state && root.join("docs").join("tdq").is_dir())
-            {
-                return root;
             }
         }
     }

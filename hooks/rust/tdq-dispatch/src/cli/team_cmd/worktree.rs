@@ -1042,7 +1042,8 @@ pub(super) fn exec_shell_cmd_for(cmd_str: &str, cwd: &Path, project: &Path) -> R
     #[cfg(windows)]
     let mut cmd = {
         let mut c = Command::new("cmd");
-        c.arg("/S")
+        c.arg("/D")
+            .arg("/S")
             .arg("/C")
             .raw_arg(format!("\"{}\"", cmd_str))
             .creation_flags(CREATE_NO_WINDOW);
@@ -1442,13 +1443,24 @@ pub(super) fn clean_idle_pool_slots(project: &Path, slug: &str, removed: &mut us
         .into_iter()
         .filter_map(|r| r.duong_dan.map(|p| canon_or_abs(Path::new(&p))))
         .collect();
+    let pool_path = pool_json_path(project);
+    let in_use_paths: HashSet<PathBuf> = if pool_path.is_file() {
+        read_pool_unlocked(&pool_path)?
+            .slots
+            .into_iter()
+            .filter(|s| s.status == "in_use")
+            .map(|s| canon_or_abs(Path::new(&s.path)))
+            .collect()
+    } else {
+        HashSet::new()
+    };
     let Ok(all_wt) = list_git_worktrees(project) else {
         return Ok(());
     };
     for w in all_wt {
         let p = Path::new(&w.duong_dan);
         let rp = canon_or_abs(p);
-        if rp == pool_canon || !rp.starts_with(&pool_canon) || open_paths.contains(&rp) {
+        if rp == pool_canon || !rp.starts_with(&pool_canon) || open_paths.contains(&rp) || in_use_paths.contains(&rp) {
             continue;
         }
         let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
@@ -1512,10 +1524,10 @@ pub(super) fn cmd_clean_with(project: &Path, task_opt: Option<&str>, reuse: bool
             mark_pool_slot_status(project, &duong, "quarantined", &slug, task, &nhanh)?;
         }
     }
-    write_md(project)?;
     if reuse {
         reclaim_pool_on_clean(project, &slug)?;
     }
+    write_md(project)?;
     if let Some(item) = chan {
         print_suggestions(&[item])?;
         return Ok(1);
@@ -1544,6 +1556,7 @@ pub(super) fn clean_all_slug_worktrees(project: &Path, slug: &str) -> Result<i32
     clean_idle_pool_slots(project, slug, &mut removed, &mut kept)?;
     run_git_raw(project, &["worktree", "prune"], true)?;
     reconcile_pool_after_clean(project)?;
+    write_md(project)?;
     log_team(&format!("clean → removed {} worktree(s), kept {}", removed, kept.len()));
     println!("Removed {} worktree(s) of {}, pruned.", removed, slug);
     print_suggestions(&kept)?;

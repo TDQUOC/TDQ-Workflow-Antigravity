@@ -2534,9 +2534,11 @@ fn push_task_into_bucket(m_buckets: &mut Vec<MBucket>, parsed: &ParsedPlanTask, 
 fn extract_related_test_paths(cmd: &str, allowed_files: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     for raw in extract_paths_from_text(cmd) {
-        let norm = normalize_scope_path(&raw, false);
+        let keep_slash = raw.trim_end().ends_with('/');
+        let norm = normalize_scope_path(&raw, keep_slash);
+        let norm_file = normalize_scope_path(&norm, false);
         if is_test_rel_path(&norm)
-            && !allowed_files.iter().any(|a| normalize_scope_path(a, false) == norm)
+            && !allowed_files.iter().any(|a| normalize_scope_path(a, false) == norm_file)
             && !out.contains(&norm)
         {
             out.push(norm);
@@ -2592,6 +2594,9 @@ fn entry_core_value(e: &SpecLedgerEntry) -> Value {
     m.insert("kind".to_string(), Value::String(e.kind.clone()));
     m.insert("owner_task".to_string(), Value::String(e.owner_task.clone()));
     m.insert("receipt".to_string(), Value::Null);
+    if !e.related_tests.is_empty() {
+        m.insert("related_tests".to_string(), serde_json::json!(e.related_tests));
+    }
     m.insert("test_cmd".to_string(), Value::String(e.test_cmd.clone()));
     Value::Object(m)
 }
@@ -2772,12 +2777,17 @@ pub fn verify_ledger_against_state_and_plan(
     }
     verify_ledger_core_hash(state, slug, ledger)?;
     let (_allowed, exp_entries) = extract_plan_ledger_spec(&plan_text);
+    let any_bound_rel = ledger.entries.iter().any(|e| !e.related_tests.is_empty());
     for entry in &ledger.entries {
         if entry.test_cmd.is_empty() || sha256_hex_str(&entry.test_cmd) != entry.cmd_sha256 {
             return Err(format!("Tampered cmd_sha256 for ledger entry {}.", entry.id));
         }
         let exp = exp_entries.iter().find(|e| e.id == entry.id);
-        if exp.is_none_or(|e| e.test_cmd != entry.test_cmd || e.cmd_sha256 != entry.cmd_sha256) {
+        if exp.is_none_or(|e| {
+            e.test_cmd != entry.test_cmd
+                || e.cmd_sha256 != entry.cmd_sha256
+                || ((any_bound_rel || !entry.related_tests.is_empty()) && e.related_tests != entry.related_tests)
+        }) {
             return Err(format!("Ledger entry {} test_cmd does not match approved plan_file.", entry.id));
         }
     }
@@ -2952,13 +2962,19 @@ pub fn is_core_hub_file(rel_path: &str) -> bool {
 
 /// Return true when `rel_path` resides in a test directory or follows a test file naming convention.
 pub fn is_test_rel_path(rel_path: &str) -> bool {
+    let is_dir = rel_path.trim_end().ends_with('/');
     let norm = normalize_scope_path(rel_path, false);
     let low = norm.to_ascii_lowercase();
     if low.is_empty() || low.ends_with(".pyc") || low.contains("__pycache__/") {
         return false;
     }
     let fname = low.rsplit('/').next().unwrap_or(&low);
-    low.starts_with("tests/")
+    (is_dir
+        && (matches!(low.as_str(), "tests" | "test" | "__tests__")
+            || low.ends_with("/tests")
+            || low.ends_with("/test")
+            || low.ends_with("/__tests__")))
+        || low.starts_with("tests/")
         || low.starts_with("test/")
         || low.contains("/tests/")
         || low.contains("/test/")
@@ -3280,13 +3296,14 @@ fn collect_cone_status_paths(matched: &[&WorktreeStatusEntry]) -> (Vec<String>, 
 pub fn compute_cone_diff_sha256_with_changed(
     cwd: &Path,
     entry_allowed_files: &[String],
+    related_tests: &[String],
     all_changed_paths: &[String],
 ) -> Option<String> {
     let snap = capture_worktree_diff_snapshot(cwd)?;
     if all_changed_paths.iter().any(|p| is_core_hub_file(p)) {
         return Some(snap.global_diff_sha256);
     }
-    compute_cone_diff_sha256(cwd, entry_allowed_files, Some(&snap))
+    compute_cone_diff_sha256_for_entry(cwd, entry_allowed_files, related_tests, Some(&snap))
 }
 
 /// Result of offloading `> 32 KB` verify output into the lossless CCR store.
@@ -3942,6 +3959,47 @@ mod tests {
         assert_eq!(compute_cone_diff_sha256(&tmp, &["src/a.rs".into()], Some(&snap3)).unwrap(), snap3.global_diff_sha256);
         assert_eq!(compute_cone_diff_sha256(&tmp, &["src/b.rs".into()], Some(&snap3)).unwrap(), snap3.global_diff_sha256);
 
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_qc2_related_tests_dir_slash_ledger_binding_and_cone_with_changed() {
+        let plan = "- [x] **T1.1** Alpha — Test: `pytest tests/sub/`\n  - Req: M1\n  - Chạm: `src/a.rs`\n";
+        let (_allowed, mut entries) = extract_plan_ledger_spec(plan);
+        assert_eq!(entries[0].related_tests, vec!["tests/sub/".to_string()]);
+        let ledger_a = SpecLedger {
+            schema_version: 1,
+            slug: "2026-12-15-0330-qc2".into(),
+            plan_sha256: "p".into(),
+            allowed_files: vec!["src/a.rs".into()],
+            entries: entries.clone(),
+        };
+        entries[0].related_tests = vec!["tests/other/".into()];
+        let ledger_b = SpecLedger { entries, ..ledger_a.clone() };
+        assert_ne!(
+            compute_spec_ledger_core_sha256(&ledger_a),
+            compute_spec_ledger_core_sha256(&ledger_b),
+        );
+
+        let tmp = std::env::temp_dir().join(format!("tdq_qc2_cone_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("tests/sub")).unwrap();
+        fs::create_dir_all(tmp.join("src")).unwrap();
+        fs::write(tmp.join("src/a.rs"), "pub fn a() {}\n").unwrap();
+        fs::write(tmp.join("tests/sub/custom.py"), "assert True\n").unwrap();
+        for args in [
+            vec!["init", "-b", "main"],
+            vec!["config", "user.email", "t@example.com"],
+            vec!["config", "user.name", "Test"],
+            vec!["add", "-A"],
+            vec!["commit", "-m", "init"],
+        ] {
+            assert!(Command::new("git").args(&args).current_dir(&tmp).status().unwrap().success());
+        }
+        let h0 = compute_cone_diff_sha256_with_changed(&tmp, &["src/a.rs".into()], &["tests/sub/".into()], &[]).unwrap();
+        fs::write(tmp.join("tests/sub/custom.py"), "assert 1 == 1\n").unwrap();
+        let h1 = compute_cone_diff_sha256_with_changed(&tmp, &["src/a.rs".into()], &["tests/sub/".into()], &["tests/sub/custom.py".into()]).unwrap();
+        assert_ne!(h0, h1);
         let _ = fs::remove_dir_all(&tmp);
     }
 }

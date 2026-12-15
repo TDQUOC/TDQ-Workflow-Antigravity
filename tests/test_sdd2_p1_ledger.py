@@ -979,6 +979,39 @@ class TestVerifyPerfDedupConeAndSpe6(unittest.TestCase):
             self.assertNotEqual(c_a1, c_a0)
             self.assertEqual(c_b1, c_b0)
 
+            # Directory Test: path preserves trailing slash and matches nested tests, plus binds in core_sha
+            plan = (
+                "# PLAN\n"
+                "- [x] **T1.1** Alpha — Test: `pytest tests/sub/`\n"
+                "  - Req: `M1`\n"
+                "  - Chạm: `src/alpha.py`\n"
+            )
+            spec = tdq_verify.extract_plan_ledger_spec(plan)
+            self.assertEqual(spec["entries"][0].get("related_tests"), ["tests/sub/"])
+            ledger_a = {"schema_version": 1, "slug": "2026-12-15-0330-t", "plan_sha256": "p", "allowed_files": ["src/alpha.py"], "entries": spec["entries"]}
+            ledger_b = {"schema_version": 1, "slug": "2026-12-15-0330-t", "plan_sha256": "p", "allowed_files": ["src/alpha.py"], "entries": [{**spec["entries"][0], "related_tests": ["tests/other/"]}]}
+            self.assertNotEqual(
+                tdq_verify.compute_spec_ledger_core_sha256(ledger_a),
+                tdq_verify.compute_spec_ledger_core_sha256(ledger_b),
+            )
+            # Stripping related_tests after mint_spec_ledger fails verify_ledger_against_state_and_plan via core_sha
+            plan_path = root / "docs" / "tdq" / "plan" / "2026-12-15-0330-t.md"
+            plan_path.parent.mkdir(parents=True, exist_ok=True)
+            plan_path.write_text(plan, encoding="utf-8")
+            import tdq_state_gates
+            psha = tdq_state_gates.canonical_plan_sha256(str(plan_path))
+            lpath, core_sha = tdq_verify.mint_spec_ledger(root, "2026-12-15-0330-t", "docs/tdq/plan/2026-12-15-0330-t.md", psha)
+            minted = json.loads(lpath.read_text(encoding="utf-8"))
+            st_ok = {
+                "active_request": "2026-12-15-0330-t", "plan_approved": True,
+                "plan_file": "docs/tdq/plan/2026-12-15-0330-t.md", "plan_sha256": psha,
+                "plan_descriptor": {"spec_ledger_sha256": core_sha},
+            }
+            self.assertIsNone(tdq_verify.verify_ledger_against_state_and_plan(root, st_ok, minted))
+            stripped = json.loads(json.dumps(minted))
+            stripped["entries"][0].pop("related_tests", None)
+            self.assertIsNotNone(tdq_verify.verify_ledger_against_state_and_plan(root, st_ok, stripped))
+
 
 if __name__ == "__main__":
     unittest.main()

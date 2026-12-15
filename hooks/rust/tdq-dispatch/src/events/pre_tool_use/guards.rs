@@ -652,6 +652,7 @@ fn resolve_worker_task_id(
     state_root: &Path,
     sid: &str,
     plan_tasks: &[crate::storage::ParsedPlanTask],
+    strict_sdd2: bool,
 ) -> Option<String> {
     if let Some(rec) = crate::storage::read_sessions_role(state_root, sid) {
         if !rec.task.trim().is_empty() {
@@ -670,6 +671,9 @@ fn resolve_worker_task_id(
                 }
             }
         }
+    }
+    if strict_sdd2 {
+        return None;
     }
     if let Some(br) = read_linked_git_branch(workspace_root) {
         let tail = br.rsplit('/').next().unwrap_or(&br);
@@ -1548,7 +1552,7 @@ fn resolve_external_worker_allowed_files(
     let slug = state.active_request.as_deref().map(str::trim).unwrap_or("");
     let strict_sdd2 = crate::storage::is_sdd2_slug(Some(slug))
         || crate::storage::spec_ledger_path(state_root, slug).is_file();
-    if let Some(tid) = resolve_worker_task_id(workspace_root, state_root, sid, &all_tasks) {
+    if let Some(tid) = resolve_worker_task_id(workspace_root, state_root, sid, &all_tasks, strict_sdd2) {
         if let Some((_, files)) = active.iter().find(|(id, _)| id.eq_ignore_ascii_case(&tid)) {
             if !files.is_empty() || active.len() > 1 || strict_sdd2 {
                 return Ok(Some(files.clone()));

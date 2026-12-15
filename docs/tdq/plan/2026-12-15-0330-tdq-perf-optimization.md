@@ -226,11 +226,29 @@ Trạng thái plan: CHỜ DUYỆT
 - [x] **QC1.4** (e5m) Vá `_PosixGroup` macOS `EPERM` (`cleanup_complete=False`), song song `smoke_ba_tang`, dọn 4 dòng i18n `scripts/` & fallback `tdq_ccr retrieve` — Test: `PYTHONDONTWRITEBYTECODE=1 uv run --offline --with pytest --with pytest-xdist python3 -B -X utf8 -m pytest -n 6 tests/test_tdq_test_process.py tests/test_tdq_runner_integration.py tests/test_tdq_runtime_bench.py tests/test_tdq_ccr.py -q`
   - Req: `§1c#M4, §1c#M5, §1c#M10` · Chạm: `scripts/tdq_test_process.py`, `scripts/tdq_setup.py`, `scripts/tdq_lsp.py`, `scripts/tdq_ccr.py`
   - Trước → Sau: `os.killpg(0)` ném `PermissionError` dưới `-n 6` → kiểm ps table trước khi FAIL và khắc phục rớt `tron-bo`
-  - Assert: `assert group.verify(...) is True` khi tiến trình đã thoát
+  - Assert: `assert group.verify(deadline=1.0) is True` khi tiến trình đã thoát
 - [x] **QC1.5** (e10m) Build lại `4/4` binary Rust ở commit vá, kiểm chứng giả lập Mac + Linux + Windows, đồng bộ plugin & chạy QC Vòng 2 — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked && python3 -B -X utf8 tools/build_agy_plugin.py --verify && python3 -B -X utf8 scripts/tdq_simulate_verify.py --json`
   - Req: `§1c#M10` · Chạm: `bin/`, `hooks/rust/tdq-dispatch/prebuilt/`, `plugins/tdq-workflow-agy/`
   - Trước → Sau: Bản binary cũ `eaa00098` thiếu vá QC1.1/QC1.2 → nhúng đủ 4 binary mới kiểm chứng 3 HĐH & 0 `.pyc`
-  - Assert: `targets_verified == 4` và `tron-bo --fresh` `status == "PASS"`
+  - Assert: `assert targets_verified == 4 and status == "PASS"`
+
+## QC vòng 2
+- [x] **QC2.1** (e5m) Vá `_PosixGroup.stop` diệt đủ thành viên `pgid` khi `EPERM`, `_posix_ps_snapshot` fail-closed (`None`), dọn docstring tiếng Việt `tdq_setup.py:533`, và teardown daemon `doc` trong `test_tdq_log_*` — Test: `PYTHONDONTWRITEBYTECODE=1 uv run --offline --with pytest python3 -B -X utf8 -m pytest tests/test_tdq_test_process.py tests/test_tdq_setup.py tests/test_tdq_log_rust_cli.py tests/test_tdq_log_v21_trinh_bay.py -q`
+  - Req: `§1c#M4, §1c#M5, §1c#M10` · Chạm: `scripts/tdq_test_process.py`, `scripts/tdq_setup.py`, `tests/test_tdq_test_process.py`, `tests/test_tdq_log_rust_cli.py`, `tests/test_tdq_log_v21_trinh_bay.py`
+  - Trước → Sau: `killpg EPERM` bỏ sót cháu & `ps` lỗi trả `[]`; test log làm rò rỉ 19 daemon `tdq_doc_server` → diệt cả `pgid`, fail-closed `None`, dọn sạch daemon sau test
+  - Assert: `assert group.verify(deadline=1.0) is False` khi `_posix_ps_snapshot` trả `None`
+- [x] **QC2.2** (e5m) Khóa `.git` common-dir trước `TDQ_PROJECT_DIR`, bắt buộc `sessions`/`worktrees` khi `strict_sdd2`, giữ `/` trong `related_tests` và ràng buộc `related_tests` vào ledger/cone — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked && PYTHONDONTWRITEBYTECODE=1 uv run --offline --with pytest --with pytest-xdist python3 -B -X utf8 -m pytest tests/test_sdd2_p1_ledger.py tests/test_rust_dispatch_parity.py -q`
+  - Req: `§1c#M1, §1c#M6, §1c#M7` · Chạm: `hooks/rust/tdq-dispatch/src/events/pre_tool_use/swarm_scope.rs`, `hooks/rust/tdq-dispatch/src/events/pre_tool_use/guards.rs`, `hooks/rust/tdq-dispatch/src/events/pre_tool_use/tests.rs`, `hooks/rust/tdq-dispatch/src/storage.rs`, `scripts/tdq_verify.py`, `tests/test_sdd2_p1_ledger.py`
+  - Trước → Sau: Worktree lạ giả mạo nhánh `.git` qua mặt guard; `related_tests` mất `/` thư mục & chưa khóa trong `core_sha` → khóa fail-closed và băm đồng bộ Rust/Python
+  - Assert: `assert res.decision == "deny"` trên worktree chưa đăng ký khi `strict_sdd2` bật
+- [x] **QC2.3** (e5m) Chặn `"`/`\` cuối trong `quoteWinCmdArg`, thêm `/D` + kiểm `in_use` + `write_md` ở `worktree.rs`, fallback `.tdq-runtime/ccr` ở `tdq_ccr.py` & đồng bộ `plugins/tdq-workflow-agy/scripts/` — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked team_cmd && node --check scripts/tdq_mcp_launcher.mjs && PYTHONDONTWRITEBYTECODE=1 uv run --offline --with pytest python3 -B -X utf8 -m pytest tests/test_caveman_agy_launcher.py tests/test_tdq_ccr.py -q`
+  - Req: `§1c#M3, §1c#M5, §1c#M6` · Chạm: `scripts/tdq_mcp_launcher.mjs`, `tools/patches/agy_launchers.py`, `hooks/rust/tdq-dispatch/src/cli/team_cmd/worktree.rs`, `hooks/rust/tdq-dispatch/src/cli/team_cmd/tests.rs`, `scripts/tdq_ccr.py`, `tests/test_caveman_agy_launcher.py`, `tests/test_tdq_ccr.py`
+  - Trước → Sau: `quoteWinCmdArg` cho `"`/`\` cuối, `worktree.rs` thiếu `/D`/`in_use`/`write_md`, `tdq_ccr` chỉ fallback `cache/ccr` → vá đồng bộ và test đầy đủ
+  - Assert: `assert "Unsafe" in err_msg` khi truyền trailing backslash vào `quoteWinCmdArg`
+- [~] **QC2.4** (e10m) Build lại `4/4` binary Rust sau vá Vòng 2, kiểm chứng Mac + Linux + Windows, cài lại plugin cục bộ, chạy `tron-bo --fresh` và hoàn tất QC Vòng 3 — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked && python3 -B -X utf8 tools/build_agy_plugin.py --verify && python3 -B -X utf8 scripts/tdq_simulate_verify.py --json`
+  - Req: `§1c#M10` · Chạm: `bin/`, `hooks/rust/tdq-dispatch/prebuilt/`, `plugins/tdq-workflow-agy/`
+  - Trước → Sau: Nhị phân Vòng 1 thiếu bản vá QC2.2/QC2.3 → build lại đủ 4/4 binary, kiểm simulation 3 HĐH và đạt VERDICT: PASS Vòng 3
+  - Assert: `assert targets_verified == 4 and status == "PASS"`
 
 ## Definition of Done
 - [ ] Q1 Khử trùng lặp & tăng tốc `tdq verify --all`, không chạy lặp subcommand, giữ `SPE-6` fail-closed — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked verify && uv run pytest tests/test_sdd2_p1_ledger.py -q`

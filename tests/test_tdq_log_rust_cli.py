@@ -175,23 +175,35 @@ def test_tdq_cli_respects_tdq_log_modes(
 
     env_muted = dict(os.environ, TDQ_LOG="0", TDQ_PROJECT_DIR=str(proj), TDQ_RUST_CLI="1")
     env_muted.pop("TDQ_HOOK_ENGINE", None)
-    proc_muted = subprocess.run(
-        [str(tdq_bin), *args],
-        cwd=str(run_cwd),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env=env_muted,
-        timeout=15,
-    )
-    assert proc_muted.stderr == "", f"{args} leaked stderr under TDQ_LOG=0: {proc_muted.stderr!r}"
+    try:
+        proc_muted = subprocess.run(
+            [str(tdq_bin), *args],
+            cwd=str(run_cwd),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env_muted,
+            timeout=15,
+        )
+        assert proc_muted.stderr == "", f"{args} leaked stderr under TDQ_LOG=0: {proc_muted.stderr!r}"
 
-    for mode in (None, "1"):
-        proc_on = _run_tdq(tdq_bin, run_cwd, args, mode)
-        if expects_iso_when_enabled:
-            assert ISO_PREFIX_RE.search(proc_on.stderr), (
-                f"{args} missing ISO-8601 stderr with TDQ_LOG={mode!r}: {proc_on.stderr!r}"
+        for mode in (None, "1"):
+            proc_on = _run_tdq(tdq_bin, run_cwd, args, mode)
+            if expects_iso_when_enabled:
+                assert ISO_PREFIX_RE.search(proc_on.stderr), (
+                    f"{args} missing ISO-8601 stderr with TDQ_LOG={mode!r}: {proc_on.stderr!r}"
+                )
+    finally:
+        if args and args[0] in ("doc", "finish"):
+            subprocess.run(
+                [str(tdq_bin), "doc", "stop", "--root", str(proj)],
+                cwd=str(proj),
+                capture_output=True,
+                text=True,
+                env=env_muted,
+                timeout=10,
+                check=False,
             )
 
 

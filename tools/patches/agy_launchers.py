@@ -620,6 +620,9 @@ function wrapBatchSpawn(command, args, platform, cwd = process.cwd(), envVars = 
 
 function quoteWinCmdArg(raw) {
   const s = String(raw ?? "");
+  if (s.includes('"') || s.endsWith("\\")) {
+    throw new Error(`Unsafe quote or trailing backslash in cmd.exe arg: ${JSON.stringify(s)}`);
+  }
   return !s || /[\s\t]/.test(s) ? `"${s}"` : s;
 }
 

@@ -70,6 +70,7 @@ fn test_v2_ask_force_ask_json_and_profile_resolution() {
 
 #[test]
 fn test_v2_edit_guard_idle_protected_and_deep_checks() {
+    let _lock = TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let tmp = std::env::temp_dir().join(format!("tdq_v2_edit_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(tmp.join("docs/tdq")).unwrap();
@@ -3574,5 +3575,42 @@ fn test_qc1_unresolved_external_worktree_fails_closed_without_union_or_env_bypas
             "unresolved worktree must fail closed on {target}"
         );
     }
+
+    // Forged .git branch / dirname ("T1.1") under strict_sdd2 without sessions/worktrees registration must also fail closed!
+    let forged = base.join("T1.1");
+    let fake_git = forged.join(".fake_git");
+    fs::create_dir_all(forged.join("src")).unwrap();
+    fs::create_dir_all(&fake_git).unwrap();
+    fs::write(forged.join(".git"), format!("gitdir: {}\n", fake_git.display())).unwrap();
+    fs::write(fake_git.join("HEAD"), "ref: refs/heads/feat/T1.1\n").unwrap();
+    let p_forged = HookPayload {
+        conversation_id: Some("rogue-sid".to_string()),
+        tool_name: Some("edit_file".to_string()),
+        tool_input: Some(json!({ "Path": forged.join("src/a.rs").to_string_lossy() })),
+        ..Default::default()
+    };
+    assert!(matches!(
+        handle_pre_tool_use_with_options(&p_forged, &forged, HostKind::Agy, opts),
+        RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+    ));
+
+    // Real linked git worktree .git common-dir takes precedence over spoofed TDQ_PROJECT_DIR!
+    let linked_wt = base.join("linked_wt");
+    let _git_init = std::process::Command::new("git").args(["init", "-b", "main"]).current_dir(&repo).output().unwrap();
+    let _git_cfg1 = std::process::Command::new("git").args(["config", "user.name", "t"]).current_dir(&repo).output().unwrap();
+    let _git_cfg2 = std::process::Command::new("git").args(["config", "user.email", "t@t"]).current_dir(&repo).output().unwrap();
+    let _git_add = std::process::Command::new("git").args(["add", "."]).current_dir(&repo).output().unwrap();
+    let _git_com = std::process::Command::new("git").args(["commit", "-m", "base"]).current_dir(&repo).output().unwrap();
+    let _git_wt = std::process::Command::new("git")
+        .args(["worktree", "add", &linked_wt.to_string_lossy(), "-b", "wt-check"])
+        .current_dir(&repo)
+        .output()
+        .unwrap();
+    let spoof = base.join("spoof_repo");
+    fs::create_dir_all(spoof.join("docs/tdq")).unwrap();
+    fs::write(spoof.join("docs/tdq/state.json"), "{}").unwrap();
+    let _spoof_g = EnvVarGuard::set("TDQ_PROJECT_DIR", &spoof);
+    assert_eq!(canonical_or_ancestor(&resolve_state_root(&linked_wt)), canonical_or_ancestor(&repo));
+
     let _ = fs::remove_dir_all(&base);
 }

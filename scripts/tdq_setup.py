@@ -530,7 +530,7 @@ def smoke_graphify(project):
 
 
 def smoke_ba_tang(project):
-    """-> [(tên tầng, đạt?, chi tiết)] following the 3-tier search rule, probing grep & graphify concurrently."""
+    """-> [(tier, ok, detail)] following the 3-tier search rule, probing grep & graphify concurrently."""
     with ThreadPoolExecutor(max_workers=2) as pool:
         f_grep = pool.submit(smoke_grep, project)
         f_graph = pool.submit(smoke_graphify, project)

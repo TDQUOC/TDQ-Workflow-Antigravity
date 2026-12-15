@@ -421,15 +421,32 @@ def test_bootstrap_windows_cmd_slash_s_c_avoids_list2cmdline_quoting():
 def test_posix_group_permission_error_verifies_dead_vs_live(monkeypatch):
     group = process._PosixGroup()
     group.pid = 424242
+    killed_pids: list[int] = []
     monkeypatch.setattr(
         process.os,
         "killpg",
         lambda _pid, _sig: (_ for _ in ()).throw(PermissionError(1, "EPERM")),
     )
-    monkeypatch.setattr(process.os, "kill", lambda _pid, _sig: (_ for _ in ()).throw(ProcessLookupError()))
-    monkeypatch.setattr(process, "_posix_ps_snapshot", lambda: [])
+
+    def _fake_kill(pid, sig):
+        if sig == 0:
+            raise ProcessLookupError()
+        killed_pids.append(pid)
+
+    monkeypatch.setattr(process.os, "kill", _fake_kill)
+    monkeypatch.setattr(
+        process,
+        "_posix_ps_snapshot",
+        lambda: [{"pid": 424243, "pgid": 424242, "ppid": 424242, "cpu": 0.0, "comm": "child"}],
+    )
     assert group.stop() is True
+    assert set(killed_pids) == {424242, 424243}
+
+    monkeypatch.setattr(process, "_posix_ps_snapshot", lambda: [])
     assert group.verify(deadline=time.monotonic() + 0.1) is True
+
+    monkeypatch.setattr(process, "_posix_ps_snapshot", lambda: None)
+    assert group.verify(deadline=time.monotonic() + 0.05) is False
 
     monkeypatch.setattr(
         process,

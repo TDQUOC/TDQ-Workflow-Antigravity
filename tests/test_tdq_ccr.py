@@ -408,17 +408,18 @@ class TestCcrRedactionAndPromptGuard(unittest.TestCase):
         payload = b"cached test log bytes\nline 2\n"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            cache_dir = root / "docs" / "tdq" / "cache" / "ccr"
-            rec = tdq_ccr.ingest_bytes(payload, source_path="full.log", store_dir=cache_dir)
-            proc = subprocess.run(
-                [sys.executable, str(SCRIPTS_DIR / "tdq_ccr.py"), "retrieve", rec["id"]],
-                cwd=str(root),
-                capture_output=True,
-                env={**os.environ, "TDQ_LOG": "0"},
-                check=False,
-            )
-            self.assertEqual(proc.returncode, 0, proc.stderr)
-            self.assertEqual(proc.stdout, payload)
+            for rel in (("docs", "tdq", ".tdq-runtime", "ccr"), ("docs", "tdq", "cache", "ccr")):
+                store = root.joinpath(*rel)
+                rec = tdq_ccr.ingest_bytes(payload, source_path="full.log", store_dir=store)
+                proc = subprocess.run(
+                    [sys.executable, str(SCRIPTS_DIR / "tdq_ccr.py"), "retrieve", rec["id"]],
+                    cwd=str(root),
+                    capture_output=True,
+                    env={**os.environ, "TDQ_LOG": "0"},
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(proc.stdout, payload)
 
 
 if __name__ == "__main__":

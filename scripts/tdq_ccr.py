@@ -690,14 +690,15 @@ def _try_rust_ccr(
 
 
 def _resolve_retrieve_store_dir(args: argparse.Namespace, store_dir: Path) -> Path:
-    """Resolve CCR store directory, checking `docs/tdq/cache/ccr` if default store lacks record."""
+    """Resolve CCR store directory, checking `.tdq-runtime/ccr` and `cache/ccr` if default lacks record."""
     if getattr(args, "command", None) != "retrieve" or getattr(args, "store_dir", None):
         return store_dir
     rid = str(getattr(args, "record_id", "") or "").lower()
     if _ID_RE.match(rid) and not (store_dir / f"{rid}.raw").is_file():
-        cache_fallback = Path.cwd() / "docs" / "tdq" / "cache" / "ccr"
-        if (cache_fallback / f"{rid}.raw").is_file():
-            return cache_fallback
+        for rel in (("docs", "tdq", ".tdq-runtime", "ccr"), ("docs", "tdq", "cache", "ccr")):
+            cand = Path.cwd().joinpath(*rel)
+            if (cand / f"{rid}.raw").is_file():
+                return cand
     return store_dir
 
 

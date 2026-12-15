@@ -538,8 +538,10 @@ def _extract_related_test_paths(cmd: str, allowed_files: list[str]) -> list[str]
     norm_allowed = {normalize_scope_path(a, keep_trailing_slash=False) for a in allowed_files}
     out: list[str] = []
     for raw in _extract_paths_from_text(cmd):
-        norm = normalize_scope_path(raw)
-        if is_test_rel_path(norm) and norm not in norm_allowed and norm not in out:
+        keep_slash = raw.rstrip().endswith("/")
+        norm = normalize_scope_path(raw, keep_trailing_slash=keep_slash)
+        norm_file = normalize_scope_path(norm, keep_trailing_slash=False)
+        if is_test_rel_path(norm) and norm_file not in norm_allowed and norm not in out:
             out.append(norm)
     return out
 
@@ -591,14 +593,17 @@ def compute_spec_ledger_core_sha256(ledger: dict[str, Any]) -> str:
     norm_entries = []
     for e in ledger.get("entries") or []:
         if isinstance(e, dict):
-            norm_entries.append({
+            item: dict[str, Any] = {
                 "id": e.get("id", ""), "kind": e.get("kind", ""),
                 "owner_task": e.get("owner_task", ""),
                 "allowed_files": list(e.get("allowed_files") or []),
                 "test_cmd": e.get("test_cmd", ""),
                 "cmd_sha256": e.get("cmd_sha256", ""),
                 "receipt": None,
-            })
+            }
+            if e.get("related_tests"):
+                item["related_tests"] = list(e["related_tests"])
+            norm_entries.append(item)
     core = {
         "schema_version": ledger.get("schema_version", 1),
         "slug": ledger.get("slug", ""),
@@ -731,6 +736,7 @@ def verify_ledger_against_state_and_plan(cwd: str | Path, state: dict[str, Any],
         return core_err
     expected_spec = extract_plan_ledger_spec(plan_text)
     exp_by_id = {e["id"]: e for e in expected_spec["entries"]}
+    any_bound_rel = any(bool(e.get("related_tests")) for e in (ledger.get("entries") or []) if isinstance(e, dict))
     for entry in ledger.get("entries") or []:
         if not isinstance(entry, dict):
             return "Corrupt ledger entry."
@@ -738,7 +744,9 @@ def verify_ledger_against_state_and_plan(cwd: str | Path, state: dict[str, Any],
         if not cmd or _sha256_text(cmd) != csha:
             return f"Tampered cmd_sha256 for ledger entry {eid}."
         exp = exp_by_id.get(eid)
-        if exp is None or exp["test_cmd"] != cmd or exp["cmd_sha256"] != csha:
+        exp_rel = list(exp.get("related_tests") or []) if exp is not None else []
+        got_rel = list(entry.get("related_tests") or [])
+        if exp is None or exp["test_cmd"] != cmd or exp["cmd_sha256"] != csha or ((any_bound_rel or bool(got_rel)) and exp_rel != got_rel):
             return f"Ledger entry {eid} test_cmd does not match approved plan_file."
     return None
 
@@ -892,12 +900,14 @@ def is_core_hub_file(rel_path: str) -> bool:
 
 def is_test_rel_path(rel_path: str) -> bool:
     """Return True when `rel_path` is under a test directory or uses a test filename pattern."""
+    is_dir = str(rel_path or "").rstrip().endswith("/")
     low = normalize_scope_path(rel_path).lower()
     if not low or low.endswith(".pyc") or "__pycache__/" in low:
         return False
     fname = low.rsplit("/", 1)[-1]
     return (
-        low.startswith(("tests/", "test/"))
+        (is_dir and (low in ("tests", "test", "__tests__") or low.endswith(("/tests", "/test", "/__tests__"))))
+        or low.startswith(("tests/", "test/"))
         or any(seg in low for seg in ("/tests/", "/test/", "/__tests__/"))
         or fname.startswith("test_")
         or any(tok in fname for tok in ("_test.", ".test.", ".spec."))

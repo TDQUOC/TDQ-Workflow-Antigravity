@@ -786,5 +786,14 @@ fn test_qc1_clean_reuse_reclaims_idle_pool_slots() {
     assert!(!slot2.exists(), "clean <task> --reuse must reclaim idle pool slot");
     let pool_val: Value = serde_json::from_str(&fs::read_to_string(repo.join(".tdq-runtime/worktree-pool.json")).unwrap()).unwrap();
     assert_eq!(pool_val["slots"].as_array().unwrap().len(), 0);
+
+    // Protected in_use slot must never be removed by clean_idle_pool_slots even if open_rows has no record.
+    assert_eq!(cmd_open_with(&repo, "T1.1", true).unwrap(), 0);
+    let slot_in_use = active_worktree_dir(&repo, slug, "T1.1").unwrap();
+    close_row(&repo, slug, "T1.1", "pooled").unwrap();
+    let (mut rem, mut kept) = (0usize, Vec::new());
+    clean_idle_pool_slots(&repo, slug, &mut rem, &mut kept).unwrap();
+    assert_eq!(rem, 0);
+    assert!(slot_in_use.is_dir(), "in_use pool slot must stay intact even when open_rows is empty");
     let _ = fs::remove_dir_all(repo.parent().unwrap());
 }
