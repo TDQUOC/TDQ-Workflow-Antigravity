@@ -1,0 +1,71 @@
+{
+  "plan_assignment_sha": "e36fa57816e963c0a27c17cef00472c8336e2a9c355258965301f0714f13dfae",
+  "plan_file": "docs/tdq/plan/2026-12-15-2216-lech-spec-noise-rca.md",
+  "plan_sha": "f4351acee67ce12dead8a91968c702faeba790e6bf3bffe4442269d0cec8c006",
+  "projection_mode": "explicit",
+  "projection_version": "v1",
+  "slug": "2026-12-15-2216-lech-spec-noise-rca",
+  "tasks": {
+    "T1.1": {
+      "dot": 1,
+      "ly_do": "mcp",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-15-2216-lech-spec-noise-rca/shards/shard-1-census-rca.md",
+        "docs/tdq/artifacts/2026-12-15-2216-lech-spec-noise-rca/shards/shard-1.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T1.2": {
+      "dot": 1,
+      "ly_do": "mcp",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-15-2216-lech-spec-noise-rca/shards/shard-2-2lane-security.md",
+        "docs/tdq/artifacts/2026-12-15-2216-lech-spec-noise-rca/shards/shard-2.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T1.3": {
+      "dot": 1,
+      "ly_do": "mcp",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-15-2216-lech-spec-noise-rca/shards/shard-3-backup-ledger.md",
+        "docs/tdq/artifacts/2026-12-15-2216-lech-spec-noise-rca/shards/shard-3.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T2.1": {
+      "dot": 2,
+      "ly_do": "mcp",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-15-2216-lech-spec-noise-rca/sources.jsonl",
+        "docs/tdq/artifacts/2026-12-15-2216-lech-spec-noise-rca/evidence.jsonl",
+        "docs/tdq/research/2026-12-15-2216-lech-spec-noise-rca.md",
+        "docs/tdq/artifacts/2026-12-15-2216-lech-spec-noise-rca/blueprint-2lane-architecture.md"
+      ],
+      "worktree_required": false
+    },
+    "T3.1": {
+      "dot": 3,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/qc/2026-12-15-2216-lech-spec-noise-rca.md"
+      ]
+    },
+    "T3.2": {
+      "dot": 4,
+      "ly_do": "mcp",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-15-2216-lech-spec-noise-rca/report-drilldown.json",
+        "docs/tdq/reports/2026-12-15-2216-lech-spec-noise-rca.md",
+        "docs/tdq/reports/2026-12-15-2216-lech-spec-noise-rca.html",
+        "docs/tdq/reports/2026-12-15-2216-lech-spec-noise-rca.manifest.json"
+      ]
+    }
+  }
+}

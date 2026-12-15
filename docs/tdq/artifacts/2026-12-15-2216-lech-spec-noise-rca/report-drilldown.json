@@ -1,0 +1,260 @@
+{
+  "schema_version": 1,
+  "schema_profile": "report-drilldown",
+  "title": "Báo cáo RCA Nhiễu lech_spec & Kiến trúc Lọc 2 Làn SDD 2.0",
+  "request": "2026-12-15-2216-lech-spec-noise-rca",
+  "evidence_kind": "working-tree",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "meta": {
+    "title": "Báo cáo RCA Nhiễu lech_spec & Kiến trúc Lọc 2 Làn SDD 2.0",
+    "request": "2026-12-15-2216-lech-spec-noise-rca",
+    "schema_profile": "report-drilldown",
+    "reusable_node_ids": [
+      "flow-overview",
+      "node-census-rca",
+      "node-2lane-security",
+      "node-hub-backup-rollback",
+      "node-plan-ledger-gates",
+      "node-sota-build-roadmap"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Toàn cảnh Phân tích Gốc rễ Nhiễu lech_spec & Kiến trúc 2 Làn",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust (tdq-dispatch 2.8.1)",
+        "Python 3 Parity Scripts",
+        "24 Dec / 239 Reports",
+        "14 HTTP-200 SOTA Sources",
+        "36 Verified Evidence Rows"
+      ],
+      "natural_explanation": {
+        "summary": "Kiểm kê 239 báo cáo lịch sử cho thấy ngay sau khi bật khóa phạm vi SDD 2.0, 39/41 mục chờ duyệt (95.1%) chỉ là mở đường dẫn hành chính trong khi tiền-SDD2 có 0/21 mục scope. Bản thiết kế mới tách log/test QC/dẫn xuất SSOT xác thực sang cảnh báo không chặn, mở rộng 34 mục CORE_HUB_FILES kèm 7 rào chống giả mạo, tách sao lưu GIT_INDEX_FILE ra CLI ngoài hook và đồng bộ tiền kiểm lệnh Test: trước khi đóng băng spec-ledger.",
+        "what_goes_where": "Năm nhánh đào sâu gồm kiểm kê thực nghiệm & 5 cơ chế RCA, bộ lọc 4 tầng & 34 Hub chống giả mạo, CLI hub-backup qua GIT_INDEX_FILE & hoàn tác 1 tệp lech bac, tiền kiểm plan --check-all & đối soát spec-ledger, và đối chiếu SOTA 14 nguồn cùng lộ trình nâng cấp build 3 đợt.",
+        "why_it_exists": "Loại bỏ mỏi duyệt cảnh báo giả ở pha cuối nhưng vẫn khóa cứng sai lệch chỉ tiêu thật và mọi thao tác chạm tệp lõi bảo vệ.",
+        "edge_cases": [
+          "Giữ ./.src/../src/a.py hợp lệ bằng cách resolve_rel_within_workspace trước khi chặn thoát kho",
+          "Dùng ID số nguyên thay cho chuỗi để tương thích tdq_state_lifecycle.py:909 và hỗ trợ tệp Hub mới chưa theo dõi",
+          "Đóng băng fallback_cmd_sha256 lúc approve plan để tdq verify --waiver không vi phạm lệnh cấm --cmd"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "239 báo cáo lịch sử (24 tháng 12), mã nguồn Rust/Python v2.8.1 và 14 chuẩn SOTA HTTP 200"
+        ],
+        "outputs": [
+          "36 bằng chứng [Verified], Blueprint 7 phần sẵn sàng escalate-to-build và biên bản QC ultra PASS"
+        ],
+        "side_effects": [
+          "Chỉ phát sinh tài liệu điều tra trong docs/tdq/; 0 sửa đổi mã nguồn sản phẩm, 0 .pyc"
+        ]
+      },
+      "sources": [
+        { "path": "docs/tdq/research/2026-12-15-2216-lech-spec-noise-rca.md", "line": 1, "end_line": 46 },
+        { "path": "docs/tdq/qc/2026-12-15-2216-lech-spec-noise-rca.md", "line": 1, "end_line": 30 }
+      ],
+      "reused_by": ["flow-overview"],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "1. Thực nghiệm & 5 RCA",
+            "col": 0,
+            "lane": "main",
+            "summary": "39/41 (95.1%) là scope vs 2/41 (4.9%) lệch thật; 5 cơ chế mã nguồn Rust & Python được xác minh file:line.",
+            "target_node_id": "node-census-rca"
+          },
+          {
+            "step_id": "st-2",
+            "label": "2. Lọc 2 Làn & 34 Hubs",
+            "col": 1,
+            "lane": "main",
+            "summary": "Bộ phân loại 4 tầng từ trên xuống, 34 CORE_HUB_FILES và 7 rào chống giả mạo log/test/symlink/case.",
+            "target_node_id": "node-2lane-security"
+          },
+          {
+            "step_id": "st-3",
+            "label": "3. CLI Hub Backup & Bac",
+            "col": 2,
+            "lane": "main",
+            "summary": "PreToolUse giữ <= 15 ms; CLI chạy GIT_INDEX_FILE vào refs/tdq-backups/... và hoàn tác 1 tệp không vỡ index.",
+            "target_node_id": "node-hub-backup-rollback"
+          },
+          {
+            "step_id": "st-4",
+            "label": "4. Check-All & Ledger",
+            "col": 3,
+            "lane": "main",
+            "summary": "split_safe_and_subcommands + cờ Python + R14 trước khóa cmd_sha256 và đối soát fallback_cmd_sha256.",
+            "target_node_id": "node-plan-ledger-gates"
+          },
+          {
+            "step_id": "st-5",
+            "label": "5. SOTA & Lộ trình Build",
+            "col": 4,
+            "lane": "main",
+            "summary": "14/14 web HTTP 200, 6 hàng hóa giải K-1..K-5 và bản đồ Chạm: 3 đợt cho escalate-to-build.",
+            "target_node_id": "node-sota-build-roadmap"
+          }
+        ],
+        "edges": [
+          { "from": "st-1", "to": "st-2" },
+          { "from": "st-2", "to": "st-3" },
+          { "from": "st-3", "to": "st-4" },
+          { "from": "st-4", "to": "st-5" }
+        ]
+      }
+    },
+    "node-census-rca": {
+      "node_id": "node-census-rca",
+      "title": "Nhánh 1: Kiểm kê 24 Báo cáo & 5 Cơ chế Gây Nhiễu",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Report Corpus (239)", "storage.rs", "gates.rs", "lifecycle.rs", "plan_cmd.rs"],
+      "natural_explanation": {
+        "summary": "Trong 21 báo cáo tháng 12 tiền-SDD2 có 0/21 mục scope; sau khi bật SDD2_MOC, 3 đợt build sinh 41 mục gồm 39/41 (95.1%) mở đường dẫn (auto-gen, QC vòng N, test, lỗi cờ Test:) và chỉ 2/41 (4.9%) lệch thật (#18 Q4, #19 Q6 ở 0330).",
+        "what_goes_where": "storage.rs, gates.rs, lifecycle.rs, guards.rs, plan_cmd.rs, verify_cmd.rs và bản Python parity trong scripts/.",
+        "why_it_exists": "Khoanh vùng chính xác từng điểm sinh nhiễu ở cả Rust lẫn Python trước khi thiết kế sửa.",
+        "edge_cases": [
+          "build_lech_item cho phép --kind scope gắn nhãn --q Q6 gây nhầm với lệch chỉ tiêu (#5..#13 trong 0330)",
+          "extract_paths_from_text rơi install.py ở 0014 dù Plan T2.1 đã khai báo"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["24 báo cáo tháng 2026-12 và 14+ tệp mã nguồn Rust/Python"],
+        "outputs": ["15 bản ghi EV-RCA-01..15 [Verified] và bảng phân rã 5 cơ chế"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-15-2216-lech-spec-noise-rca/shards/shard-1-census-rca.md", "line": 1, "end_line": 39 },
+        { "path": "hooks/rust/tdq-dispatch/src/storage.rs", "line": 2462, "end_line": 2503 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "node-2lane-security": {
+      "node_id": "node-2lane-security",
+      "title": "Nhánh 2: Bộ lọc 4 Tầng, 34 Hubs & 7 Lớp Chống Giả mạo",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Orderly Precedence", "34 CORE_HUB_FILES", "symlink_metadata", "#[cfg(test)] AST"],
+      "natural_explanation": {
+        "summary": "Phân luồng chuẩn theo thứ tự Resolve+Fold -> Tier 0 -> Tier 3 -> Tier 2a -> Tier 1 -> Tier 2b/c/d -> Tier 4. Chặn symlink, .. thoát kho, bí mật, nội bộ TDQ; mở rộng 34 mục CORE_HUB_FILES phủ đủ mô-đun chia tách; xác thực */tests.rs qua mod.rs sau khi bỏ comment; ép kiểm tra đuôi .log trên Linux.",
+        "what_goes_where": "storage.rs, guards.rs, tdq_verify.py và scope-warnings.jsonl giữ nguyên schema_version = 6.",
+        "why_it_exists": "Cho phép log và test file QC đi qua làn cảnh báo nhẹ mà không tạo bất kỳ khe hở vượt rào Chạm: nào.",
+        "edge_cases": [
+          "3/3 bộ */tests.rs thật đặt #[cfg(test)] mod tests; tại sibling mod.rs nên phải kiểm mod.rs đã bỏ comment",
+          "resolve_rel_within_workspace chạy trước Tier 0 để giữ hợp lệ ./src/../src/a.py trong test_sdd2_p1_ledger.py:502-503"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["storage.rs, guards.rs, mod.rs, archify_status.rs, tdq_verify.py"],
+        "outputs": ["11 bản ghi EV-SEC-01..11 [Verified] và đặc tả phân loại 4 tầng"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-15-2216-lech-spec-noise-rca/blueprint-2lane-architecture.md", "line": 1, "end_line": 120 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/archify_status.rs", "line": 626, "end_line": 641 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "node-hub-backup-rollback": {
+      "node_id": "node-hub-backup-rollback",
+      "title": "Nhánh 3: CLI GIT_INDEX_FILE Backup & Hoàn tác 1 Tệp lech bac",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["GIT_INDEX_FILE", "git commit-tree", "git update-ref", "is_secret_blocked_path"],
+      "natural_explanation": {
+        "summary": "PreToolUse chỉ tra cứu <= 15 ms và yêu cầu chạy CLI tdq state lech hub-backup khi QC chạm CORE_HUB_FILES ngoài Chạm:. CLI lọc bí mật/xung đột, dùng chỉ mục tạm GIT_INDEX_FILE lưu snapshot vào refs/tdq-backups/<slug>/<id> (id số nguyên), hỗ trợ file mới pre_edit_blob_sha=null và mode 100755, và lech bac khôi phục đúng 1 tệp + xóa sạch receipt toàn bộ ledger.",
+        "what_goes_where": "lifecycle.rs, tdq_state_lifecycle.py, gates.rs, team_cmd/worktree.rs.",
+        "why_it_exists": "Không làm sai git_head của entry_receipt_valid và không trộn các sửa đổi bẩn khác trên cây làm việc.",
+        "edge_cases": [
+          "Tránh tạo file index 0-byte rỗng trước git read-tree HEAD",
+          "Tệp Hub mới hoàn toàn dùng existed_at_backup: false để lech bac xóa sạch thay vì đọc null blob"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["guards.rs, lifecycle.rs, gates.rs, tdq_state_lifecycle.py"],
+        "outputs": ["Hợp đồng hub-backup & lech bac bảo toàn git_head và dirty tree"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-15-2216-lech-spec-noise-rca/blueprint-2lane-architecture.md", "line": 121, "end_line": 175 },
+        { "path": "scripts/tdq_state_lifecycle.py", "line": 900, "end_line": 952 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "node-plan-ledger-gates": {
+      "node_id": "node-plan-ledger-gates",
+      "title": "Nhánh 4: Tiền kiểm plan --check-all & Đối soát spec-ledger",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["split_safe_and_subcommands", "fallback_cmd_sha256", "R14 Floor", "tdq_meta_gate --files"],
+      "natural_explanation": {
+        "summary": "check_all thêm hàm extract_plan_dry_check_entries tái sử dụng split_safe_and_subcommands để tách &&, bỏ qua cờ Python (-B/-X/-u/-E/-s), bắt --files khác rỗng ở tdq_meta_gate.py và rà sàn R14 trước lúc đóng băng cmd_sha256. Đồng thời đóng băng fallback_cmd_sha256 lúc approve plan để tdq verify --waiver không vi phạm lệnh cấm --cmd và khớp cổng check_report_ledger_gate kể cả khi snap.is_none().",
+        "what_goes_where": "plan_cmd.rs, verify_cmd.rs, approve.rs, gates.rs, tdq_plan_scaffold.py, tdq_state_gates.py.",
+        "why_it_exists": "Chặn sớm lệnh Test: lỗi ngay khi duyệt kế hoạch và gỡ thế kẹt ở cổng report mà không mở cửa RCE --cmd.",
+        "edge_cases": [
+          "tdq_meta_gate.py --files thiếu đường dẫn theo sau rớt vào nhánh bỏ qua kiểm tra tại dòng 484",
+          "Thư mục test không có git có snap.is_none() nên rec_head phải rỗng theo gates.rs:438-440"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["plan_cmd.rs, verify_cmd.rs, approve.rs, gates.rs, tdq_meta_gate.py"],
+        "outputs": ["Tiền kiểm khô Plan & cơ chế --waiver khóa cứng fallback_cmd_sha256"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-15-2216-lech-spec-noise-rca/blueprint-2lane-architecture.md", "line": 176, "end_line": 219 },
+        { "path": "hooks/rust/tdq-dispatch/src/cli/verify_cmd.rs", "line": 53, "end_line": 63 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "node-sota-build-roadmap": {
+      "node_id": "node-sota-build-roadmap",
+      "title": "Nhánh 5: Đối chiếu 14 Nguồn SOTA & Lộ trình escalate-to-build",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Conftest/OPA", "NIST 800-204D", "CODEOWNERS", "git-update-ref", "3-Wave Build"],
+      "natural_explanation": {
+        "summary": "Hội tụ 14 nguồn web sống HTTP 200 (Conftest warn/deny, OPA Orderly Policies, NIST 800-204D, DevSecOps fatigue, GitHub generated/CODEOWNERS, git-update-ref/muxup/git-snap) với 6 cặp hóa giải Hiến chương C1..C6 và bản đồ Chạm: 3 đợt sẵn sàng cho escalate-to-build.",
+        "what_goes_where": "sources.jsonl (22 mục), research.md (Bảng Mâu thuẫn C1..C6), blueprint-2lane-architecture.md §7.",
+        "why_it_exists": "Bảo đảm mọi quyết định thiết kế đều có >= 2 nguồn độc lập chứng thực và chuyển thẳng sang build không phải phân tích lại.",
+        "edge_cases": [
+          "Phát hiện nguồn nhimg.org trả 403 khi kiểm sống nên đã thay bằng conftest.dev, openpolicyagent.org và safeguard.sh (HTTP 200)",
+          "Đợt build tương lai chia 3 wave chạm 14+ tệp Rust/Python thực thụ (tồn tại 100% trên đĩa) + 1 test mới"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["sources.jsonl, research.md, qc/2026-12-15-2216-lech-spec-noise-rca.md"],
+        "outputs": ["Hồ sơ SOTA HTTP 200 sạch link chết & 3 đợt Chạm: cho escalate-to-build"]
+      },
+      "sources": [
+        { "path": "docs/tdq/research/2026-12-15-2216-lech-spec-noise-rca.md", "line": 28, "end_line": 46 },
+        { "path": "docs/tdq/artifacts/2026-12-15-2216-lech-spec-noise-rca/blueprint-2lane-architecture.md", "line": 210, "end_line": 219 }
+      ],
+      "reused_by": ["flow-overview"]
+    }
+  }
+}
