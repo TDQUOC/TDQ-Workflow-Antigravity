@@ -230,7 +230,7 @@ def _wrap_mode_from_prefix(prefix: list[str]) -> str | None:
     is_node_wrap = (
         len(prefix) >= 2
         and _script_basename(prefix[0]) == LAUNCHER_SCRIPT_NAME
-        and "caveman" in prefix[1:]
+        and any(tok in ("caveman", "caveman-npx") for tok in prefix[1:])
     )
     return "node_launcher" if is_node_wrap else None
 
@@ -246,7 +246,11 @@ def _parse_wrapped_entry(entry: dict[str, Any]) -> tuple[str, str, list[str]] | 
     if not tail:
         return None
     mode = _wrap_mode_from_prefix(prefix)
-    return (mode, tail[0], tail[1:]) if mode else None
+    if mode is None:
+        return None
+    if mode == "node_launcher" and "caveman-npx" in prefix[1:]:
+        return (mode, "node", [prefix[0], "npx", *tail])
+    return (mode, tail[0], tail[1:])
 
 
 def _split_wrapped_args(entry: dict[str, Any]) -> tuple[str, list[str]] | None:
@@ -262,8 +266,31 @@ def _is_agy_node_launcher(orig_args: list[str]) -> bool:
     return bool(orig_args) and _script_basename(orig_args[0]) == LAUNCHER_SCRIPT_NAME
 
 
+def _is_user_gemini_mcp(mcp_path: Path) -> bool:
+    """Return True when `mcp_path` targets user `~/.gemini/config/mcp_config.json`."""
+    return (
+        mcp_path.name == "mcp_config.json"
+        and mcp_path.parent.name == "config"
+        and mcp_path.parent.parent.name == ".gemini"
+    )
+
+
+def _wrap_existing_node_launcher(
+    entry: dict[str, Any], orig_cmd: str, orig_args: list[str]
+) -> None:
+    """Streamline existing `node .../tdq_mcp_launcher.mjs npx ...` without nested wrapper."""
+    entry["command"] = orig_cmd
+    if orig_cmd == "node" and len(orig_args) >= 3 and orig_args[1] == "npx":
+        entry["args"] = [orig_args[0], "caveman-npx", "--", *orig_args[2:]]
+        return
+    entry["args"] = [orig_args[0], "caveman", "--", orig_cmd, *orig_args]
+
+
 def _wrap_server_entry(
-    entry: dict[str, Any], proxy_script: Path, use_agy_launcher: bool = False
+    entry: dict[str, Any],
+    proxy_script: Path,
+    use_agy_launcher: bool = False,
+    user_gemini_launcher: Path | None = None,
 ) -> bool:
     """Wrap one MCP server entry in-place; return False if skipped/already wrapped."""
     if _split_wrapped_args(entry) is not None:
@@ -274,12 +301,20 @@ def _wrap_server_entry(
     raw_args = entry.get("args")
     orig_args = [str(item) for item in raw_args] if isinstance(raw_args, list) else []
     if _is_agy_node_launcher(orig_args):
-        entry["command"] = orig_cmd
-        entry["args"] = [orig_args[0], "caveman", "--", orig_cmd, *orig_args]
+        _wrap_existing_node_launcher(entry, orig_cmd, orig_args)
     elif use_agy_launcher:
         entry["command"] = "node"
         entry["args"] = [
             f"${{PLUGIN_ROOT}}/scripts/{LAUNCHER_SCRIPT_NAME}",
+            "caveman",
+            "--",
+            orig_cmd,
+            *orig_args,
+        ]
+    elif user_gemini_launcher is not None:
+        entry["command"] = "node"
+        entry["args"] = [
+            str(user_gemini_launcher),
             "caveman",
             "--",
             orig_cmd,
@@ -340,6 +375,7 @@ def _apply_wrap_targets(
     proxy_path: Path,
     require_node: bool,
     use_agy_launcher: bool,
+    user_gemini_launcher: Path | None = None,
 ) -> tuple[list[str], list[str]]:
     """Wrap requested servers and unwrap legacy defaults in `servers_map`."""
     wrapped: list[str] = []
@@ -347,7 +383,10 @@ def _apply_wrap_targets(
     for name in targets:
         entry = servers_map.get(name)
         if isinstance(entry, dict) and _wrap_server_entry(
-            entry, proxy_path, use_agy_launcher=use_agy_launcher
+            entry,
+            proxy_path,
+            use_agy_launcher=use_agy_launcher,
+            user_gemini_launcher=user_gemini_launcher,
         ):
             _assert_agy_node_wrapped(entry, name, require_node)
             wrapped.append(name)
@@ -379,8 +418,20 @@ def wrap_mcp_config(
     use_agy_launcher = (
         require_node and (mcp_path.parent / "scripts" / LAUNCHER_SCRIPT_NAME).is_file()
     )
+    sibling_launcher = proxy_path.with_name(LAUNCHER_SCRIPT_NAME)
+    user_gemini_launcher = (
+        sibling_launcher
+        if not use_agy_launcher and _is_user_gemini_mcp(mcp_path) and sibling_launcher.is_file()
+        else None
+    )
     wrapped, unwrapped_legacy = _apply_wrap_targets(
-        servers_map, targets, legacy, proxy_path, require_node, use_agy_launcher
+        servers_map,
+        targets,
+        legacy,
+        proxy_path,
+        require_node,
+        use_agy_launcher,
+        user_gemini_launcher=user_gemini_launcher,
     )
     if not wrapped and not unwrapped_legacy:
         _log(f"wrap_mcp_config: no changes needed for {mcp_path}")

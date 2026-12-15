@@ -339,11 +339,17 @@ fn rewrite_project_script_paths(text: &str, workspace_root: &Path, plugin_root: 
     .into_owned()
 }
 
-fn can_run_rust_session_start(payload: &HookPayload, workspace_root: &Path, host: HostKind, sid: &str) -> bool {
+fn can_run_rust_session_start(
+    payload: &HookPayload,
+    workspace_root: &Path,
+    host: HostKind,
+    sid: &str,
+    host_blocked: bool,
+) -> bool {
     if host != HostKind::Agy || env::var("TDQ_SESSION_FORCE_PYTHON").as_deref() == Ok("1") {
         return false;
     }
-    if setup_pending_flag_exists() || update_notice_exists() || !is_real_git_project(workspace_root) {
+    if host_blocked || !is_real_git_project(workspace_root) {
         return false;
     }
     let src = payload.extra.get("source").and_then(|v| v.as_str()).unwrap_or("");
@@ -416,10 +422,20 @@ pub fn handle_session_start(
     workspace_root: &Path,
     host: HostKind,
 ) -> RouteOutcome {
+    let blocked = setup_pending_flag_exists() || update_notice_exists();
+    handle_session_start_with_flag(payload, workspace_root, host, blocked)
+}
+
+fn handle_session_start_with_flag(
+    payload: &HookPayload,
+    workspace_root: &Path,
+    host: HostKind,
+    host_blocked: bool,
+) -> RouteOutcome {
     let sid = payload.canonical_session_id();
     let state_root = crate::events::pre_tool_use::resolve_state_root(workspace_root);
     crate::events::stop_streak::flush_stranded_analyze_wait(&state_root, &sid);
-    if !can_run_rust_session_start(payload, &state_root, host, &sid) {
+    if !can_run_rust_session_start(payload, &state_root, host, &sid, host_blocked) {
         return RouteOutcome::DelegatePython;
     }
     let Some(plugin_root) = resolve_plugin_root(workspace_root).or_else(|| resolve_plugin_root(&state_root)) else {
@@ -609,7 +625,7 @@ mod tests {
         let tools_ready = on_path(&["graphify.exe", "graphify.cmd", "graphify"])
             && (!cfg!(windows) || on_path(&["python3.exe", "python3.cmd", "python3.bat"]));
         if tools_ready {
-            match handle_session_start(&p, &tmp, HostKind::Agy) {
+            match handle_session_start_with_flag(&p, &tmp, HostKind::Agy, false) {
                 RouteOutcome::Decided(dec) => {
                     let s = dec.to_json_string();
                     assert!(s.contains("[TDQ:NEXT] req-fast"), "{}", s);
@@ -620,7 +636,7 @@ mod tests {
             // compact source always delegates to Python for [TDQ:ANCHOR]
             let mut pc = p;
             pc.extra.insert("source".to_string(), serde_json::json!("compact"));
-            assert_eq!(handle_session_start(&pc, &tmp, HostKind::Agy), RouteOutcome::DelegatePython);
+            assert_eq!(handle_session_start_with_flag(&pc, &tmp, HostKind::Agy, false), RouteOutcome::DelegatePython);
         }
         let _ = fs::remove_dir_all(&tmp);
     }

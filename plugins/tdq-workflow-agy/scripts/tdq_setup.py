@@ -514,9 +514,10 @@ def _smoke(cmd, project, doi_ket_qua=False):
     return True, "trả lời được"
 
 
-def smoke_lsp(project):
+def smoke_lsp(project, fresh=None):
     """Relation layer: start project-scoped language servers via `agent-lsp doctor`."""
-    rc, ra = tdq_lsp.run_doctor_probe(project, timeout=TIMEOUT_SMOKE)
+    use_fresh = (tdq_lsp._DOCTOR_RUN_CACHE.get() is None) if fresh is None else bool(fresh)
+    rc, ra = tdq_lsp.run_doctor_probe(project, timeout=TIMEOUT_SMOKE, fresh=use_fresh)
     if rc != 0:
         return False, (ra.splitlines()[0][:80] if ra else f"exit {rc}")
     return True, "ok"
@@ -2083,6 +2084,8 @@ def parse_args(argv):
     ap = argparse.ArgumentParser(
         description="Install and verify 3-tier search and Antigravity setup dependencies.")
     ap.add_argument("--khong-log", action="store_true", help="tắt log ra stderr")
+    ap.add_argument("--fresh", action="store_true",
+                    help="bỏ qua cache TTL của agent-lsp doctor và chạy probe trực tiếp")
     ap.add_argument("--readiness-cache", choices=("off", "auto"), default="off")
     ap.add_argument("--request", help="Request cache namespace (defaults to active state)")
     ap.add_argument("--nen", action="store_true",
@@ -2341,12 +2344,31 @@ def _xu_ly_full_mcp_flags(args) -> Optional[int]:
     return 0 if res.get("ok", True) else 1
 
 
+@contextmanager
+def _scoped_doctor_fresh(enabled: bool):
+    """Temporarily enable TDQ_LSP_FRESH=1 when tdq_setup.py receives --fresh."""
+    if not enabled:
+        yield
+        return
+    prev = os.environ.get("TDQ_LSP_FRESH")
+    os.environ["TDQ_LSP_FRESH"] = "1"
+    try:
+        yield
+    finally:
+        if prev is None:
+            os.environ.pop("TDQ_LSP_FRESH", None)
+        else:
+            os.environ["TDQ_LSP_FRESH"] = prev
+
+
 def main(argv, khai_codex=None):
     args = parse_args(argv)
     if args.khong_log:
         os.environ["TDQ_LOG"] = "0"
     project = tdq_lsp._project_dir()
-    with _scoped_state_dir(getattr(args, "state_dir", "")) as state_dir_override:
+    with _scoped_state_dir(getattr(args, "state_dir", "")) as state_dir_override, _scoped_doctor_fresh(
+        bool(getattr(args, "fresh", False))
+    ):
         for handler in (
             lambda: _xu_ly_rtk_flags(args, project),
             lambda: _xu_ly_caveman_flags(args, project),
@@ -2451,7 +2473,10 @@ def _run_legacy_claude_setup(args, project, khai_codex=None):
 
     # The very same check `tdq_lsp.py check` runs — re-run after installing, so the ladder and
     # the smoke report the machine as it is now, under one total line.
-    rc, _, smoke = tdq_lsp.kiem_mot_lenh(project, **options)
+    post_options = dict(options)
+    if getattr(args, "fresh", False) or da_cai or them:
+        post_options["fresh"] = True
+    rc, _, smoke = tdq_lsp.kiem_mot_lenh(project, **post_options)
     no += [f"tầng {ten} không trả lời được: {chi_tiet}" for ten, dat, chi_tiet in smoke if not dat]
 
     for dong in no:

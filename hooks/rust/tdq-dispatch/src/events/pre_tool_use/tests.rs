@@ -2594,12 +2594,12 @@ fn run_mcp_v2(
 fn create_escape_link(link: &Path, target: &Path) -> bool {
     #[cfg(windows)]
     {
-        Command::new("cmd")
+        std::process::Command::new("cmd")
             .args(["/c", "mklink", "/J"])
             .arg(link)
             .arg(target)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .status()
             .is_ok_and(|s| s.success())
     }

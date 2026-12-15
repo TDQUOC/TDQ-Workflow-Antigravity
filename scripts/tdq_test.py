@@ -2535,9 +2535,9 @@ def main(argv=None):
     p.add_argument("--files", nargs="*", default=None,
                    help="changed files (default: from git against nhanh_goc)")
     p.add_argument("--ep-tron-bo", action="store_true", default=False,
-                   help="ép chạy toàn bộ suite khi vượt ngưỡng radius (mặc định tắt trong phase implement)")
+                   help="force full-suite run on blast-radius threshold (off by default in implement)")
     p.add_argument("--khong-ep-tron-bo", action="store_true", default=False,
-                   help="không ép chạy toàn bộ suite ngay cả ngoài phase implement")
+                   help="never force full-suite run even outside implement")
     p.add_argument("--plan-only", action="store_true",
                    help="print selected scope, selectors and reason without running tests")
     _add_run_options(p)

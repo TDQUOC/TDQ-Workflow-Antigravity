@@ -425,11 +425,15 @@ fn run_shell_capture(
     use_sandbox: bool,
 ) -> (i32, Vec<u8>, bool) {
     let normalized = normalize_verify_shell_command(cmd);
-    let mut proc = if cfg!(windows) {
+    #[cfg(windows)]
+    let mut proc = {
+        use std::os::windows::process::CommandExt;
         let mut p = Command::new("cmd");
-        p.args(["/C", &normalized]);
+        p.arg("/S").arg("/C").raw_arg(format!("\"{}\"", normalized));
         p
-    } else {
+    };
+    #[cfg(not(windows))]
+    let mut proc = {
         let mut p = Command::new("sh");
         p.args(["-c", &normalized]);
         p

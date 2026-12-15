@@ -31,6 +31,7 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -2444,6 +2445,43 @@ def _thu_don_force(
     return None
 
 
+def _resolve_sccache_basedirs(project, worktree_dir, env):
+    """Build OS-separated deduplicated absolute `SCCACHE_BASEDIRS` for project and worktree."""
+    ordered = []
+    for raw in (project, worktree_dir):
+        if not raw:
+            continue
+        for cand in (os.path.abspath(raw), os.path.realpath(raw)):
+            if os.path.isabs(cand) and cand not in ordered:
+                ordered.append(cand)
+    existing = str(env.get("SCCACHE_BASEDIRS") or "").strip()
+    if existing:
+        for item in existing.split(os.pathsep):
+            clean = item.strip()
+            if clean and os.path.isabs(clean) and clean not in ordered:
+                ordered.append(clean)
+    return os.pathsep.join(ordered)
+
+
+def _worktree_build_env(project, worktree_dir, base_env=None):
+    """Build isolated per-worktree Cargo env (`target/` per slot + `sccache` in-process or graceful fallback)."""
+    env = dict(os.environ if base_env is None else base_env)
+    slot_target = os.path.join(os.path.realpath(worktree_dir), "target")
+    env["CARGO_TARGET_DIR"] = slot_target
+    sb_flag = str(env.get("TDQ_VERIFY_SANDBOX") or env.get("TDQ_SANDBOX") or "").strip().lower()
+    sandbox_no_dir = sb_flag in ("1", "true", "auto") and not str(env.get("SCCACHE_DIR") or "").strip()
+    sccache_exe = shutil.which("sccache", path=env.get("PATH"))
+    if sccache_exe and not sandbox_no_dir:
+        env["RUSTC_WRAPPER"] = "sccache"
+        env["SCCACHE_NO_DAEMON"] = "1"
+        env["SCCACHE_BASEDIRS"] = _resolve_sccache_basedirs(project, worktree_dir, env)
+    else:
+        had_wrapper = env.pop("RUSTC_WRAPPER", None)
+        if had_wrapper or sccache_exe is None:
+            _log("sccache unavailable or sandboxed without SCCACHE_DIR; omitted RUSTC_WRAPPER")
+    return env
+
+
 def _in_goi_y(muc):
     """The suggestion block is the LAST thing printed — it is what the user must act on."""
     khoi = so_wt.khoi_goi_y(muc)
@@ -2838,7 +2876,9 @@ def lenh_mo(project, args):
     so_wt.mo_dong(project, slug, ma, nhanh, duong)
     so_wt.ghi_md(project)
     junctions = _tao_ntfs_junction_sharing(project, duong)
-    _log(f"mo {ma} → branch {nhanh} · worktree {duong}")
+    wt_env = _worktree_build_env(project, duong)
+    scc_lbl = "on" if "RUSTC_WRAPPER" in wt_env else "off"
+    _log(f"mo {ma} → branch {nhanh} · worktree {duong} · target {wt_env['CARGO_TARGET_DIR']} · sccache={scc_lbl}")
     print(f"{ma}: branch {nhanh}")
     print(f"  worktree: {duong}")
     if junctions:
@@ -2915,7 +2955,7 @@ def chuan_hoa_lenh_test(lenh):
     return lenh, canh_bao
 
 
-def chay_test_task(duong, task, timeout=600):
+def chay_test_task(duong, task, timeout=600, project=None):
     """Run the task's own check inside its worktree → (exit code, command, output).
 
     Exit code None means the plan named no command — that is a PLAN defect, not a code one,
@@ -2927,7 +2967,8 @@ def chay_test_task(duong, task, timeout=600):
     lenh, canh_bao = chuan_hoa_lenh_test(lenh)
     for cau in canh_bao:
         _log(f"WARN {cau}")
-    proc = tdq_ten_lenh.chay_subprocess(lenh, shell=True, cwd=duong, capture_output=True,
+    run_env = _worktree_build_env(project or duong, duong)
+    proc = tdq_ten_lenh.chay_subprocess(lenh, shell=True, cwd=duong, env=run_env, capture_output=True,
                                          encoding="utf-8", errors="replace", text=True, timeout=timeout)
     return proc.returncode, lenh, (proc.stdout + proc.stderr)
 
@@ -2943,7 +2984,7 @@ def _kiem_test_cua_task(project, slug, ma, nhanh):
     if task is None:                       # a raw branch name, no task line to read
         return None, None
     duong = _duong_worktree_active(project, slug, ma)
-    ma_thoat, lenh, ra = chay_test_task(duong, task)
+    ma_thoat, lenh, ra = chay_test_task(duong, task, project=project)
     if ma_thoat is None:
         _log(f"check {nhanh} → PLAN error, no test command")
         _loi(f"PLAN error at {task.ma}: the `Test:` line names no command to run.")

@@ -740,9 +740,12 @@ def _parse_json_dict_output(out: str) -> dict[str, Any] | None:
     if not stripped:
         return {}
     try:
-        parsed = json.loads(stripped.splitlines()[-1])
+        parsed = json.loads(stripped)
     except ValueError:
-        return None
+        try:
+            parsed = json.loads(stripped.splitlines()[-1])
+        except ValueError:
+            return None
     return parsed if isinstance(parsed, dict) else None
 
 

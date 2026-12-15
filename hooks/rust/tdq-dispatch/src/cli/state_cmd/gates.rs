@@ -473,6 +473,18 @@ pub(super) fn check_git_diff_scope_state(cwd: &Path, state: &Value) -> i32 {
     ))
 }
 
+fn capture_report_diff_snapshot(cwd: &Path) -> Result<Option<crate::storage::WorktreeDiffSnapshot>, i32> {
+    if !cwd.join(".git").exists() {
+        return Ok(None);
+    }
+    match crate::storage::capture_worktree_diff_snapshot(cwd) {
+        Some(s) => Ok(Some(s)),
+        None => Err(refuse_gate(
+            "Cannot enter phase=report: failed to compute git worktree diff snapshot (fail-closed SPE-6).",
+        )),
+    }
+}
+
 pub fn check_report_ledger_gate(cwd: &Path, state: &Value) -> i32 {
     let Some(slug) = active_req_str(state) else { return 0 };
     if effective_work_kind(state, false) != "build" || !crate::storage::is_sdd2_slug(Some(slug)) {
@@ -496,18 +508,9 @@ pub fn check_report_ledger_gate(cwd: &Path, state: &Value) -> i32 {
     if let Err(err) = crate::storage::verify_ledger_against_state_and_plan(cwd, &typed, &ledger) {
         return refuse_gate(&format!("Cannot enter phase=report: {err}"));
     }
-    let in_git = cwd.join(".git").exists();
-    let snap = if in_git {
-        match crate::storage::capture_worktree_diff_snapshot(cwd) {
-            Some(s) => Some(s),
-            None => {
-                return refuse_gate(
-                    "Cannot enter phase=report: failed to compute git worktree diff snapshot (fail-closed SPE-6).",
-                );
-            }
-        }
-    } else {
-        None
+    let snap = match capture_report_diff_snapshot(cwd) {
+        Ok(s) => s,
+        Err(rc) => return rc,
     };
     let unverified: Vec<String> = ledger
         .entries

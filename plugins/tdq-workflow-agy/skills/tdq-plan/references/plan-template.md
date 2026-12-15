@@ -8,7 +8,7 @@ Copy into `docs/tdq/plan/<slug>.md`. Keep **Zone 1** (`Tóm tắt dễ hiểu`, 
 
 Ngày: YYYY-MM-DD · Spec: ../spec/<slug>.md (bản 1.0, ĐÃ DUYỆT)
 Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/references/soul.md
-Mode thực thi: <main|subagent> — <lý do & số đo `tdq bench mo-phong`> (MẶC ĐỊNH lúc duyệt nếu user không đổi)
+Mode thực thi: <subagent|main — điền sẵn giá trị cụ thể theo số đợt song song / ngữ cảnh Swarm & `tdq bench mo-phong`; ghi `subagent — Swarm ...` khi bật Swarm> (MẶC ĐỊNH lúc duyệt nếu user không đổi; user được đổi qua `--mode`)
 Trạng thái plan: CHỜ DUYỆT
 
 > **Tóm tắt dễ hiểu:** <2–3 câu (<= 120 từ, <= 35 từ/câu, <= 3/100w backtick, 0 đường dẫn/hàm/cờ thô): chia đợt ra sao → kết quả thế nào>.
@@ -73,5 +73,5 @@ Mark `[x]` as each item PASSes with evidence in `docs/tdq/qc/<slug>.md`.
 
 ## Planning & Mode Notes
 - **Pass-1 & Unified Check:** Run `tdq plan --emit-cards --summary --files <targets> --from-spec <spec>`, then verify via `tdq plan --check-all <plan> --from-spec <spec>` (`--verify-plan`, `--check-wave`, `--pair` `§1c` `1-1` trace).
-- **DAG & Mode:** Express dependencies with `Cần:` <!-- i18n-allow --> up to `team.max_parallel_branches` (`6`); `approve plan` reads `Mode thực thi:` <!-- i18n-allow --> (use `swarm.role_models` + `--mode subagent` + `swarm_pane` when Swarm is active).
+- **DAG & Mode pre-fill:** Express dependencies with `Cần:` <!-- i18n-allow --> up to `team.max_parallel_branches` (`6`). Pre-fill a concrete `Mode thực thi:` <!-- i18n-allow --> (`subagent` / `swarm` / `main`) from parallelizable wave count, Swarm context (`swarm.role_models` + `--mode subagent` + `swarm_pane`), and `tdq bench mo-phong`, preserving explicit user override at approval gate (`--mode <main|subagent>`).
 - **Chat Gate & Protected Ops:** Follow `../../tdq-qc-report/references/presentation-standards.md` (`TDQ-PRES-1..6`) in plain chat (`0` popup); users can trim `## Quyền lệnh bảo vệ` <!-- i18n-allow --> via `--exclude-op` or `--no-preapprove`.

@@ -415,27 +415,94 @@ def _has_json_output_flag(core: list[str]) -> bool:
     return False
 
 
-def _is_test_runner_command(stem: str, core: list[str]) -> bool:
-    if stem in ("pytest", "py.test", "vitest", "jest", "ava", "mocha"):
-        return True
-    first_sub = next((t.lower() for t in core[1:] if not t.startswith("-")), "")
-    if stem == "cargo":
-        return first_sub in ("test", "nextest")
-    if stem in ("go", "npm", "pnpm", "yarn", "bun"):
-        if first_sub in ("test", "t"):
+_UV_RUN_VALUE_FLAGS = frozenset({
+    "--with", "-w", "--with-editable", "--with-requirements", "--python", "-p",
+    "--directory", "-C", "--project", "--package", "--from", "--index",
+    "--default-index", "--index-url", "--extra-index-url", "--find-links",
+    "--env-file", "--config-file", "--cache-dir", "--python-preference", "--color",
+})
+_SIMPLE_TEST_RUNNERS = frozenset({
+    "pytest", "py.test", "unittest", "vitest", "jest", "ava", "mocha",
+})
+
+
+def _is_python_test_module(core: list[str]) -> bool:
+    idx = 1
+    while idx < len(core):
+        tok = core[idx]
+        low = tok.lower()
+        if low == "-m" and idx + 1 < len(core) and core[idx + 1].lower() in ("pytest", "unittest"):
             return True
-        return first_sub == "run" and any(
-            t.lower().startswith("test") for t in core[2:] if not t.startswith("-")
-        )
+        if low in ("-mpytest", "-munittest"):
+            return True
+        if tok in PYTHON_VALUE_FLAGS:
+            idx += 2
+            continue
+        if tok in ("-c", "-") or not tok.startswith("-"):
+            return False
+        idx += 1
+    return False
+
+
+def _is_uv_run_test_runner(core: list[str]) -> bool:
+    idx = 1
+    while idx < len(core) and core[idx].startswith("-"):
+        idx += 2 if core[idx] in _UV_RUN_VALUE_FLAGS else 1
+    if idx >= len(core) or core[idx].lower() != "run":
+        return False
+    idx += 1
+    while idx < len(core):
+        tok = core[idx]
+        if tok == "--":
+            idx += 1
+            break
+        if not tok.startswith("-"):
+            break
+        idx += 2 if tok in _UV_RUN_VALUE_FLAGS else 1
+    if idx >= len(core):
+        return False
+    _, inner_stem, _ = _basename_stem(core[idx])
+    return _is_test_runner_command(inner_stem, core[idx:])
+
+
+def _is_env_wrapper_test_runner(core: list[str]) -> bool:
+    idx = 1
+    while idx < len(core) and core[idx].startswith("-"):
+        idx += 1
+    if idx >= len(core) or core[idx].lower() != "run" or idx + 1 >= len(core):
+        return False
+    _, inner_stem, _ = _basename_stem(core[idx + 1])
+    return _is_test_runner_command(inner_stem, core[idx + 1:])
+
+
+def _is_js_or_go_test_runner(stem: str, core: list[str]) -> bool:
+    pos = next((i for i in range(1, len(core)) if not core[i].startswith("-")), None)
+    if pos is None:
+        return False
+    sub = core[pos].lower()
     if stem == "npx":
-        return first_sub in ("vitest", "jest", "mocha", "playwright")
+        if sub in ("vitest", "jest", "mocha", "ava"):
+            return True
+        return sub == "playwright" and pos + 1 < len(core) and core[pos + 1].lower() == "test"
+    return sub in ("test", "t") or (
+        sub == "run" and pos + 1 < len(core) and core[pos + 1].lower().startswith("test")
+    )
+
+
+def _is_test_runner_command(stem: str, core: list[str]) -> bool:
+    if stem in _SIMPLE_TEST_RUNNERS:
+        return True
+    if stem == "uv":
+        return _is_uv_run_test_runner(core)
+    if stem in ("poetry", "pipenv", "pdm"):
+        return _is_env_wrapper_test_runner(core)
+    if stem == "cargo":
+        sub = next((t.lower() for t in core[1:] if not t.startswith("-")), "")
+        return sub in ("test", "nextest")
+    if stem in ("go", "npm", "pnpm", "yarn", "bun", "deno", "npx"):
+        return _is_js_or_go_test_runner(stem, core)
     if stem in ("py", "python", "python3") or re.match(r"^python3\.\d+$", stem):
-        for i in range(1, len(core)):
-            low = core[i].lower()
-            if low in ("-mpytest", "-munittest"):
-                return True
-            if core[i] == "-m" and i + 1 < len(core) and core[i + 1].lower() in ("pytest", "unittest"):
-                return True
+        return _is_python_test_module(core)
     return False
 
 
@@ -479,13 +546,21 @@ def _git_subcommand(tokens: list[str]) -> str | None:
     return None
 
 
-def _segment_skip_reason(tokens: list[str], audit_role: bool) -> str | None:
+def _segment_skip_reason(
+    tokens: list[str], audit_role: bool, raw_seg: str = ""
+) -> str | None:
+    if ".tdq-worktrees" in raw_seg.lower():
+        return "tdq_worktrees"
     core = _strip_wrappers(tokens)
     if not core:
         return None
+    if any(".tdq-worktrees" in tok.lower() for tok in core):
+        return "tdq_worktrees"
     base, stem, parts = _basename_stem(core[0])
     if ".venv" in parts or "venv" in parts:
         return "venv_command"
+    if stem == "rtk":
+        return "rtk_builtin"
     if _is_tdq_script_name(base) or stem in ("tdq", "tdq-dispatch"):
         return "tdq_script"
     if stem in ("grep", "rg", "egrep", "fgrep"):
@@ -507,28 +582,37 @@ def _segment_skip_reason(tokens: list[str], audit_role: bool) -> str | None:
     git_sub = _git_subcommand(core)
     if git_sub == "grep":
         return "git_grep"
-    if audit_role:
-        if git_sub == "diff":
-            return "audit_role_git_diff"
-        if _is_test_runner_command(stem, core):
-            return "audit_role_test"
+    if _is_test_runner_command(stem, core):
+        return "test_runner"
+    if audit_role and git_sub == "diff":
+        return "audit_role_git_diff"
     return None
+
+
+def should_skip_segment(seg: str) -> bool:
+    """Return True when one shell segment is a builtin/short-git/inline-py skip."""
+    core = _strip_wrappers(_tokenize_segment(seg))
+    if not core:
+        return True
+    _, stem, _ = _basename_stem(core[0])
+    if stem in NON_RTK_BUILTINS:
+        return True
+    if stem == "git" and _git_subcommand(core) in SHORT_GIT_SUBCOMMANDS:
+        return True
+    if stem in ("py", "python", "python3") or re.match(r"^python3\.\d+$", stem):
+        return "-c" in core[1:]
+    return False
 
 
 def _all_segments_non_rtk(segments: list[tuple[str, str]]) -> bool:
     """True when every non-empty command segment is a shell builtin or short git subcommand."""
     saw_segment = False
     for _, seg in segments:
-        core = _strip_wrappers(_tokenize_segment(seg))
-        if not core:
+        if not _strip_wrappers(_tokenize_segment(seg)):
             continue
         saw_segment = True
-        _, stem, _ = _basename_stem(core[0])
-        if stem in NON_RTK_BUILTINS:
-            continue
-        if stem == "git" and _git_subcommand(core) in SHORT_GIT_SUBCOMMANDS:
-            continue
-        return False
+        if not should_skip_segment(seg):
+            return False
     return saw_segment
 
 
@@ -544,7 +628,7 @@ def should_skip_rewrite(cmd: str, role: str = "") -> tuple[bool, str]:
     audit_role = any(tag in role_low for tag in AUDIT_ROLES)
     segments = _split_segments(cmd)
     for _, seg in segments:
-        reason = _segment_skip_reason(_tokenize_segment(seg), audit_role)
+        reason = _segment_skip_reason(_tokenize_segment(seg), audit_role, raw_seg=seg)
         if reason:
             return True, reason
     if _all_segments_non_rtk(segments):
@@ -644,6 +728,85 @@ def _write_rewrite_cache(sig: str, cmd: str, rewritten: str) -> None:
     _write_json_best_effort(path, {"sig": sig, "entries": entries})
 
 
+_DIRECT_FORBIDDEN_CHARS = frozenset(";|><\n\r$`\"'()")
+
+
+def _direct_python_pytest_rewrite(toks: list[str]) -> str | None:
+    head = toks[0].lower()
+    if head not in ("py", "python", "python3") and not head.startswith("python3."):
+        return None
+    idx = 1
+    while idx < len(toks):
+        if toks[idx] == "-m" and idx + 1 < len(toks) and toks[idx + 1].lower() == "pytest":
+            tail = " ".join(toks[idx + 2 :])
+            return f"rtk pytest {tail}" if tail else "rtk pytest"
+        if toks[idx].lower() == "-mpytest":
+            tail = " ".join(toks[idx + 1 :])
+            return f"rtk pytest {tail}" if tail else "rtk pytest"
+        if toks[idx] in ("-3", "-2", "-B", "-u", "-E", "-s", "-S"):
+            idx += 1
+        elif toks[idx] in ("-X", "-W"):
+            idx += 2
+        else:
+            return None
+    return None
+
+
+def _direct_single_cmd_rewrite(trimmed: str, toks: list[str]) -> str | None:
+    if not toks:
+        return None
+    py_rw = _direct_python_pytest_rewrite(toks)
+    if py_rw is not None:
+        return py_rw
+    head = toks[0].lower()
+    sub = toks[1].lower() if len(toks) > 1 else ""
+    git_sub = _git_subcommand(toks)
+    if git_sub is not None:
+        return f"rtk {trimmed}" if git_sub in DUMP_GIT_SUBCOMMANDS else None
+    if head == "cargo" and sub in ("test", "clippy", "check", "build"):
+        return f"rtk {trimmed}"
+    if head == "go" and sub == "test":
+        return f"rtk {trimmed}"
+    if head in ("npm", "pnpm") and sub in ("test", "t"):
+        return f"rtk {trimmed}"
+    if head in ("pytest", "ruff", "vitest", "jest", "fd"):
+        return f"rtk {trimmed}"
+    if head == "eslint":
+        rest = " ".join(toks[1:])
+        return f"rtk lint {rest}" if rest else "rtk lint"
+    return None
+
+
+def _rewrite_compound_and_segments(trimmed: str) -> str | None:
+    parts: list[str] = []
+    any_rewritten = False
+    for raw_seg in trimmed.split("&&"):
+        seg = raw_seg.strip()
+        if not seg or "&" in seg:
+            return None
+        if should_skip_segment(seg):
+            parts.append(seg)
+            continue
+        rw = _direct_single_cmd_rewrite(seg, seg.split())
+        if rw is None:
+            return None
+        parts.append(rw)
+        any_rewritten = True
+    return " && ".join(parts) if any_rewritten else None
+
+
+def try_direct_rtk_rewrite(cmd: str) -> str | None:
+    """Fast-path simple single or `&&`-joined command rewrite without subprocess."""
+    trimmed = (cmd or "").strip()
+    if not trimmed or any(ch in _DIRECT_FORBIDDEN_CHARS for ch in trimmed):
+        return None
+    if "&&" in trimmed:
+        return _rewrite_compound_and_segments(trimmed)
+    if "&" in trimmed:
+        return None
+    return _direct_single_cmd_rewrite(trimmed, trimmed.split())
+
+
 def rewrite_command(
     cmd: str,
     cwd=None,
@@ -662,6 +825,12 @@ def rewrite_command(
     bin_path = probe.get("path") or locate_rtk_binary()
     if not bin_path:
         return cmd, False, "not_found"
+    if runner is None:
+        direct = try_direct_rtk_rewrite(cmd)
+        if direct is not None:
+            final_direct = _qualify_rtk_for_powershell(direct, bin_path)
+            _log(f"rewrite_command: direct ({len(cmd)} -> {len(final_direct)} chars)")
+            return final_direct, True, "direct"
     use_cache = runner is None and len(cmd) <= 512
     sig = _rewrite_cache_sig(bin_path) if use_cache else ""
     if use_cache:

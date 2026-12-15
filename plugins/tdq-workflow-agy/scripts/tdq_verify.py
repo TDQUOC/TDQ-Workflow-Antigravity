@@ -13,12 +13,14 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping, Sequence
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPTS_DIR not in sys.path:
@@ -46,6 +48,21 @@ _MIRROR_PAIRS = (
     ("agents/", "plugins/tdq-workflow-agy/agents/"),
 )
 _CASE_INSENSITIVE = os.name == "nt" or sys.platform == "darwin"
+
+CORE_HUB_FILES: tuple[str, ...] = (
+    "Cargo.toml",
+    "hooks.json",
+    "plugins/tdq-workflow-agy/hooks.json",
+    "storage.rs",
+    "tdq_state.py",
+    "guards.rs",
+    "gates.rs",
+    "tdq_verify.py",
+    "tdq_state_gates.py",
+    "sandbox.rs",
+    "tdq_sandbox.py",
+)
+_CCR_BYTE_LIMIT = 32 * 1024
 
 
 def _log(msg: str) -> None:
@@ -517,6 +534,16 @@ def _iter_plan_tasks_and_dod(plan_text: str) -> tuple[list[dict[str, Any]], list
     return tasks, dod_items
 
 
+def _extract_related_test_paths(cmd: str, allowed_files: list[str]) -> list[str]:
+    norm_allowed = {normalize_scope_path(a, keep_trailing_slash=False) for a in allowed_files}
+    out: list[str] = []
+    for raw in _extract_paths_from_text(cmd):
+        norm = normalize_scope_path(raw)
+        if is_test_rel_path(norm) and norm not in norm_allowed and norm not in out:
+            out.append(norm)
+    return out
+
+
 def extract_plan_ledger_spec(plan_text: str) -> dict[str, Any]:
     """Deterministically extract `allowed_files` union and `M<k>`/`Q<n>` ledger entries from Plan."""
     tasks, dod_items = _iter_plan_tasks_and_dod(plan_text)
@@ -539,11 +566,17 @@ def extract_plan_ledger_spec(plan_text: str) -> dict[str, Any]:
     for mid, b in m_buckets.items():
         if b["cmds"]:
             cmd = " && ".join(b["cmds"])
-            entries.append({
+            entry: dict[str, Any] = {
                 "id": mid, "kind": "M", "owner_task": ", ".join(b["owners"]),
                 "allowed_files": b["files"], "test_cmd": cmd,
                 "cmd_sha256": _sha256_text(cmd), "receipt": None,
-            })
+            }
+            if any(is_core_hub_file(p) for p in b["files"]):
+                entry["touches_hub"] = True
+            rel_tests = _extract_related_test_paths(cmd, b["files"])
+            if rel_tests:
+                entry["related_tests"] = rel_tests
+            entries.append(entry)
     for qid, qcmd in dod_items:
         entries.append({
             "id": qid, "kind": "Q", "owner_task": "DoD",
@@ -841,7 +874,244 @@ def _read_git_head(cwd: Path) -> str:
     return lines[0] if rc == 0 and lines else ""
 
 
-_VERIFY_USAGE = "Usage: tdq verify (<M<k>|Q<n>> | --all) [--json] [--cwd <dir>] [--sandbox] [--timeout <sec>]"
+def is_core_hub_file(rel_path: str) -> bool:
+    """Return True when `rel_path` matches any canonical path in `CORE_HUB_FILES`."""
+    norm = normalize_scope_path(rel_path)
+    if not norm or is_exempt_scope_path(norm):
+        return False
+    folded = _fold_case(norm)
+    for hub in CORE_HUB_FILES:
+        h = _fold_case(hub)
+        if "/" in h:
+            if folded == h:
+                return True
+        elif folded == h or folded.endswith(f"/{h}"):
+            return True
+    return False
+
+
+def is_test_rel_path(rel_path: str) -> bool:
+    """Return True when `rel_path` is under a test directory or uses a test filename pattern."""
+    low = normalize_scope_path(rel_path).lower()
+    if not low or low.endswith(".pyc") or "__pycache__/" in low:
+        return False
+    fname = low.rsplit("/", 1)[-1]
+    return (
+        low.startswith(("tests/", "test/"))
+        or any(seg in low for seg in ("/tests/", "/test/", "/__tests__/"))
+        or fname.startswith("test_")
+        or any(tok in fname for tok in ("_test.", ".test.", ".spec."))
+    )
+
+
+def _strip_test_filename_core(fname: str) -> str:
+    stem = fname.rsplit(".", 1)[0] if "." in fname else fname
+    no_pfx = stem[5:] if stem.startswith("test_") else stem
+    for sfx in ("_test", ".test", ".spec"):
+        if no_pfx.endswith(sfx):
+            return no_pfx[:-len(sfx)]
+    return no_pfx
+
+
+def _allowed_pattern_stems(allowed_files: Sequence[str]) -> list[str]:
+    out: list[str] = []
+    for pat in allowed_files:
+        for exp in expand_brace_globs(pat):
+            np = normalize_scope_path(exp)
+            if not np or _is_bare_wildcard_scope_pattern(np):
+                continue
+            base = np.rsplit("/", 1)[-1].strip("*")
+            stem = (base.rsplit(".", 1)[0] if "." in base else base).strip("*").lower()
+            if not stem or stem in (".", ".."):
+                continue
+            for cand in (
+                stem,
+                stem[4:] if stem.startswith("tdq_") and len(stem) >= 7 else "",
+                stem[:-4] if stem.endswith("_cmd") and len(stem) >= 7 else "",
+            ):
+                if cand and cand not in out:
+                    out.append(cand)
+    return out
+
+
+def is_related_test_file(rel_path: str, allowed_files: Sequence[str]) -> bool:
+    """Return True when test file `rel_path` matches a stem from `allowed_files`."""
+    if not is_test_rel_path(rel_path):
+        return False
+    norm = normalize_scope_path(rel_path).lower()
+    fname = norm.rsplit("/", 1)[-1]
+    core = _strip_test_filename_core(fname)
+    segs = [s for s in re.split(r"[_.-]", core) if s]
+    for cand in _allowed_pattern_stems(allowed_files):
+        if core == cand:
+            return True
+        if len(cand) >= 3 and (
+            core.startswith(f"{cand}_")
+            or core.endswith(f"_{cand}")
+            or f"_{cand}_" in core
+            or cand in segs
+            or f"/{cand}/" in norm
+        ):
+            return True
+    return False
+
+
+def _path_in_cone(rel_path: str, allowed_files: Sequence[str]) -> bool:
+    norm = normalize_scope_path(rel_path)
+    return (
+        is_core_hub_file(norm)
+        or any(scope_pattern_matches(pat, norm) for pat in allowed_files)
+        or is_related_test_file(norm, allowed_files)
+    )
+
+
+def _is_excluded_diff_rel(rel: str) -> bool:
+    norm = rel.strip().replace("\\", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm in ("docs/tdq", "docs/workinglog") or norm.startswith(("docs/tdq/", "docs/workinglog/"))
+
+
+def _unquote_git_path(raw: str) -> str:
+    s = raw.strip()
+    if len(s) >= 2 and s.startswith('"') and s.endswith('"'):
+        return s[1:-1].replace("\\\\", "\\").replace('\\"', '"')
+    return s
+
+
+def _git_cmd_bytes(cwd: Path, args: Sequence[str]) -> bytes | None:
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(cwd), *args],
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def _parse_porcelain_snapshot(raw: bytes) -> tuple[list[dict[str, Any]], list[str], list[str]]:
+    entries, untracked, changed = [], [], []
+    for line in raw.decode("utf-8", "replace").splitlines():
+        if len(line) < 4:
+            continue
+        xy, body = line[:2], line[3:]
+        if xy[:1] in ("R", "C") and " -> " in body:
+            old_p, new_p = body.split(" -> ", 1)
+            paths = [_unquote_git_path(old_p).replace("\\", "/"), _unquote_git_path(new_p).replace("\\", "/")]
+        else:
+            paths = [_unquote_git_path(body).replace("\\", "/")]
+        if all(_is_excluded_diff_rel(p) for p in paths):
+            continue
+        for p in paths:
+            if p not in changed:
+                changed.append(p)
+        is_untracked = xy == "??"
+        if is_untracked:
+            untracked.append(paths[0])
+        entries.append({"line": line, "paths": paths, "untracked": is_untracked})
+    entries.sort(key=lambda e: e["line"])
+    return entries, sorted(set(untracked)), sorted(changed)
+
+
+def _hash_untracked_canonical(h: Any, cwd: Path, rel: str) -> None:
+    h.update(rel.encode("utf-8") + b"\0")
+    full = cwd / rel
+    if os.path.islink(full):
+        h.update(b"SYMLINK\0")
+        return
+    try:
+        data = full.read_bytes()
+        h.update(f"{len(data)}\0".encode("utf-8") + data + b"\0")
+    except OSError:
+        h.update(b"UNREADABLE\0")
+
+
+def _hash_diff_parts(cwd: Path, status_lines: list[str], diff_bytes: bytes, untracked: list[str]) -> str:
+    h = hashlib.sha256()
+    h.update(b"STATUS\0" + "\n".join(status_lines).encode("utf-8") + b"\0DIFF\0" + diff_bytes + b"\0UNTRACKED\0")
+    for rel in untracked:
+        _hash_untracked_canonical(h, cwd, rel)
+    return h.hexdigest()
+
+
+def _compute_diff_bytes_for_paths(cwd: Path, has_head: bool, tracked_paths: list[str] | None) -> bytes | None:
+    ex = (":(exclude)docs/tdq/", ":(exclude)docs/workinglog/")
+    if has_head:
+        if tracked_paths is None:
+            return _git_cmd_bytes(cwd, ["-c", "core.quotePath=false", "diff", "HEAD", "--", ".", *ex])
+        if not tracked_paths:
+            return b""
+        return _git_cmd_bytes(cwd, ["-c", "core.quotePath=false", "diff", "HEAD", "--", *tracked_paths])
+    if tracked_paths == []:
+        return b"\0"
+    tail = [".", *ex] if tracked_paths is None else tracked_paths
+    staged = _git_cmd_bytes(cwd, ["-c", "core.quotePath=false", "diff", "--cached", "--", *tail])
+    unstaged = _git_cmd_bytes(cwd, ["-c", "core.quotePath=false", "diff", "--", *tail])
+    if staged is None or unstaged is None:
+        return None
+    return staged + b"\0" + unstaged
+
+
+def capture_worktree_diff_snapshot(cwd: str | Path) -> dict[str, Any] | None:
+    """Capture `(git_head, global_diff_sha256, status_entries)` once per verify invocation."""
+    root = Path(cwd)
+    if not (root / ".git").exists():
+        return None
+    status_raw = _git_cmd_bytes(root, ["-c", "core.quotePath=false", "status", "--porcelain", "-uall"])
+    if status_raw is None:
+        return None
+    entries, untracked, changed = _parse_porcelain_snapshot(status_raw)
+    git_head = _read_git_head(root)
+    has_head = bool(git_head)
+    diff_bytes = _compute_diff_bytes_for_paths(root, has_head, None)
+    if diff_bytes is None:
+        return None
+    global_sha = _hash_diff_parts(root, [e["line"] for e in entries], diff_bytes, untracked)
+    return {
+        "git_head": git_head,
+        "has_head": has_head,
+        "status_entries": entries,
+        "untracked": untracked,
+        "all_changed_paths": changed,
+        "has_dirty_hub": any(is_core_hub_file(p) for p in changed),
+        "global_diff_sha256": global_sha,
+    }
+
+
+def compute_cone_diff_sha256(
+    cwd: str | Path,
+    entry_allowed_files: Sequence[str] | None,
+    all_changed_paths_or_diff: Sequence[str] | Mapping[str, Any] | str | None = None,
+) -> str:
+    """Compute deterministic `M<k>` cone SHA-256 over allowed files + related tests + dirty hubs."""
+    root = Path(cwd)
+    snap = all_changed_paths_or_diff if isinstance(all_changed_paths_or_diff, Mapping) and "status_entries" in all_changed_paths_or_diff else capture_worktree_diff_snapshot(root)
+    if snap is None:
+        return ""
+    allowed = list(entry_allowed_files or ())
+    extra_dirty_hub = (
+        isinstance(all_changed_paths_or_diff, Sequence)
+        and not isinstance(all_changed_paths_or_diff, (str, bytes))
+        and any(is_core_hub_file(str(p)) for p in all_changed_paths_or_diff)
+    )
+    if not allowed or snap["has_dirty_hub"] or extra_dirty_hub:
+        return str(snap["global_diff_sha256"])
+    matched = [e for e in snap["status_entries"] if any(_path_in_cone(p, allowed) for p in e["paths"])]
+    if not matched:
+        return _hash_diff_parts(root, [], b"", [])
+    if len(matched) == len(snap["status_entries"]):
+        return str(snap["global_diff_sha256"])
+    cone_lines = [e["line"] for e in matched]
+    cone_untracked = sorted({e["paths"][0] for e in matched if e["untracked"]})
+    cone_tracked = sorted({p for e in matched if not e["untracked"] for p in e["paths"] if not _is_excluded_diff_rel(p)})
+    diff_bytes = _compute_diff_bytes_for_paths(root, bool(snap["has_head"]), cone_tracked)
+    if diff_bytes is None:
+        return ""
+    return _hash_diff_parts(root, cone_lines, diff_bytes, cone_untracked)
+
+
+_VERIFY_USAGE = "Usage: tdq verify (<M<k>|Q<n>> | --all) [--json] [--cwd <dir>] [--sandbox|--no-sandbox] [--serial] [--no-cache] [--timeout <sec>]"
 _DEFAULT_VERIFY_TIMEOUT = 120.0
 
 
@@ -876,7 +1146,7 @@ def _consume_verify_kv(argv: list[str], idx: int, opts: dict[str, Any]) -> tuple
 def _parse_verify_args(argv: list[str]) -> tuple[dict[str, Any], int]:
     opts: dict[str, Any] = {
         "target_id": None, "all": False, "json": False, "cwd": None,
-        "sandbox": False, "timeout": _DEFAULT_VERIFY_TIMEOUT,
+        "sandbox_opt": "auto", "serial": False, "no_cache": False, "timeout": _DEFAULT_VERIFY_TIMEOUT,
     }
     i = 0
     while i < len(argv):
@@ -887,9 +1157,15 @@ def _parse_verify_args(argv: list[str]) -> tuple[dict[str, Any], int]:
         if a in ("-h", "--help"):
             print(_VERIFY_USAGE)
             return opts, 0
-        if a in ("--json", "--all", "--sandbox"):
+        if a in ("--json", "--all", "--serial"):
             opts[a[2:]] = True
             i += 1
+        elif a == "--no-cache":
+            opts["no_cache"], i = True, i + 1
+        elif a == "--sandbox":
+            opts["sandbox_opt"], i = "on", i + 1
+        elif a == "--no-sandbox":
+            opts["sandbox_opt"], i = "off", i + 1
         elif a in ("--cwd", "--timeout") or a.startswith(("--cwd=", "--timeout=")):
             i, err_rc = _consume_verify_kv(argv, i, opts)
             if err_rc >= 0:
@@ -909,6 +1185,263 @@ def _parse_verify_args(argv: list[str]) -> tuple[dict[str, Any], int]:
         print(_VERIFY_USAGE, file=sys.stderr)
         return opts, 2
     return opts, -1
+
+
+def _should_use_sandbox(opt: str) -> bool:
+    if opt == "on":
+        return True
+    if opt == "off":
+        return False
+    raw = os.environ.get("TDQ_VERIFY_SANDBOX") or os.environ.get("TDQ_SANDBOX") or ""
+    return raw.strip().lower() in ("1", "true", "auto")
+
+
+def _sandbox_backend_name(use_sandbox: bool) -> str:
+    if not use_sandbox:
+        return "none"
+    import tdq_sandbox
+    backend, _ = tdq_sandbox.detect_sandbox_backend()
+    return backend or "none"
+
+
+def _unwrap_quoted_single_arg(rest: str) -> str | None:
+    t = rest.strip()
+    if len(t) < 2 or t[0] not in ('"', "'"):
+        return None
+    q, i = t[0], 1
+    while i < len(t):
+        if q == '"' and t[i] == "\\" and i + 1 < len(t):
+            i += 2
+            continue
+        if t[i] == q:
+            return t[1:i] if not t[i + 1:].strip() else None
+        i += 1
+    return None
+
+
+def normalize_verify_shell_command(raw_cmd: str) -> str:
+    """Normalize outer `sh -c` / `bash -c` / `cmd /C` / `cmd.exe /C` wrappers cleanly."""
+    trimmed = raw_cmd.strip()
+    low = trimmed.lower()
+    for pfx in ("cmd.exe /c ", "cmd /c "):
+        if low.startswith(pfx):
+            rest = trimmed[len(pfx):].strip()
+            inner = _unwrap_quoted_single_arg(rest)
+            if inner is not None:
+                return inner
+            if rest:
+                return rest
+    for pfx in ("sh -c ", "bash -c "):
+        if low.startswith(pfx):
+            rest = trimmed[len(pfx):].strip()
+            inner = _unwrap_quoted_single_arg(rest)
+            if inner is not None:
+                return inner
+    return trimmed
+
+
+def _collapse_unquoted_ws(raw: str) -> str:
+    out: list[str] = []
+    in_sq = in_dq = escaped = pending_ws = False
+    for ch in raw.strip():
+        if escaped:
+            if pending_ws and out:
+                out.append(" ")
+            pending_ws = escaped = False
+            out.append(ch)
+            continue
+        if ch == "\\" and not in_sq:
+            if pending_ws and out:
+                out.append(" ")
+            pending_ws = False
+            out.append(ch)
+            escaped = True
+            continue
+        if ch == "'" and not in_dq:
+            in_sq = not in_sq
+        elif ch == '"' and not in_sq:
+            in_dq = not in_dq
+        if not in_sq and not in_dq and ch.isspace():
+            pending_ws = True
+            continue
+        if pending_ws and out:
+            out.append(" ")
+        pending_ws = False
+        out.append(ch)
+    return "".join(out).strip()
+
+
+def _scan_safe_and_splits(s: str) -> list[tuple[int, int]] | None:
+    in_sq = in_dq = escaped = False
+    cuts, start, i, n = [], 0, 0, len(s)
+    while i < n:
+        ch = s[i]
+        if escaped:
+            escaped, i = False, i + 1
+            continue
+        if ch == "\\" and not in_sq:
+            escaped, i = True, i + 1
+            continue
+        if ch == "'" and not in_dq:
+            in_sq, i = not in_sq, i + 1
+            continue
+        if ch == '"' and not in_sq:
+            in_dq, i = not in_dq, i + 1
+            continue
+        if in_dq and (ch == "`" or s[i:i + 2] == "$("):
+            return None
+        if in_sq or in_dq:
+            i += 1
+            continue
+        if ch in ";|><(){}`\n\r" or s[i:i + 2] == "$(":
+            return None
+        if ch == "&":
+            if s[i:i + 2] == "&&":
+                cuts.append((start, i))
+                i += 2
+                start = i
+                continue
+            return None
+        i += 1
+    if in_sq or in_dq or escaped:
+        return None
+    cuts.append((start, n))
+    return cuts
+
+
+_STATEFUL_HEADS = frozenset({
+    "cd", "export", "unset", "set", "source", ".", "eval", "exec",
+    "pushd", "popd", "if", "for", "while", "until", "case",
+})
+
+
+def split_safe_and_subcommands(raw_cmd: str) -> list[str]:
+    """Split compound `A && B` cleanly when shell-safe; otherwise return single item."""
+    norm = normalize_verify_shell_command(raw_cmd)
+    collapsed = _collapse_unquoted_ws(norm)
+    ranges = _scan_safe_and_splits(norm)
+    if not ranges or len(ranges) <= 1:
+        return [collapsed]
+    segs = [_collapse_unquoted_ws(norm[s:e]) for s, e in ranges]
+    if any(not seg or seg.split(None, 1)[0] in _STATEFUL_HEADS for seg in segs):
+        return [collapsed]
+    return segs
+
+
+def _split_shell_words(cmd: str) -> list[str]:
+    out, cur = [], []
+    in_sq = in_dq = escaped = in_tok = False
+    for ch in cmd:
+        if escaped:
+            cur.append(ch); escaped, in_tok = False, True
+            continue
+        if ch == "\\" and not in_sq:
+            escaped = in_tok = True
+            continue
+        if ch == "'" and not in_dq:
+            in_sq = not in_sq; in_tok = True
+            continue
+        if ch == '"' and not in_sq:
+            in_dq = not in_dq; in_tok = True
+            continue
+        if not in_sq and not in_dq and ch.isspace():
+            if in_tok:
+                out.append("".join(cur)); cur, in_tok = [], False
+            continue
+        cur.append(ch); in_tok = True
+    if in_tok:
+        out.append("".join(cur))
+    return out
+
+
+def _is_env_assign(tok: str) -> bool:
+    if "=" not in tok:
+        return False
+    key = tok.split("=", 1)[0]
+    return bool(key) and all(c.isalnum() or c == "_" for c in key)
+
+
+def _strip_env_and_uv_prefix(tokens: list[str]) -> list[str]:
+    i = 0
+    while i < len(tokens) and _is_env_assign(tokens[i]):
+        i += 1
+    if i < len(tokens) and tokens[i] == "env":
+        i += 1
+        while i < len(tokens) and _is_env_assign(tokens[i]):
+            i += 1
+    if i + 1 < len(tokens) and tokens[i] == "uv" and tokens[i + 1] == "run":
+        i += 2
+        while i < len(tokens) and tokens[i].startswith("-"):
+            i += 2 if tokens[i] in ("--with", "--python", "-p", "--directory") else 1
+    return tokens[i:]
+
+
+def _is_readonly_python_cmd(rest: list[str]) -> bool:
+    i = 0
+    while i < len(rest) and rest[i].startswith("-") and rest[i] not in ("-m", "-c"):
+        i += 2 if rest[i] in ("-X", "-W") else 1
+    if i >= len(rest):
+        return False
+    arg = rest[i]
+    if arg == "-m":
+        return i + 1 < len(rest) and rest[i + 1] in ("pytest", "unittest")
+    fname = arg.replace("\\", "/").rsplit("/", 1)[-1]
+    if fname in ("i18n_check.py", "doc_lint.py", "tdq_meta_gate.py", "tdq_test.py"):
+        return True
+    nxt = rest[i + 1] if i + 1 < len(rest) else ""
+    if fname == "tdq_archify.py":
+        return nxt in ("verify", "status", "--help")
+    if fname == "tdq_graphify.py":
+        return nxt in ("status", "query", "--help")
+    if fname == "tdq_lsp.py":
+        return nxt in ("check", "doctor", "--help")
+    return False
+
+
+def _is_readonly_tdq_cmd(rest: list[str]) -> bool:
+    idx = 1 if rest and rest[0] == "cli" else 0
+    if idx >= len(rest):
+        return False
+    grp, nxt = rest[idx], (rest[idx + 1] if idx + 1 < len(rest) else "")
+    if grp in ("lint", "doc-lint", "i18n-check", "budget", "token-budget", "readiness"):
+        return True
+    if grp in ("archify", "graphify"):
+        return nxt in ("verify", "status", "query")
+    if grp == "plan":
+        return any(s in ("--check", "--check-all") for s in rest[idx + 1:])
+    return False
+
+
+def is_readonly_verify_subcommand(subcmd: str) -> bool:
+    """Classify read-only test/lint/check subcommands safe for parallel execution."""
+    ranges = _scan_safe_and_splits(subcmd)
+    if ranges is None or len(ranges) != 1:
+        return False
+    raw_tokens = _split_shell_words(subcmd)
+    if any(t in ("--fix", "--write", "--in-place", "-i") for t in raw_tokens):
+        return False
+    toks = _strip_env_and_uv_prefix(raw_tokens)
+    if not toks:
+        return False
+    pname = toks[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+    rest = toks[1:]
+    if pname in ("pytest", "py.test", "echo", "true", "printf", "mypy", "pyright", "eslint"):
+        return True
+    if pname == "cargo":
+        return bool(rest) and rest[0] in ("test", "check", "clippy", "metadata", "tree", "version")
+    if pname == "node":
+        return any(s in ("--check", "-c") for s in rest)
+    if pname == "ruff":
+        return bool(rest) and rest[0] == "check"
+    if pname == "tsc":
+        return "--noEmit" in rest
+    if pname in ("python", "python3"):
+        return _is_readonly_python_cmd(rest)
+    if pname == "py":
+        return _is_readonly_python_cmd(rest[1:] if rest and rest[0] == "-3" else rest)
+    if pname in ("tdq", "tdq-dispatch", "tdq-dispatch-darwin-arm64", "tdq-dispatch-darwin-x64", "tdq-dispatch-linux-x86_64", "tdq-dispatch.exe"):
+        return _is_readonly_tdq_cmd(rest)
+    return False
 
 
 def _load_verified_ledger(cwd: Path) -> tuple[str, Path, dict[str, Any]] | tuple[None, None, None]:
@@ -936,7 +1469,8 @@ def _load_verified_ledger(cwd: Path) -> tuple[str, Path, dict[str, Any]] | tuple
 
 def _execute_verify_cmd(cmd: str, cwd: Path, *, timeout_sec: float, use_sandbox: bool) -> tuple[int, bytes, bool, str]:
     import tdq_test_process
-    argv = ["cmd", "/C", cmd] if os.name == "nt" else ["sh", "-c", cmd]
+    normalized = normalize_verify_shell_command(cmd)
+    argv = ["cmd", "/C", normalized] if os.name == "nt" else ["sh", "-c", normalized]
     run_env = dict(os.environ)
     sb_backend = "none"
     if use_sandbox:
@@ -954,36 +1488,247 @@ def _execute_verify_cmd(cmd: str, cwd: Path, *, timeout_sec: float, use_sandbox:
     return rc, out_bytes, timed_out, sb_backend
 
 
-def _verify_one_entry(entry: dict[str, Any], cwd: Path, git_head: str, *, timeout_sec: float, use_sandbox: bool) -> dict[str, Any]:
-    target_id = str(entry["id"])
-    cmd = str(entry["test_cmd"])
-    rc, out_bytes, timed_out, sb_backend = _execute_verify_cmd(
-        cmd, cwd, timeout_sec=timeout_sec, use_sandbox=use_sandbox
-    )
-    out_sha = _sha256_bytes(out_bytes)
-    receipt = None
-    if rc == 0:
-        receipt = {"exit": 0, "at": _now_iso_offset(), "output_sha256": out_sha, "git_head": git_head}
-        if (cwd / ".git").exists():
-            try:
-                import tdq_state_io
-                wd_sha = tdq_state_io.worktree_diff_sha256(str(cwd))
-            except (ImportError, OSError, subprocess.SubprocessError, ValueError) as exc:
-                _log(f"verify {target_id} failed-closed computing worktree_diff_sha256: {exc}")
-                wd_sha = ""
-            if not wd_sha:
-                rc = 1
-                receipt = None
-            else:
-                receipt["worktree_diff_sha256"] = wd_sha
-        if receipt is not None:
-            entry["receipt"] = receipt
-    _log(f"verify {target_id} rc={rc} timed_out={timed_out} sandbox={sb_backend} output_sha256={out_sha[:12]}")
-    return {
-        "ok": rc == 0, "id": target_id, "exit": rc, "timed_out": timed_out,
-        "sandbox": sb_backend, "receipt": receipt, "output_sha256": out_sha,
-        "git_head": git_head, "out_bytes": out_bytes,
+def _offload_verify_output_to_ccr(cwd: Path, entry_id: str, raw_bytes: bytes) -> dict[str, str] | None:
+    if len(raw_bytes) <= _CCR_BYTE_LIMIT:
+        return None
+    import tdq_ccr
+    env_dir = os.environ.get("TDQ_CCR_DIR", "").strip()
+    store_dir = Path(env_dir) if env_dir else (cwd / "docs" / "tdq" / ".tdq-runtime" / "ccr")
+    rec = tdq_ccr.ingest_bytes(raw_bytes, source_path=f"verify:{entry_id}", store_dir=store_dir)
+    rid = str(rec["id"])
+    text = raw_bytes.decode("utf-8", errors="replace")
+    redacted = tdq_ccr.redact_summary_text(text)
+    all_lines = redacted.splitlines()
+    lines_out = [f"CCR Summary: source=verify kind={rec['kind']} bytes={rec['bytes']} lines={rec['lines']}"]
+    cap = 10
+    if len(all_lines) <= cap * 2:
+        lines_out.extend(f"  {ln[:180]}" for ln in all_lines)
+    else:
+        lines_out.extend(f"  {ln[:180]}" for ln in all_lines[:cap])
+        lines_out.append(f"  ... ({len(all_lines) - cap * 2} lines omitted) ...")
+        lines_out.extend(f"  {ln[:180]}" for ln in all_lines[-cap:])
+    store_hint = env_dir or "docs/tdq/.tdq-runtime/ccr"
+    lines_out.append(f'CCR_ID={rid} sha256={rid} — retrieve: py -3 scripts/tdq_ccr.py --store-dir "{store_hint}" retrieve {rid}')
+    summary = "\n".join(lines_out)
+    if len(summary.encode("utf-8")) > 3500:
+        summary = summary.encode("utf-8")[:3500].decode("utf-8", errors="ignore")
+    return {"id": rid, "summary": summary}
+
+
+def _entry_is_cone_eligible(entry: dict[str, Any]) -> bool:
+    return str(entry.get("kind") or "").upper() != "Q" and not str(entry.get("id") or "").upper().startswith("Q")
+
+
+def _receipt_sandbox_matches(rec: dict[str, Any], use_sandbox: bool, sb_backend: str) -> bool:
+    if "use_sandbox" not in rec and "sandbox" not in rec:
+        return False
+    if "use_sandbox" in rec and rec["use_sandbox"] is not use_sandbox:
+        return False
+    if "sandbox" in rec:
+        sv = rec["sandbox"]
+        if isinstance(sv, bool):
+            return sv is use_sandbox
+        if isinstance(sv, str):
+            return (sv in ("none", "off")) if not use_sandbox else (sv == sb_backend)
+        return False
+    return True
+
+
+def _is_entry_receipt_fresh(
+    entry: dict[str, Any], use_sandbox: bool, sb_backend: str, in_git: bool,
+    git_head: str, is_cone: bool, expected_diff_sha: str,
+) -> bool:
+    if not in_git or not expected_diff_sha:
+        return False
+    rec = entry.get("receipt")
+    if not isinstance(rec, dict) or rec.get("exit") != 0:
+        return False
+    if not str(rec.get("output_sha256") or "").strip():
+        return False
+    if rec.get("cmd_sha256") != entry.get("cmd_sha256"):
+        return False
+    if not _receipt_sandbox_matches(rec, use_sandbox, sb_backend):
+        return False
+    if str(rec.get("git_head") or "").strip() != git_head:
+        return False
+    if is_cone:
+        return str(rec.get("cone_diff_sha256") or "").strip() == expected_diff_sha
+    if "cone_diff_sha256" in rec:
+        return False
+    return str(rec.get("worktree_diff_sha256") or "").strip() == expected_diff_sha
+
+
+def _build_verified_receipt(
+    entry: dict[str, Any], use_sandbox: bool, sb_backend: str, out_sha: str,
+    git_head: str, is_cone: bool, diff_sha: str, ccr: dict[str, str] | None,
+) -> dict[str, Any]:
+    rec: dict[str, Any] = {
+        "exit": 0, "at": _now_iso_offset(), "cmd_sha256": entry["cmd_sha256"],
+        "use_sandbox": use_sandbox, "sandbox": sb_backend,
+        "output_sha256": out_sha, "git_head": git_head,
     }
+    if diff_sha:
+        rec["cone_diff_sha256" if is_cone else "worktree_diff_sha256"] = diff_sha
+    if ccr:
+        rec["ccr_id"] = ccr["id"]
+    return rec
+
+
+def _advance_completed_steps(ep: dict[str, Any], nodes: list[dict[str, Any]]) -> None:
+    steps = ep["steps"]
+    while ep["next_step"] < len(steps) and not ep["failed"]:
+        node = nodes[steps[ep["next_step"]]]
+        if node["state"] != "done":
+            break
+        if node["result"]["rc"] != 0 or node["result"]["timed_out"]:
+            ep["failed"] = True
+            break
+        ep["next_step"] += 1
+
+
+def _collect_ready_nodes(plans: list[dict[str, Any]], nodes: list[dict[str, Any]]) -> tuple[list[int], list[int], list[int]]:
+    ro_ready, ser_ready, needed = [], [], [False] * len(nodes)
+    for ep in plans:
+        if ep["failed"] or ep["next_step"] >= len(ep["steps"]):
+            continue
+        for pos in range(ep["next_step"], len(ep["steps"])):
+            u = ep["steps"][pos]
+            needed[u] = True
+            if pos == ep["next_step"] and nodes[u]["state"] == "pending":
+                target = ro_ready if nodes[u]["readonly"] else ser_ready
+                if u not in target:
+                    target.append(u)
+            if not nodes[u]["readonly"]:
+                break
+    orphaned = [u for u, nd in enumerate(nodes) if nd["state"] == "pending" and not needed[u]]
+    return ro_ready, ser_ready, orphaned
+
+
+def _run_node_batch(nodes: list[dict[str, Any]], batch: list[int], cwd: Path, timeout_sec: float, use_sandbox: bool) -> None:
+    def _exec_one(idx: int) -> tuple[int, dict[str, Any]]:
+        rc, out_b, timed_out, _ = _execute_verify_cmd(nodes[idx]["cmd"], cwd, timeout_sec=timeout_sec, use_sandbox=use_sandbox)
+        return idx, {"rc": rc, "out_bytes": out_b, "timed_out": timed_out}
+
+    if len(batch) <= 1:
+        for idx in batch:
+            _, res = _exec_one(idx)
+            nodes[idx]["result"], nodes[idx]["state"] = res, "done"
+        return
+    workers = min(6, max(2, os.cpu_count() or 2), len(batch))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for idx, res in pool.map(_exec_one, batch):
+            nodes[idx]["result"], nodes[idx]["state"] = res, "done"
+
+
+def _execute_dag_nodes(
+    plans: list[dict[str, Any]], nodes: list[dict[str, Any]], cwd: Path,
+    timeout_sec: float, use_sandbox: bool, serial: bool,
+) -> int:
+    executed = 0
+    while True:
+        for ep in plans:
+            _advance_completed_steps(ep, nodes)
+        ro_ready, ser_ready, orphaned = _collect_ready_nodes(plans, nodes)
+        for u in orphaned:
+            nodes[u]["state"] = "skipped"
+        if serial:
+            nxt = next(
+                (ep["steps"][ep["next_step"]] for ep in plans
+                 if not ep["failed"] and ep["next_step"] < len(ep["steps"]) and nodes[ep["steps"][ep["next_step"]]]["state"] == "pending"),
+                None,
+            )
+            if nxt is None:
+                break
+            _run_node_batch(nodes, [nxt], cwd, timeout_sec, use_sandbox)
+            executed += 1
+        elif ro_ready:
+            _run_node_batch(nodes, ro_ready, cwd, timeout_sec, use_sandbox)
+            executed += len(ro_ready)
+        elif ser_ready:
+            _run_node_batch(nodes, [ser_ready[0]], cwd, timeout_sec, use_sandbox)
+            executed += 1
+        else:
+            break
+    return executed
+
+
+def _assemble_entry_outcome(
+    ep: dict[str, Any], nodes: list[dict[str, Any]], cwd: Path,
+    use_sandbox: bool, sb_backend: str, git_head: str,
+) -> dict[str, Any]:
+    entry = ep["entry"]
+    eid = str(entry["id"])
+    chunks, rc, timed_out = [], 0, False
+    for u in ep["steps"]:
+        res = nodes[u]["result"]
+        if res is None:
+            rc = rc or 1
+            break
+        chunks.append(res["out_bytes"])
+        if res["rc"] != 0 or res["timed_out"]:
+            rc, timed_out = res["rc"], res["timed_out"]
+            break
+    out_bytes = b"".join(chunks)
+    out_sha = _sha256_bytes(out_bytes)
+    ccr = _offload_verify_output_to_ccr(cwd, eid, out_bytes)
+    receipt = None
+    if rc == 0 and not timed_out:
+        receipt = _build_verified_receipt(entry, use_sandbox, sb_backend, out_sha, git_head, ep["is_cone"], ep["diff_sha"], ccr)
+        entry["receipt"] = receipt
+    _log(f"verify {eid} rc={rc} timed_out={timed_out} cached=false sandbox={sb_backend} output_sha256={out_sha[:12]}")
+    item: dict[str, Any] = {
+        "ok": rc == 0 and not timed_out, "id": eid, "exit": rc, "timed_out": timed_out,
+        "sandbox": sb_backend, "cached": False, "receipt": receipt,
+        "output_sha256": out_sha, "git_head": git_head, "out_bytes": out_bytes,
+    }
+    if ccr:
+        item["ccr_id"], item["ccr_summary"] = ccr["id"], ccr["summary"]
+    return item
+
+
+def _run_verify_entries(
+    entries: list[dict[str, Any]], cwd: Path, snap: dict[str, Any] | None, opts: dict[str, Any]
+) -> tuple[list[dict[str, Any]], int, int, int] | None:
+    use_sandbox = _should_use_sandbox(opts["sandbox_opt"])
+    sb_backend = _sandbox_backend_name(use_sandbox)
+    in_git = snap is not None
+    git_head = snap["git_head"] if snap else ""
+    outcomes: dict[int, dict[str, Any]] = {}
+    plans, nodes, key_map, raw_subcmds = [], [], {}, 0
+    for idx, entry in enumerate(entries):
+        is_cone = _entry_is_cone_eligible(entry)
+        diff_sha = ""
+        if in_git:
+            diff_sha = compute_cone_diff_sha256(cwd, entry.get("allowed_files") or [], snap) if is_cone else str(snap["global_diff_sha256"])
+            if not diff_sha:
+                print(f"Failed to compute diff SHA-256 for {entry.get('id')} (fail-closed SPE-6).", file=sys.stderr)
+                return None
+        if not opts["no_cache"] and _is_entry_receipt_fresh(entry, use_sandbox, sb_backend, in_git, git_head, is_cone, diff_sha):
+            rec = entry["receipt"]
+            out_sha = str(rec.get("output_sha256") or "")
+            _log(f"verify {entry['id']} rc=0 timed_out=false cached=true sandbox={sb_backend} output_sha256={out_sha[:12]}")
+            outcomes[idx] = {
+                "ok": True, "id": str(entry["id"]), "exit": 0, "timed_out": False,
+                "sandbox": sb_backend, "cached": True, "receipt": rec,
+                "output_sha256": out_sha, "git_head": git_head, "out_bytes": b"",
+            }
+            continue
+        subcmds = split_safe_and_subcommands(str(entry["test_cmd"]))
+        raw_subcmds += len(subcmds)
+        steps = []
+        for cmd in subcmds:
+            ck = _sha256_text(cmd)
+            if ck not in key_map:
+                key_map[ck] = len(nodes)
+                nodes.append({"cmd": cmd, "readonly": is_readonly_verify_subcommand(cmd), "state": "pending", "result": None})
+            steps.append(key_map[ck])
+        plans.append({"idx": idx, "entry": entry, "is_cone": is_cone, "diff_sha": diff_sha, "steps": steps, "next_step": 0, "failed": False})
+    reused = len(outcomes)
+    executed = _execute_dag_nodes(plans, nodes, cwd, opts["timeout"], use_sandbox, opts["serial"])
+    for ep in plans:
+        outcomes[ep["idx"]] = _assemble_entry_outcome(ep, nodes, cwd, use_sandbox, sb_backend, git_head)
+    ordered = [outcomes[i] for i in range(len(entries))]
+    return ordered, reused, executed, max(0, raw_subcmds - executed)
 
 
 def _emit_single_verify(res: dict[str, Any], want_json: bool) -> None:
@@ -992,53 +1737,79 @@ def _emit_single_verify(res: dict[str, Any], want_json: bool) -> None:
         print(json.dumps(payload, ensure_ascii=False))
     elif res["ok"]:
         short_git = res["git_head"][:8] or "none"
-        print(f"✅ verify {res['id']}: exit=0 sha256={res['output_sha256'][:12]} git={short_git}")
+        tag = " (cached)" if res.get("cached") else ""
+        print(f"✅ verify {res['id']}: exit=0 sha256={res['output_sha256'][:12]} git={short_git}{tag}")
     else:
         suffix = " (timed out)" if res["timed_out"] else ""
         print(f"❌ verify {res['id']}: exit={res['exit']}{suffix}", file=sys.stderr)
-        if res["out_bytes"]:
+        if res.get("ccr_summary"):
+            print(res["ccr_summary"], file=sys.stderr)
+        elif res["out_bytes"]:
             sys.stderr.write(res["out_bytes"].decode("utf-8", errors="replace")[-2000:])
+
+
+def _capture_git_snapshot_fail_closed(cwd: Path, want_json: bool) -> tuple[dict[str, Any] | None, bool]:
+    if not (cwd / ".git").exists():
+        return None, True
+    snap = capture_worktree_diff_snapshot(cwd)
+    if snap is not None:
+        return snap, True
+    msg = "Failed to compute git worktree diff SHA-256 inside .git repository (fail-closed SPE-6)."
+    print(msg, file=sys.stderr)
+    if want_json:
+        print(json.dumps({"ok": False, "exit": 1, "error": msg}, ensure_ascii=False))
+    return None, False
 
 
 def _run_verify_cmd(opts: dict[str, Any], cwd: Path) -> int:
     slug, lpath, ledger = _load_verified_ledger(cwd)
     if ledger is None or lpath is None:
         return 1
+    snap, snap_ok = _capture_git_snapshot_fail_closed(cwd, opts["json"])
+    if not snap_ok:
+        return 1
     entries = ledger.get("entries") or []
     if opts["all"]:
-        return _run_verify_all(opts, cwd, slug or "", lpath, ledger, entries)
+        return _run_verify_all(opts, cwd, slug or "", lpath, ledger, entries, snap)
     target_id = str(opts["target_id"])
     entry = next((e for e in entries if isinstance(e, dict) and e.get("id") == target_id), None)
     if entry is None:
         print(f"Entry {target_id} not found in spec-ledger-{slug}.json.", file=sys.stderr)
         return 1
-    res = _verify_one_entry(entry, cwd, _read_git_head(cwd), timeout_sec=opts["timeout"], use_sandbox=opts["sandbox"])
-    if res["ok"]:
+    run_res = _run_verify_entries([entry], cwd, snap, opts)
+    if run_res is None:
+        return 1
+    res = run_res[0][0]
+    if res["ok"] and not res.get("cached"):
         _atomic_write_json(lpath, ledger)
     _emit_single_verify(res, opts["json"])
     return 0 if res["ok"] else 1
 
 
 def _run_verify_all(
-    opts: dict[str, Any], cwd: Path, slug: str, lpath: Path, ledger: dict[str, Any], entries: list[Any]
+    opts: dict[str, Any], cwd: Path, slug: str, lpath: Path, ledger: dict[str, Any],
+    entries: list[Any], snap: dict[str, Any] | None,
 ) -> int:
     valid_entries = [e for e in entries if isinstance(e, dict) and e.get("id") and e.get("test_cmd")]
     if not valid_entries:
         print(f"No verifiable entries in spec-ledger-{slug}.json.", file=sys.stderr)
         return 1
-    git_head = _read_git_head(cwd)
-    results = [
-        _verify_one_entry(e, cwd, git_head, timeout_sec=opts["timeout"], use_sandbox=opts["sandbox"])
-        for e in valid_entries
-    ]
-    if any(r["ok"] for r in results):
+    run_res = _run_verify_entries(valid_entries, cwd, snap, opts)
+    if run_res is None:
+        return 1
+    results, reused, executed, deduped = run_res
+    if any(r["ok"] and not r.get("cached") for r in results):
         _atomic_write_json(lpath, ledger)
-    all_ok = all(r["ok"] for r in results)
+    passed = sum(1 for r in results if r["ok"])
+    failed = len(results) - passed
+    all_ok = failed == 0
+    git_head = snap["git_head"] if snap else ""
     if opts["json"]:
         clean = [{k: v for k, v in r.items() if k != "out_bytes"} for r in results]
         print(json.dumps({
-            "ok": all_ok, "all": True, "passed": sum(1 for r in results if r["ok"]),
-            "total": len(results), "results": clean,
+            "ok": all_ok, "all": True, "total": len(results), "passed": passed,
+            "failed": failed, "git_head": git_head, "reused_entries": reused,
+            "executed_subcommands": executed, "deduped_subcommands": deduped, "results": clean,
         }, ensure_ascii=False))
     else:
         for r in results:

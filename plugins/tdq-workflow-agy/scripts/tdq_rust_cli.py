@@ -118,10 +118,11 @@ def resolve_rust_cli_binary(repo_root: Path | None = None) -> Path | None:
 
 
 def _read_expected_version(repo_root: Path | None) -> str:
-    """Read expected plugin version from repo manifests or fall back to default."""
+    """Read expected plugin version from repo or installed plugin manifests."""
     root = Path(repo_root) if repo_root is not None else PLUGIN_ROOT
     manifests = (
         root / "plugins" / "tdq-workflow-agy" / "plugin.json",
+        root / "plugin.json",
         root / ".claude-plugin" / "plugin.json",
     )
     for manifest in manifests:

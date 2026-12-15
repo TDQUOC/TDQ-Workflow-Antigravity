@@ -446,7 +446,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(out.exit_code, 0, "stderr={}", String::from_utf8_lossy(&out.stderr));
-        assert_eq!(String::from_utf8_lossy(&out.stdout), "0:1:0");
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "0:1:0");
         if cfg!(target_os = "macos") {
             assert!(tmp.join("docs/tdq/ok.txt").is_file());
             // Verify non-RW home dir is NOT writable inside Seatbelt sandbox (zero disk mutation).
