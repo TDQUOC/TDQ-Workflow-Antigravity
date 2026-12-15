@@ -1,0 +1,401 @@
+{
+  "schema_version": 1,
+  "schema_profile": "ba-preview",
+  "title": "Nâng cấp SDD 2.0 Quản trị Lệch Spec 2 Làn & Backup Hub Cô lập",
+  "request": "2026-12-15-2334-sdd2-2lane-lech-governance",
+  "evidence_kind": "working-tree",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "source_paths": [
+    "hooks/rust/tdq-dispatch/src/storage.rs",
+    "scripts/tdq_verify.py",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/guards.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/swarm_scope.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/v2_policy.rs",
+    "state_cmd/gates.rs",
+    "team_cmd/worktree.rs",
+    "archify_status.rs",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd/gates.rs",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd/schema.rs",
+    "scripts/tdq_state_gates.py",
+    "scripts/tdq_state_io.py",
+    "scripts/tdq_state_render.py",
+    "storage.rs",
+    "lifecycle.rs",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd/lifecycle.rs",
+    "scripts/tdq_state_lifecycle.py",
+    "schema.rs",
+    "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
+    "hooks/rust/tdq-dispatch/src/cli/verify_cmd.rs",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd/approve.rs",
+    "scripts/tdq_plan_scaffold.py",
+    "gates.rs",
+    "tests/",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd/tests.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/tests.rs",
+    "skills/tdq-deep/references/build-quality.md",
+    "scripts/defaults/token-budget.json",
+    "tools/build_agy_plugin.py"
+  ],
+  "meta": {
+    "title": "Nâng cấp SDD 2.0 Quản trị Lệch Spec 2 Làn & Backup Hub Cô lập",
+    "request": "2026-12-15-2334-sdd2-2lane-lech-governance",
+    "schema_profile": "ba-preview",
+    "reusable_node_ids": [
+      "flow-overview",
+      "mod-scope-classifier-pretooluse-guard",
+      "mod-state-gates-schema-warning-stream",
+      "mod-isolated-hub-backup-rollback",
+      "mod-plan-dry-validator-waiver-verify",
+      "mod-parity-suites-mirrors-multi-os-packaging"
+    ],
+    "stage": "report",
+    "verified_receipts": "14/14 PASS (M1..M7, Q1..Q7) at git_head=a78e5944",
+    "qc_verdict": "PASS (Round 1-3 + Final Parallel Ultra QC & Red-Team)",
+    "multi_os_smoke": [
+      "MAC_QC32_SMOKE_OK",
+      "LINUX_QC32_SMOKE_OK (100.67.252.79)",
+      "WIN_QC32_SMOKE_OK (100.70.184.78)"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Nâng cấp SDD 2.0 Quản trị Lệch Spec 2 Làn & Backup Hub Cô lập",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Python 3",
+        "Markdown",
+        "JSON"
+      ],
+      "natural_explanation": {
+        "summary": "Bộ kiểm soát hiện gom chung nhật ký, bài kiểm thử và bản vá nhỏ vào danh sách lệch chuẩn. Bản nâng cấp tách riêng luồng cảnh báo nhẹ và giữ lớp chặn bảy tầng cho lệch thật. Sửa tệp lõi ngoài kế hoạch sẽ được sao lưu Git cô lập để khôi phục từng tệp. Khi đánh dấu công việc lúc thi công, hệ thống báo ngay số phần đã xong trên tổng số trước khi đóng gói đủ ba hệ điều hành.",
+        "what_goes_where": "Coordinates L1-L2 planned module boundaries defined in Spec §1c/§2b/§3c.",
+        "why_it_exists": "Provides a compact BA preview whose node IDs carry into report-drilldown.json.",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Approved specification §1c, §2b, and §3c"
+        ],
+        "outputs": [
+          "L1-L2 architecture flow (5 module(s))"
+        ],
+        "side_effects": []
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "Scope Classifier & PreToolUse Guard",
+            "col": 0,
+            "lane": "main",
+            "summary": "Phân loại 4 tầng từ trên xuống, khóa 39 tệp lõi và phát xung [TDQ:PROGRESS] khi tick plan.",
+            "target_node_id": "mod-scope-classifier-pretooluse-guard"
+          },
+          {
+            "step_id": "st-2",
+            "label": "State Gates, Schema & Warning Stream",
+            "col": 1,
+            "lane": "main",
+            "summary": "Ghi cảnh báo 9 khóa không chặn vào JSONL, giữ schema v6, parity progress và 4 điều kiện cổng cuối.",
+            "target_node_id": "mod-state-gates-schema-warning-stream"
+          },
+          {
+            "step_id": "st-3",
+            "label": "Isolated Hub Backup & Rollback",
+            "col": 2,
+            "lane": "main",
+            "summary": "Sao lưu cô lập qua GIT_INDEX_FILE tạm, hỗ trợ tệp mới và hoàn tác nguyên trạng từng tệp.",
+            "target_node_id": "mod-isolated-hub-backup-rollback"
+          },
+          {
+            "step_id": "st-4",
+            "label": "Plan Dry-Validator & Waiver Verify",
+            "col": 3,
+            "lane": "main",
+            "summary": "Tiền kiểm khô lệnh Test trước lúc duyệt Plan và niêm phong lệnh dự phòng SHA-256 chuẩn K-2.",
+            "target_node_id": "mod-plan-dry-validator-waiver-verify"
+          },
+          {
+            "step_id": "st-5",
+            "label": "Parity Suites, Mirrors & Multi-OS Packaging",
+            "col": 4,
+            "lane": "main",
+            "summary": "Kiểm thử parity, cập nhật quy tắc báo tiến độ, đóng gói 4/4 HĐH và smoke thực địa đa máy.",
+            "target_node_id": "mod-parity-suites-mirrors-multi-os-packaging"
+          }
+        ],
+        "edges": [
+          {
+            "from": "st-1",
+            "to": "st-2"
+          },
+          {
+            "from": "st-2",
+            "to": "st-3"
+          },
+          {
+            "from": "st-3",
+            "to": "st-4"
+          },
+          {
+            "from": "st-4",
+            "to": "st-5"
+          }
+        ]
+      }
+    },
+    "mod-scope-classifier-pretooluse-guard": {
+      "node_id": "mod-scope-classifier-pretooluse-guard",
+      "title": "Scope Classifier & PreToolUse Guard",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Phân loại đường dẫn theo 4 tầng ưu tiên (Resolve+Fold -> Tier 0 -> Tier 3 -> Tier 2a -> Tier 1 -> Tier 2b/2c/2d -> Tier 4), mở rộng 39 nhóm CORE_HUB_FILES, khóa 7 lớp chống giả mạo và phát xung [TDQ:PROGRESS] (nối inject_steps không ghi đè) mỗi lần tick plan trong implement/qc.",
+        "what_goes_where": "Scoped to hooks/rust/tdq-dispatch/src/storage.rs, scripts/tdq_verify.py, hooks/rust/tdq-dispatch/src/events/pre_tool_use/guards.rs.",
+        "why_it_exists": "Isolates Scope Classifier & PreToolUse Guard boundary (dependencies: state_cmd/gates.rs, team_cmd/worktree.rs, archify_status.rs).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: state_cmd/gates.rs, team_cmd/worktree.rs, archify_status.rs"
+        ],
+        "outputs": [
+          "Planned implementation for Scope Classifier & PreToolUse Guard"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/storage.rs",
+          "line": 1,
+          "end_line": 4005
+        },
+        {
+          "path": "scripts/tdq_verify.py",
+          "line": 1,
+          "end_line": 1851
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/guards.rs",
+          "line": 1,
+          "end_line": 2232
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-state-gates-schema-warning-stream": {
+      "node_id": "mod-state-gates-schema-warning-stream",
+      "title": "State Gates, Schema & Warning Stream",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Xuất cảnh báo không chặn 9 khóa ra docs/tdq/artifacts/<slug>/scope-warnings.jsonl (giữ state schema v6), parity format_plan_tick_progress_note, hợp nhất tối đa 10 tệp phi-Hub của QC vòng N và đối soát 4 điều kiện cổng report kể cả thiếu .git.",
+        "what_goes_where": "Scoped to hooks/rust/tdq-dispatch/src/cli/state_cmd/gates.rs, hooks/rust/tdq-dispatch/src/cli/state_cmd/schema.rs, scripts/tdq_state_gates.py.",
+        "why_it_exists": "Isolates State Gates, Schema & Warning Stream boundary (dependencies: storage.rs, lifecycle.rs).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: storage.rs, lifecycle.rs"
+        ],
+        "outputs": [
+          "Planned implementation for State Gates, Schema & Warning Stream"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd/gates.rs",
+          "line": 1,
+          "end_line": 1240
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd/schema.rs",
+          "line": 1,
+          "end_line": 1199
+        },
+        {
+          "path": "scripts/tdq_state_gates.py",
+          "line": 1,
+          "end_line": 1330
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-isolated-hub-backup-rollback": {
+      "node_id": "mod-isolated-hub-backup-rollback",
+      "title": "Isolated Hub Backup & Rollback",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Bổ sung CLI tdq state lech hub-backup trên GIT_INDEX_FILE tạm 0700 (hỗ trợ tệp mới và quyền 100755/100644), mở rộng lech add và hoàn tác 1 tệp lech bac kèm xóa receipt chuẩn và hạ pha về implement.",
+        "what_goes_where": "Scoped to hooks/rust/tdq-dispatch/src/cli/state_cmd/lifecycle.rs, scripts/tdq_state_lifecycle.py, schema.rs.",
+        "why_it_exists": "Isolates Isolated Hub Backup & Rollback boundary (dependencies: schema.rs, storage.rs, tiến trình git).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: schema.rs, storage.rs, tiến trình git"
+        ],
+        "outputs": [
+          "Planned implementation for Isolated Hub Backup & Rollback"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd/lifecycle.rs",
+          "line": 1,
+          "end_line": 989
+        },
+        {
+          "path": "scripts/tdq_state_lifecycle.py",
+          "line": 1,
+          "end_line": 1399
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-plan-dry-validator-waiver-verify": {
+      "node_id": "mod-plan-dry-validator-waiver-verify",
+      "title": "Plan Dry-Validator & Waiver Verify",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Bổ sung tiền kiểm khô Test: ở plan --check-all (split_safe_and_subcommands, cờ Python -B/-X, --files không rỗng, sàn R14), nhận tệp gốc ở Chạm:, niêm phong fallback_cmd_sha256 ở approve plan và ghi fallback_receipt vào spec-ledger qua --waiver (chuẩn K-2).",
+        "what_goes_where": "Scoped to hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs, hooks/rust/tdq-dispatch/src/cli/verify_cmd.rs, hooks/rust/tdq-dispatch/src/cli/state_cmd/approve.rs.",
+        "why_it_exists": "Isolates Plan Dry-Validator & Waiver Verify boundary (dependencies: storage.rs, gates.rs).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: storage.rs, gates.rs"
+        ],
+        "outputs": [
+          "Planned implementation for Plan Dry-Validator & Waiver Verify"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
+          "line": 1,
+          "end_line": 4321
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/verify_cmd.rs",
+          "line": 1,
+          "end_line": 1304
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd/approve.rs",
+          "line": 1,
+          "end_line": 1067
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-parity-suites-mirrors-multi-os-packaging": {
+      "node_id": "mod-parity-suites-mirrors-multi-os-packaging",
+      "title": "Parity Suites, Mirrors & Multi-OS Packaging",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Markdown",
+        "JSON",
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Bổ sung bộ test parity/anti-spoofing Rust & Python, cập nhật 1 quy tắc báo tiến độ trực tiếp trong build-quality.md (<= 3,500 token, i18n sạch), đồng bộ mirror/Master Registry Archify, dựng đủ 4/4 nhị phân Rust và chạy kiểm chứng thực địa đa máy trước khi dừng ở nhánh feat/.",
+        "what_goes_where": "Scoped to tests/, hooks/rust/tdq-dispatch/src/cli/state_cmd/tests.rs, hooks/rust/tdq-dispatch/src/events/pre_tool_use/tests.rs.",
+        "why_it_exists": "Isolates Parity Suites, Mirrors & Multi-OS Packaging boundary (dependencies: Toàn bộ module trên & nút Tailscale Linux/Windows).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: Toàn bộ module trên & nút Tailscale Linux/Windows"
+        ],
+        "outputs": [
+          "Planned implementation for Parity Suites, Mirrors & Multi-OS Packaging"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd/tests.rs",
+          "line": 1,
+          "end_line": 559
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/tests.rs",
+          "line": 1,
+          "end_line": 3636
+        },
+        {
+          "path": "skills/tdq-deep/references/build-quality.md",
+          "line": 1,
+          "end_line": 85
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    }
+  }
+}

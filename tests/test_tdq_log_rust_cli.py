@@ -281,3 +281,89 @@ def test_tdq_lint_r19_and_bench_tdq_log_modes(isolated_tdq_env: tuple[Path, Path
             )
             if exp_out:
                 assert exp_out in enabled.stdout, f"{label} mode={mode} stdout missing {exp_out!r}"
+
+
+def test_sdd2_2lane_cli_and_progress_tdq_log_modes(isolated_tdq_env: tuple[Path, Path], tmp_path: Path) -> None:
+    """T4.1: TDQ_LOG=0 silences stderr (0 B) and TDQ_LOG=1 emits ISO-8601 for all SDD2 2-lane paths."""
+    tdq_bin, _ = isolated_tdq_env
+    proj = tmp_path / "sdd2_log"
+    for d in ("src", "scripts", "plugins/tdq-workflow-agy/scripts", "docs/tdq/spec", "docs/tdq/plan", "docs/tdq/brief"):
+        (proj / d).mkdir(parents=True, exist_ok=True)
+    for cmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@local"], ["git", "config", "user.name", "t"]):
+        subprocess.run(cmd, cwd=proj, check=True)
+    (proj / "src" / "a.py").write_text("def compute(val: int) -> int:\n    return val + 1\n", encoding="utf-8")
+    (proj / "src" / "b.py").write_text("def guard(val: int) -> bool:\n    return val > 0\n", encoding="utf-8")
+    (proj / "plugins" / "tdq-workflow-agy" / "scripts" / "m.py").write_text("def helper() -> int:\n    return 1\n", encoding="utf-8")
+    (proj / "scripts" / "tdq_verify.py").write_text("print('orig')\n", encoding="utf-8")
+    subprocess.run(["git", "add", "src/a.py", "scripts/tdq_verify.py"], cwd=proj, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=proj, check=True)
+
+    import sys as _sys
+    _sys.path.insert(0, str(ROOT / "tests"))
+    import test_sdd2_p1_ledger as p1_led  # noqa: E402
+    slug = "2026-12-15-2250-log2lane"
+    spec_rel, plan_rel = f"docs/tdq/spec/{slug}.md", f"docs/tdq/plan/{slug}.md"
+    (proj / f"docs/tdq/brief/{slug}.md").write_text(
+        f"# BRIEF - {slug}\n<!-- interview-skip: deterministic — full spec and plan pinned in log check -->\n"
+        "## Original Request\n- Build a.py.\n### Settled Scope\n- Touch src/a.py.\n"
+        "### Assumptions & Traps\n- A1: deterministic\n- T2: log check\n", encoding="utf-8",
+    )
+    (proj / spec_rel).write_text(p1_led._valid_sdd2_spec(slug), encoding="utf-8")
+    plan_txt = p1_led._valid_sdd2_plan(
+        slug,
+        test_t1='python3 -c "import sys; sys.exit(1)"',
+        test_t2='python3 -c "print(2)"',
+        dod_q1='python3 -c "print(3)"',
+    ).replace("  - Req: `§1c#M1, §1c#M3`", "  - Dự phòng: `python3 -c \"print('fb')\"`\n  - Req: `§1c#M1, §1c#M3`")
+    (proj / plan_rel).write_text(plan_txt, encoding="utf-8")
+    assert _run_tdq(tdq_bin, proj, ["state", "init", slug, "full", "--lang", "en", "--bo-qua-lsp", "t"], "0").returncode == 0
+    assert _run_tdq(tdq_bin, proj, ["state", "set", f"brief_file=docs/tdq/brief/{slug}.md", "phase=spec", "--no-ask-reason", "deterministic"], "0").returncode == 0
+    assert _run_tdq(tdq_bin, proj, ["state", "set", f"spec_file={spec_rel}"], "0").returncode == 0
+    assert _run_tdq(tdq_bin, proj, ["state", "approve", "spec", "--by", "u", "--bo-qua-archify", "u"], "0").returncode == 0
+    assert _run_tdq(tdq_bin, proj, ["state", "set", f"plan_file={plan_rel}", "phase=plan"], "0").returncode == 0
+    assert _run_tdq(tdq_bin, proj, ["state", "approve", "plan", "--mode", "main", "--by", "u"], "0").returncode == 0
+    assert _run_tdq(tdq_bin, proj, ["state", "lech", "add", "--kind", "metric", "--q", "Q1", "--nguong", "1", "--do", "2", "--chon", "1.5", "--ledger-id", "M1", "--waiver-kind", "threshold_delta", "--ly-do", "env"], "0").returncode == 0
+    assert _run_tdq(tdq_bin, proj, ["state", "lech", "duyet", "1", "--by", "u"], "0").returncode == 0
+
+    for mode in ("0", "1"):
+        p_chk = _run_tdq(tdq_bin, proj, ["plan", "--check-all", plan_rel, "--from-spec", spec_rel, "--root", str(proj)], mode)
+        assert p_chk.returncode == 0, p_chk.stderr
+        p_vf = _run_tdq(tdq_bin, proj, ["verify", "M1", "--waiver", "1", "--no-cache", "--json"], mode)
+        assert p_vf.returncode == 0 and json.loads(p_vf.stdout)["ok"] is True, p_vf.stderr + p_vf.stdout
+        if mode == "0":
+            assert p_chk.stderr == "" and p_vf.stderr == ""
+        else:
+            assert ISO_PREFIX_RE.search(p_chk.stderr) and ISO_PREFIX_RE.search(p_vf.stderr)
+
+    # hub-backup & lech bac TDQ_LOG=0 vs 1 (fresh items so override warning does not fire)
+    hb0 = _run_tdq(tdq_bin, proj, ["state", "lech", "hub-backup", "--file", "scripts/tdq_verify.py", "--reason", "m0", "--json"], "0")
+    hb_item = json.loads(hb0.stdout)
+    assert hb0.returncode == 0 and hb0.stderr == "" and hb_item["kind"] == "hub_scope", hb0.stderr + hb0.stdout
+    bac0 = _run_tdq(tdq_bin, proj, ["state", "lech", "bac", str(hb_item["id"]), "--by", "r0", "--json"], "0")
+    assert bac0.returncode == 0 and bac0.stderr == "" and json.loads(bac0.stdout)["trang_thai"] == "bac"
+    hb1 = _run_tdq(tdq_bin, proj, ["state", "lech", "hub-backup", "--file", "scripts/tdq_state.py", "--reason", "m1", "--json"], "1")
+    hb1_item = json.loads(hb1.stdout)
+    assert hb1.returncode == 0 and (hb1.stderr == "" or ISO_PREFIX_RE.search(hb1.stderr)) and hb1_item["kind"] == "hub_scope"
+    bac1 = _run_tdq(tdq_bin, proj, ["state", "lech", "bac", str(hb1_item["id"]), "--by", "r1", "--json"], "1")
+    assert bac1.returncode == 0 and ISO_PREFIX_RE.search(bac1.stderr) and json.loads(bac1.stdout)["trang_thai"] == "bac"
+    # Re-deciding an already decided deviation stays silent under TDQ_LOG=0 and ISO-prefixed with "overriding" under TDQ_LOG=1
+    re0 = _run_tdq(tdq_bin, proj, ["state", "lech", "duyet", str(hb_item["id"]), "--by", "re0", "--json"], "0")
+    assert re0.returncode == 0 and re0.stderr == "", re0.stderr
+    re1 = _run_tdq(tdq_bin, proj, ["state", "lech", "duyet", str(hb1_item["id"]), "--by", "re1", "--json"], "1")
+    assert re1.returncode == 0 and ISO_PREFIX_RE.search(re1.stderr) and "overriding" in re1.stderr, re1.stderr
+
+    # [TDQ:PROGRESS] injectSteps emits cleanly in stdout JSON with 0 B stderr under TDQ_LOG=0
+    proposed = plan_txt.replace("- [ ] **T1.1**", "- [x] **T1.1**")
+    hook_in = json.dumps({"conversationId": "c-log", "toolName": "edit_file", "toolInput": {"Path": plan_rel, "Target": "- [ ] **T1.1**", "Replacement": "- [x] **T1.1**"}})
+    assert "- [x] **T1.1**" in proposed
+    for mode in ("0", "1"):
+        env = {**os.environ, "TDQ_LOG": mode, "TDQ_PROJECT_DIR": str(proj), "TDQ_KHOI_TAO_NEN": "0"}
+        hk = subprocess.run([str(_resolve_rust_binary()), "PreToolUse", "--edit-guard"], input=hook_in, cwd=proj, capture_output=True, text=True, encoding="utf-8", env=env)
+        assert hk.returncode == 0, hk.stderr
+        dec = json.loads(hk.stdout)
+        assert dec["decision"] == "allow"
+        assert any("[TDQ:PROGRESS]" in json.dumps(step) for step in dec.get("injectSteps") or ()), dec
+        if mode == "0":
+            assert hk.stderr == "", hk.stderr
+        else:
+            assert hk.stderr == "" or ISO_PREFIX_RE.search(hk.stderr), hk.stderr

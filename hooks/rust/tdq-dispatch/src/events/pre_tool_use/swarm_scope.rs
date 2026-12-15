@@ -451,6 +451,12 @@ pub(super) fn is_protected_state_norm(norm_low: &str) -> bool {
         || norm_low.ends_with("/docs/tdq/.tdq-runtime")
         || norm_low.starts_with("docs/tdq/.tdq-runtime/")
         || norm_low.contains("/docs/tdq/.tdq-runtime/")
+        || norm_low == ".git"
+        || norm_low.starts_with(".git/")
+        || norm_low.ends_with("/.git")
+        || norm_low.contains("/.git/")
+        || crate::storage::is_scope_warnings_rel(norm_low)
+        || (norm_low.contains("/docs/tdq/artifacts/") && norm_low.ends_with("/scope-warnings.jsonl"))
 }
 
 pub(super) fn is_state_target_in_ws_or_state(

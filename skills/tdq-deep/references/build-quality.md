@@ -9,6 +9,7 @@
 - Rust `Stop --deep-only` enforces continuation up to `streak <= 2` across `implement` and `qc` (including `- [ ] Q...` DoD boxes).
 - **Plan Pre-Approved Protected Ops:** Declare `git:worktree-clean`, `git:worktree-reset`, or `mcp:<server>` (`mcp:<server>::<tool>`) upfront in Plan `## Quyền lệnh bảo vệ` <!-- i18n-allow --> so `implement -> qc` runs uninterrupted. Approval binds to the active request, `implement|qc` phases, and `ops_section_sha256` (auto-expires at `report`; editing the ops section revokes the grant fail-closed).
 - Tick tasks live: `[ ]` -> `[~]` (only 1 leader task `[~]` at once, before editing) -> red test -> code -> green -> `[x]` immediately. Never batch ticks (`ANTI-4`).
+- Report live progress pulse on every plan tick or task split (`[TDQ:PROGRESS]`): state exact `done/total` tasks, newly split/added tasks (if any), and remaining tasks in 1 concise line to chat.
 
 ### The 4 Closed `pause --loai` Kinds (Sole Legal Mid-Run Stops)
 

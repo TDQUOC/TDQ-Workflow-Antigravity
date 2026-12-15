@@ -1,19 +1,19 @@
 # TDQ STATE (generated — do not hand-edit)
-Updated: 2026-12-15T23:33:58+07:00 · Project: /Users/tdq/Documents/TDQ-Workflow-Antigravity · schema 6
+Updated: 2026-12-16T04:55:26+07:00 · Project: /Users/tdq/Documents/TDQ-Workflow-Antigravity · schema 6
 
 | Field | Value |
 |---|---|
-| Request | 2026-12-15-2216-lech-spec-noise-rca |
-| Work kind | investigate |
+| Request | 2026-12-15-2334-sdd2-2lane-lech-governance |
+| Work kind | build |
 | Lane | full |
 | Phase | idle |
-| Spec | docs/tdq/spec/2026-12-15-2216-lech-spec-noise-rca.md — ✔ approved |
-| Plan | docs/tdq/plan/2026-12-15-2216-lech-spec-noise-rca.md — ✔ approved |
+| Spec | docs/tdq/spec/2026-12-15-2334-sdd2-2lane-lech-governance.md — ✔ approved |
+| Plan | docs/tdq/plan/2026-12-15-2334-sdd2-2lane-lech-governance.md — ✔ approved |
 | Quick approval | (not applicable) |
 | Doc language | vi |
 | Lean level | full |
 | QC level | ultra |
-| Run mode | subagent |
+| Run mode | main |
 
 ## Where we are
 Finished, or no request opened yet. Forbidden: Overwriting an unfinished request without asking the user.

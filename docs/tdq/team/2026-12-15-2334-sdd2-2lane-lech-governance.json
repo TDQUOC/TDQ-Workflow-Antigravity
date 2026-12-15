@@ -1,0 +1,118 @@
+{
+  "plan_assignment_sha": "7d593af03e2f025165d9c1f2f69e288df64ebd072ae34b622a7281f7d8548724",
+  "plan_file": "docs/tdq/plan/2026-12-15-2334-sdd2-2lane-lech-governance.md",
+  "plan_sha": "f069ec276782a4eacaf7e3adf2c274d2ea4ef8066b24c10ef6e28c097274291d",
+  "projection_mode": "explicit",
+  "projection_version": "v1",
+  "slug": "2026-12-15-2334-sdd2-2lane-lech-governance",
+  "tasks": {
+    "T1.1": {
+      "dot": 1,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/storage.rs",
+        "scripts/tdq_verify.py",
+        "tests/test_sdd2_p1_ledger.py"
+      ]
+    },
+    "T1.2": {
+      "dot": 2,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use/guards.rs",
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use/swarm_scope.rs",
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use/v2_policy.rs",
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use/tests.rs"
+      ]
+    },
+    "T2.1": {
+      "dot": 2,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/state_cmd/gates.rs",
+        "hooks/rust/tdq-dispatch/src/cli/state_cmd/schema.rs",
+        "scripts/tdq_state_gates.py",
+        "scripts/tdq_state_io.py",
+        "scripts/tdq_state_render.py",
+        "tests/test_state_plan_v2_gate.py",
+        "tests/test_plan_tick.py"
+      ]
+    },
+    "T2.2": {
+      "dot": 3,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/state_cmd/lifecycle.rs",
+        "hooks/rust/tdq-dispatch/src/cli/state_cmd/tests.rs",
+        "scripts/tdq_state_lifecycle.py",
+        "tests/test_rust_dispatch_parity.py"
+      ]
+    },
+    "T2.3": {
+      "dot": 3,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
+        "hooks/rust/tdq-dispatch/src/cli/verify_cmd.rs",
+        "hooks/rust/tdq-dispatch/src/cli/state_cmd/approve.rs",
+        "scripts/tdq_plan_scaffold.py",
+        "tests/test_sdd2_p0_guards.py"
+      ]
+    },
+    "T3.1": {
+      "dot": 4,
+      "ly_do": "mcp",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "skills/tdq-deep/references/build-quality.md",
+        "plugins/tdq-workflow-agy/skills/tdq-deep/references/build-quality.md",
+        "docs/tdq/token-budget.json",
+        "scripts/defaults/token-budget.json",
+        "plugins/tdq-workflow-agy/scripts/defaults/token-budget.json",
+        "plugins/tdq-workflow-agy/scripts/tdq_verify.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_state_gates.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_state_io.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_state_lifecycle.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_state_render.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_plan_scaffold.py",
+        "tests/test_plugin_scripts_parity.py",
+        "tests/test_token_budget_lock.py"
+      ]
+    },
+    "T3.2": {
+      "dot": 5,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "bin/tdq-dispatch.exe",
+        "bin/bin-versions.json",
+        "tools/build_agy_plugin.py",
+        "tests/test_tdq_simulate_verify.py"
+      ]
+    },
+    "T4.1": {
+      "dot": 6,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "tests/test_tdq_log_rust_cli.py",
+        "tests/test_tdq_log_v2.py"
+      ]
+    },
+    "T4.2": {
+      "dot": 7,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "tests/test_core_behavior_recovery.py",
+        "tests/test_rust_parity_team.py"
+      ]
+    }
+  }
+}

@@ -579,6 +579,7 @@ fn segment_mutates_protected_tdq(seg: &str) -> bool {
         || low.contains("docs/tdq/mcp-policy.json")
         || low.contains("docs/tdq/memory")
         || low.contains(".gemini/tdq-memory")
+        || low.contains("scope-warnings.jsonl")
         || low.contains("project-memory.json")
         || low.contains("user-profile.json");
     if !targets_protected {

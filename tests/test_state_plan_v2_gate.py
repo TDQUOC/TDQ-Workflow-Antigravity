@@ -585,6 +585,125 @@ class TestReportLedgerConeAndSpe6Gate(unittest.TestCase):
         self.assertIn("fail-closed", err_corrupt.lower())
         self.assertNotRegex(err_corrupt, r"\[\d{4}-\d{2}-\d{2}T")
 
+    def test_2lane_scope_warnings_jsonl_hub_block_and_4guard_waiver_report_gate(self):
+        import json
+        import tdq_state_gates
+        import tdq_verify
+
+        # 1. Clean .log + undeclared tests/*.py emit 9-key scope-warnings.jsonl without blocking phase=qc, schema_version=6
+        slug, lpath = self._seed_ledger_workspace()
+        Path = __import__("pathlib").Path
+        Path(self.cwd, "docs", "tdq", "logs").mkdir(parents=True, exist_ok=True)
+        Path(self.cwd, "docs", "tdq", "logs", "qc.log").write_text("INFO qc ok\n", encoding="utf-8")
+        Path(self.cwd, "tests").mkdir(exist_ok=True)
+        Path(self.cwd, "tests", "test_extra.py").write_text("assert True\n", encoding="utf-8")
+        snap = tdq_verify.capture_worktree_diff_snapshot(self.cwd)
+        head, g0 = snap["git_head"], snap["global_diff_sha256"]
+        ledger = json.loads(open(lpath, encoding="utf-8").read())
+        for e in ledger["entries"]:
+            e["receipt"] = {"exit": 0, "output_sha256": "ok", "git_head": head, "worktree_diff_sha256": g0}
+        open(lpath, "w", encoding="utf-8").write(json.dumps(ledger, indent=2))
+        rc_qc, _, err_qc = self._run_py_state("set", "phase=qc")
+        self.assertEqual(rc_qc, 0, err_qc)
+        warn_file = Path(self.cwd, "docs", "tdq", "artifacts", slug, "scope-warnings.jsonl")
+        self.assertTrue(warn_file.is_file(), "expected scope-warnings.jsonl written")
+        rec0 = json.loads(warn_file.read_text(encoding="utf-8").splitlines()[0])
+        self.assertEqual(
+            set(rec0.keys()),
+            {"ts", "phase", "req_id", "tier", "subrule", "path", "rule_id", "blocking", "message"},
+        )
+        self.assertFalse(rec0["blocking"])
+        st_now = json.loads(Path(self.cwd, "docs", "tdq", "state.json").read_text(encoding="utf-8"))
+        self.assertEqual(st_now["schema_version"], 6)
+
+        # 2. Undeclared CORE_HUB_FILES edit blocks with hub-backup hint
+        Path(self.cwd, "scripts").mkdir(exist_ok=True)
+        Path(self.cwd, "scripts", "tdq_verify.py").write_text("# hub touch\n", encoding="utf-8")
+        rc_hub, _, err_hub = self._run_py_state("set", "phase=report")
+        self.assertEqual(rc_hub, 1)
+        self.assertIn("hub-backup", err_hub)
+
+        # 3. 4-guard check_report_ledger_gate handles non-git snap=None and rejects wrong waiver_kind
+        import tempfile
+        with tempfile.TemporaryDirectory() as ng:
+            slug = "2026-12-15-9991-nongit"
+            plan_rel = f"docs/tdq/plan/{slug}.md"
+            Path(ng, "docs/tdq/plan").mkdir(parents=True)
+            plan_txt = "- [x] **T1.1** A — Test: `pytest tests/a.py`\n  - Req: M1\n  - Chạm: `src/a.py`\n  - Dự phòng: `pytest tests/fb.py`\n"
+            Path(ng, plan_rel).write_text(plan_txt, encoding="utf-8")
+            Path(ng, "src").mkdir(exist_ok=True)
+            Path(ng, "src/a.py").write_text("x=1\n", encoding="utf-8")
+            import tdq_state_gates as gmod
+            psha = gmod.canonical_plan_sha256(ng + "/" + plan_rel)
+            _, csha = tdq_verify.mint_spec_ledger(ng, slug, plan_rel, psha)
+            lp = tdq_verify.spec_ledger_path(ng, slug)
+            lg = json.loads(lp.read_text(encoding="utf-8"))
+            fb_sha = lg["entries"][0]["fallback_cmd_sha256"]
+            lg["entries"][0]["fallback_receipt"] = {
+                "exit": 0, "output_sha256": "aaa", "cmd_sha256": fb_sha, "waiver_id": 1, "git_head": "",
+            }
+            lp.write_text(json.dumps(lg, indent=2), encoding="utf-8")
+            st_ng = {
+                "schema_version": 6, "active_request": slug, "lane": "full", "work_kind": "build",
+                "plan_approved": True, "plan_file": plan_rel, "plan_sha256": psha,
+                "plan_descriptor": {"spec_ledger_sha256": csha},
+                "lech_spec": [{"id": 1, "kind": "metric", "q": "M1", "ledger_entry_id": "M1", "waiver_kind": "threshold_delta", "trang_thai": "duyet"}],
+            }
+            tdq_state_gates._check_report_ledger_gate(ng, st_ng)
+            # Wrong waiver_kind hub_scope must be rejected
+            st_ng["lech_spec"][0]["waiver_kind"] = "hub_scope"
+            with self.assertRaises(SystemExit):
+                tdq_state_gates._check_report_ledger_gate(ng, st_ng)
+
+    def test_qc21_asterisk_bullet_and_null_waiver_rejected(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        import tdq_state_gates
+        import tdq_state_render
+        import tdq_verify
+
+        plan_txt = "* [x] **T1.1** A — Test: `pytest tests/a.py`\n  - Req: M1\n  - Chạm: `src/a.py`\n  - Dự phòng: `pytest tests/fb.py`\n\n## Definition of Done\n* [ ] Q1 DoD check\n"
+        plan_ticked = "* [x] **T1.1** A — Test: `pytest tests/a.py`\n  - Req: M1\n  - Chạm: `src/a.py`\n  - Dự phòng: `pytest tests/fb.py`\n\n## Definition of Done\n* [x] Q1 DoD check\n"
+        self.assertEqual(tdq_state_gates.canonical_plan_sha256_text(plan_txt), tdq_state_gates.canonical_plan_sha256_text(plan_ticked))
+        self.assertEqual(tdq_state_render._count_plan_tasks(plan_txt), (1, 1, 0, []))
+        self.assertIn("1/1", tdq_state_render.format_plan_tick_progress_note(plan_txt.replace("* [x] **T1.1**", "* [ ] **T1.1**"), plan_txt, "vi") or "")
+
+        with tempfile.TemporaryDirectory() as ng:
+            slug = "2026-12-15-9990-qc21null"
+            plan_rel = f"docs/tdq/plan/{slug}.md"
+            Path(ng, "docs/tdq/plan").mkdir(parents=True)
+            Path(ng, plan_rel).write_text(plan_txt, encoding="utf-8")
+            Path(ng, "src").mkdir(exist_ok=True)
+            Path(ng, "src/a.py").write_text("x=1\n", encoding="utf-8")
+            psha = tdq_state_gates.canonical_plan_sha256(ng + "/" + plan_rel)
+            _, csha = tdq_verify.mint_spec_ledger(ng, slug, plan_rel, psha)
+            lp = tdq_verify.spec_ledger_path(ng, slug)
+            lg = json.loads(lp.read_text(encoding="utf-8"))
+            fb_sha = lg["entries"][0]["fallback_cmd_sha256"]
+            lg["entries"][0]["fallback_receipt"] = {"exit": 0, "output_sha256": "aaa", "cmd_sha256": fb_sha, "waiver_id": None, "git_head": ""}
+            lp.write_text(json.dumps(lg, indent=2), encoding="utf-8")
+            st_ng = {
+                "schema_version": 6, "active_request": slug, "lane": "full", "work_kind": "build",
+                "plan_approved": True, "plan_file": plan_rel, "plan_sha256": psha,
+                "plan_descriptor": {"spec_ledger_sha256": csha},
+                "lech_spec": [{"id": None, "kind": "metric", "q": "M1", "ledger_entry_id": "M1", "waiver_kind": "threshold_delta", "trang_thai": "duyet"}],
+            }
+            Path(ng, "docs/tdq/state.json").write_text(json.dumps(st_ng), encoding="utf-8")
+            Path(ng, plan_rel).write_text(plan_ticked, encoding="utf-8")
+            dod_st = tdq_state_render.dod_tick_state(ng)
+            self.assertEqual((dod_st["total"], dod_st["done"], dod_st["all_done"]), (1, 1, True))
+            with self.assertRaises(SystemExit):
+                tdq_state_gates._check_report_ledger_gate(ng, st_ng)
+            self.assertIsNone(tdq_verify._find_approved_waiver_id(Path(ng), "M1", "None")[0])
+            self.assertIsNone(tdq_verify._find_approved_waiver_id(Path(ng), "M1", "")[0])
+            for bad_id, s_id in (([], "[]"), ({}, "{}"), (1.5, "1.5"), (True, "True"), (None, "None")):
+                self.assertFalse(tdq_state_gates._waiver_ids_match(bad_id, s_id))
+                self.assertFalse(tdq_state_gates._waiver_ids_match(bad_id, bad_id))
+                entry_bad = dict(lg["entries"][0], fallback_receipt={"exit": 0, "output_sha256": "a", "cmd_sha256": fb_sha, "waiver_id": bad_id, "git_head": ""})
+                self.assertFalse(tdq_verify._is_waiver_receipt_fresh(entry_bad, fb_sha, s_id, False, "none", False, "", False, ""))
+            self.assertTrue(tdq_state_gates._waiver_ids_match(1, "1"))
+
 
 if __name__ == "__main__":
     unittest.main()
