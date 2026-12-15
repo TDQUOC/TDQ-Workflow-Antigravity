@@ -1453,6 +1453,39 @@ class XdistAutoFallbackAndVenvTests(RepoTam):
         self.assertEqual(os.path.abspath(resolved), os.path.abspath(venv_py))
         self.assertTrue(has_pytest)
 
+    def test_existing_symlink_venv_python_reused_when_realpath_matches_sys_executable(self):
+        lam_repo_vung_cham(self.goc)
+        ghi(self.goc, "tests/test_b.py", TEST_DAT)
+        base_exe = os.path.realpath(sys.executable)
+        venv_root = os.path.join(self.goc, ".venv")
+        if os.name == "nt":
+            venv_py = os.path.join(venv_root, "Scripts", "python.exe")
+            site_dir = os.path.join(venv_root, "Lib", "site-packages")
+        else:
+            venv_py = os.path.join(venv_root, "bin", "python")
+            site_dir = os.path.join(
+                venv_root, "lib", f"python{sys.version_info.major}.{sys.version_info.minor}", "site-packages",
+            )
+        os.makedirs(os.path.dirname(venv_py), exist_ok=True)
+        try:
+            os.symlink(base_exe, venv_py)
+        except OSError as exc:
+            self.skipTest(f"symlink unsupported in test env: {exc}")
+        ghi(venv_root, "pyvenv.cfg", (
+            f"home = {os.path.dirname(base_exe)}\n"
+            "include-system-site-packages = false\n"
+        ))
+        os.makedirs(os.path.join(site_dir, "pytest"), exist_ok=True)
+        with open(os.path.join(site_dir, "pytest", "__init__.py"), "w", encoding="utf-8") as fh:
+            fh.write("")
+        tdq_test._VENV_PROBE_CACHE.clear()
+        with mock.patch.object(tdq_test.importlib.util, "find_spec", return_value=None):
+            candidates = list(tdq_test._venv_python_candidates(self.goc))
+            resolved, has_pytest, _ = tdq_test._resolve_pytest_env(self.goc)
+        self.assertIn(os.path.abspath(venv_py), [os.path.abspath(c) for c in candidates])
+        self.assertEqual(os.path.abspath(resolved), os.path.abspath(venv_py))
+        self.assertTrue(has_pytest)
+
 
 if __name__ == "__main__":
     unittest.main()

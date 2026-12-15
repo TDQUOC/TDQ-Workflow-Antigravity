@@ -1012,6 +1012,64 @@ class TestVerifyPerfDedupConeAndSpe6(unittest.TestCase):
             stripped["entries"][0].pop("related_tests", None)
             self.assertIsNotNone(tdq_verify.verify_ledger_against_state_and_plan(root, st_ok, stripped))
 
+    def test_verify_non_readonly_chain_runs_downstream_steps_rust_and_python(self):
+        for label, runner in (("rust", _runner_rust), ("python", _runner_py)):
+            with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as hit_dir:
+                hits_log = Path(hit_dir) / "hits.log"
+                _seed_sdd2_workspace(tmp)
+                plan_rel = f"docs/tdq/plan/{SDD2_SLUG}.md"
+                cmd_m1 = (
+                    f"python3 -c \"open(r'{hits_log}', 'a').write('M1_0\\n')\" && "
+                    f"python3 -c \"open(r'{hits_log}', 'a').write('M1_1\\n')\" && echo M1_2"
+                )
+                cmd_m2 = (
+                    f"python3 -c \"open(r'{hits_log}', 'a').write('M2_0\\n')\" && "
+                    f"python3 -m unittest --help && "
+                    f"python3 -c \"open(r'{hits_log}', 'a').write('M2_2\\n')\""
+                )
+                cmd_q1 = f"python3 -c \"open(r'{hits_log}', 'a').write('Q1_0\\n')\" && echo Q1_1"
+                _write(tmp, plan_rel, _valid_sdd2_plan(SDD2_SLUG, test_t1=cmd_m1, test_t2=cmd_m2, dod_q1=cmd_q1))
+                _git_run(tmp, "init", "-b", "main")
+                _git_run(tmp, "config", "user.email", "t@example.com")
+                _git_run(tmp, "config", "user.name", "Test")
+                _git_run(tmp, "add", "-A")
+                _git_run(tmp, "commit", "-m", "base")
+                _approve_sdd2(runner, tmp)
+                ledger_rel = f"docs/tdq/.tdq-runtime/spec-ledger-{SDD2_SLUG}.json"
+
+                r_par = runner("verify", tmp, "--all", "--json", "--cwd", tmp)
+                self.assertEqual(r_par.returncode, 0, f"{label} parallel: {r_par.stderr} {r_par.stdout}")
+                self.assertEqual(
+                    set(hits_log.read_text(encoding="utf-8").splitlines()),
+                    {"M1_0", "M1_1", "M2_0", "M2_2", "Q1_0"},
+                    label,
+                )
+                ledger_par = _read_json(tmp, ledger_rel)
+                self.assertTrue(all(e["receipt"] and e["receipt"]["exit"] == 0 for e in ledger_par["entries"]), label)
+
+                hits_log.write_text("", encoding="utf-8")
+                r_ser = runner("verify", tmp, "--all", "--no-cache", "--serial", "--json", "--cwd", tmp)
+                self.assertEqual(r_ser.returncode, 0, f"{label} serial: {r_ser.stderr} {r_ser.stdout}")
+                self.assertEqual(
+                    set(hits_log.read_text(encoding="utf-8").splitlines()),
+                    {"M1_0", "M1_1", "M2_0", "M2_2", "Q1_0"},
+                    label,
+                )
+
+                # Failing non-readonly step 0 must short-circuit step 1 and leave receipt unset.
+                bad_cmd = (
+                    "python3 -c \"import sys; sys.exit(1)\" && "
+                    f"python3 -c \"open(r'{hits_log}', 'a').write('SHOULD_NOT_RUN\\n')\""
+                )
+                _write(tmp, plan_rel, _valid_sdd2_plan(SDD2_SLUG, test_t1=bad_cmd, test_t2=cmd_m2, dod_q1=cmd_q1))
+                _approve_sdd2(runner, tmp)
+                hits_log.write_text("", encoding="utf-8")
+                r_fail = runner("verify", tmp, "M1", "--json", "--cwd", tmp)
+                self.assertEqual(r_fail.returncode, 1, label)
+                self.assertNotIn("SHOULD_NOT_RUN", hits_log.read_text(encoding="utf-8"), label)
+                bad_ledger = _read_json(tmp, ledger_rel)
+                self.assertIsNone(next(e for e in bad_ledger["entries"] if e["id"] == "M1")["receipt"], label)
+
 
 if __name__ == "__main__":
     unittest.main()

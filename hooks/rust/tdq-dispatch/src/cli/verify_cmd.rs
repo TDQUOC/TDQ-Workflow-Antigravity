@@ -731,9 +731,6 @@ fn collect_ready_nodes(plans: &[PendingEntryPlan], nodes: &[DagNode]) -> (Vec<us
                     ser_ready.push(u);
                 }
             }
-            if !nodes[u].readonly {
-                break;
-            }
         }
     }
     let orphaned = (0..nodes.len())
@@ -1209,6 +1206,99 @@ mod tests {
         assert_eq!(run_verify_cmd(&["--all".into(), "--json".into()], &tmp), 1);
         let ledger = read_spec_ledger(&tmp, slug).unwrap();
         assert!(ledger.entries[0].receipt.is_none());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_verify_non_readonly_and_chain_does_not_orphan_following_steps() {
+        let tmp = std::env::temp_dir().join(format!("tdq_verify_nonro_chain_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq/plan")).unwrap();
+        let slug = "2026-12-15-0330-nrc";
+        let plan_rel = format!("docs/tdq/plan/{slug}.md");
+        fs::write(
+            tmp.join(&plan_rel),
+            concat!(
+                "- [x] **T1.1** nonro_then_ro\n",
+                "  - Req: M1\n",
+                "  - Chạm: `src/a.rs`\n",
+                "  - Test: `mkdir probe_m1_a && echo m1_ro_step`\n",
+                "- [x] **T1.2** nonro_then_nonro\n",
+                "  - Req: M2\n",
+                "  - Chạm: `src/b.rs`\n",
+                "  - Test: `mkdir probe_m2_a && mkdir probe_m2_b`\n",
+            ),
+        )
+        .unwrap();
+        let plan_sha = canonical_plan_sha256(&tmp.join(&plan_rel)).unwrap();
+        let (_lp, core_sha) = mint_spec_ledger(&tmp, slug, &plan_rel, &plan_sha).unwrap();
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            json!({
+                "schema_version": 6,
+                "active_request": slug,
+                "plan_approved": true,
+                "plan_file": plan_rel,
+                "plan_sha256": plan_sha,
+                "plan_descriptor": {"spec_ledger_sha256": core_sha}
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        assert_eq!(run_verify_cmd(&["--all".into(), "--json".into()], &tmp), 0);
+        assert!(tmp.join("probe_m1_a").is_dir());
+        assert!(tmp.join("probe_m2_a").is_dir());
+        assert!(tmp.join("probe_m2_b").is_dir());
+        let ledger = read_spec_ledger(&tmp, slug).unwrap();
+        assert_eq!(ledger.entries.len(), 2);
+        assert!(ledger.entries.iter().all(|e| e.receipt.as_ref().is_some_and(|r| r["exit"] == 0)));
+
+        // Re-verify --serial with --no-cache also runs every post-mutator step.
+        let _ = fs::remove_dir_all(tmp.join("probe_m1_a"));
+        let _ = fs::remove_dir_all(tmp.join("probe_m2_a"));
+        let _ = fs::remove_dir_all(tmp.join("probe_m2_b"));
+        assert_eq!(
+            run_verify_cmd(&["--all".into(), "--no-cache".into(), "--serial".into(), "--json".into()], &tmp),
+            0
+        );
+        assert!(tmp.join("probe_m1_a").is_dir());
+        assert!(tmp.join("probe_m2_a").is_dir());
+        assert!(tmp.join("probe_m2_b").is_dir());
+
+        // Short-circuit failure: when non-readonly step 0 fails, step 1 must NOT run and receipt stays None.
+        let fail_slug = "2026-12-15-0330-nrf";
+        let fail_plan_rel = format!("docs/tdq/plan/{fail_slug}.md");
+        fs::write(
+            tmp.join(&fail_plan_rel),
+            concat!(
+                "- [x] **T1.1** fail_first\n",
+                "  - Req: M1\n",
+                "  - Chạm: `src/a.rs`\n",
+                "  - Test: `rmdir missing_step0_dir && mkdir should_not_exist`\n",
+            ),
+        )
+        .unwrap();
+        let fail_sha = canonical_plan_sha256(&tmp.join(&fail_plan_rel)).unwrap();
+        let (_flp, fail_core) = mint_spec_ledger(&tmp, fail_slug, &fail_plan_rel, &fail_sha).unwrap();
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            json!({
+                "schema_version": 6,
+                "active_request": fail_slug,
+                "plan_approved": true,
+                "plan_file": fail_plan_rel,
+                "plan_sha256": fail_sha,
+                "plan_descriptor": {"spec_ledger_sha256": fail_core}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert_eq!(run_verify_cmd(&["--all".into(), "--json".into()], &tmp), 1);
+        assert!(!tmp.join("should_not_exist").exists());
+        let fail_ledger = read_spec_ledger(&tmp, fail_slug).unwrap();
+        assert!(fail_ledger.entries[0].receipt.is_none());
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

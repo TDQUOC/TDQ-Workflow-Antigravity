@@ -1085,7 +1085,6 @@ def _venv_python_candidates(repo):
     if active_venv:
         roots.append(Path(active_venv))
     current = os.path.abspath(sys.executable)
-    current_real = os.path.realpath(sys.executable)
     prefix_real = os.path.realpath(sys.prefix)
     seen = set()
     for root in roots:
@@ -1094,8 +1093,7 @@ def _venv_python_candidates(repo):
         for rel in rels:
             candidate = root.joinpath(*rel)
             key = os.path.abspath(candidate)
-            if (key != current and key not in seen and candidate.is_file()
-                    and os.path.realpath(candidate) != current_real):
+            if key != current and key not in seen and candidate.is_file():
                 seen.add(key)
                 yield str(candidate)
 

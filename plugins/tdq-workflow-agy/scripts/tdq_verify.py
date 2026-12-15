@@ -1615,8 +1615,6 @@ def _collect_ready_nodes(plans: list[dict[str, Any]], nodes: list[dict[str, Any]
                 target = ro_ready if nodes[u]["readonly"] else ser_ready
                 if u not in target:
                     target.append(u)
-            if not nodes[u]["readonly"]:
-                break
     orphaned = [u for u, nd in enumerate(nodes) if nd["state"] == "pending" and not needed[u]]
     return ro_ready, ser_ready, orphaned
 
