@@ -357,7 +357,8 @@ def test_worker_homes_and_tmp_path(tmp_path):
     assert len({row[1] for row in records}) == 2
 
 
-def test_log_scrubs_command_and_can_disable(tmp_path, capsys):
+def test_log_scrubs_command_and_can_disable(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("TDQ_LOG", "1")
     secret = "secret-value-not-a-log"
     with process.IsolatedJob(tmp_path) as job:
         job.run(python(f"print({secret!r})"), phase="run")

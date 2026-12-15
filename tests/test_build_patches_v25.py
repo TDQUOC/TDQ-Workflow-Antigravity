@@ -374,6 +374,7 @@ def test_relock_token_budget_syncs_defaults_without_stray_docs_lock(
             json.dumps({"skills/tdq-deep/references/sample.md": {"token": 7, "sha256": expected_hash}})
             + "\n",
             encoding="utf-8",
+            newline="\n",
         )
         monkeypatch.setenv("TDQ_TOKENS_VENV", str(tmp_path / "missing_py"))
         assert skills_and_agents.relock_token_budget(stage, repo_root=tmp_path) == 0
