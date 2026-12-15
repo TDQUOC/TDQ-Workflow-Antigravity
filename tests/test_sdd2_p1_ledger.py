@@ -951,6 +951,34 @@ class TestVerifyPerfDedupConeAndSpe6(unittest.TestCase):
                 _rmtree_readonly_safe(git_dir)
             self.assertFalse(git_dir.exists())
 
+    def test_cone_diff_includes_explicit_non_stem_related_tests(self):
+        import tdq_verify
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "src").mkdir()
+            (root / "tests").mkdir()
+            (root / "src" / "alpha.py").write_text("x = 1\n", encoding="utf-8")
+            (root / "src" / "beta.py").write_text("y = 2\n", encoding="utf-8")
+            (root / "tests" / "custom_suite.py").write_text("assert True\n", encoding="utf-8")
+            for args in (
+                ["git", "init", "-b", "main"],
+                ["git", "config", "user.name", "t"],
+                ["git", "config", "user.email", "t@t.local"],
+                ["git", "add", "."],
+                ["git", "commit", "-m", "base"],
+            ):
+                subprocess.run(args, cwd=tmp, check=True, capture_output=True)
+            snap0 = tdq_verify.capture_worktree_diff_snapshot(root)
+            c_a0 = tdq_verify.compute_cone_diff_sha256(root, ["src/alpha.py"], snap0, related_tests=["tests/custom_suite.py"])
+            c_b0 = tdq_verify.compute_cone_diff_sha256(root, ["src/beta.py"], snap0)
+            (root / "tests" / "custom_suite.py").write_text("assert 1 == 1\n", encoding="utf-8")
+            snap1 = tdq_verify.capture_worktree_diff_snapshot(root)
+            c_a1 = tdq_verify.compute_cone_diff_sha256(root, ["src/alpha.py"], snap1, related_tests=["tests/custom_suite.py"])
+            c_b1 = tdq_verify.compute_cone_diff_sha256(root, ["src/beta.py"], snap1)
+            self.assertNotEqual(c_a1, c_a0)
+            self.assertEqual(c_b1, c_b0)
+
 
 if __name__ == "__main__":
     unittest.main()

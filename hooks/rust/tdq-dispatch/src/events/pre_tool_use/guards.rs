@@ -682,7 +682,7 @@ fn resolve_worker_task_id(
             return Some(id);
         }
     }
-    std::env::var("TDQ_TASK_ID").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    None
 }
 
 pub(super) fn check_tick_gates(
@@ -1557,17 +1557,12 @@ fn resolve_external_worker_allowed_files(
         }
         return Ok(Some(Vec::new()));
     }
-    if !doing.is_empty() {
-        let mut union = Vec::new();
-        for (_, files) in &doing {
-            for f in files {
-                if !union.contains(f) {
-                    union.push(f.clone());
-                }
-            }
-        }
-        if !union.is_empty() || doing.len() > 1 || strict_sdd2 {
-            return Ok(Some(union));
+    if doing.len() > 1 || strict_sdd2 {
+        return Ok(Some(Vec::new()));
+    }
+    if let Some((_, files)) = doing.first() {
+        if !files.is_empty() {
+            return Ok(Some(files.clone()));
         }
     }
     crate::storage::read_plan_allowed_files_for_guard(state_root, state)

@@ -1120,3 +1120,31 @@ def test_caveman_wrap_streamlines_nested_launcher_and_keeps_repo_unwrapped(tmp_p
     unwrapped = caveman_config.unwrap_mcp_config(mcp_file)
     assert unwrapped == ["chrome-devtools", "tavily-primary"]
     assert json.loads(mcp_file.read_text(encoding="utf-8")) == AGY_SAMPLE_MCP
+
+
+def test_prepare_batch_execution_quotes_multi_spaced_win_tokens():
+    """Windows cmd /d /s /c spawn prep wraps multi-token args in outer quotes with windowsVerbatimArguments."""
+    url = (SCRIPTS_DIR / "tdq_mcp_launcher.mjs").resolve().as_uri()
+    js = (
+        f"import({url!r}).then(m => {{"
+        "const spec = {command: 'C:\\\\Windows\\\\System32\\\\cmd.exe', "
+        "args: ['/d', '/s', '/c', 'C:\\\\Program Files\\\\shim.cmd', '--userDataDir=C:\\\\My Docs\\\\p'], "
+        "shell: false};"
+        "const winPrep = m.prepareBatchExecution(spec, 'win32');"
+        "const posixPrep = m.prepareBatchExecution(spec, 'linux');"
+        "console.log(JSON.stringify({winPrep, posixPrep}));"
+        "});"
+    )
+    proc = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8", check=True)
+    out = json.loads(proc.stdout)
+    assert out["winPrep"]["windowsVerbatimArguments"] is True
+    assert out["winPrep"]["args"] == [
+        "/d",
+        "/s",
+        "/c",
+        '""C:\\Program Files\\shim.cmd" "--userDataDir=C:\\My Docs\\p""',
+    ]
+    assert out["posixPrep"]["windowsVerbatimArguments"] is False
+    assert out["posixPrep"]["args"] == [
+        "/d", "/s", "/c", "C:\\Program Files\\shim.cmd", "--userDataDir=C:\\My Docs\\p",
+    ]

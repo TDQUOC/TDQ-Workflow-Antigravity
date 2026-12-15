@@ -31,6 +31,7 @@ Env: TDQ_PROJECT_DIR anchors the project; TDQ_LOG=0 silences the log.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import ctypes
 import hashlib
@@ -529,10 +530,14 @@ def smoke_graphify(project):
 
 
 def smoke_ba_tang(project):
-    """-> [(tên tầng, đạt?, chi tiết)] theo đúng thứ tự của luật tìm kiếm 3 tầng."""
-    return [("grep", *smoke_grep(project)),
-            ("LSP", *smoke_lsp(project)),
-            ("graphify", *smoke_graphify(project))]
+    """-> [(tên tầng, đạt?, chi tiết)] following the 3-tier search rule, probing grep & graphify concurrently."""
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_grep = pool.submit(smoke_grep, project)
+        f_graph = pool.submit(smoke_graphify, project)
+        lsp_res = smoke_lsp(project)
+        return [("grep", *f_grep.result()),
+                ("LSP", *lsp_res),
+                ("graphify", *f_graph.result())]
 
 
 def va_hook_xung_dot():
@@ -2085,7 +2090,7 @@ def parse_args(argv):
         description="Install and verify 3-tier search and Antigravity setup dependencies.")
     ap.add_argument("--khong-log", action="store_true", help="tắt log ra stderr")
     ap.add_argument("--fresh", action="store_true",
-                    help="bỏ qua cache TTL của agent-lsp doctor và chạy probe trực tiếp")
+                    help="Bypass the agent-lsp doctor TTL cache and probe live")
     ap.add_argument("--readiness-cache", choices=("off", "auto"), default="off")
     ap.add_argument("--request", help="Request cache namespace (defaults to active state)")
     ap.add_argument("--nen", action="store_true",

@@ -66,11 +66,12 @@ def _default_dispatch_bin() -> str:
     return "bin\\tdq-dispatch.exe" if os.name == "nt" else "./bin/tdq-dispatch"
 
 
-def _hook_cmd(bin_cmd: str, event_args: str) -> dict[str, str]:
-    """Return direct Rust dispatch command entry for Antigravity hooks.json."""
+def _hook_cmd(bin_cmd: str, event_args: str, timeout: int = 10) -> dict[str, object]:
+    """Return direct Rust dispatch command entry with timeout for Antigravity hooks.json."""
     return {
         "type": "command",
         "command": f"{bin_cmd} --event {event_args}",
+        "timeout": timeout,
     }
 
 
@@ -94,18 +95,18 @@ def generate_hooks_json(plugin_root: Path, bin_cmd: str | None = None) -> None:
     spec = {
         "tdq-session-start": {
             "enabled": True,
-            "SessionStart": [_hook_cmd(resolved_bin, "SessionStart --silent-on-idle")],
+            "SessionStart": [_hook_cmd(resolved_bin, "SessionStart --silent-on-idle", 10)],
         },
         "tdq-pre-tool-guards": {
             "enabled": True,
             "PreToolUse": [
-                {"matcher": matcher, "hooks": [_hook_cmd(resolved_bin, event_args)]}
+                {"matcher": matcher, "hooks": [_hook_cmd(resolved_bin, event_args, 10)]}
                 for matcher, event_args in pre_tool_entries
             ],
         },
         "tdq-stop-deep-only": {
             "enabled": True,
-            "Stop": [_hook_cmd(resolved_bin, "Stop --deep-only")],
+            "Stop": [_hook_cmd(resolved_bin, "Stop --deep-only", 15)],
         },
     }
     write_utf8(plugin_root / "hooks.json", json.dumps(spec, indent=2, ensure_ascii=False) + "\n")

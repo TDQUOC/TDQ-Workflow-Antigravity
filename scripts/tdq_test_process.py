@@ -393,6 +393,19 @@ def _sweep_posix_pids(pids: set[int], deadline: float) -> bool:
     return False
 
 
+def _pgid_has_live_process(pid: int) -> bool:
+    """Return True if process `pid` or any process-group member still exists on POSIX."""
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        return True
+    rows = _posix_ps_snapshot()
+    return any(r["pid"] == pid or r["pgid"] == pid for r in rows)
+
+
 class _PosixGroup:
     mechanism = "posix-process-group"
 
@@ -409,6 +422,11 @@ class _PosixGroup:
             os.killpg(self.pid, signal.SIGKILL)
         except ProcessLookupError:
             return True
+        except PermissionError:
+            try:
+                os.kill(self.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
         return True
 
     def verify(self, deadline=None):
@@ -420,6 +438,9 @@ class _PosixGroup:
                 os.killpg(self.pid, 0)
             except ProcessLookupError:
                 return True
+            except PermissionError:
+                if not _pgid_has_live_process(self.pid):
+                    return True
             time.sleep(.01)
         return False
 

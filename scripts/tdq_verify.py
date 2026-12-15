@@ -956,11 +956,16 @@ def is_related_test_file(rel_path: str, allowed_files: Sequence[str]) -> bool:
     return False
 
 
-def _path_in_cone(rel_path: str, allowed_files: Sequence[str]) -> bool:
+def _path_in_cone(
+    rel_path: str,
+    allowed_files: Sequence[str],
+    related_tests: Sequence[str] = (),
+) -> bool:
     norm = normalize_scope_path(rel_path)
     return (
         is_core_hub_file(norm)
         or any(scope_pattern_matches(pat, norm) for pat in allowed_files)
+        or any(scope_pattern_matches(pat, norm) for pat in related_tests)
         or is_related_test_file(norm, allowed_files)
     )
 
@@ -1083,6 +1088,7 @@ def compute_cone_diff_sha256(
     cwd: str | Path,
     entry_allowed_files: Sequence[str] | None,
     all_changed_paths_or_diff: Sequence[str] | Mapping[str, Any] | str | None = None,
+    related_tests: Sequence[str] | None = None,
 ) -> str:
     """Compute deterministic `M<k>` cone SHA-256 over allowed files + related tests + dirty hubs."""
     root = Path(cwd)
@@ -1090,6 +1096,7 @@ def compute_cone_diff_sha256(
     if snap is None:
         return ""
     allowed = list(entry_allowed_files or ())
+    rel_tests = list(related_tests or ())
     extra_dirty_hub = (
         isinstance(all_changed_paths_or_diff, Sequence)
         and not isinstance(all_changed_paths_or_diff, (str, bytes))
@@ -1097,7 +1104,7 @@ def compute_cone_diff_sha256(
     )
     if not allowed or snap["has_dirty_hub"] or extra_dirty_hub:
         return str(snap["global_diff_sha256"])
-    matched = [e for e in snap["status_entries"] if any(_path_in_cone(p, allowed) for p in e["paths"])]
+    matched = [e for e in snap["status_entries"] if any(_path_in_cone(p, allowed, rel_tests) for p in e["paths"])]
     if not matched:
         return _hash_diff_parts(root, [], b"", [])
     if len(matched) == len(snap["status_entries"]):
@@ -1699,7 +1706,7 @@ def _run_verify_entries(
         is_cone = _entry_is_cone_eligible(entry)
         diff_sha = ""
         if in_git:
-            diff_sha = compute_cone_diff_sha256(cwd, entry.get("allowed_files") or [], snap) if is_cone else str(snap["global_diff_sha256"])
+            diff_sha = compute_cone_diff_sha256(cwd, entry.get("allowed_files") or [], snap, related_tests=entry.get("related_tests") or ()) if is_cone else str(snap["global_diff_sha256"])
             if not diff_sha:
                 print(f"Failed to compute diff SHA-256 for {entry.get('id')} (fail-closed SPE-6).", file=sys.stderr)
                 return None

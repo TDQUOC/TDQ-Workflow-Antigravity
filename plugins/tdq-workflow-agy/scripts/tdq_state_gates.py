@@ -1204,7 +1204,7 @@ def _entry_diff_issue(
     if "cone_diff_sha256" in rec:
         root = cwd or "."
         cone_src = snap if snap is not None else tdq_verify.capture_worktree_diff_snapshot(root)
-        expected_cone = tdq_verify.compute_cone_diff_sha256(root, entry.get("allowed_files") or [], cone_src)
+        expected_cone = tdq_verify.compute_cone_diff_sha256(root, entry.get("allowed_files") or [], cone_src, related_tests=entry.get("related_tests") or ())
         if not expected_cone or _nonempty_str(rec.get("cone_diff_sha256")) != expected_cone:
             return eid, f"{eid} (stale cone_diff_sha256)"
         return None

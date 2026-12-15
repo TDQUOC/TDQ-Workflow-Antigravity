@@ -618,6 +618,32 @@ function wrapBatchSpawn(command, args, platform, cwd = process.cwd(), envVars = 
   return { command, args, shell: false, cwd };
 }
 
+function quoteWinCmdArg(raw) {
+  const s = String(raw ?? "");
+  return !s || /[\s\t]/.test(s) ? `"${s}"` : s;
+}
+
+export function prepareBatchExecution(spec, platform = process.platform) {
+  const baseArgs = Array.isArray(spec?.args) ? spec.args : [];
+  if (
+    platform === "win32" &&
+    spec?.shell === false &&
+    /(?:^|[\\/])cmd(?:\.exe)?$/i.test(String(spec?.command || "")) &&
+    baseArgs.length >= 4 &&
+    String(baseArgs[0]).toLowerCase() === "/d" &&
+    String(baseArgs[1]).toLowerCase() === "/s" &&
+    String(baseArgs[2]).toLowerCase() === "/c"
+  ) {
+    assertSafeBatchArgs(baseArgs[3], baseArgs.slice(4));
+    const cmdLine = baseArgs.slice(3).map(quoteWinCmdArg).join(" ");
+    return {
+      args: ["/d", "/s", "/c", `"${cmdLine}"`],
+      windowsVerbatimArguments: true,
+    };
+  }
+  return { args: baseArgs, windowsVerbatimArguments: false };
+}
+
 export function buildNpxSpawnSpec(
   forwardedArgs,
   platform = process.platform,
@@ -1710,13 +1736,15 @@ function attachChildLifecycle(child, spec, graceMs = resolveEofGraceMs()) {
 function runCavemanProxy(spec, childEnv) {
   const passthrough = childEnv.TDQ_CAVEMAN === "0";
   logInfo(`starting 1-process caveman proxy (passthrough=${passthrough}) cmd=${spec.command}`, childEnv);
-  const child = spawn(spec.command, spec.args, {
+  const execSpec = prepareBatchExecution(spec);
+  const child = spawn(spec.command, execSpec.args, {
     cwd: spec.cwd || process.cwd(),
     env: childEnv,
     stdio: ["pipe", "pipe", "inherit"],
     shell: spec.shell,
     detached: process.platform !== "win32",
     windowsHide: true,
+    windowsVerbatimArguments: execSpec.windowsVerbatimArguments,
   });
   if (child.stdin) child.stdin.on("error", () => {});
   const onClientEof = attachChildLifecycle(child, spec, resolveEofGraceMs(childEnv));
@@ -1737,13 +1765,15 @@ function runCavemanProxy(spec, childEnv) {
 
 function runDirectProxy(mode, spec, childEnv) {
   logInfo(`launching mode=${mode} cmd=${spec.command}`, childEnv);
-  const child = spawn(spec.command, spec.args, {
+  const execSpec = prepareBatchExecution(spec);
+  const child = spawn(spec.command, execSpec.args, {
     cwd: spec.cwd || process.cwd(),
     env: childEnv,
     stdio: ["pipe", "inherit", "inherit"],
     shell: spec.shell,
     detached: process.platform !== "win32",
     windowsHide: true,
+    windowsVerbatimArguments: execSpec.windowsVerbatimArguments,
   });
   if (child.stdin) child.stdin.on("error", () => {});
   const onClientEof = attachChildLifecycle(child, spec, resolveEofGraceMs(childEnv));

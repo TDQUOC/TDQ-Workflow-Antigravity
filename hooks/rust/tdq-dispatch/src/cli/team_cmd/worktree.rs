@@ -1464,7 +1464,22 @@ pub(super) fn clean_idle_pool_slots(project: &Path, slug: &str, removed: &mut us
     Ok(())
 }
 
+fn reclaim_pool_on_clean(project: &Path, slug: &str) -> Result<(), String> {
+    let mut removed = 0usize;
+    let mut kept = Vec::new();
+    clean_idle_pool_slots(project, slug, &mut removed, &mut kept)?;
+    run_git_raw(project, &["worktree", "prune"], true)?;
+    reconcile_pool_after_clean(project)?;
+    print_suggestions(&kept)?;
+    Ok(())
+}
+
+#[allow(dead_code)]
 pub(super) fn cmd_clean(project: &Path, task_opt: Option<&str>) -> Result<i32, String> {
+    cmd_clean_with(project, task_opt, false)
+}
+
+pub(super) fn cmd_clean_with(project: &Path, task_opt: Option<&str>, reuse: bool) -> Result<i32, String> {
     if let Some(t) = task_opt {
         reject_forbidden_name(t)?;
     }
@@ -1472,29 +1487,41 @@ pub(super) fn cmd_clean(project: &Path, task_opt: Option<&str>) -> Result<i32, S
     if !is_git_repo(project) {
         return Err("This directory is not a git repo.".to_string());
     }
-    if let Some(task) = task_opt {
-        let duong = active_worktree_dir(project, &slug, task)?;
-        let nhanh = branch_name_for_task(&slug, task)?;
-        let tich_hop = integration_branch(project, &slug)?;
-        if !duong.is_dir() {
-            close_row(project, &slug, task, "bien-mat")?;
-            remove_pool_slot_by_path(project, &duong)?;
-            write_md(project)?;
-            println!("Worktree for {} already cleaned.", task);
-            log_team(&format!("clean {} → already cleaned", task));
-            return Ok(0);
-        }
-        let chan = try_clean_worktree(project, &slug, task, &nhanh, &duong, &tich_hop)?;
-        write_md(project)?;
-        if let Some(item) = chan {
-            print_suggestions(&[item])?;
-            return Ok(1);
-        }
+    let Some(task) = task_opt else {
+        return clean_all_slug_worktrees(project, &slug);
+    };
+    let duong = active_worktree_dir(project, &slug, task)?;
+    let nhanh = branch_name_for_task(&slug, task)?;
+    let tich_hop = integration_branch(project, &slug)?;
+    if !duong.is_dir() {
+        close_row(project, &slug, task, "bien-mat")?;
         remove_pool_slot_by_path(project, &duong)?;
-        println!("Removed worktree of {}, pruned.", task);
+        if reuse {
+            reclaim_pool_on_clean(project, &slug)?;
+        }
+        write_md(project)?;
+        println!("Worktree for {} already cleaned.", task);
+        log_team(&format!("clean {} → already cleaned", task));
         return Ok(0);
     }
-    clean_all_slug_worktrees(project, &slug)
+    let chan = try_clean_worktree(project, &slug, task, &nhanh, &duong, &tich_hop)?;
+    if is_pooled_path(project, &duong) {
+        if chan.is_none() {
+            remove_pool_slot_by_path(project, &duong)?;
+        } else {
+            mark_pool_slot_status(project, &duong, "quarantined", &slug, task, &nhanh)?;
+        }
+    }
+    write_md(project)?;
+    if reuse {
+        reclaim_pool_on_clean(project, &slug)?;
+    }
+    if let Some(item) = chan {
+        print_suggestions(&[item])?;
+        return Ok(1);
+    }
+    println!("Removed worktree of {}, pruned.", task);
+    Ok(0)
 }
 
 pub(super) fn clean_all_slug_worktrees(project: &Path, slug: &str) -> Result<i32, String> {

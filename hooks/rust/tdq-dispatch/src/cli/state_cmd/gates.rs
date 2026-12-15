@@ -402,7 +402,12 @@ fn entry_diff_valid(
         return trimmed_nonempty_str(rec.get("worktree_diff_sha256")) == Some(global);
     }
     if rec.contains_key("cone_diff_sha256") {
-        let Some(cone_exp) = crate::storage::compute_cone_diff_sha256(cwd, &entry.allowed_files, Some(s)) else {
+        let Some(cone_exp) = crate::storage::compute_cone_diff_sha256_for_entry(
+            cwd,
+            &entry.allowed_files,
+            &entry.related_tests,
+            Some(s),
+        ) else {
             return false;
         };
         return trimmed_nonempty_str(rec.get("cone_diff_sha256")) == Some(cone_exp.as_str());
@@ -1183,6 +1188,52 @@ mod t31_tests {
             json!({"exit": 0, "output_sha256": "ccc", "git_head": head}),
         );
         assert_ne!(check_report_ledger_gate(&tmp, &st), 0);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_qc1_explicit_related_tests_included_in_cone_diff() {
+        let (tmp, _lpath, _st) = seed_cone_repo("qc1_reltest");
+        fs::create_dir_all(tmp.join("tests")).unwrap();
+        fs::write(tmp.join("tests/custom_suite.rs"), "#[test] fn t1() {}\n").unwrap();
+        git_run(&tmp, &["add", "tests/custom_suite.rs"]);
+        git_run(&tmp, &["commit", "-m", "add custom suite"]);
+
+        let snap0 = capture_worktree_diff_snapshot(&tmp).unwrap();
+        let rel = vec!["tests/custom_suite.rs".to_string()];
+        let c_m1_0 = crate::storage::compute_cone_diff_sha256_for_entry(
+            &tmp,
+            &["src/m1.rs".into()],
+            &rel,
+            Some(&snap0),
+        )
+        .unwrap();
+        let c_m2_0 = crate::storage::compute_cone_diff_sha256_for_entry(
+            &tmp,
+            &["src/m2.rs".into()],
+            &[],
+            Some(&snap0),
+        )
+        .unwrap();
+
+        fs::write(tmp.join("tests/custom_suite.rs"), "#[test] fn t1() { assert_eq!(1, 1); }\n").unwrap();
+        let snap1 = capture_worktree_diff_snapshot(&tmp).unwrap();
+        let c_m1_1 = crate::storage::compute_cone_diff_sha256_for_entry(
+            &tmp,
+            &["src/m1.rs".into()],
+            &rel,
+            Some(&snap1),
+        )
+        .unwrap();
+        let c_m2_1 = crate::storage::compute_cone_diff_sha256_for_entry(
+            &tmp,
+            &["src/m2.rs".into()],
+            &[],
+            Some(&snap1),
+        )
+        .unwrap();
+        assert_ne!(c_m1_1, c_m1_0, "editing non-stem related_tests file must invalidate M1 cone");
+        assert_eq!(c_m2_1, c_m2_0, "M2 cone must stay unchanged when M1 related test changes");
         let _ = fs::remove_dir_all(&tmp);
     }
 }

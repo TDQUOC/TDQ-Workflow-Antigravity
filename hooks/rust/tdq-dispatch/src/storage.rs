@@ -3035,10 +3035,11 @@ pub fn is_related_test_file(rel_path: &str, allowed_files: &[String]) -> bool {
     false
 }
 
-fn path_in_cone(rel_path: &str, allowed_files: &[String]) -> bool {
+fn path_in_cone(rel_path: &str, allowed_files: &[String], related_tests: &[String]) -> bool {
     let norm = normalize_scope_path(rel_path, false);
     is_core_hub_file(&norm)
         || allowed_files.iter().any(|pat| scope_pattern_matches(pat, &norm))
+        || related_tests.iter().any(|pat| scope_pattern_matches(pat, &norm))
         || is_related_test_file(&norm, allowed_files)
 }
 
@@ -3211,10 +3212,20 @@ pub fn capture_worktree_diff_snapshot(cwd: &Path) -> Option<WorktreeDiffSnapshot
     })
 }
 
-/// Compute deterministic `M<k>` cone SHA-256 over dirty paths intersecting `entry_allowed_files` + related tests + hubs.
+/// Compute deterministic `M<k>` cone SHA-256 over `entry_allowed_files` + related tests + hubs.
 pub fn compute_cone_diff_sha256(
     cwd: &Path,
     entry_allowed_files: &[String],
+    snapshot: Option<&WorktreeDiffSnapshot>,
+) -> Option<String> {
+    compute_cone_diff_sha256_for_entry(cwd, entry_allowed_files, &[], snapshot)
+}
+
+/// Compute deterministic `M<k>` cone SHA-256 including explicit `related_tests` patterns.
+pub fn compute_cone_diff_sha256_for_entry(
+    cwd: &Path,
+    entry_allowed_files: &[String],
+    related_tests: &[String],
     snapshot: Option<&WorktreeDiffSnapshot>,
 ) -> Option<String> {
     let owned_snap;
@@ -3231,7 +3242,7 @@ pub fn compute_cone_diff_sha256(
     let matched: Vec<&WorktreeStatusEntry> = snap
         .status_entries
         .iter()
-        .filter(|e| e.paths.iter().any(|p| path_in_cone(p, entry_allowed_files)))
+        .filter(|e| e.paths.iter().any(|p| path_in_cone(p, entry_allowed_files, related_tests)))
         .collect();
     if matched.is_empty() {
         return Some(hash_diff_parts(cwd, &[], &[], &[]));
@@ -3240,24 +3251,29 @@ pub fn compute_cone_diff_sha256(
         return Some(snap.global_diff_sha256.clone());
     }
     let cone_lines: Vec<String> = matched.iter().map(|e| e.line.clone()).collect();
+    let (cone_untracked, cone_tracked) = collect_cone_status_paths(&matched);
+    let diff_bytes = compute_diff_bytes_for_paths(cwd, snap.has_head, Some(&cone_tracked))?;
+    Some(hash_diff_parts(cwd, &cone_lines, &diff_bytes, &cone_untracked))
+}
+
+fn collect_cone_status_paths(matched: &[&WorktreeStatusEntry]) -> (Vec<String>, Vec<String>) {
     let mut cone_untracked = Vec::new();
     let mut cone_tracked = Vec::new();
     for e in matched {
         if e.untracked {
             cone_untracked.push(e.paths[0].clone());
-        } else {
-            for p in &e.paths {
-                if !is_excluded_diff_rel(p) && !cone_tracked.contains(p) {
-                    cone_tracked.push(p.clone());
-                }
+            continue;
+        }
+        for p in &e.paths {
+            if !is_excluded_diff_rel(p) && !cone_tracked.contains(p) {
+                cone_tracked.push(p.clone());
             }
         }
     }
     cone_untracked.sort();
     cone_untracked.dedup();
     cone_tracked.sort();
-    let diff_bytes = compute_diff_bytes_for_paths(cwd, snap.has_head, Some(&cone_tracked))?;
-    Some(hash_diff_parts(cwd, &cone_lines, &diff_bytes, &cone_untracked))
+    (cone_untracked, cone_tracked)
 }
 
 /// Compute `M<k>` cone SHA-256 given explicit `all_changed_paths` override (or fallback to git snapshot).

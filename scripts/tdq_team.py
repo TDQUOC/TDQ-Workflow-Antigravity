@@ -2955,6 +2955,22 @@ def chuan_hoa_lenh_test(lenh):
     return lenh, canh_bao
 
 
+def _run_shell_test_command(lenh: str, duong: str, run_env: dict[str, str], timeout: float | int):
+    """Execute raw shell command `lenh` using `cmd /d /s /c "..."` on Windows to keep >=2 quoted tokens intact."""
+    if os.name == "nt":
+        comspec = run_env.get("COMSPEC") or run_env.get("ComSpec") or "cmd.exe"
+        comspec_q = f'"{comspec}"' if (" " in comspec and not comspec.startswith('"')) else comspec
+        raw_cmd = f'{comspec_q} /d /s /c "{lenh}"'
+        return tdq_ten_lenh.chay_subprocess(
+            raw_cmd, shell=False, cwd=duong, env=run_env, capture_output=True,
+            encoding="utf-8", errors="replace", text=True, timeout=timeout,
+        )
+    return tdq_ten_lenh.chay_subprocess(
+        lenh, shell=True, cwd=duong, env=run_env, capture_output=True,
+        encoding="utf-8", errors="replace", text=True, timeout=timeout,
+    )
+
+
 def chay_test_task(duong, task, timeout=600, project=None):
     """Run the task's own check inside its worktree → (exit code, command, output).
 
@@ -2968,8 +2984,7 @@ def chay_test_task(duong, task, timeout=600, project=None):
     for cau in canh_bao:
         _log(f"WARN {cau}")
     run_env = _worktree_build_env(project or duong, duong)
-    proc = tdq_ten_lenh.chay_subprocess(lenh, shell=True, cwd=duong, env=run_env, capture_output=True,
-                                         encoding="utf-8", errors="replace", text=True, timeout=timeout)
+    proc = _run_shell_test_command(lenh, duong, run_env, timeout)
     return proc.returncode, lenh, (proc.stdout + proc.stderr)
 
 

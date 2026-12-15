@@ -7,7 +7,7 @@ use crate::anti_hang::{
 use crate::cli::cli_log;
 use crate::sandbox::wrap_sandbox_command;
 use crate::storage::{
-    capture_worktree_diff_snapshot, compute_cone_diff_sha256, now_iso_utc,
+    capture_worktree_diff_snapshot, compute_cone_diff_sha256_for_entry, now_iso_utc,
     offload_verify_output_to_ccr, read_tdq_state, sha256_hex_bytes, sha256_hex_str,
     spec_ledger_path, verify_ledger_against_state_and_plan, write_spec_ledger_atomic,
     SpecLedger, SpecLedgerEntry, VerifyCcrOffload, WorktreeDiffSnapshot,
@@ -546,7 +546,7 @@ fn resolve_entry_diff_sha(
     if !is_cone {
         return Ok((false, Some(s.global_diff_sha256.clone())));
     }
-    let cone = compute_cone_diff_sha256(cwd, &entry.allowed_files, Some(s))
+    let cone = compute_cone_diff_sha256_for_entry(cwd, &entry.allowed_files, &entry.related_tests, Some(s))
         .ok_or_else(|| format!("Failed to compute cone diff SHA-256 for {}", entry.id))?;
     Ok((true, Some(cone)))
 }

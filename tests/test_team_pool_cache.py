@@ -497,3 +497,22 @@ def test_sweep_force_clean_parser_flags_and_registry_recommendation() -> None:
     assert "sweep --clean --force-clean" in opts[0]["lenh"]
     assert len(opts) >= 2
 
+
+def test_run_shell_test_command_windows_cmd_quotes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Windows shell test helper must pass raw `cmd /d /s /c "..."` with shell=False for >=2 quoted tokens."""
+    seen: list[tuple[object, dict]] = []
+
+    def _fake_sub(cmd, **kw):
+        seen.append((cmd, kw))
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(tdq_team.os, "name", "nt")
+    monkeypatch.setattr(tdq_team.tdq_ten_lenh, "chay_subprocess", _fake_sub)
+    cmd = '"C:\\Program Files\\Python312\\python.exe" -c "print(1)"'
+    tdq_team._run_shell_test_command(cmd, str(tmp_path), {"COMSPEC": "C:\\Program Files\\cmd.exe"}, 10)
+    assert len(seen) == 1
+    passed_cmd, passed_kw = seen[0]
+    assert passed_kw.get("shell") is False
+    assert isinstance(passed_cmd, str)
+    assert passed_cmd == f'"C:\\Program Files\\cmd.exe" /d /s /c "{cmd}"'
+

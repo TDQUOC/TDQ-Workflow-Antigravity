@@ -424,8 +424,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_setup.py",
-        "line": 2364,
-        "end_line": 2382
+        "line": 2369,
+        "end_line": 2387
       },
       "summary_sha256": "e33d36072283d30a6d61a83bd51fa988ae6f9c60a7b44c01fd1dbcfe4cdf14e6",
       "sub_flow_slice_id": "slice-flow-setup-mcp-verify",
@@ -797,8 +797,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_team.py",
-        "line": 5046,
-        "end_line": 5078
+        "line": 5061,
+        "end_line": 5093
       },
       "summary_sha256": "6e7119132d10a7cd1c584723e1c3f91794ab87e6cba7a0b1f7857e9bdfe87a98",
       "sub_flow_slice_id": "slice-life-multi-agent",

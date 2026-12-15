@@ -674,7 +674,7 @@ def _read_doctor_cache(project, fp):
 def _write_doctor_cache(project, fp, res):
     """Atomically persist `(rc, output)` to the per-project TTL cache unless timed out."""
     rc, out = res
-    if rc != 0 and str(out).startswith("quá "):
+    if rc != 0 and str(out).startswith(("timed out", "quá ")):  # i18n-allow: matches localized agent-lsp timeout prefix
         return
     path = _doctor_cache_path(project)
     tmp_path = None
@@ -1227,13 +1227,13 @@ def parse_args(argv):
         description="Chẩn đoán bộ agent-lsp cho máy và cho project này. Script không tự cài gì.")
     ap.add_argument("--khong-log", action="store_true", help="tắt log service")
     ap.add_argument("--fresh", dest="fresh_top", action="store_true",
-                    help="bỏ qua cache TTL của agent-lsp doctor và chạy probe trực tiếp")
+                    help="Bypass the agent-lsp doctor TTL cache and probe live")
     sub = ap.add_subparsers(dest="lenh", required=True)
     check = sub.add_parser("check", help="chạy 8 bậc rồi smoke 3 tầng, in một dòng tổng")
     check.add_argument("--readiness-cache", choices=("off", "auto"), default="off")
     check.add_argument("--request", help="Request cache namespace (defaults to active state)")
     check.add_argument("--fresh", action="store_true",
-                       help="bỏ qua cache TTL của agent-lsp doctor và chạy probe trực tiếp")
+                       help="Bypass the agent-lsp doctor TTL cache and probe live")
     sub.add_parser("module", help="in các module LSP (ngôn ngữ, gốc) và trạng thái từng module")
     kb = sub.add_parser("kich-ban", help="in kịch bản MCP cho mọi module chưa ĐẠT")
     kb.add_argument("--module", help="chỉ một module, dạng <ngôn ngữ>:<gốc>")

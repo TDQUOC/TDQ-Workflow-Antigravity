@@ -1,0 +1,414 @@
+{
+  "schema_version": 1,
+  "schema_profile": "ba-preview",
+  "title": "Tối ưu hiệu năng TDQ Workflow giữ nguyên chuẩn & chất lượng",
+  "request": "2026-12-15-0330-tdq-perf-optimization",
+  "evidence_kind": "planned",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "source_paths": [
+    "hooks/rust/tdq-dispatch/src/cli/verify_cmd.rs",
+    "hooks/rust/tdq-dispatch/src/storage.rs",
+    "scripts/tdq_verify.py",
+    "gates.rs",
+    "sandbox.rs",
+    "anti_hang.rs",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd/gates.rs",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd/approve.rs",
+    "scripts/tdq_state_gates.py",
+    "storage.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/guards.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/rtk.rs",
+    "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+    "hooks/rust/tdq-dispatch/src/cli/mod.rs",
+    "hooks/rust/tdq-dispatch/src/sandbox.rs",
+    "scripts/tdq_sandbox.py",
+    "scripts/tdq_rust_cli.py",
+    "scripts/rtk_integration.py",
+    "protocol.rs",
+    "scripts/tdq_mcp_launcher.mjs",
+    "scripts/tdq_graphify.py",
+    "scripts/tdq_lsp.py",
+    "scripts/tdq_setup.py",
+    "scripts/tdq_doc_server.py",
+    "hooks/rust/tdq-dispatch/src/cli/doc_cmd.rs",
+    "scripts/caveman_config.py",
+    "plugins/tdq-workflow-agy/mcp_config.json",
+    "utf8_io.py",
+    "tdq_rust_cli.py",
+    "scripts/tdq_test.py",
+    "scripts/tdq_team.py",
+    "hooks/rust/tdq-dispatch/src/cli/team_cmd/worktree.rs",
+    "tdq_test_process.py",
+    "tdq_test_receipt.py",
+    "skills/tdq-qc-report/references/qc.md",
+    "skills/tdq-plan/SKILL.md",
+    "skills/tdq-plan/references/plan-template.md",
+    "plugins/tdq-workflow-agy/",
+    "tools/build_agy_plugin.py",
+    "tools/install_agy_plugin.py",
+    "hooks/rust/tdq-dispatch/prebuilt/",
+    "scripts/tdq_simulate_verify.py",
+    "docs/tdq/models/registry/",
+    ".github/workflows/build-rust-hooks.yml"
+  ],
+  "meta": {
+    "title": "Tối ưu hiệu năng TDQ Workflow giữ nguyên chuẩn & chất lượng",
+    "request": "2026-12-15-0330-tdq-perf-optimization",
+    "schema_profile": "ba-preview",
+    "reusable_node_ids": [
+      "flow-overview",
+      "mod-verify-engine-storage",
+      "mod-state-gates-lifecycle",
+      "mod-rust-hook-guards-cli-dispatch",
+      "mod-mcp-tool-launchers",
+      "mod-test-runner-worktree-pool-peers"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Tối ưu hiệu năng TDQ Workflow giữ nguyên chuẩn & chất lượng",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Python 3",
+        "JSON",
+        "Markdown"
+      ],
+      "natural_explanation": {
+        "summary": "TDQ hiện chậm đi vì chạy kiểm chứng lặp nhiều lần theo thứ tự nối đuôi. Chỉ một sửa đổi nhỏ cũng làm mất hiệu lực kết quả cũ trên toàn kho mã, kèm bật công cụ ngoài qua mạng và lệch bản cài trên nhiều hệ điều hành. Đợt vá này gộp kiểm chứng chạy song song, dùng cache biên dịch riêng theo nhánh và ghim công cụ cục bộ. Đồng thời hệ thống sẽ biên dịch và nhúng đủ bản chạy Rust cho macOS, Linux lẫn Windows vào bản phát hành, giữ nguyên mọi hàng rào chất lượng.",
+        "what_goes_where": "Coordinates L1-L2 planned module boundaries defined in Spec §1c/§2b/§3c.",
+        "why_it_exists": "Provides a compact BA preview whose node IDs carry into report-drilldown.json.",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Approved specification §1c, §2b, and §3c"
+        ],
+        "outputs": [
+          "L1-L2 architecture flow (5 module(s))"
+        ],
+        "side_effects": []
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "Verify Engine & Storage",
+            "col": 0,
+            "lane": "main",
+            "summary": "Implements planned Verify Engine & Storage responsibilities for 2026-12-15-0330-tdq-perf-optimization.",
+            "target_node_id": "mod-verify-engine-storage"
+          },
+          {
+            "step_id": "st-2",
+            "label": "State Gates & Lifecycle",
+            "col": 1,
+            "lane": "main",
+            "summary": "Implements planned State Gates & Lifecycle responsibilities for 2026-12-15-0330-tdq-perf-optimization.",
+            "target_node_id": "mod-state-gates-lifecycle"
+          },
+          {
+            "step_id": "st-3",
+            "label": "Rust Hook Guards & CLI Dispatch",
+            "col": 2,
+            "lane": "main",
+            "summary": "Implements planned Rust Hook Guards & CLI Dispatch responsibilities for 2026-12-15-0330-tdq-perf-optimization.",
+            "target_node_id": "mod-rust-hook-guards-cli-dispatch"
+          },
+          {
+            "step_id": "st-4",
+            "label": "MCP & Tool Launchers",
+            "col": 3,
+            "lane": "main",
+            "summary": "Implements planned MCP & Tool Launchers responsibilities for 2026-12-15-0330-tdq-perf-optimization.",
+            "target_node_id": "mod-mcp-tool-launchers"
+          },
+          {
+            "step_id": "st-5",
+            "label": "Test Runner & Worktree Pool & Peers",
+            "col": 4,
+            "lane": "main",
+            "summary": "Implements planned Test Runner & Worktree Pool & Peers responsibilities for 2026-12-15-0330-tdq-perf-optimization.",
+            "target_node_id": "mod-test-runner-worktree-pool-peers"
+          }
+        ],
+        "edges": [
+          {
+            "from": "st-1",
+            "to": "st-2"
+          },
+          {
+            "from": "st-2",
+            "to": "st-3"
+          },
+          {
+            "from": "st-3",
+            "to": "st-4"
+          },
+          {
+            "from": "st-4",
+            "to": "st-5"
+          }
+        ]
+      }
+    },
+    "mod-verify-engine-storage": {
+      "node_id": "mod-verify-engine-storage",
+      "title": "Verify Engine & Storage",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Verify Engine & Storage responsibilities for 2026-12-15-0330-tdq-perf-optimization.",
+        "what_goes_where": "Scoped to hooks/rust/tdq-dispatch/src/cli/verify_cmd.rs, hooks/rust/tdq-dispatch/src/storage.rs, scripts/tdq_verify.py.",
+        "why_it_exists": "Isolates Verify Engine & Storage boundary (dependencies: gates.rs, sandbox.rs, anti_hang.rs).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: gates.rs, sandbox.rs, anti_hang.rs"
+        ],
+        "outputs": [
+          "Planned implementation for Verify Engine & Storage"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/verify_cmd.rs",
+          "line": 1,
+          "end_line": 512
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/storage.rs",
+          "line": 1,
+          "end_line": 3401
+        },
+        {
+          "path": "scripts/tdq_verify.py",
+          "line": 1,
+          "end_line": 1065
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-state-gates-lifecycle": {
+      "node_id": "mod-state-gates-lifecycle",
+      "title": "State Gates & Lifecycle",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned State Gates & Lifecycle responsibilities for 2026-12-15-0330-tdq-perf-optimization.",
+        "what_goes_where": "Scoped to hooks/rust/tdq-dispatch/src/cli/state_cmd/gates.rs, hooks/rust/tdq-dispatch/src/cli/state_cmd/approve.rs, scripts/tdq_state_gates.py.",
+        "why_it_exists": "Isolates State Gates & Lifecycle boundary (dependencies: storage.rs, doc_lint_cmd).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: storage.rs, doc_lint_cmd"
+        ],
+        "outputs": [
+          "Planned implementation for State Gates & Lifecycle"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd/gates.rs",
+          "line": 1,
+          "end_line": 1086
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/state_cmd/approve.rs",
+          "line": 1,
+          "end_line": 834
+        },
+        {
+          "path": "scripts/tdq_state_gates.py",
+          "line": 1,
+          "end_line": 1180
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-rust-hook-guards-cli-dispatch": {
+      "node_id": "mod-rust-hook-guards-cli-dispatch",
+      "title": "Rust Hook Guards & CLI Dispatch",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Rust Hook Guards & CLI Dispatch responsibilities for 2026-12-15-0330-tdq-perf-optimization.",
+        "what_goes_where": "Scoped to hooks/rust/tdq-dispatch/src/events/pre_tool_use/guards.rs, hooks/rust/tdq-dispatch/src/events/pre_tool_use/rtk.rs, hooks/rust/tdq-dispatch/src/events/stop_streak.rs.",
+        "why_it_exists": "Isolates Rust Hook Guards & CLI Dispatch boundary (dependencies: protocol.rs, storage.rs).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: protocol.rs, storage.rs"
+        ],
+        "outputs": [
+          "Planned implementation for Rust Hook Guards & CLI Dispatch"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/guards.rs",
+          "line": 1,
+          "end_line": 1912
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/rtk.rs",
+          "line": 1,
+          "end_line": 394
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+          "line": 1,
+          "end_line": 1265
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-mcp-tool-launchers": {
+      "node_id": "mod-mcp-tool-launchers",
+      "title": "MCP & Tool Launchers",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3",
+        "Rust",
+        "JSON"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned MCP & Tool Launchers responsibilities for 2026-12-15-0330-tdq-perf-optimization.",
+        "what_goes_where": "Scoped to scripts/tdq_mcp_launcher.mjs, scripts/tdq_graphify.py, scripts/tdq_lsp.py.",
+        "why_it_exists": "Isolates MCP & Tool Launchers boundary (dependencies: utf8_io.py, tdq_rust_cli.py).",
+        "edge_cases": [
+          "M3: Ghim MCP local bin & bỏ wrapper Node lồng [INCLUDED]"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: utf8_io.py, tdq_rust_cli.py"
+        ],
+        "outputs": [
+          "Planned implementation for MCP & Tool Launchers"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_mcp_launcher.mjs",
+          "line": 1,
+          "end_line": 1313
+        },
+        {
+          "path": "scripts/tdq_graphify.py",
+          "line": 1,
+          "end_line": 365
+        },
+        {
+          "path": "scripts/tdq_lsp.py",
+          "line": 1,
+          "end_line": 1113
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-test-runner-worktree-pool-peers": {
+      "node_id": "mod-test-runner-worktree-pool-peers",
+      "title": "Test Runner & Worktree Pool & Peers",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3",
+        "Rust",
+        "Markdown"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Test Runner & Worktree Pool & Peers responsibilities for 2026-12-15-0330-tdq-perf-optimization.",
+        "what_goes_where": "Scoped to scripts/tdq_test.py, scripts/tdq_team.py, hooks/rust/tdq-dispatch/src/cli/team_cmd/worktree.rs.",
+        "why_it_exists": "Isolates Test Runner & Worktree Pool & Peers boundary (dependencies: tdq_test_process.py, tdq_test_receipt.py).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: tdq_test_process.py, tdq_test_receipt.py"
+        ],
+        "outputs": [
+          "Planned implementation for Test Runner & Worktree Pool & Peers"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_test.py",
+          "line": 1,
+          "end_line": 2235
+        },
+        {
+          "path": "scripts/tdq_team.py",
+          "line": 1,
+          "end_line": 5041
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/cli/team_cmd/worktree.rs",
+          "line": 1,
+          "end_line": 1426
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    }
+  }
+}

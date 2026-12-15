@@ -415,3 +415,24 @@ def test_bootstrap_windows_cmd_slash_s_c_avoids_list2cmdline_quoting():
         got_cmd, devnull_ok = json.loads(proc.stdout.decode("utf-8"))
         assert got_cmd == expected_cmd
         assert devnull_ok is True
+
+
+def test_posix_group_permission_error_verifies_dead_vs_live(monkeypatch):
+    group = process._PosixGroup()
+    group.pid = 424242
+    monkeypatch.setattr(
+        process.os,
+        "killpg",
+        lambda _pid, _sig: (_ for _ in ()).throw(PermissionError(1, "EPERM")),
+    )
+    monkeypatch.setattr(process.os, "kill", lambda _pid, _sig: (_ for _ in ()).throw(ProcessLookupError()))
+    monkeypatch.setattr(process, "_posix_ps_snapshot", lambda: [])
+    assert group.stop() is True
+    assert group.verify(deadline=time.monotonic() + 0.1) is True
+
+    monkeypatch.setattr(
+        process,
+        "_posix_ps_snapshot",
+        lambda: [{"pid": 424243, "pgid": 424242, "ppid": 1, "cpu": 0.0, "comm": "python3"}],
+    )
+    assert group.verify(deadline=time.monotonic() + 0.05) is False

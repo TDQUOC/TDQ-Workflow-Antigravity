@@ -3531,3 +3531,48 @@ fn test_t21_reviewer_readonly_explorer_redir_branch_state_brain_share_and_open_r
     let _ = fs::remove_dir_all(&wt);
     let _ = fs::remove_dir_all(&ext);
 }
+
+#[test]
+fn test_qc1_unresolved_external_worktree_fails_closed_without_union_or_env_bypass() {
+    let _lock = TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let base = std::env::temp_dir().join(format!("tdq_qc1_iso_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    let wt = base.join("mystery_slot");
+    fs::create_dir_all(repo.join("docs/tdq/plan")).unwrap();
+    fs::create_dir_all(&wt).unwrap();
+    let slug = "2026-12-15-0330-qc1iso";
+    let plan_rel = format!("docs/tdq/plan/{slug}.md");
+    fs::write(
+        repo.join(&plan_rel),
+        "- [~] **T1.1** W1 — Test: `echo 1`\n  - Req: M1\n  - Chạm: `src/a.rs`\n\
+         - [~] **T1.2** W2 — Test: `echo 2`\n  - Req: M2\n  - Chạm: `src/b.rs`\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("docs/tdq/state.json"),
+        format!(
+            r#"{{"schema_version":6,"active_request":"{slug}","lane":"full","phase":"implement","work_kind":"build","spec_approved":true,"plan_approved":true,"implement_mode":"subagent","plan_file":"{plan_rel}"}}"#
+        ),
+    )
+    .unwrap();
+    let opts = v2_policy::PreToolUseOptions { edit_guard: true, ..Default::default() };
+    let _task_g = EnvVarGuard::set("TDQ_TASK_ID", "T1.1");
+    let _proj_g = EnvVarGuard::set("TDQ_PROJECT_DIR", &repo);
+    for target in ["src/a.rs", "src/b.rs"] {
+        let p = HookPayload {
+            conversation_id: Some("unknown-worker".to_string()),
+            tool_name: Some("edit_file".to_string()),
+            tool_input: Some(json!({ "Path": wt.join(target).to_string_lossy() })),
+            ..Default::default()
+        };
+        assert!(
+            matches!(
+                handle_pre_tool_use_with_options(&p, &wt, HostKind::Agy, opts),
+                RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+            ),
+            "unresolved worktree must fail closed on {target}"
+        );
+    }
+    let _ = fs::remove_dir_all(&base);
+}

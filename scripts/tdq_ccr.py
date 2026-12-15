@@ -689,11 +689,24 @@ def _try_rust_ccr(
     return res[0]
 
 
+def _resolve_retrieve_store_dir(args: argparse.Namespace, store_dir: Path) -> Path:
+    """Resolve CCR store directory, checking `docs/tdq/cache/ccr` if default store lacks record."""
+    if getattr(args, "command", None) != "retrieve" or getattr(args, "store_dir", None):
+        return store_dir
+    rid = str(getattr(args, "record_id", "") or "").lower()
+    if _ID_RE.match(rid) and not (store_dir / f"{rid}.raw").is_file():
+        cache_fallback = Path.cwd() / "docs" / "tdq" / "cache" / "ccr"
+        if (cache_fallback / f"{rid}.raw").is_file():
+            return cache_fallback
+    return store_dir
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point returning 0 on success, 1 on runtime/integrity error."""
     parser = _build_parser()
     args = parser.parse_args(argv)
     store_dir = Path(args.store_dir) if args.store_dir else default_store_dir()
+    store_dir = _resolve_retrieve_store_dir(args, store_dir)
     stdin_bytes, stdin_text = _read_ingest_stdin(args)
     rust_rc = _try_rust_ccr(args, argv, store_dir, stdin_bytes, stdin_text)
     if rust_rc is not None:

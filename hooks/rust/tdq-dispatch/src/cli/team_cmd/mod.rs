@@ -347,7 +347,7 @@ fn dispatch_parsed_cmd(project: &Path, cmd: &str, pos: &[String], vals: &HashMap
         "check" => cmd_check(project, pos.first().ok_or("missing task")?.as_str()),
         "merge" => cmd_merge_with(project, pos.first().ok_or("missing task")?.as_str(), bools.contains("--reuse")),
         "resolve" => cmd_resolve(project, pos.first().ok_or("missing task")?.as_str()),
-        "clean" => cmd_clean(project, pos.first().map(String::as_str)),
+        "clean" => cmd_clean_with(project, pos.first().map(String::as_str), bools.contains("--reuse")),
         "sweep" => cmd_sweep_with(
             project,
             bools.contains("--clean") || bools.contains("--don"),
