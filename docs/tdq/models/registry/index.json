@@ -589,8 +589,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/events/session_start.rs",
-        "line": 497,
-        "end_line": 507
+        "line": 513,
+        "end_line": 523
       },
       "summary_sha256": "a57fb32979b2d9f30e2cd09855e282a960cac6f24dcfb0b4c549767be3752b16",
       "sub_flow_slice_id": "slice-hook-lifecycle-observers",
@@ -1281,8 +1281,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_setup_state.py",
-        "line": 558,
-        "end_line": 578
+        "line": 560,
+        "end_line": 580
       },
       "summary_sha256": "ce66f54291ae758327168e75b12ce46cb6a2b32fd9aede0c72eecd46f0bf624c",
       "sub_flow_slice_id": "slice-setup-installer-state",
@@ -1695,8 +1695,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_simulate_verify.py",
-        "line": 1506,
-        "end_line": 1540
+        "line": 1509,
+        "end_line": 1543
       },
       "summary_sha256": "62d49a54ed2bca0234a06ffc93b7a16765fb30ffe3af64be9c750c44652189c3",
       "sub_flow_slice_id": "slice-verify-simulate-sync",
@@ -1737,7 +1737,7 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "scripts/tdq_test.py:main",
-      "ast_symbol_sha256": "ae3354862049aa3b9c80c357394393f1a7c798f8f5b378ffdf9823ec6109dbad",
+      "ast_symbol_sha256": "a606e7a39d4f93cd5a8a83998249e7fc1d2fff31103e2ebbd0be1647790b89e8",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_test.py",

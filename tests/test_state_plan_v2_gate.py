@@ -409,7 +409,7 @@ class TestReportLedgerConeAndSpe6Gate(unittest.TestCase):
         self._git("commit", "-m", "base")
 
     def _git(self, *args: str) -> None:
-        self._subp.run(["git", "-C", self.cwd, *args], check=True, capture_output=True, text=True)
+        self._subp.run(["git", "-C", self.cwd, *args], check=True, capture_output=True, encoding="utf-8", text=True)
 
     def _run_py_state(self, *args: str, tdq_log: str = "0") -> tuple[int, str, str]:
         env = {**os.environ, "TDQ_RUST_CLI": "0", "TDQ_LOG": tdq_log, "TDQ_PROJECT_DIR": self.cwd}
