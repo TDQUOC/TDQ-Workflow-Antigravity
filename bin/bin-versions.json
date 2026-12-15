@@ -1,26 +1,26 @@
 {
   "tdq-dispatch.exe": {
     "version": "2.8.1",
-    "version_output": "tdq-dispatch 2.8.1 (b337177f)",
-    "sha256": "8d92ea7f85dddd744d7100bdad6d5bf32fbb8d33e84daa65a395d8b0ff47a209",
+    "version_output": "tdq-dispatch 2.8.1 (8edb17fc)",
+    "sha256": "334b7676623cd9b7695c0c00d1e46bfb603ef2cd8210b19707ea3300fb97b0de",
     "target": "x86_64-pc-windows-msvc"
   },
   "tdq-dispatch-linux-x86_64": {
     "version": "2.8.1",
-    "version_output": "tdq-dispatch 2.8.1 (b337177f)",
-    "sha256": "41b325913a536528b5f5b32e26ef4982068ff33fc03a6248d880a189e0744893",
+    "version_output": "tdq-dispatch 2.8.1 (8edb17fc)",
+    "sha256": "e28aa80a186c9bb2dc066af66f183db30babf1ee5f3feaadc3343f8f44db5b4d",
     "target": "x86_64-unknown-linux-musl"
   },
   "tdq-dispatch-darwin-arm64": {
     "version": "2.8.1",
     "version_output": "tdq-dispatch 2.8.1",
-    "sha256": "24da7a96ffb40e2d251f0f0171b094da5fbd651cbb3c246e37c0dc48facc02b9",
+    "sha256": "c946214be511d1e4067cfde0c6fe2bda2cc276471c6fad9fde3d8e5eeb91b92c",
     "target": "aarch64-apple-darwin"
   },
   "tdq-dispatch-darwin-x64": {
     "version": "2.8.1",
-    "version_output": "tdq-dispatch 2.8.1 (b337177f)",
-    "sha256": "1baf5ecc2f6b64af68ffbe761788c398278acd2f7ba6e8cf147180e11772a82d",
+    "version_output": "tdq-dispatch 2.8.1",
+    "sha256": "b0b8ae38870a69e032878eecb41794e86f4d6fe249721e56141e8cf858499276",
     "target": "x86_64-apple-darwin"
   }
 }

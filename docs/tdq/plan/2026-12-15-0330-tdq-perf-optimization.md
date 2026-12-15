@@ -245,7 +245,7 @@ Trạng thái plan: CHỜ DUYỆT
   - Req: `§1c#M3, §1c#M5, §1c#M6` · Chạm: `scripts/tdq_mcp_launcher.mjs`, `tools/patches/agy_launchers.py`, `hooks/rust/tdq-dispatch/src/cli/team_cmd/worktree.rs`, `hooks/rust/tdq-dispatch/src/cli/team_cmd/tests.rs`, `scripts/tdq_ccr.py`, `tests/test_caveman_agy_launcher.py`, `tests/test_tdq_ccr.py`
   - Trước → Sau: `quoteWinCmdArg` cho `"`/`\` cuối, `worktree.rs` thiếu `/D`/`in_use`/`write_md`, `tdq_ccr` chỉ fallback `cache/ccr` → vá đồng bộ và test đầy đủ
   - Assert: `assert "Unsafe" in err_msg` khi truyền trailing backslash vào `quoteWinCmdArg`
-- [~] **QC2.4** (e10m) Build lại `4/4` binary Rust sau vá Vòng 2, kiểm chứng Mac + Linux + Windows, cài lại plugin cục bộ, chạy `tron-bo --fresh` và hoàn tất QC Vòng 3 — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked && python3 -B -X utf8 tools/build_agy_plugin.py --verify && python3 -B -X utf8 scripts/tdq_simulate_verify.py --json`
+- [x] **QC2.4** (e10m) Build lại `4/4` binary Rust sau vá Vòng 2, kiểm chứng Mac + Linux + Windows, cài lại plugin cục bộ, chạy `tron-bo --fresh` và hoàn tất QC Vòng 3 — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked && python3 -B -X utf8 tools/build_agy_plugin.py --verify && python3 -B -X utf8 scripts/tdq_simulate_verify.py --json`
   - Req: `§1c#M10` · Chạm: `bin/`, `hooks/rust/tdq-dispatch/prebuilt/`, `plugins/tdq-workflow-agy/`
   - Trước → Sau: Nhị phân Vòng 1 thiếu bản vá QC2.2/QC2.3 → build lại đủ 4/4 binary, kiểm simulation 3 HĐH và đạt VERDICT: PASS Vòng 3
   - Assert: `assert targets_verified == 4 and status == "PASS"`
