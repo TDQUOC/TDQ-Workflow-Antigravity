@@ -25,9 +25,12 @@ import uuid
 
 
 _BOOTSTRAP = (
-    "import json,subprocess,sys; "
-    "command=json.loads(sys.stdin.buffer.readline()); "
-    "child=subprocess.Popen(command,stdin=subprocess.DEVNULL); "
+    "import json,os,subprocess,sys; "
+    "c=json.loads(sys.stdin.buffer.readline()); "
+    "c=f'cmd /S /C \"{c[3]}\"' if (os.name=='nt' and isinstance(c,list) and len(c)==4 "
+    "and str(c[0]).lower() in ('cmd','cmd.exe') and str(c[1]).upper()=='/S' "
+    "and str(c[2]).upper()=='/C') else c; "
+    "child=subprocess.Popen(c,stdin=subprocess.DEVNULL); "
     "sys.exit(child.wait())"
 )
 

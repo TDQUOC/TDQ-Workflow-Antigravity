@@ -1470,7 +1470,7 @@ def _load_verified_ledger(cwd: Path) -> tuple[str, Path, dict[str, Any]] | tuple
 def _execute_verify_cmd(cmd: str, cwd: Path, *, timeout_sec: float, use_sandbox: bool) -> tuple[int, bytes, bool, str]:
     import tdq_test_process
     normalized = normalize_verify_shell_command(cmd)
-    argv = ["cmd", "/C", normalized] if os.name == "nt" else ["sh", "-c", normalized]
+    argv = ["cmd", "/S", "/C", normalized] if os.name == "nt" else ["sh", "-c", normalized]
     run_env = dict(os.environ)
     sb_backend = "none"
     if use_sandbox:

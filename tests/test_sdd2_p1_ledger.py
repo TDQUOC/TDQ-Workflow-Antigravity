@@ -85,6 +85,25 @@ def _read_json(cwd: str | Path, rel: str) -> dict:
     return json.loads(Path(cwd, rel).read_text(encoding="utf-8"))
 
 
+def _rmtree_readonly_safe(path: Path) -> None:
+    """Remove directory tree cleanly when Windows marks .git objects read-only."""
+    import shutil
+    import stat
+
+    def _clear_readonly(func, target, _exc):
+        try:
+            mode = os.stat(target).st_mode
+        except OSError:
+            mode = 0
+        os.chmod(target, mode | stat.S_IWRITE)
+        func(target)
+
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=_clear_readonly)
+    else:
+        shutil.rmtree(path, onerror=_clear_readonly)
+
+
 def _valid_sdd2_spec(slug: str, section_2b_rows: str = "| `mod-app` | `src/{a,b}.py`, `scripts/` | none | 1 |") -> str:
     """Return a clean English SDD 2.0 build spec passing full doc_lint."""
     return "\n".join([
@@ -876,8 +895,7 @@ class TestVerifyPerfDedupConeAndSpe6(unittest.TestCase):
                 for e in ledger["entries"]:
                     e["receipt"] = None
                 Path(tmp, ledger_rel).write_text(json.dumps(ledger, indent=2), encoding="utf-8")
-                import shutil
-                shutil.rmtree(Path(tmp, ".git"))
+                _rmtree_readonly_safe(Path(tmp, ".git"))
                 Path(tmp, ".git").mkdir()  # Empty/corrupt .git directory!
                 r_bad_single = runner("verify", tmp, "M1", "--json", "--cwd", tmp)
                 self.assertEqual(r_bad_single.returncode, 1, f"{label}: corrupt .git must fail closed")
@@ -889,7 +907,7 @@ class TestVerifyPerfDedupConeAndSpe6(unittest.TestCase):
     def test_verify_ccr_offload_over_32kb_preserves_raw_sha256(self):
         for label, runner in (("rust", _runner_rust), ("python", _runner_py)):
             with tempfile.TemporaryDirectory() as tmp:
-                big_cmd = "python3 -c \"print('Authorization: Bearer sk-live-secret-999\\n' + ('row-data-0123456789\\n' * 2200), end='')\""
+                big_cmd = "python3 -c \"import sys; sys.stdout.buffer.write(b'Authorization: Bearer sk-live-secret-999\\n' + (b'row-data-0123456789\\n' * 2200))\""
                 _seed_sdd2_workspace(tmp, test_t1=big_cmd)
                 _approve_sdd2(runner, tmp)
                 expected_raw = ("Authorization: Bearer sk-live-secret-999\n" + ("row-data-0123456789\n" * 2200)).encode("utf-8")
@@ -911,6 +929,27 @@ class TestVerifyPerfDedupConeAndSpe6(unittest.TestCase):
                 self.assertIn(f"CCR_ID={ccr_id}", summary, label)
                 self.assertLess(len(summary.encode("utf-8")), 4096, label)
                 self.assertNotIn("sk-live-secret-999", summary, label)
+
+    def test_rmtree_readonly_safe_clears_readonly_on_permission_error(self):
+        import stat
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            git_dir = Path(tmp, ".git")
+            obj = git_dir / "objects" / "aa" / "deadbeef"
+            obj.parent.mkdir(parents=True)
+            obj.write_bytes(b"blob")
+            obj.chmod(stat.S_IREAD)
+            real_unlink = os.unlink
+
+            def _win_readonly_unlink(target, *args, **kwargs):
+                if Path(target) == obj and not (os.stat(target).st_mode & stat.S_IWRITE):
+                    raise PermissionError(13, "Access is denied", str(target))
+                return real_unlink(target, *args, **kwargs)
+
+            with mock.patch("os.unlink", side_effect=_win_readonly_unlink):
+                _rmtree_readonly_safe(git_dir)
+            self.assertFalse(git_dir.exists())
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ Env:
 from __future__ import annotations
 
 import argparse
+import csv
 import ctypes
 from ctypes import wintypes
 from datetime import datetime, timezone
@@ -71,6 +72,7 @@ _OS_ROOT_NAMES = frozenset({
     "csrss.exe",
 })
 _ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_WIN_SID_RE = re.compile(r"^S-1-\d+(?:-\d+)*$")
 _PS_LINE_RE = re.compile(
     r"^(\d+)\s+(.+?)\s+"
     r"([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})$"
@@ -590,10 +592,33 @@ def _validate_secret_value(api_key: str) -> str:
     return cleaned
 
 
+def _resolve_windows_sid() -> str:
+    """Resolve current Windows account SID prefixed with '*' via whoami, or ''."""
+    try:
+        proc = _run_quiet_command(["whoami", "/user", "/fo", "csv", "/nh"], timeout=3.0)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if proc is None or getattr(proc, "returncode", 1) != 0:
+        return ""
+    stdout = str(getattr(proc, "stdout", "") or "")
+    for row in csv.reader(stdout.splitlines()):
+        for cell in reversed(row):
+            cand = cell.strip().lstrip("\ufeff")
+            if _WIN_SID_RE.match(cand):
+                return f"*{cand}"
+    return ""
+
+
 def _windows_principal() -> str:
     """Resolve current Windows user principal for icacls ACL hardening."""
+    sid_principal = _resolve_windows_sid()
+    if sid_principal:
+        return sid_principal
     user = os.environ.get("USERNAME", "").strip()
     domain = os.environ.get("USERDOMAIN", "").strip()
+    computer = os.environ.get("COMPUTERNAME", "").strip()
+    if user and (not domain or domain.upper() == "WORKGROUP") and computer:
+        return f"{computer}\\{user}"
     if domain and user:
         return f"{domain}\\{user}"
     return user

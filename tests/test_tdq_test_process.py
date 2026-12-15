@@ -367,3 +367,50 @@ def test_log_scrubs_command_and_can_disable(tmp_path, capsys):
     with process.IsolatedJob(tmp_path, env={"TDQ_LOG": "0"}) as job:
         job.run(python("pass"), phase="run")
     assert capsys.readouterr().err == ""
+
+
+def test_bootstrap_windows_cmd_slash_s_c_avoids_list2cmdline_quoting():
+    cases = [
+        (
+            ["cmd", "/S", "/C", 'python3 -c "print(\\"hello\\")"'],
+            'cmd /S /C "python3 -c "print(\\"hello\\")""',
+        ),
+        (
+            ["cmd.exe", "/S", "/C", "echo hi"],
+            'cmd /S /C "echo hi"',
+        ),
+        (
+            ["python3", "-c", "pass"],
+            ["python3", "-c", "pass"],
+        ),
+    ]
+    probe = (
+        "import io, json, os, subprocess, sys\n"
+        "os.name = 'nt'\n"
+        "captured = []\n"
+        "class _FakeProc:\n"
+        "    def wait(self): return 0\n"
+        "def _fake_popen(cmd, **kw):\n"
+        "    captured.append((cmd, kw.get('stdin') is subprocess.DEVNULL))\n"
+        "    return _FakeProc()\n"
+        "subprocess.Popen = _fake_popen\n"
+        "payload = sys.stdin.buffer.read()\n"
+        "sys.stdin = type('S', (), {'buffer': io.BytesIO(payload)})()\n"
+        "try:\n"
+        f"    exec({process._BOOTSTRAP!r}, {{}})\n"
+        "except SystemExit:\n"
+        "    pass\n"
+        "sys.stdout.write(json.dumps(captured[0]))\n"
+    )
+    for raw_argv, expected_cmd in cases:
+        proc = subprocess.run(
+            [sys.executable, "-I", "-S", "-c", probe],
+            input=(json.dumps(raw_argv) + "\n").encode("utf-8"),
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr.decode("utf-8", errors="replace")
+        got_cmd, devnull_ok = json.loads(proc.stdout.decode("utf-8"))
+        assert got_cmd == expected_cmd
+        assert devnull_ok is True

@@ -648,12 +648,15 @@ def test_t2_runs_native_cli_expect_version_probe_without_rc20(
     fake_plugin = tmp_path / "p_cli"
     (fake_plugin / "bin").mkdir(parents=True)
     (fake_plugin / "plugin.json").write_text('{"name": "tdq-workflow-agy", "version": "2.8.1"}\n', encoding="utf-8")
-    stub = fake_plugin / "bin" / ("tdq-dispatch.exe" if os.name == "nt" else "tdq-dispatch")
     if os.name == "nt":
-        py_stub = tmp_path / "stub_cli.py"
-        py_stub.write_text('import sys; print("{}")\n', encoding="utf-8")
-        stub = py_stub
+        stub = fake_plugin / "bin" / "tdq-dispatch.cmd"
+        stub.write_text(
+            '@echo off\r\nif "%1"=="cli" (\r\necho {"status":"missing"}\r\nexit /b 0\r\n)\r\necho {}\r\n',
+            encoding="utf-8",
+            newline="",
+        )
     else:
+        stub = fake_plugin / "bin" / "tdq-dispatch"
         stub.write_text(
             "#!/bin/sh\nif [ \"$1\" = \"cli\" ]; then echo '{\"status\":\"missing\"}'; exit 0; fi\necho '{}'\n",
             encoding="utf-8",
@@ -667,4 +670,58 @@ def test_t2_runs_native_cli_expect_version_probe_without_rc20(
     cli_probe = t2["details"]["cli_probe"]
     assert cli_probe["ok"] is True
     assert cli_probe["returncode"] == 0
+
+
+def test_windows_principal_openssh_workgroup_sid_and_computer_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Windows OpenSSH (USERDOMAIN=WORKGROUP) resolves *SID via whoami and falls back to COMPUTERNAME\\USERNAME."""
+    from types import SimpleNamespace
+
+    fake_os = SimpleNamespace(**{k: getattr(os, k) for k in dir(os)})
+    fake_os.name = "nt"
+    monkeypatch.setattr(tdq_setup_state, "os", fake_os)
+    monkeypatch.setenv("TDQ_LOG", "0")
+    monkeypatch.setenv("USERNAME", "admin")
+    monkeypatch.setenv("USERDOMAIN", "WORKGROUP")
+    monkeypatch.setenv("COMPUTERNAME", "DESKTOP-QNBEKDT")
+
+    calls: list[list[str]] = []
+
+    def _run_with_sid(cmd: list[str], **_kw: object) -> SimpleNamespace:
+        calls.append(cmd)
+        if cmd[0] == "whoami":
+            return SimpleNamespace(
+                returncode=0,
+                stdout='"DESKTOP-QNBEKDT\\admin","S-1-5-21-1234567890-1234567890-1234567890-1001"\r\n',
+                stderr="",
+            )
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(tdq_setup_state, "_run_quiet_command", _run_with_sid)
+    secret_path = tdq_setup_state.save_tavily_secret("tvly-openssh-sid-123", data_dir=tmp_path / "sid")
+    assert secret_path.is_file()
+    assert calls[0] == ["whoami", "/user", "/fo", "csv", "/nh"]
+    assert calls[1][0] == "icacls"
+    assert "*S-1-5-21-1234567890-1234567890-1234567890-1001:F" in calls[1]
+    assert "WORKGROUP\\admin:F" not in calls[1]
+    assert capsys.readouterr().err == ""
+
+    monkeypatch.setattr(
+        tdq_setup_state,
+        "_run_quiet_command",
+        lambda *_a, **_kw: SimpleNamespace(returncode=1, stdout="", stderr="unavailable"),
+    )
+    assert tdq_setup_state._windows_principal() == "DESKTOP-QNBEKDT\\admin"
+    monkeypatch.setenv("USERDOMAIN", "workgroup")
+    assert tdq_setup_state._windows_principal() == "DESKTOP-QNBEKDT\\admin"
+    monkeypatch.setenv("USERDOMAIN", "")
+    assert tdq_setup_state._windows_principal() == "DESKTOP-QNBEKDT\\admin"
+    monkeypatch.setenv("USERDOMAIN", "CORPDOM")
+    assert tdq_setup_state._windows_principal() == "CORPDOM\\admin"
+    monkeypatch.setenv("USERDOMAIN", "WORKGROUP")
+    monkeypatch.delenv("COMPUTERNAME", raising=False)
+    assert tdq_setup_state._windows_principal() == "WORKGROUP\\admin"
+    monkeypatch.delenv("USERDOMAIN", raising=False)
+    assert tdq_setup_state._windows_principal() == "admin"
 

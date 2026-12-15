@@ -332,6 +332,70 @@ class TestV280PhasesAndSandbox(unittest.TestCase):
             )
             self.assertNotIn("RUSTC_WRAPPER", b_absent)
 
+    def test_sandbox_tdq_log_zero_silences_fallback_and_run_when_backend_missing(self) -> None:
+        import io
+        from contextlib import redirect_stderr
+        from unittest import mock
+        import tdq_sandbox
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "ws"
+            ws.mkdir()
+            err_buf = io.StringIO()
+            old_log = os.environ.get("TDQ_LOG")
+            os.environ["TDQ_LOG"] = "1"
+            try:
+                with mock.patch.object(tdq_sandbox, "detect_sandbox_backend", return_value=(None, None)), redirect_stderr(err_buf):
+                    cmd, child_env, backend = tdq_sandbox.wrap_sandbox_command(
+                        [sys.executable, "-c", "pass"], ws, env={"TDQ_LOG": "0"}
+                    )
+                    res = tdq_sandbox.run_sandboxed(
+                        [sys.executable, "-c", "pass"], ws, timeout_seconds=10.0, env={"TDQ_LOG": "0"}
+                    )
+            finally:
+                if old_log is None:
+                    os.environ.pop("TDQ_LOG", None)
+                else:
+                    os.environ["TDQ_LOG"] = old_log
+            self.assertEqual(backend, "none")
+            self.assertEqual(child_env.get("TDQ_LOG"), "0")
+            self.assertTrue(cmd)
+            self.assertTrue(res["ok"], res.get("stderr"))
+            self.assertEqual(err_buf.getvalue(), "")
+
+    def test_execute_verify_cmd_uses_cmd_slash_s_c_on_windows(self) -> None:
+        from unittest import mock
+        import tdq_test_process
+        import tdq_verify
+
+        captured: list[list[str]] = []
+
+        class _FakeJob:
+            def __init__(self, *_a, **_kw) -> None:
+                pass
+
+            def __enter__(self) -> "_FakeJob":
+                return self
+
+            def __exit__(self, *_a) -> None:
+                return None
+
+            def run(self, argv: list[str], **_kw) -> dict:
+                captured.append(list(argv))
+                return {"exit_code": 0, "timed_out": False, "cleanup_complete": True, "stdout": "", "stderr": ""}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.object(tdq_verify.os, "name", "nt"),
+                mock.patch.object(tdq_test_process, "OwnedProcessJob", _FakeJob),
+            ):
+                rc, _out, timed_out, _sb = tdq_verify._execute_verify_cmd(
+                    'python3 -c "print(1)"', Path(tmp), timeout_sec=10.0, use_sandbox=False
+                )
+        self.assertEqual(rc, 0)
+        self.assertFalse(timed_out)
+        self.assertEqual(captured, [["cmd", "/S", "/C", 'python3 -c "print(1)"']])
+
 
 if __name__ == "__main__":
     unittest.main()

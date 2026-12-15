@@ -363,7 +363,7 @@ def test_relock_token_budget_syncs_defaults_without_stray_docs_lock(
     ref_dir = stage / "skills" / "tdq-deep" / "references"
     ref_dir.mkdir(parents=True)
     ref_file = ref_dir / "sample.md"
-    ref_file.write_text("# Sample\n\nOne two three four five.\n", encoding="utf-8")
+    ref_file.write_text("# Sample\n\nOne two three four five.\n", encoding="utf-8", newline="\n")
 
     if os.name == "nt":
         # Windows cannot execute .cmd directly via os.execv; mock tokenizer generation cleanly.

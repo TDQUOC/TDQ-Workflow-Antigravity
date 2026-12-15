@@ -333,7 +333,7 @@ def wrap_sandbox_command(
         return build_bwrap_command(cmd_strs, workspace_root, extra_rw_dirs=extra_rw_dirs, env=child_env), child_env, "bwrap"
     if require_sandbox:
         raise RuntimeError(f"OS sandbox backend unavailable on platform {sys.platform}")
-    _log(f"sandbox backend unavailable on {sys.platform}; executing with env isolation only")
+    _log(f"sandbox backend unavailable on {sys.platform}; executing with env isolation only", env=child_env)
     return cmd_strs, child_env, "none"
 
 
@@ -358,7 +358,7 @@ def run_sandboxed(
     wrapped, child_env, backend = wrap_sandbox_command(
         argv, workspace_root, extra_rw_dirs=extra_rw_dirs, env=env, require_sandbox=require_sandbox
     )
-    _log(f"running backend={backend} workspace={workspace_root}")
+    _log(f"running backend={backend} workspace={workspace_root}", env=child_env)
     with tdq_test_process.OwnedProcessJob(
         workspace_root,
         timeout_seconds=timeout_seconds,
