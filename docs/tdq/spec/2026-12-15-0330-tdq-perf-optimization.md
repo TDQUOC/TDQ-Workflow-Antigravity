@@ -145,5 +145,5 @@ DoD: Toàn bộ `cargo test --locked`, `tdq test tron-bo`, `tdq test smoke-e2e -
 (RỖNG — không còn câu hỏi mở.)
 <!-- tdq-archify-binding:start -->
 <!-- manifest: 2026-12-15-0330-tdq-perf-optimization-preview.manifest.json -->
-<!-- manifest_digest: ccd75ec28047c8b9cfce0594d00df6e140fdeb7088597a26de55d4bf0c16149b -->
+<!-- manifest_digest: 62d893d87ae8974fe34ca3f5284ef7c68ed449d607a76de1fd36b9b514934aad -->
 <!-- tdq-archify-binding:end -->

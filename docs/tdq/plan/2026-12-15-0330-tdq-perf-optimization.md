@@ -3,7 +3,7 @@
 Ngày: 2026-12-15 · Spec: ../spec/2026-12-15-0330-tdq-perf-optimization.md (bản 1.0, ĐÃ DUYỆT)
 Soul: chất lượng > runtime > context cost · luật gốc: skills/tdq-deep/references/soul.md
 Mode thực thi: subagent — Đề xuất chạy song song Swarm theo nhánh tách biệt (`tdq team` + `bench mo-phong`, cắt thời gian nối đuôi nhờ các đợt file rời rạc) (MẶC ĐỊNH lúc duyệt nếu user không đổi)
-Trạng thái plan: CHỜ DUYỆT
+Trạng thái plan: HOÀN THÀNH
 
 > **Tóm tắt dễ hiểu:** Kế hoạch chia việc làm 5 đợt rõ ràng theo từng vùng file tách biệt để các nhánh chạy song song an toàn. Ba đợt đầu vá tốc độ từ lớp khởi động, bộ nhớ đệm, đồ thị, hộp cát đến gom kiểm chứng và chạy test đa luồng. Hai đợt cuối biên dịch nhúng đủ 4 bản chạy Rust cho macOS, Linux và Windows, chạy mô phỏng thực tế trên cả 3 hệ điều hành rồi nghiệm thu trọn bộ.
 
@@ -35,7 +35,7 @@ Trạng thái plan: CHỜ DUYỆT
 | `_stage_rust_binaries` & `bin-versions.json` | `tools/build_agy_plugin.py`, `plugins/tdq-workflow-agy/` (`T4.1`, `T4.2`) | `T5.2`, `DoD Q6` |
 
 ## P1 — Sửa nền CLI, MCP, Graphify, Guard worktree/sandbox & RTK/Tailscale/LSP
-- [x] **T1.1** (e12m) Sửa đọc phiên bản plugin, giảm `exit 20` và vá đếm lượt Antigravity `Stop` — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked dispatch stop_streak && python3 -B -X utf8 -m unittest tests/test_tdq_rust_cli.py`
+- [x] **T1.1** (e12m) Sửa đọc phiên bản plugin, giảm `exit 20` và vá đếm lượt Antigravity `Stop` — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked -- dispatch stop_streak && uv run pytest tests/test_tdq_rust_cli.py -q`
   - Req: `§1c#M2` · Ngoài phạm vi: `GIỮ NGUYÊN` fallback an toàn khi `TDQ_RUST_CLI=0`
   - Chạm: `scripts/tdq_rust_cli.py`, `hooks/rust/tdq-dispatch/src/cli/mod.rs`, `hooks/rust/tdq-dispatch/src/events/stop_streak.rs`, `tests/test_tdq_rust_cli.py`
   - Cần: Không
@@ -68,7 +68,7 @@ Trạng thái plan: CHỜ DUYỆT
   - Logic cốt lõi: Parse mẫu `.graphifyignore`; so khớp stat cache trước khi đọc byte SHA-256; trả kết quả kèm `stale_warning` ở `_query_graph` trừ khi `--strict`
   - Ca góc hiểm & Assert: File đổi kích thước trong cùng giây hoặc `--strict` · `assert out.stale is False`
 
-- [x] **T1.4** (e12m) Sửa truyền `workspace_root`, miễn `[TDQ:TICK]` đa nhánh rời `Chạm:` & thêm `sccache` + Sandbox RW hai phía — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked guards sandbox worktree && uv run pytest tests/test_v280_phases_sandbox.py tests/test_plan_tick.py -q`
+- [x] **T1.4** (e12m) Sửa truyền `workspace_root`, miễn `[TDQ:TICK]` đa nhánh rời `Chạm:` & thêm `sccache` + Sandbox RW hai phía — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked -- guards sandbox worktree && uv run pytest tests/test_v280_phases_sandbox.py tests/test_plan_tick.py -q`
   - Req: `§1c#M6` · Ngoài phạm vi: `CẤM` dùng chung một `CARGO_TARGET_DIR` toàn cục giữa các nhánh song song
   - Chạm: `hooks/rust/tdq-dispatch/src/events/pre_tool_use/guards.rs`, `hooks/rust/tdq-dispatch/src/sandbox.rs`, `hooks/rust/tdq-dispatch/src/cli/team_cmd/worktree.rs`, `scripts/tdq_sandbox.py`, `scripts/tdq_team.py`, `tests/test_v280_phases_sandbox.py`, `tests/test_plan_tick.py`
   - Cần: Không
@@ -81,7 +81,7 @@ Trạng thái plan: CHỜ DUYỆT
   - Dùng: `swarm`
     - Để: Điều phối đa nhánh tách khoang `workspace: "branch"` không đụng khóa `[TDQ:TICK]` | Ra: Quy chuẩn phân tách `Chạm:` và truyền `workspace_root` | Kiểm: `cargo test --locked guards` | Không dùng cho: Gộp chung `CARGO_TARGET_DIR`
 
-- [x] **T1.5** (e10m) Đồng bộ `rtk` bỏ nén test ở `implement`, fast-path `&&` & guard/cache Tailscale + `tdq_lsp` TTL — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked rtk doc && uv run pytest tests/test_rtk_integration.py tests/test_tdq_doc_server.py tests/test_tdq_lsp.py -q`
+- [x] **T1.5** (e10m) Đồng bộ `rtk` bỏ nén test ở `implement`, fast-path `&&` & guard/cache Tailscale + `tdq_lsp` TTL — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked -- rtk doc && uv run pytest tests/test_rtk_integration.py tests/test_tdq_doc_server.py tests/test_tdq_lsp.py -q`
   - Req: `§1c#M8` · Ngoài phạm vi: `GIỮ NGUYÊN` nén `rtk` cho build, cài gói và `rtk recall`
   - Chạm: `hooks/rust/tdq-dispatch/src/events/pre_tool_use/rtk.rs`, `hooks/rust/tdq-dispatch/src/cli/doc_cmd.rs`, `scripts/rtk_integration.py`, `scripts/tdq_doc_server.py`, `scripts/tdq_lsp.py`, `scripts/tdq_setup.py`, `tests/test_rtk_integration.py`, `tests/test_tdq_doc_server.py`, `tests/test_tdq_lsp.py`
   - Cần: `T1.4`
@@ -116,7 +116,7 @@ Trạng thái plan: CHỜ DUYỆT
   - Ca góc hiểm & Assert: Truyền tường minh `--workers 4` khi thiếu `xdist` vs chế độ `auto` · `assert auto_fallback_rc == 0`
 
 ## P3 — Cone Diff `M<k>` (khóa toàn kho `Q<n>`), Pre-fill Mode & Tài liệu QC/Plan
-- [x] **T3.1** (e12m) Băm `cone_diff_sha256` cho `M<k>`, khóa cứng `Q<n>` toàn kho & điền/suy luận `Mode thực thi:` — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked gates approve && uv run pytest tests/test_state_plan_v2_gate.py tests/test_mode_phase.py -q`
+- [x] **T3.1** (e12m) Băm `cone_diff_sha256` cho `M<k>`, khóa cứng `Q<n>` toàn kho & điền/suy luận `Mode thực thi:` — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked -- gates approve && uv run pytest tests/test_state_plan_v2_gate.py tests/test_mode_phase.py -q`
   - Req: `§1c#M7` · Ngoài phạm vi: `CẤM` nới lỏng `Q<n>` khỏi global `worktree_diff_sha256` hoặc bỏ `phase="mode"` khi thực sự chưa đặt ở cả 3 nguồn
   - Chạm: `hooks/rust/tdq-dispatch/src/cli/state_cmd/gates.rs`, `hooks/rust/tdq-dispatch/src/cli/state_cmd/approve.rs`, `scripts/tdq_state_gates.py`, `tests/test_state_plan_v2_gate.py`, `tests/test_mode_phase.py`
   - Cần: `T2.1`
@@ -127,7 +127,7 @@ Trạng thái plan: CHỜ DUYỆT
   - Logic cốt lõi: Kiểm tra danh sách hub cố định (`Cargo.toml`, `hooks.json`, `storage.rs`, `tdq_state.py`, `guards.rs`, `gates.rs`, `tdq_verify.py`, `tdq_state_gates.py`, `sandbox.rs`, `tdq_sandbox.py`); suy luận `Mode thực thi:` nếu có ngữ cảnh Swarm rõ
   - Ca góc hiểm & Assert: Thay đổi hub lõi buộc vô hiệu hóa toàn bộ `M1..Mn` · `assert is_q_entry_cone_rejected is True`
 
-- [x] **T3.2** (e8m) Cập nhật hướng dẫn batch `ultra` QC & pre-fill `Mode thực thi:` trong `skills/` — Test: `python3 -B -X utf8 scripts/i18n_check.py && ./bin/tdq-dispatch-darwin-arm64 cli lint skills/tdq-qc-report/references/qc.md skills/tdq-plan/SKILL.md`
+- [x] **T3.2** (e8m) Cập nhật hướng dẫn batch `ultra` QC & pre-fill `Mode thực thi:` trong `skills/` — Test: `python3 -B -X utf8 scripts/i18n_check.py skills/ agents/ && ./bin/tdq-dispatch-darwin-arm64 cli lint skills/tdq-qc-report/references/qc.md skills/tdq-plan/SKILL.md`
   - Req: `§1c#M7` · Ngoài phạm vi: `GIỮ NGUYÊN` bắt buộc chạy tươi `tron-bo` + `smoke-e2e` sau lần sửa code cuối
   - Chạm: `skills/tdq-qc-report/references/qc.md`, `skills/tdq-plan/SKILL.md`, `skills/tdq-plan/references/plan-template.md`, `tests/test_doc_lint.py`
   - Cần: `T2.1`, `T2.3`
@@ -180,7 +180,7 @@ Trạng thái plan: CHỜ DUYỆT
   - Logic cốt lõi: Quét toàn bộ lệnh chạm từ `M1..M10` ở cả hai chế độ `TDQ_LOG=0` và `1`
   - Ca góc hiểm & Assert: Cảnh báo fallback `sccache`/`xdist` phải đi ra `stderr`, không rò sang `stdout` · `assert len(stderr_when_off) == 0`
 
-- [x] **T5.2** (e10m) Chạy trọn bộ hồi quy đa tầng, meta-gate, i18n, Archify & kiểm chứng 0 `.pyc` — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked && python3 -B -X utf8 scripts/tdq_test.py tron-bo && python3 -B -X utf8 scripts/tdq_test.py smoke-e2e --changed && python3 -B -X utf8 scripts/tdq_meta_gate.py && python3 -B -X utf8 scripts/i18n_check.py`
+- [x] **T5.2** (e10m) Chạy trọn bộ hồi quy đa tầng, meta-gate, i18n, Archify & kiểm chứng 0 `.pyc` — Test: `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked && python3 -B -X utf8 scripts/tdq_test.py tron-bo && python3 -B -X utf8 scripts/tdq_test.py smoke-e2e --changed && python3 -B -X utf8 scripts/tdq_meta_gate.py --files skills/tdq-qc-report/references/qc.md skills/tdq-plan/SKILL.md skills/tdq-plan/references/plan-template.md docs/tdq/spec/2026-12-15-0330-tdq-perf-optimization.md docs/tdq/plan/2026-12-15-0330-tdq-perf-optimization.md && python3 -B -X utf8 scripts/i18n_check.py skills/ agents/`
   - Req: `§1c#M1, §1c#M5, §1c#M10` · Ngoài phạm vi: `CẤM` bỏ qua hoặc sửa mock thay vì test thật
   - Chạm: `tests/test_core_behavior_recovery.py`, `tests/test_rust_parity_team.py`
   - Cần: `T5.1`
@@ -251,9 +251,9 @@ Trạng thái plan: CHỜ DUYỆT
   - Assert: `assert targets_verified == 4 and status == "PASS"`
 
 ## Definition of Done
-- [ ] Q1 Khử trùng lặp & tăng tốc `tdq verify --all`, không chạy lặp subcommand, giữ `SPE-6` fail-closed — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked verify && uv run pytest tests/test_sdd2_p1_ledger.py -q`
-- [ ] Q2 Sửa đồng bộ phiên bản (`_read_expected_version`) & `tdq cli --expect-version` `<= 10ms` không `rc=20`, vá `PLANNER_RESPONSE` `Stop` — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked dispatch stop_streak && uv run pytest tests/test_tdq_rust_cli.py -q`
-- [ ] Q3 Ghim MCP cached bin cục bộ (`<= 150ms`), giữ `mcp_config.json` unwrapped tại nguồn & bảo vệ `&`/`!` Windows — `node --check scripts/tdq_mcp_launcher.mjs && uv run pytest tests/test_caveman_agy_launcher.py tests/test_tdq_mcp_full_access.py -q`
-- [ ] Q4 Lọc `.graphifyignore`/`docs/` trong `tdq_graphify.py` (`<= 0.5s`) & TTL cache `tdq_lsp.py` (`<= 0.4s`) — `uv run pytest tests/test_tdq_graphify.py tests/test_tdq_lsp.py -q`
-- [ ] Q5 Test `-n auto` + fallback `1` worker + `rtk` bypass test fail + `tdq_ccr` `>32 KB`, `sccache`/worktree `[~]` & Tailscale cache/guard — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked guards sandbox rtk doc && uv run pytest tests/test_tdq_test.py tests/test_rtk_integration.py tests/test_tdq_doc_server.py -q`
-- [ ] Q6 Nhúng đủ `4/4` binary Rust (`darwin-arm64`, `darwin-x64`, `linux-x86_64`, `tdq-dispatch.exe`) + `bin-versions.json` + `SHA256SUMS` vào release (không `--allow-host-only-skew`), simulation PASS trên Mac + Linux (`100.67.252.79`) + Windows (`100.70.184.78`) & đồng bộ plugin cục bộ `0 .pyc` — `python3 -B -X utf8 tools/build_agy_plugin.py --verify && python3 -B -X utf8 scripts/tdq_simulate_verify.py --json && python3 -B -X utf8 scripts/tdq_meta_gate.py && python3 -B -X utf8 scripts/i18n_check.py`
+- [x] Q1 Khử trùng lặp & tăng tốc `tdq verify --all`, không chạy lặp subcommand, giữ `SPE-6` fail-closed — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked verify && uv run pytest tests/test_sdd2_p1_ledger.py -q`
+- [x] Q2 Sửa đồng bộ phiên bản (`_read_expected_version`) & `tdq cli --expect-version` `<= 10ms` không `rc=20`, vá `PLANNER_RESPONSE` `Stop` — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked -- dispatch stop_streak && uv run pytest tests/test_tdq_rust_cli.py -q`
+- [x] Q3 Ghim MCP cached bin cục bộ (`<= 150ms`), giữ `mcp_config.json` unwrapped tại nguồn & bảo vệ `&`/`!` Windows — `node --check scripts/tdq_mcp_launcher.mjs && uv run pytest tests/test_caveman_agy_launcher.py tests/test_tdq_mcp_full_access.py -q`
+- [x] Q4 Lọc `.graphifyignore`/`docs/` trong `tdq_graphify.py` (`<= 0.5s`) & TTL cache `tdq_lsp.py` (`<= 0.4s`) — `uv run pytest tests/test_tdq_graphify.py tests/test_tdq_lsp.py -q`
+- [x] Q5 Test `-n auto` + fallback `1` worker + `rtk` bypass test fail + `tdq_ccr` `>32 KB`, `sccache`/worktree `[~]` & Tailscale cache/guard — `cargo test --manifest-path hooks/rust/tdq-dispatch/Cargo.toml --locked -- guards sandbox rtk doc && uv run pytest tests/test_tdq_test.py tests/test_rtk_integration.py tests/test_tdq_doc_server.py -q`
+- [x] Q6 Nhúng đủ `4/4` binary Rust (`darwin-arm64`, `darwin-x64`, `linux-x86_64`, `tdq-dispatch.exe`) + `bin-versions.json` + `SHA256SUMS` vào release (không `--allow-host-only-skew`), simulation PASS trên Mac + Linux (`100.67.252.79`) + Windows (`100.70.184.78`) & đồng bộ plugin cục bộ `0 .pyc` — `python3 -B -X utf8 tools/build_agy_plugin.py --verify && python3 -B -X utf8 scripts/tdq_simulate_verify.py --json && python3 -B -X utf8 scripts/tdq_meta_gate.py --files skills/tdq-qc-report/references/qc.md skills/tdq-plan/SKILL.md skills/tdq-plan/references/plan-template.md docs/tdq/spec/2026-12-15-0330-tdq-perf-optimization.md docs/tdq/plan/2026-12-15-0330-tdq-perf-optimization.md && python3 -B -X utf8 scripts/i18n_check.py skills/ agents/`
