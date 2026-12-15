@@ -1,12 +1,12 @@
 # TDQ STATE (generated — do not hand-edit)
-Updated: 2026-12-15T17:08:17+07:00 · Project: /Users/tdq/Documents/TDQ-Workflow-Antigravity · schema 6
+Updated: 2026-12-15T22:08:16+07:00 · Project: /Users/tdq/Documents/TDQ-Workflow-Antigravity · schema 6
 
 | Field | Value |
 |---|---|
 | Request | 2026-12-15-0330-tdq-perf-optimization |
 | Work kind | build |
 | Lane | full |
-| Phase | qc |
+| Phase | report |
 | Spec | docs/tdq/spec/2026-12-15-0330-tdq-perf-optimization.md — ✔ approved |
 | Plan | docs/tdq/plan/2026-12-15-0330-tdq-perf-optimization.md — ✔ approved |
 | Quick approval | (not applicable) |
@@ -16,13 +16,13 @@ Updated: 2026-12-15T17:08:17+07:00 · Project: /Users/tdq/Documents/TDQ-Workflow
 | Run mode | subagent |
 
 ## Where we are
-Implementation is finished. Forbidden: Ignoring a failing test; reporting PASS without running it.
+QC has PASSed. Forbidden: Committing or pushing before the user asks for it.
 
 ## What comes next
-Run the spec's Definition of Done, record the results, fix what fails.
+Write docs/tdq/reports/<slug>.html + Markdown: before/after state & flow, what was tested & actual test results; ask about commit.
 ```
-tdq state set phase=report
+tdq state set phase=idle
 ```
-Done when: Every QC item of the spec PASSes, with evidence
+Done when: The report is written and the user has been asked about committing
 
 > Write state only through `tdq state` (fallback: `python3 scripts/tdq_state.py …`). Unsure where you stand → run `tdq state next`.
