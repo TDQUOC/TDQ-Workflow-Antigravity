@@ -63,7 +63,7 @@ CLI (`python scripts/tdq_test.py <command>`):
 Log service: one ISO-timestamped line per command on stderr, on by default; `TDQ_LOG=0` turns
 it off. Only paths, counts and reasons are logged, never file contents.
 
-Both execution commands accept --workers (default 1), --parallel (alias 2),
+Both execution commands accept --workers (default auto: min(6, cpu_count)), --parallel (alias 2),
 --timeout (shared collection/execution deadline, default 1800), --reuse off|auto,
 and --fresh. Full evidence is persisted with a TDQ_RESULT digest marker. The legacy
 selected-module Python API retains unittest load_tests in an isolated subprocess.
@@ -958,8 +958,11 @@ def _print_json_result(result, seconds, scope):
 
 
 def _run_options(args):
-    return {"workers": _worker_count(getattr(args, "workers", None),
-                                     getattr(args, "parallel", False)),
+    raw_workers = getattr(args, "workers", None)
+    parallel = getattr(args, "parallel", False)
+    resolved = _worker_count(raw_workers, parallel)
+    workers = "auto" if _is_auto_workers(raw_workers, parallel) else resolved
+    return {"workers": workers,
             "dist": getattr(args, "dist", DEFAULT_XDIST_DIST),
             "timeout_seconds": getattr(args, "timeout", 1800),
             "fresh": getattr(args, "fresh", False),
@@ -1058,13 +1061,77 @@ def _case_inventory(inventory, manifest):
     return sorted(modules)
 
 
-def _pytest_available(workers=1):
+_VENV_PROBE_CACHE = {}
+
+
+def _find_spec_safe(name):
     try:
-        return all(importlib.util.find_spec(name) is not None
-                   for name in (("pytest", "xdist") if workers > 1 else ("pytest",)))
+        return importlib.util.find_spec(name) is not None
     except (ImportError, OSError, ValueError) as exc:
         _warn(f"pytest dependency check failed: {exc}")
         return False
+
+
+def _pytest_available(workers=1):
+    """Return True when pytest (and xdist for workers > 1) is importable in sys.executable."""
+    return _find_spec_safe("pytest") and (workers <= 1 or _find_spec_safe("xdist"))
+
+
+def _venv_python_candidates(repo):
+    """Yield existing `.venv` or `VIRTUAL_ENV` Python executables distinct from `sys.executable`."""
+    rels = (("Scripts", "python.exe"),) if os.name == "nt" else (("bin", "python"), ("bin", "python3"))
+    roots = [Path(repo) / ".venv"]
+    active_venv = os.environ.get("VIRTUAL_ENV", "").strip()
+    if active_venv:
+        roots.append(Path(active_venv))
+    current = os.path.abspath(sys.executable)
+    prefix_real = os.path.realpath(sys.prefix)
+    seen = set()
+    for root in roots:
+        if os.path.realpath(root) == prefix_real:
+            continue
+        for rel in rels:
+            candidate = root.joinpath(*rel)
+            key = os.path.abspath(candidate)
+            if key != current and key not in seen and candidate.is_file():
+                seen.add(key)
+                yield str(candidate)
+
+
+def _probe_python_pytest(python_exe):
+    """Return (has_pytest, has_xdist) for `python_exe`, cached by path and mtime."""
+    try:
+        mtime_ns = os.stat(python_exe).st_mtime_ns
+    except OSError:
+        return False, False
+    cache_key = (python_exe, mtime_ns)
+    if cache_key in _VENV_PROBE_CACHE:
+        return _VENV_PROBE_CACHE[cache_key]
+    code = ("import importlib.util,json; "
+            "print(json.dumps({m: importlib.util.find_spec(m) is not None for m in ('pytest','xdist')}))")
+    try:
+        proc = tdq_ten_lenh.chay_subprocess(
+            [python_exe, "-c", code], capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=10,
+        )
+        data = json.loads(proc.stdout) if proc.returncode == 0 else {}
+        caps = (bool(data.get("pytest")), bool(data.get("xdist")))
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        _warn(f"venv pytest probe failed for {python_exe}: {exc}")
+        caps = (False, False)
+    _VENV_PROBE_CACHE[cache_key] = caps
+    return caps
+
+
+def _resolve_pytest_env(repo):
+    """Return (python_exe, has_pytest, has_xdist), preferring active Python then `.venv`."""
+    if _pytest_available(1):
+        return sys.executable, True, _pytest_available(2)
+    for candidate in _venv_python_candidates(repo):
+        cand_pytest, cand_xdist = _probe_python_pytest(candidate)
+        if cand_pytest:
+            return candidate, True, cand_xdist
+    return sys.executable, False, False
 
 
 def _junit_modules(xml, inventory):
@@ -1113,16 +1180,33 @@ def _partial_output(exc):
                      for part in parts)
 
 
+def _is_auto_workers(workers, parallel):
+    """Return True when workers should default to bounded auto concurrency."""
+    return (not parallel
+            and (workers is None
+                 or (isinstance(workers, str) and workers.strip().lower() == "auto")))
+
+
+def _auto_worker_limit():
+    """Return bounded auto worker count (`min(6, cpu_count)`)."""
+    cpus = os.cpu_count()
+    return min(6, max(1, cpus if cpus else 1))
+
+
 def _worker_count(workers, parallel):
-    if parallel and workers is not None:
-        raise ValueError("--parallel and --workers cannot be combined")
+    """Resolve explicit or auto worker concurrency (capped at 6)."""
+    if parallel:
+        if workers is not None:
+            raise ValueError("--parallel and --workers cannot be combined")
+        return 2
+    if workers is None:
+        return _auto_worker_limit()
     if isinstance(workers, str):
         if workers.strip().lower() == "auto":
-            return min(6, max(1, os.cpu_count() or 1))
+            return _auto_worker_limit()
         raise ValueError("workers must be a positive integer or 'auto'")
-    workers = (2 if parallel else 1) if workers is None else workers
     if type(workers) is not int or workers < 1:
-        raise ValueError("workers must be a positive integer")
+        raise ValueError("workers must be a positive integer or 'auto'")
     return workers
 
 
@@ -1164,9 +1248,13 @@ XDIST_DIST_CHOICES = ("no", "load", "loadscope", "loadfile", "loadgroup", "works
 
 
 def _pytest_command(job, selectors, workers, report, *, collect=False):
-    command = [sys.executable, "-m", "pytest", "-p", "tdq_test_manifest",
+    python_exe = getattr(job, "python_exe", None) or sys.executable
+    has_xdist = getattr(job, "has_xdist", None)
+    if has_xdist is None:
+        has_xdist = _find_spec_safe("xdist")
+    command = [python_exe, "-m", "pytest", "-p", "tdq_test_manifest",
                *job.pytest_args(), "-q", "--tb=line", "--rootdir=" + str(job.repo)]
-    if importlib.util.find_spec("xdist") is not None:
+    if has_xdist:
         command += ["-n", str(0 if collect or workers == 1 else workers)]
     if workers > 1 and not collect:
         command += [f"--dist={DEFAULT_XDIST_DIST}"]
@@ -1183,9 +1271,10 @@ def _apply_dist_override(command, workers, phase, dist):
     return tuple(f"--dist={dist}" if item == default_flag else item for item in command)
 
 
-def _launch_options(command):
+def _launch_options(command, python_exe=None):
     """Record only safe scheduling options from the immutable launched command."""
     import argparse
+    expected_python = python_exe or sys.executable
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
     parser.add_argument("-n", "--numprocesses", type=int, default=0)
     parser.add_argument("--dist", choices=XDIST_DIST_CHOICES, default="no")
@@ -1198,7 +1287,7 @@ def _launch_options(command):
         return launch
     launch.update(numprocesses=options.numprocesses, workers=max(1, options.numprocesses),
                   dist=options.dist, collect_only=options.collect_only,
-                  valid=tuple(command[:3]) == (sys.executable, "-m", "pytest") and options.numprocesses >= 0)
+                  valid=tuple(command[:3]) == (expected_python, "-m", "pytest") and options.numprocesses >= 0)
     return launch
 
 
@@ -1217,7 +1306,8 @@ def _run_phase(job, directory, selectors, workers, scope, phase, *, dist=DEFAULT
     job.env.pop("TDQ_TEST_FINGERPRINT", None)
     raw_cmd = _pytest_command(job, selectors, workers, report, collect=phase == "collection")
     command = _apply_dist_override(raw_cmd, workers, phase, dist)
-    launch = _launch_options(command)
+    python_exe = getattr(job, "python_exe", None) or sys.executable
+    launch = _launch_options(command, python_exe=python_exe)
     if not launch["valid"]:
         raise ValueError("Unsupported pytest launch options")
     process = job.run(command, phase=phase)
@@ -1272,14 +1362,175 @@ def source_fingerprint(repo, request, *, environment=None):
     return _source_fingerprint(repo, request, dict(job.env))
 
 
+_PYTEST_CONFIG_FILES = frozenset({"pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini", "conftest.py"})
+_CASE_INVENTORY_DIR = ("docs", "tdq", "cache", "case-inventory")
+
+
+def _ccr_store_dir(repo):
+    """Return CCR store path (honoring TDQ_CCR_DIR or repo `docs/tdq/cache/ccr`)."""
+    override = os.environ.get("TDQ_CCR_DIR", "").strip()
+    return Path(override) if override else (Path(repo) / "docs" / "tdq" / "cache" / "ccr")
+
+
+def _combine_process_output(process):
+    """Join process stdout and stderr cleanly for threshold checks and CCR ingestion."""
+    stdout = process.get("stdout", "") or ""
+    stderr = process.get("stderr", "") or ""
+    if stdout and stderr and not stdout.endswith("\n"):
+        return stdout + "\n" + stderr
+    return stdout + stderr
+
+
+def _offload_text_to_ccr(raw_text, repo, phase):
+    """Store >32 KB text in tdq_ccr and return (summary, record) or (None, None)."""
+    raw_bytes = raw_text.encode("utf-8", errors="replace")
+    import tdq_ccr
+    if len(raw_bytes) <= tdq_ccr.CCR_MIN_BYTES:
+        return None, None
+    store_dir = _ccr_store_dir(repo)
+    try:
+        with tempfile.TemporaryDirectory(prefix="tdq-ccr-") as tmp_dir:
+            log_path = Path(tmp_dir) / f"{phase}.log"
+            log_path.write_bytes(raw_bytes)
+            summary = tdq_ccr.summarize_file(str(log_path), store_dir=store_dir)
+    except (OSError, ValueError, TypeError) as exc:
+        _warn(f"CCR offload failed for {phase}: {type(exc).__name__}")
+        return None, None
+    match = re.search(r"CCR_ID=([0-9a-f]{6,64})\b", summary)
+    if not match:
+        return None, None
+    record = {"phase": phase, "id": match.group(1),
+              "bytes": len(raw_bytes), "store_dir": str(store_dir)}
+    return summary, record
+
+
+def _offload_process_output(process, repo, phase):
+    """Compact >32 KB process output via tdq_ccr while keeping evidence files intact."""
+    if not isinstance(process, dict) or "ccr" in process:
+        return process.get("ccr") if isinstance(process, dict) else None
+    summary, record = _offload_text_to_ccr(_combine_process_output(process), repo, phase)
+    if record is None:
+        return None
+    process["ccr"] = record
+    process["stdout"] = summary + "\n"
+    process["stderr"] = ""
+    return record
+
+
+def _offload_large_outputs(result, repo):
+    """Offload >32 KB stdout/stderr across recorded process phases idempotently."""
+    records = []
+    for phase, process in result.get("process", {}).items():
+        rec = _offload_process_output(process, repo, phase)
+        if rec is not None:
+            records.append(rec)
+    if records:
+        result["ccr_records"] = records
+
+
+def _inventory_cache_key(before, selectors, scope, python_exe):
+    """Build deterministic cache key for pytest case inventory."""
+    inputs = before.get("inputs", {})
+    files = inputs.get("files", {})
+    test_files = {k: v for k, v in files.items()
+                  if k.startswith("tests/") or k in _PYTEST_CONFIG_FILES}
+    payload = {
+        "schema_version": 1, "selectors": list(selectors), "scope": scope,
+        "python_exe": str(python_exe),
+        "packages": inputs.get("runtime", {}).get("packages", []),
+        "environment_sha256": inputs.get("environment_sha256", ""),
+        "manifest_sha256": before.get("implementation", {}).get("tdq_test_manifest", {}).get("sha256", ""),
+        "files": test_files,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _inventory_cache_path(repo, cache_key):
+    return Path(repo, *_CASE_INVENTORY_DIR, f"{cache_key[:32]}.json")
+
+
+def _load_case_inventory(repo, cache_key, scope):
+    """Load validated cached manifest or return None on miss/corruption."""
+    if not cache_key:
+        return None
+    path = _inventory_cache_path(repo, cache_key)
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        _log("case-inventory cache reset (unreadable or corrupt JSON)")
+        return None
+    if not isinstance(data, dict) or data.get("schema_version") != 1 or data.get("key") != cache_key:
+        return None
+    manifest = data.get("manifest")
+    if not isinstance(manifest, dict) or manifest.get("scope") != scope:
+        return None
+    if tdq_test_manifest._manifest_issues(manifest):
+        return None
+    return manifest
+
+
+def _save_case_inventory(repo, cache_key, manifest):
+    """Atomically store validated case inventory under docs/tdq/cache/case-inventory/."""
+    if not cache_key:
+        return
+    path = _inventory_cache_path(repo, cache_key)
+    tmp_path = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=path.parent, prefix=".inv-", suffix=".tmp", delete=False
+        ) as fh:
+            tmp_path = Path(fh.name)
+            json.dump({"schema_version": 1, "key": cache_key, "manifest": manifest},
+                      fh, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp_path, path)
+    except OSError as exc:
+        _warn(f"case-inventory cache write skipped: {type(exc).__name__}")
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+
+
+def _invalidate_case_inventory(repo, cache_key):
+    if cache_key:
+        with contextlib.suppress(OSError):
+            _inventory_cache_path(repo, cache_key).unlink(missing_ok=True)
+
+
+def _recover_stale_inventory(context):
+    """Re-verify collection if a cached inventory differed from dynamic execution collection."""
+    job = context["job"]
+    _invalidate_case_inventory(job.repo, context.get("inventory_cache_key"))
+    col_proc, col_ev = _run_phase(
+        job, context["directory"], context["selectors"], context["workers"],
+        context["scope"], "collection", dist=context.get("dist", DEFAULT_XDIST_DIST),
+    )
+    if (col_proc["exit_code"] == 0 and col_ev["manifest"]["complete"]
+            and col_proc["cleanup_complete"] and col_proc["launch_matches_request"]):
+        _save_case_inventory(job.repo, context.get("inventory_cache_key"), col_ev["manifest"])
+        return col_ev["manifest"], col_proc
+    return context["manifest"], col_proc
+
+
 def _execute_cases(context):
+    dist = context.get("dist", DEFAULT_XDIST_DIST)
     process, evidence = _run_phase(context["job"], context["directory"],
                                   context["selectors"], context["workers"],
-                                  context["scope"], "execution",
-                                  dist=context.get("dist", DEFAULT_XDIST_DIST))
+                                  context["scope"], "execution", dist=dist)
+    expected, inventory = context["manifest"], context["inventory"]
+    extra_collection = None
+    if (context.get("manifest_from_cache") and evidence["manifest"] != expected
+            and evidence["manifest"]["complete"]
+            and process["cleanup_complete"] and process["launch_matches_request"]):
+        expected, extra_collection = _recover_stale_inventory(context)
+        inventory = _case_inventory(inventory, expected)
     result = _phase_result(context["directory"], "execution", process, evidence,
-                           context["inventory"], context["manifest"])
+                           inventory, expected)
     result["process"] = {"execution": process}
+    if extra_collection is not None:
+        result["process"]["collection"] = extra_collection
     result["evidence_paths"] = [str(path) for path in context["directory"].iterdir()
                                 if path.is_file()]
     return result
@@ -1324,28 +1575,40 @@ def _run_receipted_cases(context):
 
 def _collect_and_execute(job, directory, selectors, inventory, options):
     dist = options.get("dist", DEFAULT_XDIST_DIST)
-    process, evidence = _run_phase(job, directory, selectors, options["workers"],
-                                  options["scope"], "collection", dist=dist)
-    manifest = evidence["manifest"]
-    inventory = _case_inventory(inventory, manifest)
-    if (process["exit_code"] != 0 or not manifest["complete"]
-            or not process["cleanup_complete"] or not process["launch_matches_request"]):
-        result = _phase_result(directory, "collection", process, evidence, inventory)
-        result.update(action="executed", source_receipt_id=None,
-                      timings={"verify_seconds": 0, "wait_seconds": 0, "execute_seconds": 0})
-    else:
+    cache_key = options.get("inventory_cache_key")
+    collect_clock = time.perf_counter()
+    cached = None if options.get("fresh") else _load_case_inventory(job.repo, cache_key, options["scope"])
+    if cached is not None:
+        inventory = _case_inventory(inventory, cached)
         context = dict(options, job=job, directory=directory, selectors=selectors,
-                       inventory=inventory, manifest=manifest)
+                       inventory=inventory, manifest=cached, manifest_from_cache=True)
         result = _run_receipted_cases(context)
-    result.setdefault("process", {})["collection"] = process
+        collect_seconds = max(1e-6, time.perf_counter() - collect_clock)
+    else:
+        process, evidence = _run_phase(job, directory, selectors, options["workers"],
+                                      options["scope"], "collection", dist=dist)
+        manifest = evidence["manifest"]
+        inventory = _case_inventory(inventory, manifest)
+        if (process["exit_code"] != 0 or not manifest["complete"]
+                or not process["cleanup_complete"] or not process["launch_matches_request"]):
+            result = _phase_result(directory, "collection", process, evidence, inventory)
+            result.update(action="executed", source_receipt_id=None,
+                          timings={"verify_seconds": 0, "wait_seconds": 0, "execute_seconds": 0})
+        else:
+            _save_case_inventory(job.repo, cache_key, manifest)
+            context = dict(options, job=job, directory=directory, selectors=selectors,
+                           inventory=inventory, manifest=manifest, manifest_from_cache=False)
+            result = _run_receipted_cases(context)
+        result.setdefault("process", {})["collection"] = process
+        collect_seconds = process["duration_seconds"]
     result["run_options"] = {"schema_version": 1, "workers": options["workers"],
                              "reuse": options["reuse"], "fresh": options["fresh"],
                              "timeout_seconds": job.timeout_seconds}
-    result["timings"]["collection_seconds"] = process["duration_seconds"]
+    result["timings"]["collection_seconds"] = collect_seconds
     return result
 
 
-def _finish_run(result, before, after, directory, verify_seconds, start):
+def _finish_run(result, before, after, directory, verify_seconds, start, repo=None):
     result.update(source_before=before, source_after=after)
     if before != after:
         _invalidate_result(result, "Source/environment changed during runner job")
@@ -1354,6 +1617,7 @@ def _finish_run(result, before, after, directory, verify_seconds, start):
     paths = result.get("evidence_paths", [])
     paths += [str(path) for path in directory.iterdir() if path.is_file()]
     result["evidence_paths"] = sorted(set(paths))
+    _offload_large_outputs(result, repo or directory.parent)
     try:
         result["slow_tests"] = tdq_test_report.summarize_result(result)
         summary = result["slow_tests"]
@@ -1443,6 +1707,15 @@ def _parse_node_tap(output, exit_code):
     return "PASS", max(total, passed), skipped, f"node --test passed ({passed}/{total})"
 
 
+def _emit_fallback_output(res, process, repo, stream):
+    """Offload >32 KB fallback runner output via tdq_ccr and write to `stream`."""
+    rec = _offload_process_output(process, repo, "execution")
+    if rec is not None:
+        res["ccr_records"] = [rec]
+    if stream:
+        stream.write(process.get("stdout", "") + ("" if rec else "\n") + process.get("stderr", ""))
+
+
 def _run_node_tests(repo, *, timeout_seconds=1800, environment=None, stream=None):
     node_bin = shutil.which("node")
     if not node_bin:
@@ -1452,17 +1725,16 @@ def _run_node_tests(repo, *, timeout_seconds=1800, environment=None, stream=None
     with tdq_test_process.OwnedProcessJob(repo, timeout_seconds=timeout_seconds, env=environment) as job:
         process = job.run(cmd, phase="execution")
     output = process.get("stdout", "") + "\n" + process.get("stderr", "")
-    if stream:
-        stream.write(output)
     exit_code = process.get("exit_code")
     if process["reason"] != "exited" or not process["cleanup_complete"]:
         res = tdq_test_result.empty_result("node", f"node --test {process['reason']}", status="INCOMPLETE")
         res["process"] = {"execution": process}
-        return res
-    status, tests_run, skipped, reason = _parse_node_tap(output, exit_code)
-    failures = [{"id": "node --test", "kind": "failure", "message": reason, "module": files[0] if files else "node"}] if status in ("FAIL", "ERROR") else []
-    res = tdq_test_result._result("node", status, tests_run, skipped, failures, status == "PASS", exit_code, reason)
-    res.update(modules=files if status == "PASS" else [], process={"execution": process})
+    else:
+        status, tests_run, skipped, reason = _parse_node_tap(output, exit_code)
+        failures = [{"id": "node --test", "kind": "failure", "message": reason, "module": files[0] if files else "node"}] if status in ("FAIL", "ERROR") else []
+        res = tdq_test_result._result("node", status, tests_run, skipped, failures, status == "PASS", exit_code, reason)
+        res.update(modules=files if status == "PASS" else [], process={"execution": process})
+    _emit_fallback_output(res, process, repo, stream)
     return res
 
 
@@ -1473,8 +1745,6 @@ def _run_cargo_tests(repo, *, timeout_seconds=1800, environment=None, stream=Non
     with tdq_test_process.OwnedProcessJob(repo, timeout_seconds=timeout_seconds, env=environment) as job:
         process = job.run([cargo_bin, "test"], phase="execution")
     output = process.get("stdout", "") + "\n" + process.get("stderr", "")
-    if stream:
-        stream.write(output)
     exit_code = process.get("exit_code")
     matches = re.findall(r"test result:\s+\w+\.\s+(\d+)\s+passed;\s+(\d+)\s+failed;\s+(\d+)\s+ignored", output)
     passed = sum(int(m[0]) for m in matches)
@@ -1492,6 +1762,7 @@ def _run_cargo_tests(repo, *, timeout_seconds=1800, environment=None, stream=Non
     failures = [{"id": "cargo test", "kind": "failure", "message": reason, "module": "Cargo.toml"}] if status in ("FAIL", "ERROR") else []
     res = tdq_test_result._result("cargo", status, tests_run, skipped, failures, status == "PASS", exit_code, reason)
     res["process"] = {"execution": process}
+    _emit_fallback_output(res, process, repo, stream)
     return res
 
 
@@ -1525,6 +1796,23 @@ def _parse_unittest_output(output):
     return tests_run, skipped, failures, errors
 
 
+def _unittest_verdict(repo, modules, scope, process, tests_run, skipped, failures, errors):
+    """Determine (status, reason) for the unittest fallback runner."""
+    exit_code = process.get("exit_code")
+    if process["reason"] != "exited" or not process["cleanup_complete"]:
+        return "INCOMPLETE", f"unittest {process['reason']}"
+    if (exit_code, failures, errors) != (0, 0, 0):
+        kind = "ERROR" if errors and not failures else "FAIL"
+        return kind, f"unittest exited {exit_code}"
+    if tests_run in (0, skipped):
+        return "INCOMPLETE", "unittest ran 0 non-skipped tests"
+    if scope == "full":
+        return "INCOMPLETE", "pytest unavailable on host; python3 -m unittest fallback cannot certify full mixed suite"
+    if any(_module_uses_pytest(repo, m) for m in modules):
+        return "INCOMPLETE", "pytest unavailable on host and selected module requires pytest"
+    return "PASS", f"python3 -m unittest fallback passed ({tests_run} tests)"
+
+
 def _run_unittest_fallback(repo, inventory, scope, *, timeout_seconds=1800, environment=None, stream=None):
     modules = list(inventory or [])
     if scope == "full" or not modules:
@@ -1534,22 +1822,9 @@ def _run_unittest_fallback(repo, inventory, scope, *, timeout_seconds=1800, envi
     with IsolatedJob(repo, timeout_seconds=timeout_seconds, env=environment) as job:
         process = job.run(cmd, phase="execution")
     output = process.get("stdout", "") + "\n" + process.get("stderr", "")
-    if stream:
-        stream.write(output)
     tests_run, skipped, failures, errors = _parse_unittest_output(output)
     exit_code = process.get("exit_code")
-    if process["reason"] != "exited" or not process["cleanup_complete"]:
-        status, reason = "INCOMPLETE", f"unittest {process['reason']}"
-    elif exit_code != 0 or failures > 0 or errors > 0:
-        status, reason = ("ERROR" if errors and not failures else "FAIL"), f"unittest exited {exit_code}"
-    elif tests_run == 0 or tests_run == skipped:
-        status, reason = "INCOMPLETE", "unittest ran 0 non-skipped tests"
-    elif scope == "full":
-        status, reason = "INCOMPLETE", "pytest unavailable on host; python3 -m unittest fallback cannot certify full mixed suite"
-    elif any(_module_uses_pytest(repo, m) for m in modules):
-        status, reason = "INCOMPLETE", "pytest unavailable on host and selected module requires pytest"
-    else:
-        status, reason = "PASS", f"python3 -m unittest fallback passed ({tests_run} tests)"
+    status, reason = _unittest_verdict(repo, modules, scope, process, tests_run, skipped, failures, errors)
     failures_list = (
         [{"id": "unittest", "kind": "error" if status == "ERROR" else "failure", "message": reason,
           "module": modules[0] if modules else None}]
@@ -1559,21 +1834,34 @@ def _run_unittest_fallback(repo, inventory, scope, *, timeout_seconds=1800, envi
         "unittest", status, tests_run, skipped, failures_list, status == "PASS", exit_code, reason
     )
     res.update(modules=modules if status == "PASS" else [], process={"execution": process})
+    _emit_fallback_output(res, process, repo, stream)
     return res
 
 
-def _validate_pytest_prereqs(repo, workers, dist):
+def _validate_pytest_prereqs(repo, workers, dist, *, auto_workers=False, env_caps=None):
+    """Validate pytest/xdist availability; auto mode falls back cleanly to 1 worker if xdist is missing."""
     if dist not in XDIST_DIST_CHOICES:
         raise ValueError(f"Unsupported xdist mode: {dist}")
+    if isinstance(workers, str) and workers.strip().lower() == "auto":
+        auto_workers = True
+        workers = _worker_count(workers, False)
     if not Path(repo, "tests").is_dir():
         return tdq_test_result.empty_result("pytest", "No test modules")
-    if not _pytest_available(workers):
+    _, has_pytest, has_xdist = env_caps or _resolve_pytest_env(repo)
+    if not has_pytest:
+        return tdq_test_result.empty_result(
+            "pytest", "pytest/xdist unavailable before launch; full evidence required", status="ERROR")
+    if workers > 1 and not has_xdist:
+        if auto_workers:
+            _log("xdist unavailable in target python; falling back to workers=1")
+            return None
         return tdq_test_result.empty_result(
             "pytest", "pytest/xdist unavailable before launch; full evidence required", status="ERROR")
     return None
 
 
-def _try_fallback_runner(repo, inventory, stream, *, workers, dist, scope, timeout_seconds, environment):
+def _try_fallback_runner(repo, inventory, stream, *, workers, dist, scope,
+                         timeout_seconds, environment, has_pytest=None):
     if dist not in XDIST_DIST_CHOICES:
         raise ValueError(f"Unsupported xdist mode: {dist}")
     runner = _detect_non_python_runner(repo)
@@ -1581,52 +1869,47 @@ def _try_fallback_runner(repo, inventory, stream, *, workers, dist, scope, timeo
         return _run_node_tests(repo, timeout_seconds=timeout_seconds, environment=environment, stream=stream)
     if runner == "cargo":
         return _run_cargo_tests(repo, timeout_seconds=timeout_seconds, environment=environment, stream=stream)
-    if workers == 1 and Path(repo, "tests").is_dir() and not _pytest_available(1):
+    if has_pytest is None:
+        has_pytest = _pytest_available(1)
+    if workers == 1 and Path(repo, "tests").is_dir() and not has_pytest:
         return _run_unittest_fallback(
             repo, inventory, scope, timeout_seconds=timeout_seconds, environment=environment, stream=stream
         )
     return None
 
 
-def _resolve_pytest_prereq(repo, inventory, stream, *, workers, dist, scope, timeout_seconds, environment):
+def _resolve_pytest_prereq(repo, inventory, stream, *, workers, dist, scope,
+                           timeout_seconds, environment, auto_workers=False):
+    """Resolve fallback runners, target python/.venv, and auto-worker fallback."""
+    if dist not in XDIST_DIST_CHOICES:
+        raise ValueError(f"Unsupported xdist mode: {dist}")
+    env_caps = _resolve_pytest_env(repo)
+    python_exe, has_pytest, has_xdist = env_caps
+    effective_workers = workers
+    if workers > 1 and not has_xdist and auto_workers:
+        effective_workers = 1
+        if has_pytest:
+            _log("xdist unavailable in target python; falling back to workers=1")
     fallback_res = _try_fallback_runner(
-        repo, inventory, stream, workers=workers, dist=dist, scope=scope,
-        timeout_seconds=timeout_seconds, environment=environment,
+        repo, inventory, stream, workers=effective_workers, dist=dist, scope=scope,
+        timeout_seconds=timeout_seconds, environment=environment, has_pytest=has_pytest,
     )
     if fallback_res is not None:
-        return fallback_res
-    return _validate_pytest_prereqs(repo, workers, dist)
-
-
-def _run_pytest(repo, inventory, stream=None, *, selectors=None, scope="full",
-                workers=1, dist=DEFAULT_XDIST_DIST, timeout_seconds=1800,
-                fresh=False, reuse="off", request=None, artifact_dir=None,
-                environment=None, job_classification="correctness"):
-    start = time.monotonic()
-    prereq_err = _resolve_pytest_prereq(
-        repo, inventory, stream, workers=workers, dist=dist, scope=scope,
-        timeout_seconds=timeout_seconds, environment=environment,
+        return fallback_res, effective_workers, python_exe, has_xdist
+    check_workers = 1 if (effective_workers == 1 and workers > 1 and auto_workers) else workers
+    err = _validate_pytest_prereqs(
+        repo, check_workers, dist, auto_workers=auto_workers, env_caps=env_caps,
     )
-    if prereq_err is not None:
-        return prereq_err
-    result, stage, verify_seconds = None, "prepare", 0
+    return err, effective_workers, python_exe, has_xdist
+
+
+def _execute_isolated_run(repo, inventory, options, before, directory, job,
+                          selectors, start, verify_seconds, job_classification):
+    """Execute inside `job`, verify post-state fingerprint, and finish/persist result."""
+    stage, result, verifying = "execution", None, 0.0
     try:
-        directory = _artifact_directory(repo, request, artifact_dir)
-        job = IsolatedJob(repo, timeout_seconds=timeout_seconds, env=environment)
-        # Snapshot the exact inherited/overridden envelope before private HOME/TMP
-        # are assigned. Partial overrides must not hide inherited feature flags.
-        environment = dict(job.env)
-        options = {
-            "workers": workers, "dist": dist, "scope": scope, "reuse": reuse,
-            "fresh": fresh, "request": request, "environment": environment,
-        }
-        verifying = time.monotonic()
-        before = _source_fingerprint(repo, request, environment)
-        options["implementation"] = before["implementation"]
-        verify_seconds = time.monotonic() - verifying
         with job:
-            stage = "execution"
-            result = _collect_and_execute(job, directory, selectors or ["tests"], inventory, options)
+            result = _collect_and_execute(job, directory, selectors, inventory, options)
             result["source_before"] = before
             result["job_classification"] = job_classification
             result["execution_provenance"] = ("current_job" if result.get("action") == "executed"
@@ -1634,14 +1917,56 @@ def _run_pytest(repo, inventory, stream=None, *, selectors=None, scope="full",
             stage = "cleanup"
         stage = "source_after"
         verifying = time.monotonic()
-        after = _source_fingerprint(repo, request, environment)
+        after = _source_fingerprint(repo, options["request"], options["environment"])
         verify_seconds += time.monotonic() - verifying
         stage = "persist"
-        result = _finish_run(result, before, after, directory, verify_seconds, start)
+        return _finish_run(result, before, after, directory, verify_seconds, start, repo=repo)
     except (OSError, ValueError) as exc:
         if stage == "source_after":
             verify_seconds += time.monotonic() - verifying
-        result = _proof_error_result(result, exc, stage, start, verify_seconds)
+        return _proof_error_result(result, exc, stage, start, verify_seconds)
+
+
+def _run_pytest(repo, inventory, stream=None, *, selectors=None, scope="full",
+                workers="auto", dist=DEFAULT_XDIST_DIST, timeout_seconds=1800,
+                fresh=False, reuse="off", request=None, artifact_dir=None,
+                environment=None, job_classification="correctness",
+                auto_workers=None):
+    start = time.monotonic()
+    if auto_workers is None:
+        auto_workers = isinstance(workers, str) and workers.strip().lower() == "auto"
+    workers = _worker_count(workers, False) if isinstance(workers, str) else workers
+    prereq_err, workers, python_exe, has_xdist = _resolve_pytest_prereq(
+        repo, inventory, stream, workers=workers, dist=dist, scope=scope,
+        timeout_seconds=timeout_seconds, environment=environment, auto_workers=auto_workers,
+    )
+    if prereq_err is not None:
+        return prereq_err
+    result, verify_seconds = None, 0
+    try:
+        directory = _artifact_directory(repo, request, artifact_dir)
+        job = IsolatedJob(repo, timeout_seconds=timeout_seconds, env=environment)
+        job.python_exe, job.has_xdist = python_exe, has_xdist
+        # Snapshot the exact inherited/overridden envelope before private HOME/TMP
+        # are assigned. Partial overrides must not hide inherited feature flags.
+        environment = dict(job.env)
+        verifying = time.monotonic()
+        before = _source_fingerprint(repo, request, environment)
+        resolved_selectors = selectors or ["tests"]
+        options = {
+            "workers": workers, "dist": dist, "scope": scope, "reuse": reuse,
+            "fresh": fresh, "request": request, "environment": environment,
+            "implementation": before["implementation"],
+            "inventory_cache_key": _inventory_cache_key(before, resolved_selectors, scope, python_exe),
+        }
+        verify_seconds = time.monotonic() - verifying
+        result = _execute_isolated_run(
+            repo, inventory, options, before, directory, job,
+            resolved_selectors, start, verify_seconds, job_classification,
+        )
+    except (OSError, ValueError) as exc:
+        result = _proof_error_result(result, exc, "prepare", start, verify_seconds)
+    _offload_large_outputs(result, repo)
     target = stream or sys.stderr
     for process in result.get("process", {}).values():
         target.write(process.get("stdout", "") + process.get("stderr", ""))
@@ -1653,6 +1978,7 @@ def chay_tron_bo_result(repo, stream=None, parallel=False, *, workers=None,
                         reuse="off", request=None, job_kind=None, artifact_dir=None,
                         environment=None):
     """Run the full mixed suite; optional ledger classification is explicit."""
+    auto_workers = _is_auto_workers(workers, parallel)
     workers = _worker_count(workers, parallel)
     if timeout_seconds <= 0 or reuse not in {"off", "auto"}:
         raise ValueError("Invalid timeout or reuse mode")
@@ -1664,7 +1990,8 @@ def chay_tron_bo_result(repo, stream=None, parallel=False, *, workers=None,
     result = _run_pytest(repo, inventory, stream, workers=workers, dist=dist,
                          timeout_seconds=timeout_seconds, fresh=fresh, reuse=reuse,
                          request=request, artifact_dir=artifact_dir, environment=environment,
-                         job_classification=job_kind or "correctness")
+                         job_classification=job_kind or "correctness",
+                         auto_workers=auto_workers)
     result["job_classification"] = job_kind or "correctness"
     if job_kind is not None:
         state["active_request"] = request
@@ -1968,7 +2295,8 @@ DEFAULT_SMOKE_MODULES = (
 SMOKE_MARKER_OPTION = (
     "markers=smoke: fast changed-flow smoke tests\n"
     "e2e: end-to-end integration tests\n"
-    "slow: slow tests excluded from smoke"
+    "slow: slow tests excluded from smoke\n"
+    "xdist_group(name): group tests onto the same pytest-xdist worker"
 )
 
 
@@ -2159,7 +2487,7 @@ def _positive_workers(value):
 def _add_run_options(parser):
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--workers", type=_positive_workers, default=None,
-                       help="bounded worker count or 'auto' (default 1; serial pytest)")
+                       help="bounded worker count or 'auto' (default: auto, min(6, cpu_count))")
     group.add_argument("--parallel", "-n", action="store_true", default=False,
                        help="compatibility alias for two workers")
     parser.add_argument("--dist", choices=XDIST_DIST_CHOICES, default=DEFAULT_XDIST_DIST,
@@ -2205,9 +2533,9 @@ def main(argv=None):
     p.add_argument("--files", nargs="*", default=None,
                    help="changed files (default: from git against nhanh_goc)")
     p.add_argument("--ep-tron-bo", action="store_true", default=False,
-                   help="ép chạy toàn bộ suite khi vượt ngưỡng radius (mặc định tắt trong phase implement)")
+                   help="force full-suite run on blast-radius threshold (off by default in implement)")
     p.add_argument("--khong-ep-tron-bo", action="store_true", default=False,
-                   help="không ép chạy toàn bộ suite ngay cả ngoài phase implement")
+                   help="never force full-suite run even outside implement")
     p.add_argument("--plan-only", action="store_true",
                    help="print selected scope, selectors and reason without running tests")
     _add_run_options(p)

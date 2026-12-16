@@ -1,4 +1,4 @@
-# TDQ-JARVIS — AGY v2.8.1
+# TDQ-JARVIS — AGY v2.9.0
 
 > Soul: **chất lượng > runtime > context cost** <!-- i18n-allow --> · Ref: `skills/tdq-deep/references/soul.md`
 

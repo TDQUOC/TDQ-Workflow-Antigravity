@@ -32,7 +32,7 @@ if SCRIPTS_DIR not in sys.path:
 import utf8_io  # noqa: F401 — forces UTF-8 stdio on Windows
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_PLUGIN_VERSION = "2.8.1"
+DEFAULT_PLUGIN_VERSION = "2.9.0"
 DELEGATE_EXIT_CODE = 20
 _CLI_TIMEOUT_SEC = 15.0
 _VERSION_TIMEOUT_SEC = 5.0
@@ -118,10 +118,11 @@ def resolve_rust_cli_binary(repo_root: Path | None = None) -> Path | None:
 
 
 def _read_expected_version(repo_root: Path | None) -> str:
-    """Read expected plugin version from repo manifests or fall back to default."""
+    """Read expected plugin version from repo or installed plugin manifests."""
     root = Path(repo_root) if repo_root is not None else PLUGIN_ROOT
     manifests = (
         root / "plugins" / "tdq-workflow-agy" / "plugin.json",
+        root / "plugin.json",
         root / ".claude-plugin" / "plugin.json",
     )
     for manifest in manifests:

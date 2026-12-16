@@ -5,8 +5,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import stat
+import subprocess
 import sys
+import tempfile
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import tdq_rust_cli
@@ -101,7 +106,7 @@ LECH_KHONG_DUNG = "An unreachable spec threshold is not a stop: record it with `
 
 LECH_TRUONG = (("--q", "q"), ("--nguong", "nguong"), ("--do", "do"), ("--chon", "chon"), ("--ly-do", "ly_do"))
 LECH_QUYET = ("duyet", "bac")
-LECH_KINDS = ("metric", "scope", "behavior")
+LECH_KINDS = ("metric", "scope", "behavior", "hub_scope")
 
 READ_ONLY_CLI_CMDS = frozenset({"get", "next", "modes", "phases-doc"})
 WRITABLE_VIA_SET = frozenset({
@@ -860,7 +865,22 @@ def _cli_implement_pause(cwd: str, cmd: str, rest: list[str]) -> None:
     _echo_state("pause", state, want_json)
 
 
-def _build_lech_item(flags: dict[str, str], kind: str, raw_target: str) -> tuple[dict[str, str], str]:
+def _apply_waiver_fields(item: dict[str, Any], flags: dict[str, str], kind: str, q_val: str) -> None:
+    raw_wk = (flags.get("--waiver-kind") or "").strip()
+    if raw_wk:
+        if raw_wk not in ("threshold_delta", "scope_filter", "hub_scope"):
+            _fail(f"lech add: invalid --waiver-kind {raw_wk!r}.")
+        item["waiver_kind"] = raw_wk
+    else:
+        item["waiver_kind"] = "scope_filter" if kind == "scope" else ("hub_scope" if kind == "hub_scope" else "threshold_delta")
+    le = (flags.get("--ledger-id") or "").strip()
+    if le:
+        item["ledger_entry_id"] = le[:64]
+    elif kind == "metric" and q_val:
+        item["ledger_entry_id"] = q_val
+
+
+def _build_lech_item(flags: dict[str, str], kind: str, raw_target: str) -> tuple[dict[str, Any], str]:
     import tdq_verify
 
     if kind == "metric":
@@ -869,7 +889,9 @@ def _build_lech_item(flags: dict[str, str], kind: str, raw_target: str) -> tuple
             _fail(f"lech add is missing: {', '.join(missing)}.")
         if not re.fullmatch(r"Q\d+", flags["--q"]):
             _fail(f"lech add: --q must look like Q3, got {flags['--q']!r}.")
-        return {key: flags[flag][:400] for flag, key in LECH_TRUONG}, raw_target
+        out: dict[str, Any] = {key: flags[flag][:400] for flag, key in LECH_TRUONG}
+        _apply_waiver_fields(out, flags, kind, flags["--q"])
+        return out, raw_target
     if kind == "scope":
         try:
             norm_t = tdq_verify.validate_lech_scope_target(raw_target)
@@ -877,36 +899,42 @@ def _build_lech_item(flags: dict[str, str], kind: str, raw_target: str) -> tuple
             _fail(str(exc))
         if not flags.get("--ly-do"):
             _fail('lech add --kind scope requires --ly-do "<reason>".')
-        return {
+        out = {
             "q": (flags.get("--q") or "SCOPE")[:400],
             "nguong": (flags.get("--nguong") or "declared Chạm:")[:400],  # i18n-allow
             "do": (flags.get("--do") or norm_t)[:400],
             "chon": (flags.get("--chon") or norm_t)[:400],
             "ly_do": flags["--ly-do"][:400],
-        }, norm_t
+        }
+        _apply_waiver_fields(out, flags, kind, "")
+        return out, norm_t
     if not (raw_target or flags.get("--q")):
         _fail("lech add --kind behavior requires --target <M<k>|Q<n>|path> or --q.")
     if not flags.get("--ly-do"):
         _fail('lech add --kind behavior requires --ly-do "<reason>".')
-    return {
+    out = {
         "q": (flags.get("--q") or raw_target)[:400],
         "nguong": (flags.get("--nguong") or "approved spec")[:400],
         "do": (flags.get("--do") or raw_target)[:400],
         "chon": (flags.get("--chon") or flags["--ly-do"])[:400],
         "ly_do": flags["--ly-do"][:400],
-    }, raw_target
+    }
+    _apply_waiver_fields(out, flags, kind, "")
+    return out, raw_target
 
 
 def _cli_lech_add(
     cwd: str, rest: list[str], state: dict[str, Any], items: list[dict[str, Any]], stamp: str | None, want_json: bool
 ) -> None:
-    allowed_flags = {f for f, _ in LECH_TRUONG} | {"--kind", "--target"}
+    allowed_flags = {f for f, _ in LECH_TRUONG} | {"--kind", "--target", "--ledger-id", "--waiver-kind"}
     flags = _flag_pairs(rest, allowed_flags, "lech")
     kind = (flags.get("--kind") or "metric").strip().lower()
+    if kind == "hub_scope":
+        _fail('Use `tdq state lech hub-backup --file <rel_path> --reason "<why>"` instead of `lech add --kind hub_scope`.')
     if kind not in LECH_KINDS:
         _fail(f"lech add: invalid --kind {kind!r} (expected metric|scope|behavior).")
     item, target_val = _build_lech_item(flags, kind, (flags.get("--target") or "").strip())
-    new_id = max((m.get("id") or 0 for m in items), default=0) + 1
+    new_id = max((m["id"] for m in items if isinstance(m.get("id"), int) and not isinstance(m.get("id"), bool)), default=0) + 1
     item.update({"id": new_id, "kind": kind, "trang_thai": "cho", "at": now_iso(), "by": "claude"})
     if target_val:
         item["target"] = target_val[:400]
@@ -915,6 +943,193 @@ def _cli_lech_add(
     save(cwd, state, expect_updated_at=stamp)
     _info(f"spec deviation #{new_id} recorded on {item['q']}: pending user decision")
     print(json.dumps(item, ensure_ascii=False, indent=2) if want_json else f"✅ lech add: id={new_id} q={item['q']} trang_thai=cho")
+
+
+def _git_hub_bytes(cwd: str, args: list[str], idx_path: Path | None = None) -> bytes:
+    env = os.environ.copy()
+    if idx_path is not None:
+        env["GIT_INDEX_FILE"] = str(idx_path)
+    proc = subprocess.run(["git", "-C", cwd, *args], stdin=subprocess.DEVNULL, capture_output=True, env=env)
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr.decode("utf-8", "replace").strip() or f"git {' '.join(args)} failed")
+    return proc.stdout
+
+
+def _verify_hub_git_preflight(cwd: str) -> str:
+    try:
+        gdir_s = _git_hub_bytes(cwd, ["rev-parse", "--git-dir"]).decode("utf-8").strip()
+        gdir = Path(gdir_s) if os.path.isabs(gdir_s) else Path(cwd) / gdir_s
+        for sent in ("MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD"):
+            if (gdir / sent).exists():
+                _fail(f"hub-backup blocked during git operation ({sent} exists).")
+        if _git_hub_bytes(cwd, ["ls-files", "--unmerged"]).strip():
+            _fail("hub-backup blocked: unmerged index entries exist.")
+        head = _git_hub_bytes(cwd, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).decode("utf-8").strip()
+        _git_hub_bytes(cwd, ["rev-parse", "--verify", "--quiet", "HEAD^{tree}"])
+        return head
+    except RuntimeError as exc:
+        _fail(f"hub-backup git preflight failed: {exc}")
+
+
+def _detect_pre_edit_hub_mode(cwd: str, norm_rel: str, abs_t: Path) -> str:
+    try:
+        out = _git_hub_bytes(cwd, ["ls-files", "-s", "--", norm_rel]).decode("utf-8", "replace").split()
+        if out and out[0] == "100755":
+            return "100755"
+    except RuntimeError:
+        pass
+    if os.name != "nt":
+        try:
+            if os.lstat(abs_t).st_mode & 0o111:
+                return "100755"
+        except OSError:
+            pass
+    return "100644"
+
+
+def _plumb_isolated_hub_ref(cwd: str, slug: str, norm_rel: str, cur_head: str, new_id: int) -> tuple[bool, str | None, str | None, str]:
+    tmp_dir = tempfile.mkdtemp(prefix="tdq_hub_idx_")
+    if os.name != "nt":
+        os.chmod(tmp_dir, 0o700)
+    try:
+        idx = Path(tmp_dir) / "hub.idx"
+        _git_hub_bytes(cwd, ["read-tree", "HEAD"], idx)
+        abs_t = Path(cwd) / norm_rel
+        if abs_t.is_file():
+            mode = _detect_pre_edit_hub_mode(cwd, norm_rel, abs_t)
+            sha = _git_hub_bytes(cwd, ["hash-object", "-w", f"--path={norm_rel}", "--", str(abs_t)]).decode("utf-8").strip()
+            _git_hub_bytes(cwd, ["update-index", "--add", "--cacheinfo", f"{mode},{sha},{norm_rel}"], idx)
+            existed, blob, pmode = True, sha, mode
+        elif abs_t.exists():
+            _fail(f"hub-backup target is not a regular file: {norm_rel}")
+        else:
+            existed, blob, pmode = False, None, None
+            try:
+                lt = _git_hub_bytes(cwd, ["ls-tree", "HEAD", "--", norm_rel]).decode("utf-8").split()
+                if len(lt) >= 3 and lt[1] == "blob":
+                    existed, blob, pmode = True, lt[2], lt[0]
+            except RuntimeError:
+                pass
+        tree = _git_hub_bytes(cwd, ["write-tree"], idx).decode("utf-8").strip()
+        commit = _git_hub_bytes(cwd, ["commit-tree", tree, "-p", cur_head, "-m", f"tdq hub-backup: {new_id} {norm_rel}"]).decode("utf-8").strip()
+        bref = f"refs/tdq-backups/{slug}/{new_id}"
+        _git_hub_bytes(cwd, ["update-ref", bref, commit, ""])
+        return existed, blob, pmode, bref
+    except RuntimeError as exc:
+        _fail(f"hub-backup plumbing failed: {exc}")
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def _cli_lech_hub_backup(
+    cwd: str, rest: list[str], state: dict[str, Any], items: list[dict[str, Any]], stamp: str | None, want_json: bool
+) -> None:
+    import tdq_verify
+
+    flags = _flag_pairs(rest, {"--file", "--target", "--reason", "--ly-do", "--ledger-id"}, "lech")
+    raw_file = (flags.get("--file") or flags.get("--target") or "").strip()
+    reason = (flags.get("--reason") or flags.get("--ly-do") or "").strip()
+    if not raw_file or not reason:
+        _fail('lech hub-backup requires --file <rel_path> and --reason "<why>".')
+    try:
+        norm_rel = tdq_verify.resolve_scope_rel_strict(raw_file, cwd)
+        tdq_verify._check_prefix_symlinks(cwd, norm_rel)
+    except ValueError as exc:
+        _fail(str(exc))
+    if tdq_verify.is_secret_blocked_path(norm_rel):
+        _fail(f"Secret path blocked from hub-backup: {norm_rel}")
+    if not tdq_verify.is_core_hub_file(norm_rel):
+        _fail(f"File `{norm_rel}` is not in CORE_HUB_FILES; use `lech add --kind scope`.")
+    slug = str(state.get("active_request") or "").strip()
+    if not slug:
+        _fail("hub-backup requires an active_request slug.")
+    folded = tdq_verify._fold_case(norm_rel)
+    existing = next((m for m in items if m.get("kind") == "hub_scope" and m.get("trang_thai") == "cho" and m.get("backup_ref") and tdq_verify._fold_case(str(m.get("target") or "")) == folded), None)
+    if existing is not None:
+        print(json.dumps(existing, ensure_ascii=False, indent=2) if want_json else f"✅ lech hub-backup (existing): id={existing['id']} backup_ref={existing['backup_ref']}")
+        return
+    cur_head = _verify_hub_git_preflight(cwd)
+    new_id = max((m["id"] for m in items if isinstance(m.get("id"), int) and not isinstance(m.get("id"), bool)), default=0) + 1
+    existed, blob, mode, bref = _plumb_isolated_hub_ref(cwd, slug, norm_rel, cur_head, new_id)
+    item: dict[str, Any] = {
+        "id": new_id, "kind": "hub_scope", "trang_thai": "cho", "target": norm_rel, "ly_do": reason[:400],
+        "q": "HUB", "nguong": "CORE_HUB_FILES", "do": norm_rel, "chon": bref, "existed_at_backup": existed,
+        "pre_edit_blob_sha": blob, "pre_edit_mode": mode, "backup_ref": bref, "git_head": cur_head,
+        "waiver_kind": "hub_scope", "at": now_iso(), "by": "claude",
+    }
+    if (flags.get("--ledger-id") or "").strip():
+        item["ledger_entry_id"] = flags["--ledger-id"].strip()[:64]
+    items.append(item)
+    state["lech_spec"] = items
+    save(cwd, state, expect_updated_at=stamp)
+    print(json.dumps(item, ensure_ascii=False, indent=2) if want_json else f"✅ lech hub-backup: id={new_id} backup_ref={bref}")
+
+
+def _sync_restored_git_exec_mode(cwd: str, target: str, pre_edit_mode: str) -> None:
+    if os.name != "nt" or not (Path(cwd) / ".git").exists():
+        return
+    try:
+        _git_hub_bytes(cwd, ["ls-files", "--error-unmatch", "--", target])
+        chmod = "--chmod=+x" if pre_edit_mode == "100755" else "--chmod=-x"
+        _git_hub_bytes(cwd, ["update-index", chmod, "--", target])
+    except RuntimeError:
+        pass
+
+
+def _restore_backed_up_target_1file(cwd: str, item: dict[str, Any]) -> str:
+    import tdq_verify
+
+    try:
+        target = tdq_verify.resolve_scope_rel_strict(str(item.get("target") or ""), cwd)
+        tdq_verify._check_prefix_symlinks(cwd, target)
+    except ValueError as exc:
+        _fail(str(exc))
+    abs_t = Path(cwd) / target
+    if not item.get("existed_at_backup"):
+        try:
+            abs_t.unlink()
+        except FileNotFoundError:
+            pass
+        return target
+    bref, exp_sha = str(item.get("backup_ref") or ""), str(item.get("pre_edit_blob_sha") or "")
+    try:
+        _git_hub_bytes(cwd, ["rev-parse", "--verify", "--quiet", f"{bref}^{{tree}}"])
+        lt = _git_hub_bytes(cwd, ["ls-tree", f"{bref}^{{tree}}", "--", target]).decode("utf-8").split()
+        if len(lt) < 3 or lt[2] != exp_sha:
+            _fail(f"Backup tree blob mismatch for {target} at {bref}")
+        blob_bytes = _git_hub_bytes(cwd, ["cat-file", "blob", exp_sha])
+    except RuntimeError as exc:
+        _fail(f"Rollback failed: {exc}")
+    abs_t.parent.mkdir(parents=True, exist_ok=True)
+    tmp_p = abs_t.with_name(f".tdq-restore-{os.getpid()}.tmp")
+    tmp_p.write_bytes(blob_bytes)
+    pre_mode = str(item.get("pre_edit_mode") or "100644")
+    if os.name != "nt":
+        os.chmod(tmp_p, 0o755 if pre_mode == "100755" else 0o644)
+    os.replace(tmp_p, abs_t)
+    _sync_restored_git_exec_mode(cwd, target, pre_mode)
+    return target
+
+
+def _invalidate_ledger_on_lech_bac(cwd: str, slug: str, target: str) -> None:
+    import tdq_verify
+
+    if not slug:
+        return
+    lp = tdq_verify.spec_ledger_path(cwd, slug)
+    if not lp.is_file():
+        return
+    ledger = json.loads(lp.read_text(encoding="utf-8"))
+    wipe_all = tdq_verify.is_core_hub_file(target)
+    for e in ledger.get("entries") or ():
+        if isinstance(e, dict) and (
+            wipe_all
+            or any(tdq_verify.scope_pattern_matches(p, target) for p in (e.get("allowed_files") or ()))
+            or any(tdq_verify.scope_pattern_matches(p, target) for p in (e.get("related_tests") or ()))
+        ):
+            e["receipt"] = None
+            e["fallback_receipt"] = None
+    tdq_verify._atomic_write_json(lp, ledger)
 
 
 def _cli_lech_list(rest: list[str], state: dict[str, Any], items: list[dict[str, Any]], want_json: bool) -> None:
@@ -939,12 +1154,28 @@ def _cli_lech_decide(
     by = _flag_pairs(tail, {"--by"}, "lech").get("--by")
     if not by:
         _fail(f'lech {sub} needs --by "<the user\'s own words>".')
-    item = next((m for m in items if str(m.get("id")) == raw_id), None)
+    raw_clean = raw_id.strip()
+    item = next(
+        (
+            m for m in items
+            if isinstance(m.get("id"), (int, str))
+            and not isinstance(m.get("id"), bool)
+            and bool(raw_clean)
+            and str(m.get("id")).strip() == raw_clean
+        ),
+        None,
+    )
     if item is None:
         _fail(f"lech {sub}: no spec deviation with id {raw_id!r}.")
     before = item.get("trang_thai")
     if before != "cho":
-        print(f"note: deviation #{raw_id} was already decided ({before}); overriding.", file=sys.stderr)
+        _info(f"note: deviation #{raw_id} was already decided ({before}); overriding.")
+    if sub == "bac" and str(item.get("backup_ref") or "").strip():
+        target = _restore_backed_up_target_1file(cwd, item)
+        _invalidate_ledger_on_lech_bac(cwd, str(state.get("active_request") or "").strip(), target)
+        if state.get("phase") in ("qc", "report"):
+            state["phase"] = "implement"
+            ghi_moc_phase(state, "implement")
     item.update({"trang_thai": sub, "quyet_at": now_iso(), "quyet_by": by[:400]})
     state["lech_spec"] = items
     save(cwd, state, expect_updated_at=stamp)
@@ -955,10 +1186,10 @@ def _cli_lech_decide(
 def _cli_lech(cwd: str, rest: list[str]) -> None:
     rest, want_json = _pop_json_flag(list(rest))
     if not rest:
-        _fail("lech needs a sub-command: add | list | duyet | bac.")
+        _fail("lech needs a sub-command: add | list | duyet | bac | hub-backup.")
     sub, tail = rest[0], rest[1:]
-    if sub not in ("add", "list") and sub not in LECH_QUYET:
-        _fail(f"lech: unknown sub-command {sub!r} (add | list | duyet | bac).")
+    if sub not in ("add", "list", "hub-backup") and sub not in LECH_QUYET:
+        _fail(f"lech: unknown sub-command {sub!r} (add | list | duyet | bac | hub-backup).")
     state = load(cwd)
     if state is None:
         _fail("No state yet — run init first.")
@@ -968,6 +1199,8 @@ def _cli_lech(cwd: str, rest: list[str]) -> None:
         return _cli_lech_list(tail, state, items, want_json)
     if sub == "add":
         return _cli_lech_add(cwd, tail, state, items, stamp, want_json)
+    if sub == "hub-backup":
+        return _cli_lech_hub_backup(cwd, tail, state, items, stamp, want_json)
     return _cli_lech_decide(cwd, sub, tail, state, items, stamp, want_json)
 
 
