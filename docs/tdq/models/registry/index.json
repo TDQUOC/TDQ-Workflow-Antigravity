@@ -50,8 +50,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/archify_delivery.py",
-        "line": 297,
-        "end_line": 314
+        "line": 449,
+        "end_line": 466
       },
       "summary_sha256": "3137ba43dbf6432a7ec18c60825b5d6c860e01b70f01b3942790cd4f4458311a",
       "sub_flow_slice_id": null,
@@ -1235,8 +1235,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_devtool_mcp.py",
-        "line": 1123,
-        "end_line": 1149
+        "line": 1129,
+        "end_line": 1155
       },
       "summary_sha256": "e78bba4ea81e9fd012a5ce6ca228bb39ae7ea4ac904d5c20d3de1f6259776861",
       "sub_flow_slice_id": null,

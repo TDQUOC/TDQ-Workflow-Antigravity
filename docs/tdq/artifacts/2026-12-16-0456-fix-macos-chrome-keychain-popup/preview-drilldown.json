@@ -1,0 +1,268 @@
+{
+  "schema_version": 1,
+  "schema_profile": "ba-preview",
+  "title": "Chặn hộp thoại macOS Chrome Keychain -25307 trong môi trường cô lập",
+  "request": "2026-12-16-0456-fix-macos-chrome-keychain-popup",
+  "evidence_kind": "planned",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "source_paths": [
+    "scripts/archify_delivery.py",
+    "scripts/tdq_test_process.py",
+    "scripts/",
+    "scripts/tdq_devtool_mcp.py",
+    "Users/tdq/.local/share/archify/archify/bin/visual-check.mjs"
+  ],
+  "meta": {
+    "title": "Chặn hộp thoại macOS Chrome Keychain -25307 trong môi trường cô lập",
+    "request": "2026-12-16-0456-fix-macos-chrome-keychain-popup",
+    "schema_profile": "ba-preview",
+    "reusable_node_ids": [
+      "flow-overview",
+      "mod-archify-delivery-wrapper",
+      "mod-isolated-test-runner-env",
+      "mod-devtools-chrome-launcher",
+      "mod-local-visual-check"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Chặn hộp thoại macOS Chrome Keychain -25307 trong môi trường cô lập",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Khi chạy kiểm thử trong thư mục tách biệt trên máy Mac, trình duyệt ngầm thiếu chuỗi khóa mặc định nên bật hộp thoại hỏi mật khẩu. Đợt nâng cấp này bọc sẵn công cụ mở trình duyệt với cờ kho khóa giả lập ngay trong kho mã. Đồng thời bộ gỡ lỗi và bản cài tại máy cũng được đồng bộ để mọi hệ điều hành chạy mượt không vướng hộp thoại.",
+        "what_goes_where": "Coordinates L1-L2 planned module boundaries defined in Spec §1c/§2b/§3c.",
+        "why_it_exists": "Provides a compact BA preview whose node IDs carry into report-drilldown.json.",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Approved specification §1c, §2b, and §3c"
+        ],
+        "outputs": [
+          "L1-L2 architecture flow (4 module(s))"
+        ],
+        "side_effects": []
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "Archify Delivery Wrapper",
+            "col": 0,
+            "lane": "main",
+            "summary": "Implements planned Archify Delivery Wrapper responsibilities for 2026-12-16-0456-fix-macos-chrome-keychain-popup.",
+            "target_node_id": "mod-archify-delivery-wrapper"
+          },
+          {
+            "step_id": "st-2",
+            "label": "Isolated Test Runner Env",
+            "col": 1,
+            "lane": "main",
+            "summary": "Implements planned Isolated Test Runner Env responsibilities for 2026-12-16-0456-fix-macos-chrome-keychain-popup.",
+            "target_node_id": "mod-isolated-test-runner-env"
+          },
+          {
+            "step_id": "st-3",
+            "label": "DevTools Chrome Launcher",
+            "col": 2,
+            "lane": "main",
+            "summary": "Implements planned DevTools Chrome Launcher responsibilities for 2026-12-16-0456-fix-macos-chrome-keychain-popup.",
+            "target_node_id": "mod-devtools-chrome-launcher"
+          },
+          {
+            "step_id": "st-4",
+            "label": "Local Visual-Check",
+            "col": 3,
+            "lane": "main",
+            "summary": "Implements planned Local Visual-Check responsibilities for 2026-12-16-0456-fix-macos-chrome-keychain-popup.",
+            "target_node_id": "mod-local-visual-check"
+          }
+        ],
+        "edges": [
+          {
+            "from": "st-1",
+            "to": "st-2"
+          },
+          {
+            "from": "st-2",
+            "to": "st-3"
+          },
+          {
+            "from": "st-3",
+            "to": "st-4"
+          }
+        ]
+      }
+    },
+    "mod-archify-delivery-wrapper": {
+      "node_id": "mod-archify-delivery-wrapper",
+      "title": "Archify Delivery Wrapper",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Archify Delivery Wrapper responsibilities for 2026-12-16-0456-fix-macos-chrome-keychain-popup.",
+        "what_goes_where": "Scoped to scripts/archify_delivery.py.",
+        "why_it_exists": "Isolates Archify Delivery Wrapper boundary (dependencies: Thư viện chuẩn Python (os, platform, shutil, tempfile)).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: Thư viện chuẩn Python (os, platform, shutil, tempfile)"
+        ],
+        "outputs": [
+          "Planned implementation for Archify Delivery Wrapper"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "scripts/archify_delivery.py",
+          "line": 1,
+          "end_line": 842
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-isolated-test-runner-env": {
+      "node_id": "mod-isolated-test-runner-env",
+      "title": "Isolated Test Runner Env",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Isolated Test Runner Env responsibilities for 2026-12-16-0456-fix-macos-chrome-keychain-popup.",
+        "what_goes_where": "Scoped to scripts/tdq_test_process.py, scripts/archify_delivery.py, scripts/.",
+        "why_it_exists": "Isolates Isolated Test Runner Env boundary (dependencies: scripts/archify_delivery.py (helper dùng chung trong scripts/)).",
+        "edge_cases": [
+          "M3: Vá cục bộ visual-check.mjs (1C) & đồng bộ mirror LF [INCLUDED]"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: scripts/archify_delivery.py (helper dùng chung trong scripts/)"
+        ],
+        "outputs": [
+          "Planned implementation for Isolated Test Runner Env"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_test_process.py",
+          "line": 1,
+          "end_line": 757
+        },
+        {
+          "path": "scripts/archify_delivery.py",
+          "line": 1,
+          "end_line": 842
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-devtools-chrome-launcher": {
+      "node_id": "mod-devtools-chrome-launcher",
+      "title": "DevTools Chrome Launcher",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned DevTools Chrome Launcher responsibilities for 2026-12-16-0456-fix-macos-chrome-keychain-popup.",
+        "what_goes_where": "Scoped to scripts/tdq_devtool_mcp.py.",
+        "why_it_exists": "Isolates DevTools Chrome Launcher boundary (dependencies: Thư viện chuẩn (platform), độc lập).",
+        "edge_cases": [
+          "M2: Đồng bộ cờ mock keychain ở tdq_devtool_mcp.py [INCLUDED]"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: Thư viện chuẩn (platform), độc lập"
+        ],
+        "outputs": [
+          "Planned implementation for DevTools Chrome Launcher"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_devtool_mcp.py",
+          "line": 1,
+          "end_line": 1172
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-local-visual-check": {
+      "node_id": "mod-local-visual-check",
+      "title": "Local Visual-Check",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Architecture"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Local Visual-Check responsibilities for 2026-12-16-0456-fix-macos-chrome-keychain-popup.",
+        "what_goes_where": "Scoped to Users/tdq/.local/share/archify/archify/bin/visual-check.mjs.",
+        "why_it_exists": "Isolates Local Visual-Check boundary (dependencies: Tham số khởi chạy chromeVisualBrowserArgs).",
+        "edge_cases": [
+          "M3: Vá cục bộ visual-check.mjs (1C) & đồng bộ mirror LF [INCLUDED]"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: Tham số khởi chạy chromeVisualBrowserArgs"
+        ],
+        "outputs": [
+          "Planned implementation for Local Visual-Check"
+        ],
+        "side_effects": []
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-overview"
+      ]
+    }
+  }
+}

@@ -917,3 +917,21 @@ def test_user_gemini_mcp_cached_bin_hit_upgrade_fallback_and_win_sanitization(
     )
     assert win_probe.returncode == 0, win_probe.stderr
     assert json.loads(win_probe.stdout) == {"--workspace=C:\\R&D": True, "--arg=boom!": True}
+
+
+def test_chrome_launch_args_per_os_keychain_flags() -> None:
+    """_chrome_launch_args appends mock-keychain flags on Darwin, basic store on Linux, none on Windows."""
+    with mock.patch("tdq_devtool_mcp.platform.system", return_value="Darwin"):
+        darwin_args = dtm._chrome_launch_args("/usr/bin/chrome", 9222, "/tmp/prof")
+    assert "--use-mock-keychain" in darwin_args
+    assert "--password-store=basic" in darwin_args
+
+    with mock.patch("tdq_devtool_mcp.platform.system", return_value="Linux"):
+        linux_args = dtm._chrome_launch_args("/usr/bin/chrome", 9222, "/tmp/prof")
+    assert "--password-store=basic" in linux_args
+    assert "--use-mock-keychain" not in linux_args
+
+    with mock.patch("tdq_devtool_mcp.platform.system", return_value="Windows"):
+        win_args = dtm._chrome_launch_args("C:\\chrome.exe", 9222, "C:\\prof")
+    assert "--use-mock-keychain" not in win_args
+    assert "--password-store=basic" not in win_args

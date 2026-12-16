@@ -35,7 +35,33 @@ _BOOTSTRAP = (
 )
 
 
-def _private_environment(root):
+def _attach_darwin_archify_chrome_wrapper(env, scratch, base_env=None):
+    if sys.platform != "darwin":
+        return
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import archify_delivery
+
+    source = os.environ if base_env is None else base_env
+    seed = {"PATH": source.get("PATH", os.environ.get("PATH", ""))}
+    for key in (
+        "TDQ_LOG",
+        "ARCHIFY_CHROME",
+        "TDQ_ARCHIFY_CHROME_REAL",
+        "TDQ_ARCHIFY_CHROME_WRAPPED",
+    ):
+        if key in source:
+            seed[key] = source[key]
+    wrapped, _ = archify_delivery.prepare_darwin_archify_chrome_env(
+        seed, scratch / "archify-chrome", system_name="Darwin", emit_log=False
+    )
+    for key in ("ARCHIFY_CHROME", "TDQ_ARCHIFY_CHROME_REAL", "TDQ_ARCHIFY_CHROME_WRAPPED"):
+        if key in wrapped:
+            env[key] = wrapped[key]
+
+
+def _private_environment(root, base_env=None):
     home = root / "home"
     scratch = root / "tmp"
     for directory in (home, scratch, home / "roaming", home / "local"):
@@ -71,6 +97,7 @@ def _private_environment(root):
                 os.symlink(archify_src, archify_dst)
             except OSError:
                 pass
+    _attach_darwin_archify_chrome_wrapper(env, scratch, base_env=base_env)
     return env
 
 
@@ -728,11 +755,14 @@ class IsolatedJob(OwnedProcessJob):
         for key in ("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT",
                     "PYTEST_XDIST_TESTRUNUID", "PYTEST_CURRENT_TEST"):
             self.env.pop(key, None)
+        if env and "ARCHIFY_CHROME" in env and "TDQ_ARCHIFY_CHROME_WRAPPED" not in env:
+            self.env.pop("TDQ_ARCHIFY_CHROME_WRAPPED", None)
+            self.env.pop("TDQ_ARCHIFY_CHROME_REAL", None)
 
     def __enter__(self):
         super().__enter__()
         try:
-            self.env.update(_private_environment(self.root / "workers" / "controller"))
+            self.env.update(_private_environment(self.root / "workers" / "controller", base_env=self.env))
             scripts_dir = Path(__file__).resolve().parent
             repo_scripts = (self.repo / "scripts").resolve()
             if (

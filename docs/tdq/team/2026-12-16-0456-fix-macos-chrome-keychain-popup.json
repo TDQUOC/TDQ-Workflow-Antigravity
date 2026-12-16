@@ -1,0 +1,64 @@
+{
+  "plan_assignment_sha": "ee7c01cb056c846f2e8d3d708e6554c122b97787668893d32b4cf52a79d2a2a1",
+  "plan_file": "docs/tdq/plan/2026-12-16-0456-fix-macos-chrome-keychain-popup.md",
+  "plan_sha": "646cbb92face03fcccd9ecfd7d5efe4886aee50e95cf595888f9be43a26f57c2",
+  "projection_mode": "explicit",
+  "projection_version": "v1",
+  "slug": "2026-12-16-0456-fix-macos-chrome-keychain-popup",
+  "tasks": {
+    "T1.1": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/scripts/archify_delivery.py",
+        "scripts/archify_delivery.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_test_process.py",
+        "scripts/tdq_test_process.py"
+      ]
+    },
+    "T1.2": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/scripts/tdq_devtool_mcp.py",
+        "scripts/tdq_devtool_mcp.py",
+        "tests/test_tdq_mcp_full_access.py"
+      ]
+    },
+    "T2.1": {
+      "dot": 2,
+      "ly_do": "mcp",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "docs/tdq/models/registry/index.json",
+        "docs/tdq/models/registry/nodes/arch_delivery_engine.json",
+        "docs/tdq/models/registry/nodes/verify_test_engine.json",
+        "docs/tdq/models/registry/nodes/setup_devtools_mcp.json",
+        "docs/architecture/index.html",
+        "docs/architecture/manifest.json",
+        "docs/architecture/registry-bundle.js",
+        "docs/architecture/nodes/arch_delivery_engine.json",
+        "docs/architecture/nodes/verify_test_engine.json",
+        "docs/architecture/nodes/setup_devtools_mcp.json"
+      ]
+    },
+    "T3.1": {
+      "dot": 3,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "tests/test_macos_chrome_keychain_guard.py"
+      ]
+    },
+    "T3.2": {
+      "dot": 4,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "tests/test_macos_chrome_keychain_guard.py"
+      ]
+    }
+  }
+}
