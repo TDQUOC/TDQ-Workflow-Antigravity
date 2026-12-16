@@ -2,6 +2,14 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 2.9.0 — 2026-12-16
+
+Tổng hợp tối ưu hiệu năng đa pha (`2026-12-15-0330`), quản trị SDD 2.0 `lech_spec` 2 làn (`2026-12-15-2334`) và lớp chặn hộp thoại macOS Chrome Keychain `-25307` (`2026-12-16-0456`).
+
+- **Tối ưu hiệu năng quy trình (`tdq_verify.py`, `tdq_test.py`, `tdq_lsp.py`, `verify_cmd.rs`):** Khử trùng lệnh qua DAG và tái sử dụng theo `cone_diff_sha256`, chạy mặc định `pytest -n auto` (`loadgroup`) kèm offload `tdq_ccr`, bỏ nén RTK trên test và thêm TTL cache cho `tdq_lsp check`.
+- **SDD 2.0 `lech_spec` 2 làn & Backup Hub cô lập (`storage.rs`, `guards.rs`, `gates.rs`, `lifecycle.rs`, `tdq_state_*.py`):** Phân loại 4 tầng với `CORE_HUB_FILES` cùng 7 lớp chống giả mạo và tách cảnh báo sạch ra `scope-warnings.jsonl`. Bổ sung sao lưu cô lập qua `GIT_INDEX_FILE` kèm `lech bac` nguyên trạng 1 tệp, tiền kiểm khô `plan --check-all` và xung `[TDQ:PROGRESS]`.
+- **Chặn hộp thoại macOS Chrome Keychain `-25307` (`archify_delivery.py`, `tdq_test_process.py`, `tdq_devtool_mcp.py`, `visual-check.mjs`):** Bọc `ARCHIFY_CHROME` `0700` bảo toàn pipe `fd 3/4` và fail-closed trên macOS ở cả finalize lẫn `IsolatedJob`, đồng bộ cờ `--use-mock-keychain`/`--password-store=basic` theo 3 HĐH và vá idempotent bản cài cục bộ.
+
 ## 2.8.1 — 2026-12-15
 
 Mở rộng toàn diện quyền truy cập MCP trên mọi dự án (`2026-12-15-0014-full-mcp-access`), giữ bền cấu hình khi cập nhật và hỗ trợ xem trước qua Tailscale trên Windows.

@@ -653,7 +653,7 @@ def test_config_and_script_parity_and_i18n(tmp_path: Path) -> None:
     root_cfg = json.loads((ROOT / "tdq-config.json").read_text(encoding="utf-8"))
     plugin_cfg = json.loads((PLUGIN_ROOT / "tdq-config.json").read_text(encoding="utf-8"))
     assert root_cfg == plugin_cfg
-    assert root_cfg["version"] == "2.8.1"
+    assert root_cfg["version"] == "2.9.0"
     assert root_cfg["memory"] == expected_memory_cfg
 
     import tdq_config
