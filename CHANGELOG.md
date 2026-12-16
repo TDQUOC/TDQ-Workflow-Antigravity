@@ -2,6 +2,14 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 2.9.0 — 2026-12-16
+
+Tổng hợp tối ưu hiệu năng đa pha (`2026-12-15-0330`), quản trị SDD 2.0 `lech_spec` 2 làn (`2026-12-15-2334`) và lớp chặn hộp thoại macOS Chrome Keychain `-25307` (`2026-12-16-0456`).
+
+- **Tối ưu hiệu năng quy trình (`tdq_verify.py`, `tdq_test.py`, `tdq_lsp.py`, `verify_cmd.rs`):** Khử trùng lệnh qua DAG và tái sử dụng theo `cone_diff_sha256`, chạy mặc định `pytest -n auto` (`loadgroup`) kèm offload `tdq_ccr`, bỏ nén RTK trên test và thêm TTL cache cho `tdq_lsp check`.
+- **SDD 2.0 `lech_spec` 2 làn & Backup Hub cô lập (`storage.rs`, `guards.rs`, `gates.rs`, `lifecycle.rs`, `tdq_state_*.py`):** Phân loại 4 tầng với `CORE_HUB_FILES` cùng 7 lớp chống giả mạo và tách cảnh báo sạch ra `scope-warnings.jsonl`. Bổ sung sao lưu cô lập qua `GIT_INDEX_FILE` kèm `lech bac` nguyên trạng 1 tệp, tiền kiểm khô `plan --check-all` và xung `[TDQ:PROGRESS]`.
+- **Chặn hộp thoại macOS Chrome Keychain `-25307` (`archify_delivery.py`, `tdq_test_process.py`, `tdq_devtool_mcp.py`, `visual-check.mjs`):** Bọc `ARCHIFY_CHROME` `0700` bảo toàn pipe `fd 3/4` và fail-closed trên macOS ở cả finalize lẫn `IsolatedJob`, đồng bộ cờ `--use-mock-keychain`/`--password-store=basic` theo 3 HĐH và vá idempotent bản cài cục bộ.
+
 ## 2.8.1 — 2026-12-15
 
 Mở rộng toàn diện quyền truy cập MCP trên mọi dự án (`2026-12-15-0014-full-mcp-access`), giữ bền cấu hình khi cập nhật và hỗ trợ xem trước qua Tailscale trên Windows.
@@ -12,11 +20,11 @@ Mở rộng toàn diện quyền truy cập MCP trên mọi dự án (`2026-12-1
 
 ## 2.8.0 — 2026-12-14
 
-Nâng cấp hợp nhất **TDQ Workflow (`AGY-Native v2.8.0`, `2026-12-14-1611-tdq-v280-upgrade-eval`, `P0 + P1 + P2`)** tập trung chống treo 5 tầng, tăng tốc nhân Rust (`PreToolUse p95 = 3.64 ms`, `memory show p95 = 2.91 ms`), phân rã 5 monolith xuống `<= 50` dòng/hàm sản xuất, hộp cát OS Seatbelt/bwrap, tương thích toàn bộ add-on + Python `3.9.6` và Eval 2 tầng.
+Nâng cấp hợp nhất **TDQ Workflow (`AGY-Native v2.8.0`, `2026-12-14-1611-tdq-v280-upgrade-eval`, `P0 + P1 + P2`)** tập trung chống treo 5 tầng và tăng tốc nhân Rust (`PreToolUse p95 = 3.64 ms`, `memory show p95 = 2.91 ms`). Đồng thời phân rã 5 monolith xuống `<= 50` dòng/hàm sản xuất, thêm hộp cát OS Seatbelt/bwrap, giữ tương thích toàn bộ add-on + Python `3.9.6` và Eval 2 tầng.
 
-- **Chống treo 5 tầng & Hộp cát OS (`anti_hang.rs`, `sandbox.rs`, `tdq_sandbox.py`, `tdq_mcp_launcher.mjs`, `tdq_mcp_shrink.py`, `tdq_lease.py`, `tdq_test_process.py`, `hooks.json`):** Khóa đọc stdin `500 ms / 4 MB` (`rc=124` cho guard, fail-open `SessionStart`), thu hồi trọn cụm `setsid`/PGID/Win32 JobObject, miễn trừ tiến trình biên dịch (`cargo`/`rustc`/`rtk cargo`), dọn cụm MCP sau `EOF + 5s`, kiểm `PID + start_time` cho `tdq_lease`, phủ `5/5` timeout trên `hooks.json`, vá `WindowsApps`/`ReplaceFileW`/`\\?\UNC\` và chạy thực tế `sandbox-exec`/bwrap (`RTK_DISABLED=1`, chặn Chrome profile & `~/.tdq`).
-- **Nhân Rust `O(1)`, 5 Monolith gọn & Add-on (`events/pre_tool_use/`, `cli/{state_cmd,doc_lint_cmd,team_cmd,memory_cmd}/`, `tdq_state_{io,gates,lifecycle,render}.py`, `tdq_finish.py`, `tdq_test.py`):** Chuyển RTK & `memory show` sang Rust thuần (`rtk_skips` `8/8`, `TDQ_LOG=0` `0 B` stderr), tách toàn bộ 5 monolith lớn xuống `<= 50` LOC/hàm production (`0` vi phạm), khóa `branch` Swarm + quyền chỉ-đọc `tdq-reviewer`, ràng buộc `worktree_diff_sha256` trước pha `report`, hoàn tác `tdq finish` bằng khóa sidecar `tdq_lease`, mở khóa `tdq test` trên macOS/`uv` (bỏ băm `target/`), giữ `6/6` script chạy sạch trên `/usr/bin/python3` (`3.9.6`) và kéo JIT Pha 1 xuống `23,661 B / 7,018` token (`AGENTS.md = 2,120 B`).
-- **Eval 2 Tầng, Master Archify & Phát hành (`evals/run_v280_eval.py`, `scripts/tdq_{eval_hosts,skill_eval,meta_gate}.py`, `.github/workflows/build-rust-hooks.yml`):** Niêm phong đủ `23/23` Spec-Ledger, đạt `12/12` Eval Tầng 1 (`invariant_diff=0`, `16/16` corpus + `6/6` delta), `6/6` `runtime-smoke.json` và `4/4` Live Smoke Tầng 2 trên `agy --print --output-format stream-json`, đồng bộ 6 bề mặt `0 drift`, Master Archify `current` (`132/132`) và gia cố CI 4-target + kiểm Python `3.9`.
+- **Chống treo 5 tầng & Hộp cát OS (`anti_hang.rs`, `sandbox.rs`, `tdq_sandbox.py`, `tdq_mcp_launcher.mjs`, `tdq_mcp_shrink.py`, `tdq_lease.py`, `tdq_test_process.py`, `hooks.json`):** Khóa đọc stdin `500 ms / 4 MB` (`rc=124` cho guard, fail-open `SessionStart`), thu hồi trọn cụm `setsid`/PGID/Win32 JobObject và miễn trừ tiến trình biên dịch (`cargo`/`rustc`/`rtk cargo`). Dọn cụm MCP sau `EOF + 5s`, kiểm `PID + start_time` cho `tdq_lease`, phủ `5/5` timeout trên `hooks.json`, vá `WindowsApps`/`ReplaceFileW`/`\\?\UNC\` và chạy thực tế `sandbox-exec`/bwrap (`RTK_DISABLED=1`, chặn Chrome profile & `~/.tdq`).
+- **Nhân Rust `O(1)`, 5 Monolith gọn & Add-on (`events/pre_tool_use/`, `cli/{state_cmd,doc_lint_cmd,team_cmd,memory_cmd}/`, `tdq_state_{io,gates,lifecycle,render}.py`, `tdq_finish.py`, `tdq_test.py`):** Chuyển RTK & `memory show` sang Rust thuần (`rtk_skips` `8/8`, `TDQ_LOG=0` `0 B` stderr), tách toàn bộ 5 monolith lớn xuống `<= 50` LOC/hàm production (`0` vi phạm). Gia cố 7 pha (`worktree_diff_sha256` gate, hoàn tác `tdq finish` bằng khóa sidecar `tdq_lease`, mở khóa `tdq test` trên macOS/`uv` bỏ băm `target/`). Giữ `6/6` script chạy sạch trên `/usr/bin/python3` (`3.9.6`) và kéo JIT Pha 1 xuống `23,661 B / 7,018` token (`AGENTS.md = 2,120 B`).
+- **Eval 2 Tầng, Master Archify & Phát hành (`evals/run_v280_eval.py`, `scripts/tdq_{eval_hosts,skill_eval,meta_gate}.py`, `.github/workflows/build-rust-hooks.yml`):** Niêm phong đủ `23/23` Spec-Ledger, đạt `12/12` Eval Tầng 1 (`invariant_diff=0`, `16/16` corpus + `6/6` delta), `6/6` `runtime-smoke.json` và `4/4` Live Smoke Tầng 2 trên `agy --print --output-format stream-json`. Đồng bộ 6 bề mặt `0 drift`, Master Archify `current` (`132/132`) và gia cố CI 4-target + kiểm Python `3.9`.
 
 ## 2.7.0 — 2026-12-14
 

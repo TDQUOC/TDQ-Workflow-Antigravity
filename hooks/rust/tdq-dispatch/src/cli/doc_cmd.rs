@@ -12,7 +12,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpS
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -22,6 +22,8 @@ const DEFAULT_PORT_END: u16 = 18490;
 const LOOPBACK_IP: &str = "127.0.0.1";
 const HEALTH_TIMEOUT: Duration = Duration::from_millis(250);
 const TAILSCALE_CMD_TIMEOUT: Duration = Duration::from_secs(2);
+const TAILSCALE_CACHE_TTL_SECS: f64 = 60.0;
+const TAILSCALE_CACHE_MAX_ENTRIES: usize = 32;
 const MACOS_TAILSCALE_EXE: &str = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
 const WINDOWS_TAILSCALE_EXE: &str = r"C:\Program Files\Tailscale\tailscale.exe";
 const ALLOWED_ROOT_FILES: &[&str] = &["README.md", "CHANGELOG.md"];
@@ -192,7 +194,92 @@ fn find_tailscale_exe() -> Option<PathBuf> {
     )
 }
 
-fn run_tailscale_cmd(exe: &Path, args: &[&str]) -> Option<String> {
+fn current_unix_secs() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+fn tailscale_cache_path() -> PathBuf {
+    let base = env::var_os("TDQ_TAILSCALE_CACHE_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(env::temp_dir);
+    base.join("tdq-tailscale-probe-cache.json")
+}
+
+fn tailscale_cache_key(exe: &Path, args: &[&str]) -> String {
+    let (size, mtime_ns) = fs::metadata(exe)
+        .map(|m| {
+            let ns = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            (m.len(), ns)
+        })
+        .unwrap_or((0, 0));
+    format!("{}|{}|{}|{}", exe.to_string_lossy(), size, mtime_ns, args.join("\x1f"))
+}
+
+fn read_tailscale_cache(cache_path: &Path, key: &str, now_secs: f64) -> Option<Option<String>> {
+    let raw = fs::read_to_string(cache_path).ok()?;
+    let Value::Object(root) = serde_json::from_str::<Value>(&raw).ok()? else {
+        return None;
+    };
+    let entry = root.get("entries").and_then(Value::as_object)?.get(key)?.as_object()?;
+    let ts = entry.get("ts").and_then(Value::as_f64)?;
+    let age = now_secs - ts;
+    if !(0.0..TAILSCALE_CACHE_TTL_SECS).contains(&age) {
+        return None;
+    }
+    let ok = entry.get("ok").and_then(Value::as_bool)?;
+    let stdout = entry.get("stdout").and_then(Value::as_str).unwrap_or("");
+    Some(ok.then(|| stdout.to_string()))
+}
+
+fn write_tailscale_cache(cache_path: &Path, key: &str, now_secs: f64, res: Option<&str>) {
+    let mut entries = fs::read_to_string(cache_path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v.get("entries").and_then(Value::as_object).cloned())
+        .unwrap_or_default();
+    if entries.len() >= TAILSCALE_CACHE_MAX_ENTRIES {
+        if let Some(first_key) = entries.keys().next().cloned() {
+            entries.remove(&first_key);
+        }
+    }
+    entries.insert(
+        key.to_string(),
+        serde_json::json!({
+            "ts": now_secs,
+            "ok": res.is_some(),
+            "stdout": res.unwrap_or(""),
+        }),
+    );
+    let payload = serde_json::json!({ "entries": entries });
+    if let Ok(text) = serde_json::to_string(&payload) {
+        if let Err(exc) = atomic_write_file(cache_path, text.as_bytes()) {
+            cli_log("doc", &format!("Tailscale cache write skipped: {}", exc));
+        }
+    }
+}
+
+fn run_tailscale_cmd_with_cache(
+    exe: &Path,
+    args: &[&str],
+    cache_path: &Path,
+    now_secs: f64,
+) -> Option<String> {
+    let use_cache = env::var("TDQ_TAILSCALE_CACHE").as_deref() != Ok("0");
+    let key = if use_cache { tailscale_cache_key(exe, args) } else { String::new() };
+    if use_cache {
+        if let Some(cached) = read_tailscale_cache(cache_path, &key, now_secs) {
+            return cached;
+        }
+    }
     let mut cmd = Command::new(exe);
     cmd.args(args);
     let out = match run_command_with_timeout_pgid(
@@ -210,7 +297,15 @@ fn run_tailscale_cmd(exe: &Path, args: &[&str]) -> Option<String> {
         cli_log("doc", "Tailscale probe timed out");
         return None;
     }
-    (out.exit_code == 0).then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    let result = (out.exit_code == 0).then(|| String::from_utf8_lossy(&out.stdout).into_owned());
+    if use_cache {
+        write_tailscale_cache(cache_path, &key, now_secs, result.as_deref());
+    }
+    result
+}
+
+fn run_tailscale_cmd(exe: &Path, args: &[&str]) -> Option<String> {
+    run_tailscale_cmd_with_cache(exe, args, &tailscale_cache_path(), current_unix_secs())
 }
 
 fn tailscale_ip_from_status(exe: &Path) -> (Option<String>, bool) {
@@ -654,8 +749,16 @@ fn compute_status(root: &Path) -> Result<StatusPayload, String> {
     };
     let host_matches = alive && saved_host.as_deref() == Some(res_host.as_str());
     let hint_port = if alive { saved_port.unwrap_or(DEFAULT_PORT_START) } else { DEFAULT_PORT_START };
-    let path_mounts = detect_windows_tailscale_path_mounts();
-    let proxy_hint = build_windows_proxy_hint(&path_mounts, hint_port);
+    let path_mounts = if cfg!(windows) {
+        detect_windows_tailscale_path_mounts()
+    } else {
+        Vec::new()
+    };
+    let proxy_hint = if path_mounts.is_empty() {
+        None
+    } else {
+        build_windows_proxy_hint(&path_mounts, hint_port)
+    };
     Ok(StatusPayload {
         ok: true,
         running: alive,
@@ -957,6 +1060,9 @@ fn parse_windows_path_mounts_json(raw_json: &str) -> Vec<WindowsPathMount> {
 }
 
 fn detect_windows_tailscale_path_mounts() -> Vec<WindowsPathMount> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
     let Some(exe) = find_tailscale_exe() else { return Vec::new(); };
     let Some(stdout) = run_tailscale_cmd(&exe, &["serve", "status", "--json"]) else {
         return Vec::new();
@@ -1413,6 +1519,54 @@ mod tests {
 
         let _ = TcpStream::connect(("127.0.0.1", port));
         let _ = handle.join();
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_non_windows_never_probes_windows_tailscale_path_mounts() {
+        if cfg!(windows) {
+            return;
+        }
+        assert!(detect_windows_tailscale_path_mounts().is_empty());
+        let tmp = env::temp_dir().join(format!("tdq_doc_nonwin_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let root = validate_repo_root(&tmp).unwrap();
+        let st = compute_status(&root).unwrap();
+        assert!(st.windows_path_mounts.is_empty());
+        assert!(st.proxy_hint.is_none());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_tailscale_probe_60s_ttl_cache_hit_and_expiry() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = env::temp_dir().join(format!("tdq_doc_ts_cache_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let counter_file = tmp.join("calls.txt");
+        let stub = tmp.join("tailscale");
+        let script = format!(
+            "#!/bin/sh\necho x >> \"{}\"\nprintf '{{\"BackendState\":\"Running\",\"Self\":{{\"TailscaleIPs\":[\"100.70.184.78\"]}}}}\\n'\n",
+            counter_file.display()
+        );
+        fs::write(&stub, script).unwrap();
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+        let cache_file = tmp.join("ts_cache.json");
+
+        let r1 = run_tailscale_cmd_with_cache(&stub, &["status", "--json"], &cache_file, 1000.0);
+        let r2 = run_tailscale_cmd_with_cache(&stub, &["status", "--json"], &cache_file, 1020.0);
+        assert!(r1.is_some());
+        assert_eq!(r1, r2);
+        let calls_after_hit = fs::read_to_string(&counter_file).unwrap().lines().count();
+        assert_eq!(calls_after_hit, 1);
+
+        let r3 = run_tailscale_cmd_with_cache(&stub, &["status", "--json"], &cache_file, 1061.0);
+        assert_eq!(r3, r1);
+        let calls_after_expiry = fs::read_to_string(&counter_file).unwrap().lines().count();
+        assert_eq!(calls_after_expiry, 2);
         let _ = fs::remove_dir_all(&tmp);
     }
 }

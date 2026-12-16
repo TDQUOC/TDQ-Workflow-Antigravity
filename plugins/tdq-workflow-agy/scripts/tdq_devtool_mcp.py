@@ -1110,7 +1110,7 @@ def setup_devtool_mcp(
 
 def _chrome_launch_args(chrome_exe: str, port: int, profile_dir: str) -> list[str]:
     """Build detached Chrome launch flags for CDP debugging."""
-    return [
+    args = [
         chrome_exe,
         f"--remote-debugging-port={port}",
         f"--user-data-dir={profile_dir}",
@@ -1118,6 +1118,12 @@ def _chrome_launch_args(chrome_exe: str, port: int, profile_dir: str) -> list[st
         "--no-first-run",
         "--no-default-browser-check",
     ]
+    sys_name = platform.system().lower()
+    if sys_name == "darwin":
+        args.extend(["--use-mock-keychain", "--password-store=basic"])
+    elif sys_name == "linux":
+        args.append("--password-store=basic")
+    return args
 
 
 def ensure_chrome_running(port=DEFAULT_CDP_PORT, timeout=3.0) -> bool:

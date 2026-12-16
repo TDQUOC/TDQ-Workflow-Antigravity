@@ -15,7 +15,6 @@ from tdq_state_io import (
     _facade_attr,
     _fail,
     _info,
-    _read_git_head,
     _refuse_gate,
     _refuse_set,
     _warn,
@@ -28,7 +27,6 @@ from tdq_state_io import (
     runtime_dir_path,
     sha256_noi_dung,
     work_kind_hieu_luc,
-    worktree_diff_sha256,
 )
 from tdq_state_render import (
     _FENCE,
@@ -652,7 +650,7 @@ def _doc_mode_tu_plan(plan_text: str | None) -> str | None:
     if not plan_text:
         return None
     line_re = re.compile(r"(?i)\b(?:mode thực thi|chế độ thực thi|execution mode|mode)\s*:\s*([^\n]+)")  # i18n-allow
-    val_re = re.compile(r"(?i)\b(sub[-\s]?agent(?:\s+implement)?|inline(?:\s+implement)?|main)\b")
+    val_re = re.compile(r"(?i)\b(sub[-\s]?agent(?:\s+implement)?|inline(?:\s+implement)?|main|swarm)\b")
     for line in plan_text.splitlines()[:60]:
         m = line_re.search(line)
         if not m:
@@ -663,11 +661,109 @@ def _doc_mode_tu_plan(plan_text: str | None) -> str | None:
         low = cleaned.lower()
         if low.startswith("<") or "<main|subagent" in low or raw.lower().startswith("<main|subagent"):
             continue
-        if "|" in cleaned or " hoặc " in low or " or " in low or len(val_re.findall(cleaned)) > 1:  # i18n-allow
+        if "|" in cleaned or "/" in cleaned or " hoặc " in low or " or " in low or len(val_re.findall(cleaned)) > 1:  # i18n-allow
             return None
         vm = val_re.search(cleaned)
         if vm:
-            return "subagent" if vm.group(1).lower().startswith("sub") else "main"
+            tok = vm.group(1).lower()
+            return "subagent" if tok.startswith(("sub", "swarm")) else "main"
+    return None
+
+
+def _resolve_brain_root() -> Path | None:
+    """Resolve Antigravity brain root matching Rust `swarm_scope::resolve_brain_root`."""
+    raw = os.environ.get("ANTIGRAVITY_GEMINI_DIR", "").strip()
+    if raw:
+        base = Path(raw)
+        return (base / "brain") if base.name.lower() == "antigravity" else (base / "antigravity" / "brain")
+    home = (os.environ.get("USERPROFILE") or os.environ.get("HOME")) if os.name == "nt" else (os.environ.get("HOME") or os.environ.get("USERPROFILE"))
+    return (Path(home.strip()) / ".gemini" / "antigravity" / "brain") if (home and home.strip()) else None
+
+
+def _swarm_plan_is_active(plan_path: str | Path) -> bool:
+    try:
+        data = json.loads(Path(plan_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(data, dict) or not data:
+        return False
+    if str(data.get("status") or "").lower() in ("done", "completed", "closed"):
+        return False
+    for key in ("members", "workers", "roster"):
+        arr = data.get(key)
+        if isinstance(arr, list) and arr:
+            return any(
+                isinstance(m, dict) and (m.get("state") or m.get("status")) != "killed"
+                for m in arr
+            )
+    return True
+
+
+def _has_active_team_map(cwd: str, slug: str) -> bool:
+    if not slug:
+        return False
+    tpath = os.path.join(cwd, "docs", "tdq", "team", f"{slug}.json")
+    try:
+        data = json.loads(Path(tpath).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    if data.get("swarm") is True:
+        return True
+    tasks = data.get("tasks")
+    return isinstance(tasks, dict) and any(
+        isinstance(t, dict) and (t.get("quyet_dinh") == "giao" or t.get("workspace") == "branch")
+        for t in tasks.values()
+    )
+
+
+def _has_open_worktree_for_slug(cwd: str, slug: str) -> bool:
+    if not slug:
+        return False
+    wpath = os.path.join(cwd, "docs", "tdq", "worktrees.json")
+    try:
+        data = json.loads(Path(wpath).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    rows = data.get("dong") if isinstance(data, dict) else None
+    return isinstance(rows, list) and any(
+        isinstance(r, dict) and r.get("trang_thai") == "mo" and r.get("slug") == slug
+        for r in rows
+    )
+
+
+def _has_active_swarm_board_for_project(cwd: str, slug: str, brain_root: Path | None = None) -> bool:
+    if _swarm_plan_is_active(os.path.join(cwd, ".system_generated", "swarm", "plan.json")):
+        return True
+    br = brain_root if brain_root is not None else _resolve_brain_root()
+    if br is None or not slug:
+        return False
+    for path in _iter_turn_meta_files(cwd):
+        base = os.path.basename(path)
+        if not (base.startswith("turn-meta-") and base.endswith(".json")):
+            continue
+        sid = base[len("turn-meta-"):-len(".json")]
+        try:
+            meta = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(meta, dict) and meta.get("analyze_request_slug") == slug:
+            if _swarm_plan_is_active(br / sid / ".system_generated" / "swarm" / "plan.json"):
+                return True
+    return False
+
+
+def _infer_swarm_team_mode(cwd: str, state: dict[str, Any], brain_root: Path | None = None) -> str | None:
+    if state.get("swarm") is True:
+        return "subagent"
+    slug = str(state.get("active_request") or "").strip()
+    if (
+        _has_active_team_map(cwd, slug)
+        or _has_open_worktree_for_slug(cwd, slug)
+        or _has_active_swarm_board_for_project(cwd, slug, brain_root)
+    ):
+        return "subagent"
     return None
 
 
@@ -676,9 +772,12 @@ def _resolve_approve_mode(
 ) -> str | None:
     if explicit_mode:
         return explicit_mode
-    if target in ("plan", "quick") and not effective_mode(state, warn=False):
-        return _doc_mode_tu_plan(_resolve_plan_text_for_approve(cwd, state, target))
-    return None
+    if target not in ("plan", "quick") or effective_mode(state, warn=False):
+        return None
+    declared = _doc_mode_tu_plan(_resolve_plan_text_for_approve(cwd, state, target))
+    if declared:
+        return declared
+    return _infer_swarm_team_mode(cwd, state)
 
 
 def _chan_spec_chua_duyet(state: dict[str, Any]) -> None:
@@ -1028,6 +1127,22 @@ def _plan_open_task_count(cwd: str, state: dict[str, Any]) -> int:
     return sum(1 for ln in lines if (m := _TASK_LINE.match(ln)) and m.group(1) != "x")
 
 
+def _resolve_plan_text_for_guard(cwd: str, state: dict[str, Any], slug: str) -> str:
+    import tdq_verify
+
+    pp = tdq_verify._resolve_plan_within_cwd(cwd, state) if str(state.get("plan_file") or "").strip() else None
+    if pp is None:
+        fb = Path(cwd) / "docs" / "tdq" / "plan" / f"{slug}.md"
+        if tdq_verify.resolve_rel_within_workspace(f"docs/tdq/plan/{slug}.md", cwd) and fb.is_file():
+            pp = fb
+    if pp and os.path.isfile(pp):
+        try:
+            return Path(pp).read_text(encoding="utf-8")
+        except OSError:
+            return ""
+    return ""
+
+
 def _resolve_guard_allowed_files(
     cwd: str, state: dict[str, Any], slug: str, lpath: Path
 ) -> list[str] | None:
@@ -1038,21 +1153,56 @@ def _resolve_guard_allowed_files(
             return list((json.loads(lpath.read_text(encoding="utf-8"))).get("allowed_files") or [])
         except (OSError, ValueError):
             _refuse_set(f"Corrupt spec-ledger at {lpath}.")
-    pp = None
-    if str(state.get("plan_file") or "").strip():
-        pp = tdq_verify._resolve_plan_within_cwd(cwd, state)
-    else:
-        fb = Path(cwd) / "docs" / "tdq" / "plan" / f"{slug}.md"
-        if tdq_verify.resolve_rel_within_workspace(f"docs/tdq/plan/{slug}.md", cwd) and fb.is_file():
-            pp = fb
-    if pp and os.path.isfile(pp):
-        with open(pp, encoding="utf-8") as fh:
-            return tdq_verify.extract_plan_ledger_spec(fh.read())["allowed_files"]
+    plan_txt = _resolve_plan_text_for_guard(cwd, state, slug)
+    if plan_txt:
+        return tdq_verify.extract_plan_ledger_spec(plan_txt, workspace_root=cwd)["allowed_files"]
     return None
 
 
+def _extract_qc_round_targets(cwd: str, state: dict[str, Any], slug: str, phase: str) -> list[str]:
+    import tdq_verify
+
+    if phase not in ("qc", "report"):
+        return []
+    plan_txt = _resolve_plan_text_for_guard(cwd, state, slug)
+    if not plan_txt:
+        return []
+    return tdq_verify.extract_plan_qc_round_files(plan_txt, workspace_root=cwd)[0]
+
+
+def _ssot_provenance_verified(cwd: str, changed_paths: list[str]) -> bool:
+    lows = [p.strip().replace("\\", "/").lower() for p in changed_paths]
+    need_archify = any(p.startswith("docs/architecture/") for p in lows)
+    need_budget = any(p in ("scripts/defaults/token-budget.json", "plugins/tdq-workflow-agy/scripts/defaults/token-budget.json") for p in lows)
+    if need_archify:
+        try:
+            import tdq_archify
+            if tdq_archify.check_master_status(cwd).get("status") != "current":
+                return False
+        except Exception:
+            return False
+    if need_budget:
+        try:
+            import tdq_finish
+            if not tdq_finish._pre_qc_check_token_budget(cwd, []):
+                return False
+        except Exception:
+            return False
+    return need_archify or need_budget
+
+
+def _append_scope_warnings(cwd: str, slug: str, warnings: list[dict[str, Any]]) -> None:
+    if not warnings or not slug:
+        return
+    wpath = Path(cwd) / "docs" / "tdq" / "artifacts" / slug / "scope-warnings.jsonl"
+    wpath.parent.mkdir(parents=True, exist_ok=True)
+    with open(wpath, "a", encoding="utf-8", newline="\n") as fh:
+        for item in warnings:
+            fh.write(json.dumps(item, ensure_ascii=False, sort_keys=False) + "\n")
+
+
 def _check_git_diff_scope_state(cwd: str, state: dict[str, Any]) -> None:
-    """Reject undeclared product edits vs `nhanh_goc` and working tree."""
+    """Reject undeclared product edits vs `nhanh_goc` and working tree; log Tier 2 warnings."""
     import tdq_verify
 
     slug = str(state.get("active_request") or "").strip()
@@ -1067,7 +1217,24 @@ def _check_git_diff_scope_state(cwd: str, state: dict[str, Any]) -> None:
     allowed = _resolve_guard_allowed_files(cwd, state, slug, lpath)
     if allowed is None or (not allowed and effective_lane(state, warn=False) == "quick" and not lpath.is_file()):
         return
-    bad = tdq_verify.check_git_diff_scope(cwd, base_ref, allowed, tdq_verify.extract_lech_scope_targets(state.get("lech_spec")))
+    phase = effective_phase(state, warn=False)
+    changed = tdq_verify.collect_git_changed_paths(cwd, base_ref, head_ref="HEAD", include_working_tree=True)
+    ssot_ok = _ssot_provenance_verified(cwd, changed)
+    rep = tdq_verify.evaluate_git_diff_scope(
+        cwd, base_ref, allowed, tdq_verify.extract_lech_scope_targets(state.get("lech_spec")),
+        phase=phase, req_id=slug,
+        hub_scope_targets=tdq_verify.extract_lech_hub_scope_targets(state.get("lech_spec")),
+        qc_round_targets=_extract_qc_round_targets(cwd, state, slug, phase),
+        ssot_verified=ssot_ok,
+    )
+    _append_scope_warnings(cwd, slug, rep["warnings"])
+    hub_bad = rep["hub_backup_required"]
+    if hub_bad:
+        _refuse_set(
+            f"Undeclared CORE_HUB_FILES changed outside Chạm: ({', '.join(hub_bad[:5])}). "  # i18n-allow
+            f"Run: tdq state lech hub-backup --file {hub_bad[0]} --reason \"<reason>\""
+        )
+    bad = rep["blocking"]
     if bad:
         _refuse_set(
             f"Undeclared product file(s) changed outside Chạm:/Sinh ra: ({', '.join(bad[:5])}). "  # i18n-allow
@@ -1075,31 +1242,130 @@ def _check_git_diff_scope_state(cwd: str, state: dict[str, Any]) -> None:
         )
 
 
+def _nonempty_str(val: Any) -> str:
+    return val.strip() if isinstance(val, str) and val.strip() else ""
+
+
+def _entry_diff_issue(
+    entry: dict[str, Any],
+    rec: dict[str, Any],
+    has_git: bool,
+    cur_diff: str,
+    snap: dict[str, Any] | None,
+    cwd: str | None,
+) -> tuple[str, str] | None:
+    import tdq_verify
+
+    eid = str(entry.get("id") or "?")
+    is_cone = tdq_verify._entry_is_cone_eligible(entry)
+    if not is_cone and "cone_diff_sha256" in rec:
+        return eid, f"{eid} (cone_diff_sha256 forbidden on Q<n>)"
+    if not (has_git or snap is not None):
+        return None
+    global_diff = str((snap or {}).get("global_diff_sha256") or cur_diff or "").strip()
+    if not global_diff:
+        return eid, f"{eid} (missing worktree diff snapshot)"
+    if not is_cone:
+        if _nonempty_str(rec.get("worktree_diff_sha256")) != global_diff:
+            return eid, f"{eid} (stale worktree_diff_sha256)"
+        return None
+    if "cone_diff_sha256" in rec:
+        root = cwd or "."
+        cone_src = snap if snap is not None else tdq_verify.capture_worktree_diff_snapshot(root)
+        expected_cone = tdq_verify.compute_cone_diff_sha256(root, entry.get("allowed_files") or [], cone_src, related_tests=entry.get("related_tests") or ())
+        if not expected_cone or _nonempty_str(rec.get("cone_diff_sha256")) != expected_cone:
+            return eid, f"{eid} (stale cone_diff_sha256)"
+        return None
+    if "worktree_diff_sha256" in rec:
+        if _nonempty_str(rec.get("worktree_diff_sha256")) != global_diff:
+            return eid, f"{eid} (stale worktree_diff_sha256)"
+        return None
+    return eid, f"{eid} (missing diff sha256)"
+
+
 def _entry_receipt_issue(
-    entry: Any, has_git: bool, cur_head: str, cur_diff: str
+    entry: Any,
+    has_git: bool,
+    cur_head: str,
+    cur_diff: str,
+    snap: dict[str, Any] | None = None,
+    cwd: str | None = None,
 ) -> tuple[str, str] | None:
     """Return (entry_id, label) when receipt is missing, failed, or stale."""
     if not isinstance(entry, dict):
         return "?", "corrupt entry"
     eid = str(entry.get("id") or "?")
     rec = entry.get("receipt")
-    if not isinstance(rec, dict) or rec.get("exit") != 0 or not rec.get("output_sha256"):
+    if not isinstance(rec, dict) or rec.get("exit") != 0 or not _nonempty_str(rec.get("output_sha256")):
         return eid, eid
-    rec_head = str(rec.get("git_head") or "").strip()
+    rec_head = _nonempty_str(rec.get("git_head"))
     if has_git and cur_head:
         if rec_head != cur_head:
             return eid, f"{eid} (stale git_head)"
     elif rec_head:
         return eid, f"{eid} (stale git_head)"
-    if "worktree_diff_sha256" in rec and (has_git or cur_head):
-        rec_diff = rec.get("worktree_diff_sha256")
-        if not isinstance(rec_diff, str) or not rec_diff.strip() or not cur_diff or rec_diff.strip() != cur_diff:
-            return eid, f"{eid} (stale worktree_diff_sha256)"
+    return _entry_diff_issue(entry, rec, has_git, cur_diff, snap, cwd)
+
+
+def _matching_waiver_item(state: dict[str, Any], eid: str) -> dict[str, Any] | None:
+    for item in state.get("lech_spec") or ():
+        if not isinstance(item, dict) or item.get("trang_thai") != "duyet":
+            continue
+        if item.get("waiver_kind") not in ("threshold_delta", "scope_filter"):
+            continue
+        le_id = _nonempty_str(item.get("ledger_entry_id"))
+        if le_id == eid or (not le_id and item.get("kind") == "metric" and _nonempty_str(item.get("q")).upper() == eid.upper()):
+            return item
     return None
 
 
+def _waiver_ids_match(rec_wid: Any, wav_id: Any) -> bool:
+    """Compare waiver IDs strictly using scalar (int|str) values."""
+    if isinstance(rec_wid, bool) or isinstance(wav_id, bool):
+        return False
+    if not isinstance(rec_wid, (int, str)) or not isinstance(wav_id, (int, str)):
+        return False
+    r_s, w_s = str(rec_wid).strip(), str(wav_id).strip()
+    return bool(r_s and w_s and r_s == w_s)
+
+
+def _entry_waiver_receipt_valid(
+    entry: Any,
+    state: dict[str, Any],
+    has_git: bool,
+    cur_head: str,
+    cur_diff: str,
+    snap: dict[str, Any] | None,
+    cwd: str,
+) -> bool:
+    import hashlib
+
+    if not isinstance(entry, dict):
+        return False
+    eid = str(entry.get("id") or "")
+    waiver = _matching_waiver_item(state, eid)
+    if waiver is None:
+        return False
+    fcmd = _nonempty_str(entry.get("fallback_cmd"))
+    fsha = _nonempty_str(entry.get("fallback_cmd_sha256"))
+    if not fcmd or hashlib.sha256(fcmd.encode("utf-8")).hexdigest() != fsha:
+        return False
+    rec = entry.get("fallback_receipt")
+    if not isinstance(rec, dict) or rec.get("exit") != 0 or not _nonempty_str(rec.get("output_sha256")):
+        return False
+    if _nonempty_str(rec.get("cmd_sha256")) != fsha or not _waiver_ids_match(rec.get("waiver_id"), waiver.get("id")):
+        return False
+    rec_head = _nonempty_str(rec.get("git_head"))
+    if has_git and cur_head:
+        if rec_head != cur_head:
+            return False
+    elif rec_head:
+        return False
+    return _entry_diff_issue(entry, rec, has_git, cur_diff, snap, cwd) is None
+
+
 def _check_report_ledger_gate(cwd: str, state: dict[str, Any]) -> None:
-    """Require all spec-ledger entries verified with matching git_head and worktree_diff_sha256."""
+    """Require all spec-ledger entries verified via primary receipt or 4-guard waiver fallback_receipt."""
     import tdq_verify
 
     slug = str(state.get("active_request") or "").strip()
@@ -1118,11 +1384,20 @@ def _check_report_ledger_gate(cwd: str, state: dict[str, Any]) -> None:
     if err:
         _refuse_set(f"Cannot enter phase=report: {err}")
     has_git = os.path.exists(os.path.join(cwd, ".git"))
-    cur_head = _read_git_head(cwd) if has_git else ""
-    cur_diff = worktree_diff_sha256(cwd) if (has_git or cur_head) else ""
+    snap = tdq_verify.capture_worktree_diff_snapshot(cwd) if has_git else None
+    if has_git and snap is None:
+        _refuse_set(
+            "Cannot enter phase=report: failed to compute git worktree diff snapshot (fail-closed SPE-6)."
+        )
+    cur_head = str(snap["git_head"]) if snap is not None else ""
+    cur_diff = str(snap["global_diff_sha256"]) if snap is not None else ""
     issues = [
-        res for res in (_entry_receipt_issue(e, has_git, cur_head, cur_diff) for e in (ledger.get("entries") or []))
-        if res is not None
+        res
+        for entry, res in (
+            (e, _entry_receipt_issue(e, has_git, cur_head, cur_diff, snap=snap, cwd=cwd))
+            for e in (ledger.get("entries") or [])
+        )
+        if res is not None and not _entry_waiver_receipt_valid(entry, state, has_git, cur_head, cur_diff, snap, cwd)
     ]
     if issues:
         labels = ", ".join(lbl for _, lbl in issues)

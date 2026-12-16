@@ -296,7 +296,7 @@ mod tests {
             ..Default::default()
         };
         write_turn_meta(&tmp, "conv-pre", &meta).unwrap();
-        let outcome = handle_pre_invocation(&p, &tmp);
+        let outcome = handle_pre_invocation_with_flag(&p, &tmp, false);
         assert!(matches!(outcome, RouteOutcome::Decided(_)));
 
         let closed = TurnMeta {
@@ -422,7 +422,7 @@ mod tests {
             transcript_path: Some(tpath.to_string_lossy().into_owned()),
             ..Default::default()
         };
-        assert!(matches!(handle_pre_invocation(&p_mid, &tmp), RouteOutcome::Decided(_)));
+        assert!(matches!(handle_pre_invocation_with_flag_and_host(&p_mid, &tmp, false, HostKind::Agy), RouteOutcome::Decided(_)));
         assert!(read_turn_meta(&tmp, "pre-ui-1").unwrap().pending_ui_call.is_none());
         let rows = crate::storage::read_turn_rows(&tmp, "pre-ui-1");
         assert!(rows.iter().any(|r| r.get("target").and_then(|v| v.as_str()) == Some("spec")));
@@ -443,7 +443,7 @@ mod tests {
             transcript_path: Some(tpath.to_string_lossy().into_owned()),
             ..Default::default()
         };
-        assert!(matches!(handle_pre_invocation(&p_new, &tmp), RouteOutcome::DelegatePython));
+        assert!(matches!(handle_pre_invocation_with_flag(&p_new, &tmp, false), RouteOutcome::DelegatePython));
         assert!(read_turn_meta(&tmp, "pre-ui-2").unwrap().pending_ui_call.is_none());
 
         let _ = fs::remove_dir_all(&tmp);

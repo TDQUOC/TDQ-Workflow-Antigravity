@@ -25,14 +25,43 @@ import uuid
 
 
 _BOOTSTRAP = (
-    "import json,subprocess,sys; "
-    "command=json.loads(sys.stdin.buffer.readline()); "
-    "child=subprocess.Popen(command,stdin=subprocess.DEVNULL); "
+    "import json,os,subprocess,sys; "
+    "c=json.loads(sys.stdin.buffer.readline()); "
+    "c=f'cmd /S /C \"{c[3]}\"' if (os.name=='nt' and isinstance(c,list) and len(c)==4 "
+    "and str(c[0]).lower() in ('cmd','cmd.exe') and str(c[1]).upper()=='/S' "
+    "and str(c[2]).upper()=='/C') else c; "
+    "child=subprocess.Popen(c,stdin=subprocess.DEVNULL); "
     "sys.exit(child.wait())"
 )
 
 
-def _private_environment(root):
+def _attach_darwin_archify_chrome_wrapper(env, scratch, base_env=None):
+    if sys.platform != "darwin":
+        return
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import archify_delivery
+
+    source = os.environ if base_env is None else base_env
+    seed = {"PATH": source.get("PATH", os.environ.get("PATH", ""))}
+    for key in (
+        "TDQ_LOG",
+        "ARCHIFY_CHROME",
+        "TDQ_ARCHIFY_CHROME_REAL",
+        "TDQ_ARCHIFY_CHROME_WRAPPED",
+    ):
+        if key in source:
+            seed[key] = source[key]
+    wrapped, _ = archify_delivery.prepare_darwin_archify_chrome_env(
+        seed, scratch / "archify-chrome", system_name="Darwin", emit_log=False
+    )
+    for key in ("ARCHIFY_CHROME", "TDQ_ARCHIFY_CHROME_REAL", "TDQ_ARCHIFY_CHROME_WRAPPED"):
+        if key in wrapped:
+            env[key] = wrapped[key]
+
+
+def _private_environment(root, base_env=None):
     home = root / "home"
     scratch = root / "tmp"
     for directory in (home, scratch, home / "roaming", home / "local"):
@@ -68,6 +97,7 @@ def _private_environment(root):
                 os.symlink(archify_src, archify_dst)
             except OSError:
                 pass
+    _attach_darwin_archify_chrome_wrapper(env, scratch, base_env=base_env)
     return env
 
 
@@ -222,7 +252,7 @@ def _parse_ps_cpu_seconds(raw: str) -> float:
         return 0.0
 
 
-def _posix_ps_snapshot() -> list[dict]:
+def _posix_ps_snapshot() -> list[dict] | None:
     try:
         out = subprocess.check_output(
             ["ps", "-eo", "pid=,pgid=,ppid=,time=,comm="],
@@ -230,7 +260,7 @@ def _posix_ps_snapshot() -> list[dict]:
             text=True, encoding="utf-8", errors="replace", timeout=3,
         )
     except (OSError, subprocess.SubprocessError):
-        return []
+        return None
     rows = []
     for line in out.splitlines():
         parts = line.split(None, 4)
@@ -390,6 +420,21 @@ def _sweep_posix_pids(pids: set[int], deadline: float) -> bool:
     return False
 
 
+def _pgid_has_live_process(pid: int) -> bool:
+    """Return True if process `pid` or any process-group member still exists on POSIX."""
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        return True
+    rows = _posix_ps_snapshot()
+    if rows is None:
+        return True
+    return any(r["pid"] == pid or r["pgid"] == pid for r in rows)
+
+
 class _PosixGroup:
     mechanism = "posix-process-group"
 
@@ -406,6 +451,16 @@ class _PosixGroup:
             os.killpg(self.pid, signal.SIGKILL)
         except ProcessLookupError:
             return True
+        except PermissionError:
+            rows = _posix_ps_snapshot()
+            pids = {self.pid}
+            if rows is not None:
+                pids.update(r["pid"] for r in rows if r["pgid"] == self.pid)
+            for pid in sorted(pids):
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
         return True
 
     def verify(self, deadline=None):
@@ -417,6 +472,9 @@ class _PosixGroup:
                 os.killpg(self.pid, 0)
             except ProcessLookupError:
                 return True
+            except PermissionError:
+                if not _pgid_has_live_process(self.pid):
+                    return True
             time.sleep(.01)
         return False
 
@@ -521,6 +579,8 @@ class OwnedProcessJob:
                     return (prev_cpu is not None and cpu_total > prev_cpu), cpu_total
             return False, prev_cpu
         rows = _posix_ps_snapshot()
+        if rows is None:
+            return False, prev_cpu
         root_row = next((r for r in rows if r["pid"] == child.pid), None)
         root_pgid = root_row["pgid"] if root_row else child.pid
         tree_pids = _collect_tree_pids(rows, child.pid, root_pgid)
@@ -596,7 +656,8 @@ class OwnedProcessJob:
         pre_pids: set[int] = set()
         if os.name != "nt" and run_token and child is not None:
             rows = _posix_ps_snapshot()
-            pre_pids = _collect_tree_pids(rows, child.pid, getattr(owner, "pid", None)) | _find_token_pids(run_token)
+            tree = _collect_tree_pids(rows, child.pid, getattr(owner, "pid", None)) if rows is not None else set()
+            pre_pids = tree | _find_token_pids(run_token)
         try:
             if owner is not None:
                 complete = owner.stop(deadline=deadline)
@@ -694,11 +755,14 @@ class IsolatedJob(OwnedProcessJob):
         for key in ("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT",
                     "PYTEST_XDIST_TESTRUNUID", "PYTEST_CURRENT_TEST"):
             self.env.pop(key, None)
+        if env and "ARCHIFY_CHROME" in env and "TDQ_ARCHIFY_CHROME_WRAPPED" not in env:
+            self.env.pop("TDQ_ARCHIFY_CHROME_WRAPPED", None)
+            self.env.pop("TDQ_ARCHIFY_CHROME_REAL", None)
 
     def __enter__(self):
         super().__enter__()
         try:
-            self.env.update(_private_environment(self.root / "workers" / "controller"))
+            self.env.update(_private_environment(self.root / "workers" / "controller", base_env=self.env))
             scripts_dir = Path(__file__).resolve().parent
             repo_scripts = (self.repo / "scripts").resolve()
             if (

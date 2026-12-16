@@ -761,3 +761,39 @@ fn test_assign_plan_swarm_multilang_tcas_sweep_all_roots_and_bounded_stdin() {
     assert!(wt_dirty.join("user_notes.txt").is_file(), "dirty user file must NOT be deleted without --force-clean");
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn test_qc1_clean_reuse_reclaims_idle_pool_slots() {
+    let dummy = env::temp_dir();
+    let slug = "2026-12-15-0330-qc1reuse";
+    let plan = concat!(
+        "# PLAN - clean reuse\n\n## P1\n",
+        "- [ ] **T1.1** Task 1 — Test: `echo ok`\n  - Chạm: `src/a.txt`\n",
+        "- [ ] **T1.2** Task 2 — Test: `echo ok`\n  - Chạm: `src/b.txt`\n",
+    );
+    let repo = setup_pool_cache_repo("tdq_qc1_clean_reuse", slug, plan, &dummy);
+    assert_eq!(cmd_open_with(&repo, "T1.1", true).unwrap(), 0);
+    assert_eq!(cmd_open_with(&repo, "T1.2", true).unwrap(), 0);
+    let slot2 = active_worktree_dir(&repo, slug, "T1.2").unwrap();
+    fs::write(slot2.join("src/b.txt"), "done\n").unwrap();
+    git_ok(&slot2, &["add", "src/b.txt"]);
+    git_ok(&slot2, &["commit", "-m", "t1.2"]);
+    assert_eq!(cmd_check(&repo, "T1.2").unwrap(), 0);
+    assert_eq!(cmd_merge_with(&repo, "T1.2", true).unwrap(), 0);
+    assert!(slot2.is_dir(), "slot-2 stays pooled until clean --reuse");
+
+    assert_eq!(cmd_clean_with(&repo, Some("T1.1"), true).unwrap(), 0);
+    assert!(!slot2.exists(), "clean <task> --reuse must reclaim idle pool slot");
+    let pool_val: Value = serde_json::from_str(&fs::read_to_string(repo.join(".tdq-runtime/worktree-pool.json")).unwrap()).unwrap();
+    assert_eq!(pool_val["slots"].as_array().unwrap().len(), 0);
+
+    // Protected in_use slot must never be removed by clean_idle_pool_slots even if open_rows has no record.
+    assert_eq!(cmd_open_with(&repo, "T1.1", true).unwrap(), 0);
+    let slot_in_use = active_worktree_dir(&repo, slug, "T1.1").unwrap();
+    close_row(&repo, slug, "T1.1", "pooled").unwrap();
+    let (mut rem, mut kept) = (0usize, Vec::new());
+    clean_idle_pool_slots(&repo, slug, &mut rem, &mut kept).unwrap();
+    assert_eq!(rem, 0);
+    assert!(slot_in_use.is_dir(), "in_use pool slot must stay intact even when open_rows is empty");
+    let _ = fs::remove_dir_all(repo.parent().unwrap());
+}

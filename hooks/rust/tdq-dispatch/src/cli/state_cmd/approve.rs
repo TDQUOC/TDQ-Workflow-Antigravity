@@ -234,7 +234,7 @@ pub(super) fn read_plan_declared_mode(plan_text: &str) -> Option<&'static str> {
         Regex::new(r"(?i)\b(?:mode thực thi|chế độ thực thi|execution mode|mode)\s*:\s*([^\n]+)").unwrap() // i18n-allow
     });
     let val_re = RE_VAL.get_or_init(|| {
-        Regex::new(r"(?i)\b(sub[-\s]?agent(?:\s+implement)?|inline(?:\s+implement)?|main)\b").unwrap()
+        Regex::new(r"(?i)\b(sub[-\s]?agent(?:\s+implement)?|inline(?:\s+implement)?|main|swarm)\b").unwrap()
     });
     for line in plan_text.lines().take(60) {
         let Some(caps) = line_re.captures(line) else { continue; };
@@ -244,17 +244,20 @@ pub(super) fn read_plan_declared_mode(plan_text: &str) -> Option<&'static str> {
         let cleaned = head.trim_matches(|c: char| matches!(c, '`' | '*' | '_' | '\'' | '"'));
         let low = cleaned.to_ascii_lowercase();
         let raw_low = raw.to_ascii_lowercase();
-        if low.starts_with('<')
-            || low.contains('|')
-            || low.contains(" hoặc ")
-            || low.contains(" or ")
-            || raw_low.starts_with("<main|subagent")
-        {
+        if low.starts_with('<') || low.contains("<main|subagent") || raw_low.starts_with("<main|subagent") {
             continue;
+        }
+        if cleaned.contains('|')
+            || cleaned.contains('/')
+            || low.contains(" hoặc ") // i18n-allow
+            || low.contains(" or ")
+            || val_re.find_iter(cleaned).count() > 1
+        {
+            return None;
         }
         if let Some(vc) = val_re.captures(cleaned) {
             let tok = vc[1].to_ascii_lowercase();
-            return Some(if tok.starts_with("sub") { "subagent" } else { "main" });
+            return Some(if tok.starts_with("sub") || tok.starts_with("swarm") { "subagent" } else { "main" });
         }
     }
     None
@@ -457,7 +460,7 @@ fn settle_mode_after_plan_approved(
     state: &mut Value,
     parsed: &ApproveArgs,
 ) -> Option<i32> {
-    let Some(m) = parsed.mode else {
+    let Some(m) = parsed.mode.or_else(|| effective_mode(state, false)) else {
         println!("ℹ️ plan is approved and waiting at phase=mode — run `tdq state approve plan --mode <main|subagent|codex> --by \"...\"`.");
         return Some(0);
     };
@@ -522,16 +525,124 @@ pub(super) fn check_approve_preconditions(
     Ok((rel_opt, actual_sha, assurance))
 }
 
-pub(super) fn resolve_approve_mode(cwd: &Path, state: &Value, parsed: &ApproveArgs) -> Option<&'static str> {
+fn swarm_plan_is_active(plan_path: &Path) -> bool {
+    let Ok(raw) = fs::read_to_string(plan_path) else { return false; };
+    let Ok(v) = serde_json::from_str::<Value>(&raw) else { return false; };
+    if v.as_object().is_some_and(|o| o.is_empty()) {
+        return false;
+    }
+    if v.get("status").and_then(Value::as_str).is_some_and(|s| matches!(s.to_ascii_lowercase().as_str(), "done" | "completed" | "closed")) {
+        return false;
+    }
+    for key in ["members", "workers", "roster"] {
+        if let Some(arr) = v.get(key).and_then(Value::as_array) {
+            if !arr.is_empty() {
+                return arr.iter().any(|m| m.get("state").or_else(|| m.get("status")).and_then(Value::as_str) != Some("killed"));
+            }
+        }
+    }
+    true
+}
+
+fn has_active_team_map(cwd: &Path, slug: &str) -> bool {
+    if slug.is_empty() {
+        return false;
+    }
+    let path = cwd.join("docs").join("tdq").join("team").join(format!("{slug}.json"));
+    let Ok(raw) = fs::read_to_string(path) else { return false; };
+    let Ok(val) = serde_json::from_str::<Value>(&raw) else { return false; };
+    if val.get("swarm").and_then(Value::as_bool) == Some(true) {
+        return true;
+    }
+    val.get("tasks").and_then(Value::as_object).is_some_and(|tasks| {
+        tasks.values().any(|t| {
+            t.get("quyet_dinh").and_then(Value::as_str) == Some("giao")
+                || t.get("workspace").and_then(Value::as_str) == Some("branch")
+        })
+    })
+}
+
+fn has_open_worktree_for_slug(cwd: &Path, slug: &str) -> bool {
+    if slug.is_empty() {
+        return false;
+    }
+    let path = cwd.join("docs").join("tdq").join("worktrees.json");
+    let Ok(raw) = fs::read_to_string(path) else { return false; };
+    let Ok(val) = serde_json::from_str::<Value>(&raw) else { return false; };
+    val.get("dong").and_then(Value::as_array).is_some_and(|rows| {
+        rows.iter().any(|r| {
+            r.get("trang_thai").and_then(Value::as_str) == Some("mo")
+                && r.get("slug").and_then(Value::as_str) == Some(slug)
+        })
+    })
+}
+
+fn turn_meta_session_ids_for_slug(cwd: &Path, slug: &str) -> Vec<String> {
+    let mut sids = Vec::new();
+    for rt_dir in [crate::storage::runtime_dir_path(cwd), cwd.join(".tdq-runtime")] {
+        let Ok(rd) = fs::read_dir(&rt_dir) else { continue };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            let Some(name) = p.file_name().and_then(|n| n.to_str()) else { continue };
+            let Some(sid) = name.strip_prefix("turn-meta-").and_then(|s| s.strip_suffix(".json")) else { continue };
+            let Ok(raw) = fs::read_to_string(&p) else { continue };
+            let Ok(meta) = serde_json::from_str::<Value>(&raw) else { continue };
+            if meta.get("analyze_request_slug").and_then(Value::as_str) == Some(slug) && !sids.iter().any(|x| x == sid) {
+                sids.push(sid.to_string());
+            }
+        }
+    }
+    sids
+}
+
+fn has_active_swarm_board_for_project(cwd: &Path, slug: &str, brain_root: Option<&Path>) -> bool {
+    if swarm_plan_is_active(&cwd.join(".system_generated").join("swarm").join("plan.json")) {
+        return true;
+    }
+    let (Some(br), false) = (brain_root, slug.is_empty()) else { return false; };
+    turn_meta_session_ids_for_slug(cwd, slug).into_iter().any(|sid| {
+        swarm_plan_is_active(&br.join(sid).join(".system_generated").join("swarm").join("plan.json"))
+    })
+}
+
+fn infer_swarm_team_mode(cwd: &Path, state: &Value, brain_root: Option<&Path>) -> Option<&'static str> {
+    if state.get("swarm").and_then(Value::as_bool) == Some(true) {
+        return Some("subagent");
+    }
+    let slug = active_req_str(state).unwrap_or("");
+    if has_active_team_map(cwd, slug)
+        || has_open_worktree_for_slug(cwd, slug)
+        || has_active_swarm_board_for_project(cwd, slug, brain_root)
+    {
+        return Some("subagent");
+    }
+    None
+}
+
+pub(super) fn resolve_approve_mode_with_brain(
+    cwd: &Path,
+    state: &Value,
+    parsed: &ApproveArgs,
+    brain_root: Option<&Path>,
+) -> Option<&'static str> {
     if parsed.mode.is_some() {
         return parsed.mode;
     }
-    if matches!(parsed.target.as_str(), "plan" | "quick") && effective_mode(state, false).is_none() {
-        return resolve_plan_text_for_approve(cwd, state, &parsed.target)
-            .as_deref()
-            .and_then(read_plan_declared_mode);
+    if !matches!(parsed.target.as_str(), "plan" | "quick") || effective_mode(state, false).is_some() {
+        return None;
     }
-    None
+    if let Some(declared) = resolve_plan_text_for_approve(cwd, state, &parsed.target)
+        .as_deref()
+        .and_then(read_plan_declared_mode)
+    {
+        return Some(declared);
+    }
+    infer_swarm_team_mode(cwd, state, brain_root)
+}
+
+pub(super) fn resolve_approve_mode(cwd: &Path, state: &Value, parsed: &ApproveArgs) -> Option<&'static str> {
+    let brain = crate::events::pre_tool_use::resolve_brain_root();
+    resolve_approve_mode_with_brain(cwd, state, parsed, brain.as_deref())
 }
 
 pub(super) struct ApprovalCtx<'a> {
@@ -625,14 +736,20 @@ pub(super) fn mint_sdd2_ledger_for_approve(
     let Some(sha) = actual_sha else {
         return Ok(None);
     };
-    if effective_work_kind(state, false) != "investigate" && effective_lane(state, false) == Some("full") {
-        let plan_text = fs::read_to_string(plan_path).map_err(|e| refuse_gate(&e.to_string()))?;
-        let (_allowed, entries) = crate::storage::extract_plan_ledger_spec(&plan_text);
-        if entries.is_empty() {
-            return Err(refuse_gate(&format!(
-                "approve plan refused: build plan {} (>= SDD2_MOC) has 0 verification entries (`Req: M<k>` + `Test:` or DoD `Q<n>`).",
-                rel
-            )));
+    let plan_text = fs::read_to_string(plan_path).map_err(|e| refuse_gate(&e.to_string()))?;
+    let (_allowed, entries) = crate::storage::extract_plan_ledger_spec(&plan_text);
+    if effective_work_kind(state, false) != "investigate" && effective_lane(state, false) == Some("full") && entries.is_empty() {
+        return Err(refuse_gate(&format!(
+            "approve plan refused: build plan {} (>= SDD2_MOC) has 0 verification entries (`Req: M<k>` + `Test:` or DoD `Q<n>`).",
+            rel
+        )));
+    }
+    for e in &entries {
+        if let Some(fc) = e.fallback_cmd.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let exp = crate::storage::sha256_hex_str(fc);
+            if e.fallback_cmd_sha256.as_deref() != Some(exp.as_str()) {
+                return Err(refuse_gate(&format!("approve plan refused: invalid fallback_cmd_sha256 on ledger entry {}.", e.id)));
+            }
         }
     }
     let (_lp, core_sha) = crate::storage::mint_spec_ledger(root, slug, rel, sha).map_err(|e| refuse_gate(&e))?;
@@ -829,6 +946,128 @@ pub(super) fn print_approve_confirmation(root: &Path, state: &Value, target: &st
         println!("✅ {} changed since the previous approval — recorded the user's re-approval at {}{}, sha256 updated.{}", target, now, extra, banner);
     } else {
         println!("✅ Recorded the user's approval of {} at {}{}.{}", target, now, extra, banner);
+    }
+}
+
+#[cfg(test)]
+mod t31_tests {
+    use super::*;
+    use crate::cli::state_cmd::run_state_cmd;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static TMP_SEQ: AtomicUsize = AtomicUsize::new(0);
+
+    fn s_args(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    fn setup_approve_ws(tag: &str, slug: &str, mode_line: &str) -> PathBuf {
+        let id = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp = std::env::temp_dir().join(format!("tdq_app_{tag}_{}_{id}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq/spec")).unwrap();
+        fs::create_dir_all(tmp.join("docs/tdq/plan")).unwrap();
+        let spec_rel = format!("docs/tdq/spec/{slug}.md");
+        let plan_rel = format!("docs/tdq/plan/{slug}.md");
+        fs::write(tmp.join(&spec_rel), "# Spec\n\n## 1. Scope\nDemo.\n").unwrap();
+        let plan_body = format!(
+            "# Plan\n{mode_line}\n\n## P1\n- [ ] **T1** Work — Test: `echo ok`\n  - Chạm: `a.rs`\n" // i18n-allow
+        );
+        fs::write(tmp.join(&plan_rel), plan_body).unwrap();
+        assert_eq!(run_state_cmd(&s_args(&["init", slug, "full"]), &tmp), 0);
+        assert_eq!(run_state_cmd(&s_args(&["set", &format!("spec_file={spec_rel}"), "phase=spec"]), &tmp), 0);
+        assert_eq!(run_state_cmd(&s_args(&["approve", "spec", "--legacy", "--by", "ok", "--bo-qua-archify", "t"]), &tmp), 0);
+        assert_eq!(run_state_cmd(&s_args(&["set", &format!("plan_file={plan_rel}"), "phase=plan"]), &tmp), 0);
+        tmp
+    }
+
+    fn read_st(tmp: &Path) -> Value {
+        serde_json::from_str(&fs::read_to_string(tmp.join("docs/tdq/state.json")).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn test_t31_mode_inference_vs_genuine_phase_mode_preservation() {
+        assert_eq!(read_plan_declared_mode("# Plan\nMode thực thi: swarm — parallel"), Some("subagent")); // i18n-allow
+        assert_eq!(read_plan_declared_mode("# Plan\nMode thực thi: main subagent"), None); // i18n-allow
+
+        // Unrelated / closed team & worktree artifacts MUST preserve phase="mode"
+        let slug = "2026-10-12-0910-mode-pres";
+        let tmp = setup_approve_ws("pres", slug, "Mode thực thi: <main|subagent>"); // i18n-allow
+        fs::create_dir_all(tmp.join("docs/tdq/team")).unwrap();
+        fs::write(
+            tmp.join("docs/tdq/team/2026-10-01-0000-other.json"),
+            r#"{"slug":"2026-10-01-0000-other","swarm":true,"tasks":{"T1":{"quyet_dinh":"giao"}}}"#,
+        ).unwrap();
+        fs::write(
+            tmp.join(format!("docs/tdq/team/{slug}.json")),
+            format!(r#"{{"slug":"{slug}","tasks":{{"T1":{{"quyet_dinh":"tu_lam"}}}}}}"#),
+        ).unwrap();
+        fs::write(
+            tmp.join("docs/tdq/worktrees.json"),
+            format!(r#"{{"schema_version":1,"dong":[{{"slug":"{slug}","ma_task":"T1","trang_thai":"dong"}}]}}"#),
+        ).unwrap();
+        assert_eq!(run_state_cmd(&s_args(&["approve", "plan", "--legacy", "--by", "ok"]), &tmp), 0);
+        let st_pres = read_st(&tmp);
+        assert_eq!(st_pres["phase"], json!("mode"));
+        assert!(st_pres["implement_mode"].is_null());
+        let _ = fs::remove_dir_all(&tmp);
+
+        // Active team map with dispatched task infers subagent -> implement
+        let tmp2 = setup_approve_ws("team", slug, "Mode thực thi: <main|subagent>"); // i18n-allow
+        fs::create_dir_all(tmp2.join("docs/tdq/team")).unwrap();
+        fs::write(
+            tmp2.join(format!("docs/tdq/team/{slug}.json")),
+            format!(r#"{{"slug":"{slug}","tasks":{{"T1":{{"quyet_dinh":"giao","workspace":"branch"}}}}}}"#),
+        ).unwrap();
+        assert_eq!(run_state_cmd(&s_args(&["approve", "plan", "--legacy", "--by", "ok"]), &tmp2), 0);
+        let st2 = read_st(&tmp2);
+        assert_eq!(st2["phase"], json!("implement"));
+        assert_eq!(st2["implement_mode"], json!("subagent"));
+        let _ = fs::remove_dir_all(&tmp2);
+
+        // Open worktree slot for active slug infers subagent
+        let tmp3 = setup_approve_ws("wt", slug, "");
+        fs::write(
+            tmp3.join("docs/tdq/worktrees.json"),
+            format!(r#"{{"schema_version":1,"dong":[{{"slug":"{slug}","ma_task":"T1","trang_thai":"mo"}}]}}"#),
+        ).unwrap();
+        assert_eq!(run_state_cmd(&s_args(&["approve", "plan", "--legacy", "--by", "ok"]), &tmp3), 0);
+        let st3 = read_st(&tmp3);
+        assert_eq!(st3["phase"], json!("implement"));
+        assert_eq!(st3["implement_mode"], json!("subagent"));
+        let _ = fs::remove_dir_all(&tmp3);
+
+        // Explicit --mode main overrides inferred swarm context
+        let tmp4 = setup_approve_ws("ovr", slug, "");
+        fs::create_dir_all(tmp4.join("docs/tdq/team")).unwrap();
+        fs::write(
+            tmp4.join(format!("docs/tdq/team/{slug}.json")),
+            format!(r#"{{"slug":"{slug}","swarm":true,"tasks":{{}}}}"#),
+        ).unwrap();
+        assert_eq!(run_state_cmd(&s_args(&["approve", "plan", "--legacy", "--mode", "main", "--by", "main"]), &tmp4), 0);
+        let st4 = read_st(&tmp4);
+        assert_eq!(st4["phase"], json!("implement"));
+        assert_eq!(st4["implement_mode"], json!("main"));
+        let _ = fs::remove_dir_all(&tmp4);
+
+        // Session-scoped .system_generated/swarm/plan.json via turn-meta + brain root
+        let tmp5 = setup_approve_ws("sw_board", slug, "");
+        let brain_root = tmp5.join("_brain");
+        let sid = "conv-t31-sw";
+        fs::create_dir_all(tmp5.join("docs/tdq/.tdq-runtime")).unwrap();
+        fs::write(
+            tmp5.join(format!("docs/tdq/.tdq-runtime/turn-meta-{sid}.json")),
+            format!(r#"{{"analyze_request_slug":"{slug}","analyze_chat_turns":1}}"#),
+        ).unwrap();
+        let sw_dir = brain_root.join(sid).join(".system_generated/swarm");
+        fs::create_dir_all(&sw_dir).unwrap();
+        fs::write(sw_dir.join("plan.json"), r#"{"goal":{"title":"Swarm"},"status":"done"}"#).unwrap();
+        let st5 = read_st(&tmp5);
+        let parsed_none = parse_approve_args(&s_args(&["plan"])).unwrap();
+        assert_eq!(resolve_approve_mode_with_brain(&tmp5, &st5, &parsed_none, Some(&brain_root)), None);
+        fs::write(sw_dir.join("plan.json"), r#"{"goal":{"title":"Swarm"},"tasks":{"w1":"go"}}"#).unwrap();
+        assert_eq!(resolve_approve_mode_with_brain(&tmp5, &st5, &parsed_none, Some(&brain_root)), Some("subagent"));
+        let _ = fs::remove_dir_all(&tmp5);
     }
 }
 

@@ -1076,10 +1076,10 @@ impl PlanTickState {
     }
 }
 
-/// Parse a task checkbox line matching `^\s*-\s*\[( |~|x|>)\]\s*\*\*([A-Za-z][A-Za-z0-9.]*)\*\*` without Regex.
-pub fn parse_task_checkbox(line: &str) -> Option<char> {
-    let after_dash = line.trim_start().strip_prefix('-')?;
-    let rest = after_dash.trim_start().as_bytes();
+fn strip_bullet_checkbox(line: &str) -> Option<(char, &str)> {
+    let trimmed = line.trim_start();
+    let after_bullet = trimmed.strip_prefix('-').or_else(|| trimmed.strip_prefix('*'))?;
+    let rest = after_bullet.trim_start().as_bytes();
     if rest.len() < 3 || rest[0] != b'[' || rest[2] != b']' {
         return None;
     }
@@ -1087,7 +1087,13 @@ pub fn parse_task_checkbox(line: &str) -> Option<char> {
         b' ' | b'~' | b'x' | b'>' => rest[1] as char,
         _ => return None,
     };
-    let after_bold = std::str::from_utf8(&rest[3..]).ok()?.trim_start().strip_prefix("**")?.as_bytes();
+    Some((mark, std::str::from_utf8(&rest[3..]).ok()?))
+}
+
+/// Parse a task checkbox line matching `^\s*[-*]\s*\[( |~|x|>)\]\s*\*\*([A-Za-z][A-Za-z0-9.]*)\*\*` without Regex.
+pub fn parse_task_checkbox(line: &str) -> Option<char> {
+    let (mark, tail) = strip_bullet_checkbox(line)?;
+    let after_bold = tail.trim_start().strip_prefix("**")?.as_bytes();
     if after_bold.is_empty() || !after_bold[0].is_ascii_alphabetic() {
         return None;
     }
@@ -1095,25 +1101,12 @@ pub fn parse_task_checkbox(line: &str) -> Option<char> {
     while i < after_bold.len() && (after_bold[i].is_ascii_alphanumeric() || after_bold[i] == b'.') {
         i += 1;
     }
-    if after_bold.get(i..i + 2) == Some(b"**") {
-        Some(mark)
-    } else {
-        None
-    }
+    (after_bold.get(i..i + 2) == Some(b"**")).then_some(mark)
 }
 
-/// Parse a DoD Q-checkbox line matching `- [ ] Q1 ...` or `- [ ] **Q1** ...` without Regex.
+/// Parse a DoD Q-checkbox line matching `- [ ] Q1 ...` or `* [ ] **Q1** ...` without Regex.
 pub fn parse_dod_q_checkbox(line: &str) -> Option<char> {
-    let after_dash = line.trim_start().strip_prefix('-')?;
-    let rest = after_dash.trim_start().as_bytes();
-    if rest.len() < 3 || rest[0] != b'[' || rest[2] != b']' {
-        return None;
-    }
-    let mark = match rest[1] {
-        b' ' | b'~' | b'x' | b'>' => rest[1] as char,
-        _ => return None,
-    };
-    let tail = std::str::from_utf8(&rest[3..]).ok()?;
+    let (mark, tail) = strip_bullet_checkbox(line)?;
     if !tail.chars().next().is_some_and(char::is_whitespace) {
         return None;
     }
@@ -1132,10 +1125,7 @@ pub fn parse_dod_q_checkbox(line: &str) -> Option<char> {
         return None;
     }
     let after_digits = after_q[digits_len..].chars().next();
-    if after_digits.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
-        return None;
-    }
-    Some(mark)
+    (!after_digits.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')).then_some(mark)
 }
 
 /// Inspect active plan file checkboxes and SHA-256 hash.
@@ -1756,12 +1746,103 @@ const SDD2_MIRROR_PAIRS: [(&str, &str); 3] = [
     ("agents/", "plugins/tdq-workflow-agy/agents/"),
 ];
 
+/// Canonical core hub paths whose modification invalidates all `M<k>` verification cones.
+pub const CORE_HUB_FILES: &[&str] = &[
+    "Cargo.toml",
+    "hooks/rust/tdq-dispatch/Cargo.toml",
+    "hooks.json",
+    "plugins/tdq-workflow-agy/hooks.json",
+    "hooks/rust/tdq-dispatch/src/storage.rs",
+    "hooks/rust/tdq-dispatch/src/sandbox.rs",
+    "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/guards.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/swarm_scope.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/v2_policy.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/plan_grants.rs",
+    "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
+    "hooks/rust/tdq-dispatch/src/cli/verify_cmd.rs",
+    "hooks/rust/tdq-dispatch/src/cli/finish_cmd.rs",
+    "hooks/rust/tdq-dispatch/src/cli/archify_status.rs",
+    "hooks/rust/tdq-dispatch/src/cli/spec_cmd.rs",
+    "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd/**",
+    "hooks/rust/tdq-dispatch/src/cli/team_cmd/**",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd/gates.rs",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd/lifecycle.rs",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd/approve.rs",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd/schema.rs",
+    "scripts/tdq_state.py",
+    "scripts/tdq_verify.py",
+    "scripts/tdq_state_gates.py",
+    "scripts/tdq_sandbox.py",
+    "scripts/tdq_state_lifecycle.py",
+    "scripts/tdq_state_io.py",
+    "scripts/tdq_plan_scaffold.py",
+    "scripts/tdq_meta_gate.py",
+    "scripts/doc_lint.py",
+    "scripts/tdq_finish.py",
+    "scripts/tdq_archify.py",
+    "scripts/tdq_team.py",
+    "scripts/tdq_spec_sync.py",
+    "tools/build_agy_plugin.py",
+    "tools/patches/agy_*",
+    "bin/*",
+    "plugins/tdq-workflow-agy/bin/*",
+    "hooks/rust/tdq-dispatch/prebuilt/**",
+];
+
+/// Orderly 4-tier path/scope classification outcome shared across PreToolUse and git-diff gates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScopeTierDecision {
+    AllowDeclared,
+    AllowExempt,
+    WarningOnly {
+        subrule: String,
+        rule_id: String,
+        message: String,
+    },
+    HubBackupRequired {
+        reason: String,
+    },
+    DenyBlock {
+        reason: String,
+    },
+}
+
+/// Structured non-blocking warning written to `docs/tdq/artifacts/<slug>/scope-warnings.jsonl`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ScopeWarningRecord {
+    pub ts: String,
+    pub phase: String,
+    pub req_id: String,
+    pub tier: String,
+    pub subrule: String,
+    pub path: String,
+    pub rule_id: String,
+    pub blocking: bool,
+    pub message: String,
+}
+
+/// Structured evaluation returned by `evaluate_git_diff_scope`.
+#[derive(Debug, Clone, Default)]
+pub struct GitDiffScopeReport {
+    pub blocking: Vec<String>,
+    pub hub_backup_required: Vec<String>,
+    pub warnings: Vec<ScopeWarningRecord>,
+    pub has_unverified_ssot: bool,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 #[derive(Debug, Clone)]
 pub struct ParsedPlanTask {
     pub id: String,
     pub files: Vec<String>,
     pub m_ids: Vec<String>,
     pub test_cmd: String,
+    pub fallback_cmd: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -1773,6 +1854,16 @@ pub struct SpecLedgerEntry {
     pub test_cmd: String,
     pub cmd_sha256: String,
     pub receipt: Option<Value>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub touches_hub: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub related_tests: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_cmd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_cmd_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_receipt: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -2010,20 +2101,24 @@ fn is_bare_wildcard_scope_pattern(np: &str) -> bool {
 
 fn is_protected_scope_path(norm_rel: &str) -> bool {
     let low = norm_rel.trim_end_matches('/').to_ascii_lowercase();
-    matches!(
-        low.as_str(),
-        "docs/tdq"
-            | "docs/tdq/state.json"
-            | "docs/tdq/state.md"
-            | "docs/tdq/mcp-policy.json"
-            | "docs/tdq/.tdq-runtime"
-            | ".tdq-runtime"
-            | ".git"
-            | "docs/tdq/memory"
-            | ".gemini/tdq-memory"
-    ) || low.starts_with("docs/tdq/.tdq-runtime/")
+    is_scope_warnings_rel(&low)
+        || matches!(
+            low.as_str(),
+            "docs/tdq"
+                | "docs/tdq/state.json"
+                | "docs/tdq/state.md"
+                | "docs/tdq/mcp-policy.json"
+                | "docs/tdq/.tdq-runtime"
+                | ".tdq-runtime"
+                | ".git"
+                | "memory"
+                | "docs/tdq/memory"
+                | ".gemini/tdq-memory"
+        )
+        || low.starts_with("docs/tdq/.tdq-runtime/")
         || low.starts_with(".tdq-runtime/")
         || low.starts_with(".git/")
+        || low.starts_with("memory/")
         || low.starts_with("docs/tdq/memory/")
         || low.starts_with(".gemini/tdq-memory/")
 }
@@ -2146,6 +2241,523 @@ pub fn extract_lech_scope_targets(lech_spec: &[Value]) -> Vec<String> {
         }
     }
     out
+}
+
+/// Return exact normalized targets for active `lech_spec` entries with `kind == "hub_scope"` and non-empty `backup_ref`.
+pub fn extract_lech_hub_scope_targets(lech_spec: &[Value]) -> Vec<String> {
+    let mut out = Vec::new();
+    for item in lech_spec {
+        if item.get("kind").and_then(Value::as_str) != Some("hub_scope") {
+            continue;
+        }
+        let st = item.get("trang_thai").and_then(Value::as_str).unwrap_or("");
+        if !matches!(st, "cho" | "duyet") {
+            continue;
+        }
+        let backup_ref = item.get("backup_ref").and_then(Value::as_str).unwrap_or("").trim();
+        if backup_ref.is_empty() {
+            continue;
+        }
+        let raw = item.get("target").and_then(Value::as_str).unwrap_or("");
+        let tgt = normalize_scope_path(raw, false);
+        if !tgt.is_empty() && !out.contains(&tgt) {
+            out.push(tgt);
+        }
+    }
+    out
+}
+
+/// Return true when `norm_rel` targets `docs/tdq/artifacts/*/scope-warnings.jsonl`.
+pub fn is_scope_warnings_rel(norm_rel: &str) -> bool {
+    let low = norm_rel.trim_end_matches('/').to_ascii_lowercase();
+    low.starts_with("docs/tdq/artifacts/") && low.ends_with("/scope-warnings.jsonl")
+}
+
+fn is_tier1_exempt_doc(norm_rel: &str) -> bool {
+    let low = norm_rel.trim_end_matches('/').to_ascii_lowercase();
+    low == "docs/tdq"
+        || low.starts_with("docs/tdq/")
+        || low == "docs/workinglog"
+        || low.starts_with("docs/workinglog/")
+}
+
+fn is_exempt_boundary(low_parts: &[String]) -> bool {
+    matches!(
+        low_parts.iter().map(String::as_str).collect::<Vec<_>>().as_slice(),
+        ["tests"] | ["docs", "tdq"] | ["docs", "workinglog"] | ["docs", "architecture"]
+    )
+}
+
+fn strip_lexical_workspace_prefix<'a>(raw_fwd: &'a str, root: &Path) -> Option<&'a str> {
+    let mut prefixes = vec![root.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_string()];
+    if let Some(canon) = canonical_or_ancestor(root) {
+        let c = canon.trim_end_matches('/').to_string();
+        if !prefixes.contains(&c) {
+            prefixes.push(c);
+        }
+    }
+    let folded_raw = fold_scope_case(raw_fwd);
+    for pfx in prefixes {
+        if pfx.is_empty() {
+            continue;
+        }
+        let fp = fold_scope_case(&format!("{pfx}/"));
+        if folded_raw.starts_with(&fp) {
+            return Some(&raw_fwd[fp.len()..]);
+        }
+    }
+    None
+}
+
+fn check_parts_not_symlink(workspace_root: Option<&Path>, parts: &[String], rel_str: &str) -> Result<(), String> {
+    let Some(root) = workspace_root else {
+        return Ok(());
+    };
+    let mut cur = root.to_path_buf();
+    for seg in parts {
+        cur.push(seg);
+    }
+    if fs::symlink_metadata(&cur).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(format!("Symlink component blocked: {rel_str}"));
+    }
+    Ok(())
+}
+
+fn walk_rel_segments_strict(rel_str: &str, workspace_root: Option<&Path>) -> Result<String, String> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut low_parts: Vec<String> = Vec::new();
+    let mut exempt_floor: Option<usize> = None;
+    for seg in rel_str.split(['/', '\\']) {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            if parts.is_empty() {
+                return Err(format!("Path traversal escapes workspace: {rel_str}"));
+            }
+            if exempt_floor.is_some_and(|floor| parts.len() <= floor) {
+                return Err(format!("Path traversal climbs out of exempt directory: {rel_str}"));
+            }
+            parts.pop();
+            low_parts.pop();
+            continue;
+        }
+        parts.push(seg.to_string());
+        low_parts.push(seg.to_ascii_lowercase());
+        // Check symlink before a subsequent `..` can pop this segment (prevents `docs/tdq/sym/../x` bypass).
+        check_parts_not_symlink(workspace_root, &parts, rel_str)?;
+        if is_exempt_boundary(&low_parts) {
+            let d = parts.len();
+            exempt_floor = Some(exempt_floor.map_or(d, |cur| cur.min(d)));
+        }
+    }
+    if parts.is_empty() {
+        return Err(format!("Normalized path is empty: {rel_str}"));
+    }
+    Ok(parts.join("/"))
+}
+
+/// Resolve workspace-relative path strictly, keeping intra-workspace `..` while blocking escapes and symlinks.
+pub fn resolve_scope_rel_strict(raw_rel: &str, workspace_root: Option<&Path>) -> Result<String, String> {
+    let trimmed = raw_rel.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return Err("Empty or NUL scope path".to_string());
+    }
+    let bytes = trimmed.as_bytes();
+    let is_abs = trimmed.starts_with('/') || trimmed.starts_with('\\') || (bytes.len() >= 2 && bytes[1] == b':');
+    if !is_abs {
+        return walk_rel_segments_strict(trimmed, workspace_root);
+    }
+    let raw_fwd = if trimmed.starts_with(r"\\?\") { normalize_windows_verbatim_str(trimmed) } else { trimmed.replace('\\', "/") };
+    if let Some(root) = workspace_root {
+        if let Some(lex_rel) = strip_lexical_workspace_prefix(&raw_fwd, root) {
+            return walk_rel_segments_strict(lex_rel, workspace_root);
+        }
+        let has_dotdot = raw_fwd.split('/').any(|s| s == "..");
+        if !has_dotdot {
+            if let Some(rel) = resolve_rel_within_workspace(trimmed, root) {
+                if !rel.is_empty() {
+                    return walk_rel_segments_strict(&rel, workspace_root);
+                }
+            }
+        }
+    }
+    Err(format!("Absolute path outside workspace: {trimmed}"))
+}
+
+fn check_prefix_symlinks(workspace_root: Option<&Path>, norm_rel: &str) -> Result<(), String> {
+    let Some(root) = workspace_root else {
+        return Ok(());
+    };
+    let mut cur = root.to_path_buf();
+    for seg in norm_rel.split('/').filter(|s| !s.is_empty()) {
+        cur.push(seg);
+        if let Ok(meta) = fs::symlink_metadata(&cur) {
+            if meta.file_type().is_symlink() {
+                return Err(format!("Symlink component blocked: {norm_rel}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn strip_rust_comments(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    let b = src.as_bytes();
+    let (mut i, mut in_str) = (0usize, false);
+    while i < b.len() {
+        if !in_str && i + 1 < b.len() && b[i] == b'/' && b[i + 1] == b'/' {
+            while i < b.len() && b[i] != b'\n' { i += 1; }
+        } else if !in_str && i + 1 < b.len() && b[i] == b'/' && b[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < b.len() && !(b[i] == b'*' && b[i + 1] == b'/') { i += 1; }
+            i = (i + 2).min(b.len());
+            out.push(' ');
+        } else {
+            let ch = src[i..].chars().next().unwrap();
+            if ch == '"' && (i == 0 || b[i - 1] != b'\\') { in_str = !in_str; }
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
+fn has_ungated_pub_exports(stripped: &str) -> bool {
+    stripped.lines().map(str::trim_start).any(|ln| {
+        ln.starts_with("pub fn ")
+            || ln.starts_with("pub async fn ")
+            || ln.starts_with("pub struct ")
+            || ln.starts_with("pub enum ")
+            || ln.starts_with("pub mod ")
+    })
+}
+
+fn is_verified_rust_module_tests_rs(workspace_root: Option<&Path>, norm_rel: &str) -> bool {
+    let Some(root) = workspace_root else { return false };
+    let target = root.join(norm_rel);
+    if target.is_file() {
+        let Ok(raw) = fs::read_to_string(&target) else { return false };
+        let stripped_t = strip_rust_comments(&raw);
+        let compact_t: String = stripped_t.split_whitespace().collect::<Vec<_>>().join(" ");
+        if compact_t.starts_with("#![cfg(test)]") { return true; }
+        if has_ungated_pub_exports(&stripped_t) { return false; }
+    }
+    let Some(mod_rs) = target.parent().map(|p| p.join("mod.rs")) else { return false };
+    let Ok(mod_raw) = fs::read_to_string(&mod_rs) else { return false };
+    let compact: String = strip_rust_comments(&mod_raw).split_whitespace().collect::<Vec<_>>().join(" ");
+    if compact.contains("pub mod tests;") { return false; }
+    let gated = compact.matches("#[cfg(test)] mod tests;").count();
+    gated > 0 && gated == compact.matches("mod tests;").count()
+}
+
+/// Validate log or JSONL payload text against code-syntax, NUL, and malformed JSONL rules.
+pub fn validate_log_or_jsonl_text(text: &str, is_jsonl: bool) -> Result<(), String> {
+    if text.as_bytes().contains(&0) {
+        return Err("NUL byte rejected in log/jsonl".to_string());
+    }
+    if is_jsonl {
+        for (idx, line) in text.lines().enumerate() {
+            let s = line.trim();
+            if s.is_empty() { continue; }
+            if s.starts_with("#!") { return Err("Shebang rejected in jsonl".to_string()); }
+            let val: Value = serde_json::from_str(s).map_err(|e| format!("Invalid JSONL line {}: {e}", idx + 1))?;
+            if !val.is_object() { return Err(format!("JSONL line {} must be a JSON object", idx + 1)); }
+        }
+        return Ok(());
+    }
+    for line in text.lines() {
+        let low = line.trim_start().to_ascii_lowercase();
+        if low.starts_with("#!") || low.starts_with("import ") || low.starts_with("from ")
+            || low.starts_with("def ") || low.starts_with("fn ") || low.starts_with("pub fn ")
+            || low.starts_with("<script")
+        {
+            return Err("Code syntax rejected in log file".to_string());
+        }
+    }
+    Ok(())
+}
+
+fn validate_log_or_jsonl_payload(path: &Path, is_jsonl: bool) -> Result<(), String> {
+    let Ok(bytes) = fs::read(path) else { return Ok(()) };
+    if bytes.contains(&0) {
+        return Err("NUL byte rejected in log/jsonl".to_string());
+    }
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return Err("Invalid UTF-8 in log/jsonl".to_string());
+    };
+    validate_log_or_jsonl_text(text, is_jsonl)
+}
+
+fn classify_tier2a_log_or_artifact(workspace_root: Option<&Path>, norm_rel: &str) -> Option<ScopeTierDecision> {
+    let low = norm_rel.to_ascii_lowercase();
+    let in_logs = low == "docs/tdq/logs" || low.starts_with("docs/tdq/logs/");
+    let in_art = low.starts_with("docs/tdq/artifacts/");
+    if !in_logs && !in_art { return None; }
+    let ext = Path::new(&low).extension().and_then(|s| s.to_str()).unwrap_or("");
+    let script_ext = matches!(ext, "sh" | "bash" | "zsh" | "py" | "rs" | "js" | "ts" | "ps1" | "bat" | "cmd");
+    if in_art && !matches!(ext, "log" | "jsonl") && !script_ext { return None; }
+    if !matches!(ext, "log" | "jsonl") {
+        return Some(ScopeTierDecision::DenyBlock { reason: format!("Disallowed extension under logs/artifacts: {norm_rel}") });
+    }
+    if let Some(p) = workspace_root.map(|r| r.join(norm_rel)).filter(|p| p.is_file()) {
+        if let Err(err) = validate_log_or_jsonl_payload(&p, ext == "jsonl") {
+            return Some(ScopeTierDecision::DenyBlock { reason: err });
+        }
+    }
+    let subrule = if in_logs { "2a_clean_log" } else { "2a_clean_artifact_jsonl" };
+    Some(ScopeTierDecision::WarningOnly {
+        subrule: subrule.to_string(),
+        rule_id: "TDQ-T2-LOG".to_string(),
+        message: format!("Clean log/artifact recorded under scope_audit_warnings: {norm_rel}"),
+    })
+}
+
+fn is_rust_module_tests_rel(low: &str) -> bool {
+    low.starts_with("hooks/rust/") && low.contains("/src/") && low.ends_with("/tests.rs")
+}
+
+fn classify_tier2b_test(workspace_root: Option<&Path>, norm_rel: &str) -> Option<ScopeTierDecision> {
+    let low = norm_rel.to_ascii_lowercase();
+    let py_test = low.starts_with("tests/") && low.ends_with(".py") && !low.contains("/__pycache__/") && !low.ends_with(".pyc");
+    let segs: Vec<&str> = low.split('/').collect();
+    let rust_integ = segs.len() >= 5 && segs[0] == "hooks" && segs[1] == "rust" && segs[3] == "tests" && low.ends_with(".rs");
+    if py_test || rust_integ {
+        return Some(ScopeTierDecision::WarningOnly {
+            subrule: "2b_verified_test".to_string(),
+            rule_id: "TDQ-T2-TEST".to_string(),
+            message: format!("Verified test path outside Cham: {norm_rel}"),
+        });
+    }
+    if is_rust_module_tests_rel(&low) {
+        if is_verified_rust_module_tests_rs(workspace_root, norm_rel) {
+            return Some(ScopeTierDecision::WarningOnly {
+                subrule: "2b_verified_rust_tests_rs".to_string(),
+                rule_id: "TDQ-T2-TEST".to_string(),
+                message: format!("Verified #[cfg(test)] tests.rs outside Cham: {norm_rel}"),
+            });
+        }
+        return Some(ScopeTierDecision::DenyBlock {
+            reason: format!("Un-gated */tests.rs missing #[cfg(test)] mod tests;: {norm_rel}"),
+        });
+    }
+    None
+}
+
+fn is_tier2c_ssot_path(norm_low: &str) -> bool {
+    norm_low.starts_with("docs/architecture/")
+        || norm_low == "scripts/defaults/token-budget.json"
+        || norm_low == "plugins/tdq-workflow-agy/scripts/defaults/token-budget.json"
+}
+
+fn matches_scope_list(patterns: &[String], norm_rel: &str) -> bool {
+    patterns.iter().any(|pat| scope_pattern_matches(pat, norm_rel))
+}
+
+fn classify_tier3_hub(
+    norm_rel: &str,
+    phase: &str,
+    allowed_patterns: &[String],
+    hub_scope_targets: &[String],
+    is_pre_tool_use: bool,
+) -> ScopeTierDecision {
+    if matches_scope_list(allowed_patterns, norm_rel) {
+        if is_pre_tool_use && phase != "implement" && phase != "qc" {
+            return ScopeTierDecision::DenyBlock {
+                reason: format!("Hub edits disallowed during phase '{phase}': {norm_rel}"),
+            };
+        }
+        return ScopeTierDecision::AllowDeclared;
+    }
+    let folded = fold_scope_case(norm_rel);
+    if phase != "report" && hub_scope_targets.iter().any(|t| fold_scope_case(t) == folded) {
+        return ScopeTierDecision::AllowDeclared;
+    }
+    ScopeTierDecision::HubBackupRequired {
+        reason: format!(
+            "Undeclared CORE_HUB_FILES touch `{norm_rel}` — run `tdq state lech hub-backup --file {norm_rel} --reason \"...\"`"
+        ),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn classify_non_hub_scope_path(
+    norm: &str,
+    workspace_root: Option<&Path>,
+    phase: &str,
+    allowed_patterns: &[String],
+    lech_targets: &[String],
+    qc_round_targets: &[String],
+    is_pre_tool_use: bool,
+    ssot_verified: bool,
+) -> ScopeTierDecision {
+    if let Some(d) = classify_tier2a_log_or_artifact(workspace_root, norm) {
+        return d;
+    }
+    if is_tier1_exempt_doc(norm) {
+        return ScopeTierDecision::AllowExempt;
+    }
+    let low = norm.to_ascii_lowercase();
+    if is_tier2c_ssot_path(&low) && is_pre_tool_use && (phase != "implement" || !matches_scope_list(allowed_patterns, norm)) {
+        return ScopeTierDecision::DenyBlock { reason: format!("SSOT-derived output `{norm}` must be generated by CLI, not edited manually") };
+    }
+    if matches_scope_list(allowed_patterns, norm) || matches_scope_list(lech_targets, norm) {
+        return ScopeTierDecision::AllowDeclared;
+    }
+    if matches_scope_list(qc_round_targets, norm) {
+        return ScopeTierDecision::WarningOnly { subrule: "2d_qc_round_cham".to_string(), rule_id: "TDQ-T2-QC".to_string(), message: format!("Bounded non-Hub QC round fix recorded: {norm}") };
+    }
+    if let Some(d) = classify_tier2b_test(workspace_root, norm) {
+        return d;
+    }
+    if is_tier2c_ssot_path(&low) && ssot_verified {
+        return ScopeTierDecision::WarningOnly { subrule: "2c_ssot_verified".to_string(), rule_id: "TDQ-T2-SSOT".to_string(), message: format!("Verified SSOT-derived output recorded: {norm}") };
+    }
+    if is_tier2c_ssot_path(&low) {
+        return ScopeTierDecision::DenyBlock { reason: format!("Unverified SSOT-derived drift: {norm}") };
+    }
+    ScopeTierDecision::DenyBlock { reason: format!("Undeclared path outside Cham:/tier2: {norm}") }
+}
+
+/// Classify `raw_rel` through Resolve+Fold -> Tier 0 -> Tier 3 -> Tier 2a -> Tier 1 -> Tier 2c PreToolUse -> Declared -> Tier 2d/2b/2c -> Tier 4.
+#[allow(clippy::too_many_arguments)]
+pub fn classify_scope_path(
+    raw_rel: &str,
+    workspace_root: Option<&Path>,
+    phase: &str,
+    allowed_patterns: &[String],
+    lech_targets: &[String],
+    hub_scope_targets: &[String],
+    qc_round_targets: &[String],
+    is_pre_tool_use: bool,
+    ssot_verified: bool,
+    git_mode: Option<&str>,
+) -> ScopeTierDecision {
+    let norm = match resolve_scope_rel_strict(raw_rel, workspace_root) {
+        Ok(n) => n,
+        Err(reason) => return ScopeTierDecision::DenyBlock { reason },
+    };
+    if git_mode == Some("120000") {
+        return ScopeTierDecision::DenyBlock { reason: format!("Git symlink mode 120000 blocked: {norm}") };
+    }
+    if let Err(reason) = check_prefix_symlinks(workspace_root, &norm) {
+        return ScopeTierDecision::DenyBlock { reason };
+    }
+    if crate::cli::team_cmd::is_secret_blocked_path(&norm) {
+        return ScopeTierDecision::DenyBlock { reason: format!("Secret path blocked: {norm}") };
+    }
+    if is_protected_scope_path(&norm) || is_scope_warnings_rel(&norm) {
+        return ScopeTierDecision::DenyBlock { reason: format!("Protected TDQ internal path blocked: {norm}") };
+    }
+    if is_core_hub_file(&norm) {
+        return classify_tier3_hub(&norm, phase, allowed_patterns, hub_scope_targets, is_pre_tool_use);
+    }
+    classify_non_hub_scope_path(
+        &norm, workspace_root, phase, allowed_patterns, lech_targets, qc_round_targets, is_pre_tool_use, ssot_verified,
+    )
+}
+
+/// Extract paths from `Chạm:`/`Sinh ra:`, preserving slashless workspace root files (`is_file()`).
+pub fn extract_paths_from_scope_line(raw: &str, workspace_root: Option<&Path>) -> Vec<String> {
+    let mut out = extract_paths_from_text(raw);
+    if let Some(root) = workspace_root {
+        for tok_raw in extract_backtick_tokens(raw) {
+            let tok = tok_raw.trim().trim_matches(',');
+            if tok.is_empty() || tok.contains('/') || tok.contains('\\') || tok.contains(' ') {
+                continue;
+            }
+            if tok.contains('.') && !tok.starts_with('-') && root.join(tok).is_file() && !out.iter().any(|x| x == tok) {
+                out.push(tok.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// Extract bounded (`<= 10`/round) non-Hub files declared under `## QC vòng N`, plus Hub escalation warnings.
+pub fn extract_plan_qc_round_files(plan_text: &str, workspace_root: Option<&Path>) -> (Vec<String>, Vec<String>) {
+    let (mut allowed, mut hub_warnings) = (Vec::new(), Vec::new());
+    let (mut in_fence, mut in_qc_round, mut round_count) = (false, false, 0usize);
+    for ln in plan_text.lines() {
+        let t = ln.trim();
+        if t.starts_with("```") || t.starts_with("~~~") { in_fence = !in_fence; continue; }
+        if in_fence { continue; }
+        if t.starts_with("## ") {
+            in_qc_round = is_qc_round_heading(t);
+            round_count = 0;
+            continue;
+        }
+        if !in_qc_round { continue; }
+        let body = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")).unwrap_or(t).trim_start();
+        let clean = body.replace("**", "");
+        let Some((lbl, rest)) = clean.split_once(':') else { continue };
+        if !matches!(lbl.trim().to_ascii_lowercase().as_str(), "chạm" | "files" | "sinh ra" | "deliverables") {
+            continue;
+        }
+        for p in extract_paths_from_scope_line(rest, workspace_root) {
+            for exp in expand_brace_globs(&p, 64) {
+                let norm = normalize_scope_path(&exp, false);
+                if norm.is_empty() || crate::cli::team_cmd::is_secret_blocked_path(&norm) || is_protected_scope_path(&norm) {
+                    continue;
+                }
+                if is_core_hub_file(&norm) {
+                    if !hub_warnings.contains(&norm) { hub_warnings.push(norm); }
+                } else if round_count < 10 && !allowed.contains(&norm) {
+                    allowed.push(norm);
+                    round_count += 1;
+                }
+            }
+        }
+    }
+    (allowed, hub_warnings)
+}
+
+/// Extract ordered `(task_id, mark)` pairs from non-fenced task checkboxes (`T*`/`QC*`), excluding `Q<N>`.
+pub fn parse_plan_tick_marks(plan_text: &str) -> Vec<(String, char)> {
+    static ID_RE: OnceLock<Regex> = OnceLock::new();
+    static Q_RE: OnceLock<Regex> = OnceLock::new();
+    let id_re = ID_RE.get_or_init(|| Regex::new(r"^(?:[-*]\s*\[[ ~x>]\]\s*)?\*\*([A-Za-z][A-Za-z0-9.]*)\*\*").unwrap());
+    let q_re = Q_RE.get_or_init(|| Regex::new(r"^Q\d+$").unwrap());
+    let (mut out, mut in_fence) = (Vec::new(), false);
+    for ln in plan_text.lines() {
+        let t = ln.trim();
+        if t.starts_with("```") || t.starts_with("~~~") { in_fence = !in_fence; continue; }
+        if in_fence { continue; }
+        let Some(mark) = parse_task_checkbox(ln) else { continue };
+        let Some(cap) = id_re.captures(t) else { continue };
+        let id = cap[1].to_string();
+        if !q_re.is_match(&id) { out.push((id, mark)); }
+    }
+    out
+}
+
+/// Compare `before_text` and `after_text` task checkboxes and build `[TDQ:PROGRESS]` pulse when changed.
+pub fn format_plan_tick_progress_note(before_text: &str, after_text: &str, doc_lang: &str) -> Option<String> {
+    let before = parse_plan_tick_marks(before_text);
+    let after = parse_plan_tick_marks(after_text);
+    if after.is_empty() || before == after { return None; }
+    let bmap: BTreeMap<&str, char> = before.iter().map(|(id, m)| (id.as_str(), *m)).collect();
+    let done = after.iter().filter(|(_, m)| *m == 'x').count();
+    let total = after.len();
+    let rem = total.saturating_sub(done);
+    let newly_done: Vec<&str> = after.iter().filter(|(id, m)| *m == 'x' && bmap.get(id.as_str()) != Some(&'x')).map(|(id, _)| id.as_str()).collect();
+    let started: Vec<&str> = after.iter().filter(|(id, m)| matches!(*m, '~' | '>') && bmap.get(id.as_str()) != Some(m)).map(|(id, _)| id.as_str()).collect();
+    let added: Vec<&str> = after.iter().filter(|(id, _)| !bmap.contains_key(id.as_str())).map(|(id, _)| id.as_str()).collect();
+    let mut parts = Vec::new();
+    if doc_lang.eq_ignore_ascii_case("en") {
+        parts.push(format!("[TDQ:PROGRESS] Plan: {done}/{total} done"));
+        if !newly_done.is_empty() { parts.push(format!("finished {}", newly_done.join(", "))); }
+        if !started.is_empty() { parts.push(format!("started {}", started.join(", "))); }
+        if !added.is_empty() { parts.push(format!("added {} tasks ({})", added.len(), added.join(", "))); }
+        parts.push(format!("{rem} remaining."));
+    } else {
+        parts.push(format!("[TDQ:PROGRESS] Tiến độ plan: đã xong {done}/{total} task"));
+        if !newly_done.is_empty() { parts.push(format!("vừa xong {}", newly_done.join(", "))); }
+        if !started.is_empty() { parts.push(format!("đang làm {}", started.join(", "))); }
+        if !added.is_empty() { parts.push(format!("đợt này phân/mở thêm {} task ({})", added.len(), added.join(", "))); }
+        parts.push(format!("còn lại {rem} task."));
+    }
+    Some(parts.join(", "))
 }
 
 /// Return true when rel_target is exempt, matches allowed patterns, or matches `lech(scope)`.
@@ -2325,8 +2937,10 @@ fn feed_task_block_line(
     ln: &str,
     files: &mut Vec<String>,
     m_ids: &mut Vec<String>,
+    fallback_cmd: &mut Option<String>,
     sec_kind: &mut Option<&'static str>,
     sec_indent: &mut usize,
+    workspace_root: Option<&Path>,
 ) {
     let stripped = ln.trim();
     if stripped.is_empty() {
@@ -2341,31 +2955,40 @@ fn feed_task_block_line(
         let after_colon = body_t.split_once(':').map(|(_, r)| r).unwrap_or("");
         if let Some(kind) = is_cham_or_sinh_ra_label(&clean_low) {
             *sec_kind = Some(kind);
-            push_unique_items(files, extract_paths_from_text(after_colon));
+            push_unique_items(files, extract_paths_from_scope_line(after_colon, workspace_root));
         } else if clean_low.starts_with("req:") {
             *sec_kind = Some("req");
             push_unique_items(m_ids, extract_req_m_ids_ledger(after_colon));
+        } else if clean_low.starts_with("dự phòng:") || clean_low.starts_with("du phong:") || clean_low.starts_with("fallback:") {
+            *sec_kind = Some("fallback");
+            if let Some(cmd) = extract_backtick_tokens(after_colon).into_iter().next() {
+                let c = cmd.trim();
+                if !c.is_empty() && fallback_cmd.is_none() {
+                    *fallback_cmd = Some(c.to_string());
+                }
+            }
         } else {
             *sec_kind = None;
         }
     } else if matches!(*sec_kind, Some("cham" | "sinh_ra")) && indent > *sec_indent {
-        push_unique_items(files, extract_paths_from_text(stripped));
+        push_unique_items(files, extract_paths_from_scope_line(stripped, workspace_root));
     } else {
         *sec_kind = None;
     }
 }
 
-fn parse_task_block(task_id: &str, header_rest: &str, body_lines: &[String]) -> ParsedPlanTask {
-    let (mut files, mut m_ids) = (Vec::new(), Vec::new());
+fn parse_task_block(task_id: &str, header_rest: &str, body_lines: &[String], workspace_root: Option<&Path>) -> ParsedPlanTask {
+    let (mut files, mut m_ids, mut fallback_cmd) = (Vec::new(), Vec::new(), None);
     let (mut sec_kind, mut sec_indent) = (None, 0usize);
     for ln in body_lines {
-        feed_task_block_line(ln, &mut files, &mut m_ids, &mut sec_kind, &mut sec_indent);
+        feed_task_block_line(ln, &mut files, &mut m_ids, &mut fallback_cmd, &mut sec_kind, &mut sec_indent, workspace_root);
     }
     ParsedPlanTask {
         id: task_id.to_string(),
         files,
         m_ids,
         test_cmd: extract_task_test_cmd(header_rest, body_lines),
+        fallback_cmd,
     }
 }
 
@@ -2437,6 +3060,14 @@ fn collect_task_body(
 
 /// Extract parsed Plan tasks and `(Qid, cmd)` DoD entries, skipping `## QC vòng N` blocks.
 pub fn iter_plan_tasks_and_dod(plan_text: &str) -> (Vec<ParsedPlanTask>, Vec<(String, String)>) {
+    iter_plan_tasks_and_dod_with_root(plan_text, None)
+}
+
+/// Extract parsed Plan tasks and `(Qid, cmd)` DoD entries using `workspace_root` for root filename detection.
+pub fn iter_plan_tasks_and_dod_with_root(
+    plan_text: &str,
+    workspace_root: Option<&Path>,
+) -> (Vec<ParsedPlanTask>, Vec<(String, String)>) {
     let lines: Vec<&str> = plan_text.lines().collect();
     let (mut fence, mut in_dod, mut in_qc_round) = (None, false, false);
     let (mut tasks, mut dod_items, mut i) = (Vec::new(), Vec::new(), 0usize);
@@ -2470,7 +3101,7 @@ pub fn iter_plan_tasks_and_dod(plan_text: &str) -> (Vec<ParsedPlanTask>, Vec<(St
         if let Some((t_indent, tid, header_rest)) = parse_task_line(line) {
             let (body, next_i, nf2) = collect_task_body(&lines, i, t_indent, fence);
             fence = nf2;
-            tasks.push(parse_task_block(&tid, &header_rest, &body));
+            tasks.push(parse_task_block(&tid, &header_rest, &body, workspace_root));
             i = next_i;
         } else {
             i += 1;
@@ -2484,13 +3115,20 @@ struct MBucket {
     owners: Vec<String>,
     files: Vec<String>,
     cmds: Vec<String>,
+    fallback_cmds: Vec<String>,
 }
 
 fn push_task_into_bucket(m_buckets: &mut Vec<MBucket>, parsed: &ParsedPlanTask, mid: &str) {
     let pos = match m_buckets.iter().position(|b| b.mid == mid) {
         Some(idx) => idx,
         None => {
-            m_buckets.push(MBucket { mid: mid.to_string(), owners: Vec::new(), files: Vec::new(), cmds: Vec::new() });
+            m_buckets.push(MBucket {
+                mid: mid.to_string(),
+                owners: Vec::new(),
+                files: Vec::new(),
+                cmds: Vec::new(),
+                fallback_cmds: Vec::new(),
+            });
             m_buckets.len() - 1
         }
     };
@@ -2506,11 +3144,40 @@ fn push_task_into_bucket(m_buckets: &mut Vec<MBucket>, parsed: &ParsedPlanTask, 
     if !parsed.test_cmd.is_empty() && !b.cmds.contains(&parsed.test_cmd) {
         b.cmds.push(parsed.test_cmd.clone());
     }
+    if let Some(fc) = parsed.fallback_cmd.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if !b.fallback_cmds.iter().any(|x| x == fc) {
+            b.fallback_cmds.push(fc.to_string());
+        }
+    }
+}
+
+fn extract_related_test_paths(cmd: &str, allowed_files: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in extract_paths_from_text(cmd) {
+        let keep_slash = raw.trim_end().ends_with('/');
+        let norm = normalize_scope_path(&raw, keep_slash);
+        let norm_file = normalize_scope_path(&norm, false);
+        if is_test_rel_path(&norm)
+            && !allowed_files.iter().any(|a| normalize_scope_path(a, false) == norm_file)
+            && !out.contains(&norm)
+        {
+            out.push(norm);
+        }
+    }
+    out
 }
 
 /// Deterministically extract `allowed_files` union and `M<k>`/`Q<n>` ledger entries from Plan.
 pub fn extract_plan_ledger_spec(plan_text: &str) -> (Vec<String>, Vec<SpecLedgerEntry>) {
-    let (tasks, dod_items) = iter_plan_tasks_and_dod(plan_text);
+    extract_plan_ledger_spec_with_root(plan_text, None)
+}
+
+/// Extract `allowed_files` and ledger entries from Plan, detecting root files against `workspace_root`.
+pub fn extract_plan_ledger_spec_with_root(
+    plan_text: &str,
+    workspace_root: Option<&Path>,
+) -> (Vec<String>, Vec<SpecLedgerEntry>) {
+    let (tasks, dod_items) = iter_plan_tasks_and_dod_with_root(plan_text, workspace_root);
     let mut all_allowed: Vec<String> = Vec::new();
     let mut m_buckets: Vec<MBucket> = Vec::new();
     for parsed in &tasks {
@@ -2528,16 +3195,23 @@ pub fn extract_plan_ledger_spec(plan_text: &str) -> (Vec<String>, Vec<SpecLedger
         .filter(|b| !b.cmds.is_empty())
         .map(|b| {
             let cmd = b.cmds.join(" && ");
+            let touches_hub = b.files.iter().any(|p| is_core_hub_file(p));
+            let related_tests = extract_related_test_paths(&cmd, &b.files);
+            let fallback_cmd = (!b.fallback_cmds.is_empty()).then(|| b.fallback_cmds.join(" && "));
+            let fallback_cmd_sha256 = fallback_cmd.as_deref().map(sha256_hex_str);
             SpecLedgerEntry {
                 id: b.mid, kind: "M".to_string(), owner_task: b.owners.join(", "),
-                allowed_files: b.files, cmd_sha256: sha256_hex_str(&cmd), test_cmd: cmd, receipt: None,
+                allowed_files: b.files, cmd_sha256: sha256_hex_str(&cmd), test_cmd: cmd,
+                receipt: None, touches_hub, related_tests, fallback_cmd, fallback_cmd_sha256, fallback_receipt: None,
             }
         })
         .collect();
     for (qid, qcmd) in dod_items {
         entries.push(SpecLedgerEntry {
             id: qid, kind: "Q".to_string(), owner_task: "DoD".to_string(),
-            allowed_files: Vec::new(), cmd_sha256: sha256_hex_str(&qcmd), test_cmd: qcmd, receipt: None,
+            allowed_files: Vec::new(), cmd_sha256: sha256_hex_str(&qcmd), test_cmd: qcmd,
+            receipt: None, touches_hub: false, related_tests: Vec::new(),
+            fallback_cmd: None, fallback_cmd_sha256: None, fallback_receipt: None,
         });
     }
     (all_allowed, entries)
@@ -2547,10 +3221,19 @@ fn entry_core_value(e: &SpecLedgerEntry) -> Value {
     let mut m = serde_json::Map::new();
     m.insert("allowed_files".to_string(), serde_json::json!(e.allowed_files));
     m.insert("cmd_sha256".to_string(), Value::String(e.cmd_sha256.clone()));
+    if let Some(fc) = &e.fallback_cmd {
+        m.insert("fallback_cmd".to_string(), Value::String(fc.clone()));
+    }
+    if let Some(fsha) = &e.fallback_cmd_sha256 {
+        m.insert("fallback_cmd_sha256".to_string(), Value::String(fsha.clone()));
+    }
     m.insert("id".to_string(), Value::String(e.id.clone()));
     m.insert("kind".to_string(), Value::String(e.kind.clone()));
     m.insert("owner_task".to_string(), Value::String(e.owner_task.clone()));
     m.insert("receipt".to_string(), Value::Null);
+    if !e.related_tests.is_empty() {
+        m.insert("related_tests".to_string(), serde_json::json!(e.related_tests));
+    }
     m.insert("test_cmd".to_string(), Value::String(e.test_cmd.clone()));
     Value::Object(m)
 }
@@ -2591,7 +3274,7 @@ pub fn mint_spec_ledger(
     let p = Path::new(plan_rel);
     let plan_path = if p.is_absolute() { p.to_path_buf() } else { workspace_root.join(p) };
     let plan_text = fs::read_to_string(&plan_path).map_err(|e| format!("cannot read plan: {e}"))?;
-    let (allowed_files, entries) = extract_plan_ledger_spec(&plan_text);
+    let (allowed_files, entries) = extract_plan_ledger_spec_with_root(&plan_text, Some(workspace_root));
     let ledger = SpecLedger {
         schema_version: 1,
         slug: slug.to_string(),
@@ -2657,7 +3340,7 @@ pub fn resolve_rel_within_workspace(raw_target: &str, workspace_root: &Path) -> 
     let norm_root = canonical_or_ancestor(workspace_root)?;
     let trim_root = norm_root.trim_end_matches('/');
     let norm_abs = canonical_or_ancestor(&abs)?;
-    if cfg!(windows) {
+    if cfg!(any(target_os = "macos", target_os = "windows")) {
         let low_r = format!("{}/", trim_root.to_ascii_lowercase());
         if norm_abs.to_ascii_lowercase().starts_with(&low_r) {
             return Some(norm_abs[low_r.len()..].to_string());
@@ -2730,13 +3413,25 @@ pub fn verify_ledger_against_state_and_plan(
         return Err("Approved plan_file drifted from canonical plan_sha256; re-approve plan.".to_string());
     }
     verify_ledger_core_hash(state, slug, ledger)?;
-    let (_allowed, exp_entries) = extract_plan_ledger_spec(&plan_text);
+    let (_allowed, exp_entries) = extract_plan_ledger_spec_with_root(&plan_text, Some(workspace_root));
+    let any_bound_rel = ledger.entries.iter().any(|e| !e.related_tests.is_empty());
     for entry in &ledger.entries {
         if entry.test_cmd.is_empty() || sha256_hex_str(&entry.test_cmd) != entry.cmd_sha256 {
             return Err(format!("Tampered cmd_sha256 for ledger entry {}.", entry.id));
         }
+        if let Some(fc) = &entry.fallback_cmd {
+            if entry.fallback_cmd_sha256.as_deref() != Some(sha256_hex_str(fc).as_str()) {
+                return Err(format!("Tampered fallback_cmd_sha256 for ledger entry {}.", entry.id));
+            }
+        }
         let exp = exp_entries.iter().find(|e| e.id == entry.id);
-        if exp.is_none_or(|e| e.test_cmd != entry.test_cmd || e.cmd_sha256 != entry.cmd_sha256) {
+        if exp.is_none_or(|e| {
+            e.test_cmd != entry.test_cmd
+                || e.cmd_sha256 != entry.cmd_sha256
+                || e.fallback_cmd != entry.fallback_cmd
+                || e.fallback_cmd_sha256 != entry.fallback_cmd_sha256
+                || ((any_bound_rel || !entry.related_tests.is_empty()) && e.related_tests != entry.related_tests)
+        }) {
             return Err(format!("Ledger entry {} test_cmd does not match approved plan_file.", entry.id));
         }
     }
@@ -2753,7 +3448,19 @@ pub fn read_plan_allowed_files_for_guard(workspace_root: &Path, state: &TdqState
         let raw = fs::read_to_string(&lpath).map_err(|e| format!("Corrupt spec-ledger at {}: {e}", lpath.display()))?;
         let ledger: SpecLedger = serde_json::from_str(&raw)
             .map_err(|e| format!("Corrupt spec-ledger at {}: {e}", lpath.display()))?;
-        return Ok(Some(ledger.allowed_files));
+        let mut combined = ledger.allowed_files;
+        if state.phase.as_deref() == Some("qc") {
+            if let Some(plan_path) = resolve_plan_within_cwd(workspace_root, state) {
+                if let Ok(plan_text) = fs::read_to_string(&plan_path) {
+                    for p in extract_plan_qc_round_files(&plan_text, Some(workspace_root)).0 {
+                        if !combined.contains(&p) {
+                            combined.push(p);
+                        }
+                    }
+                }
+            }
+        }
+        return Ok(Some(combined));
     }
     if !is_sdd2_slug(Some(slug)) {
         return Ok(None);
@@ -2765,7 +3472,7 @@ pub fn read_plan_allowed_files_for_guard(workspace_root: &Path, state: &TdqState
     };
     if let Some(path) = plan_path {
         let plan_text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        return Ok(Some(extract_plan_ledger_spec(&plan_text).0));
+        return Ok(Some(extract_plan_ledger_spec_with_root(&plan_text, Some(workspace_root)).0));
     }
     Ok(None)
 }
@@ -2861,7 +3568,99 @@ pub fn collect_git_changed_paths(
     changed
 }
 
-/// Return undeclared product files changed in git diff / working tree.
+fn collect_git_symlink_modes(cwd: &Path, head_ref: &str) -> HashMap<String, String> {
+    let mut modes = HashMap::new();
+    for args in [vec!["ls-files", "-s"], vec!["ls-tree", "-r", head_ref]] {
+        let (rc, lines) = git_cmd_lines(cwd, &args);
+        if rc != 0 { continue; }
+        for ln in lines {
+            let mut it = ln.split_whitespace();
+            let Some(mode) = it.next() else { continue };
+            if mode == "120000" {
+                if let Some(tab_p) = ln.split('\t').nth(1) {
+                    let norm = normalize_scope_path(&unquote_git_path(tab_p), false);
+                    if !norm.is_empty() { modes.insert(norm, "120000".to_string()); }
+                }
+            }
+        }
+    }
+    modes
+}
+
+fn is_tdq_cli_managed_rel(norm_rel: &str) -> bool {
+    let low = norm_rel.trim_end_matches('/').to_ascii_lowercase();
+    is_scope_warnings_rel(&low)
+        || matches!(low.as_str(), "docs/tdq/state.json" | "docs/tdq/state.md" | "docs/tdq/mcp-policy.json" | "docs/tdq/.tdq-runtime" | "docs/tdq/memory")
+        || low.starts_with("docs/tdq/.tdq-runtime/")
+        || low.starts_with("docs/tdq/memory/")
+}
+
+fn record_git_diff_decision(
+    cwd: &Path,
+    raw_t: &str,
+    phase: &str,
+    req_id: &str,
+    ts: &str,
+    decision: ScopeTierDecision,
+    rep: &mut GitDiffScopeReport,
+) {
+    let norm = resolve_scope_rel_strict(raw_t, Some(cwd)).unwrap_or_else(|_| raw_t.to_string());
+    match decision {
+        ScopeTierDecision::AllowDeclared | ScopeTierDecision::AllowExempt => {}
+        ScopeTierDecision::WarningOnly { subrule, rule_id, message } => {
+            rep.warnings.push(ScopeWarningRecord {
+                ts: ts.to_string(), phase: phase.to_string(), req_id: req_id.to_string(),
+                tier: "tier2_warning".to_string(), subrule, path: norm, rule_id, blocking: false, message,
+            });
+        }
+        ScopeTierDecision::HubBackupRequired { .. } => {
+            if !rep.hub_backup_required.contains(&norm) { rep.hub_backup_required.push(norm.clone()); }
+            if !rep.blocking.contains(&norm) { rep.blocking.push(norm); }
+        }
+        ScopeTierDecision::DenyBlock { reason } => {
+            if reason.starts_with("Protected TDQ internal path blocked:") && is_tdq_cli_managed_rel(&norm)
+                && (!is_scope_warnings_rel(&norm) || !cwd.join(&norm).is_file() || validate_log_or_jsonl_payload(&cwd.join(&norm), true).is_ok())
+            {
+                return;
+            }
+            if is_tier2c_ssot_path(&norm.to_ascii_lowercase()) { rep.has_unverified_ssot = true; }
+            if !rep.blocking.contains(&norm) { rep.blocking.push(norm); }
+        }
+    }
+}
+
+/// Evaluate changed git/working-tree paths via 4-tier 2-lane classification for gates.
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_git_diff_scope(
+    cwd: &Path,
+    base_ref: &str,
+    head_ref: &str,
+    include_working_tree: bool,
+    phase: &str,
+    req_id: &str,
+    allowed_patterns: &[String],
+    lech_targets: &[String],
+    hub_scope_targets: &[String],
+    qc_round_targets: &[String],
+    ssot_verified: bool,
+) -> GitDiffScopeReport {
+    let paths = collect_git_changed_paths(cwd, base_ref, head_ref, include_working_tree);
+    let modes = collect_git_symlink_modes(cwd, head_ref);
+    let ts = now_iso_utc();
+    let mut rep = GitDiffScopeReport::default();
+    for rel in paths {
+        let raw_t = rel.trim().replace('\\', "/");
+        if raw_t.is_empty() || raw_t.starts_with(".tdq-worktrees/") || raw_t.starts_with(".tdq-runtime/") || raw_t.starts_with("target/") || raw_t.starts_with("__pycache__/") {
+            continue;
+        }
+        let gmode = modes.get(&normalize_scope_path(&raw_t, false)).map(String::as_str);
+        let dec = classify_scope_path(&raw_t, Some(cwd), phase, allowed_patterns, lech_targets, hub_scope_targets, qc_round_targets, false, ssot_verified, gmode);
+        record_git_diff_decision(cwd, &raw_t, phase, req_id, &ts, dec, &mut rep);
+    }
+    rep
+}
+
+/// Return undeclared blocking product files changed in git diff / working tree.
 pub fn check_git_diff_scope(
     cwd: &Path,
     base_ref: &str,
@@ -2870,23 +3669,481 @@ pub fn check_git_diff_scope(
     allowed_patterns: &[String],
     lech_targets: &[String],
 ) -> Vec<String> {
-    let paths = collect_git_changed_paths(cwd, base_ref, head_ref, include_working_tree);
-    let mut violations = Vec::new();
-    for rel in paths {
-        let norm = normalize_scope_path(&rel, false);
-        if norm.is_empty()
-            || norm.starts_with(".tdq-worktrees/")
-            || norm.starts_with(".tdq-runtime/")
-            || norm.starts_with("target/")
-            || norm.starts_with("__pycache__/")
-        {
-            continue;
+    evaluate_git_diff_scope(cwd, base_ref, head_ref, include_working_tree, "implement", "", allowed_patterns, lech_targets, &[], &[], false).blocking
+}
+
+fn hub_pattern_matches(pat_folded: &str, path_folded: &str) -> bool {
+    if let Some(prefix) = pat_folded.strip_suffix("/**") {
+        let p = prefix.trim_end_matches('/');
+        return path_folded == p || path_folded.starts_with(&format!("{p}/"));
+    }
+    if let Some((dir_prefix, tail)) = pat_folded.rsplit_once('/') {
+        if let Some(stem) = tail.strip_suffix('*') {
+            let need = format!("{dir_prefix}/{stem}");
+            return path_folded.strip_prefix(&need).is_some_and(|rest| !rest.is_empty() && !rest.contains('/'));
         }
-        if !check_path_in_allowed_scope(&norm, allowed_patterns, lech_targets) {
-            violations.push(norm);
+        return path_folded == pat_folded;
+    }
+    path_folded == pat_folded
+}
+
+/// Return true when `rel_path` matches any canonical path or glob in `CORE_HUB_FILES` (excluding Rust module `*/tests.rs`).
+pub fn is_core_hub_file(rel_path: &str) -> bool {
+    let norm = normalize_scope_path(rel_path, false);
+    if norm.is_empty() || is_exempt_scope_path(&norm) {
+        return false;
+    }
+    let folded = fold_scope_case(&norm);
+    if is_rust_module_tests_rel(&norm.to_ascii_lowercase()) {
+        return false;
+    }
+    let mirror = folded.strip_prefix("plugins/tdq-workflow-agy/");
+    for hub in CORE_HUB_FILES {
+        let h = fold_scope_case(hub);
+        if hub_pattern_matches(&h, &folded) {
+            return true;
+        }
+        if let Some(m_rel) = mirror {
+            if m_rel.starts_with("scripts/") && hub_pattern_matches(&h, m_rel) {
+                return true;
+            }
         }
     }
-    violations
+    false
+}
+
+/// Return true when `rel_path` resides in a test directory or follows a test file naming convention.
+pub fn is_test_rel_path(rel_path: &str) -> bool {
+    let is_dir = rel_path.trim_end().ends_with('/');
+    let norm = normalize_scope_path(rel_path, false);
+    let low = norm.to_ascii_lowercase();
+    if low.is_empty() || low.ends_with(".pyc") || low.contains("__pycache__/") {
+        return false;
+    }
+    let fname = low.rsplit('/').next().unwrap_or(&low);
+    (is_dir
+        && (matches!(low.as_str(), "tests" | "test" | "__tests__")
+            || low.ends_with("/tests")
+            || low.ends_with("/test")
+            || low.ends_with("/__tests__")))
+        || low.starts_with("tests/")
+        || low.starts_with("test/")
+        || low.contains("/tests/")
+        || low.contains("/test/")
+        || low.contains("/__tests__/")
+        || fname.starts_with("test_")
+        || fname.contains("_test.")
+        || fname.contains(".test.")
+        || fname.contains(".spec.")
+}
+
+fn strip_test_filename_core(fname: &str) -> String {
+    let stem = fname.rsplit_once('.').map(|(s, _)| s).unwrap_or(fname);
+    let no_pfx = stem.strip_prefix("test_").unwrap_or(stem);
+    for sfx in ["_test", ".test", ".spec"] {
+        if let Some(stripped) = no_pfx.strip_suffix(sfx) {
+            return stripped.to_string();
+        }
+    }
+    no_pfx.to_string()
+}
+
+fn allowed_pattern_stems(allowed_files: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for pat in allowed_files {
+        for exp in expand_brace_globs(pat, 256) {
+            let np = normalize_scope_path(&exp, false);
+            if np.is_empty() || is_bare_wildcard_scope_pattern(&np) {
+                continue;
+            }
+            let base = np.rsplit('/').next().unwrap_or(&np).trim_matches('*');
+            let stem = base.rsplit_once('.').map(|(s, _)| s).unwrap_or(base).trim_matches('*').to_ascii_lowercase();
+            if stem.is_empty() || stem == "." || stem == ".." {
+                continue;
+            }
+            if !out.contains(&stem) {
+                out.push(stem.clone());
+            }
+            if let Some(rest) = stem.strip_prefix("tdq_").filter(|r| r.len() >= 3) {
+                let s = rest.to_string();
+                if !out.contains(&s) { out.push(s); }
+            }
+            if let Some(rest) = stem.strip_suffix("_cmd").filter(|r| r.len() >= 3) {
+                let s = rest.to_string();
+                if !out.contains(&s) { out.push(s); }
+            }
+        }
+    }
+    out
+}
+
+/// Return true when test file `rel_path` relates to any stem in `allowed_files`.
+pub fn is_related_test_file(rel_path: &str, allowed_files: &[String]) -> bool {
+    if !is_test_rel_path(rel_path) {
+        return false;
+    }
+    let norm = normalize_scope_path(rel_path, false).to_ascii_lowercase();
+    let fname = norm.rsplit('/').next().unwrap_or(&norm);
+    let core = strip_test_filename_core(fname);
+    let segs: Vec<&str> = core.split(['_', '-', '.']).filter(|s| !s.is_empty()).collect();
+    for cand in allowed_pattern_stems(allowed_files) {
+        if core == cand {
+            return true;
+        }
+        if cand.len() >= 3
+            && (core.starts_with(&format!("{cand}_"))
+                || core.ends_with(&format!("_{cand}"))
+                || core.contains(&format!("_{cand}_"))
+                || segs.contains(&cand.as_str())
+                || norm.contains(&format!("/{cand}/")))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn path_in_cone(rel_path: &str, allowed_files: &[String], related_tests: &[String]) -> bool {
+    let norm = normalize_scope_path(rel_path, false);
+    is_core_hub_file(&norm)
+        || allowed_files.iter().any(|pat| scope_pattern_matches(pat, &norm))
+        || related_tests.iter().any(|pat| scope_pattern_matches(pat, &norm))
+        || is_related_test_file(&norm, allowed_files)
+}
+
+#[derive(Debug, Clone)]
+pub struct WorktreeStatusEntry {
+    pub line: String,
+    pub paths: Vec<String>,
+    pub untracked: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct WorktreeDiffSnapshot {
+    pub git_head: String,
+    pub has_head: bool,
+    pub status_entries: Vec<WorktreeStatusEntry>,
+    pub untracked: Vec<String>,
+    pub all_changed_paths: Vec<String>,
+    pub has_dirty_hub: bool,
+    pub global_diff_sha256: String,
+}
+
+fn is_excluded_diff_rel(rel: &str) -> bool {
+    resolve_scope_rel_strict(rel, None).is_ok_and(|resolved| is_tier1_exempt_doc(&resolved))
+}
+
+fn unquote_git_path(raw: &str) -> String {
+    let s = raw.trim();
+    if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
+        s[1..s.len() - 1].replace("\\\\", "\\").replace("\\\"", "\"")
+    } else {
+        s.to_string()
+    }
+}
+
+fn git_cmd_bytes(cwd: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let mut cmd = Command::new("git");
+    cmd.args(args).current_dir(cwd);
+    let out = crate::anti_hang::run_command_with_timeout_pgid(
+        cmd,
+        Duration::from_secs(10),
+        Duration::from_millis(crate::anti_hang::DEFAULT_KILL_GRACE_MS),
+    )
+    .ok()?;
+    (!out.timed_out && out.exit_code == 0).then_some(out.stdout)
+}
+
+fn parse_porcelain_snapshot(raw: &[u8]) -> (Vec<WorktreeStatusEntry>, Vec<String>, Vec<String>) {
+    let text = String::from_utf8_lossy(raw);
+    let (mut entries, mut untracked, mut changed) = (Vec::new(), Vec::new(), Vec::new());
+    for line in text.lines() {
+        if line.len() < 4 {
+            continue;
+        }
+        let (xy, body) = (&line[..2], &line[3..]);
+        let paths: Vec<String> = if xy.starts_with(['R', 'C']) {
+            if let Some((old_p, new_p)) = body.split_once(" -> ") {
+                vec![unquote_git_path(old_p).replace('\\', "/"), unquote_git_path(new_p).replace('\\', "/")]
+            } else {
+                vec![unquote_git_path(body).replace('\\', "/")]
+            }
+        } else {
+            vec![unquote_git_path(body).replace('\\', "/")]
+        };
+        if paths.iter().all(|p| is_excluded_diff_rel(p)) {
+            continue;
+        }
+        for p in &paths {
+            if !changed.contains(p) {
+                changed.push(p.clone());
+            }
+        }
+        let is_untracked = xy == "??";
+        if is_untracked {
+            untracked.push(paths[0].clone());
+        }
+        entries.push(WorktreeStatusEntry { line: line.to_string(), paths, untracked: is_untracked });
+    }
+    entries.sort_by(|a, b| a.line.cmp(&b.line));
+    untracked.sort();
+    untracked.dedup();
+    changed.sort();
+    (entries, untracked, changed)
+}
+
+fn hash_untracked_file(cwd: &Path, rel: &str, hasher: &mut Sha256) {
+    hasher.update(rel.as_bytes());
+    hasher.update(b"\0");
+    let full = cwd.join(rel);
+    if fs::symlink_metadata(&full).is_ok_and(|m| m.file_type().is_symlink()) {
+        hasher.update(b"SYMLINK\0");
+        return;
+    }
+    if let Ok(bytes) = fs::read(&full) {
+        hasher.update(bytes.len().to_string().as_bytes());
+        hasher.update(b"\0");
+        hasher.update(&bytes);
+        hasher.update(b"\0");
+    } else {
+        hasher.update(b"UNREADABLE\0");
+    }
+}
+
+fn hash_diff_parts(cwd: &Path, status_lines: &[String], diff_bytes: &[u8], untracked: &[String]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"STATUS\0");
+    hasher.update(status_lines.join("\n").as_bytes());
+    hasher.update(b"\0DIFF\0");
+    hasher.update(diff_bytes);
+    hasher.update(b"\0UNTRACKED\0");
+    for rel in untracked {
+        hash_untracked_file(cwd, rel, &mut hasher);
+    }
+    format!("{:x}", hasher.finalize())
+}
+
+fn compute_diff_bytes_for_paths(cwd: &Path, has_head: bool, tracked_paths: Option<&[String]>) -> Option<Vec<u8>> {
+    let ex1 = ":(exclude)docs/tdq/";
+    let ex2 = ":(exclude)docs/workinglog/";
+    if has_head {
+        return match tracked_paths {
+            None => git_cmd_bytes(cwd, &["-c", "core.quotePath=false", "diff", "HEAD", "--", ".", ex1, ex2]),
+            Some([]) => Some(Vec::new()),
+            Some(paths) => {
+                let mut args: Vec<&str> = vec!["-c", "core.quotePath=false", "diff", "HEAD", "--"];
+                args.extend(paths.iter().map(String::as_str));
+                git_cmd_bytes(cwd, &args)
+            }
+        };
+    }
+    let (mut staged_args, mut unstaged_args) = (
+        vec!["-c", "core.quotePath=false", "diff", "--cached", "--"],
+        vec!["-c", "core.quotePath=false", "diff", "--"],
+    );
+    match tracked_paths {
+        None => {
+            staged_args.extend([".", ex1, ex2]);
+            unstaged_args.extend([".", ex1, ex2]);
+        }
+        Some([]) => return Some(vec![0u8]),
+        Some(paths) => {
+            staged_args.extend(paths.iter().map(String::as_str));
+            unstaged_args.extend(paths.iter().map(String::as_str));
+        }
+    }
+    let mut combined = git_cmd_bytes(cwd, &staged_args)?;
+    combined.push(0);
+    combined.extend_from_slice(&git_cmd_bytes(cwd, &unstaged_args)?);
+    Some(combined)
+}
+
+/// Capture `(git_head, global_diff_sha256, status_entries)` once per verify invocation (fail-closed in `.git`).
+pub fn capture_worktree_diff_snapshot(cwd: &Path) -> Option<WorktreeDiffSnapshot> {
+    if !cwd.join(".git").exists() {
+        return None;
+    }
+    let status_raw = git_cmd_bytes(cwd, &["-c", "core.quotePath=false", "status", "--porcelain", "-uall"])?;
+    let (status_entries, untracked, all_changed_paths) = parse_porcelain_snapshot(&status_raw);
+    let git_head = read_git_head(cwd);
+    let has_head = !git_head.is_empty();
+    let diff_bytes = compute_diff_bytes_for_paths(cwd, has_head, None)?;
+    let status_lines: Vec<String> = status_entries.iter().map(|e| e.line.clone()).collect();
+    let global_diff_sha256 = hash_diff_parts(cwd, &status_lines, &diff_bytes, &untracked);
+    let has_dirty_hub = all_changed_paths.iter().any(|p| is_core_hub_file(p));
+    Some(WorktreeDiffSnapshot {
+        git_head, has_head, status_entries, untracked, all_changed_paths, has_dirty_hub, global_diff_sha256,
+    })
+}
+
+/// Compute deterministic `M<k>` cone SHA-256 over `entry_allowed_files` + related tests + hubs.
+pub fn compute_cone_diff_sha256(
+    cwd: &Path,
+    entry_allowed_files: &[String],
+    snapshot: Option<&WorktreeDiffSnapshot>,
+) -> Option<String> {
+    compute_cone_diff_sha256_for_entry(cwd, entry_allowed_files, &[], snapshot)
+}
+
+/// Compute deterministic `M<k>` cone SHA-256 including explicit `related_tests` patterns.
+pub fn compute_cone_diff_sha256_for_entry(
+    cwd: &Path,
+    entry_allowed_files: &[String],
+    related_tests: &[String],
+    snapshot: Option<&WorktreeDiffSnapshot>,
+) -> Option<String> {
+    let owned_snap;
+    let snap = match snapshot {
+        Some(s) => s,
+        None => {
+            owned_snap = capture_worktree_diff_snapshot(cwd)?;
+            &owned_snap
+        }
+    };
+    if entry_allowed_files.is_empty() || snap.has_dirty_hub {
+        return Some(snap.global_diff_sha256.clone());
+    }
+    let matched: Vec<&WorktreeStatusEntry> = snap
+        .status_entries
+        .iter()
+        .filter(|e| e.paths.iter().any(|p| path_in_cone(p, entry_allowed_files, related_tests)))
+        .collect();
+    if matched.is_empty() {
+        return Some(hash_diff_parts(cwd, &[], &[], &[]));
+    }
+    if matched.len() == snap.status_entries.len() {
+        return Some(snap.global_diff_sha256.clone());
+    }
+    let cone_lines: Vec<String> = matched.iter().map(|e| e.line.clone()).collect();
+    let (cone_untracked, cone_tracked) = collect_cone_status_paths(&matched);
+    let diff_bytes = compute_diff_bytes_for_paths(cwd, snap.has_head, Some(&cone_tracked))?;
+    Some(hash_diff_parts(cwd, &cone_lines, &diff_bytes, &cone_untracked))
+}
+
+fn collect_cone_status_paths(matched: &[&WorktreeStatusEntry]) -> (Vec<String>, Vec<String>) {
+    let mut cone_untracked = Vec::new();
+    let mut cone_tracked = Vec::new();
+    for e in matched {
+        if e.untracked {
+            cone_untracked.push(e.paths[0].clone());
+            continue;
+        }
+        for p in &e.paths {
+            if !is_excluded_diff_rel(p) && !cone_tracked.contains(p) {
+                cone_tracked.push(p.clone());
+            }
+        }
+    }
+    cone_untracked.sort();
+    cone_untracked.dedup();
+    cone_tracked.sort();
+    (cone_untracked, cone_tracked)
+}
+
+/// Compute `M<k>` cone SHA-256 given explicit `all_changed_paths` override (or fallback to git snapshot).
+pub fn compute_cone_diff_sha256_with_changed(
+    cwd: &Path,
+    entry_allowed_files: &[String],
+    related_tests: &[String],
+    all_changed_paths: &[String],
+) -> Option<String> {
+    let snap = capture_worktree_diff_snapshot(cwd)?;
+    if all_changed_paths.iter().any(|p| is_core_hub_file(p)) {
+        return Some(snap.global_diff_sha256);
+    }
+    compute_cone_diff_sha256_for_entry(cwd, entry_allowed_files, related_tests, Some(&snap))
+}
+
+/// Result of offloading `> 32 KB` verify output into the lossless CCR store.
+#[derive(Debug, Clone)]
+pub struct VerifyCcrOffload {
+    pub id: String,
+    pub sha256: String,
+    pub bytes: usize,
+    pub lines: usize,
+    pub summary: String,
+}
+
+/// Resolve verify CCR directory (`TDQ_CCR_DIR` override or `docs/tdq/.tdq-runtime/ccr`).
+pub fn resolve_verify_ccr_store_dir(workspace_root: &Path) -> PathBuf {
+    if let Ok(raw) = std::env::var("TDQ_CCR_DIR") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    runtime_dir_path(workspace_root).join("ccr")
+}
+
+fn format_verify_ccr_summary(
+    rid: &str,
+    raw_bytes: &[u8],
+    lines: usize,
+    store_rel_or_abs: &str,
+) -> String {
+    let text = String::from_utf8_lossy(raw_bytes);
+    let redacted = mask_home_paths(&redact_ccr_secrets(&text));
+    let all_lines: Vec<&str> = redacted.lines().collect();
+    let mut out = vec![format!(
+        "CCR Summary: source=verify kind=text bytes={} lines={}",
+        raw_bytes.len(),
+        lines
+    )];
+    let preview_cap = 10usize;
+    if all_lines.len() <= preview_cap * 2 {
+        out.extend(all_lines.iter().map(|l| format!("  {}", &l[..l.floor_char_boundary(180)])));
+    } else {
+        out.extend(all_lines[..preview_cap].iter().map(|l| format!("  {}", &l[..l.floor_char_boundary(180)])));
+        out.push(format!("  ... ({} lines omitted) ...", all_lines.len() - preview_cap * 2));
+        out.extend(all_lines[all_lines.len() - preview_cap..].iter().map(|l| format!("  {}", &l[..l.floor_char_boundary(180)])));
+    }
+    out.push(format!(
+        "CCR_ID={} sha256={} — retrieve: py -3 scripts/tdq_ccr.py --store-dir \"{}\" retrieve {}",
+        rid, rid, store_rel_or_abs, rid
+    ));
+    let joined = out.join("\n");
+    if joined.len() > 3500 {
+        joined[..joined.floor_char_boundary(3500)].to_string()
+    } else {
+        joined
+    }
+}
+
+/// Offload verify output `> 32 KB` to lossless CCR store and return compact redacted summary pointer.
+pub fn offload_verify_output_to_ccr(
+    workspace_root: &Path,
+    entry_id: &str,
+    raw_bytes: &[u8],
+) -> Option<VerifyCcrOffload> {
+    if raw_bytes.len() <= CCR_BYTE_LIMIT {
+        return None;
+    }
+    let sha256 = sha256_hex_bytes(raw_bytes);
+    let rid = sha256[..12].to_string();
+    let lines = if raw_bytes.is_empty() {
+        0
+    } else {
+        let c = raw_bytes.split(|&b| b == b'\n').count();
+        if raw_bytes.ends_with(b"\n") { c.saturating_sub(1) } else { c }
+    };
+    let store = resolve_verify_ccr_store_dir(workspace_root);
+    fs::create_dir_all(&store).ok()?;
+    let raw_path = store.join(format!("{}.raw", rid));
+    let meta_path = store.join(format!("{}.meta.json", rid));
+    let kind = if raw_bytes.iter().take(8192).any(|&b| b == 0) { "binary" } else { "text" };
+    let meta = serde_json::json!({
+        "id": rid, "sha256": sha256, "bytes": raw_bytes.len(), "lines": lines,
+        "kind": kind, "source_path": format!("verify:{}", entry_id), "created_at": now_iso_utc(),
+    });
+    atomic_write_file(&raw_path, raw_bytes).ok()?;
+    atomic_write_file(&meta_path, (serde_json::to_string_pretty(&meta).unwrap_or_default() + "\n").as_bytes()).ok()?;
+    let store_hint = if std::env::var("TDQ_CCR_DIR").ok().is_some_and(|v| !v.trim().is_empty()) {
+        store.to_string_lossy().into_owned()
+    } else {
+        "docs/tdq/.tdq-runtime/ccr".to_string()
+    };
+    let summary = format_verify_ccr_summary(&rid, raw_bytes, lines, &store_hint);
+    Some(VerifyCcrOffload { id: rid, sha256, bytes: raw_bytes.len(), lines, summary })
 }
 
 #[cfg(test)]
@@ -3396,6 +4653,194 @@ mod tests {
         reset_stop_streak(&tmp);
         assert_eq!(fs::read_to_string(&streak_path).unwrap(), r#"{"sha":"s1","count":5}"#);
         drop(_held);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_cone_diff_sha256_hub_isolation_and_related_tests() {
+        let tmp = std::env::temp_dir().join(format!("tdq_cone_hash_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("src")).unwrap();
+        fs::create_dir_all(tmp.join("tests")).unwrap();
+        fs::write(tmp.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
+        fs::write(tmp.join("src/a.rs"), "pub fn a() {}\n").unwrap();
+        fs::write(tmp.join("src/b.rs"), "pub fn b() {}\n").unwrap();
+        fs::write(tmp.join("tests/test_a.py"), "assert True\n").unwrap();
+
+        let git = |args: &[&str]| {
+            let st = Command::new("git").args(args).current_dir(&tmp).status().unwrap();
+            assert!(st.success(), "git {:?} failed", args);
+        };
+        git(&["init", "-b", "main"]);
+        git(&["config", "user.email", "t@example.com"]);
+        git(&["config", "user.name", "Test"]);
+        git(&["add", "-A"]);
+        git(&["commit", "-m", "init"]);
+
+        assert!(is_core_hub_file("Cargo.toml"));
+        assert!(is_core_hub_file("hooks/rust/tdq-dispatch/src/storage.rs"));
+        assert!(is_core_hub_file("plugins/tdq-workflow-agy/hooks.json"));
+        assert!(!is_core_hub_file("src/a.rs"));
+        assert!(!is_core_hub_file("docs/tdq/hooks.json"));
+        assert!(is_related_test_file("tests/test_a.py", &["src/a.rs".into()]));
+        assert!(!is_related_test_file("tests/test_b.py", &["src/a.rs".into()]));
+
+        let snap0 = capture_worktree_diff_snapshot(&tmp).unwrap();
+        let clean_a = compute_cone_diff_sha256(&tmp, &["src/a.rs".into()], Some(&snap0)).unwrap();
+        assert_eq!(clean_a, snap0.global_diff_sha256);
+
+        // Editing src/b.rs does not invalidate src/a.rs cone.
+        fs::write(tmp.join("src/b.rs"), "pub fn b() { let _ = 1; }\n").unwrap();
+        let snap1 = capture_worktree_diff_snapshot(&tmp).unwrap();
+        assert_eq!(compute_cone_diff_sha256(&tmp, &["src/a.rs".into()], Some(&snap1)).unwrap(), clean_a);
+        assert_ne!(compute_cone_diff_sha256(&tmp, &["src/b.rs".into()], Some(&snap1)).unwrap(), clean_a);
+
+        // Editing related test tests/test_a.py invalidates src/a.rs cone.
+        fs::write(tmp.join("tests/test_a.py"), "assert 1 == 1\n").unwrap();
+        let snap2 = capture_worktree_diff_snapshot(&tmp).unwrap();
+        assert_ne!(compute_cone_diff_sha256(&tmp, &["src/a.rs".into()], Some(&snap2)).unwrap(), clean_a);
+
+        // Editing hub Cargo.toml switches ALL cones to full dirty diff.
+        fs::write(tmp.join("Cargo.toml"), "[package]\nname = \"y\"\n").unwrap();
+        let snap3 = capture_worktree_diff_snapshot(&tmp).unwrap();
+        assert!(snap3.has_dirty_hub);
+        assert_eq!(compute_cone_diff_sha256(&tmp, &["src/a.rs".into()], Some(&snap3)).unwrap(), snap3.global_diff_sha256);
+        assert_eq!(compute_cone_diff_sha256(&tmp, &["src/b.rs".into()], Some(&snap3)).unwrap(), snap3.global_diff_sha256);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_qc2_related_tests_dir_slash_ledger_binding_and_cone_with_changed() {
+        let plan = "- [x] **T1.1** Alpha — Test: `pytest tests/sub/`\n  - Req: M1\n  - Chạm: `src/a.rs`\n";
+        let (_allowed, mut entries) = extract_plan_ledger_spec(plan);
+        assert_eq!(entries[0].related_tests, vec!["tests/sub/".to_string()]);
+        let ledger_a = SpecLedger {
+            schema_version: 1,
+            slug: "2026-12-15-0330-qc2".into(),
+            plan_sha256: "p".into(),
+            allowed_files: vec!["src/a.rs".into()],
+            entries: entries.clone(),
+        };
+        entries[0].related_tests = vec!["tests/other/".into()];
+        let ledger_b = SpecLedger { entries, ..ledger_a.clone() };
+        assert_ne!(
+            compute_spec_ledger_core_sha256(&ledger_a),
+            compute_spec_ledger_core_sha256(&ledger_b),
+        );
+
+        let tmp = std::env::temp_dir().join(format!("tdq_qc2_cone_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("tests/sub")).unwrap();
+        fs::create_dir_all(tmp.join("src")).unwrap();
+        fs::write(tmp.join("src/a.rs"), "pub fn a() {}\n").unwrap();
+        fs::write(tmp.join("tests/sub/custom.py"), "assert True\n").unwrap();
+        for args in [
+            vec!["init", "-b", "main"],
+            vec!["config", "user.email", "t@example.com"],
+            vec!["config", "user.name", "Test"],
+            vec!["add", "-A"],
+            vec!["commit", "-m", "init"],
+        ] {
+            assert!(Command::new("git").args(&args).current_dir(&tmp).status().unwrap().success());
+        }
+        let h0 = compute_cone_diff_sha256_with_changed(&tmp, &["src/a.rs".into()], &["tests/sub/".into()], &[]).unwrap();
+        fs::write(tmp.join("tests/sub/custom.py"), "assert 1 == 1\n").unwrap();
+        let h1 = compute_cone_diff_sha256_with_changed(&tmp, &["src/a.rs".into()], &["tests/sub/".into()], &["tests/sub/custom.py".into()]).unwrap();
+        assert_ne!(h0, h1);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_2lane_39_hubs_anti_spoofing_and_fallback_ledger_seal() {
+        for hub in [
+            "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
+            "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd/mod.rs",
+            "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
+            "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+            "scripts/tdq_meta_gate.py",
+            "plugins/tdq-workflow-agy/scripts/tdq_meta_gate.py",
+            "tools/patches/agy_launchers.py",
+            "bin/tdq-dispatch-linux-x86_64",
+            "plugins/tdq-workflow-agy/bin/tdq-dispatch.exe",
+            "hooks/rust/tdq-dispatch/prebuilt/bin-versions.json",
+        ] {
+            assert!(is_core_hub_file(hub), "expected hub: {hub}");
+        }
+        let tmp = std::env::temp_dir().join(format!("tdq_2lane_rust_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("src")).unwrap();
+        fs::create_dir_all(tmp.join("docs/tdq/logs")).unwrap();
+        fs::create_dir_all(tmp.join("docs/tdq/artifacts/req1")).unwrap();
+        fs::create_dir_all(tmp.join("hooks/rust/tdq-dispatch/src/cli/fake_mod")).unwrap();
+        fs::write(tmp.join("src/a.py"), "x = 1\n").unwrap();
+        fs::write(tmp.join("install.py"), "print(1)\n").unwrap();
+        fs::write(tmp.join("docs/tdq/logs/RUN.LOG"), "ok\n").unwrap();
+        fs::write(tmp.join("docs/tdq/logs/EVIL.SH"), "#!/bin/sh\nid\n").unwrap();
+        fs::write(tmp.join("hooks/rust/tdq-dispatch/src/cli/fake_mod/mod.rs"), "// #[cfg(test)]\nmod tests;\n").unwrap();
+        fs::write(tmp.join("hooks/rust/tdq-dispatch/src/cli/fake_mod/tests.rs"), "pub fn bad() {}\n").unwrap();
+
+        let dotdot = classify_scope_path(
+            "./src/../src/a.py", Some(&tmp), "implement", &["src/a.py".into()], &[], &[], &[], false, false, None,
+        );
+        assert_eq!(dotdot, ScopeTierDecision::AllowDeclared);
+        let esc = classify_scope_path(
+            "docs/tdq/../../src/a.py", Some(&tmp), "implement", &["src/a.py".into()], &[], &[], &[], false, false, None,
+        );
+        assert!(matches!(esc, ScopeTierDecision::DenyBlock { .. }));
+        let warn_log = classify_scope_path(
+            "docs/tdq/logs/RUN.LOG", Some(&tmp), "qc", &[], &[], &[], &[], false, false, None,
+        );
+        assert!(matches!(warn_log, ScopeTierDecision::WarningOnly { .. }));
+        let evil_sh = classify_scope_path(
+            "docs/tdq/logs/EVIL.SH", Some(&tmp), "qc", &[], &[], &[], &[], false, false, None,
+        );
+        assert!(matches!(evil_sh, ScopeTierDecision::DenyBlock { .. }));
+        let bad_mod_rs = classify_scope_path(
+            "hooks/rust/tdq-dispatch/src/cli/fake_mod/tests.rs", Some(&tmp), "qc", &[], &[], &[], &[], false, false, None,
+        );
+        assert!(matches!(bad_mod_rs, ScopeTierDecision::DenyBlock { .. }));
+
+        let root_paths = extract_paths_from_scope_line("`src/a.py`, `install.py`", Some(&tmp));
+        assert!(root_paths.contains(&"install.py".to_string()));
+
+        let plan = "- [~] **T1.1** Work — Test: `pytest tests/a.py`\n  - Req: M1\n  - Chạm: `src/a.py`\n  - Dự phòng: `pytest tests/fallback.py`\n";
+        let (_a, mut entries) = extract_plan_ledger_spec(plan);
+        assert_eq!(entries[0].fallback_cmd.as_deref(), Some("pytest tests/fallback.py"));
+        let sha_before = entries[0].fallback_cmd_sha256.clone().unwrap();
+        let ledger1 = SpecLedger { schema_version: 1, slug: "2026-12-15-9999-test".into(), plan_sha256: "p".into(), allowed_files: vec![], entries: entries.clone() };
+        entries[0].fallback_cmd = Some("pytest tests/tampered.py".into());
+        let ledger2 = SpecLedger { entries, ..ledger1.clone() };
+        assert_ne!(compute_spec_ledger_core_sha256(&ledger1), compute_spec_ledger_core_sha256(&ledger2));
+        assert_eq!(sha_before.len(), 64);
+
+        let before = "* [x] **T1.1** A\n- [ ] **T1.2** B\n";
+        let after = "* [x] **T1.1** A\n* [~] **T1.2** B\n* [ ] **T1.3** C\n";
+        assert_eq!(parse_task_checkbox("* [x] **T1.1** Done"), Some('x'));
+        let note = format_plan_tick_progress_note(before, after, "vi").unwrap();
+        assert!(note.contains("1/3") && note.contains("T1.2"), "got {note}");
+        assert!(format_plan_tick_progress_note(after, after, "vi").is_none());
+
+        #[cfg(unix)]
+        {
+            let _ = std::os::unix::fs::symlink(tmp.join("src"), tmp.join("docs/tdq/sym"));
+            let sym_dotdot = classify_scope_path(
+                "docs/tdq/sym/../x", Some(&tmp), "implement", &[], &[], &[], &[], false, false, None,
+            );
+            assert!(matches!(sym_dotdot, ScopeTierDecision::DenyBlock { .. }), "got {sym_dotdot:?}");
+        }
+        assert!(matches!(
+            classify_scope_path(".git/config", Some(&tmp), "implement", &[], &[], &[], &[], true, false, None),
+            ScopeTierDecision::DenyBlock { .. }
+        ));
+        assert!(matches!(
+            classify_scope_path("docs/tdq/memory/.env", Some(&tmp), "implement", &[], &[], &[], &[], false, false, None),
+            ScopeTierDecision::DenyBlock { ref reason } if reason.starts_with("Secret path blocked:")
+        ));
+        assert!(validate_log_or_jsonl_text("import os\n", false).is_err());
+        assert!(validate_log_or_jsonl_text("{bad\n", true).is_err());
+        assert!(validate_log_or_jsonl_text("{\"ok\":1}\n", true).is_ok());
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

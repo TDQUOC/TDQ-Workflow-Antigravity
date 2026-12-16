@@ -2077,6 +2077,216 @@ def _run_r15_for_check_all(abs_plan: str) -> List[str]:
     return list(doc_lint.r15_loi(doc_lint.Doc(abs_plan), check_dir=False))
 
 
+def _collect_plan_created_files(abs_plan: str, plan_lines: Sequence[str]) -> Set[str]:
+    tasks = tdq_team.doc_plan(abs_plan)
+    line_map = _map_task_lines(plan_lines)
+    created: Set[str] = set()
+    for t in tasks:
+        tl = line_map.get(t.ma, [])
+        created |= {_norm(f) for f in t.sinh_ra}
+        created |= {_norm(f) for f in t.vung_file if _is_new_file_in_task(tl, f)}
+    return created
+
+
+def _dry_path_exists(root: str, created: Set[str], raw_tok: str) -> bool:
+    base = raw_tok.strip().strip("'\"").split("::", 1)[0]
+    norm = _norm(base)
+    if not norm:
+        return False
+    full = _resolve_path(norm, root)
+    if os.path.exists(full) or norm in created:
+        return True
+    pfx = norm if norm.endswith("/") else f"{norm}/"
+    return any(c.startswith(pfx) for c in created)
+
+
+def _dry_check_uv_run(words: List[str]) -> Optional[str]:
+    i = 0
+    while i < len(words) and "=" in words[i] and not words[i].startswith("-"):
+        i += 1
+    if i < len(words) and words[i] == "env":
+        i += 1
+        while i < len(words) and "=" in words[i] and not words[i].startswith("-"):
+            i += 1
+    if not (i + 1 < len(words) and words[i] == "uv" and words[i + 1] == "run"):
+        return None
+    i += 2
+    while i < len(words) and words[i].startswith("-"):
+        if words[i] in ("--with", "--python", "-p", "--directory"):
+            if i + 1 >= len(words) or not words[i + 1].strip():
+                return f"uv run flag {words[i]} missing value"
+            i += 2
+        else:
+            i += 1
+    return "uv run has no target command" if i >= len(words) else None
+
+
+def _dry_check_tdq_meta_gate(args: List[str], root: str, created: Set[str]) -> Optional[str]:
+    has_sel, saw_files, files, i = False, False, [], 0
+    while i < len(args):
+        a = args[i]
+        if a in ("--all", "--changed", "--staged", "-h", "--help"):
+            has_sel = True
+        elif a == "--files":
+            saw_files, j = True, i + 1
+            while j < len(args) and not args[j].startswith("-"):
+                files.append(args[j])
+                j += 1
+            i = j
+            continue
+        elif a.startswith("--files="):
+            saw_files = True
+            files.extend(p.strip() for p in a.split("=", 1)[1].split(",") if p.strip())
+        i += 1
+    if saw_files and not files:
+        return "tdq_meta_gate.py --files requires >= 1 non-empty file path"
+    if not has_sel and not files:
+        return "tdq_meta_gate.py requires --files <non-empty>, --changed, --staged, or --all"
+    for f in files:
+        if not _dry_path_exists(root, created, f):
+            return f"tdq_meta_gate.py target not found on disk or Sinh ra: {f}"
+    return None
+
+
+def _dry_check_i18n(args: List[str], root: str, created: Set[str]) -> Optional[str]:
+    paths, i = [], 0
+    while i < len(args):
+        a = args[i]
+        if a == "--kind":
+            if i + 1 >= len(args):
+                return "i18n_check.py --kind missing value"
+            i += 2
+            continue
+        if not a.startswith("-"):
+            paths.append(a)
+        i += 1
+    if not paths:
+        return "i18n_check.py requires >= 1 positional <path> argument"
+    for p in paths:
+        if not _dry_path_exists(root, created, p):
+            return f"i18n_check.py path not found on disk or Sinh ra: {p}"
+    return None
+
+
+def _dry_check_pytest_args(args: List[str], root: str, created: Set[str]) -> Optional[str]:
+    skip_vals = {"-k", "-m", "-o", "-c", "--rootdir", "--junitxml", "--tb", "--maxfail", "--confcutdir", "-W"}
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in skip_vals:
+            i += 2
+            continue
+        if not a.startswith("-"):
+            base = a.split("::", 1)[0]
+            if (base.endswith(".py") or "/" in base) and not _dry_path_exists(root, created, a):
+                return f"pytest target path not found on disk or Sinh ra: {a}"
+        i += 1
+    return None
+
+
+def _dry_check_python_target(rest: List[str], root: str, created: Set[str], tdq_verify_mod: Any) -> Optional[str]:
+    tail, err = tdq_verify_mod.strip_python_interp_flags(rest)
+    if err:
+        return err
+    if not tail:
+        return "python invocation has no script, -m, or -c target"
+    first = tail[0]
+    if first == "-c":
+        return None if len(tail) > 1 and tail[1].strip() else "python -c missing inline code"
+    if first == "-m":
+        if len(tail) < 2:
+            return "python -m missing module name"
+        return _dry_check_pytest_args(tail[2:], root, created) if tail[1] == "pytest" else None
+    if not _dry_path_exists(root, created, first):
+        return f"python script not found on disk or Sinh ra: {first}"
+    base = _norm(first).rsplit("/", 1)[-1]
+    if base == "tdq_meta_gate.py":
+        return _dry_check_tdq_meta_gate(tail[1:], root, created)
+    if base == "i18n_check.py":
+        return _dry_check_i18n(tail[1:], root, created)
+    return None
+
+
+def _dry_check_cargo_or_script(pname: str, rest: List[str], root: str, created: Set[str]) -> Optional[str]:
+    if pname == "cargo":
+        if not rest:
+            return "cargo missing subcommand"
+        if rest[0].startswith("-"):
+            return f"cargo unexpected flag before subcommand: {rest[0]}"
+        for idx, tok in enumerate(rest):
+            mf = rest[idx + 1] if tok == "--manifest-path" and idx + 1 < len(rest) else (tok.split("=", 1)[1] if tok.startswith("--manifest-path=") else None)
+            if mf is not None and not _dry_path_exists(root, created, mf):
+                return f"cargo manifest not found: {mf}"
+        return None
+    if pname in ("sh", "bash", "zsh", "node") and rest and not rest[0].startswith("-"):
+        if not _dry_path_exists(root, created, rest[0]):
+            return f"{pname} script not found on disk or Sinh ra: {rest[0]}"
+    return None
+
+
+def _dry_check_subcommand(sub: str, root: str, created: Set[str], tdq_verify_mod: Any) -> Optional[str]:
+    words = tdq_verify_mod.split_shell_words(sub)
+    uv_err = _dry_check_uv_run(words)
+    if uv_err:
+        return uv_err
+    toks = tdq_verify_mod.strip_env_and_uv_prefix(words)
+    if not toks:
+        return "empty subcommand"
+    pname = toks[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+    rest = toks[1:]
+    if pname == "py":
+        return _dry_check_python_target(rest[1:] if rest[:1] == ["-3"] else rest, root, created, tdq_verify_mod)
+    if pname == "python" or pname.startswith("python3") or pname == "python.exe":
+        return _dry_check_python_target(rest, root, created, tdq_verify_mod)
+    if pname in ("pytest", "py.test"):
+        return _dry_check_pytest_args(rest, root, created)
+    return _dry_check_cargo_or_script(pname, rest, root, created)
+
+
+_COLD_SMOKE_RE = re.compile(r"(?:cold[-_ ]?spawn|cold[-_ ]?start|no[-_ ]?cache|uncached|\bsmoke\b|tdq_lsp|tdq_graphify|lsp check|khởi chạy|không cache)", re.I)  # i18n-allow
+_SLA_LT_RE = re.compile(r"(?:<=|<)\s*(\d+(?:[.,]\d+)?)\s*(ms|s|sec|seconds?|giây)\b", re.I)  # i18n-allow
+
+
+def _row_violates_r14_cold_smoke(line: str) -> bool:
+    if not _COLD_SMOKE_RE.search(line):
+        return False
+    for m in _SLA_LT_RE.finditer(line):
+        val = float(m.group(1).replace(",", "."))
+        ms = val if m.group(2).lower() == "ms" else val * 1000.0
+        if val > 0 and ms < 500.0:
+            return True
+    return False
+
+
+def _check_r14_cold_smoke_floor(abs_spec: Optional[str], plan_lines: Sequence[str], errs: List[str]) -> None:
+    if abs_spec and os.path.isfile(abs_spec):
+        with open(abs_spec, encoding="utf-8") as fh:
+            in_6, fence = False, None
+            for idx, ln in enumerate(fh.read().splitlines(), 1):
+                fence, toggled = tdq_team._update_fence(fence, ln)
+                if toggled or fence is not None:
+                    continue
+                t = ln.strip()
+                if t.startswith("## "):
+                    in_6 = t[3:].lstrip().startswith("6")
+                elif in_6 and t.startswith("|") and _row_violates_r14_cold_smoke(t):
+                    errs.append(f"{abs_spec} L{idx}: [R14] cold-smoke SLA (< 0.5s / < 500ms) violates Python/CLI floor.")
+    for idx, ln in enumerate(plan_lines, 1):
+        t = ln.strip()
+        if t.startswith("- [") and " Q" in t and _row_violates_r14_cold_smoke(t):
+            errs.append(f"L{idx}: [R14] plan Q-check cold-smoke SLA (< 0.5s / < 500ms) violates Python/CLI floor.")
+
+
+def _check_plan_dry_commands(raw: str, abs_plan: str, plan_lines: Sequence[str], abs_spec: Optional[str], root: str, errs: List[str], tdq_verify_mod: Any) -> None:
+    created = _collect_plan_created_files(abs_plan, plan_lines)
+    for lbl, cmd in tdq_verify_mod.extract_plan_dry_check_entries(raw):
+        for sub in tdq_verify_mod.split_safe_and_subcommands(cmd):
+            msg = _dry_check_subcommand(sub, root, created, tdq_verify_mod)
+            if msg:
+                errs.append(f"[{lbl}] dry-check `{sub}` failed: {msg}")
+    _check_r14_cold_smoke_floor(abs_spec, plan_lines, errs)
+
+
 def check_all(
     plan_path: str, root_dir: Optional[str] = None, spec_path: Optional[str] = None
 ) -> Tuple[int, List[str]]:
@@ -2119,6 +2329,10 @@ def check_all(
             errs,
             [f"Plan {plan_path} (>= SDD2_MOC) has 0 verification entries (`Req: M<k>` + `Test:` or DoD `Q<n>`)."],
         )
+    if is_sdd2 and not is_inv:
+        dry_errs: List[str] = []
+        _check_plan_dry_commands(raw, abs_plan, plan_lines, abs_spec, root, dry_errs, tdq_verify)
+        _push_unique_errs(errs, dry_errs)
     _log(f"check_all -> errors={len(errs)}")
     return (0 if not errs and v_rc == 0 and w_rc == 0 else 1), errs
 

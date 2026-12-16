@@ -45,12 +45,15 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 import functools
 import glob
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 from datetime import datetime
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -96,6 +99,8 @@ STDIO_SERVERS = (
     "prisma-language-server",
 )
 _DOCTOR_RUN_CACHE: ContextVar[dict | None] = ContextVar("tdq_lsp_doctor_run", default=None)
+DOCTOR_CACHE_TTL_S = 60.0
+_BINARY_VERSION_MEMO: dict[str, str] = {}
 
 # extension → language key. Only languages agent-lsp actually supports appear here.
 EXT_LANG = {
@@ -306,6 +311,8 @@ def bac1_binary():
         [duong_dan, __file__, *cfg_inputs],
         environment={"PATH": os.environ.get("PATH", "")})
     ban = out.splitlines()[0].strip() if rc == 0 and out else "không đọc được bản"
+    if rc == 0 and out:
+        _BINARY_VERSION_MEMO[os.path.abspath(duong_dan)] = ban
     return Bac(1, "binary agent-lsp", True, ban)
 
 
@@ -560,6 +567,11 @@ def _doctor_args_for_project(project):
     return out
 
 
+_DOCTOR_CONFIG_MARKERS = tuple(
+    sorted({m for markers, _ in LANG_CONFIG.values() for m in markers if "*" not in m})
+)
+
+
 @contextmanager
 def _doctor_run_scope():
     """Memoize `agent-lsp doctor` output within a single `kiem_mot_lenh` run."""
@@ -570,25 +582,147 @@ def _doctor_run_scope():
         _DOCTOR_RUN_CACHE.reset(token)
 
 
-def run_doctor_probe(project, binary=None, timeout=TIMEOUT_DOCTOR):
-    """Run or reuse run-scoped `agent-lsp doctor` for `project` -> `(rc, output)`."""
+def _is_fresh_requested(fresh=False):
+    """Return True when caller or TDQ_LSP_FRESH requests live probe bypass."""
+    env_flag = os.environ.get("TDQ_LSP_FRESH", "").strip().lower() in ("1", "true", "yes", "on")
+    return bool(fresh) or env_flag
+
+
+def _doctor_cache_path(project):
+    """Return per-project disk cache path inside OS temp or TDQ_LSP_DOCTOR_CACHE_DIR."""
+    base = os.environ.get("TDQ_LSP_DOCTOR_CACHE_DIR", "").strip() or tempfile.gettempdir()
+    proj_norm = os.path.normcase(os.path.abspath(project)).encode("utf-8")
+    digest = hashlib.sha256(proj_norm).hexdigest()[:16]
+    return os.path.join(base, f"tdq-lsp-doctor-{digest}.json")
+
+
+def _stat_tuple(path):
+    """Return [abs_path, size, mtime_ns] for cache fingerprinting."""
+    abs_p = os.path.abspath(os.path.expanduser(path))
+    try:
+        st = os.stat(abs_p)
+        return [abs_p, st.st_size, st.st_mtime_ns]
+    except OSError:
+        return [abs_p, -1, -1]
+
+
+def _collect_doctor_config_stats(project):
+    """Collect (path, size, mtime_ns) for root/module language configs and MCP files."""
+    seen = set()
+    targets = []
+    for name in _DOCTOR_CONFIG_MARKERS:
+        cand = os.path.join(project, name)
+        if os.path.isfile(cand):
+            seen.add(cand)
+            targets.append(cand)
+    marker_set = set(_DOCTOR_CONFIG_MARKERS)
+    for goc, files in _language_files(project):
+        for fname in files:
+            if fname in marker_set:
+                full = os.path.join(goc, fname)
+                if full not in seen:
+                    seen.add(full)
+                    targets.append(full)
+    for cfg in _all_mcp_configs():
+        exp = os.path.expanduser(cfg)
+        if exp not in seen:
+            seen.add(exp)
+            targets.append(exp)
+    return [_stat_tuple(p) for p in sorted(targets)]
+
+
+def _doctor_fingerprint(project, binary, args):
+    """Build SHA-256 fingerprint from project path, configs, args, and binary stats/version."""
+    bin_raw = binary or shutil.which("agent-lsp") or "agent-lsp"
+    bin_abs = os.path.abspath(bin_raw) if os.path.exists(bin_raw) else str(bin_raw)
+    srv_stats = []
+    for spec in args:
+        lang = spec.split(":", 1)[0]
+        srv_bin = LANG_SERVER.get(lang, ("", "", ""))[1]
+        resolved_srv = shutil.which(srv_bin) if srv_bin else None
+        srv_stats.append([lang, srv_bin, _stat_tuple(resolved_srv) if resolved_srv else None])
+    payload = {
+        "project": os.path.normcase(os.path.abspath(project)),
+        "args": list(args),
+        "agent_lsp": _stat_tuple(bin_raw),
+        "agent_lsp_version": _BINARY_VERSION_MEMO.get(bin_abs, ""),
+        "servers": srv_stats,
+        "configs": _collect_doctor_config_stats(project),
+    }
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _read_doctor_cache(project, fp):
+    """Return cached `(rc, output)` when fingerprint matches and age < DOCTOR_CACHE_TTL_S."""
+    path = _doctor_cache_path(project)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        if not isinstance(data, dict) or data.get("fingerprint") != fp:
+            return None
+        ts = data.get("ts")
+        if not isinstance(ts, (int, float)) or not (0.0 <= time.time() - float(ts) < DOCTOR_CACHE_TTL_S):
+            return None
+        rc = int(data["rc"])
+        out = str(data.get("output") or "")
+        return rc, out
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def _write_doctor_cache(project, fp, res):
+    """Atomically persist `(rc, output)` to the per-project TTL cache unless timed out."""
+    rc, out = res
+    if rc != 0 and str(out).startswith(("timed out", "quá ")):  # i18n-allow: matches localized agent-lsp timeout prefix
+        return
+    path = _doctor_cache_path(project)
+    tmp_path = None
+    try:
+        parent = os.path.dirname(path)
+        os.makedirs(parent, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(dir=parent, prefix=".doctor-cache-", suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"ts": time.time(), "fingerprint": fp, "rc": rc, "output": out}, fh)
+        os.replace(tmp_path, path)
+    except OSError as exc:
+        if tmp_path and os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        _log(f"doctor cache write skipped: {type(exc).__name__}")
+
+
+def run_doctor_probe(project, binary=None, timeout=TIMEOUT_DOCTOR, fresh=False):
+    """Run or reuse run-scoped / 60s-TTL `agent-lsp doctor` for `project` -> `(rc, output)`."""
+    use_fresh = _is_fresh_requested(fresh)
     cache = _DOCTOR_RUN_CACHE.get()
     key = os.path.abspath(project)
-    if cache is not None and key in cache:
+    if not use_fresh and cache is not None and key in cache:
         return cache[key]
     args = _doctor_args_for_project(project)
+    fp = _doctor_fingerprint(project, binary, args)
+    if not use_fresh:
+        hit = _read_doctor_cache(project, fp)
+        if hit is not None:
+            if cache is not None:
+                cache[key] = hit
+            return hit
     res = _run([binary or "agent-lsp", "doctor", *args], cwd=project, timeout=timeout)
+    _write_doctor_cache(project, fp, res)
     if cache is not None:
         cache[key] = res
     return res
 
 
-def _chay_doctor(project):
+def _chay_doctor(project, fresh=False):
     """Start the project's language servers via `agent-lsp doctor` -> `(parsed, reason)`."""
     agent_lsp = shutil.which("agent-lsp")
     if not agent_lsp:
         return None, "agent-lsp not found on PATH"
-    rc, out = run_doctor_probe(project, binary=agent_lsp, timeout=TIMEOUT_DOCTOR)
+    rc, out = (
+        run_doctor_probe(project, binary=agent_lsp, timeout=TIMEOUT_DOCTOR, fresh=True)
+        if fresh
+        else run_doctor_probe(project, binary=agent_lsp, timeout=TIMEOUT_DOCTOR)
+    )
     parsed = doc_doctor(out)
     if parsed:
         return parsed, ""
@@ -596,7 +730,7 @@ def _chay_doctor(project):
     return None, reason[:DAI_LOI_DOCTOR]
 
 
-def bac3_language_server(project):
+def bac3_language_server(project, fresh=False):
     """Rung 3 — one language server per language the project uses, and it really starts.
 
     Gate 1: the server binary is on PATH. Gate 3: the `lsp` MCP server declares it in its `args`
@@ -624,7 +758,7 @@ def bac3_language_server(project):
                        "MCP `lsp` chưa khai server cho " + ", ".join(LANG_SERVER[l][0] for l in chua_khai),
                        _lenh_cho("python3 scripts/tdq_setup.py  (tự thêm vào MCP `lsp`, rồi gõ /mcp để kết nối lại)",
                                  project))
-    doctor, ly_do = _chay_doctor(project)
+    doctor, ly_do = _chay_doctor(project, fresh=True) if fresh else _chay_doctor(project)
     if doctor is None:
         return Bac(3, "language server theo project", True,
                    f"{du} (chưa khởi động thử được: {ly_do})")
@@ -906,14 +1040,16 @@ def bac8_module(project):
     return Bac(8, ten, True, chi_tiet)
 
 
-def chay_kiem(project, *, cache_mode="off", request=None, handoff=None, stats=None):
+def chay_kiem(project, *, cache_mode="off", request=None, handoff=None, stats=None, fresh=False):
     """Run the whole ladder and return the list of rungs, in order."""
     _log(f"kiem · project={project}")
     # Only binary-version and language inventory are static. Doctor, configuration,
     # graph/module freshness and the caller's real smoke never come from this cache.
     with tdq_readiness.probe_context(project, mode=cache_mode, request=request, handoff=handoff, stats=stats):
         _moc_code_moi_nhat.cache_clear()
-        bac = [bac1_binary(), bac2_mcp(), bac3_language_server(project), bac4_quyen_tool(),
+        bac1 = bac1_binary()
+        bac3 = bac3_language_server(project, fresh=True) if fresh else bac3_language_server(project)
+        bac = [bac1, bac2_mcp(), bac3, bac4_quyen_tool(),
                bac5_hook_xung_dot(project), bac6_cau_hinh_goc_import(project), bac7_graphify(project),
                bac8_module(project)]
     for b in bac:
@@ -932,7 +1068,7 @@ def chay_smoke(project):
     return tdq_setup.smoke_ba_tang(project)
 
 
-def kiem_mot_lenh(project, *, cache_mode="off", request=None, handoff=None, stats=None):
+def kiem_mot_lenh(project, *, cache_mode="off", request=None, handoff=None, stats=None, fresh=False):
     """THE one check: the 8 rungs, then the 3-layer smoke, then ONE total line.
 
     Observed 2026-10-02: with the smoke living only in `tdq_setup.py`, an agent ran just
@@ -946,8 +1082,14 @@ def kiem_mot_lenh(project, *, cache_mode="off", request=None, handoff=None, stat
     options = {"cache_mode": cache_mode, "request": request, "handoff": handoff}
     if stats is not None:
         options["stats"] = stats
+    if fresh:
+        options["fresh"] = True
     with _doctor_run_scope():
-        bac = chay_kiem(project, **options) if cache_mode != "off" or stats is not None else chay_kiem(project)
+        bac = (
+            chay_kiem(project, **options)
+            if cache_mode != "off" or stats is not None or fresh
+            else chay_kiem(project)
+        )
         for b in bac:
             b.in_ra()
         thieu = [b for b in bac if not b.dat and not b.chi_canh_bao]
@@ -1025,10 +1167,12 @@ def _in_cong_cu_bo_tro(project):
 
 
 def cmd_kiem(args):
+    fresh = bool(getattr(args, "fresh", False) or getattr(args, "fresh_top", False))
+    kw = {"fresh": True} if fresh else {}
     if getattr(args, "readiness_cache", "off") == "off":
-        return kiem_mot_lenh(_project_dir())[0]
+        return kiem_mot_lenh(_project_dir(), **kw)[0]
     return kiem_mot_lenh(_project_dir(), cache_mode=args.readiness_cache,
-                        request=getattr(args, "request", None))[0]
+                        request=getattr(args, "request", None), **kw)[0]
 
 
 def cmd_module(args):
@@ -1082,10 +1226,14 @@ def parse_args(argv):
     ap = argparse.ArgumentParser(
         description="Chẩn đoán bộ agent-lsp cho máy và cho project này. Script không tự cài gì.")
     ap.add_argument("--khong-log", action="store_true", help="tắt log service")
+    ap.add_argument("--fresh", dest="fresh_top", action="store_true",
+                    help="Bypass the agent-lsp doctor TTL cache and probe live")
     sub = ap.add_subparsers(dest="lenh", required=True)
     check = sub.add_parser("check", help="chạy 8 bậc rồi smoke 3 tầng, in một dòng tổng")
     check.add_argument("--readiness-cache", choices=("off", "auto"), default="off")
     check.add_argument("--request", help="Request cache namespace (defaults to active state)")
+    check.add_argument("--fresh", action="store_true",
+                       help="Bypass the agent-lsp doctor TTL cache and probe live")
     sub.add_parser("module", help="in các module LSP (ngôn ngữ, gốc) và trạng thái từng module")
     kb = sub.add_parser("kich-ban", help="in kịch bản MCP cho mọi module chưa ĐẠT")
     kb.add_argument("--module", help="chỉ một module, dạng <ngôn ngữ>:<gốc>")

@@ -495,8 +495,203 @@ fn check_active_tick_streak(state_root: &Path, sid: &str, sha: &str) -> Result<O
     Ok(Some(sha.to_string()))
 }
 
+fn is_external_worktree(workspace_root: &Path, state_root: &Path) -> bool {
+    match (canonical_or_ancestor(workspace_root), canonical_or_ancestor(state_root)) {
+        (Some(ws), Some(st)) => {
+            if cfg!(windows) { !ws.eq_ignore_ascii_case(&st) } else { ws != st }
+        }
+        _ => workspace_root != state_root,
+    }
+}
+
+fn read_active_plan_text(state_root: &Path, state: &TdqState) -> Option<String> {
+    let rel = match state.plan_file.as_deref() {
+        Some(p) if !p.trim().is_empty() => p.trim().to_string(),
+        _ => format!("docs/tdq/plan/{}.md", state.active_request.as_deref()?.trim()),
+    };
+    let p = Path::new(&rel);
+    let cand = if p.is_absolute() { p.to_path_buf() } else { state_root.join(p) };
+    let rc = fs::canonicalize(state_root).ok()?;
+    let rp = fs::canonicalize(&cand).ok()?;
+    if rp == rc || !rp.starts_with(&rc) || !rp.is_file() {
+        return None;
+    }
+    fs::read_to_string(&rp).ok()
+}
+
+fn parse_task_id_from_checkbox_line(line: &str) -> Option<(char, String)> {
+    let mark = crate::storage::parse_task_checkbox(line)?;
+    let start = line.find("**")?;
+    let after = &line[start + 2..];
+    let end = after.find("**")?;
+    Some((mark, after[..end].to_string()))
+}
+
+fn collect_active_task_marks(plan_text: &str) -> std::collections::HashMap<String, char> {
+    let mut marks = std::collections::HashMap::new();
+    let (mut fence, mut skip_section) = (None::<&'static str>, false);
+    for line in plan_text.lines() {
+        let t = line.trim_start();
+        let tok = if t.starts_with("```") { Some("```") } else if t.starts_with("~~~") { Some("~~~") } else { None };
+        match (tok, fence) {
+            (Some(m), None) => { fence = Some(m); continue; }
+            (Some(m), Some(cur)) if m == cur => { fence = None; continue; }
+            (_, Some(_)) => continue,
+            (None, None) => {}
+        }
+        if t.starts_with("## ") {
+            let low = t[3..].trim_start().to_lowercase();
+            skip_section = crate::storage::is_qc_round_heading(t)
+                || low.starts_with("definition of done")
+                || low.starts_with("dod");
+            continue;
+        }
+        if !skip_section {
+            if let Some((mark, id)) = parse_task_id_from_checkbox_line(line) {
+                if matches!(mark, '~' | '>') {
+                    marks.insert(id, mark);
+                }
+            }
+        }
+    }
+    marks
+}
+
+/// Extract `(task_id, files)` pairs from `Chạm:`/`Sinh ra:` for each active `[~]` task.
+pub(super) fn per_worker_allowed_files(plan_text: &str) -> Vec<(String, Vec<String>)> {
+    let marks = collect_active_task_marks(plan_text);
+    crate::storage::iter_plan_tasks_and_dod(plan_text)
+        .0
+        .into_iter()
+        .filter(|t| marks.get(&t.id).copied() == Some('~'))
+        .map(|t| (t.id, t.files))
+        .collect()
+}
+
+fn per_active_task_allowed_files(plan_text: &str) -> Vec<(String, Vec<String>)> {
+    let marks = collect_active_task_marks(plan_text);
+    crate::storage::iter_plan_tasks_and_dod(plan_text)
+        .0
+        .into_iter()
+        .filter(|t| matches!(marks.get(&t.id).copied(), Some('~' | '>')))
+        .map(|t| (t.id, t.files))
+        .collect()
+}
+
+fn scope_patterns_overlap(p1: &str, p2: &str) -> bool {
+    let exp1 = crate::storage::expand_brace_globs(p1, 256);
+    let exp2 = crate::storage::expand_brace_globs(p2, 256);
+    for e1 in &exp1 {
+        let c1 = crate::storage::normalize_scope_path(e1, false);
+        for e2 in &exp2 {
+            let c2 = crate::storage::normalize_scope_path(e2, false);
+            if (!c1.is_empty() && crate::storage::scope_pattern_matches(e2, &c1))
+                || (!c2.is_empty() && crate::storage::scope_pattern_matches(e1, &c2))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Return true when every `[~]` worker declares non-empty, pairwise-disjoint `Chạm:`/`Sinh ra:` scopes.
+pub(super) fn are_worker_scopes_disjoint(workers: &[(String, Vec<String>)]) -> bool {
+    if workers.len() <= 1 {
+        return true;
+    }
+    if workers.iter().any(|(_, files)| files.is_empty()) {
+        return false;
+    }
+    for i in 0..workers.len() {
+        for j in (i + 1)..workers.len() {
+            if workers[i].1.iter().any(|a| workers[j].1.iter().any(|b| scope_patterns_overlap(a, b))) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn has_disjoint_doing_scopes(state_root: &Path, state: &TdqState) -> bool {
+    let Some(plan_text) = read_active_plan_text(state_root, state) else {
+        return false;
+    };
+    let doing = per_worker_allowed_files(&plan_text);
+    !doing.is_empty() && are_worker_scopes_disjoint(&doing)
+}
+
+fn read_linked_git_branch(workspace_root: &Path) -> Option<String> {
+    let raw = fs::read_to_string(workspace_root.join(".git")).ok()?;
+    let gd_raw = raw.lines().find_map(|ln| ln.trim().strip_prefix("gitdir:"))?.trim();
+    if gd_raw.is_empty() {
+        return None;
+    }
+    let gd = Path::new(gd_raw);
+    let abs_gd = if gd.is_absolute() { gd.to_path_buf() } else { workspace_root.join(gd) };
+    let head = fs::read_to_string(abs_gd.join("HEAD")).ok()?;
+    head.trim().strip_prefix("ref: refs/heads/").map(|s| s.trim().to_string())
+}
+
+fn match_plan_task_id(candidate: &str, plan_tasks: &[crate::storage::ParsedPlanTask]) -> Option<String> {
+    let trim = candidate.trim();
+    if let Some(t) = plan_tasks.iter().find(|t| t.id.eq_ignore_ascii_case(trim)) {
+        return Some(t.id.clone());
+    }
+    let extracted = extract_task_id_from_text(trim);
+    if !extracted.is_empty() {
+        if let Some(t) = plan_tasks.iter().find(|t| t.id.eq_ignore_ascii_case(&extracted)) {
+            return Some(t.id.clone());
+        }
+    }
+    None
+}
+
+fn resolve_worker_task_id(
+    workspace_root: &Path,
+    state_root: &Path,
+    sid: &str,
+    plan_tasks: &[crate::storage::ParsedPlanTask],
+    strict_sdd2: bool,
+) -> Option<String> {
+    if let Some(rec) = crate::storage::read_sessions_role(state_root, sid) {
+        if !rec.task.trim().is_empty() {
+            return Some(rec.task.trim().to_string());
+        }
+    }
+    if let Some(ws_canon) = canonical_or_ancestor(workspace_root) {
+        for row in crate::cli::worktree_registry::read_fail_open(state_root).dong {
+            if row.trang_thai == crate::cli::worktree_registry::TRANG_THAI_MO {
+                if let Some(p) = row.duong_dan.as_deref() {
+                    if canonical_or_ancestor(Path::new(p)).as_deref() == Some(ws_canon.as_str())
+                        && !row.ma_task.trim().is_empty()
+                    {
+                        return Some(row.ma_task.trim().to_string());
+                    }
+                }
+            }
+        }
+    }
+    if strict_sdd2 {
+        return None;
+    }
+    if let Some(br) = read_linked_git_branch(workspace_root) {
+        let tail = br.rsplit('/').next().unwrap_or(&br);
+        if let Some(id) = match_plan_task_id(tail, plan_tasks).or_else(|| match_plan_task_id(&br, plan_tasks)) {
+            return Some(id);
+        }
+    }
+    if let Some(name) = workspace_root.file_name().and_then(|n| n.to_str()) {
+        if let Some(id) = match_plan_task_id(name, plan_tasks) {
+            return Some(id);
+        }
+    }
+    None
+}
+
 pub(super) fn check_tick_gates(
     workspace_root: &Path,
+    state_root: &Path,
     sid: &str,
     state: &TdqState,
     rel_target: &str,
@@ -508,25 +703,29 @@ pub(super) fn check_tick_gates(
     if in_docs || in_tests || in_wt || !matches!(effective_phase(state), "implement" | "qc") {
         return Ok(None);
     }
-    let tick = read_plan_tick_state(workspace_root, state);
+    let tick = read_plan_tick_state(state_root, state);
     if tick.exists && tick.total > 0 && !tick.has_doing() && !tick.all_done() {
         return Err(deny_with_block(
-            workspace_root,
+            state_root,
             sid,
             "TICK",
             "No active [~] task in plan before editing code.",
         ));
     }
+    let ext_wt = is_external_worktree(workspace_root, state_root);
     if tick.exists && tick.doing_count > 1 {
+        if ext_wt && has_disjoint_doing_scopes(state_root, state) {
+            return Ok(None);
+        }
         return Err(deny_with_block(
-            workspace_root,
+            state_root,
             sid,
             "TICK",
             "Multiple [~] tasks open; close old task before editing.",
         ));
     }
     if tick.exists && tick.doing_count == 1 {
-        return check_active_tick_streak(workspace_root, sid, &tick.sha);
+        return if ext_wt { Ok(None) } else { check_active_tick_streak(state_root, sid, &tick.sha) };
     }
     Ok(None)
 }
@@ -756,9 +955,38 @@ fn observe_untracked_edit_and_allow(state_root: &Path, sid: &str, rel_target: &s
     RouteOutcome::Decided(HookDecision::allow())
 }
 
+fn maybe_plan_tick_progress_decision(
+    workspace_root: &Path,
+    state_root: &Path,
+    state: &TdqState,
+    norm: &NormalizedToolCall,
+    rel_target: &str,
+) -> HookDecision {
+    if !matches!(effective_phase(state), "implement" | "qc")
+        || !same_state_doc_target(state_root, rel_target, state.plan_file.as_deref())
+    {
+        return HookDecision::allow();
+    }
+    let plan_path = resolve_disk_plan_path(workspace_root, state_root, rel_target);
+    let Ok(disk_text) = fs::read_to_string(&plan_path) else {
+        return HookDecision::allow();
+    };
+    let Some(Some(proposed)) = simulate_proposed_doc_text(norm, &plan_path) else {
+        return HookDecision::allow();
+    };
+    let lang = state.doc_lang.as_deref().unwrap_or("vi");
+    match crate::storage::format_plan_tick_progress_note(&disk_text, &proposed, lang) {
+        Some(note) => HookDecision::allow_inject(note),
+        None => HookDecision::allow(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn handle_edit_tool_state_gates(
     payload: &HookPayload,
+    workspace_root: &Path,
     state_root: &Path,
+    norm: &NormalizedToolCall,
     sid: &str,
     role_opt: Option<&str>,
     host: HostKind,
@@ -787,11 +1015,15 @@ fn handle_edit_tool_state_gates(
             return deny_with_block(state_root, sid, "APPROVE", &format!("{} approval pending before editing source.", gate));
         }
     }
-    match check_tick_gates(state_root, sid, state, rel_target, in_docs) {
+    match check_tick_gates(workspace_root, state_root, sid, state, rel_target, in_docs) {
         Err(deny_outcome) => deny_outcome,
         Ok(code_sha) => {
             record_edit_observations(state_root, sid, state, rel_target, in_docs, code_sha);
-            RouteOutcome::Decided(HookDecision::allow())
+            let phase = effective_phase(state);
+            if matches!(phase, "implement" | "qc") {
+                crate::storage::reset_stop_streak(state_root);
+            }
+            RouteOutcome::Decided(maybe_plan_tick_progress_decision(workspace_root, state_root, state, norm, rel_target))
         }
     }
 }
@@ -833,7 +1065,7 @@ pub(super) fn handle_edit_tool_with_state(
             return deny;
         }
     }
-    handle_edit_tool_state_gates(payload, state_root, sid, role_opt, host, ctx, &rel_target)
+    handle_edit_tool_state_gates(payload, workspace_root, state_root, norm, sid, role_opt, host, ctx, &rel_target)
 }
 
 #[allow(dead_code)]
@@ -930,6 +1162,7 @@ fn check_command_readonly_or_state(
     state_root: &Path,
     sid: &str,
     parsed: &ParsedCommand,
+    raw_cmd: &str,
     role_opt: Option<&str>,
 ) -> Option<RouteOutcome> {
     if let Some(role) = role_opt.filter(|r| is_readonly_role(r)) {
@@ -941,7 +1174,7 @@ fn check_command_readonly_or_state(
             ));
         }
     }
-    if parsed.mutates_tdq_state() {
+    if parsed.mutates_tdq_state() || super::v2_policy::mutates_protected_tdq_via_shell(raw_cmd) {
         return Some(deny_with_block(
             state_root, sid, "STATE", "Do not mutate TDQ state via shell; use tdq_state.py.",
         ));
@@ -965,7 +1198,7 @@ pub(super) fn handle_command_tool_with_state(
     if role_opt.is_none() && host == HostKind::Agy {
         let _ = lazy_resolve_pending_ui(payload, state_root, host, sid);
     }
-    if let Some(deny) = check_command_readonly_or_state(workspace_root, state_root, sid, &parsed, role_opt) {
+    if let Some(deny) = check_command_readonly_or_state(workspace_root, state_root, sid, &parsed, &cmd, role_opt) {
         return deny;
     }
     let git_violations = parsed.collect_git_policy_violations();
@@ -1276,121 +1509,199 @@ pub(super) fn simulate_proposed_doc_text(norm: &NormalizedToolCall, path: &Path)
     None
 }
 
+fn resolve_disk_plan_path(workspace_root: &Path, state_root: &Path, rel_target: &str) -> PathBuf {
+    let ws_plan = workspace_root.join(rel_target);
+    if ws_plan.is_file() { ws_plan } else { state_root.join(rel_target) }
+}
+
 pub(super) fn check_approved_plan_edit(
     workspace_root: &Path,
+    state_root: &Path,
     sid: &str,
     state: &TdqState,
     norm: &NormalizedToolCall,
     rel_target: &str,
 ) -> Option<RouteOutcome> {
-    let plan_path = workspace_root.join(rel_target);
+    let plan_path = resolve_disk_plan_path(workspace_root, state_root, rel_target);
     let disk_text = fs::read_to_string(&plan_path).unwrap_or_default();
-    let base_sha = state
-        .plan_sha256
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(|| crate::storage::canonical_plan_sha256_str(&disk_text));
+    let base_sha = state.plan_sha256.as_deref().filter(|s| !s.trim().is_empty())
+        .map(str::to_string).unwrap_or_else(|| crate::storage::canonical_plan_sha256_str(&disk_text));
     match simulate_proposed_doc_text(norm, &plan_path) {
-        Some(Some(proposed)) => {
-            if !crate::storage::plan_text_matches_stored_sha(&proposed, &base_sha, state.plan_descriptor.as_ref()) {
-                return Some(deny_with_block(
-                    workspace_root,
-                    sid,
-                    "APPROVE",
-                    "Approved plan_file structural content is locked (plan_approved=true); only task/DoD checkboxes and `## QC vòng N` sections may be updated.",
-                ));
-            }
-        }
-        Some(None) => {
-            return Some(deny_with_block(
-                workspace_root,
-                sid,
-                "APPROVE",
-                "Cannot verify approved plan_file edit preserves canonical plan hash; check Target matches plan text.",
-            ));
-        }
-        None => {
-            if !disk_text.is_empty()
-                && !crate::storage::plan_text_matches_stored_sha(&disk_text, &base_sha, state.plan_descriptor.as_ref())
-            {
-                return Some(deny_with_block(
-                    workspace_root,
-                    sid,
-                    "APPROVE",
-                    "Approved plan_file already drifted from canonical plan_sha256; re-approve plan before further edits.",
-                ));
-            }
-        }
+        Some(Some(proposed)) if !crate::storage::plan_text_matches_stored_sha(&proposed, &base_sha, state.plan_descriptor.as_ref()) => Some(deny_with_block(
+            state_root, sid, "APPROVE",
+            "Approved plan_file structural content is locked (plan_approved=true); only task/DoD checkboxes and `## QC vòng N` sections may be updated.",
+        )),
+        Some(None) => Some(deny_with_block(
+            state_root, sid, "APPROVE",
+            "Cannot verify approved plan_file edit preserves canonical plan hash; check Target matches plan text.",
+        )),
+        None if !disk_text.is_empty() && !crate::storage::plan_text_matches_stored_sha(&disk_text, &base_sha, state.plan_descriptor.as_ref()) => Some(deny_with_block(
+            state_root, sid, "APPROVE",
+            "Approved plan_file already drifted from canonical plan_sha256; re-approve plan before further edits.",
+        )),
+        _ => None,
     }
-    None
 }
 
 pub(super) fn check_approved_doc_mutation_guard(
     workspace_root: &Path,
+    state_root: &Path,
     sid: &str,
     state: &TdqState,
     norm: &NormalizedToolCall,
     rel_target: &str,
 ) -> Option<RouteOutcome> {
     if state.spec_approved == Some(true)
-        && same_state_doc_target(workspace_root, rel_target, state.spec_file.as_deref())
+        && same_state_doc_target(state_root, rel_target, state.spec_file.as_deref())
     {
         return Some(deny_with_block(
-            workspace_root,
+            state_root,
             sid,
             "APPROVE",
             "Approved spec_file is locked against silent edits (spec_approved=true). Record deviations with `tdq state lech add` or re-approve spec.",
         ));
     }
     if state.plan_approved == Some(true)
-        && same_state_doc_target(workspace_root, rel_target, state.plan_file.as_deref())
+        && same_state_doc_target(state_root, rel_target, state.plan_file.as_deref())
     {
-        return check_approved_plan_edit(workspace_root, sid, state, norm, rel_target);
+        return check_approved_plan_edit(workspace_root, state_root, sid, state, norm, rel_target);
     }
     None
 }
 
+fn resolve_external_worker_allowed_files(
+    workspace_root: &Path,
+    state_root: &Path,
+    sid: &str,
+    state: &TdqState,
+) -> Result<Option<Vec<String>>, String> {
+    let Some(plan_text) = read_active_plan_text(state_root, state) else {
+        return crate::storage::read_plan_allowed_files_for_guard(state_root, state);
+    };
+    let doing = per_worker_allowed_files(&plan_text);
+    let active = per_active_task_allowed_files(&plan_text);
+    let all_tasks = crate::storage::iter_plan_tasks_and_dod(&plan_text).0;
+    let slug = state.active_request.as_deref().map(str::trim).unwrap_or("");
+    let strict_sdd2 = crate::storage::is_sdd2_slug(Some(slug))
+        || crate::storage::spec_ledger_path(state_root, slug).is_file();
+    if let Some(tid) = resolve_worker_task_id(workspace_root, state_root, sid, &all_tasks, strict_sdd2) {
+        if let Some((_, files)) = active.iter().find(|(id, _)| id.eq_ignore_ascii_case(&tid)) {
+            if !files.is_empty() || active.len() > 1 || strict_sdd2 {
+                return Ok(Some(files.clone()));
+            }
+            return crate::storage::read_plan_allowed_files_for_guard(state_root, state);
+        }
+        return Ok(Some(Vec::new()));
+    }
+    if doing.len() > 1 || strict_sdd2 {
+        return Ok(Some(Vec::new()));
+    }
+    if let Some((_, files)) = doing.first() {
+        if !files.is_empty() {
+            return Ok(Some(files.clone()));
+        }
+    }
+    crate::storage::read_plan_allowed_files_for_guard(state_root, state)
+}
+
+fn check_tier2a_proposed_payload(root: &Path, norm_rel: &str, subrule: &str, norm: &NormalizedToolCall) -> Result<(), String> {
+    if !matches!(subrule, "2a_clean_log" | "2a_clean_artifact_jsonl") {
+        return Ok(());
+    }
+    match simulate_proposed_doc_text(norm, &root.join(norm_rel)) {
+        Some(Some(proposed)) => crate::storage::validate_log_or_jsonl_text(&proposed, norm_rel.to_ascii_lowercase().ends_with(".jsonl")),
+        Some(None) => Err("Tier 2a log/jsonl edit rejected: Target does not match existing file content.".to_string()),
+        None => Err("Tier 2a log/jsonl write/edit rejected: payload cannot be inspected before writing.".to_string()),
+    }
+}
+
+fn is_abs_scope_target(raw: &str) -> bool {
+    let t = raw.trim();
+    let b = t.as_bytes();
+    Path::new(t).is_absolute()
+        || t.starts_with('/')
+        || t.starts_with('\\')
+        || (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':')
+}
+
+fn raw_check_root<'a>(ext_wt: bool, workspace_root: &'a Path, state_root: &'a Path, raw: &str, rel_target: &str) -> &'a Path {
+    if !ext_wt {
+        return state_root;
+    }
+    let in_docs = rel_target.eq_ignore_ascii_case("docs") || rel_target.to_ascii_lowercase().starts_with("docs/");
+    if in_docs
+        && is_abs_scope_target(raw)
+        && crate::storage::resolve_scope_rel_strict(raw, Some(workspace_root)).is_err()
+        && crate::storage::resolve_scope_rel_strict(raw, Some(state_root)).is_ok()
+    {
+        return state_root;
+    }
+    workspace_root
+}
+
+fn eval_cham_candidate(
+    root: &Path,
+    state_root: &Path,
+    sid: &str,
+    phase: &str,
+    cand: &str,
+    norm_rel: &str,
+    allowed: &[String],
+    lech: &[String],
+    hubs: &[String],
+    norm: &NormalizedToolCall,
+) -> Option<RouteOutcome> {
+    match crate::storage::classify_scope_path(cand, Some(root), phase, allowed, lech, hubs, &[], true, false, None) {
+        crate::storage::ScopeTierDecision::AllowDeclared | crate::storage::ScopeTierDecision::AllowExempt => None,
+        crate::storage::ScopeTierDecision::WarningOnly { subrule, .. } => check_tier2a_proposed_payload(root, norm_rel, &subrule, norm).err().map(|e| deny_with_block(state_root, sid, "SCOPE", &e)),
+        crate::storage::ScopeTierDecision::HubBackupRequired { reason } => Some(deny_with_block(state_root, sid, "SCOPE", &reason)),
+        crate::storage::ScopeTierDecision::DenyBlock { reason } => {
+            let msg = if reason.starts_with("Undeclared path outside Cham:/tier2:") {
+                format!("File '{}' is outside declared Chạm:/Sinh ra: scope. Declare first: tdq state lech add --kind scope --target {} --ly-do \"<reason>\"", norm_rel, norm_rel)
+            } else { reason };
+            Some(deny_with_block(state_root, sid, "SCOPE", &msg))
+        }
+    }
+}
+
 pub(super) fn check_cham_scope_guard(
     workspace_root: &Path,
+    state_root: &Path,
     sid: &str,
     state: &TdqState,
     phase: &str,
     rel_target: &str,
+    norm: &NormalizedToolCall,
 ) -> Option<RouteOutcome> {
-    if !matches!(phase, "implement" | "qc") {
+    if !matches!(phase, "implement" | "qc" | "report") || state.work_kind.as_deref().is_some_and(|w| w.eq_ignore_ascii_case("investigate")) {
         return None;
     }
-    if state
-        .work_kind
-        .as_deref()
-        .is_some_and(|w| w.eq_ignore_ascii_case("investigate"))
-    {
-        return None;
-    }
-    let allowed = match crate::storage::read_plan_allowed_files_for_guard(workspace_root, state) {
+    let ext_wt = is_external_worktree(workspace_root, state_root);
+    let allowed = match if ext_wt {
+        resolve_external_worker_allowed_files(workspace_root, state_root, sid, state)
+    } else {
+        crate::storage::read_plan_allowed_files_for_guard(state_root, state)
+    } {
         Ok(Some(list)) => list,
         Ok(None) => return None,
-        Err(err) => return Some(deny_with_block(workspace_root, sid, "SCOPE", &err)),
+        Err(err) => return Some(deny_with_block(state_root, sid, "SCOPE", &err)),
     };
-    let lech_targets = crate::storage::extract_lech_scope_targets(&state.lech_spec);
+    let (lech, hubs) = (crate::storage::extract_lech_scope_targets(&state.lech_spec), crate::storage::extract_lech_hub_scope_targets(&state.lech_spec));
+    let root = norm.target_path().map_or(if ext_wt { workspace_root } else { state_root }, |raw| raw_check_root(ext_wt, workspace_root, state_root, raw, rel_target));
     let norm_rel = crate::storage::normalize_scope_path(rel_target, false);
-    if crate::storage::check_path_in_allowed_scope(&norm_rel, &allowed, &lech_targets) {
-        return None;
+    if let Some(deny) = eval_cham_candidate(root, state_root, sid, phase, rel_target, &norm_rel, &allowed, &lech, &hubs, norm) {
+        return Some(deny);
     }
-    Some(deny_with_block(
-        workspace_root,
-        sid,
-        "SCOPE",
-        &format!(
-            "File '{}' is outside declared Chạm:/Sinh ra: scope. Declare first: tdq state lech add --kind scope --target {} --ly-do \"<reason>\"",
-            norm_rel, norm_rel
-        ),
-    ))
+    if let Some(raw) = norm.target_path().filter(|r| *r != rel_target) {
+        let raw_root = raw_check_root(ext_wt, workspace_root, state_root, raw, rel_target);
+        return eval_cham_candidate(raw_root, state_root, sid, phase, raw, &norm_rel, &allowed, &lech, &hubs, norm);
+    }
+    None
 }
 
 pub(super) fn apply_doc_code_and_tick_gates(
     workspace_root: &Path,
+    state_root: &Path,
     norm: &NormalizedToolCall,
     sid: &str,
     state: &TdqState,
@@ -1400,28 +1711,28 @@ pub(super) fn apply_doc_code_and_tick_gates(
     if allow_brain {
         return RouteOutcome::Decided(HookDecision::allow());
     }
-    if let Some(deny) = check_approved_doc_mutation_guard(workspace_root, sid, state, norm, rel_target) {
+    if let Some(deny) = check_approved_doc_mutation_guard(workspace_root, state_root, sid, state, norm, rel_target) {
         return deny;
     }
     let phase = effective_phase(state);
     let in_docs = rel_target.eq_ignore_ascii_case("docs") || rel_target.to_ascii_lowercase().starts_with("docs/");
     if !in_docs {
-        if let Some(deny) = check_code_edit_gates(workspace_root, sid, state, phase) {
+        if let Some(deny) = check_code_edit_gates(state_root, sid, state, phase) {
             return deny;
         }
     }
-    if let Some(deny) = check_cham_scope_guard(workspace_root, sid, state, phase, rel_target) {
+    if let Some(deny) = check_cham_scope_guard(workspace_root, state_root, sid, state, phase, rel_target, norm) {
         return deny;
     }
-    let code_sha = match check_tick_gates(workspace_root, sid, state, rel_target, in_docs) {
+    let code_sha = match check_tick_gates(workspace_root, state_root, sid, state, rel_target, in_docs) {
         Err(deny_outcome) => return deny_outcome,
         Ok(sha) => sha,
     };
-    record_edit_observations(workspace_root, sid, state, rel_target, in_docs, code_sha);
+    record_edit_observations(state_root, sid, state, rel_target, in_docs, code_sha);
     if matches!(phase, "implement" | "qc") {
-        crate::storage::reset_stop_streak(workspace_root);
+        crate::storage::reset_stop_streak(state_root);
     }
-    RouteOutcome::Decided(HookDecision::allow())
+    RouteOutcome::Decided(maybe_plan_tick_progress_decision(workspace_root, state_root, state, norm, rel_target))
 }
 
 pub(super) fn handle_edit_guard_v2_with_state(
@@ -1457,7 +1768,7 @@ pub(super) fn handle_edit_guard_v2_with_state(
         }
         return deny_with_block(state_root, sid, "SCOPE", "Target path escapes workspace or follows a symlink outside the project root.");
     };
-    apply_doc_code_and_tick_gates(state_root, norm, sid, state, &rel_target, false)
+    apply_doc_code_and_tick_gates(workspace_root, state_root, norm, sid, state, &rel_target, false)
 }
 
 #[allow(dead_code)]
@@ -1908,5 +2219,97 @@ pub(super) fn handle_mcp_guard_v2(
         return RouteOutcome::Decided(HookDecision::allow());
     }
     RouteOutcome::Decided(resolve_mcp_v2_decision(&key, srv_arg, tier, profile))
+}
+
+#[cfg(test)]
+mod guards_worktree_tests {
+    use super::*;
+    use crate::protocol::DecisionKind;
+    use serde_json::json;
+
+    #[test]
+    fn test_per_worker_allowed_files_and_disjoint_check() {
+        let plan = "## P1\n\
+            - [~] **T1.1** W1 — Test: `echo ok`\n  - Chạm: `src/a.rs`\n  - Sinh ra: `src/a_gen.rs`\n\
+            - [~] **T1.2** W2 — Test: `echo ok`\n  - Chạm: `src/b.rs`\n\
+            - [ ] **T1.3** W3 — Test: `echo ok`\n  - Chạm: `src/c.rs`\n";
+        let pw = per_worker_allowed_files(plan);
+        assert_eq!(pw.len(), 2);
+        assert_eq!(pw[0].0, "T1.1");
+        assert_eq!(pw[0].1, vec!["src/a.rs", "src/a_gen.rs"]);
+        assert_eq!(pw[1].0, "T1.2");
+        assert_eq!(pw[1].1, vec!["src/b.rs"]);
+        assert!(are_worker_scopes_disjoint(&pw));
+
+        let overlap = "## P1\n\
+            - [~] **T1.1** W1 — Test: `echo ok`\n  - Chạm: `skills/demo/SKILL.md`\n\
+            - [~] **T1.2** W2 — Test: `echo ok`\n  - Chạm: `plugins/tdq-workflow-agy/skills/demo/SKILL.md`\n";
+        assert!(!are_worker_scopes_disjoint(&per_worker_allowed_files(overlap)));
+
+        let missing_cham = "## P1\n\
+            - [~] **T1.1** W1 — Test: `echo ok`\n  - Chạm: `src/a.rs`\n\
+            - [~] **T1.2** W2 — Test: `echo ok`\n";
+        assert!(!are_worker_scopes_disjoint(&per_worker_allowed_files(missing_cham)));
+    }
+
+    #[test]
+    fn test_external_worktree_passes_workspace_root_allows_disjoint_and_blocks_cross_file() {
+        let tmp = std::env::temp_dir().join(format!("tdq_guard_wt_disjoint_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let state_root = tmp.join("repo");
+        let wt1 = tmp.join("ext/subagent-w1");
+        let wt2 = tmp.join("ext/subagent-w2");
+        fs::create_dir_all(state_root.join("docs/tdq/spec")).unwrap();
+        fs::create_dir_all(state_root.join("docs/tdq/plan")).unwrap();
+        fs::create_dir_all(state_root.join("docs/tdq/.tdq-runtime")).unwrap();
+        fs::create_dir_all(state_root.join(".git/worktrees/w1")).unwrap();
+        fs::create_dir_all(state_root.join(".git/worktrees/w2")).unwrap();
+        fs::create_dir_all(wt1.join("src")).unwrap();
+        fs::create_dir_all(wt2.join("src")).unwrap();
+        let slug = "2026-12-15-0330-wt";
+        fs::write(state_root.join(format!("docs/tdq/spec/{slug}.md")), "# Spec\n").unwrap();
+        let plan_rel = format!("docs/tdq/plan/{slug}.md");
+        fs::write(
+            state_root.join(&plan_rel),
+            "## P1\n\
+             - [~] **T1.1** W1 — Test: `echo ok`\n  - Chạm: `src/a.rs`\n\
+             - [~] **T1.2** W2 — Test: `echo ok`\n  - Chạm: `src/b.rs`\n\
+             - [ ] **T1.3** W3 — Test: `echo ok`\n  - Chạm: `src/c.rs`\n",
+        )
+        .unwrap();
+        fs::write(
+            state_root.join("docs/tdq/state.json"),
+            format!(
+                r#"{{"schema_version":6,"active_request":"{slug}","lane":"full","phase":"implement","work_kind":"build","spec_approved":true,"plan_approved":true,"spec_file":"docs/tdq/spec/{slug}.md","plan_file":"{plan_rel}"}}"#
+            ),
+        )
+        .unwrap();
+        fs::write(wt1.join(".git"), format!("gitdir: {}\n", state_root.join(".git/worktrees/w1").display())).unwrap();
+        fs::write(state_root.join(".git/worktrees/w1/commondir"), "../..\n").unwrap();
+        fs::write(wt2.join(".git"), format!("gitdir: {}\n", state_root.join(".git/worktrees/w2").display())).unwrap();
+        fs::write(state_root.join(".git/worktrees/w2/commondir"), "../..\n").unwrap();
+        crate::storage::register_sessions_role(&state_root, "sid-w1", "tdq-implementer", "T1.1");
+        crate::storage::register_sessions_role(&state_root, "sid-w2", "tdq-implementer", "T1.2");
+
+        let ctx = InvocationContext::new(&state_root);
+        let edit = |ws: &Path, sid: &str, p: PathBuf| {
+            let norm = crate::protocol::HookPayload {
+                tool_name: Some("edit_file".to_string()),
+                tool_input: Some(json!({ "Path": p.to_string_lossy() })),
+                ..Default::default()
+            }
+            .normalize_tool_call();
+            handle_edit_guard_v2_with_state(ws, &state_root, &norm, sid, Some("tdq-implementer"), &ctx)
+        };
+
+        assert!(matches!(edit(&wt1, "sid-w1", wt1.join("src/a.rs")), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow));
+        assert!(matches!(edit(&wt2, "sid-w2", wt2.join("src/b.rs")), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow));
+        // Cross-worker edit & pending task edit MUST deny
+        assert!(matches!(edit(&wt1, "sid-w1", wt1.join("src/b.rs")), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny));
+        assert!(matches!(edit(&wt1, "sid-w1", wt1.join("src/c.rs")), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny));
+        // Main workspace (workspace_root == state_root) STILL blocks Multiple [~]
+        assert!(matches!(edit(&state_root, "sid-main", state_root.join("src/a.rs")), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("Multiple [~]")));
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }
 

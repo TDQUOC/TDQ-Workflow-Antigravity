@@ -95,7 +95,7 @@ fn setup_full_plan_dir(tag: &str, slug: &str, plan_body: &str) -> PathBuf {
     let plan_rel = format!("docs/tdq/plan/{}.md", slug);
     fs::write(tmp.join(&spec_rel), "# Spec\n\n## 1. Scope\nDemo.\n").unwrap();
     fs::write(tmp.join(&plan_rel), plan_body).unwrap();
-    assert_eq!(run_state_cmd(&s_args(&["init", slug, "full"]), &tmp), 0);
+    assert_eq!(run_state_cmd(&s_args(&["init", slug, "full", "--bo-qua-lsp", "unit test"]), &tmp), 0);
     assert_eq!(run_state_cmd(&s_args(&["set", &format!("spec_file={}", spec_rel), "phase=spec"]), &tmp), 0);
     assert_eq!(run_state_cmd(&s_args(&["approve", "spec", "--by", "ok", "--bo-qua-archify", "test"]), &tmp), 0);
     assert_eq!(run_state_cmd(&s_args(&["set", &format!("plan_file={}", plan_rel), "phase=plan"]), &tmp), 0);
@@ -258,7 +258,7 @@ fn test_set_brief_file_disk_check_and_phase_spec_r21_gate() {
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(tmp.join("docs/tdq/brief")).unwrap();
     fs::create_dir_all(tmp.join("docs/tdq/.tdq-runtime")).unwrap();
-    assert_eq!(run_state_cmd(&s_args(&["init", slug, "full"]), &tmp), 0);
+    assert_eq!(run_state_cmd(&s_args(&["init", slug, "full", "--bo-qua-lsp", "unit test"]), &tmp), 0);
 
     // Missing brief file on disk blocked for >= R21_MOC
     let brief_rel = format!("docs/tdq/brief/{}.md", slug);
@@ -448,14 +448,21 @@ fn test_worktree_diff_sha256_report_ledger_gate_catches_1byte_edit_and_ignores_d
     fs::write(tmp.join("src/a.py"), "x = 2\n").unwrap();
     assert_ne!(check_report_ledger_gate(&tmp, &read_json_file(&tmp)), 0);
 
-    // Backward compat: older receipt lacking worktree_diff_sha256 passes when git_head matches, fails when git_head mismatches
+    // SPE-6 fail-closed: receipt lacking worktree_diff_sha256/cone_diff_sha256 in .git MUST be rejected,
+    // and mismatched git_head with updated worktree_diff_sha256 also MUST fail.
     for entry in ledger["entries"].as_array_mut().unwrap() {
         entry["receipt"] = json!({"exit": 0, "output_sha256": "abc123", "git_head": head});
     }
     fs::write(&lpath, serde_json::to_string_pretty(&ledger).unwrap()).unwrap();
+    assert_ne!(check_report_ledger_gate(&tmp, &read_json_file(&tmp)), 0);
+    let wd2 = compute_worktree_diff_sha256(&tmp).unwrap();
+    for entry in ledger["entries"].as_array_mut().unwrap() {
+        entry["receipt"] = json!({"exit": 0, "output_sha256": "abc123", "git_head": head, "worktree_diff_sha256": wd2});
+    }
+    fs::write(&lpath, serde_json::to_string_pretty(&ledger).unwrap()).unwrap();
     assert_eq!(check_report_ledger_gate(&tmp, &read_json_file(&tmp)), 0);
     for entry in ledger["entries"].as_array_mut().unwrap() {
-        entry["receipt"] = json!({"exit": 0, "output_sha256": "abc123", "git_head": "deadbeef"});
+        entry["receipt"] = json!({"exit": 0, "output_sha256": "abc123", "git_head": "deadbeef", "worktree_diff_sha256": wd2});
     }
     fs::write(&lpath, serde_json::to_string_pretty(&ledger).unwrap()).unwrap();
     assert_ne!(check_report_ledger_gate(&tmp, &read_json_file(&tmp)), 0);
@@ -467,7 +474,7 @@ fn test_reopen_spec_pause_clear_back_edge_and_mode_bounce() {
     let tmp = std::env::temp_dir().join(format!("tdq_life_edge_t_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     let slug = "2026-10-12-1000-life";
-    assert_eq!(run_state_cmd(&s_args(&["init", slug, "full"]), &tmp), 0);
+    assert_eq!(run_state_cmd(&s_args(&["init", slug, "full", "--bo-qua-lsp", "unit test"]), &tmp), 0);
     fs::create_dir_all(tmp.join("docs/tdq/brief")).unwrap();
     fs::create_dir_all(tmp.join("docs/tdq/spec")).unwrap();
     fs::create_dir_all(tmp.join("docs/tdq/plan")).unwrap();
@@ -548,5 +555,134 @@ fn test_escalate_inline_fix_mints_ledger_and_breaker_resets_telemetry() {
     assert_eq!(read_json_file(&tmp)["p0_runtime"]["breaker"]["open"], json!(false));
     assert!(!tmp.join("docs/tdq/.tdq-agent-telemetry.jsonl").exists());
     assert!(tmp.join("docs/tdq/.tdq-runtime/telemetry-reset-archive.jsonl").is_file());
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn test_hub_backup_isolated_index_exec_mode_brand_new_and_1file_lech_bac_rollback() {
+    use std::process::Command;
+
+    let tmp = std::env::temp_dir().join(format!("tdq_hub_bkp_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(tmp.join("scripts")).unwrap();
+    fs::create_dir_all(tmp.join("src")).unwrap();
+    fs::write(tmp.join("Cargo.toml"), "[package]\nname=\"demo\"\nversion=\"0.1.0\"\n").unwrap();
+    fs::write(tmp.join("scripts/tdq_verify.py"), "#!/usr/bin/env python3\nprint('orig')\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(tmp.join("scripts/tdq_verify.py"), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    fs::write(tmp.join("src/a.py"), "x = 1\n").unwrap();
+    for g in [
+        ["init", "-b", "main"].as_slice(),
+        ["config", "user.email", "t@t.com"].as_slice(),
+        ["config", "user.name", "t"].as_slice(),
+        ["add", "."].as_slice(),
+        ["commit", "-m", "base"].as_slice(),
+    ] {
+        assert!(Command::new("git").args(g).current_dir(&tmp).output().unwrap().status.success());
+    }
+    let head0 = String::from_utf8_lossy(&Command::new("git").args(["rev-parse", "HEAD"]).current_dir(&tmp).output().unwrap().stdout).trim().to_string();
+
+    let slug = "2026-12-15-1000-bkp";
+    assert_eq!(run_state_cmd(&s_args(&["init", slug, "full", "--bo-qua-lsp", "unit test"]), &tmp), 0);
+    fs::create_dir_all(tmp.join("docs/tdq/plan")).unwrap();
+    let plan_rel = format!("docs/tdq/plan/{slug}.md");
+    fs::write(
+        tmp.join(&plan_rel),
+        "- [x] **T1.1** A — Test: `echo ok`\n  - Req: M1\n  - Chạm: `src/a.py`\n  - Dự phòng: `echo fb`\n\n## DoD\n- [ ] Q1 Global — `echo q1`\n",
+    ).unwrap();
+    let psha = crate::storage::canonical_plan_sha256(&tmp.join(&plan_rel)).unwrap();
+    let (lpath, _csha) = crate::storage::mint_spec_ledger(&tmp, slug, &plan_rel, &psha).unwrap();
+    let mut ledger: crate::storage::SpecLedger = serde_json::from_str(&fs::read_to_string(&lpath).unwrap()).unwrap();
+    for e in &mut ledger.entries {
+        e.receipt = Some(json!({"exit": 0, "output_sha256": "abc"}));
+    }
+    fs::write(&lpath, serde_json::to_string_pretty(&ledger).unwrap()).unwrap();
+
+    // Extended lech add (--ledger-id, --waiver-kind) + reject invalid secret/missing on hub-backup
+    assert_eq!(run_state_cmd(&s_args(&["lech", "add", "--kind", "metric", "--q", "Q3", "--nguong", "1", "--do", "2", "--chon", "1.5", "--ly-do", "ok", "--ledger-id", "M1", "--waiver-kind", "threshold_delta"]), &tmp), 0);
+    assert_eq!(read_json_file(&tmp)["lech_spec"][0]["waiver_kind"], json!("threshold_delta"));
+    assert_eq!(read_json_file(&tmp)["lech_spec"][0]["ledger_entry_id"], json!("M1"));
+    assert_ne!(run_state_cmd(&s_args(&["lech", "hub-backup", "--file", ".env", "--reason", "bad"]), &tmp), 0);
+
+    // Dirty unrelated file + staged index change stay 100% preserved across hub-backup & lech bac
+    fs::write(tmp.join("src/a.py"), "x = 2 # keep me\n").unwrap();
+    fs::write(tmp.join("src/staged.py"), "s = 1\n").unwrap();
+    assert!(Command::new("git").args(["add", "src/staged.py"]).current_dir(&tmp).output().unwrap().status.success());
+
+    // Backup tracked executable hub + idempotency
+    assert_eq!(run_state_cmd(&s_args(&["lech", "hub-backup", "--file", "scripts/tdq_verify.py", "--reason", "qc fix"]), &tmp), 0);
+    let st_after = read_json_file(&tmp);
+    let hub_item = st_after["lech_spec"].as_array().unwrap().last().unwrap().clone();
+    let hub_id = hub_item["id"].as_i64().unwrap();
+    assert_eq!(hub_item["kind"], json!("hub_scope"));
+    assert_eq!(hub_item["existed_at_backup"], json!(true));
+    assert_eq!(hub_item["pre_edit_mode"], json!("100755"));
+    assert_eq!(run_state_cmd(&s_args(&["lech", "hub-backup", "--file", "scripts/tdq_verify.py", "--reason", "dup"]), &tmp), 0);
+    assert_eq!(read_json_file(&tmp)["lech_spec"].as_array().unwrap().len(), 2);
+
+    // Backup brand-new nonexistent Hub file
+    assert_eq!(run_state_cmd(&s_args(&["lech", "hub-backup", "--file", "bin/tdq-dispatch-new", "--reason", "new hub"]), &tmp), 0);
+    let st_new = read_json_file(&tmp);
+    let new_item = st_new["lech_spec"].as_array().unwrap().last().unwrap().clone();
+    let new_id = new_item["id"].as_i64().unwrap();
+    assert_eq!(new_item["existed_at_backup"], json!(false));
+    assert!(new_item["pre_edit_blob_sha"].is_null());
+
+    // Simulate edits, shift phase=qc, run lech bac on both -> restores 1 file, wipes ALL receipts on Hub, demotes qc->implement, keeps dirty/staged/HEAD!
+    fs::write(tmp.join("scripts/tdq_verify.py"), "tampered\n").unwrap();
+    fs::create_dir_all(tmp.join("bin")).unwrap();
+    fs::write(tmp.join("bin/tdq-dispatch-new"), "binary").unwrap();
+    let mut s_qc = read_json_file(&tmp);
+    s_qc["phase"] = json!("qc");
+    fs::write(tmp.join("docs/tdq/state.json"), serde_json::to_string_pretty(&s_qc).unwrap()).unwrap();
+
+    assert_eq!(run_state_cmd(&s_args(&["lech", "bac", &hub_id.to_string(), "--by", "revert hub"]), &tmp), 0);
+    assert!(fs::read_to_string(tmp.join("scripts/tdq_verify.py")).unwrap().contains("print('orig')"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_ne!(fs::metadata(tmp.join("scripts/tdq_verify.py")).unwrap().permissions().mode() & 0o111, 0);
+    }
+    let st_demoted = read_json_file(&tmp);
+    assert_eq!(st_demoted["phase"], json!("implement"));
+    assert_eq!(st_demoted["phase_history"].as_array().unwrap().last().unwrap()["phase"], json!("implement"));
+    let lg_after: crate::storage::SpecLedger = serde_json::from_str(&fs::read_to_string(&lpath).unwrap()).unwrap();
+    assert!(lg_after.entries.iter().all(|e| e.receipt.is_none() && e.fallback_receipt.is_none()));
+
+    // Non-Hub glob invalidation wipes matching glob entries (src/**) while sparing unrelated (other/**)
+    let mut lg_glob = lg_after;
+    lg_glob.entries.push(crate::storage::SpecLedgerEntry {
+        id: "M2".into(), kind: "M".into(), owner_task: "T1.2".into(),
+        allowed_files: vec!["src/**".into()], test_cmd: "echo 2".into(), cmd_sha256: "b".into(),
+        receipt: Some(json!({"exit": 0})), touches_hub: false, related_tests: vec![],
+        fallback_cmd: None, fallback_cmd_sha256: None, fallback_receipt: Some(json!({"exit": 0})),
+    });
+    lg_glob.entries.push(crate::storage::SpecLedgerEntry {
+        id: "M3".into(), kind: "M".into(), owner_task: "T1.3".into(),
+        allowed_files: vec!["other/**".into()], test_cmd: "echo 3".into(), cmd_sha256: "c".into(),
+        receipt: Some(json!({"exit": 0})), touches_hub: false, related_tests: vec![],
+        fallback_cmd: None, fallback_cmd_sha256: None, fallback_receipt: None,
+    });
+    crate::storage::write_spec_ledger_atomic(&lpath, &lg_glob).unwrap();
+    lifecycle::invalidate_ledger_on_lech_bac(&tmp, Some(slug), "src/sub/deep.py");
+    let lg_glob_after: crate::storage::SpecLedger = serde_json::from_str(&fs::read_to_string(&lpath).unwrap()).unwrap();
+    assert!(lg_glob_after.entries.iter().find(|e| e.id == "M2").unwrap().receipt.is_none());
+    assert!(lg_glob_after.entries.iter().find(|e| e.id == "M2").unwrap().fallback_receipt.is_none());
+    assert!(lg_glob_after.entries.iter().find(|e| e.id == "M3").unwrap().receipt.is_some());
+
+    // Rollback brand-new Hub file removes file + is idempotent when called cleanly / already absent
+    assert_eq!(run_state_cmd(&s_args(&["lech", "bac", &new_id.to_string(), "--by", "remove new"]), &tmp), 0);
+    assert!(!tmp.join("bin/tdq-dispatch-new").exists());
+    assert_eq!(run_state_cmd(&s_args(&["lech", "bac", &new_id.to_string(), "--by", "idempotent unlink"]), &tmp), 0);
+    assert_eq!(fs::read_to_string(tmp.join("src/a.py")).unwrap(), "x = 2 # keep me\n");
+    let head1 = String::from_utf8_lossy(&Command::new("git").args(["rev-parse", "HEAD"]).current_dir(&tmp).output().unwrap().stdout).trim().to_string();
+    assert_eq!(head0, head1);
+    let out_diff = Command::new("git").args(["diff", "--cached", "--name-only"]).current_dir(&tmp).output().unwrap();
+    let staged = String::from_utf8_lossy(&out_diff.stdout);
+    assert!(staged.contains("src/staged.py"));
+
     let _ = fs::remove_dir_all(&tmp);
 }

@@ -5,18 +5,18 @@ from pathlib import Path
 
 from .common_utils import EXCLUDED_SCRIPTS, make_rule_markdown, write_utf8
 
-PLUGIN_VERSION = "2.8.1"
+PLUGIN_VERSION = "2.9.0"
 
 
 def generate_plugin_json(plugin_root: Path) -> None:
-    """Write Antigravity-native plugin.json at plugin root (AGY-Native v2.8.1)."""
+    """Write Antigravity-native plugin.json at plugin root (AGY-Native v2.9.0)."""
     payload = {
         "name": "tdq-workflow-agy",
         "displayName": "TDQ Workflow (Antigravity)",
         "version": PLUGIN_VERSION,
         "repository": "https://github.com/TDQUOC/TDQ-Workflow-Antigravity",
         "description": (
-            "AGY-Native v2.8.1 engineering workflow for Google Antigravity: zero-ceremony Fast Path, "
+            "AGY-Native v2.9.0 engineering workflow for Google Antigravity: zero-ceremony Fast Path, "
             "Pure-Markdown Interview, TDQ SDD 2.0 (Constitution, EARS, Spec Ledger, Living Specs), "
             "5-layer anti-hang, O(1) Rust RTK/memory/hooks, OS sandbox, LSP-first search, and Archify deliverables."
         ),
@@ -66,11 +66,12 @@ def _default_dispatch_bin() -> str:
     return "bin\\tdq-dispatch.exe" if os.name == "nt" else "./bin/tdq-dispatch"
 
 
-def _hook_cmd(bin_cmd: str, event_args: str) -> dict[str, str]:
-    """Return direct Rust dispatch command entry for Antigravity hooks.json."""
+def _hook_cmd(bin_cmd: str, event_args: str, timeout: int = 10) -> dict[str, object]:
+    """Return direct Rust dispatch command entry with timeout for Antigravity hooks.json."""
     return {
         "type": "command",
         "command": f"{bin_cmd} --event {event_args}",
+        "timeout": timeout,
     }
 
 
@@ -94,18 +95,18 @@ def generate_hooks_json(plugin_root: Path, bin_cmd: str | None = None) -> None:
     spec = {
         "tdq-session-start": {
             "enabled": True,
-            "SessionStart": [_hook_cmd(resolved_bin, "SessionStart --silent-on-idle")],
+            "SessionStart": [_hook_cmd(resolved_bin, "SessionStart --silent-on-idle", 10)],
         },
         "tdq-pre-tool-guards": {
             "enabled": True,
             "PreToolUse": [
-                {"matcher": matcher, "hooks": [_hook_cmd(resolved_bin, event_args)]}
+                {"matcher": matcher, "hooks": [_hook_cmd(resolved_bin, event_args, 10)]}
                 for matcher, event_args in pre_tool_entries
             ],
         },
         "tdq-stop-deep-only": {
             "enabled": True,
-            "Stop": [_hook_cmd(resolved_bin, "Stop --deep-only")],
+            "Stop": [_hook_cmd(resolved_bin, "Stop --deep-only", 15)],
         },
     }
     write_utf8(plugin_root / "hooks.json", json.dumps(spec, indent=2, ensure_ascii=False) + "\n")
@@ -143,7 +144,7 @@ def generate_mcp_config(plugin_root: Path) -> None:
     write_utf8(plugin_root / "mcp_config.json", json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
 
 
-_AGENTS_MD_V2 = """# TDQ-JARVIS — AGY v2.8.1
+_AGENTS_MD_V2 = """# TDQ-JARVIS — AGY v2.9.0
 
 > Soul: **chất lượng > runtime > context cost** <!-- i18n-allow --> · Ref: `skills/tdq-deep/references/soul.md`
 

@@ -545,6 +545,97 @@ pub(super) fn create_ntfs_junctions(_project: &Path, _wt_dir: &Path) -> Vec<Stri
     Vec::new()
 }
 
+fn find_sccache_exe(path_override: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    let exe = if cfg!(windows) { "sccache.exe" } else { "sccache" };
+    let path_var = path_override.map(|p| p.to_os_string()).or_else(|| env::var_os("PATH"))?;
+    for dir in env::split_paths(&path_var) {
+        let cand = dir.join(exe);
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    None
+}
+
+fn push_abs_basedir(dirs: &mut Vec<PathBuf>, p: &Path) {
+    let abs = if p.is_absolute() {
+        p.to_path_buf()
+    } else if let Ok(cwd) = env::current_dir() {
+        cwd.join(p)
+    } else {
+        return;
+    };
+    if !dirs.contains(&abs) {
+        dirs.push(abs.clone());
+    }
+    let canon = canon_or_abs(&abs);
+    if !dirs.contains(&canon) {
+        dirs.push(canon);
+    }
+}
+
+pub(super) fn build_sccache_basedirs(project: &Path, worktree_dir: &Path, existing: Option<&str>) -> String {
+    let mut dirs = Vec::new();
+    push_abs_basedir(&mut dirs, project);
+    push_abs_basedir(&mut dirs, worktree_dir);
+    if let Some(raw) = existing {
+        for p in env::split_paths(raw) {
+            if p.is_absolute() && !dirs.contains(&p) {
+                dirs.push(p);
+            }
+        }
+    }
+    env::join_paths(&dirs)
+        .map(|os| os.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| {
+            let sep = if cfg!(windows) { ";" } else { ":" };
+            dirs.iter().map(|d| d.to_string_lossy().into_owned()).collect::<Vec<_>>().join(sep)
+        })
+}
+
+pub(super) fn worktree_build_env_with(
+    project: &Path,
+    worktree_dir: &Path,
+    path_override: Option<&std::ffi::OsStr>,
+    existing_basedirs: Option<&str>,
+    sandbox_no_sccache_dir: bool,
+) -> (BTreeMap<String, String>, bool) {
+    let mut out = BTreeMap::new();
+    let per_slot_target = canon_or_abs(worktree_dir).join("target");
+    out.insert("CARGO_TARGET_DIR".to_string(), per_slot_target.to_string_lossy().into_owned());
+    let has_sccache = find_sccache_exe(path_override).is_some();
+    if has_sccache && !sandbox_no_sccache_dir {
+        out.insert("RUSTC_WRAPPER".to_string(), "sccache".to_string());
+        out.insert("SCCACHE_NO_DAEMON".to_string(), "1".to_string());
+        out.insert("SCCACHE_BASEDIRS".to_string(), build_sccache_basedirs(project, worktree_dir, existing_basedirs));
+        return (out, true);
+    }
+    (out, false)
+}
+
+pub(super) fn apply_worktree_build_env(cmd: &mut Command, project: &Path, worktree_dir: &Path) {
+    let sandbox_active = env::var("TDQ_VERIFY_SANDBOX")
+        .ok()
+        .or_else(|| env::var("TDQ_SANDBOX").ok())
+        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "auto"));
+    let scc_dir_empty = env::var_os("SCCACHE_DIR").is_none_or(|v| v.is_empty());
+    let existing_bd = env::var("SCCACHE_BASEDIRS").ok();
+    let (vars, scc_on) = worktree_build_env_with(
+        project,
+        worktree_dir,
+        None,
+        existing_bd.as_deref(),
+        sandbox_active && scc_dir_empty,
+    );
+    for (k, v) in vars {
+        cmd.env(k, v);
+    }
+    if !scc_on {
+        cmd.env_remove("RUSTC_WRAPPER");
+        log_team("sccache unavailable or sandboxed without SCCACHE_DIR; omitted RUSTC_WRAPPER");
+    }
+}
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct PoolSlot {
     pub(super) slot_id: String,
@@ -688,7 +779,9 @@ pub(super) fn acquire_pool_worktree(project: &Path, slug: &str, ma: &str, nhanh:
 pub(super) fn print_open_summary(project: &Path, task_arg: &str, nhanh: &str, duong: &Path, rec: &Value, tich_hop: &str) {
     let duong_s = duong.to_string_lossy();
     let junctions = create_ntfs_junctions(project, duong);
-    log_team(&format!("mo {} → branch {} · worktree {}", task_arg, nhanh, duong_s));
+    let (build_vars, scc_on) = worktree_build_env_with(project, duong, None, None, false);
+    let tgt = build_vars.get("CARGO_TARGET_DIR").map(String::as_str).unwrap_or("");
+    log_team(&format!("mo {} → branch {} · worktree {} · target {} · sccache={}", task_arg, nhanh, duong_s, tgt, if scc_on { "on" } else { "off" }));
     println!("{}: branch {}", task_arg, nhanh);
     println!("  worktree: {}", duong_s);
     if !junctions.is_empty() {
@@ -931,7 +1024,7 @@ pub(super) fn run_task_test(project: &Path, slug: &str, ma: &str, nhanh: &str) -
     };
     let cmd_str = normalize_test_cmd(&raw_cmd);
     let duong = active_worktree_dir(project, slug, ma)?;
-    let out = exec_shell_cmd(&cmd_str, &duong)?;
+    let out = exec_shell_cmd_for(&cmd_str, &duong, project)?;
     let code = out.status.code().unwrap_or(1);
     if code != 0 {
         let mut combined = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -945,11 +1038,12 @@ pub(super) fn run_task_test(project: &Path, slug: &str, ma: &str, nhanh: &str) -
     Ok((None, Some(cmd_str)))
 }
 
-pub(super) fn exec_shell_cmd(cmd_str: &str, cwd: &Path) -> Result<std::process::Output, String> {
+pub(super) fn exec_shell_cmd_for(cmd_str: &str, cwd: &Path, project: &Path) -> Result<std::process::Output, String> {
     #[cfg(windows)]
     let mut cmd = {
         let mut c = Command::new("cmd");
-        c.arg("/S")
+        c.arg("/D")
+            .arg("/S")
             .arg("/C")
             .raw_arg(format!("\"{}\"", cmd_str))
             .creation_flags(CREATE_NO_WINDOW);
@@ -961,7 +1055,13 @@ pub(super) fn exec_shell_cmd(cmd_str: &str, cwd: &Path) -> Result<std::process::
         c.args(["-c", cmd_str]);
         c
     };
+    apply_worktree_build_env(&mut cmd, project, cwd);
     cmd.current_dir(cwd).output().map_err(|e| format!("failed to run test command: {}", e))
+}
+
+#[allow(dead_code)]
+pub(super) fn exec_shell_cmd(cmd_str: &str, cwd: &Path) -> Result<std::process::Output, String> {
+    exec_shell_cmd_for(cmd_str, cwd, cwd)
 }
 
 pub(super) fn record_check_cache_on_pass(
@@ -1343,13 +1443,24 @@ pub(super) fn clean_idle_pool_slots(project: &Path, slug: &str, removed: &mut us
         .into_iter()
         .filter_map(|r| r.duong_dan.map(|p| canon_or_abs(Path::new(&p))))
         .collect();
+    let pool_path = pool_json_path(project);
+    let in_use_paths: HashSet<PathBuf> = if pool_path.is_file() {
+        read_pool_unlocked(&pool_path)?
+            .slots
+            .into_iter()
+            .filter(|s| s.status == "in_use")
+            .map(|s| canon_or_abs(Path::new(&s.path)))
+            .collect()
+    } else {
+        HashSet::new()
+    };
     let Ok(all_wt) = list_git_worktrees(project) else {
         return Ok(());
     };
     for w in all_wt {
         let p = Path::new(&w.duong_dan);
         let rp = canon_or_abs(p);
-        if rp == pool_canon || !rp.starts_with(&pool_canon) || open_paths.contains(&rp) {
+        if rp == pool_canon || !rp.starts_with(&pool_canon) || open_paths.contains(&rp) || in_use_paths.contains(&rp) {
             continue;
         }
         let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
@@ -1365,7 +1476,22 @@ pub(super) fn clean_idle_pool_slots(project: &Path, slug: &str, removed: &mut us
     Ok(())
 }
 
+fn reclaim_pool_on_clean(project: &Path, slug: &str) -> Result<(), String> {
+    let mut removed = 0usize;
+    let mut kept = Vec::new();
+    clean_idle_pool_slots(project, slug, &mut removed, &mut kept)?;
+    run_git_raw(project, &["worktree", "prune"], true)?;
+    reconcile_pool_after_clean(project)?;
+    print_suggestions(&kept)?;
+    Ok(())
+}
+
+#[allow(dead_code)]
 pub(super) fn cmd_clean(project: &Path, task_opt: Option<&str>) -> Result<i32, String> {
+    cmd_clean_with(project, task_opt, false)
+}
+
+pub(super) fn cmd_clean_with(project: &Path, task_opt: Option<&str>, reuse: bool) -> Result<i32, String> {
     if let Some(t) = task_opt {
         reject_forbidden_name(t)?;
     }
@@ -1373,29 +1499,41 @@ pub(super) fn cmd_clean(project: &Path, task_opt: Option<&str>) -> Result<i32, S
     if !is_git_repo(project) {
         return Err("This directory is not a git repo.".to_string());
     }
-    if let Some(task) = task_opt {
-        let duong = active_worktree_dir(project, &slug, task)?;
-        let nhanh = branch_name_for_task(&slug, task)?;
-        let tich_hop = integration_branch(project, &slug)?;
-        if !duong.is_dir() {
-            close_row(project, &slug, task, "bien-mat")?;
-            remove_pool_slot_by_path(project, &duong)?;
-            write_md(project)?;
-            println!("Worktree for {} already cleaned.", task);
-            log_team(&format!("clean {} → already cleaned", task));
-            return Ok(0);
-        }
-        let chan = try_clean_worktree(project, &slug, task, &nhanh, &duong, &tich_hop)?;
-        write_md(project)?;
-        if let Some(item) = chan {
-            print_suggestions(&[item])?;
-            return Ok(1);
-        }
+    let Some(task) = task_opt else {
+        return clean_all_slug_worktrees(project, &slug);
+    };
+    let duong = active_worktree_dir(project, &slug, task)?;
+    let nhanh = branch_name_for_task(&slug, task)?;
+    let tich_hop = integration_branch(project, &slug)?;
+    if !duong.is_dir() {
+        close_row(project, &slug, task, "bien-mat")?;
         remove_pool_slot_by_path(project, &duong)?;
-        println!("Removed worktree of {}, pruned.", task);
+        if reuse {
+            reclaim_pool_on_clean(project, &slug)?;
+        }
+        write_md(project)?;
+        println!("Worktree for {} already cleaned.", task);
+        log_team(&format!("clean {} → already cleaned", task));
         return Ok(0);
     }
-    clean_all_slug_worktrees(project, &slug)
+    let chan = try_clean_worktree(project, &slug, task, &nhanh, &duong, &tich_hop)?;
+    if is_pooled_path(project, &duong) {
+        if chan.is_none() {
+            remove_pool_slot_by_path(project, &duong)?;
+        } else {
+            mark_pool_slot_status(project, &duong, "quarantined", &slug, task, &nhanh)?;
+        }
+    }
+    if reuse {
+        reclaim_pool_on_clean(project, &slug)?;
+    }
+    write_md(project)?;
+    if let Some(item) = chan {
+        print_suggestions(&[item])?;
+        return Ok(1);
+    }
+    println!("Removed worktree of {}, pruned.", task);
+    Ok(0)
 }
 
 pub(super) fn clean_all_slug_worktrees(project: &Path, slug: &str) -> Result<i32, String> {
@@ -1418,9 +1556,61 @@ pub(super) fn clean_all_slug_worktrees(project: &Path, slug: &str) -> Result<i32
     clean_idle_pool_slots(project, slug, &mut removed, &mut kept)?;
     run_git_raw(project, &["worktree", "prune"], true)?;
     reconcile_pool_after_clean(project)?;
+    write_md(project)?;
     log_team(&format!("clean → removed {} worktree(s), kept {}", removed, kept.len()));
     println!("Removed {} worktree(s) of {}, pruned.", removed, slug);
     print_suggestions(&kept)?;
     Ok(0)
+}
+
+#[cfg(test)]
+mod worktree_build_env_tests {
+    use super::*;
+
+    #[test]
+    fn test_worktree_build_env_per_slot_target_and_sccache_fallback() {
+        let tmp = env::temp_dir().join(format!("tdq_wt_env_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let proj = tmp.join("repo");
+        let wt1 = tmp.join("wt_slot_1");
+        let wt2 = tmp.join("wt_slot_2");
+        let fake_bin = tmp.join("fake_bin");
+        let empty_bin = tmp.join("empty_bin");
+        for d in [&proj, &wt1, &wt2, &fake_bin, &empty_bin] {
+            fs::create_dir_all(d).unwrap();
+        }
+        let exe_name = if cfg!(windows) { "sccache.exe" } else { "sccache" };
+        let fake_scc = fake_bin.join(exe_name);
+        fs::write(&fake_scc, "#!/bin/sh\nexit 0\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&fake_scc, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let path_with_scc = env::join_paths([&fake_bin]).unwrap();
+        let path_without_scc = env::join_paths([&empty_bin]).unwrap();
+
+        let (e1, on1) = worktree_build_env_with(&proj, &wt1, Some(&path_with_scc), None, false);
+        let (e2, on2) = worktree_build_env_with(&proj, &wt2, Some(&path_with_scc), None, false);
+        assert!(on1 && on2);
+        assert_ne!(e1["CARGO_TARGET_DIR"], e2["CARGO_TARGET_DIR"]);
+        assert_eq!(e1["CARGO_TARGET_DIR"], canon_or_abs(&wt1).join("target").to_string_lossy().as_ref());
+        assert_eq!(e2["CARGO_TARGET_DIR"], canon_or_abs(&wt2).join("target").to_string_lossy().as_ref());
+        assert_eq!(e1["RUSTC_WRAPPER"], "sccache");
+        assert_eq!(e1["SCCACHE_NO_DAEMON"], "1");
+        assert!(e1["SCCACHE_BASEDIRS"].contains(&canon_or_abs(&proj).to_string_lossy().into_owned()));
+        assert!(e1["SCCACHE_BASEDIRS"].contains(&canon_or_abs(&wt1).to_string_lossy().into_owned()));
+
+        let (e_off, on_off) = worktree_build_env_with(&proj, &wt1, Some(&path_without_scc), None, false);
+        assert!(!on_off);
+        assert!(!e_off.contains_key("RUSTC_WRAPPER"));
+        assert!(!e_off.contains_key("SCCACHE_NO_DAEMON"));
+
+        let (e_sb_nodir, on_sb) = worktree_build_env_with(&proj, &wt1, Some(&path_with_scc), None, true);
+        assert!(!on_sb);
+        assert!(!e_sb_nodir.contains_key("RUSTC_WRAPPER"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }
 

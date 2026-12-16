@@ -126,22 +126,15 @@ fn resolve_linked_git_common_parent(workspace_root: &Path) -> Option<PathBuf> {
 
 /// Resolve root directory holding `docs/tdq/` (handling linked Swarm `branch` worktrees).
 pub(crate) fn resolve_state_root(workspace_root: &Path) -> PathBuf {
+    let env_dir = std::env::var("TDQ_PROJECT_DIR").ok();
+    resolve_state_root_with_env(workspace_root, env_dir.as_deref())
+}
+
+pub(crate) fn resolve_state_root_with_env(workspace_root: &Path, env_dir: Option<&str>) -> PathBuf {
     let has_local_state = workspace_root.join("docs").join("tdq").join("state.json").is_file();
     let is_linked_git_file = workspace_root.join(".git").is_file();
     if has_local_state && !is_linked_git_file {
         return workspace_root.to_path_buf();
-    }
-    if let Ok(env_dir) = std::env::var("TDQ_PROJECT_DIR") {
-        let trimmed = env_dir.trim();
-        if !trimmed.is_empty() {
-            let p = PathBuf::from(trimmed);
-            if p != workspace_root
-                && (p.join("docs").join("tdq").join("state.json").is_file()
-                    || (!has_local_state && p.is_dir()))
-            {
-                return p;
-            }
-        }
     }
     if is_linked_git_file {
         if let Some(root) = resolve_linked_git_common_parent(workspace_root) {
@@ -149,6 +142,18 @@ pub(crate) fn resolve_state_root(workspace_root: &Path) -> PathBuf {
                 || (!has_local_state && root.join("docs").join("tdq").is_dir())
             {
                 return root;
+            }
+        }
+    }
+    if let Some(raw_env) = env_dir {
+        let trimmed = raw_env.trim();
+        if !trimmed.is_empty() {
+            let p = PathBuf::from(trimmed);
+            if p != workspace_root
+                && (p.join("docs").join("tdq").join("state.json").is_file()
+                    || (!has_local_state && p.is_dir()))
+            {
+                return p;
             }
         }
     }
@@ -446,6 +451,12 @@ pub(super) fn is_protected_state_norm(norm_low: &str) -> bool {
         || norm_low.ends_with("/docs/tdq/.tdq-runtime")
         || norm_low.starts_with("docs/tdq/.tdq-runtime/")
         || norm_low.contains("/docs/tdq/.tdq-runtime/")
+        || norm_low == ".git"
+        || norm_low.starts_with(".git/")
+        || norm_low.ends_with("/.git")
+        || norm_low.contains("/.git/")
+        || crate::storage::is_scope_warnings_rel(norm_low)
+        || (norm_low.contains("/docs/tdq/artifacts/") && norm_low.ends_with("/scope-warnings.jsonl"))
 }
 
 pub(super) fn is_state_target_in_ws_or_state(

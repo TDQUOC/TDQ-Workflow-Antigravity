@@ -70,6 +70,7 @@ fn test_v2_ask_force_ask_json_and_profile_resolution() {
 
 #[test]
 fn test_v2_edit_guard_idle_protected_and_deep_checks() {
+    let _lock = TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let tmp = std::env::temp_dir().join(format!("tdq_v2_edit_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(tmp.join("docs/tdq")).unwrap();
@@ -2085,12 +2086,12 @@ fn test_worktree_rel_in_docs_and_selective_rtk_skip() {
         RouteOutcome::DelegatePython => panic!("worktree docs write should stay allow in Rust"),
     }
 
-    // Selective RTK skip: PowerShell aliases & short git subcommands skipped; diff/pytest rewritten
-    for skipped in ["git status", "git branch -a", "git add .", "git -C repo commit -m x", "ls", "dir", "gci", "sls foo a.py"] {
+    // Selective RTK skip: PowerShell aliases, short git subcommands & test runners skipped; diff/log rewritten
+    for skipped in ["git status", "git branch -a", "git add .", "git -C repo commit -m x", "ls", "dir", "gci", "sls foo a.py", "pytest tests/ -q", "cargo test --quiet"] {
         let parsed = ParsedCommand::parse(skipped);
         assert!(should_skip_rtk_rewrite(skipped, None, &parsed), "expected RTK skip for `{}`", skipped);
     }
-    for kept in ["git diff HEAD~1", "git log -n 5", "pytest tests/ -q", "cargo test --quiet"] {
+    for kept in ["git diff HEAD~1", "git log -n 5"] {
         let parsed = ParsedCommand::parse(kept);
         assert!(!should_skip_rtk_rewrite(kept, None, &parsed), "expected RTK rewrite for `{}`", kept);
     }
@@ -2594,12 +2595,12 @@ fn run_mcp_v2(
 fn create_escape_link(link: &Path, target: &Path) -> bool {
     #[cfg(windows)]
     {
-        Command::new("cmd")
+        std::process::Command::new("cmd")
             .args(["/c", "mklink", "/J"])
             .arg(link)
             .arg(target)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .status()
             .is_ok_and(|s| s.success())
     }
@@ -3441,10 +3442,15 @@ fn test_t21_reviewer_readonly_explorer_redir_branch_state_brain_share_and_open_r
         RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
     ));
     {
-        let _dir_g = EnvVarGuard::set("TDQ_PROJECT_DIR", &tmp);
         let wt_env = wt.join("env_wt");
         fs::create_dir_all(&wt_env).unwrap();
-        assert_eq!(resolve_state_root(&wt_env), tmp);
+        assert_eq!(
+            crate::events::pre_tool_use::swarm_scope::resolve_state_root_with_env(
+                &wt_env,
+                Some(&tmp.to_string_lossy()),
+            ),
+            tmp
+        );
     }
 
     // 4. workspace:"share" allowed ONLY with valid external packet path
@@ -3530,4 +3536,372 @@ fn test_t21_reviewer_readonly_explorer_redir_branch_state_brain_share_and_open_r
     let _ = fs::remove_dir_all(&tmp);
     let _ = fs::remove_dir_all(&wt);
     let _ = fs::remove_dir_all(&ext);
+}
+
+#[test]
+fn test_qc1_unresolved_external_worktree_fails_closed_without_union_or_env_bypass() {
+    let _lock = TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let base = std::env::temp_dir().join(format!("tdq_qc1_iso_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    let wt = base.join("mystery_slot");
+    fs::create_dir_all(repo.join("docs/tdq/plan")).unwrap();
+    fs::create_dir_all(&wt).unwrap();
+    let slug = "2026-12-15-0330-qc1iso";
+    let plan_rel = format!("docs/tdq/plan/{slug}.md");
+    fs::write(
+        repo.join(&plan_rel),
+        "- [~] **T1.1** W1 — Test: `echo 1`\n  - Req: M1\n  - Chạm: `src/a.rs`\n\
+         - [~] **T1.2** W2 — Test: `echo 2`\n  - Req: M2\n  - Chạm: `src/b.rs`\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("docs/tdq/state.json"),
+        format!(
+            r#"{{"schema_version":6,"active_request":"{slug}","lane":"full","phase":"implement","work_kind":"build","spec_approved":true,"plan_approved":true,"implement_mode":"subagent","plan_file":"{plan_rel}"}}"#
+        ),
+    )
+    .unwrap();
+    for g in [
+        ["init", "-b", "main"].as_slice(),
+        ["config", "user.name", "t"].as_slice(),
+        ["config", "user.email", "t@t"].as_slice(),
+        ["add", "."].as_slice(),
+        ["commit", "-m", "base"].as_slice(),
+    ] {
+        assert!(std::process::Command::new("git").args(g).current_dir(&repo).output().unwrap().status.success());
+    }
+    let wt_s = wt.to_string_lossy().to_string();
+    assert!(std::process::Command::new("git")
+        .args(["worktree", "add", &wt_s, "-b", "wt-mystery"])
+        .current_dir(&repo)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let opts = v2_policy::PreToolUseOptions { edit_guard: true, ..Default::default() };
+    let _task_g = EnvVarGuard::set("TDQ_TASK_ID", "T1.1");
+    for target in ["src/a.rs", "src/b.rs"] {
+        let p = HookPayload {
+            conversation_id: Some("unknown-worker".to_string()),
+            tool_name: Some("edit_file".to_string()),
+            tool_input: Some(json!({ "Path": wt.join(target).to_string_lossy() })),
+            ..Default::default()
+        };
+        assert!(
+            matches!(
+                handle_pre_tool_use_with_options(&p, &wt, HostKind::Agy, opts),
+                RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+            ),
+            "unresolved worktree must fail closed on {target}"
+        );
+    }
+
+    // Forged .git branch / dirname ("T1.1") under strict_sdd2 without sessions/worktrees registration must also fail closed!
+    let forged = base.join("T1.1");
+    let forged_s = forged.to_string_lossy().to_string();
+    assert!(std::process::Command::new("git")
+        .args(["worktree", "add", &forged_s, "-b", "feat/T1.1"])
+        .current_dir(&repo)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let p_forged = HookPayload {
+        conversation_id: Some("rogue-sid".to_string()),
+        tool_name: Some("edit_file".to_string()),
+        tool_input: Some(json!({ "Path": forged.join("src/a.rs").to_string_lossy() })),
+        ..Default::default()
+    };
+    assert!(matches!(
+        handle_pre_tool_use_with_options(&p_forged, &forged, HostKind::Agy, opts),
+        RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+    ));
+
+    // Real linked git worktree .git common-dir takes precedence over spoofed TDQ_PROJECT_DIR!
+    let spoof = base.join("spoof_repo");
+    fs::create_dir_all(spoof.join("docs/tdq")).unwrap();
+    fs::write(spoof.join("docs/tdq/state.json"), "{}").unwrap();
+    assert_eq!(
+        canonical_or_ancestor(
+            &crate::events::pre_tool_use::swarm_scope::resolve_state_root_with_env(
+                &wt,
+                Some(&spoof.to_string_lossy()),
+            )
+        ),
+        canonical_or_ancestor(&repo)
+    );
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn test_2lane_scope_warnings_hub_gate_and_progress_pulse() {
+    let base = std::env::temp_dir().join(format!("tdq_t12_2lane_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    fs::create_dir_all(base.join("src")).unwrap();
+    fs::create_dir_all(base.join("tests")).unwrap();
+    fs::create_dir_all(base.join("hooks/rust/tdq-dispatch/src")).unwrap();
+    fs::create_dir_all(base.join("docs/tdq/plan")).unwrap();
+    fs::create_dir_all(base.join("docs/tdq/spec")).unwrap();
+    fs::create_dir_all(base.join("docs/tdq/artifacts/2026-12-15-9998-t12")).unwrap();
+    let slug = "2026-12-15-9998-t12";
+    let plan_rel = format!("docs/tdq/plan/{slug}.md");
+    let plan_text = "- [x] **T1.1** Done — Test: `echo ok`\n  - Req: M1\n  - Chạm: `src/a.rs`\n- [ ] **T1.2** Next — Test: `echo ok`\n  - Req: M2\n  - Chạm: `src/a.rs`\n";
+    fs::write(base.join(&plan_rel), plan_text).unwrap();
+    fs::write(base.join(format!("docs/tdq/spec/{slug}.md")), "# SPEC\n").unwrap();
+    fs::write(base.join("src/a.rs"), "pub fn a() {}\n").unwrap();
+    fs::write(base.join("hooks/rust/tdq-dispatch/src/storage.rs"), "// hub\n").unwrap();
+    fs::write(base.join(format!("docs/tdq/artifacts/{slug}/scope-warnings.jsonl")), "{}\n").unwrap();
+    let plan_sha = crate::storage::canonical_plan_sha256(&base.join(&plan_rel)).unwrap();
+    let (_lp, core_sha) = crate::storage::mint_spec_ledger(&base, slug, &plan_rel, &plan_sha).unwrap();
+    let write_state = |phase: &str, lech: Value| {
+        fs::write(
+            base.join("docs/tdq/state.json"),
+            json!({
+                "schema_version": 6,
+                "active_request": slug,
+                "lane": "full",
+                "phase": phase,
+                "work_kind": "build",
+                "domain_id": "code-build",
+                "doc_lang": "vi",
+                "spec_approved": true,
+                "plan_approved": true,
+                "spec_file": format!("docs/tdq/spec/{slug}.md"),
+                "plan_file": plan_rel,
+                "plan_sha256": plan_sha,
+                "plan_descriptor": {"spec_ledger_sha256": core_sha},
+                "implement_mode": "main",
+                "lech_spec": lech,
+            })
+            .to_string(),
+        )
+        .unwrap();
+    };
+    write_state("implement", json!([]));
+
+    let opts_v2 = v2_policy::PreToolUseOptions { edit_guard: true, ..Default::default() };
+    let opts_v2_sh = v2_policy::PreToolUseOptions { shell_guard: true, ..Default::default() };
+    let opts_leg = v2_policy::PreToolUseOptions::default();
+
+    // 1. scope-warnings.jsonl blocked in Edit AND Shell (v2 & legacy).
+    let warn_rel = format!("docs/tdq/artifacts/{slug}/scope-warnings.jsonl");
+    let p_warn_edit = HookPayload {
+        conversation_id: Some("t12-edit".into()),
+        tool_name: Some("edit_file".into()),
+        tool_input: Some(json!({"TargetFile": base.join(&warn_rel).to_string_lossy()})),
+        ..Default::default()
+    };
+    assert!(matches!(
+        handle_pre_tool_use_with_options(&p_warn_edit, &base, HostKind::Agy, opts_v2),
+        RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+    ));
+    let p_warn_sh = HookPayload {
+        conversation_id: Some("t12-sh".into()),
+        tool_name: Some("run_command".into()),
+        tool_input: Some(json!({"CommandLine": format!("echo x >> {warn_rel}")})),
+        ..Default::default()
+    };
+    for opts in [opts_v2_sh, opts_leg] {
+        assert!(matches!(
+            handle_pre_tool_use_with_options(&p_warn_sh, &base, HostKind::Agy, opts),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+        ));
+    }
+
+    // 2. Undeclared CORE_HUB_FILES denied with hub-backup; unlocked by hub_scope; denied in report.
+    let hub_abs = base.join("hooks/rust/tdq-dispatch/src/storage.rs").to_string_lossy().into_owned();
+    let p_hub = HookPayload {
+        conversation_id: Some("t12-hub".into()),
+        tool_name: Some("edit_file".into()),
+        tool_input: Some(json!({"TargetFile": hub_abs})),
+        ..Default::default()
+    };
+    match handle_pre_tool_use_with_options(&p_hub, &base, HostKind::Agy, opts_v2) {
+        RouteOutcome::Decided(d) => {
+            assert_eq!(d.decision, DecisionKind::Deny);
+            assert!(d.to_json_string().contains("hub-backup"), "{}", d.to_json_string());
+        }
+        other => panic!("expected deny, got {other:?}"),
+    }
+    fs::write(base.join(&plan_rel), plan_text.replace("- [ ] **T1.2**", "- [~] **T1.2**")).unwrap();
+    write_state("qc", json!([{"id": 1, "kind": "hub_scope", "target": "hooks/rust/tdq-dispatch/src/storage.rs", "trang_thai": "cho", "backup_ref": "refs/tdq-backups/x/1"}]));
+    assert!(matches!(
+        handle_pre_tool_use_with_options(&p_hub, &base, HostKind::Agy, opts_v2),
+        RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow
+    ));
+    let p_decl_hub = HookPayload {
+        conversation_id: Some("t12-rep".into()),
+        tool_name: Some("edit_file".into()),
+        tool_input: Some(json!({"TargetFile": base.join("Cargo.toml").to_string_lossy()})),
+        ..Default::default()
+    };
+    fs::write(base.join("Cargo.toml"), "[package]\nname=\"x\"\n").unwrap();
+    let plan_hub = "- [x] **T1.1** Done — Test: `echo ok`\n  - Req: M1\n  - Chạm: `Cargo.toml`\n";
+    fs::write(base.join(&plan_rel), plan_hub).unwrap();
+    let plan_hub_sha = crate::storage::canonical_plan_sha256(&base.join(&plan_rel)).unwrap();
+    let (_lp2, hub_core_sha) = crate::storage::mint_spec_ledger(&base, slug, &plan_rel, &plan_hub_sha).unwrap();
+    fs::write(
+        base.join("docs/tdq/state.json"),
+        json!({
+            "schema_version": 6, "active_request": slug, "lane": "full", "phase": "report",
+            "work_kind": "build", "spec_approved": true, "plan_approved": true,
+            "plan_file": plan_rel, "plan_sha256": plan_hub_sha,
+            "plan_descriptor": {"spec_ledger_sha256": hub_core_sha}, "implement_mode": "main",
+        }).to_string(),
+    ).unwrap();
+    assert!(matches!(
+        handle_pre_tool_use_with_options(&p_decl_hub, &base, HostKind::Agy, opts_v2),
+        RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+    ));
+
+    // 3. Plan-tick [TDQ:PROGRESS] injected + resets stop streak + Two-Hat extends inject_steps (v2 & legacy).
+    fs::write(base.join(&plan_rel), plan_text).unwrap();
+    write_state("implement", json!([]));
+    let p_tick = HookPayload {
+        conversation_id: Some("t12-tick".into()),
+        tool_name: Some("edit_file".into()),
+        tool_input: Some(json!({
+            "TargetFile": base.join(&plan_rel).to_string_lossy(),
+            "TargetContent": "- [ ] **T1.2** Next",
+            "ReplacementContent": "- [~] **T1.2** Next",
+        })),
+        ..Default::default()
+    };
+    for opts in [opts_v2, opts_leg] {
+        let sid = if opts.edit_guard { "t12-tick-v2" } else { "t12-tick-leg" };
+        let mut payload = p_tick.clone();
+        payload.conversation_id = Some(sid.into());
+        let outcome = handle_pre_tool_use_with_options(&payload, &base, HostKind::Agy, opts);
+        match outcome {
+            RouteOutcome::Decided(d) => {
+                assert_eq!(d.decision, DecisionKind::Allow);
+                let steps = d.inject_steps.unwrap_or_default();
+                assert!(
+                    steps.iter().any(|s| {
+                        let m = &s.system_message.system_message;
+                        m.contains("[TDQ:PROGRESS]") && m.contains("1/2")
+                    }),
+                    "got {steps:?}"
+                );
+                assert!(
+                    steps.iter().any(|s| s.system_message.system_message.contains("TDQ:GON")),
+                    "expected Two-Hat latch preserved alongside [TDQ:PROGRESS], got {steps:?}"
+                );
+            }
+            other => panic!("expected allow with progress, got {other:?}"),
+        }
+    }
+
+    // 4. QC1.1 pre-collapse `..` symlink, `.git/config`, and pre-write Tier 2a log/jsonl payload smuggling denied.
+    fs::create_dir_all(base.join("docs/tdq/logs")).unwrap();
+    fs::write(base.join("docs/tdq/logs/run.jsonl"), "{\"ok\":1}\n").unwrap();
+    #[cfg(unix)]
+    {
+        let _ = std::os::unix::fs::symlink(base.join("src"), base.join("docs/tdq/sym"));
+        let p_sym_dotdot = HookPayload {
+            conversation_id: Some("qc11-sym".into()),
+            tool_name: Some("write_file".into()),
+            tool_input: Some(json!({"TargetFile": base.join("docs/tdq/sym/../x").to_string_lossy(), "CodeContent": "ok\n"})),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use_with_options(&p_sym_dotdot, &base, HostKind::Agy, opts_v2),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+        ));
+    }
+    let p_git_cfg = HookPayload {
+        conversation_id: Some("qc11-git".into()),
+        tool_name: Some("write_file".into()),
+        tool_input: Some(json!({"TargetFile": base.join(".git/config").to_string_lossy(), "CodeContent": "[core]\n"})),
+        ..Default::default()
+    };
+    assert!(matches!(
+        handle_pre_tool_use_with_options(&p_git_cfg, &base, HostKind::Agy, opts_v2),
+        RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+    ));
+    let p_smuggle_log = HookPayload {
+        conversation_id: Some("qc11-log".into()),
+        tool_name: Some("write_file".into()),
+        tool_input: Some(json!({"TargetFile": base.join("docs/tdq/logs/evil.log").to_string_lossy(), "CodeContent": "import os\n"})),
+        ..Default::default()
+    };
+    assert!(matches!(
+        handle_pre_tool_use_with_options(&p_smuggle_log, &base, HostKind::Agy, opts_v2),
+        RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+    ));
+    let p_smuggle_jsonl = HookPayload {
+        conversation_id: Some("qc11-jsonl".into()),
+        tool_name: Some("edit_file".into()),
+        tool_input: Some(json!({
+            "TargetFile": base.join("docs/tdq/logs/run.jsonl").to_string_lossy(),
+            "TargetContent": "{\"ok\":1}",
+            "ReplacementContent": "{bad_json",
+        })),
+        ..Default::default()
+    };
+    assert!(matches!(
+        handle_pre_tool_use_with_options(&p_smuggle_jsonl, &base, HostKind::Agy, opts_v2),
+        RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+    ));
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn test_qc21_tier2a_fail_closed_and_ext_wt_raw_symlink() {
+    let base = std::env::temp_dir().join(format!("tdq_qc21_guards_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let (repo, wt) = (base.join("repo"), base.join("wt1"));
+    let slug = "2026-12-15-9997-qc21";
+    let plan_rel = format!("docs/tdq/plan/{slug}.md");
+    fs::create_dir_all(repo.join("docs/tdq/plan")).unwrap();
+    fs::write(repo.join(&plan_rel), "- [~] **T1.1** W — Test: `echo 1`\n  - Req: M1\n  - Chạm: `src/a.rs`\n").unwrap();
+    fs::write(
+        repo.join("docs/tdq/state.json"),
+        json!({
+            "schema_version": 6, "active_request": slug, "lane": "full", "phase": "implement",
+            "work_kind": "build", "spec_approved": true, "plan_approved": true,
+            "implement_mode": "subagent", "plan_file": plan_rel,
+        }).to_string(),
+    ).unwrap();
+    for g in [["init", "-b", "main"].as_slice(), ["config", "user.name", "t"].as_slice(), ["config", "user.email", "t@t"].as_slice(), ["add", "."].as_slice(), ["commit", "-m", "base"].as_slice()] {
+        assert!(std::process::Command::new("git").args(g).current_dir(&repo).output().unwrap().status.success());
+    }
+    let wt_s = wt.to_string_lossy().to_string();
+    assert!(std::process::Command::new("git").args(["worktree", "add", &wt_s, "-b", "wt-qc21"]).current_dir(&repo).output().unwrap().status.success());
+    fs::create_dir_all(wt.join("docs/tdq/logs")).unwrap();
+    fs::create_dir_all(wt.join("docs/tdq/sub")).unwrap();
+    fs::write(wt.join("docs/tdq/logs/run.log"), "INFO ok\n").unwrap();
+    let opts = v2_policy::PreToolUseOptions { edit_guard: true, ..Default::default() };
+    for (sid, input) in [
+        ("qc21-none", json!({"TargetFile": wt.join("docs/tdq/logs/new.log").to_string_lossy()})),
+        ("qc21-miss", json!({"TargetFile": wt.join("docs/tdq/logs/run.log").to_string_lossy(), "TargetContent": "NON_EXISTENT", "ReplacementContent": "INFO x"})),
+    ] {
+        let p = HookPayload { conversation_id: Some(sid.into()), tool_name: Some("edit_file".into()), tool_input: Some(input), ..Default::default() };
+        assert!(matches!(handle_pre_tool_use_with_options(&p, &wt, HostKind::Agy, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny), "{sid}");
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(wt.join("docs/tdq/sub"), wt.join("docs/tdq/sym")).unwrap();
+        for (sid_s, tgt_s) in [
+            ("qc21-wt-sym-abs", wt.join("docs/tdq/sym/../logs/clean.log").to_string_lossy().into_owned()),
+            ("qc31-wt-sym-rel", "docs/tdq/sym/../logs/clean.log".to_string()),
+        ] {
+            let p_sym = HookPayload {
+                conversation_id: Some(sid_s.into()), tool_name: Some("write_file".into()),
+                tool_input: Some(json!({"TargetFile": tgt_s, "CodeContent": "INFO ok\n"})),
+                ..Default::default()
+            };
+            assert!(matches!(handle_pre_tool_use_with_options(&p_sym, &wt, HostKind::Agy, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny), "{sid_s}");
+        }
+    }
+    let p_plan = HookPayload {
+        conversation_id: Some("qc21-wt-plan".into()), tool_name: Some("edit_file".into()),
+        tool_input: Some(json!({"TargetFile": repo.join(&plan_rel).to_string_lossy(), "TargetContent": "- [~] **T1.1** W", "ReplacementContent": "- [x] **T1.1** W"})),
+        ..Default::default()
+    };
+    assert!(matches!(handle_pre_tool_use_with_options(&p_plan, &wt, HostKind::Agy, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow));
+    let _ = fs::remove_dir_all(&base);
 }

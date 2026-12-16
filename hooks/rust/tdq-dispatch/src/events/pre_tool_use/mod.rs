@@ -288,8 +288,7 @@ fn maybe_attach_two_hat_latch(
     let RouteOutcome::Decided(mut dec) = outcome else { return outcome; };
     let can_attach = role_opt.is_none()
         && dec.decision == crate::protocol::DecisionKind::Allow
-        && dec.overwrite.is_none()
-        && dec.inject_steps.is_none();
+        && dec.overwrite.is_none();
     let Some(state) = ctx.state().filter(|_| can_attach) else { return RouteOutcome::Decided(dec); };
     let req = state.active_request.as_deref().map(str::trim).unwrap_or("");
     let phase = effective_phase(state);
@@ -316,8 +315,10 @@ fn maybe_attach_two_hat_latch(
     let _ = write_turn_meta(workspace_root, sid, &meta);
     let msg = format_two_hat_latch_msg(hat, &lens, phase, probes_changed, probes_opt.as_deref());
     let reminder = HookDecision::allow_inject(msg);
-    dec.inject_steps = reminder.inject_steps;
-    dec.omit_permission_decision = reminder.omit_permission_decision;
+    if let Some(steps) = reminder.inject_steps {
+        dec.inject_steps.get_or_insert_with(Vec::new).extend(steps);
+    }
+    dec.omit_permission_decision |= reminder.omit_permission_decision;
     RouteOutcome::Decided(dec)
 }
 
