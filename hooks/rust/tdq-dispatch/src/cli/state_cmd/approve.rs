@@ -736,14 +736,20 @@ pub(super) fn mint_sdd2_ledger_for_approve(
     let Some(sha) = actual_sha else {
         return Ok(None);
     };
-    if effective_work_kind(state, false) != "investigate" && effective_lane(state, false) == Some("full") {
-        let plan_text = fs::read_to_string(plan_path).map_err(|e| refuse_gate(&e.to_string()))?;
-        let (_allowed, entries) = crate::storage::extract_plan_ledger_spec(&plan_text);
-        if entries.is_empty() {
-            return Err(refuse_gate(&format!(
-                "approve plan refused: build plan {} (>= SDD2_MOC) has 0 verification entries (`Req: M<k>` + `Test:` or DoD `Q<n>`).",
-                rel
-            )));
+    let plan_text = fs::read_to_string(plan_path).map_err(|e| refuse_gate(&e.to_string()))?;
+    let (_allowed, entries) = crate::storage::extract_plan_ledger_spec(&plan_text);
+    if effective_work_kind(state, false) != "investigate" && effective_lane(state, false) == Some("full") && entries.is_empty() {
+        return Err(refuse_gate(&format!(
+            "approve plan refused: build plan {} (>= SDD2_MOC) has 0 verification entries (`Req: M<k>` + `Test:` or DoD `Q<n>`).",
+            rel
+        )));
+    }
+    for e in &entries {
+        if let Some(fc) = e.fallback_cmd.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let exp = crate::storage::sha256_hex_str(fc);
+            if e.fallback_cmd_sha256.as_deref() != Some(exp.as_str()) {
+                return Err(refuse_gate(&format!("approve plan refused: invalid fallback_cmd_sha256 on ledger entry {}.", e.id)));
+            }
         }
     }
     let (_lp, core_sha) = crate::storage::mint_spec_ledger(root, slug, rel, sha).map_err(|e| refuse_gate(&e))?;

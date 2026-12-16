@@ -817,6 +817,12 @@ pub(super) fn normalize_loaded_state(obj: Map<String, Value>) -> Value {
         state.insert(k, v);
     }
     state.insert("schema_version".to_string(), json!(6));
+    if let Some(w_val) = state.get("scope_audit_warnings_count").cloned() {
+        match w_val.as_u64() {
+            Some(n) => { state.insert("scope_audit_warnings_count".to_string(), json!(n)); }
+            None => { state.remove("scope_audit_warnings_count"); }
+        }
+    }
     let hist = state
         .get("phase_history")
         .and_then(|v| v.as_array())

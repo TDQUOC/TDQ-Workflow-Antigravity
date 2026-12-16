@@ -1,0 +1,288 @@
+{
+  "schema_version": 1,
+  "schema_profile": "ba-preview",
+  "title": "Chặn hộp thoại macOS Chrome Keychain -25307 trong môi trường cô lập",
+  "request": "2026-12-16-0456-fix-macos-chrome-keychain-popup",
+  "evidence_kind": "working-tree",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "source_paths": [
+    "scripts/archify_delivery.py",
+    "scripts/tdq_test_process.py",
+    "scripts/tdq_devtool_mcp.py",
+    "tests/test_macos_chrome_keychain_guard.py",
+    "tests/test_tdq_mcp_full_access.py"
+  ],
+  "meta": {
+    "title": "Chặn hộp thoại macOS Chrome Keychain -25307 trong môi trường cô lập",
+    "request": "2026-12-16-0456-fix-macos-chrome-keychain-popup",
+    "schema_profile": "ba-preview",
+    "reusable_node_ids": [
+      "flow-overview",
+      "mod-archify-delivery-wrapper",
+      "mod-isolated-test-runner-env",
+      "mod-devtools-chrome-launcher",
+      "mod-local-visual-check"
+    ],
+    "stage": "report",
+    "verified_receipts": "8/8 PASS uncached (M1..M4, Q1..Q4) at working-tree off b98e4bb7",
+    "qc_verdict": "PASS (Round 1 FAIL -> QC1.1..QC1.2 Fix -> Round 2 Parallel PASS)"
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Chặn hộp thoại macOS Chrome Keychain -25307 trong môi trường cô lập",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3",
+        "POSIX Shell",
+        "Node.js"
+      ],
+      "natural_explanation": {
+        "summary": "Trên máy Mac, chạy kiểm thử trong HOME cô lập thiếu login.keychain-db nên Chrome gọi SecItemAdd gặp -25307 và bật hộp thoại SecurityAgent. Bản sửa này bọc ARCHIFY_CHROME bằng script 0700 giữ nguyên pipe fd 3/4 trên cả đường finalize lẫn IsolatedJob, đồng bộ _chrome_launch_args cho macOS/Linux và vá idempotent visual-check.mjs tại máy.",
+        "what_goes_where": "Bốn module phối hợp từ lớp bọc trong kho mã (archify_delivery.py, tdq_test_process.py), bộ mở trình duyệt gỡ lỗi (tdq_devtool_mcp.py) tới bản cài Archify cục bộ (visual-check.mjs).",
+        "why_it_exists": "Ngăn hộp thoại macOS Chrome Keychain chặn kiểm thử và xuất báo cáo trên HOME tạm mà vẫn giữ fail-closed và cô lập giữa các hệ điều hành.",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Approved Spec §1c (M1..M4), Plan T1.1..T3.2 & QC1.1..QC1.2"
+        ],
+        "outputs": [
+          "Wrapper ARCHIFY_CHROME 0700 + bộ cờ 3 HĐH + visual-check.mjs vá idempotent + 0 lỗi -25307"
+        ],
+        "side_effects": []
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 4,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "Archify Delivery Wrapper",
+            "col": 0,
+            "lane": "main",
+            "summary": "Tạo wrapper 0700 chèn --use-mock-keychain --password-store=basic, giữ fd 3/4, fail-closed khi ARCHIFY_CHROME rỗng/hỏng và dọn tạm trong finally.",
+            "target_node_id": "mod-archify-delivery-wrapper"
+          },
+          {
+            "step_id": "st-2",
+            "label": "Isolated Test Runner Env",
+            "col": 1,
+            "lane": "main",
+            "summary": "Gắn wrapper macOS vào _private_environment/IsolatedJob với emit_log=False, truyền base_env=self.env và pop metadata kế thừa khi ghi đè rỗng.",
+            "target_node_id": "mod-isolated-test-runner-env"
+          },
+          {
+            "step_id": "st-3",
+            "label": "DevTools Chrome Launcher",
+            "col": 2,
+            "lane": "main",
+            "summary": "Bổ sung cờ Keychain theo từng HĐH trong _chrome_launch_args (Darwin: 2 cờ, Linux: --password-store=basic, Windows: giữ nguyên).",
+            "target_node_id": "mod-devtools-chrome-launcher"
+          },
+          {
+            "step_id": "st-4",
+            "label": "Local Visual-Check",
+            "col": 3,
+            "lane": "main",
+            "summary": "Vá idempotent chromeVisualBrowserArgs trong ~/.local/share/archify/archify/bin/visual-check.mjs và pass 103/104 ca visual-check.test.mjs.",
+            "target_node_id": "mod-local-visual-check"
+          }
+        ],
+        "edges": [
+          {
+            "from": "st-1",
+            "to": "st-2"
+          },
+          {
+            "from": "st-2",
+            "to": "st-3"
+          },
+          {
+            "from": "st-3",
+            "to": "st-4"
+          }
+        ]
+      }
+    },
+    "mod-archify-delivery-wrapper": {
+      "node_id": "mod-archify-delivery-wrapper",
+      "title": "Archify Delivery Wrapper",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3",
+        "POSIX Shell"
+      ],
+      "natural_explanation": {
+        "summary": "Cài đặt _resolve_darwin_chrome_executable, _is_already_wrapped_darwin_chrome (kiểm tên archify-chrome-wrapper.sh), _log_for_env (tôn trọng env TDQ_LOG), prepare_darwin_archify_chrome_env (exec không nội suy shell, giữ fd 3/4) và _execute_finalize_process dọn wrapper_dir trong finally.",
+        "what_goes_where": "scripts/archify_delivery.py (đồng bộ từ plugins/tdq-workflow-agy/scripts/archify_delivery.py).",
+        "why_it_exists": "Bảo vệ mọi lệnh Archify finalize chạy trên macOS kể cả khi HOME bị cô lập hoặc visual-check bị cập nhật.",
+        "edge_cases": [
+          "Fail-closed khi ARCHIFY_CHROME rỗng hoặc trỏ file không thực thi được",
+          "Giữ định dạng ISO không múi giờ ở _now() theo hợp đồng test_archify_delivery.py:832"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "env: dict[str, str], wrapper_dir: Path, system_name, emit_log"
+        ],
+        "outputs": [
+          "(env_out, wrapper_path | None) với wrapper 0700 hoặc no-op ngoài Darwin"
+        ],
+        "side_effects": [
+          "Tạo thư mục tạm 0700 và xóa sạch trong finally"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/archify_delivery.py",
+          "line": 1,
+          "end_line": 1013
+        },
+        {
+          "path": "tests/test_macos_chrome_keychain_guard.py",
+          "line": 1,
+          "end_line": 408
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-isolated-test-runner-env": {
+      "node_id": "mod-isolated-test-runner-env",
+      "title": "Isolated Test Runner Env",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Thêm _attach_darwin_archify_chrome_wrapper (emit_log=False) nối vào _private_environment(root, base_env=None) mà không tăng cyclomatic/cognitive vượt 10/15, truyền base_env=self.env từ IsolatedJob.__enter__ và dọn metadata wrapper khi ghi đè ARCHIFY_CHROME trong IsolatedJob.__init__.",
+        "what_goes_where": "scripts/tdq_test_process.py (đồng bộ từ plugins/tdq-workflow-agy/scripts/tdq_test_process.py).",
+        "why_it_exists": "Mọi test con chạy trong HOME tạm của tdq_test.py đều nhận wrapper ARCHIFY_CHROME tự động mà không rò log ngoại lai vào stderr của test runner.",
+        "edge_cases": [
+          "Lưu ý [LOW]: {**os.environ, 'ARCHIFY_CHROME': ''} giữ key WRAPPED trong dict truyền vào không bị pop ở __init__ nhưng vẫn fail-closed lúc bọc"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "root: Path, base_env: Mapping[str, str] | None"
+        ],
+        "outputs": [
+          "dict[str, str] môi trường cô lập kèm ARCHIFY_CHROME đã bọc trên macOS"
+        ],
+        "side_effects": [
+          "Không ghi stderr ngoại lai dưới cả TDQ_LOG=0 lẫn TDQ_LOG=1"
+        ]
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_test_process.py",
+          "line": 1,
+          "end_line": 787
+        },
+        {
+          "path": "tests/test_macos_chrome_keychain_guard.py",
+          "line": 1,
+          "end_line": 408
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-devtools-chrome-launcher": {
+      "node_id": "mod-devtools-chrome-launcher",
+      "title": "DevTools Chrome Launcher",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Cập nhật _chrome_launch_args chèn --use-mock-keychain và --password-store=basic trên Darwin, chỉ --password-store=basic trên Linux, giữ nguyên hoàn toàn tham số và cờ không cửa sổ trên Windows.",
+        "what_goes_where": "scripts/tdq_devtool_mcp.py (đồng bộ từ plugins/tdq-workflow-agy/scripts/tdq_devtool_mcp.py) và tests/test_tdq_mcp_full_access.py.",
+        "why_it_exists": "Phòng ngừa hộp thoại Keychain khi khởi chạy Chrome cho MCP DevTools trong phiên cô lập hoặc profile mới.",
+        "edge_cases": [
+          "Trên macOS/Linux, chrome-dev-profile dùng --password-store=basic có thể cần đăng nhập lại 1 lần"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "chrome_exe: str, port: int, profile_dir: str, platform.system()"
+        ],
+        "outputs": [
+          "list[str] tham số khởi chạy Chrome chuẩn 3 hệ điều hành"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_devtool_mcp.py",
+          "line": 1,
+          "end_line": 1178
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-local-visual-check": {
+      "node_id": "mod-local-visual-check",
+      "title": "Local Visual-Check",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "Node.js"
+      ],
+      "natural_explanation": {
+        "summary": "Vá idempotent chromeVisualBrowserArgs tại bản cài Archify cục bộ để chèn --use-mock-keychain và --password-store=basic ngay sau --headless=new mà không chèn trùng và không phá test Edge trên Windows.",
+        "what_goes_where": "Bản cài cục bộ /Users/tdq/.local/share/archify/archify/bin/visual-check.mjs (ngoài kho git chính).",
+        "why_it_exists": "Đáp ứng lựa chọn 1C kết hợp lớp bọc trong kho mã với bản vá trực tiếp cho mọi lệnh Archify chạy ngoài test runner.",
+        "edge_cases": [
+          "M3: Vá cục bộ visual-check.mjs (1C) & đồng bộ mirror LF — visual-check.test.mjs đạt 103 pass, 0 fail, 1 skipped"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "profileRoot, --headless=new anchor trong chromeVisualBrowserArgs"
+        ],
+        "outputs": [
+          "Mảng tham số Chrome chứa đúng 1 lần --use-mock-keychain và --password-store=basic"
+        ],
+        "side_effects": [
+          "Giữ local dirty trong ~/.local/share/archify (không mở PR upstream)"
+        ]
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-overview"
+      ]
+    }
+  }
+}

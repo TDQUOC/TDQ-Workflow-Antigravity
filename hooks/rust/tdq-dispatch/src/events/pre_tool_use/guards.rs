@@ -955,11 +955,38 @@ fn observe_untracked_edit_and_allow(state_root: &Path, sid: &str, rel_target: &s
     RouteOutcome::Decided(HookDecision::allow())
 }
 
+fn maybe_plan_tick_progress_decision(
+    workspace_root: &Path,
+    state_root: &Path,
+    state: &TdqState,
+    norm: &NormalizedToolCall,
+    rel_target: &str,
+) -> HookDecision {
+    if !matches!(effective_phase(state), "implement" | "qc")
+        || !same_state_doc_target(state_root, rel_target, state.plan_file.as_deref())
+    {
+        return HookDecision::allow();
+    }
+    let plan_path = resolve_disk_plan_path(workspace_root, state_root, rel_target);
+    let Ok(disk_text) = fs::read_to_string(&plan_path) else {
+        return HookDecision::allow();
+    };
+    let Some(Some(proposed)) = simulate_proposed_doc_text(norm, &plan_path) else {
+        return HookDecision::allow();
+    };
+    let lang = state.doc_lang.as_deref().unwrap_or("vi");
+    match crate::storage::format_plan_tick_progress_note(&disk_text, &proposed, lang) {
+        Some(note) => HookDecision::allow_inject(note),
+        None => HookDecision::allow(),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn handle_edit_tool_state_gates(
     payload: &HookPayload,
     workspace_root: &Path,
     state_root: &Path,
+    norm: &NormalizedToolCall,
     sid: &str,
     role_opt: Option<&str>,
     host: HostKind,
@@ -992,7 +1019,11 @@ fn handle_edit_tool_state_gates(
         Err(deny_outcome) => deny_outcome,
         Ok(code_sha) => {
             record_edit_observations(state_root, sid, state, rel_target, in_docs, code_sha);
-            RouteOutcome::Decided(HookDecision::allow())
+            let phase = effective_phase(state);
+            if matches!(phase, "implement" | "qc") {
+                crate::storage::reset_stop_streak(state_root);
+            }
+            RouteOutcome::Decided(maybe_plan_tick_progress_decision(workspace_root, state_root, state, norm, rel_target))
         }
     }
 }
@@ -1034,7 +1065,7 @@ pub(super) fn handle_edit_tool_with_state(
             return deny;
         }
     }
-    handle_edit_tool_state_gates(payload, workspace_root, state_root, sid, role_opt, host, ctx, &rel_target)
+    handle_edit_tool_state_gates(payload, workspace_root, state_root, norm, sid, role_opt, host, ctx, &rel_target)
 }
 
 #[allow(dead_code)]
@@ -1131,6 +1162,7 @@ fn check_command_readonly_or_state(
     state_root: &Path,
     sid: &str,
     parsed: &ParsedCommand,
+    raw_cmd: &str,
     role_opt: Option<&str>,
 ) -> Option<RouteOutcome> {
     if let Some(role) = role_opt.filter(|r| is_readonly_role(r)) {
@@ -1142,7 +1174,7 @@ fn check_command_readonly_or_state(
             ));
         }
     }
-    if parsed.mutates_tdq_state() {
+    if parsed.mutates_tdq_state() || super::v2_policy::mutates_protected_tdq_via_shell(raw_cmd) {
         return Some(deny_with_block(
             state_root, sid, "STATE", "Do not mutate TDQ state via shell; use tdq_state.py.",
         ));
@@ -1166,7 +1198,7 @@ pub(super) fn handle_command_tool_with_state(
     if role_opt.is_none() && host == HostKind::Agy {
         let _ = lazy_resolve_pending_ui(payload, state_root, host, sid);
     }
-    if let Some(deny) = check_command_readonly_or_state(workspace_root, state_root, sid, &parsed, role_opt) {
+    if let Some(deny) = check_command_readonly_or_state(workspace_root, state_root, sid, &parsed, &cmd, role_opt) {
         return deny;
     }
     let git_violations = parsed.collect_git_policy_violations();
@@ -1572,6 +1604,66 @@ fn resolve_external_worker_allowed_files(
     crate::storage::read_plan_allowed_files_for_guard(state_root, state)
 }
 
+fn check_tier2a_proposed_payload(root: &Path, norm_rel: &str, subrule: &str, norm: &NormalizedToolCall) -> Result<(), String> {
+    if !matches!(subrule, "2a_clean_log" | "2a_clean_artifact_jsonl") {
+        return Ok(());
+    }
+    match simulate_proposed_doc_text(norm, &root.join(norm_rel)) {
+        Some(Some(proposed)) => crate::storage::validate_log_or_jsonl_text(&proposed, norm_rel.to_ascii_lowercase().ends_with(".jsonl")),
+        Some(None) => Err("Tier 2a log/jsonl edit rejected: Target does not match existing file content.".to_string()),
+        None => Err("Tier 2a log/jsonl write/edit rejected: payload cannot be inspected before writing.".to_string()),
+    }
+}
+
+fn is_abs_scope_target(raw: &str) -> bool {
+    let t = raw.trim();
+    let b = t.as_bytes();
+    Path::new(t).is_absolute()
+        || t.starts_with('/')
+        || t.starts_with('\\')
+        || (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':')
+}
+
+fn raw_check_root<'a>(ext_wt: bool, workspace_root: &'a Path, state_root: &'a Path, raw: &str, rel_target: &str) -> &'a Path {
+    if !ext_wt {
+        return state_root;
+    }
+    let in_docs = rel_target.eq_ignore_ascii_case("docs") || rel_target.to_ascii_lowercase().starts_with("docs/");
+    if in_docs
+        && is_abs_scope_target(raw)
+        && crate::storage::resolve_scope_rel_strict(raw, Some(workspace_root)).is_err()
+        && crate::storage::resolve_scope_rel_strict(raw, Some(state_root)).is_ok()
+    {
+        return state_root;
+    }
+    workspace_root
+}
+
+fn eval_cham_candidate(
+    root: &Path,
+    state_root: &Path,
+    sid: &str,
+    phase: &str,
+    cand: &str,
+    norm_rel: &str,
+    allowed: &[String],
+    lech: &[String],
+    hubs: &[String],
+    norm: &NormalizedToolCall,
+) -> Option<RouteOutcome> {
+    match crate::storage::classify_scope_path(cand, Some(root), phase, allowed, lech, hubs, &[], true, false, None) {
+        crate::storage::ScopeTierDecision::AllowDeclared | crate::storage::ScopeTierDecision::AllowExempt => None,
+        crate::storage::ScopeTierDecision::WarningOnly { subrule, .. } => check_tier2a_proposed_payload(root, norm_rel, &subrule, norm).err().map(|e| deny_with_block(state_root, sid, "SCOPE", &e)),
+        crate::storage::ScopeTierDecision::HubBackupRequired { reason } => Some(deny_with_block(state_root, sid, "SCOPE", &reason)),
+        crate::storage::ScopeTierDecision::DenyBlock { reason } => {
+            let msg = if reason.starts_with("Undeclared path outside Cham:/tier2:") {
+                format!("File '{}' is outside declared Chạm:/Sinh ra: scope. Declare first: tdq state lech add --kind scope --target {} --ly-do \"<reason>\"", norm_rel, norm_rel)
+            } else { reason };
+            Some(deny_with_block(state_root, sid, "SCOPE", &msg))
+        }
+    }
+}
+
 pub(super) fn check_cham_scope_guard(
     workspace_root: &Path,
     state_root: &Path,
@@ -1579,41 +1671,32 @@ pub(super) fn check_cham_scope_guard(
     state: &TdqState,
     phase: &str,
     rel_target: &str,
+    norm: &NormalizedToolCall,
 ) -> Option<RouteOutcome> {
-    if !matches!(phase, "implement" | "qc") {
+    if !matches!(phase, "implement" | "qc" | "report") || state.work_kind.as_deref().is_some_and(|w| w.eq_ignore_ascii_case("investigate")) {
         return None;
     }
-    if state
-        .work_kind
-        .as_deref()
-        .is_some_and(|w| w.eq_ignore_ascii_case("investigate"))
-    {
-        return None;
-    }
-    let allowed_res = if is_external_worktree(workspace_root, state_root) {
+    let ext_wt = is_external_worktree(workspace_root, state_root);
+    let allowed = match if ext_wt {
         resolve_external_worker_allowed_files(workspace_root, state_root, sid, state)
     } else {
         crate::storage::read_plan_allowed_files_for_guard(state_root, state)
-    };
-    let allowed = match allowed_res {
+    } {
         Ok(Some(list)) => list,
         Ok(None) => return None,
         Err(err) => return Some(deny_with_block(state_root, sid, "SCOPE", &err)),
     };
-    let lech_targets = crate::storage::extract_lech_scope_targets(&state.lech_spec);
+    let (lech, hubs) = (crate::storage::extract_lech_scope_targets(&state.lech_spec), crate::storage::extract_lech_hub_scope_targets(&state.lech_spec));
+    let root = norm.target_path().map_or(if ext_wt { workspace_root } else { state_root }, |raw| raw_check_root(ext_wt, workspace_root, state_root, raw, rel_target));
     let norm_rel = crate::storage::normalize_scope_path(rel_target, false);
-    if crate::storage::check_path_in_allowed_scope(&norm_rel, &allowed, &lech_targets) {
-        return None;
+    if let Some(deny) = eval_cham_candidate(root, state_root, sid, phase, rel_target, &norm_rel, &allowed, &lech, &hubs, norm) {
+        return Some(deny);
     }
-    Some(deny_with_block(
-        state_root,
-        sid,
-        "SCOPE",
-        &format!(
-            "File '{}' is outside declared Chạm:/Sinh ra: scope. Declare first: tdq state lech add --kind scope --target {} --ly-do \"<reason>\"",
-            norm_rel, norm_rel
-        ),
-    ))
+    if let Some(raw) = norm.target_path().filter(|r| *r != rel_target) {
+        let raw_root = raw_check_root(ext_wt, workspace_root, state_root, raw, rel_target);
+        return eval_cham_candidate(raw_root, state_root, sid, phase, raw, &norm_rel, &allowed, &lech, &hubs, norm);
+    }
+    None
 }
 
 pub(super) fn apply_doc_code_and_tick_gates(
@@ -1638,7 +1721,7 @@ pub(super) fn apply_doc_code_and_tick_gates(
             return deny;
         }
     }
-    if let Some(deny) = check_cham_scope_guard(workspace_root, state_root, sid, state, phase, rel_target) {
+    if let Some(deny) = check_cham_scope_guard(workspace_root, state_root, sid, state, phase, rel_target, norm) {
         return deny;
     }
     let code_sha = match check_tick_gates(workspace_root, state_root, sid, state, rel_target, in_docs) {
@@ -1649,7 +1732,7 @@ pub(super) fn apply_doc_code_and_tick_gates(
     if matches!(phase, "implement" | "qc") {
         crate::storage::reset_stop_streak(state_root);
     }
-    RouteOutcome::Decided(HookDecision::allow())
+    RouteOutcome::Decided(maybe_plan_tick_progress_decision(workspace_root, state_root, state, norm, rel_target))
 }
 
 pub(super) fn handle_edit_guard_v2_with_state(

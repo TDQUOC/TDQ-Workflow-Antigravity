@@ -667,6 +667,22 @@ class ExternalWorktreeDisjointTickGuardTest(unittest.TestCase):
             self.assertEqual(d_ov["decision"], "deny", d_ov)
             self.assertIn("Multiple [~]", d_ov.get("reason", ""))
 
+    def test_format_plan_tick_progress_note_parity(self):
+        import tdq_state_render
+
+        before = "\n".join(f"- [x] **T1.{i}** A" for i in range(1, 5)) + "\n- [~] **T1.5** B\n- [ ] **T1.6** C\n"
+        after = (
+            "\n".join(f"- [x] **T1.{i}** A" for i in range(1, 6))
+            + "\n- [ ] **T1.6** C\n- [ ] **T1.7** D\n- [ ] **T1.8** E\n"
+        )
+        note_vi = tdq_state_render.format_plan_tick_progress_note(before, after, "vi")
+        self.assertIsNotNone(note_vi)
+        self.assertIn("5/8", note_vi)
+        self.assertIn("đợt này phân/mở thêm 2 task", note_vi)
+        self.assertIsNone(tdq_state_render.format_plan_tick_progress_note(after, after, "vi"))
+        note_en = tdq_state_render.format_plan_tick_progress_note(before, after, "en")
+        self.assertIn("5/8", note_en)
+
 
 if __name__ == "__main__":
     unittest.main()

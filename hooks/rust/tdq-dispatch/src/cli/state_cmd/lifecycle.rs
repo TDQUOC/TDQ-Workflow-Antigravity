@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use super::approve::{doc_target_sha256, mint_sdd2_ledger_for_approve};
 use super::gates::*;
@@ -415,15 +416,30 @@ pub(super) fn cmd_lech_list(tail: &[String], items: &[Value], want_json: bool) -
     0
 }
 
+fn normalize_waiver_fields(flags: &BTreeMap<String, String>, kind: &str, q_val: &str, obj: &mut Map<String, Value>) -> Result<(), i32> {
+    let get = |k: &str| flags.get(k).map(String::as_str).unwrap_or("").trim();
+    let wk = match get("--waiver-kind") {
+        "" => match kind { "scope" => "scope_filter", "hub_scope" => "hub_scope", _ => "threshold_delta" },
+        v if matches!(v, "threshold_delta" | "scope_filter" | "hub_scope") => v,
+        bad => return Err(fail_syntax(&format!("lech add: invalid --waiver-kind {:?}.", bad))),
+    };
+    obj.insert("waiver_kind".into(), json!(wk));
+    let le = get("--ledger-id");
+    if !le.is_empty() {
+        obj.insert("ledger_entry_id".into(), json!(le.chars().take(64).collect::<String>()));
+    } else if kind == "metric" && !q_val.is_empty() {
+        obj.insert("ledger_entry_id".into(), json!(q_val));
+    }
+    Ok(())
+}
+
 pub(super) fn build_lech_item(flags: &BTreeMap<String, String>, kind: &str, raw_target: &str) -> Result<(Map<String, Value>, String), i32> {
     let get = |k: &str| flags.get(k).map(String::as_str).unwrap_or("");
     let cut = |s: &str| s.chars().take(400).collect::<String>();
     let mut obj = Map::new();
     if kind == "metric" {
         for f in ["--q", "--nguong", "--do", "--chon", "--ly-do"] {
-            if get(f).is_empty() {
-                return Err(fail_syntax(&format!("lech add is missing: {}.", f)));
-            }
+            if get(f).is_empty() { return Err(fail_syntax(&format!("lech add is missing: {}.", f))); }
         }
         let q = get("--q");
         if !q.starts_with('Q') || q.len() < 2 || !q[1..].bytes().all(|b| b.is_ascii_digit()) {
@@ -432,31 +448,28 @@ pub(super) fn build_lech_item(flags: &BTreeMap<String, String>, kind: &str, raw_
         for (f, k) in [("--q", "q"), ("--nguong", "nguong"), ("--do", "do"), ("--chon", "chon"), ("--ly-do", "ly_do")] {
             obj.insert(k.into(), json!(cut(get(f))));
         }
+        normalize_waiver_fields(flags, kind, q, &mut obj)?;
         return Ok((obj, raw_target.to_string()));
     }
     if kind == "scope" {
         let norm_t = crate::storage::validate_lech_scope_target(raw_target).map_err(|m| fail_syntax(&m))?;
-        if get("--ly-do").is_empty() {
-            return Err(fail_syntax("lech add --kind scope requires --ly-do \"<reason>\"."));
-        }
+        if get("--ly-do").is_empty() { return Err(fail_syntax("lech add --kind scope requires --ly-do \"<reason>\".")); }
         obj.insert("q".into(), json!(cut(if get("--q").is_empty() { "SCOPE" } else { get("--q") })));
         obj.insert("nguong".into(), json!(cut(if get("--nguong").is_empty() { "declared Chạm:" } else { get("--nguong") })));
         obj.insert("do".into(), json!(cut(if get("--do").is_empty() { &norm_t } else { get("--do") })));
         obj.insert("chon".into(), json!(cut(if get("--chon").is_empty() { &norm_t } else { get("--chon") })));
         obj.insert("ly_do".into(), json!(cut(get("--ly-do"))));
+        normalize_waiver_fields(flags, kind, "", &mut obj)?;
         return Ok((obj, norm_t));
     }
-    if raw_target.is_empty() && get("--q").is_empty() {
-        return Err(fail_syntax("lech add --kind behavior requires --target <M<k>|Q<n>|path> or --q."));
-    }
-    if get("--ly-do").is_empty() {
-        return Err(fail_syntax("lech add --kind behavior requires --ly-do \"<reason>\"."));
-    }
+    if raw_target.is_empty() && get("--q").is_empty() { return Err(fail_syntax("lech add --kind behavior requires --target <M<k>|Q<n>|path> or --q.")); }
+    if get("--ly-do").is_empty() { return Err(fail_syntax("lech add --kind behavior requires --ly-do \"<reason>\".")); }
     obj.insert("q".into(), json!(cut(if get("--q").is_empty() { raw_target } else { get("--q") })));
     obj.insert("nguong".into(), json!(cut(if get("--nguong").is_empty() { "approved spec" } else { get("--nguong") })));
     obj.insert("do".into(), json!(cut(if get("--do").is_empty() { raw_target } else { get("--do") })));
     obj.insert("chon".into(), json!(cut(if get("--chon").is_empty() { get("--ly-do") } else { get("--chon") })));
     obj.insert("ly_do".into(), json!(cut(get("--ly-do"))));
+    normalize_waiver_fields(flags, kind, "", &mut obj)?;
     Ok((obj, raw_target.to_string()))
 }
 
@@ -468,19 +481,17 @@ pub(super) fn cmd_lech_add(
     mut items: Vec<Value>,
     want_json: bool,
 ) -> i32 {
-    let flags = match parse_flag_pairs(tail, &["--kind", "--target", "--q", "--nguong", "--do", "--chon", "--ly-do"], "lech") {
-        Ok(f) => f,
-        Err(rc) => return rc,
-    };
+    let allowed = ["--kind", "--target", "--q", "--nguong", "--do", "--chon", "--ly-do", "--ledger-id", "--waiver-kind"];
+    let flags = match parse_flag_pairs(tail, &allowed, "lech") { Ok(f) => f, Err(rc) => return rc };
     let kind = flags.get("--kind").map(|s| s.trim().to_ascii_lowercase()).unwrap_or_else(|| "metric".into());
+    if kind == "hub_scope" {
+        return refuse_gate("Use `tdq state lech hub-backup --file <rel_path> --reason \"<why>\"` instead of `lech add --kind hub_scope`.");
+    }
     if !matches!(kind.as_str(), "metric" | "scope" | "behavior") {
         return fail_syntax(&format!("lech add: invalid --kind {:?} (expected metric|scope|behavior).", kind));
     }
     let raw_target = flags.get("--target").map(|s| s.trim()).unwrap_or("");
-    let (mut obj, target_val) = match build_lech_item(&flags, &kind, raw_target) {
-        Ok(res) => res,
-        Err(rc) => return rc,
-    };
+    let (mut obj, target_val) = match build_lech_item(&flags, &kind, raw_target) { Ok(res) => res, Err(rc) => return rc };
     let new_id = items.iter().filter_map(|m| m.get("id").and_then(|v| v.as_i64())).max().unwrap_or(0) + 1;
     let q_str = obj.get("q").and_then(Value::as_str).unwrap_or("").to_string();
     obj.insert("id".into(), json!(new_id));
@@ -488,22 +499,236 @@ pub(super) fn cmd_lech_add(
     obj.insert("trang_thai".into(), json!("cho"));
     obj.insert("at".into(), json!(now_iso_offset()));
     obj.insert("by".into(), json!("claude"));
-    if !target_val.is_empty() {
-        obj.insert("target".into(), json!(target_val.chars().take(400).collect::<String>()));
-    }
+    if !target_val.is_empty() { obj.insert("target".into(), json!(target_val.chars().take(400).collect::<String>())); }
     let item = Value::Object(obj);
     items.push(item.clone());
     state.as_object_mut().unwrap().insert("lech_spec".to_string(), Value::Array(items));
-    if let Err(rc) = save_state(root, default_root, state) {
-        return rc;
-    }
+    if let Err(rc) = save_state(root, default_root, state) { return rc; }
     state_iso_log(&format!("spec deviation #{} recorded on {}: pending user decision", new_id, q_str));
-    if want_json {
-        println!("{}", serde_json::to_string_pretty(&item).unwrap_or_default());
-    } else {
-        println!("✅ lech add: id={} q={} trang_thai=cho", new_id, q_str);
-    }
+    if want_json { println!("{}", serde_json::to_string_pretty(&item).unwrap_or_default()); } else { println!("✅ lech add: id={} q={} trang_thai=cho", new_id, q_str); }
     0
+}
+
+struct TempHubDir(PathBuf);
+impl TempHubDir {
+    fn create() -> Result<Self, String> {
+        let dir = std::env::temp_dir().join(format!("tdq_hub_idx_{}_{}", std::process::id(), now_iso_offset().replace(':', "")));
+        let _ = fs::remove_dir_all(&dir);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|e| e.to_string())?;
+        }
+        #[cfg(not(unix))]
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        Ok(Self(dir))
+    }
+}
+impl Drop for TempHubDir {
+    fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+}
+
+fn git_hub_cmd(cwd: &Path, args: &[&str], idx: Option<&Path>) -> Result<Vec<u8>, String> {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(cwd).args(args).stdin(Stdio::null());
+    if let Some(p) = idx { cmd.env("GIT_INDEX_FILE", p); }
+    let out = cmd.output().map_err(|e| format!("git spawn failed: {e}"))?;
+    if out.status.success() { Ok(out.stdout) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+}
+
+fn check_hub_target_no_symlink(root: &Path, norm_rel: &str) -> Result<(), String> {
+    let mut cur = root.to_path_buf();
+    for seg in norm_rel.split('/').filter(|s| !s.is_empty()) {
+        cur.push(seg);
+        if let Ok(meta) = fs::symlink_metadata(&cur) {
+            if meta.file_type().is_symlink() { return Err(format!("Symlink blocked in hub path: {norm_rel}")); }
+        }
+    }
+    Ok(())
+}
+
+fn verify_hub_repo_clean_state(root: &Path) -> Result<String, i32> {
+    let gdir_b = git_hub_cmd(root, &["rev-parse", "--git-dir"], None).map_err(|e| refuse_gate(&format!("hub-backup requires git repo: {e}")))?;
+    let gdir_s = String::from_utf8_lossy(&gdir_b).trim().to_string();
+    let gdir = if Path::new(&gdir_s).is_absolute() { PathBuf::from(gdir_s) } else { root.join(gdir_s) };
+    for sentinel in ["MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD"] {
+        if gdir.join(sentinel).exists() { return Err(refuse_gate(&format!("hub-backup blocked during git operation ({sentinel} exists)."))); }
+    }
+    let unmerged = git_hub_cmd(root, &["ls-files", "--unmerged"], None).unwrap_or_default();
+    if !String::from_utf8_lossy(&unmerged).trim().is_empty() { return Err(refuse_gate("hub-backup blocked: unmerged index entries exist.")); }
+    let head_b = git_hub_cmd(root, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], None).map_err(|_| refuse_gate("hub-backup requires HEAD commit."))?;
+    git_hub_cmd(root, &["rev-parse", "--verify", "--quiet", "HEAD^{tree}"], None).map_err(|_| refuse_gate("hub-backup requires HEAD tree."))?;
+    Ok(String::from_utf8_lossy(&head_b).trim().to_string())
+}
+
+fn detect_pre_edit_hub_mode(root: &Path, norm_rel: &str, #[allow(unused_variables)] abs_target: &Path) -> String {
+    if let Ok(ls_out) = git_hub_cmd(root, &["ls-files", "-s", "--", norm_rel], None) {
+        if let Some(m) = String::from_utf8_lossy(&ls_out).split_whitespace().next() {
+            if m == "100755" { return "100755".to_string(); }
+        }
+    }
+    #[cfg(unix)]
+    if let Ok(meta) = fs::symlink_metadata(abs_target) {
+        use std::os::unix::fs::PermissionsExt;
+        if (meta.permissions().mode() & 0o111) != 0 { return "100755".to_string(); }
+    }
+    "100644".to_string()
+}
+
+fn plumb_isolated_hub_ref(root: &Path, slug: &str, norm_rel: &str, cur_head: &str, new_id: i64) -> Result<(bool, Option<String>, Option<String>, String), String> {
+    let tmp_dir = TempHubDir::create()?;
+    let idx = tmp_dir.0.join("hub.idx");
+    let _ = git_hub_cmd(root, &["read-tree", "HEAD"], Some(&idx))?;
+    let abs = root.join(norm_rel);
+    let (existed, blob, mode) = if abs.is_file() {
+        let m = detect_pre_edit_hub_mode(root, norm_rel, &abs);
+        let path_arg = format!("--path={norm_rel}");
+        let abs_s = abs.to_string_lossy().into_owned();
+        let sha_b = git_hub_cmd(root, &["hash-object", "-w", &path_arg, "--", &abs_s], None)?;
+        let sha = String::from_utf8_lossy(&sha_b).trim().to_string();
+        let cache = format!("{m},{sha},{norm_rel}");
+        git_hub_cmd(root, &["update-index", "--add", "--cacheinfo", &cache], Some(&idx))?;
+        (true, Some(sha), Some(m))
+    } else if abs.exists() {
+        return Err(format!("hub-backup target is not a regular file: {norm_rel}"));
+    } else {
+        let lt = git_hub_cmd(root, &["ls-tree", "HEAD", "--", norm_rel], None).unwrap_or_default();
+        let parts: Vec<&str> = std::str::from_utf8(&lt).unwrap_or("").split_whitespace().collect();
+        if parts.len() >= 3 && parts[1] == "blob" { (true, Some(parts[2].to_string()), Some(parts[0].to_string())) } else { (false, None, None) }
+    };
+    let tree_b = git_hub_cmd(root, &["write-tree"], Some(&idx))?;
+    let tree = String::from_utf8_lossy(&tree_b).trim().to_string();
+    let msg = format!("tdq hub-backup: {new_id} {norm_rel}");
+    let commit_b = git_hub_cmd(root, &["commit-tree", &tree, "-p", cur_head, "-m", &msg], None)?;
+    let backup_ref = format!("refs/tdq-backups/{slug}/{new_id}");
+    git_hub_cmd(root, &["update-ref", &backup_ref, String::from_utf8_lossy(&commit_b).trim(), ""], None)?;
+    Ok((existed, blob, mode, backup_ref))
+}
+
+fn find_pending_hub_backup(items: &[Value], norm_rel: &str) -> Option<Value> {
+    let want = if cfg!(any(target_os = "macos", target_os = "windows")) { norm_rel.to_ascii_lowercase() } else { norm_rel.to_string() };
+    items.iter().find(|m| {
+        m.get("kind").and_then(Value::as_str) == Some("hub_scope")
+            && m.get("trang_thai").and_then(Value::as_str) == Some("cho")
+            && m.get("backup_ref").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty())
+            && m.get("target").and_then(Value::as_str).is_some_and(|t| {
+                let cmp = if cfg!(any(target_os = "macos", target_os = "windows")) { t.to_ascii_lowercase() } else { t.to_string() };
+                cmp == want
+            })
+    }).cloned()
+}
+
+pub(super) fn cmd_lech_hub_backup(
+    tail: &[String],
+    root: &Path,
+    default_root: &Path,
+    state: &mut Value,
+    mut items: Vec<Value>,
+    want_json: bool,
+) -> i32 {
+    let flags = match parse_flag_pairs(tail, &["--file", "--target", "--reason", "--ly-do", "--ledger-id"], "lech") { Ok(f) => f, Err(rc) => return rc };
+    let raw_file = flags.get("--file").or_else(|| flags.get("--target")).map(String::as_str).unwrap_or("").trim();
+    let reason = flags.get("--reason").or_else(|| flags.get("--ly-do")).map(String::as_str).unwrap_or("").trim();
+    if raw_file.is_empty() || reason.is_empty() { return fail_syntax("lech hub-backup requires --file <rel_path> and --reason \"<why>\"."); }
+    let norm_rel = match crate::storage::resolve_scope_rel_strict(raw_file, Some(root)) { Ok(p) => p, Err(e) => return fail_syntax(&e) };
+    if crate::cli::team_cmd::is_secret_blocked_path(&norm_rel) { return refuse_gate(&format!("Secret path blocked from hub-backup: {norm_rel}")); }
+    if !crate::storage::is_core_hub_file(&norm_rel) { return fail_syntax(&format!("File `{norm_rel}` is not in CORE_HUB_FILES; use `lech add --kind scope`.")); }
+    if let Err(e) = check_hub_target_no_symlink(root, &norm_rel) { return refuse_gate(&e); }
+    let Some(slug) = active_req_str(state) else { return fail_syntax("hub-backup requires an active_request slug."); };
+    if let Some(existing) = find_pending_hub_backup(&items, &norm_rel) {
+        if want_json { println!("{}", serde_json::to_string_pretty(&existing).unwrap_or_default()); } else { println!("✅ lech hub-backup (existing): id={} backup_ref={}", existing["id"], existing["backup_ref"]); }
+        return 0;
+    }
+    let cur_head = match verify_hub_repo_clean_state(root) { Ok(h) => h, Err(rc) => return rc };
+    let new_id = items.iter().filter_map(|m| m.get("id").and_then(Value::as_i64)).max().unwrap_or(0) + 1;
+    let (existed, blob, mode, backup_ref) = match plumb_isolated_hub_ref(root, slug, &norm_rel, &cur_head, new_id) { Ok(r) => r, Err(e) => return refuse_gate(&e) };
+    let mut item_m = json!({
+        "id": new_id, "kind": "hub_scope", "trang_thai": "cho", "target": norm_rel, "ly_do": reason.chars().take(400).collect::<String>(),
+        "q": "HUB", "nguong": "CORE_HUB_FILES", "do": norm_rel, "chon": backup_ref, "existed_at_backup": existed,
+        "pre_edit_blob_sha": blob, "pre_edit_mode": mode, "backup_ref": backup_ref, "git_head": cur_head,
+        "waiver_kind": "hub_scope", "at": now_iso_offset(), "by": "claude"
+    });
+    if let Some(le) = flags.get("--ledger-id").map(String::as_str).map(str::trim).filter(|s| !s.is_empty()) { item_m["ledger_entry_id"] = json!(le); }
+    items.push(item_m.clone());
+    state.as_object_mut().unwrap().insert("lech_spec".to_string(), Value::Array(items));
+    if let Err(rc) = save_state(root, default_root, state) { return rc; }
+    if want_json { println!("{}", serde_json::to_string_pretty(&item_m).unwrap_or_default()); } else { println!("✅ lech hub-backup: id={} backup_ref={}", new_id, backup_ref); }
+    0
+}
+
+fn sync_restored_git_exec_mode(
+    #[allow(unused_variables)] root: &Path,
+    #[allow(unused_variables)] target: &str,
+    #[allow(unused_variables)] pre_edit_mode: &str,
+) {
+    #[cfg(not(unix))]
+    if root.join(".git").exists()
+        && git_hub_cmd(root, &["ls-files", "--error-unmatch", "--", target], None).is_ok()
+    {
+        let chmod = if pre_edit_mode == "100755" { "--chmod=+x" } else { "--chmod=-x" };
+        let _ = git_hub_cmd(root, &["update-index", chmod, "--", target], None);
+    }
+}
+
+fn restore_backed_up_target_1file(root: &Path, obj: &Map<String, Value>) -> Result<String, i32> {
+    let raw_t = obj.get("target").and_then(Value::as_str).unwrap_or("").trim();
+    let backup_ref = obj.get("backup_ref").and_then(Value::as_str).unwrap_or("").trim();
+    let target = crate::storage::resolve_scope_rel_strict(raw_t, Some(root)).map_err(|e| refuse_gate(&e))?;
+    check_hub_target_no_symlink(root, &target).map_err(|e| refuse_gate(&e))?;
+    let abs = root.join(&target);
+    if !obj.get("existed_at_backup").and_then(Value::as_bool).unwrap_or(false) {
+        if let Err(e) = fs::remove_file(&abs) {
+            if e.kind() != std::io::ErrorKind::NotFound { return Err(refuse_gate(&format!("Rollback remove failed: {e}"))); }
+        }
+        return Ok(target);
+    }
+    let exp_sha = obj.get("pre_edit_blob_sha").and_then(Value::as_str).unwrap_or("").trim();
+    let tree_spec = format!("{backup_ref}^{{tree}}");
+    let _ = git_hub_cmd(root, &["rev-parse", "--verify", "--quiet", &tree_spec], None).map_err(|e| refuse_gate(&format!("Missing backup tree: {e}")))?;
+    let lt = git_hub_cmd(root, &["ls-tree", &tree_spec, "--", &target], None).map_err(|e| refuse_gate(&e))?;
+    let blob_line = String::from_utf8_lossy(&lt);
+    if !blob_line.split_whitespace().nth(2).is_some_and(|s| s == exp_sha) {
+        return Err(refuse_gate(&format!("Backup tree blob mismatch for {target} at {backup_ref}")));
+    }
+    let bytes = git_hub_cmd(root, &["cat-file", "blob", exp_sha], None).map_err(|e| refuse_gate(&e))?;
+    if let Some(par) = abs.parent() { fs::create_dir_all(par).map_err(|e| refuse_gate(&e.to_string()))?; }
+    let tmp_f = abs.with_file_name(format!(".tdq-restore-{}.tmp", std::process::id()));
+    fs::write(&tmp_f, &bytes).map_err(|e| refuse_gate(&e.to_string()))?;
+    let pre_mode = obj.get("pre_edit_mode").and_then(Value::as_str).unwrap_or("100644");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let m = if pre_mode == "100755" { 0o755 } else { 0o644 };
+        let _ = fs::set_permissions(&tmp_f, fs::Permissions::from_mode(m));
+    }
+    fs::rename(&tmp_f, &abs).map_err(|e| refuse_gate(&format!("Atomic rename failed: {e}")))?;
+    sync_restored_git_exec_mode(root, &target, pre_mode);
+    Ok(target)
+}
+
+pub(super) fn invalidate_ledger_on_lech_bac(root: &Path, slug: Option<&str>, target: &str) {
+    let Some(s) = slug.filter(|v| !v.is_empty()) else { return };
+    let Some(mut ledger) = crate::storage::read_spec_ledger(root, s) else { return };
+    let wipe_all = crate::storage::is_core_hub_file(target);
+    for e in &mut ledger.entries {
+        if wipe_all
+            || e.allowed_files.iter().any(|p| crate::storage::scope_pattern_matches(p, target))
+            || e.related_tests.iter().any(|p| crate::storage::scope_pattern_matches(p, target))
+        {
+            e.receipt = None;
+            e.fallback_receipt = None;
+        }
+    }
+    let _ = crate::storage::write_spec_ledger_atomic(&crate::storage::spec_ledger_path(root, s), &ledger);
+}
+
+fn lech_item_id_eq(m: &Value, raw_clean: &str) -> bool {
+    let Some(v) = m.get("id") else { return false };
+    let s = if let Some(n) = v.as_u64() { n.to_string() }
+        else if let Some(n) = v.as_i64() { n.to_string() }
+        else if let Some(t) = v.as_str() { t.trim().to_string() }
+        else { return false };
+    !raw_clean.is_empty() && !s.is_empty() && s == raw_clean
 }
 
 pub(super) fn cmd_lech_decide(
@@ -518,46 +743,49 @@ pub(super) fn cmd_lech_decide(
     let Some((raw_id, rest_flags)) = tail.split_first() else {
         return fail_syntax(&format!("lech {} needs an id: lech {} <id> --by \"<user sentence>\".", sub, sub));
     };
-    let flags = match parse_flag_pairs(rest_flags, &["--by"], "lech") {
-        Ok(f) => f,
-        Err(rc) => return rc,
-    };
+    let flags = match parse_flag_pairs(rest_flags, &["--by"], "lech") { Ok(f) => f, Err(rc) => return rc };
     let by = flags.get("--by").map(String::as_str).unwrap_or("");
-    if by.is_empty() {
-        return fail_syntax(&format!("lech {} needs --by \"<the user's own words>\".", sub));
-    }
-    let Some(item) = items.iter_mut().find(|m| m.get("id").map(|v| v.to_string()).as_deref() == Some(raw_id.as_str())) else {
+    if by.is_empty() { return fail_syntax(&format!("lech {} needs --by \"<the user's own words>\".", sub)); }
+    let raw_clean = raw_id.trim();
+    let Some(item) = items.iter_mut().find(|m| lech_item_id_eq(m, raw_clean)) else {
         return fail_syntax(&format!("lech {}: no spec deviation with id {:?}.", sub, raw_id));
     };
     let before = item.get("trang_thai").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    if before != "cho" {
-        eprintln!("note: deviation #{} was already decided ({}); overriding.", raw_id, before);
-    }
+    if before != "cho" { state_iso_log(&format!("note: deviation #{} was already decided ({}); overriding.", raw_id, before)); }
+    let mut rolled_target: Option<String> = None;
     let obj = item.as_object_mut().unwrap();
+    if sub == "bac" && obj.get("backup_ref").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty()) {
+        match restore_backed_up_target_1file(root, obj) {
+            Ok(t) => rolled_target = Some(t),
+            Err(rc) => return rc,
+        }
+    }
     obj.insert("trang_thai".to_string(), json!(sub));
     obj.insert("quyet_at".to_string(), json!(now_iso_offset()));
     obj.insert("quyet_by".to_string(), json!(by.chars().take(400).collect::<String>()));
     let out_item = item.clone();
+    let slug_opt = active_req_str(state).map(str::to_string);
+    if let Some(t) = rolled_target.as_deref() {
+        invalidate_ledger_on_lech_bac(root, slug_opt.as_deref(), t);
+        if matches!(effective_phase(state, false), "qc" | "report") {
+            state.as_object_mut().unwrap().insert("phase".to_string(), json!("implement"));
+            ghi_moc_phase(state, "implement", None);
+        }
+    }
     state.as_object_mut().unwrap().insert("lech_spec".to_string(), Value::Array(items));
-    if let Err(rc) = save_state(root, default_root, state) {
-        return rc;
-    }
+    if let Err(rc) = save_state(root, default_root, state) { return rc; }
     state_iso_log(&format!("deviation #{} marked {}", raw_id, sub));
-    if want_json {
-        println!("{}", serde_json::to_string_pretty(&out_item).unwrap_or_default());
-    } else {
-        println!("✅ lech {}: id={} trang_thai={}", sub, raw_id, sub);
-    }
+    if want_json { println!("{}", serde_json::to_string_pretty(&out_item).unwrap_or_default()); } else { println!("✅ lech {}: id={} trang_thai={}", sub, raw_id, sub); }
     0
 }
 
 pub(super) fn cmd_lech(args: &[String], root: &Path, default_root: &Path) -> i32 {
     let (rest, want_json) = pop_bool_flag(args, "--json");
     let Some((sub, tail)) = rest.split_first() else {
-        return fail_syntax("lech needs a sub-command: add | list | duyet | bac.");
+        return fail_syntax("lech needs a sub-command: add | list | duyet | bac | hub-backup.");
     };
-    if !matches!(sub.as_str(), "add" | "list" | "duyet" | "bac") {
-        return fail_syntax(&format!("lech: unknown sub-command {:?} (add | list | duyet | bac).", sub));
+    if !matches!(sub.as_str(), "add" | "list" | "duyet" | "bac" | "hub-backup") {
+        return fail_syntax(&format!("lech: unknown sub-command {:?} (add | list | duyet | bac | hub-backup).", sub));
     }
     let mut state = match load_state_v6_checked(root) {
         Ok(Some(s)) => s,
@@ -572,6 +800,7 @@ pub(super) fn cmd_lech(args: &[String], root: &Path, default_root: &Path) -> i32
     match sub.as_str() {
         "list" => cmd_lech_list(tail, &items, want_json),
         "add" => cmd_lech_add(tail, root, default_root, &mut state, items, want_json),
+        "hub-backup" => cmd_lech_hub_backup(tail, root, default_root, &mut state, items, want_json),
         _ => cmd_lech_decide(sub, tail, root, default_root, &mut state, items, want_json),
     }
 }

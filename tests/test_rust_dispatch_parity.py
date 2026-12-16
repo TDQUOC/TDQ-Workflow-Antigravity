@@ -398,5 +398,79 @@ class TestRustDispatchParity(unittest.TestCase):
                 self.assertLessEqual(spans[0]["e"], spans[1]["s"] + 0.02, f"{label}: mutators must run serially: {spans}")
 
 
+class TestHubBackupAndLechParity(unittest.TestCase):
+    """T2.2 (§1c#M3): Rust & Python parity for cmd_lech_add, isolated hub-backup, and atomic lech bac."""
+
+    def test_hub_backup_and_1file_rollback_parity(self) -> None:
+        import tdq_state_gates
+        import tdq_verify
+
+        rust_bin = _ensure_worktree_rust_bin()
+        for label, runner_kind in (("rust", "rust"), ("python", "python")):
+            with tempfile.TemporaryDirectory() as tmp:
+                write_file(tmp, "Cargo.toml", "[package]\nname='x'\nversion='0.1.0'\n")
+                write_file(tmp, "scripts/tdq_verify.py", "#!/usr/bin/env python3\nprint('orig')\n")
+                if os.name != "nt":
+                    os.chmod(os.path.join(tmp, "scripts/tdq_verify.py"), 0o755)
+                write_file(tmp, "src/a.py", "x = 1\n")
+                for g in (["init", "-b", "main"], ["config", "user.email", "t@t.com"], ["config", "user.name", "t"], ["add", "."], ["commit", "-m", "base"]):
+                    subprocess.run(["git", *g], cwd=tmp, check=True, capture_output=True)
+
+                def _run(*args: str) -> subprocess.CompletedProcess[str]:
+                    if runner_kind == "rust":
+                        return subprocess.run([rust_bin, "cli", "state", *args, "--cwd", tmp], cwd=tmp, capture_output=True, text=True, encoding="utf-8", env={**os.environ, "TDQ_LOG": "0"})
+                    return subprocess.run([sys.executable, "-B", os.path.join(SCRIPTS_DIR, "tdq_state.py"), *args], cwd=tmp, capture_output=True, text=True, encoding="utf-8", env={**os.environ, "TDQ_RUST_CLI": "0", "TDQ_LOG": "0", "TDQ_PROJECT_DIR": tmp})
+
+                slug = "2026-12-15-1001-bkp"
+                self.assertEqual(_run("init", slug, "full", "--bo-qua-lsp", "unit test").returncode, 0, label)
+                plan_rel = f"docs/tdq/plan/{slug}.md"
+                write_file(tmp, plan_rel, "- [x] **T1.1** A — Test: `echo ok`\n  - Req: M1\n  - Chạm: `src/a.py`\n\n## DoD\n- [ ] Q1 Global — `echo q1`\n")
+                psha = tdq_state_gates.canonical_plan_sha256(os.path.join(tmp, plan_rel))
+                lpath, _ = tdq_verify.mint_spec_ledger(tmp, slug, plan_rel, psha)
+                lg = json.loads(lpath.read_text(encoding="utf-8"))
+                for e in lg["entries"]:
+                    e["receipt"] = {"exit": 0, "output_sha256": "aaa"}
+                lpath.write_text(json.dumps(lg, indent=2), encoding="utf-8")
+
+                r_add = _run("lech", "add", "--kind", "metric", "--q", "Q2", "--nguong", "1", "--do", "2", "--chon", "1.5", "--ly-do", "ok", "--ledger-id", "M1", "--waiver-kind", "threshold_delta")
+                self.assertEqual(r_add.returncode, 0, f"{label}: {r_add.stderr}")
+
+                r_bkp = _run("lech", "hub-backup", "--file", "scripts/tdq_verify.py", "--reason", "qc hub fix", "--json")
+                self.assertEqual(r_bkp.returncode, 0, f"{label}: {r_bkp.stderr}")
+                bkp_obj = json.loads(r_bkp.stdout)
+                self.assertIsInstance(bkp_obj["id"], int, label)
+                self.assertEqual(bkp_obj["pre_edit_mode"], "100755", label)
+                self.assertTrue(bkp_obj["backup_ref"].startswith(f"refs/tdq-backups/{slug}/"), label)
+
+                st_qc_path = Path(tmp, "docs/tdq/state.json")
+                st_qc_obj = json.loads(st_qc_path.read_text(encoding="utf-8"))
+                st_qc_obj["phase"] = "qc"
+                st_qc_path.write_text(json.dumps(st_qc_obj, indent=2), encoding="utf-8")
+                write_file(tmp, "scripts/tdq_verify.py", "tampered\n")
+                write_file(tmp, "src/a.py", "dirty = True\n")
+                r_bac = _run("lech", "bac", str(bkp_obj["id"]), "--by", "revert hub")
+                self.assertEqual(r_bac.returncode, 0, f"{label}: {r_bac.stderr}")
+                self.assertIn("print('orig')", Path(tmp, "scripts/tdq_verify.py").read_text(encoding="utf-8"), label)
+                self.assertEqual(Path(tmp, "src/a.py").read_text(encoding="utf-8"), "dirty = True\n", label)
+                st_after = json.loads(Path(tmp, "docs/tdq/state.json").read_text(encoding="utf-8"))
+                self.assertEqual(st_after["phase"], "implement", label)
+                self.assertEqual(st_after["phase_history"][-1]["phase"], "implement", label)
+                lg2 = json.loads(lpath.read_text(encoding="utf-8"))
+                self.assertTrue(all(e.get("receipt") is None for e in lg2["entries"]), label)
+
+                # Non-Hub glob invalidation wipes glob-matched allowed_files (src/**) and spares unrelated
+                import tdq_state_lifecycle
+                lg2["entries"] = [
+                    {"id": "M1", "allowed_files": ["src/**"], "related_tests": [], "receipt": {"exit": 0}, "fallback_receipt": {"exit": 0}},
+                    {"id": "M2", "allowed_files": ["other/**"], "related_tests": [], "receipt": {"exit": 0}, "fallback_receipt": None},
+                ]
+                lpath.write_text(json.dumps(lg2, indent=2), encoding="utf-8")
+                tdq_state_lifecycle._invalidate_ledger_on_lech_bac(tmp, slug, "src/sub/mod.py")
+                lg3 = json.loads(lpath.read_text(encoding="utf-8"))
+                self.assertIsNone(lg3["entries"][0]["receipt"], label)
+                self.assertIsNone(lg3["entries"][0]["fallback_receipt"], label)
+                self.assertIsNotNone(lg3["entries"][1]["receipt"], label)
+
+
 if __name__ == "__main__":
     unittest.main()

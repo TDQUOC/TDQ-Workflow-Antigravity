@@ -604,6 +604,12 @@ def _normalize_loaded_state(data: dict[str, Any], cwd: str) -> dict[str, Any]:
     for key, value in default_state().items():
         state.setdefault(key, value)
     state["schema_version"] = default_state()["schema_version"]
+    if "scope_audit_warnings_count" in state:
+        raw_wc = state.get("scope_audit_warnings_count")
+        if isinstance(raw_wc, int) and not isinstance(raw_wc, bool) and raw_wc >= 0:
+            state["scope_audit_warnings_count"] = raw_wc
+        else:
+            state.pop("scope_audit_warnings_count", None)
     raw_hist = state.get("phase_history")
     state["phase_history"] = [
         m for m in raw_hist if isinstance(m, dict) and m.get("phase") and m.get("at")

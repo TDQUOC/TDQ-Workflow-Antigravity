@@ -1127,6 +1127,22 @@ def _plan_open_task_count(cwd: str, state: dict[str, Any]) -> int:
     return sum(1 for ln in lines if (m := _TASK_LINE.match(ln)) and m.group(1) != "x")
 
 
+def _resolve_plan_text_for_guard(cwd: str, state: dict[str, Any], slug: str) -> str:
+    import tdq_verify
+
+    pp = tdq_verify._resolve_plan_within_cwd(cwd, state) if str(state.get("plan_file") or "").strip() else None
+    if pp is None:
+        fb = Path(cwd) / "docs" / "tdq" / "plan" / f"{slug}.md"
+        if tdq_verify.resolve_rel_within_workspace(f"docs/tdq/plan/{slug}.md", cwd) and fb.is_file():
+            pp = fb
+    if pp and os.path.isfile(pp):
+        try:
+            return Path(pp).read_text(encoding="utf-8")
+        except OSError:
+            return ""
+    return ""
+
+
 def _resolve_guard_allowed_files(
     cwd: str, state: dict[str, Any], slug: str, lpath: Path
 ) -> list[str] | None:
@@ -1137,21 +1153,56 @@ def _resolve_guard_allowed_files(
             return list((json.loads(lpath.read_text(encoding="utf-8"))).get("allowed_files") or [])
         except (OSError, ValueError):
             _refuse_set(f"Corrupt spec-ledger at {lpath}.")
-    pp = None
-    if str(state.get("plan_file") or "").strip():
-        pp = tdq_verify._resolve_plan_within_cwd(cwd, state)
-    else:
-        fb = Path(cwd) / "docs" / "tdq" / "plan" / f"{slug}.md"
-        if tdq_verify.resolve_rel_within_workspace(f"docs/tdq/plan/{slug}.md", cwd) and fb.is_file():
-            pp = fb
-    if pp and os.path.isfile(pp):
-        with open(pp, encoding="utf-8") as fh:
-            return tdq_verify.extract_plan_ledger_spec(fh.read())["allowed_files"]
+    plan_txt = _resolve_plan_text_for_guard(cwd, state, slug)
+    if plan_txt:
+        return tdq_verify.extract_plan_ledger_spec(plan_txt, workspace_root=cwd)["allowed_files"]
     return None
 
 
+def _extract_qc_round_targets(cwd: str, state: dict[str, Any], slug: str, phase: str) -> list[str]:
+    import tdq_verify
+
+    if phase not in ("qc", "report"):
+        return []
+    plan_txt = _resolve_plan_text_for_guard(cwd, state, slug)
+    if not plan_txt:
+        return []
+    return tdq_verify.extract_plan_qc_round_files(plan_txt, workspace_root=cwd)[0]
+
+
+def _ssot_provenance_verified(cwd: str, changed_paths: list[str]) -> bool:
+    lows = [p.strip().replace("\\", "/").lower() for p in changed_paths]
+    need_archify = any(p.startswith("docs/architecture/") for p in lows)
+    need_budget = any(p in ("scripts/defaults/token-budget.json", "plugins/tdq-workflow-agy/scripts/defaults/token-budget.json") for p in lows)
+    if need_archify:
+        try:
+            import tdq_archify
+            if tdq_archify.check_master_status(cwd).get("status") != "current":
+                return False
+        except Exception:
+            return False
+    if need_budget:
+        try:
+            import tdq_finish
+            if not tdq_finish._pre_qc_check_token_budget(cwd, []):
+                return False
+        except Exception:
+            return False
+    return need_archify or need_budget
+
+
+def _append_scope_warnings(cwd: str, slug: str, warnings: list[dict[str, Any]]) -> None:
+    if not warnings or not slug:
+        return
+    wpath = Path(cwd) / "docs" / "tdq" / "artifacts" / slug / "scope-warnings.jsonl"
+    wpath.parent.mkdir(parents=True, exist_ok=True)
+    with open(wpath, "a", encoding="utf-8", newline="\n") as fh:
+        for item in warnings:
+            fh.write(json.dumps(item, ensure_ascii=False, sort_keys=False) + "\n")
+
+
 def _check_git_diff_scope_state(cwd: str, state: dict[str, Any]) -> None:
-    """Reject undeclared product edits vs `nhanh_goc` and working tree."""
+    """Reject undeclared product edits vs `nhanh_goc` and working tree; log Tier 2 warnings."""
     import tdq_verify
 
     slug = str(state.get("active_request") or "").strip()
@@ -1166,7 +1217,24 @@ def _check_git_diff_scope_state(cwd: str, state: dict[str, Any]) -> None:
     allowed = _resolve_guard_allowed_files(cwd, state, slug, lpath)
     if allowed is None or (not allowed and effective_lane(state, warn=False) == "quick" and not lpath.is_file()):
         return
-    bad = tdq_verify.check_git_diff_scope(cwd, base_ref, allowed, tdq_verify.extract_lech_scope_targets(state.get("lech_spec")))
+    phase = effective_phase(state, warn=False)
+    changed = tdq_verify.collect_git_changed_paths(cwd, base_ref, head_ref="HEAD", include_working_tree=True)
+    ssot_ok = _ssot_provenance_verified(cwd, changed)
+    rep = tdq_verify.evaluate_git_diff_scope(
+        cwd, base_ref, allowed, tdq_verify.extract_lech_scope_targets(state.get("lech_spec")),
+        phase=phase, req_id=slug,
+        hub_scope_targets=tdq_verify.extract_lech_hub_scope_targets(state.get("lech_spec")),
+        qc_round_targets=_extract_qc_round_targets(cwd, state, slug, phase),
+        ssot_verified=ssot_ok,
+    )
+    _append_scope_warnings(cwd, slug, rep["warnings"])
+    hub_bad = rep["hub_backup_required"]
+    if hub_bad:
+        _refuse_set(
+            f"Undeclared CORE_HUB_FILES changed outside Chạm: ({', '.join(hub_bad[:5])}). "  # i18n-allow
+            f"Run: tdq state lech hub-backup --file {hub_bad[0]} --reason \"<reason>\""
+        )
+    bad = rep["blocking"]
     if bad:
         _refuse_set(
             f"Undeclared product file(s) changed outside Chạm:/Sinh ra: ({', '.join(bad[:5])}). "  # i18n-allow
@@ -1239,8 +1307,65 @@ def _entry_receipt_issue(
     return _entry_diff_issue(entry, rec, has_git, cur_diff, snap, cwd)
 
 
+def _matching_waiver_item(state: dict[str, Any], eid: str) -> dict[str, Any] | None:
+    for item in state.get("lech_spec") or ():
+        if not isinstance(item, dict) or item.get("trang_thai") != "duyet":
+            continue
+        if item.get("waiver_kind") not in ("threshold_delta", "scope_filter"):
+            continue
+        le_id = _nonempty_str(item.get("ledger_entry_id"))
+        if le_id == eid or (not le_id and item.get("kind") == "metric" and _nonempty_str(item.get("q")).upper() == eid.upper()):
+            return item
+    return None
+
+
+def _waiver_ids_match(rec_wid: Any, wav_id: Any) -> bool:
+    """Compare waiver IDs strictly using scalar (int|str) values."""
+    if isinstance(rec_wid, bool) or isinstance(wav_id, bool):
+        return False
+    if not isinstance(rec_wid, (int, str)) or not isinstance(wav_id, (int, str)):
+        return False
+    r_s, w_s = str(rec_wid).strip(), str(wav_id).strip()
+    return bool(r_s and w_s and r_s == w_s)
+
+
+def _entry_waiver_receipt_valid(
+    entry: Any,
+    state: dict[str, Any],
+    has_git: bool,
+    cur_head: str,
+    cur_diff: str,
+    snap: dict[str, Any] | None,
+    cwd: str,
+) -> bool:
+    import hashlib
+
+    if not isinstance(entry, dict):
+        return False
+    eid = str(entry.get("id") or "")
+    waiver = _matching_waiver_item(state, eid)
+    if waiver is None:
+        return False
+    fcmd = _nonempty_str(entry.get("fallback_cmd"))
+    fsha = _nonempty_str(entry.get("fallback_cmd_sha256"))
+    if not fcmd or hashlib.sha256(fcmd.encode("utf-8")).hexdigest() != fsha:
+        return False
+    rec = entry.get("fallback_receipt")
+    if not isinstance(rec, dict) or rec.get("exit") != 0 or not _nonempty_str(rec.get("output_sha256")):
+        return False
+    if _nonempty_str(rec.get("cmd_sha256")) != fsha or not _waiver_ids_match(rec.get("waiver_id"), waiver.get("id")):
+        return False
+    rec_head = _nonempty_str(rec.get("git_head"))
+    if has_git and cur_head:
+        if rec_head != cur_head:
+            return False
+    elif rec_head:
+        return False
+    return _entry_diff_issue(entry, rec, has_git, cur_diff, snap, cwd) is None
+
+
 def _check_report_ledger_gate(cwd: str, state: dict[str, Any]) -> None:
-    """Require all spec-ledger entries verified with matching cone/global diff hashes (fail-closed)."""
+    """Require all spec-ledger entries verified via primary receipt or 4-guard waiver fallback_receipt."""
     import tdq_verify
 
     slug = str(state.get("active_request") or "").strip()
@@ -1268,11 +1393,11 @@ def _check_report_ledger_gate(cwd: str, state: dict[str, Any]) -> None:
     cur_diff = str(snap["global_diff_sha256"]) if snap is not None else ""
     issues = [
         res
-        for res in (
-            _entry_receipt_issue(e, has_git, cur_head, cur_diff, snap=snap, cwd=cwd)
+        for entry, res in (
+            (e, _entry_receipt_issue(e, has_git, cur_head, cur_diff, snap=snap, cwd=cwd))
             for e in (ledger.get("entries") or [])
         )
-        if res is not None
+        if res is not None and not _entry_waiver_receipt_valid(entry, state, has_git, cur_head, cur_diff, snap, cwd)
     ]
     if issues:
         labels = ", ".join(lbl for _, lbl in issues)

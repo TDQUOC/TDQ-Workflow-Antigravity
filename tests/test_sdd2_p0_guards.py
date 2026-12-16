@@ -593,5 +593,193 @@ class TestM4FinishPreQc(unittest.TestCase):
         self.assertTrue(json.loads(res_py.stdout)["ok"])
 
 
+class TestT23DryValidatorAndVerifyWaiver(unittest.TestCase):
+    """T2.3: plan --check-all dry-validator, fallback SHA freeze, & tdq verify --waiver (K-2)."""
+
+    def _seed_t23_repo(self, tmp, *, dod_line, task_test="python3 -B -X utf8 -c \"print('t1')\"",
+                       fallback_line="  - Dự phòng: `python3 -B -u -c \"print('fallback-ok')\"`",
+                       sinh_ra_line="", spec_sec6=None):
+        import test_sdd2_p1_ledger as p1_led  # noqa: E402
+        slug = "2026-12-15-2000-t23"
+        spec_txt = p1_led._valid_sdd2_spec(slug).replace(
+            "| M2 | Invalid state guard |",
+            "| scripts | `scripts/future_check.py` | core | §2#1 |\n"
+        )
+        if spec_sec6:
+            spec_txt = spec_txt.split("## 6. QC & Definition of Done")[0] + spec_sec6 + "\n## 7. Open Questions\nNone.\n"
+        # Fix §2b table cleanly in _valid_sdd2_spec
+        spec_txt = p1_led._valid_sdd2_spec(
+            slug, section_2b_rows="| core | `src/a.py` | none | §2#1 |\n| scripts | `scripts/future_check.py` | core | §2#1 |"
+        )
+        if spec_sec6:
+            spec_txt = spec_txt.split("## 6. QC & Definition of Done")[0] + spec_sec6 + "\n## 7. Open Questions\nNone.\n"
+        _write_doc(tmp, f"docs/tdq/spec/{slug}.md", spec_txt)
+        _write_doc(tmp, f"docs/tdq/brief/{slug}.md", "\n".join([
+            f"# BRIEF - {slug}",
+            "<!-- interview-skip: deterministic — full spec and plan pinned -->",
+            "## Original Request", "- Build a.py.",
+            "### Settled Scope", "- Edit src/a.py.",
+            "### Assumptions & Traps",
+            "- Assumption 1: deterministic fixture.",
+            "- Trap 2: verify dry-check & waiver receipts strictly.",
+        ]))
+        _write_doc(tmp, "src/a.py", "def fn_a():\n    return 1\n")
+        _write_doc(tmp, "scripts/i18n_check.py", "import sys; sys.exit(0)\n")
+        _write_doc(tmp, "scripts/tdq_meta_gate.py", "import sys; sys.exit(0)\n")
+        lines = [
+            f"# PLAN - {slug}",
+            f"Date: 2026-12-15 · Spec: ../spec/{slug}.md",
+            "Mode: main", "",
+            "> **Plain summary:** Verify dry check and waiver fallback.", "",
+            "## Phân bổ Model & Effort",  # i18n-allow
+            "| Phase | Role | Model | Effort | Notes |",
+            "|---|---|---|---|---|",
+            "| `implement` | `main` | `inherit` | `high` | Clean |",
+            "| `qc` | `tdq-qc-tester` | `inherit` | `high` | Read-only |",
+            "| `report` | `Leader` | `inherit` | `high` | Final |",
+            "",
+            "## Ownership Map", "| Contract | Owner | Consumers |", "|---|---|---|", "| `fn_a` | `T1.1` | `-` |",
+            "",
+            "## P1 - Core",
+            f"- [ ] **T1.1** (e5m) Impl — Test: `{task_test}`",
+            "  - Req: `§1c#M1` · Ngoài phạm vi: `GIỮ NGUYÊN` other",  # i18n-allow
+            "  - Chạm: `src/a.py`",  # i18n-allow
+        ]
+        if sinh_ra_line:
+            lines.append(sinh_ra_line)
+        lines.extend([
+            "  - Cần: None",  # i18n-allow
+            "  - Interface: Consumes: `spec` | Produces: `fn_a()`",
+            "  - Neo & Công cụ: Edit `src/a.py` (`fn_a`)",  # i18n-allow
+            "  - Trước → Sau: a → b",  # i18n-allow
+            "  - Tiêu chí chấp nhận (EARS): KHI run PHẢI ok",  # i18n-allow
+            "  - Logic cốt lõi: return 1",  # i18n-allow
+            "  - Ca góc hiểm & Assert: `fn_a() == 1` · `assert fn_a() == 1`",  # i18n-allow
+            "  - Dùng: `tdq-implementer`",  # i18n-allow
+            "  - Để: Apply deep build gates cleanly",  # i18n-allow
+            "  - Ra: `src/a.py`",  # i18n-allow
+            "  - Kiểm: `python3 -c \"print(1)\"`",  # i18n-allow
+            "  - Không dùng cho: Unrelated files",  # i18n-allow
+        ])
+        if fallback_line:
+            lines.append(fallback_line)
+        lines.extend([
+            "- [ ] **T1.2** (e5m) Other — Test: `python3 -c \"print('m2m3')\"`",
+            "  - Req: `§1c#M2, §1c#M3` · Ngoài phạm vi: `GIỮ NGUYÊN` other",  # i18n-allow
+            "  - Chạm: `src/a.py`",  # i18n-allow
+            "  - Cần: T1.1",  # i18n-allow
+            "  - Interface: Consumes: `fn_a()` | Produces: `fn_b()`",
+            "  - Neo & Công cụ: Edit `src/a.py` (`fn_a`)",  # i18n-allow
+            "  - Trước → Sau: a → c",  # i18n-allow
+            "  - Tiêu chí chấp nhận (EARS): KHI run PHẢI ok",  # i18n-allow
+            "  - Logic cốt lõi: return 1",  # i18n-allow
+            "  - Ca góc hiểm & Assert: `fn_a() == 1` · `assert fn_a() == 1`",  # i18n-allow
+            "", "## Cụm song song", "- Single main cluster because only src/a.py changes.",  # i18n-allow
+            "", "## Protected Operations", "- `git:worktree-clean` — Clean", "",
+            "## Definition of Done",
+            f"- [ ] Q1 Check — `{dod_line}`", "",
+        ])
+        plan_rel = f"docs/tdq/plan/{slug}.md"
+        _write_doc(tmp, plan_rel, "\n".join(lines))
+        return slug, f"docs/tdq/spec/{slug}.md", plan_rel
+
+    def test_plan_check_all_dry_validator_blocks_broken_cmds_and_allows_sinh_ra(self):
+        for label, runner in (("rust", lambda c, *a: _run_rust_cli("plan", c, *a)),
+                              ("python", lambda c, *a: _run_py_cli("tdq_plan_scaffold.py", c, *a))):
+            with tempfile.TemporaryDirectory() as tmp:
+                # 1. Valid plan referencing scripts declared in T1.1 Sinh ra inside Q1 DoD passes!
+                _slug, s_rel, p_rel = self._seed_t23_repo(
+                    tmp,
+                    task_test='uv run --offline python3 -B -X utf8 -u -E -s -O scripts/i18n_check.py src/ && python3 -B scripts/tdq_meta_gate.py --files src/a.py',
+                    sinh_ra_line="  - Sinh ra: `scripts/future_check.py`",
+                    dod_line='python3 -B scripts/future_check.py',
+                )
+                r_ok = runner(tmp, "--check-all", p_rel, "--from-spec", s_rel, "--root", tmp)
+                self.assertEqual(r_ok.returncode, 0, f"{label}: {r_ok.stdout}\n{r_ok.stderr}")
+
+                # 2. tdq_meta_gate.py --files (empty!) must FAIL check-all!
+                self._seed_t23_repo(tmp, dod_line='python3 -B scripts/tdq_meta_gate.py --files')
+                r_mg = runner(tmp, "--check-all", p_rel, "--from-spec", s_rel, "--root", tmp)
+                self.assertNotEqual(r_mg.returncode, 0, f"{label}: empty --files must fail")
+
+                # 3. i18n_check.py without positional paths must FAIL check-all!
+                self._seed_t23_repo(tmp, dod_line='python3 -B -X utf8 scripts/i18n_check.py --json')
+                r_i18 = runner(tmp, "--check-all", p_rel, "--from-spec", s_rel, "--root", tmp)
+                self.assertNotEqual(r_i18.returncode, 0, f"{label}: i18n_check missing path must fail")
+
+                # 4. Non-existent script not in Sinh ra must FAIL check-all!
+                self._seed_t23_repo(tmp, dod_line='python3 -B scripts/does_not_exist.py')
+                r_miss = runner(tmp, "--check-all", p_rel, "--from-spec", s_rel, "--root", tmp)
+                self.assertNotEqual(r_miss.returncode, 0, f"{label}: missing script must fail")
+
+                # 5. R14 cold-smoke threshold < 0.5s in Spec §6 must FAIL check-all!
+                bad_sec6 = (
+                    "## 6. Acceptance Metrics\n"
+                    "| ID | Item | Pass Condition | Measured Before | Fallback |\n"
+                    "|---|---|---|---|---|\n"
+                    "| Q1 | Cold-spawn `tdq_lsp` smoke check | `<= 0.4s` (`400 ms`) | `600 ms` | Relax ceiling |\n"
+                )
+                self._seed_t23_repo(tmp, dod_line='python3 -c "print(1)"', spec_sec6=bad_sec6)
+                r_r14 = runner(tmp, "--check-all", p_rel, "--from-spec", s_rel, "--root", tmp)
+                self.assertNotEqual(r_r14.returncode, 0, f"{label}: cold-smoke <0.5s SLA must fail")
+
+    def test_verify_waiver_executes_frozen_fallback_without_writing_state_or_allowing_cmd(self):
+        for label, st_runner, vf_runner in (
+            ("rust", lambda c, *a: _run_rust_cli("state", c, *a), lambda c, *a: _run_rust_cli("verify", c, *a)),
+            ("python", lambda c, *a: _run_py_cli("tdq_state.py", c, *a), lambda c, *a: _run_py_cli("tdq_verify.py", c, *a)),
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                slug, s_rel, p_rel = self._seed_t23_repo(
+                    tmp,
+                    task_test='python3 -c "import sys; sys.exit(1)"',
+                    dod_line='python3 -c "print(\'dod\')"',
+                )
+                self.assertEqual(st_runner(tmp, "init", slug, "full", "--lang", "en", "--bo-qua-lsp", "unit").returncode, 0, label)
+                self.assertEqual(st_runner(tmp, "set", f"brief_file=docs/tdq/brief/{slug}.md", "phase=spec", "--no-ask-reason", "deterministic").returncode, 0, label)
+                self.assertEqual(st_runner(tmp, "set", f"spec_file={s_rel}").returncode, 0, label)
+                r_sp = st_runner(tmp, "approve", "spec", "--by", "u", "--bo-qua-archify", "u")
+                self.assertEqual(r_sp.returncode, 0, f"{label}: {r_sp.stdout}\n{r_sp.stderr}")
+                self.assertEqual(st_runner(tmp, "set", f"plan_file={p_rel}", "phase=plan").returncode, 0, label)
+                r_ap = st_runner(tmp, "approve", "plan", "--mode", "main", "--by", "u")
+                self.assertEqual(r_ap.returncode, 0, f"{label}: {r_ap.stderr}")
+
+                lpath = Path(tmp, f"docs/tdq/.tdq-runtime/spec-ledger-{slug}.json")
+                ledger_before = json.loads(lpath.read_text(encoding="utf-8"))
+                m1_before = next(e for e in ledger_before["entries"] if e["id"] == "M1")
+                self.assertIn("fallback_cmd", m1_before)
+                self.assertIn("fallback_cmd_sha256", m1_before)
+
+                # Ban --cmd 100%, even combined with --waiver!
+                r_cmd = vf_runner(tmp, "M1", "--waiver", "1", "--cmd", "echo hijack")
+                self.assertEqual(r_cmd.returncode, 1, label)
+
+                # Pending waiver (not duyet) or missing waiver must refuse exit 1!
+                self.assertEqual(st_runner(tmp, "lech", "add", "--kind", "metric", "--q", "Q1", "--nguong", "1", "--do", "2", "--chon", "1.5", "--ledger-id", "M1", "--waiver-kind", "threshold_delta", "--ly-do", "env").returncode, 0, label)
+                r_pend = vf_runner(tmp, "M1", "--waiver", "1", "--json")
+                self.assertEqual(r_pend.returncode, 1, f"{label}: unapproved waiver must be refused")
+
+                self.assertEqual(st_runner(tmp, "lech", "duyet", "1", "--by", "owner").returncode, 0, label)
+                self.assertEqual(st_runner(tmp, "reset-breaker").returncode, 0, label)
+                state_before = Path(tmp, "docs/tdq/state.json").read_bytes()
+                r_ok = vf_runner(tmp, "M1", "--waiver", "1", "--json")
+                self.assertEqual(r_ok.returncode, 0, f"{label}: {r_ok.stderr}\n{r_ok.stdout}")
+                # K-2 invariant: verify --waiver MUST NOT mutate state.json!
+                self.assertEqual(Path(tmp, "docs/tdq/state.json").read_bytes(), state_before, label)
+
+                ledger_after = json.loads(lpath.read_text(encoding="utf-8"))
+                m1_after = next(e for e in ledger_after["entries"] if e["id"] == "M1")
+                self.assertIsNone(m1_after.get("receipt"))
+                self.assertEqual(m1_after["fallback_receipt"]["exit"], 0)
+                self.assertEqual(str(m1_after["fallback_receipt"]["waiver_id"]), "1")
+                self.assertEqual(m1_after["fallback_receipt"]["cmd_sha256"], m1_before["fallback_cmd_sha256"])
+
+                # Report gate unlocks once M2/M3/Q1 pass primary verify + M1 has approved waiver fallback_receipt!
+                for eid in ("M2", "M3", "Q1"):
+                    self.assertEqual(vf_runner(tmp, eid, "--json").returncode, 0, f"{label}: {eid}")
+                _write_doc(tmp, f"docs/tdq/qc/{slug}.md", "# QC PASS\nAll checks verified.\n")
+                r_rep = st_runner(tmp, "set", "phase=report")
+                self.assertEqual(r_rep.returncode, 0, f"{label}: report gate failed: {r_rep.stderr}")
+
+
 if __name__ == "__main__":
     unittest.main()

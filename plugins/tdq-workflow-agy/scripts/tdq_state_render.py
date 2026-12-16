@@ -360,9 +360,9 @@ PHASE_ORDER = [
     "qc", "report", "idle", "quick_analyze", "quick",
 ]
 
-_TASK_LINE = re.compile(r"^\s*-\s*\[( |~|x|>)\]\s*\*\*([A-Za-z][A-Za-z0-9.]*)\*\*")
+_TASK_LINE = re.compile(r"^\s*[-*]\s*\[( |~|x|>)\]\s*\*\*([A-Za-z][A-Za-z0-9.]*)\*\*")
 _DOD_HEADING = "## definition of done"
-_DOD_LINE = re.compile(r"^\s*-\s*\[( |~|x|>)\]\s+")
+_DOD_LINE = re.compile(r"^\s*[-*]\s*\[( |~|x|>)\]\s+")
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _QC_ROW = re.compile(r"^\s*\|.*\|\s*(PASS|FAIL|SKIP|TODO|PENDING|N/A)\s*\|\s*$")
 
@@ -1063,3 +1063,61 @@ def render_state_md(cwd: str, state: dict[str, Any] | None) -> str:
         "",
     ]
     return lenh_cho_project("\n".join(lines), cwd)
+
+
+_TICK_PROGRESS_LINE_RE = re.compile(r"^\s*[-*]\s*\[( |~|x|>)\]\s*\*\*([A-Za-z][A-Za-z0-9.]*)\*\*")
+_TICK_FENCE_RE = re.compile(r"^\s*(```|~~~)")
+
+
+def parse_plan_tick_marks(plan_text: str) -> list[tuple[str, str]]:
+    """Extract ordered (task_id, mark) pairs from non-fenced task checkboxes, excluding Q<N>."""
+    out: list[tuple[str, str]] = []
+    fence: str | None = None
+    for ln in plan_text.splitlines():
+        fm = _TICK_FENCE_RE.match(ln)
+        if fm:
+            tok = fm.group(1)
+            fence = None if fence == tok else (fence or tok)
+            continue
+        if fence is not None:
+            continue
+        m = _TICK_PROGRESS_LINE_RE.match(ln)
+        if m:
+            tid = m.group(2)
+            if not re.match(r"^Q\d+$", tid):
+                out.append((tid, m.group(1)))
+    return out
+
+
+def format_plan_tick_progress_note(before_text: str, after_text: str, doc_lang: str = "vi") -> str | None:
+    """Compare before/after task checkboxes and return a [TDQ:PROGRESS] pulse string when changed."""
+    before = parse_plan_tick_marks(before_text)
+    after = parse_plan_tick_marks(after_text)
+    if not after or before == after:
+        return None
+    bmap = dict(before)
+    done = sum(1 for _, mark in after if mark == "x")
+    total = len(after)
+    rem = max(0, total - done)
+    newly_done = [tid for tid, mark in after if mark == "x" and bmap.get(tid) != "x"]
+    started = [tid for tid, mark in after if mark in ("~", ">") and bmap.get(tid) != mark]
+    added = [tid for tid, _ in after if tid not in bmap]
+    if str(doc_lang or "vi").strip().lower() == "en":
+        parts = [f"[TDQ:PROGRESS] Plan: {done}/{total} done"]
+        if newly_done:
+            parts.append(f"finished {', '.join(newly_done)}")
+        if started:
+            parts.append(f"started {', '.join(started)}")
+        if added:
+            parts.append(f"added {len(added)} tasks ({', '.join(added)})")
+        parts.append(f"{rem} remaining.")
+        return ", ".join(parts)
+    parts = [f"[TDQ:PROGRESS] Tiến độ plan: đã xong {done}/{total} task"]  # i18n-allow
+    if newly_done:
+        parts.append(f"vừa xong {', '.join(newly_done)}")  # i18n-allow
+    if started:
+        parts.append(f"đang làm {', '.join(started)}")  # i18n-allow
+    if added:
+        parts.append(f"đợt này phân/mở thêm {len(added)} task ({', '.join(added)})")  # i18n-allow
+    parts.append(f"còn lại {rem} task.")  # i18n-allow
+    return ", ".join(parts)

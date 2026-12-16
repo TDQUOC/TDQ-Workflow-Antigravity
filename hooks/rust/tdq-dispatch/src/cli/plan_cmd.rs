@@ -6,6 +6,9 @@ use crate::cli::doc_lint_cmd::{lint_pair_paths, r15_check_plan_file, spec_1c_inc
 use crate::cli::team_cmd::{
     extract_task_mutated_symbols_from_lines, parse_py_nodes_and_assigns, symbol_tcas_collision,
 };
+use crate::cli::verify_cmd::{
+    split_safe_and_subcommands, split_shell_words, strip_env_and_uv_prefix, strip_python_interp_flags,
+};
 use crate::storage::{extract_plan_ledger_spec, SDD2_MOC};
 use regex::Regex;
 use serde_json::Value;
@@ -3644,6 +3647,270 @@ fn spec_has_2b_section(spec_path: &Path) -> bool {
     false
 }
 
+/// Extract `(label, cmd)` entries for dry-checking `Test:` and `Dự phòng:` commands while keeping 1-arg `extract_plan_ledger_spec`.
+pub(crate) fn extract_plan_dry_check_entries(plan_text: &str) -> Vec<(String, String)> {
+    let (_allowed, entries) = extract_plan_ledger_spec(plan_text);
+    let mut out = Vec::new();
+    for e in entries {
+        if !e.test_cmd.trim().is_empty() {
+            out.push((format!("{} Test", e.id), e.test_cmd));
+        }
+        if let Some(fc) = e.fallback_cmd.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            out.push((format!("{} Dự phòng", e.id), fc.to_string())); // i18n-allow
+        }
+    }
+    out
+}
+
+fn collect_plan_created_files(plan_lines: &[String]) -> HashSet<String> {
+    let tasks = doc_plan(plan_lines);
+    let line_map = map_task_lines(plan_lines);
+    let mut created = HashSet::new();
+    for t in &tasks {
+        let tl = line_map.get(&t.ma).map(Vec::as_slice).unwrap_or(&[]);
+        for f in &t.sinh_ra {
+            created.insert(norm_rel(f));
+        }
+        for f in &t.vung_file {
+            if is_new_file_in_task(tl, f) {
+                created.insert(norm_rel(f));
+            }
+        }
+    }
+    created
+}
+
+fn dry_path_exists(root: &Path, created: &HashSet<String>, raw_tok: &str) -> bool {
+    let base = raw_tok.trim_matches(|c| matches!(c, '"' | '\'')).split("::").next().unwrap_or("");
+    let norm = norm_rel(base);
+    if norm.is_empty() { return false; }
+    let full = resolve_path(&norm, root);
+    if full.is_file() || full.is_dir() || created.contains(&norm) {
+        return true;
+    }
+    let dir_pfx = if norm.ends_with('/') { norm } else { format!("{norm}/") };
+    created.iter().any(|c| c.starts_with(&dir_pfx))
+}
+
+fn dry_check_uv_run(tokens: &[String]) -> Result<(), String> {
+    let mut i = 0usize;
+    while i < tokens.len() && tokens[i].contains('=') && !tokens[i].starts_with('-') { i += 1; }
+    if tokens.get(i).is_some_and(|t| t == "env") {
+        i += 1;
+        while i < tokens.len() && tokens[i].contains('=') && !tokens[i].starts_with('-') { i += 1; }
+    }
+    if !(tokens.get(i).is_some_and(|t| t == "uv") && tokens.get(i + 1).is_some_and(|t| t == "run")) {
+        return Ok(());
+    }
+    i += 2;
+    while i < tokens.len() && tokens[i].starts_with('-') {
+        if matches!(tokens[i].as_str(), "--with" | "--python" | "-p" | "--directory") {
+            if i + 1 >= tokens.len() || tokens[i + 1].trim().is_empty() {
+                return Err(format!("uv run flag {} missing value", tokens[i]));
+            }
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    if i >= tokens.len() { Err("uv run has no target command".to_string()) } else { Ok(()) }
+}
+
+fn dry_check_tdq_meta_gate(args: &[String], root: &Path, created: &HashSet<String>) -> Option<String> {
+    let (mut has_sel, mut saw_files, mut files) = (false, false, Vec::new());
+    let mut i = 0usize;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if matches!(a, "--all" | "--changed" | "--staged" | "-h" | "--help") {
+            has_sel = true;
+        } else if a == "--files" {
+            saw_files = true;
+            let mut j = i + 1;
+            while j < args.len() && !args[j].starts_with('-') { files.push(args[j].as_str()); j += 1; }
+            i = j;
+            continue;
+        } else if let Some(rest) = a.strip_prefix("--files=") {
+            saw_files = true;
+            files.extend(rest.split(',').map(str::trim).filter(|s| !s.is_empty()));
+        }
+        i += 1;
+    }
+    if saw_files && files.is_empty() {
+        return Some("tdq_meta_gate.py --files requires >= 1 non-empty file path".to_string());
+    }
+    if !has_sel && files.is_empty() {
+        return Some("tdq_meta_gate.py requires --files <non-empty>, --changed, --staged, or --all".to_string());
+    }
+    for f in files {
+        if !dry_path_exists(root, created, f) {
+            return Some(format!("tdq_meta_gate.py target not found on disk or Sinh ra: {f}"));
+        }
+    }
+    None
+}
+
+fn dry_check_i18n(args: &[String], root: &Path, created: &HashSet<String>) -> Option<String> {
+    let mut paths = Vec::new();
+    let mut i = 0usize;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "--kind" {
+            if i + 1 >= args.len() { return Some("i18n_check.py --kind missing value".to_string()); }
+            i += 2;
+            continue;
+        }
+        if !a.starts_with('-') { paths.push(a); }
+        i += 1;
+    }
+    if paths.is_empty() {
+        return Some("i18n_check.py requires >= 1 positional <path> argument".to_string());
+    }
+    for p in paths {
+        if !dry_path_exists(root, created, p) {
+            return Some(format!("i18n_check.py path not found on disk or Sinh ra: {p}"));
+        }
+    }
+    None
+}
+
+fn dry_check_pytest_args(args: &[String], root: &Path, created: &HashSet<String>) -> Option<String> {
+    let mut i = 0usize;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if matches!(a, "-k" | "-m" | "-o" | "-c" | "--rootdir" | "--junitxml" | "--tb" | "--maxfail" | "--confcutdir" | "-W") {
+            i += 2;
+            continue;
+        }
+        if !a.starts_with('-') {
+            let base = a.split("::").next().unwrap_or("");
+            if (base.ends_with(".py") || base.contains('/')) && !dry_path_exists(root, created, a) {
+                return Some(format!("pytest target path not found on disk or Sinh ra: {a}"));
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn dry_check_python_target(rest: &[String], root: &Path, created: &HashSet<String>) -> Option<String> {
+    let tail = match strip_python_interp_flags(rest) { Ok(t) => t, Err(e) => return Some(e) };
+    let Some(first) = tail.first().map(String::as_str) else {
+        return Some("python invocation has no script, -m, or -c target".to_string());
+    };
+    if first == "-c" {
+        return if tail.get(1).is_some_and(|s| !s.trim().is_empty()) { None } else { Some("python -c missing inline code".to_string()) };
+    }
+    if first == "-m" {
+        let Some(m) = tail.get(1).map(String::as_str) else { return Some("python -m missing module name".to_string()); };
+        if m == "pytest" { return dry_check_pytest_args(&tail[2..], root, created); }
+        return None;
+    }
+    if !dry_path_exists(root, created, first) {
+        return Some(format!("python script not found on disk or Sinh ra: {first}"));
+    }
+    let norm = norm_rel(first);
+    match norm.rsplit('/').next().unwrap_or("") {
+        "tdq_meta_gate.py" => dry_check_tdq_meta_gate(&tail[1..], root, created),
+        "i18n_check.py" => dry_check_i18n(&tail[1..], root, created),
+        _ => None,
+    }
+}
+
+fn dry_check_cargo_or_script(pname: &str, rest: &[String], root: &Path, created: &HashSet<String>) -> Option<String> {
+    if pname == "cargo" {
+        let Some(sub) = rest.first() else { return Some("cargo missing subcommand".to_string()); };
+        if sub.starts_with('-') { return Some(format!("cargo unexpected flag before subcommand: {sub}")); }
+        for (idx, tok) in rest.iter().enumerate() {
+            let mf = if tok == "--manifest-path" { rest.get(idx + 1).map(String::as_str) } else { tok.strip_prefix("--manifest-path=") };
+            if let Some(p) = mf {
+                if !dry_path_exists(root, created, p) { return Some(format!("cargo manifest not found: {p}")); }
+            }
+        }
+        return None;
+    }
+    if matches!(pname, "sh" | "bash" | "zsh" | "node") {
+        let first = rest.first().map(String::as_str).unwrap_or("");
+        if !first.is_empty() && !first.starts_with('-') && !dry_path_exists(root, created, first) {
+            return Some(format!("{pname} script not found on disk or Sinh ra: {first}"));
+        }
+    }
+    None
+}
+
+fn dry_check_subcommand(sub: &str, root: &Path, created: &HashSet<String>) -> Option<String> {
+    let words = split_shell_words(sub);
+    if let Err(e) = dry_check_uv_run(&words) { return Some(e); }
+    let toks = strip_env_and_uv_prefix(&words);
+    let Some(raw) = toks.first() else { return Some("empty subcommand".to_string()); };
+    let prog = raw.replace('\\', "/");
+    let pname = prog.rsplit('/').next().unwrap_or(&prog).to_ascii_lowercase();
+    let rest = &toks[1..];
+    if pname == "py" {
+        let adj = if rest.first().is_some_and(|s| s == "-3") { &rest[1..] } else { rest };
+        return dry_check_python_target(adj, root, created);
+    }
+    if pname == "python" || pname.starts_with("python3") || pname == "python.exe" {
+        return dry_check_python_target(rest, root, created);
+    }
+    if matches!(pname.as_str(), "pytest" | "py.test") {
+        return dry_check_pytest_args(rest, root, created);
+    }
+    dry_check_cargo_or_script(&pname, rest, root, created)
+}
+
+fn row_violates_r14_cold_smoke(line: &str) -> bool {
+    static RE_COLD: OnceLock<Regex> = OnceLock::new();
+    static RE_SLA: OnceLock<Regex> = OnceLock::new();
+    let cold_re = re_cache(&RE_COLD, r"(?i)(?:cold[-_ ]?spawn|cold[-_ ]?start|no[-_ ]?cache|uncached|\bsmoke\b|tdq_lsp|tdq_graphify|lsp check|khởi chạy|không cache)"); // i18n-allow
+    if !cold_re.is_match(line) { return false; }
+    let sla_re = re_cache(&RE_SLA, r"(?i)(?:<=|<)\s*(\d+(?:[.,]\d+)?)\s*(ms|s|sec|seconds?|giây)\b"); // i18n-allow
+    for cap in sla_re.captures_iter(line) {
+        let Ok(v) = cap[1].replace(',', ".").parse::<f64>() else { continue };
+        let ms = if cap[2].to_ascii_lowercase() == "ms" { v } else { v * 1000.0 };
+        if v > 0.0 && ms < 500.0 { return true; }
+    }
+    false
+}
+
+fn check_r14_cold_smoke_floor(abs_spec: Option<&Path>, plan_lines: &[String], errs: &mut Vec<String>) {
+    if let Some(sp) = abs_spec.filter(|p| p.is_file()) {
+        if let Ok(raw) = fs::read_to_string(sp) {
+            let (mut in_6, mut fence) = (false, None::<&'static str>);
+            for (idx, ln) in raw.lines().enumerate() {
+                let (nf, skip) = step_2b_fence(fence, ln);
+                fence = nf;
+                if skip { continue; }
+                let t = ln.trim();
+                if t.starts_with("## ") {
+                    in_6 = t[3..].trim_start().starts_with("6");
+                    continue;
+                }
+                if in_6 && t.starts_with('|') && row_violates_r14_cold_smoke(t) {
+                    errs.push(format!("{} L{}: [R14] cold-smoke SLA (< 0.5s / < 500ms) violates Python/CLI floor.", sp.display(), idx + 1));
+                }
+            }
+        }
+    }
+    for (idx, ln) in plan_lines.iter().enumerate() {
+        let t = ln.trim();
+        if (t.starts_with("- [") && t.contains(" Q")) && row_violates_r14_cold_smoke(t) {
+            errs.push(format!("L{}: [R14] plan Q-check cold-smoke SLA (< 0.5s / < 500ms) violates Python/CLI floor.", idx + 1));
+        }
+    }
+}
+
+fn check_plan_dry_commands(raw: &str, plan_lines: &[String], abs_spec: Option<&Path>, root: &Path, errs: &mut Vec<String>) {
+    let created = collect_plan_created_files(plan_lines);
+    for (lbl, cmd) in extract_plan_dry_check_entries(raw) {
+        for sub in split_safe_and_subcommands(&cmd) {
+            if let Some(msg) = dry_check_subcommand(&sub, root, &created) {
+                errs.push(format!("[{}] dry-check `{}` failed: {}", lbl, sub, msg));
+            }
+        }
+    }
+    check_r14_cold_smoke_floor(abs_spec, plan_lines, errs);
+}
+
 fn check_all_spec_and_2b(
     plan_path: &str,
     plan_lines: &[String],
@@ -3653,7 +3920,7 @@ fn check_all_spec_and_2b(
     is_investigate: bool,
     is_quick: bool,
     errs: &mut Vec<String>,
-) -> bool {
+) -> (bool, Option<PathBuf>) {
     let plan_spec_link = extract_plan_spec_link(plan_lines);
     if let Some(ref raw_link) = plan_spec_link {
         if resolve_plan_spec_link_path(raw_link, abs_plan, root).is_none() {
@@ -3681,7 +3948,7 @@ fn check_all_spec_and_2b(
             }
         }
     }
-    is_sdd2
+    (is_sdd2, resolved)
 }
 
 pub(crate) fn check_all(plan_path: &str, root_dir: Option<&str>, spec_path: Option<&str>, default_root: &Path) -> (i32, Vec<String>) {
@@ -3707,9 +3974,14 @@ pub(crate) fn check_all(plan_path: &str, root_dir: Option<&str>, spec_path: Opti
     }
     let is_inv = header_declares_investigate(&plan_lines) || read_state_field(&root, "work_kind").as_deref() == Some("investigate");
     let is_quick = header_declares_quick(&plan_lines) || read_state_field(&root, "lane").as_deref() == Some("quick");
-    let is_sdd2 = check_all_spec_and_2b(plan_path, &plan_lines, &abs_plan, &root, spec_path, is_inv, is_quick, &mut errs);
+    let (is_sdd2, abs_spec) = check_all_spec_and_2b(plan_path, &plan_lines, &abs_plan, &root, spec_path, is_inv, is_quick, &mut errs);
     if is_sdd2 && !is_inv && !is_quick && extract_plan_ledger_spec(&raw).1.is_empty() {
         push_unique_errs(&mut errs, [format!("Plan {} (>= SDD2_MOC) has 0 verification entries (`Req: M<k>` + `Test:` or DoD `Q<n>`).", plan_path)]);
+    }
+    if is_sdd2 && !is_inv {
+        let mut dry_errs = Vec::new();
+        check_plan_dry_commands(&raw, &plan_lines, abs_spec.as_deref(), &root, &mut dry_errs);
+        push_unique_errs(&mut errs, dry_errs);
     }
     cli_log("plan", &format!("check_all -> errors={}", errs.len()));
     (if errs.is_empty() && v_rc == 0 && w_rc == 0 { 0 } else { 1 }, errs)
@@ -4316,6 +4588,28 @@ mod tests {
         assert!(joined.contains("§2b"), "missing §2b scope gate: {}", joined);
         assert!(joined.contains("mcp:*") && joined.contains("<server>") && joined.contains("push-force"), "missing protected ops syntax gate: {}", joined);
         assert!(joined.contains("0 verification entries") && joined.contains("missing a `Spec:` link"), "missing 0-ledger/Spec link gate: {}", joined);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_dry_check_blocks_empty_files_missing_script_and_r14_floor() {
+        let tmp = env::temp_dir().join(format!("tdq_plan_dry_unit_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        write_f(&tmp, "src/a.py", "def compute(v): return v\n");
+        write_f(&tmp, "scripts/tdq_meta_gate.py", "print(1)\n");
+        write_f(&tmp, "scripts/i18n_check.py", "print(1)\n");
+        let spec_ok = write_f(&tmp, "docs/tdq/spec/2026-12-15-2105-dry.md", "# SPEC\n## 6. Metrics\n| Q1 | Rust PreToolUse hook | `<= 15 ms` | `2 ms` | Optimize |\n");
+        let created: HashSet<String> = ["scripts/new_qc.py".to_string()].into();
+        assert!(dry_check_subcommand("python3 -B scripts/tdq_meta_gate.py --files", &tmp, &created).is_some());
+        assert!(dry_check_subcommand("python3 -B -X utf8 scripts/i18n_check.py --json", &tmp, &created).is_some());
+        assert!(dry_check_subcommand("python3 -B scripts/missing.py", &tmp, &created).is_some());
+        assert!(dry_check_subcommand("python3 -B scripts/new_qc.py", &tmp, &created).is_none());
+        let mut errs = Vec::new();
+        check_r14_cold_smoke_floor(Some(&spec_ok), &[], &mut errs);
+        assert!(errs.is_empty(), "Rust 15ms hook must not trigger R14 cold-smoke error: {:?}", errs);
+        let spec_bad = write_f(&tmp, "docs/tdq/spec/2026-12-15-2106-bad.md", "# SPEC\n## 6. Metrics\n| Q1 | Cold-spawn `tdq_lsp` smoke | `<= 0.4s` | `600ms` | Relax |\n");
+        check_r14_cold_smoke_floor(Some(&spec_bad), &[], &mut errs);
+        assert_eq!(errs.len(), 1);
         let _ = fs::remove_dir_all(&tmp);
     }
 }

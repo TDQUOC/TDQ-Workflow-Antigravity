@@ -25,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import urllib.parse
 import uuid
@@ -64,6 +65,157 @@ def _now() -> str:
 def _log(message: str) -> None:
     if _log_enabled():
         print(f"[{_now()}] archify_delivery: {message}", file=sys.stderr)
+
+
+_DARWIN_CHROME_CANDIDATES = (
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+)
+_DARWIN_CHROME_COMMANDS = (
+    "google-chrome",
+    "google-chrome-stable",
+    "chromium",
+    "chromium-browser",
+    "microsoft-edge",
+    "microsoft-edge-stable",
+)
+_WRAPPER_SCRIPT_BODY = (
+    "#!/bin/sh\n"
+    'if [ -z "${TDQ_ARCHIFY_CHROME_REAL:-}" ]; then\n'
+    '  echo "tdq archify chrome wrapper: TDQ_ARCHIFY_CHROME_REAL is empty" >&2\n'
+    "  exit 127\n"
+    "fi\n"
+    'exec "$TDQ_ARCHIFY_CHROME_REAL" --use-mock-keychain --password-store=basic "$@"\n'
+)
+
+
+def _is_executable_file(raw: Any) -> bool:
+    """True when raw is a non-empty path pointing to an executable regular file."""
+    if not isinstance(raw, str) or not raw.strip():
+        return False
+    path = Path(raw)
+    return path.is_file() and os.access(path, os.X_OK)
+
+
+def _first_darwin_chrome(fixed: tuple[str, ...], cmds: tuple[str, ...], path_val: str) -> Optional[str]:
+    """Return first executable Chrome/Chromium/Edge binary from fixed paths or PATH."""
+    for cand in fixed:
+        if _is_executable_file(cand):
+            return cand
+    for cmd in cmds:
+        found = shutil.which(cmd, path=path_val)
+        if found and _is_executable_file(found):
+            return found
+    return None
+
+
+def _resolve_darwin_chrome_executable(env: dict[str, str]) -> Optional[str]:
+    """Resolve Chrome binary on macOS; fail closed when explicit ARCHIFY_CHROME is invalid."""
+    if "ARCHIFY_CHROME" in env:
+        explicit = env.get("ARCHIFY_CHROME", "")
+        if not _is_executable_file(explicit):
+            return None
+        return explicit if os.path.isabs(explicit) else os.path.abspath(explicit)
+    path_val = env.get("PATH") or os.environ.get("PATH", "")
+    chrome = _first_darwin_chrome(_DARWIN_CHROME_CANDIDATES[:2], _DARWIN_CHROME_COMMANDS[:4], path_val)
+    if chrome:
+        return chrome
+    return _first_darwin_chrome(_DARWIN_CHROME_CANDIDATES[2:], _DARWIN_CHROME_COMMANDS[4:], path_val)
+
+
+def _is_already_wrapped_darwin_chrome(env: dict[str, str]) -> bool:
+    """True when env already points ARCHIFY_CHROME at our generated wrapper script."""
+    wrapper = env.get("ARCHIFY_CHROME", "")
+    return (
+        env.get("TDQ_ARCHIFY_CHROME_WRAPPED") == "1"
+        and Path(wrapper).name == "archify-chrome-wrapper.sh"
+        and _is_executable_file(wrapper)
+        and _is_executable_file(env.get("TDQ_ARCHIFY_CHROME_REAL", ""))
+    )
+
+
+def _log_for_env(message: str, env: dict[str, str], *, emit_log: bool) -> None:
+    """Emit archify_delivery stderr log honoring emit_log and env-level TDQ_LOG."""
+    if emit_log and str(env.get("TDQ_LOG", os.environ.get("TDQ_LOG", "1"))) != "0":
+        print(f"[{_now()}] archify_delivery: {message}", file=sys.stderr)
+
+
+def prepare_darwin_archify_chrome_env(
+    env: dict[str, str],
+    wrapper_dir: Path,
+    *,
+    system_name: Optional[str] = None,
+    emit_log: bool = True,
+) -> tuple[dict[str, str], Optional[Path]]:
+    """Wrap ARCHIFY_CHROME on macOS with mock-keychain flags; no-op elsewhere and fail closed."""
+    out = dict(env)
+    os_name = (system_name if system_name is not None else platform.system()).lower()
+    if os_name != "darwin" or _is_already_wrapped_darwin_chrome(out):
+        return out, None
+    real_chrome = _resolve_darwin_chrome_executable(out)
+    if not real_chrome:
+        out.pop("TDQ_ARCHIFY_CHROME_WRAPPED", None)
+        out.pop("TDQ_ARCHIFY_CHROME_REAL", None)
+        _log_for_env(
+            "Darwin ARCHIFY_CHROME resolution skipped/fail-closed (no valid executable)",
+            out,
+            emit_log=emit_log,
+        )
+        return out, None
+    wrapper_root = Path(wrapper_dir)
+    wrapper_root.mkdir(parents=True, exist_ok=True)
+    os.chmod(wrapper_root, 0o700)
+    wrapper_path = wrapper_root / "archify-chrome-wrapper.sh"
+    wrapper_path.write_text(_WRAPPER_SCRIPT_BODY, encoding="utf-8", newline="\n")
+    os.chmod(wrapper_path, 0o700)
+    out["TDQ_ARCHIFY_CHROME_REAL"] = real_chrome
+    out["TDQ_ARCHIFY_CHROME_WRAPPED"] = "1"
+    out["ARCHIFY_CHROME"] = str(wrapper_path)
+    _log_for_env(f"Prepared macOS ARCHIFY_CHROME wrapper at {wrapper_path}", out, emit_log=emit_log)
+    return out, wrapper_path
+
+
+def _find_visual_check_path(archify_root: Optional[Union[str, Path]]) -> Optional[Path]:
+    """Locate archify/bin/visual-check.mjs under explicit root or find_archify_root()."""
+    root_str = str(archify_root) if archify_root is not None else find_archify_root()
+    if not root_str:
+        return None
+    root = Path(root_str)
+    for rel in (Path("archify") / "bin" / "visual-check.mjs", Path("bin") / "visual-check.mjs"):
+        cand = root / rel
+        if cand.is_file():
+            return cand
+    return None
+
+
+def patch_archify_visual_check_keychain_flags(
+    archify_root: Optional[Union[str, Path]] = None,
+) -> dict[str, Any]:
+    """Idempotently add mock-keychain flags to local Archify visual-check.mjs chromeVisualBrowserArgs."""
+    vis_path = _find_visual_check_path(archify_root)
+    if vis_path is None:
+        return {"ok": False, "changed": False, "path": "", "reason": "visual-check.mjs not found"}
+    text = vis_path.read_text(encoding="utf-8")
+    fn_match = re.search(
+        r"export function chromeVisualBrowserArgs\([\s\S]*?return args;\n\}", text
+    )
+    if not fn_match:
+        return {"ok": False, "changed": False, "path": str(vis_path), "reason": "anchor_not_found"}
+    fn_body = fn_match.group(0)
+    missing = [f for f in ("--use-mock-keychain", "--password-store=basic") if f"'{f}'" not in fn_body]
+    if not missing:
+        return {"ok": True, "changed": False, "path": str(vis_path), "reason": "already_patched"}
+    anchor = re.search(r"([ \t]*'--headless=new',)", fn_body)
+    if not anchor:
+        return {"ok": False, "changed": False, "path": str(vis_path), "reason": "headless_anchor_not_found"}
+    indent = anchor.group(1)[: len(anchor.group(1)) - len(anchor.group(1).lstrip(" \t"))]
+    insert_lines = "\n".join(f"{indent}'{flag}'," for flag in missing)
+    new_fn = fn_body[: anchor.end()] + "\n" + insert_lines + fn_body[anchor.end() :]
+    new_text = text[: fn_match.start()] + new_fn + text[fn_match.end() :]
+    vis_path.write_text(new_text, encoding="utf-8", newline="\n")
+    _log(f"Patched visual-check.mjs keychain flags at {vis_path}")
+    return {"ok": True, "changed": True, "path": str(vis_path), "reason": "patched"}
 
 
 def is_windows_elevated() -> bool:
@@ -556,15 +708,34 @@ def _inspect_candidate(cand: Path) -> tuple[Optional[str], Optional[int], list[d
         }]
 
 
-def _execute_finalize_process(cmd: list[str], timeout: int) -> tuple[Optional[subprocess.CompletedProcess], list[dict]]:
-    """Execute finalize subprocess with environment flags and logging."""
+def _prepare_finalize_env(wrapper_dir: Optional[Path]) -> dict[str, str]:
+    """Build subprocess env for archify finalize with macOS mock-keychain Chrome wrapper."""
     env = os.environ.copy()
     env["ARCHIFY_UPDATE_CHECK_DISABLED"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     if is_windows_elevated():
         env["ARCHIFY_CHROME_NO_SANDBOX"] = "1"
+    if wrapper_dir is not None and platform.system() == "Darwin":
+        env, _ = prepare_darwin_archify_chrome_env(env, wrapper_dir, system_name="Darwin")
+    return env
 
+
+def _log_finalize_stderr(stderr_text: Optional[str]) -> None:
+    if not stderr_text:
+        return
+    for line in stderr_text.splitlines():
+        if line.strip():
+            _log(f"[stderr] {line.strip()}")
+
+
+def _execute_finalize_process(cmd: list[str], timeout: int) -> tuple[Optional[subprocess.CompletedProcess], list[dict]]:
+    """Execute finalize subprocess with environment flags and logging."""
+    wrapper_dir: Optional[Path] = None
+    if platform.system() == "Darwin":
+        wrapper_dir = Path(tempfile.mkdtemp(prefix="tdq-archify-chrome-"))
+        os.chmod(wrapper_dir, 0o700)
     try:
+        env = _prepare_finalize_env(wrapper_dir)
         proc = subprocess.run(
             cmd,
             capture_output=True,
@@ -575,10 +746,7 @@ def _execute_finalize_process(cmd: list[str], timeout: int) -> tuple[Optional[su
             env=env,
             check=False,
         )
-        if proc.stderr:
-            for line in proc.stderr.splitlines():
-                if line.strip():
-                    _log(f"[stderr] {line.strip()}")
+        _log_finalize_stderr(proc.stderr)
         return proc, []
     except subprocess.TimeoutExpired as exc:
         _log(f"Finalize command timed out after {timeout}s: {exc}")
@@ -594,6 +762,9 @@ def _execute_finalize_process(cmd: list[str], timeout: int) -> tuple[Optional[su
             "severity": "error",
             "message": str(exc),
         }]
+    finally:
+        if wrapper_dir is not None:
+            shutil.rmtree(wrapper_dir, ignore_errors=True)
 
 
 def _parse_finalize_receipt(stdout: str) -> Optional[dict]:

@@ -23,7 +23,7 @@ use std::time::Duration;
 
 const DEFAULT_VERIFY_TIMEOUT_SECS: u64 = 300;
 const VERIFY_USAGE: &str =
-    "Usage: tdq verify (<M<k>|Q<n>> | --all) [--json] [--cwd <dir>] [--sandbox|--no-sandbox] [--serial] [--no-cache] [--timeout <sec>]";
+    "Usage: tdq verify (<M<k>|Q<n>> | --all) [--waiver <id>] [--json] [--cwd <dir>] [--sandbox|--no-sandbox] [--serial] [--no-cache] [--timeout <sec>]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SandboxOpt {
@@ -41,6 +41,7 @@ struct VerifyArgs {
     serial: bool,
     no_cache: bool,
     timeout_secs: Option<u64>,
+    waiver_id: Option<String>,
 }
 
 fn is_valid_verify_id(s: &str) -> bool {
@@ -48,6 +49,44 @@ fn is_valid_verify_id(s: &str) -> bool {
     b.len() >= 2
         && matches!(b[0], b'M' | b'm' | b'Q' | b'q')
         && b[1..].iter().all(u8::is_ascii_digit)
+}
+
+fn take_kv_val(args: &[String], i: &mut usize, prefix: &str) -> Result<String, i32> {
+    let a = args[*i].as_str();
+    if a == prefix {
+        let Some(v) = args.get(*i + 1) else { eprintln!("Missing value after {}.", prefix); return Err(2); };
+        *i += 1;
+        return Ok(v.clone());
+    }
+    Ok(a[prefix.len() + 1..].to_string())
+}
+
+fn apply_verify_kv_flag(
+    args: &[String],
+    i: &mut usize,
+    parsed: &mut VerifyArgs,
+) -> Result<bool, i32> {
+    let a = args[*i].as_str();
+    if a == "--cwd" || a.starts_with("--cwd=") {
+        parsed.cwd_arg = Some(take_kv_val(args, i, "--cwd")?);
+        return Ok(true);
+    }
+    if a == "--timeout" || a.starts_with("--timeout=") {
+        let raw = take_kv_val(args, i, "--timeout")?;
+        let Some(v) = raw.parse::<u64>().ok().filter(|&n| n > 0) else {
+            eprintln!("Invalid positive integer for --timeout."); return Err(2);
+        };
+        parsed.timeout_secs = Some(v);
+        return Ok(true);
+    }
+    if a == "--waiver" || a.starts_with("--waiver=") {
+        let raw = take_kv_val(args, i, "--waiver")?;
+        let trimmed = raw.trim();
+        if trimmed.is_empty() { eprintln!("Missing waiver id for --waiver."); return Err(2); }
+        parsed.waiver_id = Some(trimmed.to_string());
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 fn apply_verify_flag(
@@ -65,42 +104,25 @@ fn apply_verify_flag(
         return Err(0);
     }
     match a {
-        "--all" => { parsed.run_all = true; return Ok(true); }
-        "--json" => { parsed.want_json = true; return Ok(true); }
-        "--sandbox" => { parsed.sandbox = SandboxOpt::On; return Ok(true); }
-        "--no-sandbox" => { parsed.sandbox = SandboxOpt::Off; return Ok(true); }
-        "--serial" => { parsed.serial = true; return Ok(true); }
-        "--no-cache" => { parsed.no_cache = true; return Ok(true); }
-        "--cwd" => {
-            let Some(v) = args.get(*i + 1) else { eprintln!("Missing value after --cwd."); return Err(2); };
-            parsed.cwd_arg = Some(v.clone());
-            *i += 1;
-            return Ok(true);
-        }
-        s if s.starts_with("--cwd=") => { parsed.cwd_arg = Some(s["--cwd=".len()..].to_string()); return Ok(true); }
-        "--timeout" => {
-            let Some(v) = args.get(*i + 1).and_then(|s| s.parse::<u64>().ok()).filter(|&n| n > 0) else {
-                eprintln!("Invalid positive integer after --timeout."); return Err(2);
-            };
-            parsed.timeout_secs = Some(v);
-            *i += 1;
-            return Ok(true);
-        }
-        s if s.starts_with("--timeout=") => {
-            let Some(v) = s["--timeout=".len()..].parse::<u64>().ok().filter(|&n| n > 0) else {
-                eprintln!("Invalid positive integer for --timeout=."); return Err(2);
-            };
-            parsed.timeout_secs = Some(v);
-            return Ok(true);
-        }
-        _ => Ok(false),
+        "--all" => { parsed.run_all = true; Ok(true) }
+        "--json" => { parsed.want_json = true; Ok(true) }
+        "--sandbox" => { parsed.sandbox = SandboxOpt::On; Ok(true) }
+        "--no-sandbox" => { parsed.sandbox = SandboxOpt::Off; Ok(true) }
+        "--serial" => { parsed.serial = true; Ok(true) }
+        "--no-cache" => { parsed.no_cache = true; Ok(true) }
+        _ => apply_verify_kv_flag(args, i, parsed),
     }
 }
 
 fn parse_verify_args(args: &[String]) -> Result<VerifyArgs, i32> {
+    if args.iter().any(|a| a == "--cmd" || a.starts_with("--cmd=")) {
+        eprintln!("Security refusal: --cmd override is forbidden in tdq verify; test_cmd is bound to the approved spec-ledger.");
+        return Err(1);
+    }
     let mut p = VerifyArgs {
         target_id: None, run_all: false, want_json: false,
-        cwd_arg: None, sandbox: SandboxOpt::Auto, serial: false, no_cache: false, timeout_secs: None,
+        cwd_arg: None, sandbox: SandboxOpt::Auto, serial: false, no_cache: false,
+        timeout_secs: None, waiver_id: None,
     };
     let mut i = 0usize;
     while i < args.len() {
@@ -120,9 +142,9 @@ fn parse_verify_args(args: &[String]) -> Result<VerifyArgs, i32> {
         p.target_id = Some(a.trim().to_ascii_uppercase());
         i += 1;
     }
-    let valid_combo = match (p.run_all, p.target_id.as_deref()) {
-        (true, None) => true,
-        (false, Some(tid)) => is_valid_verify_id(tid),
+    let valid_combo = match (p.run_all, p.target_id.as_deref(), p.waiver_id.as_deref()) {
+        (true, None, None) => true,
+        (false, Some(tid), _) => is_valid_verify_id(tid),
         _ => false,
     };
     if !valid_combo {
@@ -315,7 +337,8 @@ pub fn split_safe_and_subcommands(raw_cmd: &str) -> Vec<String> {
     segs
 }
 
-fn split_shell_words(cmd: &str) -> Vec<String> {
+/// Split shell tokens preserving quoted substrings.
+pub fn split_shell_words(cmd: &str) -> Vec<String> {
     let (mut out, mut cur) = (Vec::new(), String::new());
     let (mut in_sq, mut in_dq, mut escaped, mut in_tok) = (false, false, false, false);
     for ch in cmd.chars() {
@@ -339,7 +362,8 @@ fn is_env_assign_token(tok: &str) -> bool {
     !k.is_empty() && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-fn strip_env_and_uv_prefix(tokens: &[String]) -> Vec<String> {
+/// Strip leading `VAR=val`, `env VAR=val`, and `uv run [flags]` prefixes cleanly.
+pub fn strip_env_and_uv_prefix(tokens: &[String]) -> Vec<String> {
     let mut i = 0usize;
     while i < tokens.len() && is_env_assign_token(&tokens[i]) { i += 1; }
     if tokens.get(i).is_some_and(|t| t == "env") {
@@ -349,29 +373,45 @@ fn strip_env_and_uv_prefix(tokens: &[String]) -> Vec<String> {
     if tokens.get(i).is_some_and(|t| t == "uv") && tokens.get(i + 1).is_some_and(|t| t == "run") {
         i += 2;
         while i < tokens.len() && tokens[i].starts_with('-') {
-            if matches!(tokens[i].as_str(), "--with" | "--python" | "-p" | "--directory") { i += 2; }
-            else { i += 1; }
+            if matches!(tokens[i].as_str(), "--with" | "--python" | "-p" | "--directory") {
+                i = (i + 2).min(tokens.len());
+            } else {
+                i += 1;
+            }
         }
     }
     tokens[i..].to_vec()
 }
 
-fn is_readonly_python_cmd(rest: &[String]) -> bool {
+/// Skip Python interpreter flags (`-B`, `-X <opt>`, `-u`, `-E`, `-s`, `-O`, etc.) cleanly.
+pub fn strip_python_interp_flags(rest: &[String]) -> Result<&[String], String> {
     let mut i = 0usize;
-    while i < rest.len() && rest[i].starts_with('-') && rest[i] != "-m" && rest[i] != "-c" {
-        if matches!(rest[i].as_str(), "-X" | "-W") { i += 2; } else { i += 1; }
+    while i < rest.len() && rest[i].starts_with('-') && !matches!(rest[i].as_str(), "-m" | "-c") {
+        if matches!(rest[i].as_str(), "-X" | "-W") {
+            if i + 1 >= rest.len() {
+                return Err(format!("Python flag {} missing option value.", rest[i]));
+            }
+            i += 2;
+        } else {
+            i += 1;
+        }
     }
-    let Some(arg) = rest.get(i).map(String::as_str) else { return false };
+    Ok(&rest[i..])
+}
+
+fn is_readonly_python_cmd(rest: &[String]) -> bool {
+    let Ok(rest) = strip_python_interp_flags(rest) else { return false };
+    let Some(arg) = rest.first().map(String::as_str) else { return false };
     if arg == "-m" {
-        return rest.get(i + 1).is_some_and(|m| matches!(m.as_str(), "pytest" | "unittest"));
+        return rest.get(1).is_some_and(|m| matches!(m.as_str(), "pytest" | "unittest"));
     }
     let script = arg.replace('\\', "/");
     let fname = script.rsplit('/').next().unwrap_or("");
     match fname {
         "i18n_check.py" | "doc_lint.py" | "tdq_meta_gate.py" | "tdq_test.py" => true,
-        "tdq_archify.py" => rest.get(i + 1).is_some_and(|s| matches!(s.as_str(), "verify" | "status" | "--help")),
-        "tdq_graphify.py" => rest.get(i + 1).is_some_and(|s| matches!(s.as_str(), "status" | "query" | "--help")),
-        "tdq_lsp.py" => rest.get(i + 1).is_some_and(|s| matches!(s.as_str(), "check" | "doctor" | "--help")),
+        "tdq_archify.py" => rest.get(1).is_some_and(|s| matches!(s.as_str(), "verify" | "status" | "--help")),
+        "tdq_graphify.py" => rest.get(1).is_some_and(|s| matches!(s.as_str(), "status" | "query" | "--help")),
+        "tdq_lsp.py" => rest.get(1).is_some_and(|s| matches!(s.as_str(), "check" | "doctor" | "--help")),
         _ => false,
     }
 }
@@ -574,6 +614,33 @@ fn receipt_sandbox_matches(rec: &serde_json::Map<String, Value>, use_sandbox: bo
     true
 }
 
+fn receipt_core_fresh(
+    rec: &serde_json::Map<String, Value>,
+    exp_cmd_sha: &str,
+    use_sandbox: bool,
+    sb_backend: &str,
+    in_git: bool,
+    git_head: &str,
+    is_cone: bool,
+    expected_diff_sha: Option<&str>,
+) -> bool {
+    if !in_git { return false; }
+    let Some(exp_diff) = expected_diff_sha.filter(|s| !s.is_empty()) else { return false };
+    if rec.get("exit").and_then(Value::as_i64) != Some(0)
+        || rec.get("output_sha256").and_then(Value::as_str).is_none_or(str::is_empty)
+        || rec.get("cmd_sha256").and_then(Value::as_str) != Some(exp_cmd_sha)
+        || !receipt_sandbox_matches(rec, use_sandbox, sb_backend)
+        || rec.get("git_head").and_then(Value::as_str).map(str::trim) != Some(git_head)
+    {
+        return false;
+    }
+    if is_cone {
+        return rec.get("cone_diff_sha256").and_then(Value::as_str).map(str::trim) == Some(exp_diff);
+    }
+    !rec.contains_key("cone_diff_sha256")
+        && rec.get("worktree_diff_sha256").and_then(Value::as_str).map(str::trim) == Some(exp_diff)
+}
+
 fn is_entry_receipt_fresh(
     entry: &SpecLedgerEntry,
     use_sandbox: bool,
@@ -583,41 +650,45 @@ fn is_entry_receipt_fresh(
     is_cone: bool,
     expected_diff_sha: Option<&str>,
 ) -> bool {
-    if !in_git {
-        return false;
-    }
-    let Some(exp_diff) = expected_diff_sha.filter(|s| !s.is_empty()) else {
-        return false;
+    entry.receipt.as_ref().and_then(Value::as_object).is_some_and(|rec| {
+        receipt_core_fresh(rec, &entry.cmd_sha256, use_sandbox, sb_backend, in_git, git_head, is_cone, expected_diff_sha)
+    })
+}
+
+fn is_waiver_receipt_fresh(
+    entry: &SpecLedgerEntry,
+    fsha: &str,
+    waiver_val: &Value,
+    use_sandbox: bool,
+    sb_backend: &str,
+    in_git: bool,
+    git_head: &str,
+    is_cone: bool,
+    expected_diff_sha: Option<&str>,
+) -> bool {
+    entry.fallback_receipt.as_ref().and_then(Value::as_object).is_some_and(|rec| {
+        rec.get("waiver_id").is_some_and(|rv| json_id_eq(rv, waiver_val))
+            && receipt_core_fresh(rec, fsha, use_sandbox, sb_backend, in_git, git_head, is_cone, expected_diff_sha)
+    })
+}
+
+fn scalar_json_id_str(val: &Value) -> Option<String> {
+    let s = if let Some(n) = val.as_u64() {
+        n.to_string()
+    } else if let Some(n) = val.as_i64() {
+        n.to_string()
+    } else {
+        val.as_str()?.trim().to_string()
     };
-    let Some(rec) = entry.receipt.as_ref().and_then(Value::as_object) else {
-        return false;
-    };
-    if rec.get("exit").and_then(Value::as_i64) != Some(0) {
-        return false;
-    }
-    if rec.get("output_sha256").and_then(Value::as_str).is_none_or(str::is_empty) {
-        return false;
-    }
-    if rec.get("cmd_sha256").and_then(Value::as_str) != Some(entry.cmd_sha256.as_str()) {
-        return false;
-    }
-    if !receipt_sandbox_matches(rec, use_sandbox, sb_backend) {
-        return false;
-    }
-    if rec.get("git_head").and_then(Value::as_str).map(str::trim) != Some(git_head) {
-        return false;
-    }
-    if is_cone {
-        return rec.get("cone_diff_sha256").and_then(Value::as_str).map(str::trim) == Some(exp_diff);
-    }
-    if rec.contains_key("cone_diff_sha256") {
-        return false;
-    }
-    rec.get("worktree_diff_sha256").and_then(Value::as_str).map(str::trim) == Some(exp_diff)
+    (!s.is_empty()).then_some(s)
+}
+
+fn json_id_eq(a: &Value, b: &Value) -> bool {
+    matches!((scalar_json_id_str(a), scalar_json_id_str(b)), (Some(x), Some(y)) if x == y)
 }
 
 fn build_verified_receipt(
-    entry: &SpecLedgerEntry,
+    cmd_sha: &str,
     use_sandbox: bool,
     sb_backend: &str,
     out_sha: &str,
@@ -629,7 +700,7 @@ fn build_verified_receipt(
     let mut rec = json!({
         "exit": 0,
         "at": now_iso_utc(),
-        "cmd_sha256": entry.cmd_sha256,
+        "cmd_sha256": cmd_sha,
         "use_sandbox": use_sandbox,
         "sandbox": sb_backend,
         "output_sha256": out_sha,
@@ -843,7 +914,7 @@ fn assemble_entry_outcome(
     let ccr = offload_verify_output_to_ccr(cwd, &ep.id, &out_bytes);
     let receipt = if rc == 0 && !timed_out {
         let rec = build_verified_receipt(
-            &ledger.entries[ep.pos], use_sandbox, sb_backend, &out_sha,
+            &ledger.entries[ep.pos].cmd_sha256, use_sandbox, sb_backend, &out_sha,
             git_head, ep.is_cone, ep.diff_sha.as_deref(), ccr.as_ref(),
         );
         ledger.entries[ep.pos].receipt = Some(rec.clone());
@@ -1003,7 +1074,132 @@ fn run_verify_all(
     if failed == 0 { 0 } else { 1 }
 }
 
-/// Execute `tdq verify (<M<k>|Q<n>> | --all) [--json] [--cwd <dir>] [--sandbox|--no-sandbox] [--serial] [--no-cache]`.
+fn find_approved_waiver_id(cwd: &Path, entry_id: &str, wid: &str) -> Result<Value, String> {
+    let wid_clean = wid.trim();
+    if wid_clean.is_empty() {
+        return Err("Missing --waiver id.".to_string());
+    }
+    let raw = fs::read_to_string(cwd.join("docs/tdq/state.json"))
+        .map_err(|e| format!("Failed to read state.json read-only for waiver lookup: {e}"))?;
+    let state: Value = serde_json::from_str(&raw).map_err(|e| format!("Invalid state.json: {e}"))?;
+    let items = state.get("lech_spec").and_then(Value::as_array)
+        .ok_or_else(|| format!("Waiver {} not found in state.json lech_spec.", wid_clean))?;
+    let Some(item) = items.iter().find(|it| {
+        it.get("id").and_then(scalar_json_id_str).as_deref() == Some(wid_clean)
+    }) else {
+        return Err(format!("Waiver {} not found in lech_spec.", wid_clean));
+    };
+    if item.get("trang_thai").and_then(Value::as_str) != Some("duyet") {
+        return Err(format!("Waiver {} is not approved (`duyet`).", wid));
+    }
+    let wk = item.get("waiver_kind").and_then(Value::as_str).unwrap_or("");
+    if !matches!(wk, "threshold_delta" | "scope_filter") {
+        return Err(format!("Waiver {} has invalid waiver_kind {:?} for verify --waiver.", wid, wk));
+    }
+    let le = item.get("ledger_entry_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let bound = le == Some(entry_id) || (le.is_none()
+        && item.get("kind").and_then(Value::as_str) == Some("metric")
+        && item.get("q").and_then(Value::as_str).is_some_and(|q| q.trim().eq_ignore_ascii_case(entry_id)));
+    if !bound {
+        return Err(format!("Waiver {} is not bound to ledger entry {}.", wid, entry_id));
+    }
+    Ok(item.get("id").cloned().unwrap_or_else(|| json!(wid)))
+}
+
+fn validate_entry_fallback_cmd(entry: &SpecLedgerEntry) -> Result<(String, String), String> {
+    let fcmd = entry.fallback_cmd.as_deref().map(str::trim).filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("Entry {} has no sealed fallback_cmd in spec-ledger.", entry.id))?;
+    let fsha = entry.fallback_cmd_sha256.as_deref().map(str::trim).filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("Entry {} has no fallback_cmd_sha256 in spec-ledger.", entry.id))?;
+    if sha256_hex_str(fcmd) != fsha {
+        return Err(format!("Tampered fallback_cmd_sha256 on entry {}.", entry.id));
+    }
+    Ok((fcmd.to_string(), fsha.to_string()))
+}
+
+fn exec_fallback_subcmds(id: &str, fcmd: &str, cwd: &Path, timeout: Duration, use_sandbox: bool) -> (i32, bool, Vec<u8>) {
+    let (mut out_bytes, mut rc, mut timed_out) = (Vec::new(), 0, false);
+    for seg in split_safe_and_subcommands(fcmd) {
+        let (crc, cob, cto) = run_shell_capture(id, &seg, cwd, timeout, use_sandbox);
+        out_bytes.extend_from_slice(&cob);
+        if crc != 0 || cto { rc = crc; timed_out = cto; break; }
+    }
+    (rc, timed_out, out_bytes)
+}
+
+fn run_single_waiver(
+    ledger: &mut SpecLedger,
+    pos: usize,
+    wid: &str,
+    cwd: &Path,
+    snap: Option<&WorktreeDiffSnapshot>,
+    parsed: &VerifyArgs,
+    timeout: Duration,
+    use_sandbox: bool,
+) -> Result<(EntryOutcome, bool), String> {
+    let sb_backend = sandbox_backend_name(use_sandbox);
+    let git_head = snap.map(|s| s.git_head.as_str()).unwrap_or("");
+    let entry = &ledger.entries[pos];
+    let waiver_val = find_approved_waiver_id(cwd, &entry.id, wid)?;
+    let (fcmd, fsha) = validate_entry_fallback_cmd(entry)?;
+    let (is_cone, diff_sha) = resolve_entry_diff_sha(cwd, entry, snap)?;
+    if !parsed.no_cache && is_waiver_receipt_fresh(entry, &fsha, &waiver_val, use_sandbox, sb_backend, snap.is_some(), git_head, is_cone, diff_sha.as_deref()) {
+        let rec = entry.fallback_receipt.clone().unwrap();
+        let out_sha = rec.get("output_sha256").and_then(Value::as_str).unwrap_or("").to_string();
+        return Ok((EntryOutcome {
+            id: entry.id.clone(), rc: 0, timed_out: false, sb_backend: sb_backend.to_string(),
+            cached: true, out_bytes: Vec::new(), out_sha, receipt: Some(rec), ccr: None,
+        }, false));
+    }
+    let (rc, timed_out, out_bytes) = exec_fallback_subcmds(&entry.id, &fcmd, cwd, timeout, use_sandbox);
+    let out_sha = sha256_hex_bytes(&out_bytes);
+    let ccr = offload_verify_output_to_ccr(cwd, &entry.id, &out_bytes);
+    let mut receipt = None;
+    if rc == 0 && !timed_out {
+        let mut rec = build_verified_receipt(&fsha, use_sandbox, sb_backend, &out_sha, git_head, is_cone, diff_sha.as_deref(), ccr.as_ref());
+        rec["waiver_id"] = waiver_val;
+        ledger.entries[pos].fallback_receipt = Some(rec.clone());
+        receipt = Some(rec);
+    }
+    cli_log("verify", &format!("verify {} --waiver {} rc={} timed_out={} output_sha256={}", ledger.entries[pos].id, wid, rc, timed_out, &out_sha[..12]));
+    Ok((EntryOutcome {
+        id: ledger.entries[pos].id.clone(), rc, timed_out, sb_backend: sb_backend.to_string(),
+        cached: false, out_bytes, out_sha, receipt: receipt.clone(), ccr,
+    }, receipt.is_some()))
+}
+
+fn execute_waiver_cmd(
+    lpath: &Path,
+    ledger: &mut SpecLedger,
+    pos: usize,
+    wid: &str,
+    cwd: &Path,
+    snap: Option<&WorktreeDiffSnapshot>,
+    parsed: &VerifyArgs,
+    timeout: Duration,
+    use_sandbox: bool,
+) -> i32 {
+    let git_head = snap.map(|s| s.git_head.as_str()).unwrap_or("");
+    let tid = ledger.entries[pos].id.clone();
+    let (outcome, persist) = match run_single_waiver(ledger, pos, wid, cwd, snap, parsed, timeout, use_sandbox) {
+        Ok(res) => res,
+        Err(err) => {
+            eprintln!("{err}");
+            if parsed.want_json { println!("{}", json!({ "ok": false, "exit": 1, "error": err })); }
+            return 1;
+        }
+    };
+    if persist {
+        if let Err(err) = write_spec_ledger_atomic(lpath, ledger) {
+            eprintln!("Failed to persist fallback receipt: {err}");
+            return 1;
+        }
+    }
+    emit_verify_output(&tid, parsed.want_json, &outcome, git_head);
+    if outcome.rc == 0 && !outcome.timed_out { 0 } else { 1 }
+}
+
+/// Execute `tdq verify (<M<k>|Q<n>> | --all) [--waiver <id>] [--json] [--cwd <dir>] [--sandbox|--no-sandbox] [--serial] [--no-cache]`.
 pub fn run_verify_cmd(args: &[String], default_root: &Path) -> i32 {
     let parsed = match parse_verify_args(args) { Ok(a) => a, Err(rc) => return rc };
     let cwd = crate::cli::resolve_cli_cwd(parsed.cwd_arg.as_deref(), default_root);
@@ -1019,6 +1215,9 @@ pub fn run_verify_cmd(args: &[String], default_root: &Path) -> i32 {
         eprintln!("Entry {} not found in spec-ledger-{}.json.", target_id, slug);
         return 1;
     };
+    if let Some(wid) = parsed.waiver_id.as_deref() {
+        return execute_waiver_cmd(&lpath, &mut ledger, pos, wid, &cwd, snap.as_ref(), &parsed, timeout, use_sandbox);
+    }
     let git_head = snap.as_ref().map(|s| s.git_head.as_str()).unwrap_or("");
     let (mut outcomes, _, _, _) = match run_verify_positions(&mut ledger, &[pos], &cwd, snap.as_ref(), &parsed, timeout, use_sandbox) {
         Ok(ok) => ok,
@@ -1077,9 +1276,38 @@ mod tests {
 
         assert_eq!(run_verify_cmd(&["M1".into(), "--json".into()], &tmp), 0);
         assert_eq!(run_verify_cmd(&["Q1".into(), "--json".into()], &tmp), 1);
+        assert!(strip_python_interp_flags(&["-B".into(), "-X".into(), "utf8".into(), "-u".into(), "-E".into(), "-s".into(), "-O".into(), "s.py".into()]).is_ok());
+        assert!(strip_python_interp_flags(&["-X".into()]).is_err());
         let ledger = read_spec_ledger(&tmp, slug).unwrap();
         assert_eq!(ledger.entries.iter().find(|e| e.id == "M1").unwrap().receipt.as_ref().unwrap()["exit"], 0);
         assert!(ledger.entries.iter().find(|e| e.id == "Q1").unwrap().receipt.is_none());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_verify_waiver_runs_sealed_fallback_read_only_state() {
+        assert_eq!(parse_verify_args(&["M1".into(), "--waiver".into(), "1".into(), "--cmd".into(), "echo ok".into()]).err(), Some(1));
+        assert_eq!(parse_verify_args(&["--all".into(), "--waiver".into(), "1".into()]).err(), Some(2));
+        let tmp = std::env::temp_dir().join(format!("tdq_verify_waiver_t_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq/plan")).unwrap();
+        let slug = "2026-12-15-2100-vw";
+        let plan_rel = format!("docs/tdq/plan/{slug}.md");
+        fs::write(tmp.join(&plan_rel), "- [ ] **T1.1** fail\n  - Req: M1\n  - Chạm: `src/a.rs`\n  - Test: `exit 1`\n  - Dự phòng: `echo fallback-ok`\n").unwrap(); // i18n-allow
+        let plan_sha = canonical_plan_sha256(&tmp.join(&plan_rel)).unwrap();
+        let (_lp, core_sha) = mint_spec_ledger(&tmp, slug, &plan_rel, &plan_sha).unwrap();
+        let state_obj = json!({
+            "schema_version": 6, "active_request": slug, "plan_approved": true, "plan_file": plan_rel, "plan_sha256": plan_sha,
+            "plan_descriptor": {"spec_ledger_sha256": core_sha},
+            "lech_spec": [{"id": 1, "kind": "metric", "q": "M1", "ledger_entry_id": "M1", "waiver_kind": "threshold_delta", "trang_thai": "duyet"}]
+        });
+        let st_bytes = state_obj.to_string().into_bytes();
+        fs::write(tmp.join("docs/tdq/state.json"), &st_bytes).unwrap();
+        assert_eq!(run_verify_cmd(&["M1".into(), "--waiver".into(), "1".into(), "--json".into()], &tmp), 0);
+        assert_eq!(fs::read(tmp.join("docs/tdq/state.json")).unwrap(), st_bytes);
+        let ledger = read_spec_ledger(&tmp, slug).unwrap();
+        assert_eq!(ledger.entries[0].fallback_receipt.as_ref().unwrap()["exit"], 0);
+        assert_eq!(ledger.entries[0].fallback_receipt.as_ref().unwrap()["waiver_id"], 1);
         let _ = fs::remove_dir_all(&tmp);
     }
 
@@ -1299,6 +1527,39 @@ mod tests {
         let fail_ledger = read_spec_ledger(&tmp, fail_slug).unwrap();
         assert!(fail_ledger.entries[0].receipt.is_none());
 
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_verify_waiver_rejects_null_and_empty_ids() {
+        let tmp = std::env::temp_dir().join(format!("tdq_verify_null_wid_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let slug = "2026-12-15-0331-nwid";
+        let plan_rel = format!("docs/tdq/plan/{slug}.md");
+        fs::create_dir_all(tmp.join("docs/tdq/plan")).unwrap();
+        fs::write(
+            tmp.join(&plan_rel),
+            "- [x] **T1.1** W\n  - Req: M1\n  - Chạm: `src/a.rs`\n  - Test: `echo ok`\n  - Dự phòng: `echo fb`\n",
+        ).unwrap();
+        let psha = canonical_plan_sha256(&tmp.join(&plan_rel)).unwrap();
+        let (_lp, core) = mint_spec_ledger(&tmp, slug, &plan_rel, &psha).unwrap();
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            json!({
+                "schema_version": 6, "active_request": slug, "plan_approved": true,
+                "plan_file": plan_rel, "plan_sha256": psha, "plan_descriptor": {"spec_ledger_sha256": core},
+                "lech_spec": [{"id": null, "kind": "metric", "q": "M1", "ledger_entry_id": "M1", "waiver_kind": "threshold_delta", "trang_thai": "duyet"}]
+            }).to_string(),
+        ).unwrap();
+        assert_eq!(run_verify_cmd(&["M1".into(), "--waiver".into(), "null".into(), "--json".into()], &tmp), 1);
+        assert!(find_approved_waiver_id(&tmp, "M1", "null").is_err());
+        assert!(find_approved_waiver_id(&tmp, "M1", " ").is_err());
+        assert_ne!(run_verify_cmd(&["M1".into(), "--waiver".into(), " ".into(), "--json".into()], &tmp), 0);
+        assert!(!json_id_eq(&json!(null), &json!("null")));
+        assert!(!json_id_eq(&json!(true), &json!("true")));
+        assert!(!json_id_eq(&json!([]), &json!("[]")));
+        assert!(!json_id_eq(&json!(1.5), &json!("1.5")));
+        assert!(json_id_eq(&json!(1), &json!("1")));
         let _ = fs::remove_dir_all(&tmp);
     }
 }

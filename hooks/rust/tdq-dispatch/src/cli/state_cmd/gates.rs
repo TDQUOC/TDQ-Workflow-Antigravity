@@ -441,41 +441,208 @@ fn entry_receipt_valid(
     entry_diff_valid(cwd, entry, rec, snap)
 }
 
-pub(super) fn check_git_diff_scope_state(cwd: &Path, state: &Value) -> i32 {
-    let Some(slug) = active_req_str(state) else { return 0 };
-    if effective_work_kind(state, false) != "build" || !cwd.join(".git").exists() {
-        return 0;
-    }
-    let lpath = crate::storage::spec_ledger_path(cwd, slug);
-    if !(crate::storage::is_sdd2_slug(Some(slug)) || lpath.is_file()) {
-        return 0;
-    }
-    let base_ref = state.get("nhanh_goc").and_then(Value::as_str).map(str::trim).unwrap_or("");
-    if !base_ref.is_empty() && (is_disallowed_nhanh_goc_ref(base_ref) || !crate::storage::is_valid_git_commit_ref(cwd, base_ref)) {
-        return refuse_gate(&format!(
-            "Invalid or unresolved nhanh_goc '{}' in git repository; cannot verify git diff scope.",
-            base_ref
-        ));
+fn read_guard_allowed_base(
+    cwd: &Path,
+    state: &Value,
+    lpath: &Path,
+) -> Result<Option<Vec<String>>, i32> {
+    if lpath.is_file() {
+        let raw = fs::read_to_string(lpath)
+            .map_err(|e| refuse_gate(&format!("Corrupt spec-ledger at {}: {e}", lpath.display())))?;
+        let ledger: crate::storage::SpecLedger = serde_json::from_str(&raw)
+            .map_err(|e| refuse_gate(&format!("Corrupt spec-ledger at {}: {e}", lpath.display())))?;
+        return Ok(Some(ledger.allowed_files));
     }
     let typed: crate::storage::TdqState = serde_json::from_value(state.clone()).unwrap_or_default();
-    let allowed = match crate::storage::read_plan_allowed_files_for_guard(cwd, &typed) {
-        Ok(Some(list)) => list,
-        Ok(None) => return 0,
-        Err(err) => return refuse_gate(&err),
+    crate::storage::read_plan_allowed_files_for_guard(cwd, &typed).map_err(|e| refuse_gate(&e))
+}
+
+fn read_qc_round_targets_for_gate(cwd: &Path, state: &Value, slug: &str, phase: &str) -> Vec<String> {
+    if !matches!(phase, "qc" | "report") {
+        return Vec::new();
+    }
+    let plan_rel = state
+        .get("plan_file")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .unwrap_or_else(|| format!("docs/tdq/plan/{slug}.md"));
+    let Some(rel) = crate::storage::resolve_rel_within_workspace(&plan_rel, cwd) else {
+        return Vec::new();
     };
-    if allowed.is_empty() && effective_lane(state, false) == Some("quick") && !lpath.is_file() {
-        return 0;
+    let Ok(txt) = fs::read_to_string(cwd.join(rel)) else {
+        return Vec::new();
+    };
+    crate::storage::extract_plan_qc_round_files(&txt, Some(cwd)).0
+}
+
+fn ssot_provenance_ok_for_gate(cwd: &Path, changed_paths: &[String]) -> bool {
+    let lows: Vec<String> = changed_paths.iter().map(|p| p.trim().replace('\\', "/").to_ascii_lowercase()).collect();
+    let need_arch = lows.iter().any(|p| p.starts_with("docs/architecture/"));
+    let need_bgt = lows.iter().any(|p| matches!(p.as_str(), "scripts/defaults/token-budget.json" | "plugins/tdq-workflow-agy/scripts/defaults/token-budget.json"));
+    if !need_arch && !need_bgt {
+        return false;
     }
-    let lech_targets = crate::storage::extract_lech_scope_targets(&typed.lech_spec);
-    let bad = crate::storage::check_git_diff_scope(cwd, base_ref, "HEAD", true, &allowed, &lech_targets);
-    if bad.is_empty() {
-        return 0;
+    let exe = std::env::current_exe().ok();
+    let root_s = cwd.to_string_lossy().into_owned();
+    if need_arch {
+        let ok_arch = exe.as_ref().is_some_and(|bin| {
+            std::process::Command::new(bin)
+                .args(["cli", "archify", "verify", "--project", &root_s, "--json"])
+                .stdin(std::process::Stdio::null())
+                .output()
+                .is_ok_and(|o| o.status.success())
+        });
+        if !ok_arch {
+            return false;
+        }
     }
-    let preview = bad.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
-    refuse_gate(&format!(
-        "Undeclared product file(s) changed outside Chạm:/Sinh ra: ({}). Run: tdq state lech add --kind scope --target {} --ly-do \"<reason>\"",
-        preview, bad[0]
-    ))
+    if need_bgt {
+        let ok_bgt = exe.as_ref().is_some_and(|bin| {
+            std::process::Command::new(bin)
+                .args(["cli", "token-budget", "--kiem", "--goc", &root_s])
+                .stdin(std::process::Stdio::null())
+                .output()
+                .is_ok_and(|o| o.status.success())
+        });
+        let primary = fs::read_to_string(cwd.join("docs/tdq/token-budget.json")).ok().map(|s| s.replace("\r\n", "\n"));
+        let mirror_ok = primary.as_ref().is_some_and(|base| {
+            ["scripts/defaults/token-budget.json", "plugins/tdq-workflow-agy/scripts/defaults/token-budget.json"]
+                .iter()
+                .all(|m| !cwd.join(m).is_file() || fs::read_to_string(cwd.join(m)).unwrap_or_default().replace("\r\n", "\n") == *base)
+        });
+        if !ok_bgt || !mirror_ok {
+            return false;
+        }
+    }
+    true
+}
+
+fn append_scope_warnings_jsonl(cwd: &Path, slug: &str, warnings: &[crate::storage::ScopeWarningRecord]) {
+    if warnings.is_empty() || slug.is_empty() {
+        return;
+    }
+    let wpath = cwd.join("docs").join("tdq").join("artifacts").join(slug).join("scope-warnings.jsonl");
+    if let Some(par) = wpath.parent() {
+        let _ = fs::create_dir_all(par);
+    }
+    if let Ok(mut fh) = fs::OpenOptions::new().create(true).append(true).open(&wpath) {
+        use std::io::Write;
+        for w in warnings {
+            if let Ok(line) = serde_json::to_string(w) {
+                let _ = writeln!(fh, "{line}");
+            }
+        }
+    }
+}
+
+pub(super) fn check_git_diff_scope_state(cwd: &Path, state: &Value) -> i32 {
+    let Some(slug) = active_req_str(state) else { return 0 };
+    if effective_work_kind(state, false) != "build" || !cwd.join(".git").exists() { return 0; }
+    let lpath = crate::storage::spec_ledger_path(cwd, slug);
+    if !(crate::storage::is_sdd2_slug(Some(slug)) || lpath.is_file()) { return 0; }
+    let base_ref = state.get("nhanh_goc").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    if !base_ref.is_empty() && (is_disallowed_nhanh_goc_ref(base_ref) || !crate::storage::is_valid_git_commit_ref(cwd, base_ref)) {
+        return refuse_gate(&format!("Invalid or unresolved nhanh_goc '{base_ref}' in git repository; cannot verify git diff scope."));
+    }
+    let allowed = match read_guard_allowed_base(cwd, state, &lpath) { Ok(Some(list)) => list, Ok(None) => return 0, Err(rc) => return rc };
+    if allowed.is_empty() && effective_lane(state, false) == Some("quick") && !lpath.is_file() { return 0; }
+    let typed: crate::storage::TdqState = serde_json::from_value(state.clone()).unwrap_or_default();
+    let phase = effective_phase(state, false);
+    let ssot_ok = ssot_provenance_ok_for_gate(cwd, &crate::storage::collect_git_changed_paths(cwd, base_ref, "HEAD", true));
+    let rep = crate::storage::evaluate_git_diff_scope(
+        cwd, base_ref, "HEAD", true, phase, slug, &allowed,
+        &crate::storage::extract_lech_scope_targets(&typed.lech_spec),
+        &crate::storage::extract_lech_hub_scope_targets(&typed.lech_spec),
+        &read_qc_round_targets_for_gate(cwd, state, slug, phase), ssot_ok,
+    );
+    append_scope_warnings_jsonl(cwd, slug, &rep.warnings);
+    if !rep.hub_backup_required.is_empty() {
+        let preview = rep.hub_backup_required.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+        return refuse_gate(&format!("Undeclared CORE_HUB_FILES changed outside Chạm: ({preview}). Run: tdq state lech hub-backup --file {} --reason \"<reason>\"", rep.hub_backup_required[0]));
+    }
+    if rep.blocking.is_empty() { return 0; }
+    let preview = rep.blocking.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+    refuse_gate(&format!("Undeclared product file(s) changed outside Chạm:/Sinh ra: ({preview}). Run: tdq state lech add --kind scope --target {} --ly-do \"<reason>\"", rep.blocking[0]))
+}
+
+fn matching_waiver_item<'a>(state: &'a Value, eid: &str) -> Option<&'a Map<String, Value>> {
+    let items = state.get("lech_spec").and_then(Value::as_array)?;
+    for item in items {
+        let Some(obj) = item.as_object() else { continue };
+        if obj.get("trang_thai").and_then(Value::as_str) != Some("duyet") {
+            continue;
+        }
+        let Some(wk) = obj.get("waiver_kind").and_then(Value::as_str) else { continue };
+        if !matches!(wk, "threshold_delta" | "scope_filter") {
+            continue;
+        }
+        let le_id = trimmed_nonempty_str(obj.get("ledger_entry_id"));
+        let matches_id = le_id == Some(eid)
+            || (le_id.is_none()
+                && obj.get("kind").and_then(Value::as_str) == Some("metric")
+                && trimmed_nonempty_str(obj.get("q")).is_some_and(|q| q.eq_ignore_ascii_case(eid)));
+        if matches_id {
+            return Some(obj);
+        }
+    }
+    None
+}
+
+fn waiver_id_matches(rec: &Map<String, Value>, waiver: &Map<String, Value>) -> bool {
+    let scalar = |val: Option<&Value>| -> Option<String> {
+        let v = val?;
+        let s = if let Some(n) = v.as_u64() {
+            n.to_string()
+        } else if let Some(n) = v.as_i64() {
+            n.to_string()
+        } else {
+            v.as_str()?.trim().to_string()
+        };
+        (!s.is_empty()).then_some(s)
+    };
+    matches!((scalar(waiver.get("id")), scalar(rec.get("waiver_id"))), (Some(w), Some(r)) if w == r)
+}
+
+fn entry_waiver_receipt_valid(
+    cwd: &Path,
+    entry: &crate::storage::SpecLedgerEntry,
+    state: &Value,
+    snap: Option<&crate::storage::WorktreeDiffSnapshot>,
+) -> bool {
+    use sha2::{Digest, Sha256};
+
+    let Some(waiver) = matching_waiver_item(state, &entry.id) else { return false };
+    let (Some(fcmd), Some(fsha)) = (
+        entry.fallback_cmd.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+        entry.fallback_cmd_sha256.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+    ) else {
+        return false;
+    };
+    if format!("{:x}", Sha256::digest(fcmd.as_bytes())) != fsha {
+        return false;
+    }
+    let Some(rec) = entry.fallback_receipt.as_ref().and_then(Value::as_object) else {
+        return false;
+    };
+    if rec.get("exit").and_then(Value::as_i64) != Some(0)
+        || trimmed_nonempty_str(rec.get("output_sha256")).is_none()
+        || trimmed_nonempty_str(rec.get("cmd_sha256")) != Some(fsha)
+        || !waiver_id_matches(rec, waiver)
+    {
+        return false;
+    }
+    let cur_head = snap.map(|s| s.git_head.as_str()).unwrap_or("");
+    let rec_head = trimmed_nonempty_str(rec.get("git_head")).unwrap_or("");
+    if snap.is_some() && !cur_head.is_empty() {
+        if rec_head != cur_head {
+            return false;
+        }
+    } else if !rec_head.is_empty() {
+        return false;
+    }
+    entry_diff_valid(cwd, entry, rec, snap)
 }
 
 fn capture_report_diff_snapshot(cwd: &Path) -> Result<Option<crate::storage::WorktreeDiffSnapshot>, i32> {
@@ -520,7 +687,7 @@ pub fn check_report_ledger_gate(cwd: &Path, state: &Value) -> i32 {
     let unverified: Vec<String> = ledger
         .entries
         .iter()
-        .filter(|e| !entry_receipt_valid(cwd, e, snap.as_ref()))
+        .filter(|e| !entry_receipt_valid(cwd, e, snap.as_ref()) && !entry_waiver_receipt_valid(cwd, e, state, snap.as_ref()))
         .map(|e| e.id.clone())
         .collect();
     if unverified.is_empty() {
@@ -1234,6 +1401,65 @@ mod t31_tests {
         .unwrap();
         assert_ne!(c_m1_1, c_m1_0, "editing non-stem related_tests file must invalidate M1 cone");
         assert_eq!(c_m2_1, c_m2_0, "M2 cone must stay unchanged when M1 related test changes");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_2lane_scope_warnings_hub_block_and_4guard_waiver_report_gate() {
+        let (tmp, lpath, mut st) = seed_cone_repo("2lane_gate_rust");
+        fs::create_dir_all(tmp.join("docs/tdq/logs")).unwrap();
+        fs::create_dir_all(tmp.join("tests")).unwrap();
+        fs::write(tmp.join("docs/tdq/logs/qc.log"), "INFO qc ok\n").unwrap();
+        fs::write(tmp.join("tests/test_extra.py"), "assert True\n").unwrap();
+        assert_eq!(check_git_diff_scope_state(&tmp, &st), 0);
+        let slug = st["active_request"].as_str().unwrap();
+        let warn_path = tmp.join(format!("docs/tdq/artifacts/{slug}/scope-warnings.jsonl"));
+        assert!(warn_path.is_file(), "expected 9-key scope-warnings.jsonl");
+        let rec: Value = serde_json::from_str(fs::read_to_string(&warn_path).unwrap().lines().next().unwrap()).unwrap();
+        assert_eq!(rec["blocking"], json!(false));
+
+        fs::write(tmp.join("Cargo.toml"), "[package]\nname = \"x\"\nversion = \"9.9.9\"\n").unwrap();
+        assert_ne!(check_git_diff_scope_state(&tmp, &st), 0);
+
+        // 4-guard waiver report gate (incl. non-git snap.is_none() and hub_scope reject)
+        let ng = std::env::temp_dir().join(format!("tdq_nongit_waiver_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&ng);
+        let ng_slug = "2026-12-15-9992-nongit";
+        let plan_rel = format!("docs/tdq/plan/{ng_slug}.md");
+        fs::create_dir_all(ng.join("docs/tdq/plan")).unwrap();
+        fs::write(ng.join(&plan_rel), "- [x] **T1.1** A — Test: `pytest tests/a.py`\n  - Req: M1\n  - Chạm: `src/a.py`\n  - Dự phòng: `pytest tests/fb.py`\n").unwrap();
+        let psha = crate::storage::canonical_plan_sha256(&ng.join(&plan_rel)).unwrap();
+        let (lp_ng, csha) = crate::storage::mint_spec_ledger(&ng, ng_slug, &plan_rel, &psha).unwrap();
+        let mut lg: crate::storage::SpecLedger = serde_json::from_str(&fs::read_to_string(&lp_ng).unwrap()).unwrap();
+        let fb_sha = lg.entries[0].fallback_cmd_sha256.clone().unwrap();
+        lg.entries[0].fallback_receipt = Some(json!({
+            "exit": 0, "output_sha256": "aaa", "cmd_sha256": fb_sha, "waiver_id": 1, "git_head": ""
+        }));
+        fs::write(&lp_ng, serde_json::to_string_pretty(&lg).unwrap()).unwrap();
+        st = json!({
+            "schema_version": 6, "active_request": ng_slug, "lane": "full", "work_kind": "build",
+            "plan_approved": true, "plan_file": plan_rel, "plan_sha256": psha,
+            "plan_descriptor": {"spec_ledger_sha256": csha},
+            "lech_spec": [{"id": 1, "kind": "metric", "q": "M1", "ledger_entry_id": "M1", "waiver_kind": "threshold_delta", "trang_thai": "duyet"}]
+        });
+        assert_eq!(check_report_ledger_gate(&ng, &st), 0);
+        st["lech_spec"][0]["waiver_kind"] = json!("hub_scope");
+        assert_ne!(check_report_ledger_gate(&ng, &st), 0);
+        // Waiver Null/None/Bool/empty id must never match missing fallback_receipt waiver_id
+        lg.entries[0].fallback_receipt = Some(json!({
+            "exit": 0, "output_sha256": "aaa", "cmd_sha256": fb_sha, "waiver_id": null, "git_head": ""
+        }));
+        fs::write(&lp_ng, serde_json::to_string_pretty(&lg).unwrap()).unwrap();
+        st["lech_spec"][0] = json!({"id": null, "kind": "metric", "q": "M1", "ledger_entry_id": "M1", "waiver_kind": "threshold_delta", "trang_thai": "duyet"});
+        assert_ne!(check_report_ledger_gate(&ng, &st), 0);
+        st["lech_spec"][0]["id"] = json!("");
+        lg.entries[0].fallback_receipt = Some(json!({
+            "exit": 0, "output_sha256": "aaa", "cmd_sha256": fb_sha, "waiver_id": "", "git_head": ""
+        }));
+        fs::write(&lp_ng, serde_json::to_string_pretty(&lg).unwrap()).unwrap();
+        assert_ne!(check_report_ledger_gate(&ng, &st), 0);
+        let _ = fs::remove_dir_all(&ng);
+        let _ = lpath;
         let _ = fs::remove_dir_all(&tmp);
     }
 }

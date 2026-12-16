@@ -50,8 +50,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/archify_delivery.py",
-        "line": 297,
-        "end_line": 314
+        "line": 449,
+        "end_line": 466
       },
       "summary_sha256": "3137ba43dbf6432a7ec18c60825b5d6c860e01b70f01b3942790cd4f4458311a",
       "sub_flow_slice_id": null,
@@ -305,8 +305,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
-        "line": 438,
-        "end_line": 478
+        "line": 439,
+        "end_line": 479
       },
       "summary_sha256": "08fe07ce9615e9158e9663608e244e0d4f0e273db9ac12a141c1b5dcb31416fc",
       "sub_flow_slice_id": "slice-flow-hooks-gates",
@@ -468,12 +468,12 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs:handle_shell_guard_v2",
-      "ast_symbol_sha256": "7ddfff11303bf43fbc9db6080c5ba67a49a16dbbf9e10a3b24c3dd70b3e628e3",
+      "ast_symbol_sha256": "bf3ab8624056284ce7f003c92ed6b07df161f23046541e22e0bcd79697cb602f",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
         "line": 1,
-        "end_line": 487
+        "end_line": 488
       },
       "summary_sha256": "f906df84b5d81bb379a9a3c3dfc99306eeeb30b96b740913d4fafe3f0ee1c191",
       "sub_flow_slice_id": "slice-gate-command-rtk",
@@ -491,12 +491,12 @@
       "hydration_tier": "lazy_l3_plus",
       "evidence_kind": "working-tree",
       "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs:deny_with_block",
-      "ast_symbol_sha256": "7ddfff11303bf43fbc9db6080c5ba67a49a16dbbf9e10a3b24c3dd70b3e628e3",
+      "ast_symbol_sha256": "bf3ab8624056284ce7f003c92ed6b07df161f23046541e22e0bcd79697cb602f",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
         "line": 1,
-        "end_line": 487
+        "end_line": 488
       },
       "summary_sha256": "27c842f52255ecc1a1f96be361b3dd0374b4f540221173b6d503bc4519b4066c",
       "sub_flow_slice_id": null,
@@ -515,12 +515,12 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs:handle_edit_guard_v2",
-      "ast_symbol_sha256": "7ddfff11303bf43fbc9db6080c5ba67a49a16dbbf9e10a3b24c3dd70b3e628e3",
+      "ast_symbol_sha256": "bf3ab8624056284ce7f003c92ed6b07df161f23046541e22e0bcd79697cb602f",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
         "line": 1,
-        "end_line": 487
+        "end_line": 488
       },
       "summary_sha256": "7ecba75808b3b458f9e89f39c972c0bec33cef81435f03467dd3724d282a8c65",
       "sub_flow_slice_id": "slice-gate-edit-guard",
@@ -538,12 +538,12 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs:handle_search_tool_fast",
-      "ast_symbol_sha256": "7ddfff11303bf43fbc9db6080c5ba67a49a16dbbf9e10a3b24c3dd70b3e628e3",
+      "ast_symbol_sha256": "bf3ab8624056284ce7f003c92ed6b07df161f23046541e22e0bcd79697cb602f",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
         "line": 1,
-        "end_line": 487
+        "end_line": 488
       },
       "summary_sha256": "61d2b98638b275f4d43ca073cae378d54c943c81fd6e7715dee9cfb7e1f39f1c",
       "sub_flow_slice_id": "slice-gate-search-order",
@@ -1189,8 +1189,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
-        "line": 3898,
-        "end_line": 3942
+        "line": 4170,
+        "end_line": 4214
       },
       "summary_sha256": "3d0ca42e9a06ed197416b6c6a43ec16ba23af7bb7ce1cccc04b6ed314f627f65",
       "sub_flow_slice_id": "slice-rust-cli-wave3-orch",
@@ -1235,8 +1235,8 @@
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/tdq_devtool_mcp.py",
-        "line": 1123,
-        "end_line": 1149
+        "line": 1129,
+        "end_line": 1155
       },
       "summary_sha256": "e78bba4ea81e9fd012a5ce6ca228bb39ae7ea4ac904d5c20d3de1f6259776861",
       "sub_flow_slice_id": null,

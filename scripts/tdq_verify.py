@@ -14,6 +14,7 @@ import math
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -30,8 +31,8 @@ import utf8_io  # noqa: E402,F401
 SDD2_MOC = "2026-12-14-0000"
 _SLUG_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-\d{4}")
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
-_TASK_RE = re.compile(r"^(\s*)-\s*\[( |~|x|>)\]\s*\*\*([A-Za-z][A-Za-z0-9.]*)\*\*\s*(.*)$")
-_DOD_Q_RE = re.compile(r"^\s*-\s*\[( |~|x|>)\]\s*(?:\*\*(Q\d+)\*\*|(Q\d+)(?![A-Za-z0-9_]))(.*)$")
+_TASK_RE = re.compile(r"^(\s*)[-*]\s*\[( |~|x|>)\]\s*\*\*([A-Za-z][A-Za-z0-9.]*)\*\*\s*(.*)$")
+_DOD_Q_RE = re.compile(r"^\s*[-*]\s*\[( |~|x|>)\]\s*(?:\*\*(Q\d+)\*\*|(Q\d+)(?![A-Za-z0-9_]))(.*)$")
 _DOD_HEADING_RE = re.compile(r"(?i)^##\s+(?:definition\s+of\s+done|dod|định\s+nghĩa\s+xong)\b")  # i18n-allow
 _H2_2B_RE = re.compile(r"(?i)^##\s+2b(?:\.|\s|$)")
 _TEST_CLAUSE_RE = re.compile(r"\bTest\s*:\s*(.*)$", re.DOTALL)
@@ -51,16 +52,46 @@ _CASE_INSENSITIVE = os.name == "nt" or sys.platform == "darwin"
 
 CORE_HUB_FILES: tuple[str, ...] = (
     "Cargo.toml",
+    "hooks/rust/tdq-dispatch/Cargo.toml",
     "hooks.json",
     "plugins/tdq-workflow-agy/hooks.json",
-    "storage.rs",
-    "tdq_state.py",
-    "guards.rs",
-    "gates.rs",
-    "tdq_verify.py",
-    "tdq_state_gates.py",
-    "sandbox.rs",
-    "tdq_sandbox.py",
+    "hooks/rust/tdq-dispatch/src/storage.rs",
+    "hooks/rust/tdq-dispatch/src/sandbox.rs",
+    "hooks/rust/tdq-dispatch/src/events/stop_streak.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/guards.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/swarm_scope.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/v2_policy.rs",
+    "hooks/rust/tdq-dispatch/src/events/pre_tool_use/plan_grants.rs",
+    "hooks/rust/tdq-dispatch/src/cli/plan_cmd.rs",
+    "hooks/rust/tdq-dispatch/src/cli/verify_cmd.rs",
+    "hooks/rust/tdq-dispatch/src/cli/finish_cmd.rs",
+    "hooks/rust/tdq-dispatch/src/cli/archify_status.rs",
+    "hooks/rust/tdq-dispatch/src/cli/spec_cmd.rs",
+    "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd/**",
+    "hooks/rust/tdq-dispatch/src/cli/team_cmd/**",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd/gates.rs",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd/lifecycle.rs",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd/approve.rs",
+    "hooks/rust/tdq-dispatch/src/cli/state_cmd/schema.rs",
+    "scripts/tdq_state.py",
+    "scripts/tdq_verify.py",
+    "scripts/tdq_state_gates.py",
+    "scripts/tdq_sandbox.py",
+    "scripts/tdq_state_lifecycle.py",
+    "scripts/tdq_state_io.py",
+    "scripts/tdq_plan_scaffold.py",
+    "scripts/tdq_meta_gate.py",
+    "scripts/doc_lint.py",
+    "scripts/tdq_finish.py",
+    "scripts/tdq_archify.py",
+    "scripts/tdq_team.py",
+    "scripts/tdq_spec_sync.py",
+    "tools/build_agy_plugin.py",
+    "tools/patches/agy_*",
+    "bin/*",
+    "plugins/tdq-workflow-agy/bin/*",
+    "hooks/rust/tdq-dispatch/prebuilt/**",
 )
 _CCR_BYTE_LIMIT = 32 * 1024
 
@@ -224,14 +255,39 @@ def _is_bare_wildcard_scope_pattern(np: str) -> bool:
     return all(seg in ("", ".", "*", "**") for seg in clean.split("/"))
 
 
+def is_scope_warnings_rel(norm_rel: str) -> bool:
+    """Return True when norm_rel targets docs/tdq/artifacts/<slug>/scope-warnings.jsonl."""
+    low = norm_rel.rstrip("/").lower()
+    return low.startswith("docs/tdq/artifacts/") and low.endswith("/scope-warnings.jsonl")
+
+
+def is_secret_blocked_path(rel_path: str) -> bool:
+    """Return True when rel_path matches the immutable secret denylist."""
+    trimmed = str(rel_path or "").strip()
+    if len(trimmed) >= 2 and trimmed.startswith('"') and trimmed.endswith('"'):
+        trimmed = trimmed[1:-1]
+    base = trimmed.rstrip("/\\").replace("\\", "/").rsplit("/", 1)[-1].lower()
+    if not base:
+        return False
+    return (
+        base == ".env"
+        or base.startswith((".env.", "id_rsa", "id_ed25519"))
+        or base.endswith((".pem", ".key", ".p12", ".pfx"))
+        or "secret" in base
+        or "credential" in base
+    )
+
+
 def _is_protected_scope_path(norm_rel: str) -> bool:
     low = norm_rel.rstrip("/").lower()
+    if is_scope_warnings_rel(low):
+        return True
     protected_exact = (
         "docs/tdq", "docs/tdq/state.json", "docs/tdq/state.md", "docs/tdq/mcp-policy.json",
-        "docs/tdq/.tdq-runtime", ".tdq-runtime", ".git", "docs/tdq/memory", ".gemini/tdq-memory",
+        "docs/tdq/.tdq-runtime", ".tdq-runtime", ".git", "memory", "docs/tdq/memory", ".gemini/tdq-memory",
     )
     protected_pfx = (
-        "docs/tdq/.tdq-runtime/", ".tdq-runtime/", ".git/", "docs/tdq/memory/", ".gemini/tdq-memory/",
+        "docs/tdq/.tdq-runtime/", ".tdq-runtime/", ".git/", "memory/", "docs/tdq/memory/", ".gemini/tdq-memory/",
     )
     return low in protected_exact or low.startswith(protected_pfx)
 
@@ -334,6 +390,358 @@ def extract_lech_scope_targets(lech_spec: list[Any] | None) -> list[str]:
     return out
 
 
+def extract_lech_hub_scope_targets(lech_spec: Sequence[Any] | None) -> list[str]:
+    """Return exact normalized targets for active `hub_scope` entries with valid `backup_ref`."""
+    out: list[str] = []
+    for item in lech_spec or ():
+        if not isinstance(item, dict) or item.get("kind") != "hub_scope":
+            continue
+        if item.get("trang_thai") not in ("cho", "duyet"):
+            continue
+        if not str(item.get("backup_ref") or "").strip():
+            continue
+        tgt = normalize_scope_path(str(item.get("target") or ""), keep_trailing_slash=False)
+        if tgt and tgt not in out:
+            out.append(tgt)
+    return out
+
+
+def _is_tier1_exempt_doc(norm_rel: str) -> bool:
+    low = norm_rel.rstrip("/").lower()
+    return low in ("docs/tdq", "docs/workinglog") or low.startswith(("docs/tdq/", "docs/workinglog/"))
+
+
+def _strip_lexical_workspace_prefix(raw_fwd: str, root: Path) -> str | None:
+    prefixes = [str(root).replace("\\", "/").rstrip("/")]
+    canon = os.path.realpath(str(root)).replace("\\", "/").rstrip("/")
+    if canon and canon not in prefixes:
+        prefixes.append(canon)
+    folded_raw = _fold_case(raw_fwd)
+    for pfx in prefixes:
+        if not pfx:
+            continue
+        fp = _fold_case(f"{pfx}/")
+        if folded_raw.startswith(fp):
+            return raw_fwd[len(fp):]
+    return None
+
+
+def _check_parts_not_symlink(workspace_root: str | Path | None, parts: list[str], rel_str: str) -> None:
+    if workspace_root is None:
+        return
+    cur = Path(workspace_root).joinpath(*parts)
+    try:
+        st = os.lstat(cur)
+    except FileNotFoundError:
+        return
+    if stat.S_ISLNK(st.st_mode):
+        raise ValueError(f"Symlink component blocked: {rel_str}")
+
+
+def _walk_rel_segments_strict(rel_str: str, workspace_root: str | Path | None = None) -> str:
+    parts: list[str] = []
+    exempt_floor: int | None = None
+    for seg in rel_str.replace("\\", "/").split("/"):
+        if not seg or seg == ".":
+            continue
+        if seg == "..":
+            if not parts:
+                raise ValueError(f"Path traversal escapes workspace: {rel_str}")
+            if exempt_floor is not None and len(parts) <= exempt_floor:
+                raise ValueError(f"Path traversal climbs out of exempt directory: {rel_str}")
+            parts.pop()
+            continue
+        parts.append(seg)
+        _check_parts_not_symlink(workspace_root, parts, rel_str)
+        low_tuple = tuple(p.lower() for p in parts)
+        if low_tuple in (("tests",), ("docs", "tdq"), ("docs", "workinglog"), ("docs", "architecture")):
+            exempt_floor = len(parts) if exempt_floor is None else min(exempt_floor, len(parts))
+    if not parts:
+        raise ValueError(f"Normalized path is empty: {rel_str}")
+    return "/".join(parts)
+
+
+def resolve_scope_rel_strict(raw_rel: str, workspace_root: str | Path | None = None) -> str:
+    """Resolve workspace-relative path strictly, keeping intra-workspace `..` while blocking escapes and symlinks."""
+    trimmed = str(raw_rel or "").strip()
+    if not trimmed or "\0" in trimmed:
+        raise ValueError("Empty or NUL scope path")
+    is_abs = trimmed.startswith(("/", "\\")) or (len(trimmed) >= 2 and trimmed[1] == ":")
+    if not is_abs:
+        return _walk_rel_segments_strict(trimmed, workspace_root)
+    raw_fwd = trimmed.replace("\\", "/")
+    if workspace_root is not None:
+        root_p = Path(workspace_root)
+        lex_rel = _strip_lexical_workspace_prefix(raw_fwd, root_p)
+        if lex_rel is not None:
+            return _walk_rel_segments_strict(lex_rel, workspace_root)
+        if ".." not in raw_fwd.split("/"):
+            rel = resolve_rel_within_workspace(trimmed, root_p)
+            if rel:
+                return _walk_rel_segments_strict(rel, workspace_root)
+    raise ValueError(f"Absolute path outside workspace: {trimmed}")
+
+
+def _check_prefix_symlinks(workspace_root: str | Path | None, norm_rel: str) -> None:
+    if workspace_root is None:
+        return
+    cur = Path(workspace_root)
+    for seg in (s for s in norm_rel.split("/") if s):
+        cur = cur / seg
+        try:
+            os.lstat(cur)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            raise ValueError(f"Cannot inspect path component: {norm_rel}")
+        if cur.is_symlink():
+            raise ValueError(f"Symlink component blocked: {norm_rel}")
+
+
+def _strip_rust_comments(src: str) -> str:
+    out: list[str] = []
+    i, n, in_str = 0, len(src), False
+    while i < n:
+        if not in_str and i + 1 < n and src[i:i + 2] == "//":
+            while i < n and src[i] != "\n":
+                i += 1
+        elif not in_str and i + 1 < n and src[i:i + 2] == "/*":
+            i += 2
+            while i + 1 < n and src[i:i + 2] != "*/":
+                i += 1
+            i = min(i + 2, n)
+            out.append(" ")
+        else:
+            ch = src[i]
+            if ch == '"' and (i == 0 or src[i - 1] != "\\"):
+                in_str = not in_str
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def _is_verified_rust_module_tests_rs(workspace_root: str | Path | None, norm_rel: str) -> bool:
+    if workspace_root is None:
+        return False
+    target = Path(workspace_root) / norm_rel
+    if target.is_file():
+        stripped_t = _strip_rust_comments(target.read_text(encoding="utf-8", errors="replace"))
+        if " ".join(stripped_t.split()).startswith("#![cfg(test)]"):
+            return True
+        if any(ln.lstrip().startswith(("pub fn ", "pub async fn ", "pub struct ", "pub enum ", "pub mod ")) for ln in stripped_t.splitlines()):
+            return False
+    mod_rs = target.parent / "mod.rs"
+    if not mod_rs.is_file():
+        return False
+    compact = " ".join(_strip_rust_comments(mod_rs.read_text(encoding="utf-8", errors="replace")).split())
+    if "pub mod tests;" in compact:
+        return False
+    gated = compact.count("#[cfg(test)] mod tests;")
+    return gated > 0 and gated == compact.count("mod tests;")
+
+
+def _validate_log_or_jsonl_payload(path: Path, is_jsonl: bool) -> str | None:
+    if not path.is_file():
+        return None
+    raw = path.read_bytes()
+    if b"\x00" in raw:
+        return "NUL byte rejected in log/jsonl"
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return "Invalid UTF-8 in log/jsonl"
+    if is_jsonl:
+        for idx, line in enumerate(text.splitlines(), 1):
+            s = line.strip()
+            if not s:
+                continue
+            if s.startswith("#!"):
+                return "Shebang rejected in jsonl"
+            try:
+                val = json.loads(s)
+            except json.JSONDecodeError as exc:
+                return f"Invalid JSONL line {idx}: {exc}"
+            if not isinstance(val, dict):
+                return f"JSONL line {idx} must be a JSON object"
+        return None
+    for line in text.splitlines():
+        low = line.lstrip().lower()
+        if low.startswith(("#!", "import ", "from ", "def ", "fn ", "pub fn ", "<script")):
+            return "Code syntax rejected in log file"
+    return None
+
+
+def _tier_result(decision: str, tier: str, subrule: str, rule_id: str, message: str) -> dict[str, Any]:
+    return {"decision": decision, "tier": tier, "subrule": subrule, "rule_id": rule_id, "message": message}
+
+
+def _classify_tier2a(workspace_root: str | Path | None, norm_rel: str) -> dict[str, Any] | None:
+    low = norm_rel.lower()
+    in_logs = low == "docs/tdq/logs" or low.startswith("docs/tdq/logs/")
+    in_art = low.startswith("docs/tdq/artifacts/")
+    if not in_logs and not in_art:
+        return None
+    ext = Path(low).suffix.lstrip(".")
+    script_exts = ("sh", "bash", "zsh", "py", "rs", "js", "ts", "ps1", "bat", "cmd")
+    if in_art and ext not in ("log", "jsonl") and ext not in script_exts:
+        return None
+    if ext not in ("log", "jsonl"):
+        return _tier_result("deny_block", "tier4_block", "2a_bad_ext", "TDQ-T4-LOG", f"Disallowed extension under logs/artifacts: {norm_rel}")
+    if workspace_root is not None:
+        err = _validate_log_or_jsonl_payload(Path(workspace_root) / norm_rel, ext == "jsonl")
+        if err:
+            return _tier_result("deny_block", "tier4_block", "2a_forged_payload", "TDQ-T4-LOG", err)
+    sub = "2a_clean_log" if in_logs else "2a_clean_artifact_jsonl"
+    return _tier_result("warning_only", "tier2_warning", sub, "TDQ-T2-LOG", f"Clean log/artifact recorded under scope_audit_warnings: {norm_rel}")
+
+
+def _classify_tier2b(workspace_root: str | Path | None, norm_rel: str) -> dict[str, Any] | None:
+    low = norm_rel.lower()
+    py_test = low.startswith("tests/") and low.endswith(".py") and "/__pycache__/" not in low and not low.endswith(".pyc")
+    segs = low.split("/")
+    rust_integ = len(segs) >= 5 and segs[0] == "hooks" and segs[1] == "rust" and segs[3] == "tests" and low.endswith(".rs")
+    if py_test or rust_integ:
+        return _tier_result("warning_only", "tier2_warning", "2b_verified_test", "TDQ-T2-TEST", f"Verified test path outside Cham: {norm_rel}")
+    if _is_rust_module_tests_rel(low):
+        if _is_verified_rust_module_tests_rs(workspace_root, norm_rel):
+            return _tier_result("warning_only", "tier2_warning", "2b_verified_rust_tests_rs", "TDQ-T2-TEST", f"Verified #[cfg(test)] tests.rs outside Cham: {norm_rel}")
+        return _tier_result("deny_block", "tier4_block", "2b_ungated_tests_rs", "TDQ-T4-TEST", f"Un-gated */tests.rs missing #[cfg(test)] mod tests;: {norm_rel}")
+    return None
+
+
+def _is_tier2c_ssot_path(norm_low: str) -> bool:
+    return (
+        norm_low.startswith("docs/architecture/")
+        or norm_low in ("scripts/defaults/token-budget.json", "plugins/tdq-workflow-agy/scripts/defaults/token-budget.json")
+    )
+
+
+def _classify_tier3_hub(norm_rel: str, phase: str, allowed_patterns: Sequence[str], hub_scope_targets: Sequence[str], is_pre_tool_use: bool) -> dict[str, Any]:
+    if any(scope_pattern_matches(p, norm_rel) for p in allowed_patterns):
+        if is_pre_tool_use and phase not in ("implement", "qc"):
+            return _tier_result("deny_block", "tier4_block", "3_hub_bad_phase", "TDQ-T4-HUB", f"Hub edits disallowed during phase '{phase}': {norm_rel}")
+        return _tier_result("allow_declared", "tier1_declared", "3_declared_hub", "TDQ-T1-HUB", f"Declared Hub allowed: {norm_rel}")
+    folded = _fold_case(norm_rel)
+    if phase != "report" and any(_fold_case(t) == folded for t in hub_scope_targets):
+        return _tier_result("allow_declared", "tier3_hub_unlocked", "3_hub_scope_unlocked", "TDQ-T3-HUB", f"Single Hub unlocked via hub_scope: {norm_rel}")
+    return _tier_result("hub_backup_required", "tier3_hub", "3_hub_backup_needed", "TDQ-T3-HUB", f"Undeclared CORE_HUB_FILES touch `{norm_rel}`")
+
+
+def _classify_non_hub_scope_path(
+    norm: str,
+    workspace_root: str | Path | None,
+    phase: str,
+    allowed_patterns: Sequence[str],
+    lech_targets: Sequence[str],
+    qc_round_targets: Sequence[str],
+    is_pre_tool_use: bool,
+    ssot_verified: bool,
+) -> dict[str, Any]:
+    if (d2a := _classify_tier2a(workspace_root, norm)) is not None:
+        return d2a
+    if _is_tier1_exempt_doc(norm):
+        return _tier_result("allow_exempt", "tier1_exempt", "1_free_exempt", "TDQ-T1-DOC", f"Exempt TDQ/workinglog doc: {norm}")
+    low = norm.lower()
+    if _is_tier2c_ssot_path(low) and is_pre_tool_use and (phase != "implement" or not any(scope_pattern_matches(p, norm) for p in allowed_patterns)):
+        return _tier_result("deny_block", "tier4_block", "2c_ssot_manual", "TDQ-T4-SSOT", f"SSOT output `{norm}` must be CLI-generated")
+    if any(scope_pattern_matches(p, norm) for p in (*allowed_patterns, *lech_targets)):
+        return _tier_result("allow_declared", "tier1_declared", "5_declared", "TDQ-T1-DEC", f"Declared scope allowed: {norm}")
+    if any(scope_pattern_matches(p, norm) for p in qc_round_targets):
+        return _tier_result("warning_only", "tier2_warning", "2d_qc_round_cham", "TDQ-T2-QC", f"Bounded non-Hub QC round fix recorded: {norm}")
+    if (d2b := _classify_tier2b(workspace_root, norm)) is not None:
+        return d2b
+    if _is_tier2c_ssot_path(low):
+        if ssot_verified:
+            return _tier_result("warning_only", "tier2_warning", "2c_ssot_verified", "TDQ-T2-SSOT", f"Verified SSOT-derived output recorded: {norm}")
+        return _tier_result("deny_block", "tier4_block", "2c_ssot_unverified", "TDQ-T4-SSOT", f"Unverified SSOT-derived drift: {norm}")
+    return _tier_result("deny_block", "tier4_block", "4_undeclared", "TDQ-T4-OUT", f"Undeclared path outside Cham:/tier2: {norm}")
+
+
+def classify_scope_path(
+    raw_rel: str,
+    *,
+    workspace_root: str | Path | None = None,
+    phase: str = "implement",
+    allowed_patterns: Sequence[str] = (),
+    lech_targets: Sequence[str] = (),
+    hub_scope_targets: Sequence[str] = (),
+    qc_round_targets: Sequence[str] = (),
+    is_pre_tool_use: bool = False,
+    ssot_verified: bool = False,
+    git_mode: str | None = None,
+) -> dict[str, Any]:
+    """Classify path through Resolve+Fold -> Tier 0 -> Tier 3 -> Tier 2a -> Tier 1 -> Tier 2c PreToolUse -> Declared -> Tier 2d/2b/2c -> Tier 4."""
+    try:
+        norm = resolve_scope_rel_strict(raw_rel, workspace_root)
+    except ValueError as exc:
+        return _tier_result("deny_block", "tier0_escape", "0_escape", "TDQ-T0-ESC", str(exc))
+    if git_mode == "120000":
+        return _tier_result("deny_block", "tier0_symlink", "0_git_symlink", "TDQ-T0-SYM", f"Git symlink mode 120000 blocked: {norm}")
+    try:
+        _check_prefix_symlinks(workspace_root, norm)
+    except ValueError as exc:
+        return _tier_result("deny_block", "tier0_symlink", "0_symlink", "TDQ-T0-SYM", str(exc))
+    if is_secret_blocked_path(norm):
+        return _tier_result("deny_block", "tier0_secret", "0_secret", "TDQ-T0-SEC", f"Secret path blocked: {norm}")
+    if _is_protected_scope_path(norm) or is_scope_warnings_rel(norm):
+        return _tier_result("deny_block", "tier0_protected", "0_protected", "TDQ-T0-SEC", f"Protected TDQ internal path blocked: {norm}")
+    if is_core_hub_file(norm):
+        return _classify_tier3_hub(norm, phase, allowed_patterns, hub_scope_targets, is_pre_tool_use)
+    return _classify_non_hub_scope_path(norm, workspace_root, phase, allowed_patterns, lech_targets, qc_round_targets, is_pre_tool_use, ssot_verified)
+
+
+def extract_paths_from_scope_line(raw: str, repo_root: str | Path | None = None, *, workspace_root: str | Path | None = None) -> list[str]:
+    """Extract scope paths including backticked slashless workspace root files (`is_file()`)."""
+    found = list(_extract_paths_from_text(raw))
+    root_val = repo_root if repo_root is not None else workspace_root
+    if root_val is not None:
+        root_p = Path(root_val)
+        for tok in _BACKTICK_RE.findall(raw):
+            c = tok.strip().strip(",")
+            if not c or "/" in c or "\\" in c or " " in c or "(" in c:
+                continue
+            if "." in c and not c.startswith("-") and (root_p / c).is_file() and c not in found:
+                found.append(c)
+    return found
+
+
+def extract_plan_qc_round_files(plan_text: str, workspace_root: str | Path | None = None) -> tuple[list[str], list[str]]:
+    """Extract bounded (<= 10/round) non-Hub files declared under `## QC vòng N` plus Hub escalation warnings."""  # i18n-allow
+    allowed: list[str] = []
+    hub_warnings: list[str] = []
+    fence, in_qc_round, round_count = None, False, 0
+    for ln in plan_text.splitlines():
+        fence, skip = _step_fence(fence, ln)
+        if skip:
+            continue
+        t = ln.strip()
+        if t.startswith("## "):
+            in_qc_round = _is_qc_round_heading(t)
+            round_count = 0
+            continue
+        if not in_qc_round:
+            continue
+        body = t[2:].strip() if t.startswith(("- ", "* ")) else t
+        clean = body.replace("**", "")
+        if ":" not in clean:
+            continue
+        lbl, rest = clean.split(":", 1)
+        if lbl.strip().lower() not in ("chạm", "cham", "files", "sinh ra", "deliverables"):  # i18n-allow
+            continue
+        for p in extract_paths_from_scope_line(rest, workspace_root=workspace_root):
+            for exp in expand_brace_globs(p):
+                norm = normalize_scope_path(exp, keep_trailing_slash=False)
+                if not norm or is_secret_blocked_path(norm) or _is_protected_scope_path(norm):
+                    continue
+                if is_core_hub_file(norm):
+                    if norm not in hub_warnings:
+                        hub_warnings.append(norm)
+                elif round_count < 10 and norm not in allowed:
+                    allowed.append(norm)
+                    round_count += 1
+    return allowed, hub_warnings
+
+
 def check_path_in_allowed_scope(rel_target: str, allowed_patterns: list[str], lech_targets: list[str]) -> bool:
     """Return True when rel_target is exempt, in Chạm:/Sinh ra:/mirrors, or declared via lech(scope)."""  # i18n-allow
     norm_t = normalize_scope_path(rel_target)
@@ -422,9 +830,10 @@ def _extract_task_test_cmd(lines: list[str]) -> str:
     return ""
 
 
-def _parse_task_block(task_id: str, header_rest: str, body_lines: list[str]) -> dict[str, Any]:
+def _parse_task_block(task_id: str, header_rest: str, body_lines: list[str], workspace_root: str | Path | None = None) -> dict[str, Any]:
     task_files: list[str] = []
     m_ids: list[str] = []
+    fallback_cmd: str | None = None
     sec_kind: str | None = None
     sec_indent = 0
     for ln in body_lines:
@@ -440,7 +849,7 @@ def _parse_task_block(task_id: str, header_rest: str, body_lines: list[str]) -> 
             sec_indent = indent
             if label_kind:
                 sec_kind = label_kind
-                for p in _extract_paths_from_text(body.split(":", 1)[1]):
+                for p in extract_paths_from_scope_line(body.split(":", 1)[1], workspace_root=workspace_root):
                     if p not in task_files:
                         task_files.append(p)
             elif clean_low.startswith("req:"):
@@ -448,10 +857,15 @@ def _parse_task_block(task_id: str, header_rest: str, body_lines: list[str]) -> 
                 for mid in _extract_req_m_ids(body.split(":", 1)[1]):
                     if mid not in m_ids:
                         m_ids.append(mid)
+            elif clean_low.startswith(("dự phòng:", "du phong:", "fallback:")):  # i18n-allow
+                sec_kind = "fallback"
+                bt = _BACKTICK_RE.search(body.split(":", 1)[1])
+                if bt and bt.group(1).strip() and fallback_cmd is None:
+                    fallback_cmd = bt.group(1).strip()
             else:
                 sec_kind = None
         elif sec_kind in ("cham", "sinh_ra") and indent > sec_indent:
-            for p in _extract_paths_from_text(stripped):
+            for p in extract_paths_from_scope_line(stripped, workspace_root=workspace_root):
                 if p not in task_files:
                     task_files.append(p)
         else:
@@ -461,6 +875,7 @@ def _parse_task_block(task_id: str, header_rest: str, body_lines: list[str]) -> 
         "files": task_files,
         "m_ids": m_ids,
         "test_cmd": _extract_task_test_cmd([header_rest, *body_lines]),
+        "fallback_cmd": fallback_cmd,
     }
 
 
@@ -500,7 +915,7 @@ def _is_qc_round_heading(line: str) -> bool:
     return False
 
 
-def _iter_plan_tasks_and_dod(plan_text: str) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
+def _iter_plan_tasks_and_dod(plan_text: str, workspace_root: str | Path | None = None) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
     lines = plan_text.splitlines()
     fence, in_dod, in_qc_round, tasks, dod_items, i = None, False, False, [], [], 0
     while i < len(lines):
@@ -529,7 +944,7 @@ def _iter_plan_tasks_and_dod(plan_text: str) -> tuple[list[dict[str, Any]], list
             continue
         t_indent = len(tm.group(1).expandtabs(4))
         body, next_i, fence = _collect_task_body(lines, i, t_indent, fence)
-        tasks.append(_parse_task_block(tm.group(3), tm.group(4), body))
+        tasks.append(_parse_task_block(tm.group(3), tm.group(4), body, workspace_root=workspace_root))
         i = next_i
     return tasks, dod_items
 
@@ -546,9 +961,9 @@ def _extract_related_test_paths(cmd: str, allowed_files: list[str]) -> list[str]
     return out
 
 
-def extract_plan_ledger_spec(plan_text: str) -> dict[str, Any]:
+def extract_plan_ledger_spec(plan_text: str, workspace_root: str | Path | None = None) -> dict[str, Any]:
     """Deterministically extract `allowed_files` union and `M<k>`/`Q<n>` ledger entries from Plan."""
-    tasks, dod_items = _iter_plan_tasks_and_dod(plan_text)
+    tasks, dod_items = _iter_plan_tasks_and_dod(plan_text, workspace_root=workspace_root)
     all_allowed: list[str] = []
     m_buckets: dict[str, dict[str, Any]] = {}
     for parsed in tasks:
@@ -556,7 +971,7 @@ def extract_plan_ledger_spec(plan_text: str) -> dict[str, Any]:
             if p not in all_allowed:
                 all_allowed.append(p)
         for mid in parsed["m_ids"]:
-            b = m_buckets.setdefault(mid, {"owners": [], "files": [], "cmds": []})
+            b = m_buckets.setdefault(mid, {"owners": [], "files": [], "cmds": [], "fallback_cmds": []})
             if parsed["id"] not in b["owners"]:
                 b["owners"].append(parsed["id"])
             for p in parsed["files"]:
@@ -564,6 +979,9 @@ def extract_plan_ledger_spec(plan_text: str) -> dict[str, Any]:
                     b["files"].append(p)
             if parsed["test_cmd"] and parsed["test_cmd"] not in b["cmds"]:
                 b["cmds"].append(parsed["test_cmd"])
+            fc = str(parsed.get("fallback_cmd") or "").strip()
+            if fc and fc not in b["fallback_cmds"]:
+                b["fallback_cmds"].append(fc)
     entries: list[dict[str, Any]] = []
     for mid, b in m_buckets.items():
         if b["cmds"]:
@@ -578,6 +996,10 @@ def extract_plan_ledger_spec(plan_text: str) -> dict[str, Any]:
             rel_tests = _extract_related_test_paths(cmd, b["files"])
             if rel_tests:
                 entry["related_tests"] = rel_tests
+            if b["fallback_cmds"]:
+                fcmd = " && ".join(b["fallback_cmds"])
+                entry["fallback_cmd"] = fcmd
+                entry["fallback_cmd_sha256"] = _sha256_text(fcmd)
             entries.append(entry)
     for qid, qcmd in dod_items:
         entries.append({
@@ -601,6 +1023,10 @@ def compute_spec_ledger_core_sha256(ledger: dict[str, Any]) -> str:
                 "cmd_sha256": e.get("cmd_sha256", ""),
                 "receipt": None,
             }
+            if e.get("fallback_cmd") is not None:
+                item["fallback_cmd"] = e["fallback_cmd"]
+            if e.get("fallback_cmd_sha256") is not None:
+                item["fallback_cmd_sha256"] = e["fallback_cmd_sha256"]
             if e.get("related_tests"):
                 item["related_tests"] = list(e["related_tests"])
             norm_entries.append(item)
@@ -633,7 +1059,7 @@ def mint_spec_ledger(cwd: str | Path, slug: str, plan_rel: str, plan_sha256: str
     """Mint authoritative `docs/tdq/.tdq-runtime/spec-ledger-<slug>.json` on `approve plan`."""
     plan_path = Path(plan_rel) if os.path.isabs(plan_rel) else Path(cwd) / plan_rel
     plan_text = plan_path.read_text(encoding="utf-8")
-    spec = extract_plan_ledger_spec(plan_text)
+    spec = extract_plan_ledger_spec(plan_text, workspace_root=cwd)
     ledger = {
         "schema_version": 1,
         "slug": slug,
@@ -734,7 +1160,7 @@ def verify_ledger_against_state_and_plan(cwd: str | Path, state: dict[str, Any],
     core_err = _verify_ledger_core_hash(state, slug, ledger)
     if core_err:
         return core_err
-    expected_spec = extract_plan_ledger_spec(plan_text)
+    expected_spec = extract_plan_ledger_spec(plan_text, workspace_root=cwd)
     exp_by_id = {e["id"]: e for e in expected_spec["entries"]}
     any_bound_rel = any(bool(e.get("related_tests")) for e in (ledger.get("entries") or []) if isinstance(e, dict))
     for entry in ledger.get("entries") or []:
@@ -743,10 +1169,20 @@ def verify_ledger_against_state_and_plan(cwd: str | Path, state: dict[str, Any],
         eid, cmd, csha = entry.get("id", ""), entry.get("test_cmd", ""), entry.get("cmd_sha256", "")
         if not cmd or _sha256_text(cmd) != csha:
             return f"Tampered cmd_sha256 for ledger entry {eid}."
+        fcmd, fsha = entry.get("fallback_cmd"), entry.get("fallback_cmd_sha256")
+        if fcmd is not None and fsha != _sha256_text(str(fcmd)):
+            return f"Tampered fallback_cmd_sha256 for ledger entry {eid}."
         exp = exp_by_id.get(eid)
         exp_rel = list(exp.get("related_tests") or []) if exp is not None else []
         got_rel = list(entry.get("related_tests") or [])
-        if exp is None or exp["test_cmd"] != cmd or exp["cmd_sha256"] != csha or ((any_bound_rel or bool(got_rel)) and exp_rel != got_rel):
+        if (
+            exp is None
+            or exp["test_cmd"] != cmd
+            or exp["cmd_sha256"] != csha
+            or exp.get("fallback_cmd") != fcmd
+            or exp.get("fallback_cmd_sha256") != fsha
+            or ((any_bound_rel or bool(got_rel)) and exp_rel != got_rel)
+        ):
             return f"Ledger entry {eid} test_cmd does not match approved plan_file."
     return None
 
@@ -856,6 +1292,100 @@ def collect_git_changed_paths(cwd: str | Path, base_ref: str, head_ref: str = "H
     return changed
 
 
+def _collect_git_symlink_modes(cwd: Path, head_ref: str) -> dict[str, str]:
+    modes: dict[str, str] = {}
+    for args in (["ls-files", "-s"], ["ls-tree", "-r", head_ref]):
+        rc, lines = _git_lines(cwd, args)
+        if rc != 0:
+            continue
+        for ln in lines:
+            parts = ln.split(None, 3)
+            if parts and parts[0] == "120000" and "\t" in ln:
+                norm = normalize_scope_path(_unquote_git_path(ln.split("\t", 1)[1]))
+                if norm:
+                    modes[norm] = "120000"
+    return modes
+
+
+def _is_tdq_cli_managed_rel(norm_rel: str) -> bool:
+    low = norm_rel.rstrip("/").lower()
+    return (
+        is_scope_warnings_rel(low)
+        or low in ("docs/tdq/state.json", "docs/tdq/state.md", "docs/tdq/mcp-policy.json", "docs/tdq/.tdq-runtime", "docs/tdq/memory")
+        or low.startswith(("docs/tdq/.tdq-runtime/", "docs/tdq/memory/"))
+    )
+
+
+def _record_git_diff_decision(
+    cwd_p: Path,
+    raw_t: str,
+    phase: str,
+    req_id: str,
+    ts: str,
+    res: dict[str, Any],
+    out: tuple[list[str], list[str], list[dict[str, Any]], bool],
+) -> tuple[list[str], list[str], list[dict[str, Any]], bool]:
+    blocking, hub_req, warnings, unverified_ssot = out
+    dec = res["decision"]
+    if dec in ("allow_declared", "allow_exempt"):
+        return out
+    try:
+        norm = resolve_scope_rel_strict(raw_t, cwd_p)
+    except ValueError:
+        norm = raw_t
+    if dec == "warning_only":
+        warnings.append({
+            "ts": ts, "phase": phase, "req_id": req_id, "tier": "tier2_warning",
+            "subrule": res["subrule"], "path": norm, "rule_id": res["rule_id"],
+            "blocking": False, "message": res["message"],
+        })
+        return blocking, hub_req, warnings, unverified_ssot
+    if dec == "deny_block" and res.get("subrule") == "0_protected" and _is_tdq_cli_managed_rel(norm):
+        if not is_scope_warnings_rel(norm) or _validate_log_or_jsonl_payload(cwd_p / norm, True) is None:
+            return out
+    if dec == "hub_backup_required" and norm not in hub_req:
+        hub_req.append(norm)
+    if _is_tier2c_ssot_path(norm.lower()):
+        unverified_ssot = True
+    if norm not in blocking:
+        blocking.append(norm)
+    return blocking, hub_req, warnings, unverified_ssot
+
+
+def evaluate_git_diff_scope(
+    cwd: str | Path,
+    base_ref: str,
+    allowed_patterns: Sequence[str],
+    lech_targets: Sequence[str],
+    *,
+    head_ref: str = "HEAD",
+    include_working_tree: bool = True,
+    phase: str = "implement",
+    req_id: str = "",
+    hub_scope_targets: Sequence[str] = (),
+    qc_round_targets: Sequence[str] = (),
+    ssot_verified: bool = False,
+) -> dict[str, Any]:
+    """Evaluate changed git/working-tree paths via 4-tier 2-lane classification for gates."""
+    cwd_p = Path(cwd)
+    paths = collect_git_changed_paths(cwd_p, base_ref, head_ref=head_ref, include_working_tree=include_working_tree)
+    modes = _collect_git_symlink_modes(cwd_p, head_ref)
+    ts = _now_iso_offset()
+    state: tuple[list[str], list[str], list[dict[str, Any]], bool] = ([], [], [], False)
+    for rel in paths:
+        raw_t = rel.strip().replace("\\", "/")
+        if not raw_t or raw_t.startswith((".tdq-worktrees/", ".tdq-runtime/", "target/", "__pycache__/")):
+            continue
+        res = classify_scope_path(
+            raw_t, workspace_root=cwd_p, phase=phase, allowed_patterns=allowed_patterns,
+            lech_targets=lech_targets, hub_scope_targets=hub_scope_targets,
+            qc_round_targets=qc_round_targets, is_pre_tool_use=False,
+            ssot_verified=ssot_verified, git_mode=modes.get(normalize_scope_path(raw_t)),
+        )
+        state = _record_git_diff_decision(cwd_p, raw_t, phase, req_id, ts, res, state)
+    return {"blocking": state[0], "hub_backup_required": state[1], "warnings": state[2], "has_unverified_ssot": state[3]}
+
+
 def check_git_diff_scope(
     cwd: str | Path,
     base_ref: str,
@@ -865,16 +1395,10 @@ def check_git_diff_scope(
     head_ref: str = "HEAD",
     include_working_tree: bool = True,
 ) -> list[str]:
-    """Return undeclared product files changed in git diff / working tree."""
-    paths = collect_git_changed_paths(cwd, base_ref, head_ref=head_ref, include_working_tree=include_working_tree)
-    violations: list[str] = []
-    for rel in paths:
-        norm = normalize_scope_path(rel)
-        if not norm or norm.startswith((".tdq-worktrees/", ".tdq-runtime/", "target/", "__pycache__/")):
-            continue
-        if not check_path_in_allowed_scope(norm, allowed_patterns, lech_targets):
-            violations.append(norm)
-    return violations
+    """Return undeclared blocking product files changed in git diff / working tree."""
+    return evaluate_git_diff_scope(
+        cwd, base_ref, allowed_patterns, lech_targets, head_ref=head_ref, include_working_tree=include_working_tree
+    )["blocking"]
 
 
 def _read_git_head(cwd: Path) -> str:
@@ -882,18 +1406,35 @@ def _read_git_head(cwd: Path) -> str:
     return lines[0] if rc == 0 and lines else ""
 
 
+def _hub_pattern_matches(pat_folded: str, path_folded: str) -> bool:
+    if pat_folded.endswith("/**"):
+        p = pat_folded[:-3].rstrip("/")
+        return path_folded == p or path_folded.startswith(f"{p}/")
+    if "/" in pat_folded:
+        dir_pfx, tail = pat_folded.rsplit("/", 1)
+        if tail.endswith("*"):
+            need = f"{dir_pfx}/{tail[:-1]}"
+            return path_folded.startswith(need) and bool(path_folded[len(need):]) and "/" not in path_folded[len(need):]
+        return path_folded == pat_folded
+    return path_folded == pat_folded
+
+
+def _is_rust_module_tests_rel(low: str) -> bool:
+    return low.startswith("hooks/rust/") and "/src/" in low and low.endswith("/tests.rs")
+
+
 def is_core_hub_file(rel_path: str) -> bool:
-    """Return True when `rel_path` matches any canonical path in `CORE_HUB_FILES`."""
+    """Return True when `rel_path` matches any canonical path or glob in `CORE_HUB_FILES` (excluding Rust `*/tests.rs`)."""
     norm = normalize_scope_path(rel_path)
     if not norm or is_exempt_scope_path(norm):
         return False
+    if _is_rust_module_tests_rel(norm.lower()):
+        return False
     folded = _fold_case(norm)
+    mirror = folded[len("plugins/tdq-workflow-agy/"):] if folded.startswith("plugins/tdq-workflow-agy/scripts/") else ""
     for hub in CORE_HUB_FILES:
         h = _fold_case(hub)
-        if "/" in h:
-            if folded == h:
-                return True
-        elif folded == h or folded.endswith(f"/{h}"):
+        if _hub_pattern_matches(h, folded) or (mirror and _hub_pattern_matches(h, mirror)):
             return True
     return False
 
@@ -981,10 +1522,11 @@ def _path_in_cone(
 
 
 def _is_excluded_diff_rel(rel: str) -> bool:
-    norm = rel.strip().replace("\\", "/")
-    while norm.startswith("./"):
-        norm = norm[2:]
-    return norm in ("docs/tdq", "docs/workinglog") or norm.startswith(("docs/tdq/", "docs/workinglog/"))
+    try:
+        resolved = resolve_scope_rel_strict(rel, None)
+    except ValueError:
+        return False
+    return _is_tier1_exempt_doc(resolved)
 
 
 def _unquote_git_path(raw: str) -> str:
@@ -1128,7 +1670,22 @@ def compute_cone_diff_sha256(
     return _hash_diff_parts(root, cone_lines, diff_bytes, cone_untracked)
 
 
-_VERIFY_USAGE = "Usage: tdq verify (<M<k>|Q<n>> | --all) [--json] [--cwd <dir>] [--sandbox|--no-sandbox] [--serial] [--no-cache] [--timeout <sec>]"
+def extract_plan_dry_check_entries(plan_text: str) -> list[tuple[str, str]]:
+    """Extract `(label, cmd)` entries for dry-checking while keeping 1-arg `extract_plan_ledger_spec`."""
+    entries = extract_plan_ledger_spec(plan_text).get("entries") or []
+    out: list[tuple[str, str]] = []
+    for e in entries:
+        eid = str(e.get("id") or "").strip()
+        tcmd = str(e.get("test_cmd") or "").strip()
+        fcmd = str(e.get("fallback_cmd") or "").strip()
+        if eid and tcmd:
+            out.append((f"{eid} Test", tcmd))
+        if eid and fcmd:
+            out.append((f"{eid} Dự phòng", fcmd))  # i18n-allow
+    return out
+
+
+_VERIFY_USAGE = "Usage: tdq verify (<M<k>|Q<n>> | --all) [--waiver <id>] [--json] [--cwd <dir>] [--sandbox|--no-sandbox] [--serial] [--no-cache] [--timeout <sec>]"
 _DEFAULT_VERIFY_TIMEOUT = 120.0
 
 
@@ -1142,7 +1699,7 @@ def _parse_timeout_val(raw_val: str) -> float | None:
 
 def _consume_verify_kv(argv: list[str], idx: int, opts: dict[str, Any]) -> tuple[int, int]:
     a = argv[idx]
-    if a in ("--cwd", "--timeout"):
+    if a in ("--cwd", "--timeout", "--waiver"):
         if idx + 1 >= len(argv):
             print(f"Missing value after {a}.", file=sys.stderr)
             return idx, 2
@@ -1151,6 +1708,13 @@ def _consume_verify_kv(argv: list[str], idx: int, opts: dict[str, Any]) -> tuple
         val, next_idx = a.split("=", 1)[1], idx + 1
     if a.startswith("--cwd"):
         opts["cwd"] = val
+        return next_idx, -1
+    if a.startswith("--waiver"):
+        wid = val.strip()
+        if not wid:
+            print("Empty waiver id after --waiver.", file=sys.stderr)
+            return idx, 2
+        opts["waiver_id"] = wid
         return next_idx, -1
     parsed = _parse_timeout_val(val)
     if parsed is None:
@@ -1162,15 +1726,15 @@ def _consume_verify_kv(argv: list[str], idx: int, opts: dict[str, Any]) -> tuple
 
 def _parse_verify_args(argv: list[str]) -> tuple[dict[str, Any], int]:
     opts: dict[str, Any] = {
-        "target_id": None, "all": False, "json": False, "cwd": None,
+        "target_id": None, "all": False, "json": False, "cwd": None, "waiver_id": None,
         "sandbox_opt": "auto", "serial": False, "no_cache": False, "timeout": _DEFAULT_VERIFY_TIMEOUT,
     }
+    if any(a == "--cmd" or a.startswith("--cmd=") for a in argv):
+        print("Security refusal: --cmd override is forbidden in tdq verify; test_cmd is bound to the approved spec-ledger.", file=sys.stderr)
+        return opts, 1
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a == "--cmd" or a.startswith("--cmd="):
-            print("Security refusal: --cmd override is forbidden in tdq verify; test_cmd is bound to the approved spec-ledger.", file=sys.stderr)
-            return opts, 1
         if a in ("-h", "--help"):
             print(_VERIFY_USAGE)
             return opts, 0
@@ -1183,7 +1747,7 @@ def _parse_verify_args(argv: list[str]) -> tuple[dict[str, Any], int]:
             opts["sandbox_opt"], i = "on", i + 1
         elif a == "--no-sandbox":
             opts["sandbox_opt"], i = "off", i + 1
-        elif a in ("--cwd", "--timeout") or a.startswith(("--cwd=", "--timeout=")):
+        elif a in ("--cwd", "--timeout", "--waiver") or a.startswith(("--cwd=", "--timeout=", "--waiver=")):
             i, err_rc = _consume_verify_kv(argv, i, opts)
             if err_rc >= 0:
                 return opts, err_rc
@@ -1195,8 +1759,8 @@ def _parse_verify_args(argv: list[str]) -> tuple[dict[str, Any], int]:
         else:
             print(f"Unexpected argument: {a}", file=sys.stderr)
             return opts, 2
-    if opts["all"] and opts["target_id"] is not None:
-        print("Cannot combine --all with a specific <M<k>|Q<n>> target.", file=sys.stderr)
+    if opts["all"] and (opts["target_id"] is not None or opts["waiver_id"] is not None):
+        print("Cannot combine --all with a specific <M<k>|Q<n>> target or --waiver.", file=sys.stderr)
         return opts, 2
     if not opts["all"] and (not opts["target_id"] or not _VERIFY_ID_RE.match(opts["target_id"])):
         print(_VERIFY_USAGE, file=sys.stderr)
@@ -1378,7 +1942,13 @@ def _is_env_assign(tok: str) -> bool:
     return bool(key) and all(c.isalnum() or c == "_" for c in key)
 
 
-def _strip_env_and_uv_prefix(tokens: list[str]) -> list[str]:
+def split_shell_words(cmd: str) -> list[str]:
+    """Split shell command words preserving single/double quotes."""
+    return _split_shell_words(cmd)
+
+
+def strip_env_and_uv_prefix(tokens: list[str]) -> list[str]:
+    """Strip leading `VAR=val`, `env VAR=val`, and `uv run [flags]` prefixes cleanly."""
     i = 0
     while i < len(tokens) and _is_env_assign(tokens[i]):
         i += 1
@@ -1389,23 +1959,38 @@ def _strip_env_and_uv_prefix(tokens: list[str]) -> list[str]:
     if i + 1 < len(tokens) and tokens[i] == "uv" and tokens[i + 1] == "run":
         i += 2
         while i < len(tokens) and tokens[i].startswith("-"):
-            i += 2 if tokens[i] in ("--with", "--python", "-p", "--directory") else 1
+            i = min(len(tokens), i + (2 if tokens[i] in ("--with", "--python", "-p", "--directory") else 1))
     return tokens[i:]
 
 
-def _is_readonly_python_cmd(rest: list[str]) -> bool:
+def _strip_env_and_uv_prefix(tokens: list[str]) -> list[str]:
+    return strip_env_and_uv_prefix(tokens)
+
+
+def strip_python_interp_flags(rest: list[str]) -> tuple[list[str], str | None]:
+    """Skip Python flags (`-B`, `-X <opt>`, `-u`, `-E`, `-s`, `-O`) or return error if value missing."""
     i = 0
     while i < len(rest) and rest[i].startswith("-") and rest[i] not in ("-m", "-c"):
-        i += 2 if rest[i] in ("-X", "-W") else 1
-    if i >= len(rest):
+        if rest[i] in ("-X", "-W"):
+            if i + 1 >= len(rest):
+                return [], f"Python flag {rest[i]} missing option value."
+            i += 2
+        else:
+            i += 1
+    return rest[i:], None
+
+
+def _is_readonly_python_cmd(rest: list[str]) -> bool:
+    tail, err = strip_python_interp_flags(rest)
+    if err or not tail:
         return False
-    arg = rest[i]
+    arg = tail[0]
     if arg == "-m":
-        return i + 1 < len(rest) and rest[i + 1] in ("pytest", "unittest")
+        return len(tail) > 1 and tail[1] in ("pytest", "unittest")
     fname = arg.replace("\\", "/").rsplit("/", 1)[-1]
     if fname in ("i18n_check.py", "doc_lint.py", "tdq_meta_gate.py", "tdq_test.py"):
         return True
-    nxt = rest[i + 1] if i + 1 < len(rest) else ""
+    nxt = tail[1] if len(tail) > 1 else ""
     if fname == "tdq_archify.py":
         return nxt in ("verify", "status", "--help")
     if fname == "tdq_graphify.py":
@@ -1551,36 +2136,58 @@ def _receipt_sandbox_matches(rec: dict[str, Any], use_sandbox: bool, sb_backend:
     return True
 
 
+def _receipt_core_fresh(
+    rec: Any, exp_cmd_sha: str, use_sandbox: bool, sb_backend: str, in_git: bool,
+    git_head: str, is_cone: bool, expected_diff_sha: str,
+) -> bool:
+    if not in_git or not expected_diff_sha or not isinstance(rec, dict) or rec.get("exit") != 0:
+        return False
+    if not str(rec.get("output_sha256") or "").strip() or rec.get("cmd_sha256") != exp_cmd_sha:
+        return False
+    if not _receipt_sandbox_matches(rec, use_sandbox, sb_backend) or str(rec.get("git_head") or "").strip() != git_head:
+        return False
+    if is_cone:
+        return str(rec.get("cone_diff_sha256") or "").strip() == expected_diff_sha
+    return "cone_diff_sha256" not in rec and str(rec.get("worktree_diff_sha256") or "").strip() == expected_diff_sha
+
+
 def _is_entry_receipt_fresh(
     entry: dict[str, Any], use_sandbox: bool, sb_backend: str, in_git: bool,
     git_head: str, is_cone: bool, expected_diff_sha: str,
 ) -> bool:
-    if not in_git or not expected_diff_sha:
-        return False
-    rec = entry.get("receipt")
-    if not isinstance(rec, dict) or rec.get("exit") != 0:
-        return False
-    if not str(rec.get("output_sha256") or "").strip():
-        return False
-    if rec.get("cmd_sha256") != entry.get("cmd_sha256"):
-        return False
-    if not _receipt_sandbox_matches(rec, use_sandbox, sb_backend):
-        return False
-    if str(rec.get("git_head") or "").strip() != git_head:
-        return False
-    if is_cone:
-        return str(rec.get("cone_diff_sha256") or "").strip() == expected_diff_sha
-    if "cone_diff_sha256" in rec:
-        return False
-    return str(rec.get("worktree_diff_sha256") or "").strip() == expected_diff_sha
+    return _receipt_core_fresh(
+        entry.get("receipt"), str(entry.get("cmd_sha256") or ""), use_sandbox, sb_backend,
+        in_git, git_head, is_cone, expected_diff_sha,
+    )
+
+
+def _scalar_waiver_id_str(val: Any) -> str | None:
+    """Return stripped scalar string only for non-bool int or str waiver IDs."""
+    if isinstance(val, bool) or not isinstance(val, (int, str)):
+        return None
+    s = str(val).strip()
+    return s or None
+
+
+def _is_waiver_receipt_fresh(
+    entry: dict[str, Any], fsha: str, waiver_val: Any, use_sandbox: bool, sb_backend: str,
+    in_git: bool, git_head: str, is_cone: bool, expected_diff_sha: str,
+) -> bool:
+    rec = entry.get("fallback_receipt")
+    rec_id = _scalar_waiver_id_str(rec.get("waiver_id")) if isinstance(rec, dict) else None
+    wav_id = _scalar_waiver_id_str(waiver_val)
+    return rec_id is not None and rec_id == wav_id and _receipt_core_fresh(
+        rec, fsha, use_sandbox, sb_backend, in_git, git_head, is_cone, expected_diff_sha,
+    )
 
 
 def _build_verified_receipt(
     entry: dict[str, Any], use_sandbox: bool, sb_backend: str, out_sha: str,
     git_head: str, is_cone: bool, diff_sha: str, ccr: dict[str, str] | None,
+    *, cmd_sha_override: str | None = None,
 ) -> dict[str, Any]:
     rec: dict[str, Any] = {
-        "exit": 0, "at": _now_iso_offset(), "cmd_sha256": entry["cmd_sha256"],
+        "exit": 0, "at": _now_iso_offset(), "cmd_sha256": cmd_sha_override or entry["cmd_sha256"],
         "use_sandbox": use_sandbox, "sandbox": sb_backend,
         "output_sha256": out_sha, "git_head": git_head,
     }
@@ -1776,6 +2383,88 @@ def _capture_git_snapshot_fail_closed(cwd: Path, want_json: bool) -> tuple[dict[
     return None, False
 
 
+def _find_approved_waiver_id(cwd: Path, eid: str, wid: str) -> tuple[Any, str | None]:
+    st_path = cwd / "docs" / "tdq" / "state.json"
+    if not st_path.is_file():
+        return None, f"Missing state.json for waiver {wid} lookup."
+    try:
+        state = json.loads(st_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return None, f"Failed to read state.json read-only: {exc}"
+    wid_clean = _scalar_waiver_id_str(wid)
+    if wid_clean is None:
+        return None, f"Waiver {wid!r} is invalid."
+    item = next(
+        (
+            it
+            for it in (state.get("lech_spec") or ())
+            if isinstance(it, dict) and _scalar_waiver_id_str(it.get("id")) == wid_clean
+        ),
+        None,
+    )
+    if item is None:
+        return None, f"Waiver {wid} not found in lech_spec."
+    if item.get("trang_thai") != "duyet":
+        return None, f"Waiver {wid} is not approved (`duyet`)."
+    wk = item.get("waiver_kind")
+    if wk not in ("threshold_delta", "scope_filter"):
+        return None, f"Waiver {wid} has invalid waiver_kind {wk!r} for verify --waiver."
+    le = str(item.get("ledger_entry_id") or "").strip()
+    bound = (le == eid) or (not le and item.get("kind") == "metric" and str(item.get("q") or "").strip().upper() == eid.upper())
+    return (item.get("id"), None) if bound else (None, f"Waiver {wid} is not bound to ledger entry {eid}.")
+
+
+def _validate_entry_fallback_cmd(entry: dict[str, Any]) -> tuple[str, str, str | None]:
+    eid = str(entry.get("id") or "")
+    fcmd = str(entry.get("fallback_cmd") or "").strip()
+    fsha = str(entry.get("fallback_cmd_sha256") or "").strip()
+    if not fcmd or not fsha:
+        return "", "", f"Entry {eid} has no sealed fallback_cmd/fallback_cmd_sha256 in spec-ledger."
+    if _sha256_text(fcmd) != fsha:
+        return "", "", f"Tampered fallback_cmd_sha256 on entry {eid}."
+    return fcmd, fsha, None
+
+
+def _run_waiver_entry(
+    opts: dict[str, Any], cwd: Path, lpath: Path, ledger: dict[str, Any], entry: dict[str, Any], snap: dict[str, Any] | None
+) -> int:
+    eid = str(entry["id"])
+    wid = str(opts["waiver_id"])
+    waiver_val, w_err = _find_approved_waiver_id(cwd, eid, wid)
+    fcmd, fsha, f_err = _validate_entry_fallback_cmd(entry) if not w_err else ("", "", w_err)
+    if f_err:
+        print(f_err, file=sys.stderr)
+        if opts["json"]:
+            print(json.dumps({"ok": False, "exit": 1, "error": f_err}, ensure_ascii=False))
+        return 1
+    use_sb, in_git = _should_use_sandbox(opts["sandbox_opt"]), snap is not None
+    sb_backend, git_head = _sandbox_backend_name(use_sb), (snap["git_head"] if snap else "")
+    is_cone = _entry_is_cone_eligible(entry)
+    diff_sha = (compute_cone_diff_sha256(cwd, entry.get("allowed_files") or [], snap, related_tests=entry.get("related_tests") or ()) if is_cone else str(snap["global_diff_sha256"])) if snap else ""
+    if not opts["no_cache"] and _is_waiver_receipt_fresh(entry, fsha, waiver_val, use_sb, sb_backend, in_git, git_head, is_cone, diff_sha):
+        rec = entry["fallback_receipt"]
+        res = {"ok": True, "id": eid, "exit": 0, "timed_out": False, "sandbox": sb_backend, "cached": True, "receipt": rec, "output_sha256": str(rec.get("output_sha256") or ""), "git_head": git_head, "out_bytes": b""}
+        _emit_single_verify(res, opts["json"])
+        return 0
+    chunks, rc, timed_out = [], 0, False
+    for sub in split_safe_and_subcommands(fcmd):
+        rc, ob, timed_out, _ = _execute_verify_cmd(sub, cwd, timeout_sec=opts["timeout"], use_sandbox=use_sb)
+        chunks.append(ob)
+        if rc != 0 or timed_out:
+            break
+    out_b = b"".join(chunks)
+    out_sha, ccr = _sha256_bytes(out_b), _offload_verify_output_to_ccr(cwd, eid, out_b)
+    rec = None
+    if rc == 0 and not timed_out:
+        rec = _build_verified_receipt(entry, use_sb, sb_backend, out_sha, git_head, is_cone, diff_sha, ccr, cmd_sha_override=fsha)
+        rec["waiver_id"] = waiver_val
+        entry["fallback_receipt"] = rec
+        _atomic_write_json(lpath, ledger)
+    _log(f"verify {eid} --waiver {wid} rc={rc} timed_out={timed_out} output_sha256={out_sha[:12]}")
+    _emit_single_verify({"ok": rc == 0 and not timed_out, "id": eid, "exit": rc, "timed_out": timed_out, "sandbox": sb_backend, "cached": False, "receipt": rec, "output_sha256": out_sha, "git_head": git_head, "out_bytes": out_b}, opts["json"])
+    return 0 if rc == 0 and not timed_out else 1
+
+
 def _run_verify_cmd(opts: dict[str, Any], cwd: Path) -> int:
     slug, lpath, ledger = _load_verified_ledger(cwd)
     if ledger is None or lpath is None:
@@ -1791,6 +2480,8 @@ def _run_verify_cmd(opts: dict[str, Any], cwd: Path) -> int:
     if entry is None:
         print(f"Entry {target_id} not found in spec-ledger-{slug}.json.", file=sys.stderr)
         return 1
+    if opts.get("waiver_id"):
+        return _run_waiver_entry(opts, cwd, lpath, ledger, entry, snap)
     run_res = _run_verify_entries([entry], cwd, snap, opts)
     if run_res is None:
         return 1
