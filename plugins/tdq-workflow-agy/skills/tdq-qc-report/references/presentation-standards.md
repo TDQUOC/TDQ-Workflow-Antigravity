@@ -1,6 +1,6 @@
 # Natural Chat Presentation Standards & Progressive Expansion (`TDQ-PRES`)
 
-> Goal: transform every technical TDQ deliverable (`quick`, `spec`, `plan`, `report`, `investigate`) into a plain-language, scannable chat message automatically so the user never has to ask "explain this more simply", while offering numbered drill-down topics on demand.
+> Goal: transform every technical TDQ deliverable (`quick`, `spec`, `plan`, `report`, `investigate`) into a plain-language, scannable chat message automatically so a Newbie grasps it in 5s and a Master verifies it in 3s. Examples: [voice-and-examples-vi.md](voice-and-examples-vi.md). Use familiar tech names over calques; never backtick plain counts.
 > Grounded in: ISO 24495-1:2023 (Plain Language: relevant, findable, understandable, usable), BLUF / Minto Pyramid Principle, Nielsen Norman Group Progressive Disclosure UX, and `skills/tdq-deep/references/soul.md` Principle 3.
 
 ## When it applies

@@ -1110,7 +1110,7 @@ def format_plan_tick_progress_note(before_text: str, after_text: str, doc_lang: 
             parts.append(f"started {', '.join(started)}")
         if added:
             parts.append(f"added {len(added)} tasks ({', '.join(added)})")
-        parts.append(f"{rem} remaining.")
+        parts.append(f"{rem} remaining (share naturally in chat without raw tags).")
         return ", ".join(parts)
     parts = [f"[TDQ:PROGRESS] Tiến độ plan: đã xong {done}/{total} task"]  # i18n-allow
     if newly_done:
@@ -1119,5 +1119,5 @@ def format_plan_tick_progress_note(before_text: str, after_text: str, doc_lang: 
         parts.append(f"đang làm {', '.join(started)}")  # i18n-allow
     if added:
         parts.append(f"đợt này phân/mở thêm {len(added)} task ({', '.join(added)})")  # i18n-allow
-    parts.append(f"còn lại {rem} task.")  # i18n-allow
+    parts.append(f"còn lại {rem} task (kể tự nhiên trong chat, không chép nhãn máy).")  # i18n-allow
     return ", ".join(parts)

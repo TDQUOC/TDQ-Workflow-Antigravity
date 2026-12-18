@@ -194,7 +194,7 @@ fn handle_ask_tool(
         let phase = ctx.state().map(effective_phase).unwrap_or("idle");
         log_ask_gate(phase, host, "deny_ui_disabled");
         return RouteOutcome::Decided(HookDecision::deny(
-            "[TDQ:CHAT-INTERVIEW] `ask_question` UI is disabled (interview.disable_ask_question_ui=true). Present questions directly in plain chat using Pure Visual Markdown Tables + Grounded Recommendation (1 line Pro, 1 line Risk, 1 line Example; 0 Meta Qs) and stop your turn to wait for the user's reply.",
+            "[TDQ:CHAT-INTERVIEW] `ask_question` UI is disabled (interview.disable_ask_question_ui=true). Ask directly in warm plain chat using Pure Visual Markdown Tables with a brief natural rationale (no telegraphic cell limits, no meta Qs, no [TDQ:*] tags) and stop to wait for the user's reply.",
         ));
     }
     if host == HostKind::Agy {

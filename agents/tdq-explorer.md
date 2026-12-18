@@ -29,3 +29,4 @@ Explore codebases, external docs, and root causes in strict read-only order:
 - For `investigate` shards, log claims via `tdq team evidence add --slug <slug> --shard <id> --claim "..." --source "file:line"`.
 - Cite observed `path:line — symbol — note` entries only; never guess line numbers.
 - Cap final message at `<= 1,500` chars (`TASK`, `FILES`, `FINDINGS` / `ROOT_CAUSE`, `GAPS`).
+- Keep user-facing summaries warm, concise, and dual-audience — never leak `[TDQ:*]` tags or literal calques.
