@@ -1,6 +1,6 @@
-# Hồ sơ kiến trúc — TDQ Workflow (`AGY-Native v2.9.0`)
+# Hồ sơ kiến trúc — TDQ Workflow (`AGY-Native v2.10.0`)
 
-Trạng thái: **Đã chốt — kiến trúc AGY-Native v2.9.0** (cập nhật từ gốc 2026-08-15 lên thuần Antigravity v2.9.0 ngày 2026-12-16).
+Trạng thái: **Đã chốt — kiến trúc AGY-Native v2.10.0** (cập nhật từ gốc 2026-08-15 lên thuần Antigravity v2.10.0 ngày 2026-12-19).
 
 Nguồn sinh: cây thư mục repo · `plugins/tdq-workflow-agy/` · `hooks/rust/tdq-dispatch/` · `tdq-config.json`.
 
@@ -37,7 +37,7 @@ Mọi Spec trích dẫn mã `K-x` tại `§5` thay cho chép lại nguyên văn:
 
 ## Hub
 
-Các điểm nút liên kết nhiều nhất trong kiến trúc AGY-Native v2.9.0 — sửa các module này phải khai báo ở `Chạm:` và kiểm parity Rust/Python:
+Các điểm nút liên kết nhiều nhất trong kiến trúc AGY-Native v2.10.0 — sửa các module này phải khai báo ở `Chạm:` và kiểm parity Rust/Python:
 
 | # | Module / Ký hiệu | Vai trò trung tâm |
 |---|---|---|
@@ -69,3 +69,4 @@ Các điểm nút liên kết nhiều nhất trong kiến trúc AGY-Native v2.9.
 - 2026-12-14 (v2.7.0 → v2.8.0, **Anti-Hang 5 Tầng, Monolith Split, Rust RTK/Memory, OS Sandbox & 2-Tier Eval**): khóa chống treo 5 tầng (`anti_hang.rs`, `tdq_test_process.py`, `tdq_mcp_launcher.mjs` + `tdq_mcp_shrink.py` EOF+`5s`, `tdq_lease.py` live-PID, `hooks.json` `5/5` timeout). Chuyển RTK (`p95=3.64ms`) & `tdq memory show` (`p95=2.91ms`) sang Rust thuần, và tách 5 monolith (`pre_tool_use/`, `state_cmd/`, `doc_lint_cmd/`, `team_cmd/`, `tdq_state*.py`) về `<= 50` LOC/hàm production. Gia cố 7 pha (`worktree_diff_sha256` gate, `finish` sidecar rollback, `127.0.0.1:18470-18490`, tiếng Việt `R16`/`R18`) kèm hộp cát OS Seatbelt/bwrap hai phía Rust-Python (`RTK_DISABLED=1`). Đảm bảo tương thích Caveman/RTK/LSP/Graphify/Python 3.9.6 và kiểm chứng Eval 2 tầng (`2026-12-14-1611-tdq-v280-upgrade-eval`).
 - 2026-12-15 (v2.8.0 → v2.8.1, **Full Chrome DevTools MCP Access & Windows Tailscale Proxy**): tách cấu hình động `~/.tdq/chrome-devtools.json` mở full ổ đĩa qua cập nhật, hỗ trợ `&` ở `npx-cli.js` và chặn `!`/`&` ở `.cmd`. Khóa đa cửa sổ `isolated_when_locked` đồng bộ + SSOT `agy_launchers.py`. Giữ plugin `mcp_config.json` dưới 64 ký tự và sync riêng user `~/.gemini/config/mcp_config.json`, parity `tdq mcp approve --server a,b` + 4 bảng tool Chrome v1.16.0. Thêm HTTP proxy `--prefix` & chẩn đoán Windows Tailscale (`doc_cmd.rs` + `tdq_doc_server.py`, `2026-12-15-0014-full-mcp-access`).
 - 2026-12-16 (v2.8.1 → v2.9.0, **Perf Optimization, SDD 2.0 2-Lane `lech_spec` & macOS Chrome Keychain Guard**): tối ưu DAG `tdq verify` + `pytest -n auto` + cache TTL `tdq_lsp` (`2026-12-15-0330`); tách `lech_spec` 2 làn (`CORE_HUB_FILES` + `scope-warnings.jsonl` + sao lưu Hub `GIT_INDEX_FILE` kèm `lech bac` + tiền kiểm `plan --check-all` + `[TDQ:PROGRESS]`, `2026-12-15-2334`); và chặn hộp thoại macOS Keychain `-25307` bằng vỏ bọc `ARCHIFY_CHROME` giữ pipe `fd 3/4`, cờ `_chrome_launch_args` 3 HĐH và vá cục bộ `visual-check.mjs` (`2026-12-16-0456`).
+- 2026-12-19 (v2.9.0 → v2.10.0, **Friendly Concise Voice — Package A & 4/4 Cross-OS Rebuild**): bổ sung luật giọng văn 2 đối tượng `domain-chat-voice.md` (`AGENTS=2,121 B`, tổng `rules <= 9,200 B`), đổi bảng phỏng vấn sang 3 cột kèm `voice-and-examples-vi.md` (`2,311 tok`), làm mềm `gate_guidance.{py,json}` và gỡ lệnh ép in `[TDQ:*]` trong `session_start.rs`/`pre_tool_use/mod.rs`, đồng bộ 96 danh từ công nghệ miễn trừ cùng 8 cụm cảnh báo `calque` (`--warn`) giữa Rust/Python (`2026-12-19-0058`).

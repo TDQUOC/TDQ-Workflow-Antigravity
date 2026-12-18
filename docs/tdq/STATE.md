@@ -1,28 +1,28 @@
 # TDQ STATE (generated — do not hand-edit)
-Updated: 2026-12-19T02:50:46+07:00 · Project: /Users/tdq/Documents/TDQ-Workflow-Antigravity · schema 6
+Updated: 2026-12-19T02:55:19+07:00 · Project: /Users/tdq/Documents/TDQ-Workflow-Antigravity · schema 6
 
 | Field | Value |
 |---|---|
-| Request | 2026-12-19-0058-fix-tdq-friendly-concise-voice |
+| Request | (none) |
 | Work kind | build |
-| Lane | full |
-| Phase | report |
-| Spec | docs/tdq/spec/2026-12-19-0058-fix-tdq-friendly-concise-voice.md — ✔ approved |
-| Plan | docs/tdq/plan/2026-12-19-0058-fix-tdq-friendly-concise-voice.md — ✔ approved |
+| Lane | (not chosen) |
+| Phase | idle |
+| Spec | (none) |
+| Plan | (none) |
 | Quick approval | (not applicable) |
 | Doc language | vi |
 | Lean level | full |
-| QC level | ultra |
-| Run mode | subagent |
+| QC level | full |
+| Run mode | (not settled) |
 
 ## Where we are
-QC has PASSed. Forbidden: Committing or pushing before the user asks for it.
+No TDQ request is open. Forbidden: Editing code before a request is open.
 
 ## What comes next
-Write docs/tdq/reports/<slug>.html + Markdown: before/after state & flow, what was tested & actual test results; ask about commit.
+Ask the user to pick a lane, then open a new request.
 ```
-tdq state set phase=idle
+tdq state init <YYYY-MM-DD-HHMM-slug> <nhanh|chuyen-sau> [--lang <code>]
 ```
-Done when: The report is written and the user has been asked about committing
+Done when: state.json has active_request and lane
 
 > Write state only through `tdq state` (fallback: `python3 scripts/tdq_state.py …`). Unsure where you stand → run `tdq state next`.

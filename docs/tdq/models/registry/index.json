@@ -325,7 +325,7 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
-      "ast_symbol_sha256": "0c23d967c3ea3f877ed5dcc41938e4670b998f5998ff7a5c990f4b410cf5a868",
+      "ast_symbol_sha256": "a334ccaa4042f61c057732a755a0127e8a6795b1689672fdbc56dfa2352cfa0e",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
@@ -444,7 +444,7 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
-      "ast_symbol_sha256": "0c23d967c3ea3f877ed5dcc41938e4670b998f5998ff7a5c990f4b410cf5a868",
+      "ast_symbol_sha256": "a334ccaa4042f61c057732a755a0127e8a6795b1689672fdbc56dfa2352cfa0e",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
@@ -1484,7 +1484,7 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "plugins/tdq-workflow-agy/rules/AGENTS.md:AGENTS",
-      "ast_symbol_sha256": "0c23d967c3ea3f877ed5dcc41938e4670b998f5998ff7a5c990f4b410cf5a868",
+      "ast_symbol_sha256": "a334ccaa4042f61c057732a755a0127e8a6795b1689672fdbc56dfa2352cfa0e",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "plugins/tdq-workflow-agy/rules/AGENTS.md",
