@@ -29,28 +29,27 @@ Keep `phase = "analyze"` in `state.json` (schema v6):
 
 Render every round as **100% Pure Markdown** (`0` `<agent-embed>`, `0` `interview-r<k>-widget.html`):
 
-1. **Header & B3 Mirror:** Start with `### Phỏng vấn khám phá — Vòng <k> (chưa khóa Spec)` <!-- i18n-allow --> (`### Discovery Interview — Round <k> (Spec not locked)`), plus a 3–5 line **B3 Mirror** (or 2–3 locked lines from Round 2+).
+1. **Header & Context Framing:** Start with `### Phỏng vấn khám phá — Vòng <k> (chưa khóa Spec)` <!-- i18n-allow --> (`### Discovery Interview — Round <k> (Spec not locked)`), plus a warm 2–3 line summary of confirmed repo facts. Never leak internal `B3 Mirror`, `Bucket`, `Mặt CHỌN`, or `A1..A5` labels into user-facing chat. <!-- i18n-allow -->
 2. **Three Question Types (`<= 4` Qs/round):**
-   - **Contrastive Trade-off (`A / B` + Grounded Recommendation):** 4-column table (`Lựa chọn | Được | Vỡ nếu | Ví dụ cụ thể`, `<= 15` words/cell); mark technical winners **`Đề xuất`** with 2-line **`Góc nhìn đề xuất`** (`Vì sao đề xuất [X]:` + `Chỉ chọn [Y] nếu:`; NEVER a bare badge), or add **`Mặc định an toàn nếu chưa chắc:`** on neutral choices. <!-- i18n-allow -->
+   - **Contrastive Trade-off (`A / B` + Grounded Recommendation):** Natural 3-column table (`Lựa chọn | Điểm được | Điểm cần cân nhắc`) written in clear everyday phrasing without telegraphic truncation; mark technical winners **`Đề xuất`** with a warm **`Góc nhìn đề xuất`** blockquote (`Vì sao đề xuất [X]:` + `Chỉ chọn [Y] nếu:`; NEVER a bare badge), or add **`Mặc định an toàn`** on neutral choices. <!-- i18n-allow -->
    - **Assumption Challenge (`Giả định`):** Blockquote stating riskiest assumption for confirm/reject. <!-- i18n-allow -->
    - **Open Pre-mortem Probe (`Kịch bản hỏng`):** Direct failure/edge question without fake options. <!-- i18n-allow -->
-3. **Footer & Echo Lock:** Invite shorthand (`1A 2B ...`) plus `chốt mặc định` <!-- i18n-allow --> from Round 2+. On brief replies (*"pick safest"*), lock the safest default and log the risk in Brief `### Giả định & Bẫy` <!-- i18n-allow -->.
+3. **Footer & Echo Lock:** Invite shorthand (`1A 2A ...`) plus `chốt mặc định` <!-- i18n-allow --> from Round 2+. On brief replies (*"pick safest"*), lock the safest default and log the risk in Brief `### Giả định & Bẫy` <!-- i18n-allow -->.
 
 <!-- i18n-allow: compact Vietnamese 2B discovery round Markdown table example -->
 ```markdown
 ### Phỏng vấn khám phá — Vòng 1 (chưa khóa Spec)
-- **Repo:** <1 dòng sự thật> · **B3 Mirror:** Lõi `<mục tiêu>`, bẫy `<rủi ro 1, 2>`.
+Mình đã kiểm tra mã nguồn và thấy <1–2 dòng sự thật thực tế>. Trước khi lên đặc tả, mình cần bạn chốt nhanh <N> điểm sau:
 
-#### 1. <Câu hỏi kỹ thuật>?
-| Lựa chọn | Được | Vỡ nếu | Ví dụ cụ thể |
-|---|---|---|---|
-| **1A — <A> (`Đề xuất`)** | <lợi> | <rủi ro> | `<ví dụ>` |
-| **1B — <B>** | <lợi> | <rủi ro> | `<ví dụ>` |
-> **Góc nhìn đề xuất:** **Vì sao đề xuất 1A:** <1 dòng> · **Chỉ chọn 1B nếu:** <1 điều kiện>.
-> *(Hoặc ngang ưu tiên: **Mặc định an toàn:** `2A` vì dễ đảo ngược.)*
-> **2. Giả định:** `<giả định>` — đúng/sửa? · **3. Kịch bản hỏng:** Khi `<lỗi>` thì xử lý sao?
+#### 1. <Câu hỏi ngắn gọn, dễ hiểu>?
+| Lựa chọn | Điểm được | Điểm cần cân nhắc |
+|---|---|---|
+| **1A — <A> (`Đề xuất`)** | <lợi ích thực tế> | <chi phí hoặc rủi ro chính> |
+| **1B — <B>** | <lợi ích thực tế> | <chi phí hoặc rủi ro chính> |
+> **Vì sao đề xuất 1A:** <lý do ngắn gọn, tự nhiên> · **Chỉ chọn 1B nếu:** <điều kiện cụ thể>.
+> *(Hoặc ngang ưu tiên: **Mặc định an toàn:** `2A` vì dễ đổi lại sau.)*
 
-Trả lời nhanh (`1A 2 đúng 3 ...`) hoặc tự do (từ Vòng 2 có thể gõ `chốt mặc định`).
+Bạn chỉ cần nhắn nhanh (`1A 2A`) hoặc diễn đạt tự do theo ý mình nhé.
 ```
 
 ## 5. 7-Axis Radar & Exit Gates (`slug >= 2026-12-13-0000`)
@@ -60,5 +59,5 @@ Trả lời nhanh (`1A 2 đúng 3 ...`) hoặc tự do (từ Vòng 2 có thể g
 - **Back-edge & `phase="mode"`:** `§7`/Plan unknowns reopen Section 4 in plain chat. `approve plan` sets `implement_mode` from `--mode`, state, or `Mode thực thi:` (`phase="mode"` -> `tdq state modes --json`, STOP, only if unset everywhere). Run `escalate-to-build` before `src/` edits on `investigate`, and `reset-breaker` after fixes. <!-- i18n-allow -->
 
 ### RIGHT / WRONG
-- **RIGHT:** `recon` -> B3 Mirror + `2B` Pure Markdown Tables (`Lựa chọn | Được | Vỡ nếu | Ví dụ cụ thể` <!-- i18n-allow -->, `0` `<agent-embed>`, `0` Meta Qs) -> STOP -> `muc_qc` -> `R21` Brief -> `spec`.
+- **RIGHT:** `recon` -> plain 2–3 line framing (no leaked internal labels) + `2B` Pure Markdown Tables (`Lựa chọn | Điểm được | Điểm cần cân nhắc` <!-- i18n-allow -->, `0` `<agent-embed>`, `0` Meta Qs) -> STOP -> `muc_qc` -> `R21` Brief -> `spec`.
 - **WRONG:** Never emit `<agent-embed>` / `interview-r<k>-widget.html` or CDN Tailwind in interviews; never call `ask_question` (blocked by `PreToolUse`); never mix Meta config into Round 1 or skip `analyze` without verified exemption.

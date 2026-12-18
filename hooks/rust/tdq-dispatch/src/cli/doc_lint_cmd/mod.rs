@@ -449,10 +449,11 @@ pub fn lint_files_in_memory(files: &[PathBuf], root: &Path) -> (i32, Vec<String>
     (code, problems)
 }
 
-fn lint_collected_paths(paths: &[String], default_root: &Path) -> i32 {
+fn lint_collected_paths(paths: &[String], default_root: &Path, show_warn: bool) -> i32 {
     let names = paths.iter().map(|p| file_name_str(Path::new(p))).collect::<Vec<_>>().join(", ");
     log_msg(&format!("lint {} file: {}", paths.len(), names));
     let mut problems = Vec::new();
+    let mut warnings = Vec::new();
     for path in paths {
         let Ok(doc) = Doc::load(path).map_err(|err| eprintln!("⚠️ {}", err)) else {
             return 1;
@@ -462,10 +463,19 @@ fn lint_collected_paths(paths: &[String], default_root: &Path) -> i32 {
             log_msg(&format!("{} → {} violation(s)", file_name_str(Path::new(path)), loi.len()));
         }
         problems.extend(loi);
+        warnings.extend(vi_prose::r18_calque_warnings(&doc.lines, &doc.path));
     }
     problems.extend(core_rules::check_token_budget_r13(paths, default_root));
+    for w in &warnings {
+        log_msg(w);
+    }
     for line in &problems {
         println!("{}", line);
+    }
+    if show_warn {
+        for w in &warnings {
+            println!("{}", w);
+        }
     }
     let rc = if problems.is_empty() { 0 } else { 1 };
     log_msg(&format!("done — {} violation(s) total, exit {}", problems.len(), rc));
@@ -473,8 +483,9 @@ fn lint_collected_paths(paths: &[String], default_root: &Path) -> i32 {
 }
 
 fn help_text() -> &'static str {
-    "Usage: doc_lint.py <file.md or directory> | --pair <spec.md> <plan.md>\n\n\
+    "Usage: doc_lint.py [--warn] <file.md or directory> | --pair <spec.md> <plan.md>\n\n\
 Options:\n  \
+  --warn                      Print non-blocking Zone-1 style warnings to stdout (exit 0)\n  \
   --pair <spec.md> <plan.md>  Check capability contracts and R15 across a spec/plan pair\n  \
   -h, --help                  Show this help message and exit"
 }
@@ -485,29 +496,31 @@ pub fn run_doc_lint_cmd(args: &[String], default_root: &Path) -> i32 {
         println!("{}", help_text());
         return 0;
     }
-    if args.first().map(String::as_str) == Some("--pair") {
-        if args.len() != 3 {
+    let show_warn = args.iter().any(|a| a == "--warn");
+    let rest: Vec<String> = args.iter().filter(|a| a.as_str() != "--warn").cloned().collect();
+    if rest.first().map(String::as_str) == Some("--pair") {
+        if rest.len() != 3 {
             eprintln!("Usage: doc_lint.py --pair <spec.md> <plan.md>");
             return EXIT_SYNTAX;
         }
-        return plan_rules::run_pair(&args[1], &args[2]);
+        return plan_rules::run_pair(&rest[1], &rest[2]);
     }
-    if args.is_empty() {
-        eprintln!("Usage: doc_lint.py <file.md or directory> | --pair <spec> <plan>");
+    if rest.is_empty() {
+        eprintln!("Usage: doc_lint.py [--warn] <file.md or directory> | --pair <spec> <plan>");
         return EXIT_SYNTAX;
     }
-    if args.iter().any(|a| a.starts_with('-') && !Path::new(a).exists()) {
+    if rest.iter().any(|a| a.starts_with('-') && !Path::new(a).exists()) {
         return DELEGATE_EXIT;
     }
-    let missing: Vec<&String> = args.iter().filter(|p| !Path::new(p).exists()).collect();
+    let missing: Vec<&String> = rest.iter().filter(|p| !Path::new(p).exists()).collect();
     if !missing.is_empty() {
         for p in missing {
             eprintln!("⚠️ not found: {}", p);
         }
         return EXIT_SYNTAX;
     }
-    let paths = collect_md_paths(args);
-    lint_collected_paths(&paths, default_root)
+    let paths = collect_md_paths(&rest);
+    lint_collected_paths(&paths, default_root, show_warn)
 }
 
 #[cfg(test)]

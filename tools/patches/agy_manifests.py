@@ -5,18 +5,18 @@ from pathlib import Path
 
 from .common_utils import EXCLUDED_SCRIPTS, make_rule_markdown, write_utf8
 
-PLUGIN_VERSION = "2.9.0"
+PLUGIN_VERSION = "2.10.0"
 
 
 def generate_plugin_json(plugin_root: Path) -> None:
-    """Write Antigravity-native plugin.json at plugin root (AGY-Native v2.9.0)."""
+    """Write Antigravity-native plugin.json at plugin root (AGY-Native v2.10.0)."""
     payload = {
         "name": "tdq-workflow-agy",
         "displayName": "TDQ Workflow (Antigravity)",
         "version": PLUGIN_VERSION,
         "repository": "https://github.com/TDQUOC/TDQ-Workflow-Antigravity",
         "description": (
-            "AGY-Native v2.9.0 engineering workflow for Google Antigravity: zero-ceremony Fast Path, "
+            "AGY-Native v2.10.0 engineering workflow for Google Antigravity: zero-ceremony Fast Path, "
             "Pure-Markdown Interview, TDQ SDD 2.0 (Constitution, EARS, Spec Ledger, Living Specs), "
             "5-layer anti-hang, O(1) Rust RTK/memory/hooks, OS sandbox, LSP-first search, and Archify deliverables."
         ),
@@ -144,7 +144,7 @@ def generate_mcp_config(plugin_root: Path) -> None:
     write_utf8(plugin_root / "mcp_config.json", json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
 
 
-_AGENTS_MD_V2 = """# TDQ-JARVIS — AGY v2.9.0
+_AGENTS_MD_V2 = """# TDQ-JARVIS — AGY v2.10.0
 
 > Soul: **chất lượng > runtime > context cost** <!-- i18n-allow --> · Ref: `skills/tdq-deep/references/soul.md`
 
@@ -167,16 +167,16 @@ _AGENTS_MD_V2 = """# TDQ-JARVIS — AGY v2.9.0
 
 _DOMAIN_DEEP_WORKFLOW_BODY = """# Domain Rule: TDQ Deep Path Invariants
 
-## 1. Routing, Lanes & Discovery Invariants
-- **Routing & Lanes:** Route Axis-2 via `tdq domains route` (12 packs/`custom-persona`; `expert-personas.md`). `full`: `analyze -> spec -> plan -> implement -> qc -> report`; `quick`: `# QUICK` (`<= 60`L, light `R14`).
-- **Two-Hat & `R20`:** `CONSULT` (`product-discovery.md`) governs `analyze/spec//plan`; `TDQ:GON` (`soul.md`) governs `plan/implement/qc`. Enforce `R20-1..6` (`§1c` `A1..A5`; never CRUDL on `A2..A4`) on `build` Specs only; `investigate` keeps scripts in `artifacts/<slug>/` (`src/` locked until `escalate-to-build`) under `QC-*`.
-- **Memory:** `0 B` idle; load `[TDQ:MEM]` (`<= 400` chars) on `init/analyze` (`Prompt > kien-truc > Spec > memory > profile`). Never edit `memory/*.json` or harvest `[Disputed]`/`interview-skip`.
-- **Plain-Chat Interviews (0 `ask_question`, 0 Widgets):** NEVER call `ask_question` (blocked by `PreToolUse`). Read `interview.md` & `product-discovery.md` first. Run discovery in plain chat via **100% Pure Markdown Tables** (`2B`, `0` `<agent-embed>`, `0` Meta Qs), then STOP (`analyze_chat_turns >= 1` or `--no-ask-reason` + `R21`).
-- **Strict Explicit-Only Swarm (`swarm.ask_on_open = false`):** NEVER call `swarm` or ask for Swarm unless user invokes `/swarm` or sets `swarm.ask_on_open: true` (`full` only, plain chat only); see `tdq-deep/references/swarm-orchestration.md`.
+## 1. Lanes & Discovery
+- **Routing:** Axis-2 via `tdq domains route` (`expert-personas.md`). `full`: `analyze->spec->plan->implement->qc->report`; `quick`: `# QUICK` (`<= 60`L).
+- **Two-Hat & `R20`:** `CONSULT` (`analyze/spec//plan`); `TDQ:GON` (`plan/implement/qc`). `R20-1..6` (`§1c` `A1..A5`, no CRUDL on `A2..A4`) on `build` Specs; `investigate` locks `src/` until `escalate-to-build`.
+- **Memory:** `0 B` idle; load `[TDQ:MEM]` (`<= 400` chars) on `init/analyze` (`Prompt > kien-truc > Spec > memory > profile`). Never edit `memory/*.json`.
+- **Plain-Chat Interviews:** Never call `ask_question` (blocked). Read `interview.md` & `product-discovery.md` first; use **Pure Markdown Tables** (`0` `<agent-embed>`, `0` Meta Qs), then STOP (`analyze_chat_turns >= 1` or `--no-ask-reason`).
+- **Strict Explicit-Only Swarm (`swarm.ask_on_open = false`):** Only run `swarm` on explicit `/swarm` (`full`, plain chat); see `tdq-deep/references/swarm-orchestration.md`.
 
-## 2. Quality, Presentation & Reports
-- **Code & Presentation:** Target reads, `<= 50` LOC/fn, fail closed, `TDQ_LOG=0`, `red->green` tests. Follow `presentation-standards.md` (BLUF, Before->After, Mermaid, `0` raw paths/flags, `3–5` expand topics, `tdq doc url`).
-- **Interview vs Hologram:** Interviews use pure Markdown tables (`0` `<agent-embed>`). Reports (`docs/tdq/reports/<slug>.html`: `--type drilldown`, or `--type hologram` on reports/UI prototypes only, never `investigate` specs) MUST use inline CSS (`0` CDN Tailwind) and state Before/After, What Was Tested, and Test Result."""
+## 2. Quality & Reports
+- **Code & Output:** `<= 50` LOC/fn, fail closed, `TDQ_LOG=0`, `red->green`. Follow `presentation-standards.md` (BLUF, Before->After, Mermaid, `3-5` expand topics, `tdq doc url`).
+- **HTML:** Interviews use Markdown tables only. Reports (`.html`: `drilldown`, or `hologram` on reports/UI only) use inline CSS (`0` CDN Tailwind) with Before/After & test proof."""
 
 _LANG_RULE_SPECS = (
     ("lang-python.md", "**/*.py",
@@ -219,12 +219,19 @@ _DOMAIN_RULE_SPECS = (
      "When opening, specifying, planning, implementing, or reporting TDQ Express/Deep requests.",
      _DOMAIN_DEEP_WORKFLOW_BODY),
     ("domain-mcp-first.md",
-     "Activate when choosing MCP tools (LSP, Chrome DevTools, Tavily), web research, browser UI checks, Archify diagrams, or companion add-ons.",
-     "# Domain Rule: MCP-First & Antigravity Companion Extensions\n\n"
-     "- Prioritize MCP tools over shell workarounds: `lsp` (agent-lsp semantic navigation), `chrome-devtools` (E2E browser inspection), `tavily-primary` (external web search).\n"
-     "- **Research Anytime (`analyze`, `spec`, `plan`):** Combine 3-tier codebase search (`LSP -> Grep -> Graphify`), external web/docs research (`tavily-primary` / `search_web` / official docs), and `chrome-devtools` MCP (`take_snapshot` / network / console) for dynamic SPAs. Offload heavy findings into `docs/tdq/research/<slug>.md` with a concise digest (`<= 1,500` chars).\n"
-     "- Check real MCP tool inventory and connectivity before falling back to scripts; trust external write/destructive MCP servers per user via `tdq mcp approve --server <name>` (`~/.tdq/mcp-policy.json`).\n"
-     "- Companion add-ons via `tdq` / `scripts/`: Archify (`tdq archify`) for Spec/Report HTML, Graphify (`tdq graphify`) for blast-radius graphs, Caveman CCR (`tdq ccr`) for >32 KB data/DOM offload, Vision Diff (`tdq_vision_diff.py`) for pixel comparisons, and RTK auto-compression (`rtk recall <hash>` / `rtk bypass <cmd>`)."),
+     "When choosing MCP tools, web research, browser checks, Archify, or add-ons.",
+     "# Domain Rule: MCP-First & Add-ons\n\n"
+     "- Prefer MCP: `lsp`, `chrome-devtools`, `tavily-primary` over shell workarounds.\n"
+     "- **Research (`analyze/spec/plan`):** `LSP -> Grep -> Graphify` + web/docs + `chrome-devtools` snapshots; save heavy notes to `docs/tdq/research/<slug>.md` (`<= 1,500`-char digest).\n"
+     "- Verify MCP connectivity first; trust external servers via `tdq mcp approve --server <name>`.\n"
+     "- Add-ons: `tdq archify`, `tdq graphify`, `tdq ccr` (>32 KB), `tdq_vision_diff.py`, and RTK (`rtk recall`/`rtk bypass`)."),
+    ("domain-chat-voice.md",
+     "When writing user chat replies, interviews, progress updates, errors, or Zone-1 prose.",
+     "# Domain Rule: Friendly Dual-Audience Chat Voice\n\n"
+     "- **Dual audience:** Beginner grasps in 5s; expert scans proof in 3s. Be warm, direct, concise — never telegraphic.\n"
+     "- **No internal leaks:** Never echo `[TDQ:*]`, `B3 Mirror`, `Bucket`, or internal labels in user chat. Translate hook blocks naturally while keeping real file errors and safety limits intact.\n"
+     "- **No calques:** Use familiar tech nouns (`Chrome`, `Git`, `Rust`, `Python`, `Hook`, `mock keychain`, `Tailscale`, `MCP`) directly instead of literal translations. Do not backtick plain counts or tool names.\n"
+     "- Examples: `skills/tdq-qc-report/references/voice-and-examples-vi.md`."),
     ("domain-git-safety.md",
      "Always check when creating git branches, worktrees, commits, merges, or cleanup commands in TDQ Workflow.",
      "# Domain Rule: Git Isolation & Forbidden Prefixes\n\n"

@@ -14,7 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-const RULE_LINE: &str = "[TDQ] Rule: a [TDQ:<CODE>] line means do exactly that job FIRST, then print \u{2713} [TDQ:<CODE>]. Write state only via scripts/tdq_state.py.";
+const RULE_LINE: &str = "[TDQ] Rule: handle any [TDQ:<CODE>] directive FIRST silently (never echo raw [TDQ:*] tags or checkmarks into user chat); write state only via scripts/tdq_state.py.";
 const HEAD_MAX_LINES: usize = 12;
 const HEAD_MAX_CHARS: usize = 600;
 const FULL_MAX_LINES: usize = 160;

@@ -3,7 +3,7 @@
 Ngày: 2026-11-28 · Request: `2026-11-28-1257-toi-uu-rust-va-he-thong-tdq` · Nhánh: `feature/toi-uu-rust-va-he-thong-tdq` (từ `dev`)
 Spec: `docs/tdq/spec/2026-11-28-1257-toi-uu-rust-va-he-thong-tdq.md` · Plan: `docs/tdq/plan/2026-11-28-1257-toi-uu-rust-va-he-thong-tdq.md` · QC: `docs/tdq/qc/2026-11-28-1257-toi-uu-rust-va-he-thong-tdq.md`
 
-> **Tóm tắt dễ hiểu:** Trước đây, lớp bọc Node làm chậm mọi hook 62 ms, nhiều lệnh nóng rơi sang Python, còn lịch sử timing phình 55 MB khiến mỗi lần xem mất gần 24 giây. Sau đợt tối ưu trọn bộ ba nhóm, lịch sử timing nén còn 0,52 MB và mở trong dưới 1 giây. Binary Rust đa lệnh nay phục vụ cả Antigravity, Claude Code và 8 lệnh CLI nóng ở mức 7 đến 10 ms. Toàn bộ 5.121 bài kiểm, 428 kiểm thử smoke-e2e, 53 test Rust trên 3 hệ điều hành và kiểm toán bảo mật đều đạt sạch lỗi.
+> **Tóm tắt dễ hiểu:** Trước đây, lớp bọc Node làm chậm mọi hook 62 ms và nhiều lệnh nóng rơi sang Python. Lịch sử timing phình 55 MB khiến mỗi lần xem mất gần 24 giây. Sau đợt tối ưu trọn bộ ba nhóm, lịch sử timing nén còn 0,52 MB và mở dưới 1 giây. Binary Rust đa lệnh nay phục vụ cả Antigravity, Claude Code và 8 lệnh CLI nóng ở mức 7 đến 10 ms mỗi lần chạy. Toàn bộ 5.121 bài kiểm, 428 kiểm thử smoke-e2e, 53 test Rust trên 3 hệ điều hành và kiểm toán bảo mật đều đạt sạch lỗi.
 
 ## Trước request
 

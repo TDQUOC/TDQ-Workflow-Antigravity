@@ -2,6 +2,16 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 2.10.0 — 2026-12-19
+
+Áp dụng trọn gói Gói A (`2026-12-19-0058-fix-tdq-friendly-concise-voice`) triệt tiêu giọng văn điện tín, rò nhãn máy và cụm dịch gượng trên toàn bộ TDQ-Workflow, đồng thời biên dịch mới đủ `4/4` nhị phân đa nền tảng.
+
+- **Tầng 1 — Luật nền gọn nhẹ (`tools/patches/agy_manifests.py`, `rules/domain-chat-voice.md`):** Thêm luật giọng văn thân thiện 2 đối tượng chuẩn tiếng Anh (`774 B`), tinh gọn nội dung lặp để `AGENTS.md` ở mức `2,121 B` (`<= 2,150 B`) và tổng `rules/` đạt `8,260 B` (`<= 9,200 B`).
+- **Tầng 2 — Mẫu phỏng vấn & Subagent (`skills/tdq-deep/`, `skills/tdq-qc-report/references/voice-and-examples-vi.md`, `agents/tdq-*.md`):** Đổi bảng lựa chọn sang 3 cột rõ nghĩa (`Lựa chọn | Điểm được | Điểm cần cân nhắc`). Bổ sung bộ ví dụ trước/sau (`2,311 tok`, `0` lỗi `i18n_check.py`) và hướng dẫn tóm tắt thân thiện cho 4 agent phụ.
+- **Tầng 3 — Làm mềm thông báo & chống rò nhãn (`gate_guidance.{py,json}`, `session_start.rs`, `pre_tool_use/mod.rs`, `storage.rs`, `tdq_state_render.py`):** Giữ nguyên `24` mã `ALL_AGY_CODES` và `format_4part_card`, nhưng gỡ lệnh ép in thẻ `[TDQ:*]` ra khung chat và làm mềm lời nhắc tiến độ.
+- **Tầng 4 — Miễn trừ danh từ công nghệ & cảnh báo mềm (`vi_prose.rs`, `doc_lint_cmd/mod.rs`, `scripts/doc_lint.py`):** Đồng bộ `96/96` danh từ công nghệ phổ biến và `8/8` cụm dịch gượng giữa Rust và Python; thêm cờ `--warn` bóc trước `DELEGATE_EXIT`/missing-path, đảm bảo `TDQ_LOG=0` không rò `stderr`, và tách gọn 2 câu tóm tắt lịch sử tháng 11 dính bộ tách chữ `"ms."` (`243/243` báo cáo sạch lỗi).
+- **Đóng gói đa nền tảng (`4/4` binaries):** Biên dịch mới macOS `arm64`, macOS `x64`, Ubuntu Linux static `musl` và Windows native `MSVC` từ cùng commit, xác minh parity/log và hook trên cả 3 hệ điều hành thật.
+
 ## 2.9.0 — 2026-12-16
 
 Tổng hợp tối ưu hiệu năng đa pha (`2026-12-15-0330`), quản trị SDD 2.0 `lech_spec` 2 làn (`2026-12-15-2334`) và lớp chặn hộp thoại macOS Chrome Keychain `-25307` (`2026-12-16-0456`).

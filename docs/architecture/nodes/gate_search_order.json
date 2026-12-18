@@ -7,7 +7,7 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs:handle_search_tool_fast",
-    "ast_symbol_sha256": "bf3ab8624056284ce7f003c92ed6b07df161f23046541e22e0bcd79697cb602f",
+    "ast_symbol_sha256": "7a45c754238026d3202a7c67d07fabf5f7ab8ec56bd287f9d767f2b85bcc4af4",
     "span_binding": {
       "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
       "line": 1,

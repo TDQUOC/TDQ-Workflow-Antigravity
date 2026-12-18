@@ -2749,13 +2749,13 @@ pub fn format_plan_tick_progress_note(before_text: &str, after_text: &str, doc_l
         if !newly_done.is_empty() { parts.push(format!("finished {}", newly_done.join(", "))); }
         if !started.is_empty() { parts.push(format!("started {}", started.join(", "))); }
         if !added.is_empty() { parts.push(format!("added {} tasks ({})", added.len(), added.join(", "))); }
-        parts.push(format!("{rem} remaining."));
+        parts.push(format!("{rem} remaining (share naturally in chat without raw tags)."));
     } else {
         parts.push(format!("[TDQ:PROGRESS] Tiến độ plan: đã xong {done}/{total} task"));
         if !newly_done.is_empty() { parts.push(format!("vừa xong {}", newly_done.join(", "))); }
         if !started.is_empty() { parts.push(format!("đang làm {}", started.join(", "))); }
         if !added.is_empty() { parts.push(format!("đợt này phân/mở thêm {} task ({})", added.len(), added.join(", "))); }
-        parts.push(format!("còn lại {rem} task."));
+        parts.push(format!("còn lại {rem} task (kể tự nhiên trong chat, không chép nhãn máy)."));
     }
     Some(parts.join(", "))
 }
