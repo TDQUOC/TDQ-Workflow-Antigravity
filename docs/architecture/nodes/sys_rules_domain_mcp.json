@@ -8,7 +8,7 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "plugins/tdq-workflow-agy/rules/domain-mcp-first.md:domain-mcp-first",
-    "ast_symbol_sha256": "81a1aa7804ffef313fcceb1f87eb5891831689aa9f70dc7651d4f17c1e2947cf",
+    "ast_symbol_sha256": "03e479ddba74b673f60870e7188e3c393659fb7efac21ca42374033c9891059d",
     "span_binding": {
       "path": "plugins/tdq-workflow-agy/rules/domain-mcp-first.md",
       "line": 1,

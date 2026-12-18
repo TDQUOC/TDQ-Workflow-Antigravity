@@ -2272,7 +2272,7 @@ def _r16_check_callout(lines, start_idx, body, loi, is_sdd2=False):
         if s_count > R16_MAX_SENTENCE_WORDS:
             loi.append((line_no, f"summary callout sentence has {s_count} words (> {R16_MAX_SENTENCE_WORDS}) — split it"))
     max_bt = R16_MAX_BACKTICKS_PER_100_SDD2 if is_sdd2 else R16_MAX_BACKTICKS_PER_100
-    bt_pairs = len(INLINE_CODE.findall(clean_body))
+    bt_pairs = _count_non_exempt_backticks(clean_body)
     if bt_pairs * 100 > max_bt * word_count:
         rate = bt_pairs * 100.0 / word_count
         loi.append((
@@ -2715,7 +2715,7 @@ def _r18_check_zone1_items(lines, clean_lines, callout, indices, loi):
         first_idx = callout[0]
         c_sanitized = _R18_MD_LINK_RE.sub(r"\1", callout[1]).strip()
         total_words += _vi_word_count(c_sanitized.replace("`", ""))
-        total_bt += len(INLINE_CODE.findall(c_sanitized))
+        total_bt += _count_non_exempt_backticks(c_sanitized)
         _r18_check_raw_tech(c_sanitized, callout[0] + 1, loi, allow_stat)
 
     for start_idx, block in _r18_group_zone1_items(lines, clean_lines, callout_used, indices):
@@ -2723,7 +2723,7 @@ def _r18_check_zone1_items(lines, clean_lines, callout, indices, loi):
             first_idx = start_idx
         words = _vi_word_count(block.replace("`", ""))
         total_words += words
-        total_bt += len(INLINE_CODE.findall(block))
+        total_bt += _count_non_exempt_backticks(block)
         if words > R18_MAX_ITEM_WORDS:
             loi.append((
                 start_idx + 1,
@@ -2732,6 +2732,73 @@ def _r18_check_zone1_items(lines, clean_lines, callout, indices, loi):
         _r18_check_raw_tech(block, start_idx + 1, loi, allow_stat)
 
     _r18_check_density(lines, first_idx, total_words, total_bt, loi)
+
+
+COMMON_TECH_NOUNS = frozenset({
+    "chrome", "chromium", "firefox", "safari", "git", "github", "gitlab", "rust", "cargo",
+    "python", "pytest", "node", "nodejs", "npm", "bun", "typescript", "javascript", "go",
+    "java", "kotlin", "swift", "sql", "sqlite", "postgres", "postgresql", "redis", "docker",
+    "kubernetes", "linux", "macos", "windows", "ubuntu", "debian", "ssh", "tls", "ssl",
+    "http", "https", "html", "css", "json", "jsonl", "yaml", "toml", "xml", "csv", "svg",
+    "pdf", "png", "api", "rest", "graphql", "grpc", "mcp", "lsp", "cli", "gui", "sdk",
+    "ide", "ui", "ux", "ci", "cd", "url", "uri", "dns", "lan", "wan", "vpn", "hook",
+    "hooks", "keychain", "mock keychain", "tailscale", "archify", "mermaid", "markdown",
+    "playwright", "devtools", "tavily", "graphify", "caveman", "rtk", "utf-8", "lf", "crlf",
+    "sha256", "sha-256", "oauth", "passkey", "jwt", "cors", "wcag", "ears", "tdd", "bluf",
+})
+
+CALQUE_WARNINGS = (
+    ("cặp cờ kho khóa giả lập", "tùy chọn bỏ qua hỏi mật khẩu (mock keychain)"),  # i18n-allow
+    ("kho khóa giả lập", "tùy chọn mock keychain"),  # i18n-allow
+    ("bộ cô lập tiến trình", "môi trường chạy thử cô lập"),  # i18n-allow
+    ("kênh truyền lệnh ngầm", "kênh kết nối chạy ngầm"),  # i18n-allow
+    ("bản chạy gốc nhanh", "bản chạy Rust nhanh"),  # i18n-allow
+    ("móc kiểm tra", "hook kiểm tra tự động"),  # i18n-allow
+    ("lớp bọc tạm có quyền thực thi", "tệp chạy trung gian tạm"),  # i18n-allow
+    ("chuỗi khóa mặc định", "kho mật khẩu mặc định (keychain)"),  # i18n-allow
+)
+
+
+def _is_common_tech_noun(token):
+    """Return True when token is a safe, plain common tech noun exempt from density penalty."""
+    t = token.strip().strip("`").strip()
+    if not t or t.startswith("-"):
+        return False
+    if any(ch in t for ch in ("/", "\\", "(", ")", ":", "=")) or "--" in t:
+        return False
+    return t.lower() in COMMON_TECH_NOUNS
+
+
+def _count_non_exempt_backticks(text):
+    """Count inline backtick spans excluding allowlisted common tech nouns."""
+    return sum(1 for m in INLINE_CODE.finditer(text) if not _is_common_tech_noun(m.group(0)))
+
+
+def r18_calque_warnings(text, ten_file):
+    """Return non-blocking [WARN] strings for literal calque phrases in Zone 1."""
+    lines = text.splitlines()
+    kind = _r18_doc_kind(ten_file, lines)
+    if kind is None:
+        return []
+    fenced, clean_lines = _r18_fenced_and_clean(lines)
+    callout_stop, indices = _r18_zone1_indices(clean_lines, fenced, kind, allow_s1_zone2=False)
+    callout = _r18_extract_callout(clean_lines, fenced, callout_stop)
+    if kind == "spec" and _slug_at_least_sdd2(ten_file):
+        if callout is not None and bool(callout[1].replace("`", "").strip()):
+            _, indices = _r18_zone1_indices(clean_lines, fenced, kind, allow_s1_zone2=True)
+    scan_idxs = sorted(set(callout[2] if callout else ()) | set(indices))
+    out = []
+    for idx in scan_idxs:
+        if (idx < len(fenced) and fenced[idx]) or _r18_line_allowed(lines, idx):
+            continue
+        low = clean_lines[idx].lower() if idx < len(clean_lines) else ""
+        for phrase, suggestion in CALQUE_WARNINGS:
+            if phrase in low:
+                out.append(
+                    f'{ten_file}:{idx + 1}: [WARN] Zone-1 literal calque "{phrase}" '
+                    f'— prefer natural phrasing: {suggestion}'
+                )
+    return out
 
 
 def r18_loi(text, ten_file):
@@ -3735,8 +3802,9 @@ def collect(paths):
 
 def _help_text():
     return (
-        "Usage: doc_lint.py <file.md or directory> | --pair <spec.md> <plan.md>\n\n"
+        "Usage: doc_lint.py [--warn] <file.md or directory> | --pair <spec.md> <plan.md>\n\n"
         "Options:\n"
+        "  --warn                      Print non-blocking Zone-1 style warnings to stdout (exit 0)\n"
         "  --pair <spec.md> <plan.md>  Check capability contracts and R15 across a spec/plan pair\n"
         "  -h, --help                  Show this help message and exit"
     )
@@ -3750,32 +3818,42 @@ def main(argv):
     if any(a in ("-h", "--help") for a in argv):
         print(_help_text())
         return 0
-    if argv and argv[0] == "--pair":
-        if len(argv) != 3:
+    show_warn = "--warn" in argv
+    rest = [a for a in argv if a != "--warn"]
+    if rest and rest[0] == "--pair":
+        if len(rest) != 3:
             print("Usage: doc_lint.py --pair <spec.md> <plan.md>", file=sys.stderr)
             return EXIT_SYNTAX
-        return pair(argv[1], argv[2])
-    if not argv:
-        print("Usage: doc_lint.py <file.md or directory> | --pair <spec> <plan>",
+        return pair(rest[1], rest[2])
+    if not rest:
+        print("Usage: doc_lint.py [--warn] <file.md or directory> | --pair <spec> <plan>",
               file=sys.stderr)
         return EXIT_SYNTAX
     # A19: a ghost path used to be dropped silently by collect() → a fake clean exit 0. Stopped up front.
-    missing = [p for p in argv if not os.path.exists(p)]
+    missing = [p for p in rest if not os.path.exists(p)]
     if missing:
         for p in missing:
             print(f"⚠️ not found: {p}", file=sys.stderr)
         return EXIT_SYNTAX
-    paths = collect(argv)
+    paths = collect(rest)
     _log(f"lint {len(paths)} file: {', '.join(os.path.basename(p) for p in paths)}")
     problems = []
+    warnings = []
     for path in paths:
         loi = lint_file(path)
         if loi:
             _log(f"{os.path.basename(path)} → {len(loi)} violation(s)")
         problems += loi
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            warnings += r18_calque_warnings(fh.read(), path)
     problems += kiem_tran_token(paths)
+    for w in warnings:
+        _log(w)
     for line in problems:
         print(line)
+    if show_warn:
+        for w in warnings:
+            print(w)
     _log(f"done — {len(problems)} violation(s) total, exit {1 if problems else 0}")
     return 1 if problems else 0
 

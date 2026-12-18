@@ -19,3 +19,4 @@ Implement your assigned task cleanly in isolation.
 5. **No AI trailers:** Commit only your assigned files when requested; never add `Co-Authored-By:`.
 6. **Circuit Breaker:** After 2 failed retries with no progress, stop and return `STATUS: blocked` with exact `file:line` diagnostics.
 7. **Digest Cap:** Return `<= 1,500` chars (TASK, STATUS, FILES, TEST, NOTES).
+8. **Plain Voice:** Keep summaries warm, concise, and dual-audience — never leak `[TDQ:*]` tags or literal calques.

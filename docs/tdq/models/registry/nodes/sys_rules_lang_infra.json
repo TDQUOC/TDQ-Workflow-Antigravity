@@ -1,7 +1,7 @@
 {
   "node_id": "sys_rules_lang_infra",
-  "title": "Luật SQL Migration & Shell / PowerShell",
-  "subtitle": "Lá chắn cho script hệ thống và biến đổi lược đồ CSDL",
+  "title": "Luật SQL, Shell/PowerShell & Giọng Văn Giao Tiếp",
+  "subtitle": "Lá chắn hạ tầng và chuẩn giọng văn hai đối tượng",
   "depth": 3,
   "node_kind": "gate_check",
   "hydration_tier": "lazy_l3_plus",
@@ -20,7 +20,7 @@
   },
   "natural_explanation": {
     "summary": "Ngăn ngừa câu lệnh SQL không an toàn (thiếu WHERE/giao dịch) và đảm bảo tương thích PowerShell 5.1 lẫn POSIX shell.",
-    "what_goes_where": "Kích hoạt khi thao tác trên tệp .sql, .ps1 hoặc .sh để chuẩn hóa xử lý lỗi, mã thoát và đường dẫn đa hệ điều hành.",
+    "what_goes_where": "Kích hoạt khi thao tác trên tệp .sql, .ps1, .sh hoặc khi soạn lời thoại chat/Zone 1 theo domain-chat-voice.md.",
     "why_it_exists": "Tránh sự cố mất dữ liệu migration hoặc gãy script cài đặt trên máy Windows dùng PowerShell mặc định.",
     "edge_cases": [
       "PowerShell 5.1 không hỗ trợ toán tử && nên luật bắt buộc tách câu lệnh an toàn.",
@@ -48,6 +48,11 @@
       "path": "plugins/tdq-workflow-agy/rules/lang-shell-powershell.md",
       "line": 1,
       "end_line": 9
+    },
+    {
+      "path": "plugins/tdq-workflow-agy/rules/domain-chat-voice.md",
+      "line": 1,
+      "end_line": 11
     }
   ],
   "reused_by": [

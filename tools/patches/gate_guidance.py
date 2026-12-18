@@ -70,19 +70,19 @@ _FOUR_PART_LABELS = (
 
 GUIDANCE_TABLE: dict[str, dict[str, str]] = {
     "APPROVE": {
-        "chuyen_gi": "Đang chờ người dùng duyệt bước hiện tại trước khi chuyển pha.",  # i18n-allow
-        "vi_sao": "Duyệt rõ trực tiếp trong chat giúp chốt phạm vi và tránh suy đoán sai ý.",  # i18n-allow
-        "lam_gi": "Trình bày tóm tắt cùng đường dẫn tài liệu trong chat rồi dừng chờ người dùng duyệt, sau đó chạy `tdq_state.py approve`.",  # i18n-allow
-        "bo_qua": "Chỉ mở khi người dùng đã đồng ý rõ và cờ `*_approved` đã bật.",  # i18n-allow
+        "chuyen_gi": "Mình đang dừng chờ bạn duyệt bước hiện tại trước khi chuyển sang pha tiếp theo.",  # i18n-allow
+        "vi_sao": "Xác nhận rõ ngay trong chat giúp chốt đúng phạm vi và tránh đoán sai ý bạn.",  # i18n-allow
+        "lam_gi": "Tóm tắt ngắn gọn kèm đường dẫn tài liệu trong chat rồi dừng chờ bạn duyệt, sau đó ghi bằng `tdq_state.py approve`.",  # i18n-allow
+        "bo_qua": "Chỉ mở khi bạn đã đồng ý rõ và cờ duyệt tương ứng đã bật.",  # i18n-allow
         "model_hint": (
-            "Present summary and links in plain chat and STOP for user approval, then record via tdq_state.py approve; "
-            "never guess."
+            "Share summary and links in warm plain chat and STOP for user approval, then run tdq_state.py approve; "
+            "no raw tags."
         ),
     },
     "GIT": {
-        "chuyen_gi": "Thao tác git được bảo vệ (chưa có duyệt lượt hiện tại) hoặc nhánh/commit mang dấu vết AI.",  # i18n-allow
-        "vi_sao": "Giữ lịch sử Git thuần kỹ thuật và chặn lệnh đẩy, xóa ngoài ý muốn của người dùng.",  # i18n-allow
-        "lam_gi": "Hỏi xin người dùng duyệt trực tiếp trong chat với push/reset/clean trước khi chạy; bỏ tiền tố nhánh và trailer AI.",  # i18n-allow
+        "chuyen_gi": "Lệnh Git này cần bạn duyệt trong lượt hiện tại (hoặc tên nhánh/commit đang dính dấu vết AI).",  # i18n-allow
+        "vi_sao": "Giữ lịch sử Git gọn sạch và ngăn việc đẩy hay xóa mã ngoài ý muốn của bạn.",  # i18n-allow
+        "lam_gi": "Hỏi xin bạn duyệt trực tiếp trong chat trước khi push/reset/clean; bỏ tiền tố nhánh và dòng ghi tên AI.",  # i18n-allow
         "bo_qua": "Chỉ mở push thường, reset --hard, clean -f trong lượt được duyệt; luôn chặn force-push, nhánh AI và Co-Authored-By:.",  # i18n-allow
         "model_hint": (
             "Ask user for explicit plain-chat approval before push/reset/clean; never force-push, "
@@ -120,13 +120,13 @@ GUIDANCE_TABLE: dict[str, dict[str, str]] = {
         ),
     },
     "VUNG": {
-        "chuyen_gi": "Đường dẫn ghi nằm ngoài `VÙNG FILE` được cấp hoặc vào vùng khóa.",  # i18n-allow
-        "vi_sao": "Ranh giới vùng bảo vệ các nhánh song song không đè nhau và khóa file test.",  # i18n-allow
-        "lam_gi": "Chỉ sửa file trong `VÙNG FILE`; nếu cần thêm file hãy báo leader nới vùng.",  # i18n-allow
-        "bo_qua": "Chỉ mở sau khi leader cập nhật `VÙNG FILE` trong kế hoạch và giao lại.",  # i18n-allow
+        "chuyen_gi": "Tệp sắp sửa chưa nằm trong phạm vi tệp đã chốt hoặc đang ở vùng bảo vệ.",  # i18n-allow
+        "vi_sao": "Giữ ranh giới rõ giúp các nhánh song song không đè nhau và bảo vệ tệp kiểm thử.",  # i18n-allow
+        "lam_gi": "Chỉ sửa tệp thuộc phạm vi đã chốt; nếu thật sự cần sửa thêm, báo rõ tên tệp để bạn/trưởng nhóm mở rộng.",  # i18n-allow
+        "bo_qua": "Chỉ mở sau khi phạm vi tệp trong kế hoạch được cập nhật và giao lại.",  # i18n-allow
         "model_hint": (
-            "Target path is outside allowed VUNG FILE or inside locked zone; edit only "
-            "assigned paths or ask leader to widen scope."
+            "Target path is outside allowed scope or locked zone; edit assigned paths "
+            "or explain calmly in plain prose before widening."
         ),
     },
     "MCP-POLICY": {
@@ -140,13 +140,13 @@ GUIDANCE_TABLE: dict[str, dict[str, str]] = {
         ),
     },
     "ASK": {
-        "chuyen_gi": "Hệ thống vừa gọi công cụ hỏi người dùng trong lúc đang thực hiện (`implement`) hoặc kiểm thử (`qc`) mà chưa khai báo tạm dừng.",  # i18n-allow
-        "vi_sao": "Ngưỡng chưa đạt hay vướng nhỏ nên áp dụng dự phòng §6 và ghi `lech add` thay vì ngắt quãng giữa chừng.",  # i18n-allow
-        "lam_gi": "Áp dụng phương án dự phòng §6 và ghi `lech add`; chỉ hỏi khi rơi vào 4 ca bất khả kháng sau khi chạy `pause --loai`.",  # i18n-allow
-        "bo_qua": "Chỉ nhắc mềm một lần mỗi lượt và không chặn; tự im lặng ngoài pha `implement`/`qc` hoặc khi đã khai `pause --loai`.",  # i18n-allow
+        "chuyen_gi": "Đang giữa pha làm hoặc kiểm thử nên hạn chế ngắt lời bằng câu hỏi nhỏ.",  # i18n-allow
+        "vi_sao": "Với vướng mắc nhẹ, áp dụng phương án dự phòng ở §6 và ghi nhận độ lệch sẽ liền mạch hơn.",  # i18n-allow
+        "lam_gi": "Ưu tiên phương án dự phòng §6 và ghi `lech add`; chỉ dừng hỏi khi gặp trở ngại thật sự qua `pause --loai`.",  # i18n-allow
+        "bo_qua": "Chỉ nhắc nhẹ một lần mỗi lượt và tự im ngoài pha làm/kiểm thử hoặc khi đã tạm dừng.",  # i18n-allow
         "model_hint": (
-            "Do not ask mid-implement/qc for minor drift: apply section 6 fallback "
-            "and lech add, or declare pause --loai for genuine blockers."
+            "Handle minor drift via section 6 fallback and lech add silently; only "
+            "pause --loai for genuine blockers and explain calmly."
         ),
     },
     "SUBAGENT": {
@@ -250,13 +250,13 @@ GUIDANCE_TABLE: dict[str, dict[str, str]] = {
         ),
     },
     "NEXT": {
-        "chuyen_gi": "Chỉ dẫn pha TDQ hiện tại và bước chuyển tiếp kế tiếp được nạp đầu lượt.",  # i18n-allow
-        "vi_sao": "Giữ agent làm đúng việc của pha hiện hành, không nhảy cóc sang pha sau.",  # i18n-allow
-        "lam_gi": "Theo đúng chỉ dẫn `[TDQ:NEXT]` đã có sẵn mà không cần chạy lại `next`.",  # i18n-allow
-        "bo_qua": "Chỉ chạy `tdq_state.py next` khi ngữ cảnh chưa có dòng `[TDQ:NEXT]`.",  # i18n-allow
+        "chuyen_gi": "Hướng dẫn bước kế tiếp của pha hiện tại đã sẵn sàng đầu lượt.",  # i18n-allow
+        "vi_sao": "Giữ mạch làm đúng thứ tự pha giúp không bỏ sót cổng duyệt hay làm thừa bước.",  # i18n-allow
+        "lam_gi": "Làm theo chỉ dẫn bước kế tiếp một cách âm thầm và kể tiến độ tự nhiên trong chat, không chép thẻ máy.",  # i18n-allow
+        "bo_qua": "Chỉ chạy lại lệnh xem bước tiếp theo khi ngữ cảnh thiếu thông tin hoặc pha vừa đổi.",  # i18n-allow
         "model_hint": (
-            "Follow injected [TDQ:NEXT] phase guidance directly without re-running "
-            "next unless phase changed or missing."
+            "Follow [TDQ:NEXT] phase guidance silently without echoing tags into chat; "
+            "skip re-running next unless phase changed."
         ),
     },
     "WORKTREE": {
@@ -300,13 +300,13 @@ GUIDANCE_TABLE: dict[str, dict[str, str]] = {
         ),
     },
     "PLAIN": {
-        "chuyen_gi": "Chuẩn bị viết `spec`, `plan`, `report` hoặc tóm tắt gửi người dùng trong chat.",  # i18n-allow
-        "vi_sao": "Tách Vùng 1 siêu tự nhiên khỏi Vùng 2 kỹ thuật kèm sơ đồ và URL web giúp người xem hiểu nhanh trên mọi thiết bị.",  # i18n-allow
-        "lam_gi": "Vùng 1 và chat dùng ngôn ngữ đời thường (<=60 từ/ý, <=3 backtick/100 từ, 0 mã thô), chèn Mermaid cho luồng và đặt URL Tailscale/LAN kế bên mọi tệp .html/.md.",  # i18n-allow
-        "bo_qua": "Vùng 2 bên dưới (bảng kỹ thuật, EARS, kiểm thử) vẫn giữ đủ mã nguồn, đường dẫn và lệnh chạy.",  # i18n-allow
+        "chuyen_gi": "Chuẩn bị viết tóm tắt `spec`, `plan`, `report` hoặc trả lời trực tiếp cho bạn.",  # i18n-allow
+        "vi_sao": "Mở đầu gần gũi mà sắc nét giúp người mới hiểu ngay và chuyên gia vẫn nắm đủ dữ kiện chính.",  # i18n-allow
+        "lam_gi": "Vùng 1 và chat viết tự nhiên hai đối tượng, dùng tên công nghệ quen thuộc thay chữ dịch gượng, không xả thẻ máy, chèn Mermaid và đặt URL Tailscale/LAN kế bên tệp .html/.md.",  # i18n-allow
+        "bo_qua": "Vùng 2 bên dưới (bảng kỹ thuật, EARS, kiểm thử) vẫn giữ đầy đủ đường dẫn, số liệu và lệnh chạy.",  # i18n-allow
         "model_hint": (
-            "Zone-1/chat: plain prose (<=60w/item, <=3 backticks/100w, "
-            "0 raw paths/flags), Mermaid flows, Tailscale/LAN URL beside .html/.md; code in Zone-2."
+            "Zone-1/chat: natural dual-audience prose, familiar tech nouns (no calque), "
+            "no raw [TDQ:*] tags; Mermaid flows & URLs beside .html/.md."
         ),
     },
 }

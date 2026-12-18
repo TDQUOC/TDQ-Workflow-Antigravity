@@ -1,0 +1,107 @@
+{
+  "plan_assignment_sha": "b0ea38e264125cc1571c59623e9ec34d19cb23650ddc1d8645958f6867f376a4",
+  "plan_file": "docs/tdq/plan/2026-12-19-0058-fix-tdq-friendly-concise-voice.md",
+  "plan_sha": "3221d7376e68bf1f52898df9928a3903c50013e04aee63f3fd6a7c3de208aa15",
+  "projection_mode": "explicit",
+  "projection_version": "v1",
+  "slug": "2026-12-19-0058-fix-tdq-friendly-concise-voice",
+  "tasks": {
+    "T1.1": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "tools/patches/agy_manifests.py"
+      ]
+    },
+    "T1.2": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "skills/tdq-deep/SKILL.md",
+        "skills/tdq-deep/references/interview.md",
+        "skills/tdq-deep/references/product-discovery.md",
+        "skills/tdq-qc-report/references/presentation-standards.md",
+        "agents/tdq-explorer.md",
+        "agents/tdq-implementer.md",
+        "agents/tdq-qc-tester.md",
+        "agents/tdq-reviewer.md"
+      ]
+    },
+    "T1.3": {
+      "dot": 1,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "tools/patches/gate_guidance.py",
+        "tools/patches/gate_guidance.json",
+        "hooks/rust/tdq-dispatch/src/storage.rs",
+        "hooks/rust/tdq-dispatch/src/events/session_start.rs",
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
+        "scripts/tdq_state_render.py"
+      ]
+    },
+    "T1.4": {
+      "dot": 1,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd/vi_prose.rs",
+        "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd/mod.rs",
+        "scripts/doc_lint.py"
+      ]
+    },
+    "T2.1": {
+      "dot": 2,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "docs/tdq/token-budget.json",
+        "scripts/defaults/token-budget.json",
+        "plugins/tdq-workflow-agy/scripts/defaults/token-budget.json",
+        "plugins/tdq-workflow-agy/rules/AGENTS.md",
+        "plugins/tdq-workflow-agy/rules/domain-deep-workflow.md",
+        "plugins/tdq-workflow-agy/rules/domain-mcp-first.md",
+        "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",
+        "plugins/tdq-workflow-agy/skills/tdq-deep/references/interview.md",
+        "plugins/tdq-workflow-agy/skills/tdq-deep/references/product-discovery.md",
+        "plugins/tdq-workflow-agy/skills/tdq-qc-report/references/presentation-standards.md",
+        "plugins/tdq-workflow-agy/agents/tdq-explorer.md",
+        "plugins/tdq-workflow-agy/agents/tdq-implementer.md",
+        "plugins/tdq-workflow-agy/agents/tdq-qc-tester.md",
+        "plugins/tdq-workflow-agy/agents/tdq-reviewer.md",
+        "plugins/tdq-workflow-agy/scripts/doc_lint.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_state_render.py"
+      ]
+    },
+    "T2.2": {
+      "dot": 3,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "bin/tdq-dispatch.exe",
+        "bin/bin-versions.json",
+        "hooks/rust/tdq-dispatch/prebuilt/tdq-dispatch.exe",
+        "hooks/rust/tdq-dispatch/prebuilt/bin-versions.json",
+        "plugins/tdq-workflow-agy/bin/tdq-dispatch.exe",
+        "plugins/tdq-workflow-agy/bin/bin-versions.json",
+        "docs/tdq/models/master.model.json",
+        "docs/tdq/models/registry/index.json"
+      ]
+    },
+    "T3.1": {
+      "dot": 4,
+      "ly_do": "vung-khoa",
+      "quyet_dinh": "tu_lam",
+      "vung_file": []
+    },
+    "T3.2": {
+      "dot": 5,
+      "ly_do": "vung-khoa",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [],
+      "worktree_required": false
+    }
+  }
+}

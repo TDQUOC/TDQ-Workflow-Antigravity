@@ -4,7 +4,7 @@ Ngày: 2026-11-29 · Request: `2026-11-29-2036-trien-khai-agy-native-v2` · QC: 
 Nhánh: `feature/trien-khai-agy-native-v2` (từ `dev@a73c91a4`) · Visual: [2026-11-29-2036-trien-khai-agy-native-v2.html](2026-11-29-2036-trien-khai-agy-native-v2.html)
 Tài liệu gốc: [Spec](../spec/2026-11-29-2036-trien-khai-agy-native-v2.md) · [Plan](../plan/2026-11-29-2036-trien-khai-agy-native-v2.md) · [QC](../qc/2026-11-29-2036-trien-khai-agy-native-v2.md)
 
-> **Tóm tắt dễ hiểu:** Đã hoàn tất chuyển đổi toàn bộ plugin sang kiến trúc AGY-Native v2.0.0 thuần Antigravity và cài sống trên máy này. Lượng chữ luôn nạp giảm từ 19,160 B xuống còn 3,128 B, tốc độ mở phiên giảm 40 lần còn 6.72 ms, và thao tác gọi tool giảm 10 lần còn 6.77 ms. Đã nối lại RTK auto-rewrite chọn lọc và đóng gói đủ 3 add-on Graphify, CCR, Vision Diff; toàn bộ 2,928 bài kiểm thử Python, 71 bài kiểm thử Rust, kiểm chứng 6 tầng và QC mức ultra đều đạt PASS 100%.
+> **Tóm tắt dễ hiểu:** Đã hoàn tất chuyển đổi toàn bộ plugin sang kiến trúc AGY-Native v2.0.0 thuần Antigravity và cài sống trên máy này. Lượng chữ luôn nạp giảm từ 19,160 B xuống còn 3,128 B. Tốc độ mở phiên giảm 40 lần còn 6.72 ms, và thao tác gọi tool giảm 10 lần còn 6.77 ms mỗi lượt. Đã nối lại RTK auto-rewrite chọn lọc và đóng gói đủ 3 add-on Graphify, CCR, Vision Diff. Toàn bộ 2,928 bài kiểm thử Python, 71 bài kiểm thử Rust, kiểm chứng 6 tầng và QC mức ultra đều đạt PASS 100%.
 
 ## 1. Trước request
 

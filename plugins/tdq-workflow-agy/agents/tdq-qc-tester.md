@@ -16,3 +16,4 @@ Verify an implemented plan skeptically against its Spec and Definition of Done.
 2. **Anti-Shortcut Audit:** Verify zero fake tests (`assert True`, mocked-away core logic), zero leftover `.pyc`/banned files, and real behavior coverage.
 3. **Scoped Writes Only:** NEVER modify source, test, spec, plan, or state files. Write detailed QC evidence ONLY under `docs/tdq/qc/<slug>.md`.
 4. **Verdict Table (`<= 1,500` chars):** Return DoD item -> command -> 1-2 line output excerpt -> `PASS`/`FAIL`, list defects (`severity — symptom — repro — file:line`), and `VERDICT: PASS | FAIL`.
+5. **Plain Voice:** Keep user-facing summaries warm, concise, and dual-audience — never leak `[TDQ:*]` tags or literal calques.

@@ -468,7 +468,7 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs:handle_shell_guard_v2",
-      "ast_symbol_sha256": "bf3ab8624056284ce7f003c92ed6b07df161f23046541e22e0bcd79697cb602f",
+      "ast_symbol_sha256": "7a45c754238026d3202a7c67d07fabf5f7ab8ec56bd287f9d767f2b85bcc4af4",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
@@ -491,7 +491,7 @@
       "hydration_tier": "lazy_l3_plus",
       "evidence_kind": "working-tree",
       "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs:deny_with_block",
-      "ast_symbol_sha256": "bf3ab8624056284ce7f003c92ed6b07df161f23046541e22e0bcd79697cb602f",
+      "ast_symbol_sha256": "7a45c754238026d3202a7c67d07fabf5f7ab8ec56bd287f9d767f2b85bcc4af4",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
@@ -515,7 +515,7 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs:handle_edit_guard_v2",
-      "ast_symbol_sha256": "bf3ab8624056284ce7f003c92ed6b07df161f23046541e22e0bcd79697cb602f",
+      "ast_symbol_sha256": "7a45c754238026d3202a7c67d07fabf5f7ab8ec56bd287f9d767f2b85bcc4af4",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
@@ -538,7 +538,7 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs:handle_search_tool_fast",
-      "ast_symbol_sha256": "bf3ab8624056284ce7f003c92ed6b07df161f23046541e22e0bcd79697cb602f",
+      "ast_symbol_sha256": "7a45c754238026d3202a7c67d07fabf5f7ab8ec56bd287f9d767f2b85bcc4af4",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
@@ -724,12 +724,12 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "scripts/doc_lint.py:main",
-      "ast_symbol_sha256": "78fc72c829c9fd7e801fff7ff00d567532db29605ea77a92391b3e95636fd86a",
+      "ast_symbol_sha256": "512ea3e0c41db527275f65ffb5de7e00cd07f742748b5593f6545ace851f0a0a",
       "hash_mode": "tree_sitter_ast",
       "span_binding": {
         "path": "scripts/doc_lint.py",
-        "line": 3745,
-        "end_line": 3780
+        "line": 3813,
+        "end_line": 3858
       },
       "summary_sha256": "ad00c9465ceaaed55ca8be57dbf9883a0eb9e4f91cba38a1292b39ec959420c4",
       "sub_flow_slice_id": "slice-life-doc-lint-plan",
@@ -1369,12 +1369,12 @@
       "hydration_tier": "lazy_l3_plus",
       "evidence_kind": "working-tree",
       "symbol_ref": "plugins/tdq-workflow-agy/agents/tdq-reviewer.md:tdq-reviewer",
-      "ast_symbol_sha256": "f0f3c742f17ca96d500a77a940d7df3ac6431a48feab90b8ceb0d3941b04fc69",
+      "ast_symbol_sha256": "824d99029bb568aaa9034d863d7d80986094258d855a1edd903a31d2c30104af",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "plugins/tdq-workflow-agy/agents/tdq-reviewer.md",
         "line": 1,
-        "end_line": 21
+        "end_line": 22
       },
       "summary_sha256": "bfb420f828200b5c6edb626fd3d8cba0dd64f5d3213971134e94ea472b48ffd8",
       "sub_flow_slice_id": null,
@@ -1392,12 +1392,12 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "plugins/tdq-workflow-agy/agents/tdq-explorer.md:tdq-explorer",
-      "ast_symbol_sha256": "20c9a5347206a9b84f35c932c9461ecf9992a7d4bc8cbae933213a9a0370f3c5",
+      "ast_symbol_sha256": "caca0eb459f545b29ccaa3d5ee01bea5f36be3b722aca6262a5af9a48cc99366",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "plugins/tdq-workflow-agy/agents/tdq-explorer.md",
         "line": 1,
-        "end_line": 31
+        "end_line": 32
       },
       "summary_sha256": "aa5786258de8ebec45b78afdceee9572b977c4c994213651d531e264d818c0d8",
       "sub_flow_slice_id": "slice-sys-agents-roles",
@@ -1507,7 +1507,7 @@
       "hydration_tier": "lazy_l3_plus",
       "evidence_kind": "working-tree",
       "symbol_ref": "plugins/tdq-workflow-agy/rules/domain-mcp-first.md:domain-mcp-first",
-      "ast_symbol_sha256": "81a1aa7804ffef313fcceb1f87eb5891831689aa9f70dc7651d4f17c1e2947cf",
+      "ast_symbol_sha256": "03e479ddba74b673f60870e7188e3c393659fb7efac21ca42374033c9891059d",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "plugins/tdq-workflow-agy/rules/domain-mcp-first.md",
@@ -1547,7 +1547,7 @@
     },
     {
       "node_id": "sys_rules_lang_infra",
-      "title": "Luật SQL Migration & Shell / PowerShell",
+      "title": "Luật SQL, Shell/PowerShell & Giọng Văn Giao Tiếp",
       "depth": 3,
       "node_kind": "gate_check",
       "hydration_tier": "lazy_l3_plus",
@@ -1560,7 +1560,7 @@
         "line": 1,
         "end_line": 9
       },
-      "summary_sha256": "e78d9183461bf34db08e9d0130d90d1c383b28bbe9d158fb21dd6282c437d980",
+      "summary_sha256": "d2f51ef1a73235a2eb8c5cf7b65c7daf00094cb23f565d21b006bbd1d82d800f",
       "sub_flow_slice_id": null,
       "reused_by": [
         "flow_system_overview"
@@ -1599,7 +1599,7 @@
       "hydration_tier": "eager_l1_l2",
       "evidence_kind": "working-tree",
       "symbol_ref": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md:tdq-deep",
-      "ast_symbol_sha256": "42e60aba935b3ff69fd7df1d3b39a9774ca5e7d9f25030ad53e4a203335a9333",
+      "ast_symbol_sha256": "17e527f0c7bd9e9a7b1b4cdedbb57d4da6fd8f7c20a919043daffb0ce007d6b8",
       "hash_mode": "file_fallback",
       "span_binding": {
         "path": "plugins/tdq-workflow-agy/skills/tdq-deep/SKILL.md",

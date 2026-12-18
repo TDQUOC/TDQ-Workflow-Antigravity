@@ -8,11 +8,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "plugins/tdq-workflow-agy/agents/tdq-reviewer.md:tdq-reviewer",
-    "ast_symbol_sha256": "f0f3c742f17ca96d500a77a940d7df3ac6431a48feab90b8ceb0d3941b04fc69",
+    "ast_symbol_sha256": "824d99029bb568aaa9034d863d7d80986094258d855a1edd903a31d2c30104af",
     "span_binding": {
       "path": "plugins/tdq-workflow-agy/agents/tdq-reviewer.md",
       "line": 1,
-      "end_line": 21
+      "end_line": 22
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -42,7 +42,7 @@
     {
       "path": "plugins/tdq-workflow-agy/agents/tdq-reviewer.md",
       "line": 1,
-      "end_line": 21
+      "end_line": 22
     },
     {
       "path": "scripts/tdq_config.py",

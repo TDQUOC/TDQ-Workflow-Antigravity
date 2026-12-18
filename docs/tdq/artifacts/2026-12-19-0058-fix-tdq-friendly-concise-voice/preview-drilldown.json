@@ -1,0 +1,366 @@
+{
+  "schema_version": 1,
+  "schema_profile": "ba-preview",
+  "title": "Triệt tiêu giọng văn điện tín & áp dụng Gói A cho TDQ-Workflow",
+  "request": "2026-12-19-0058-fix-tdq-friendly-concise-voice",
+  "evidence_kind": "planned",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "source_paths": [
+    "tools/patches/agy_manifests.py",
+    "plugins/tdq-workflow-agy/rules/",
+    "skills/",
+    "agents/",
+    "plugins/tdq-workflow-agy/skills/",
+    "plugins/tdq-workflow-agy/agents/",
+    "tools/patches/gate_guidance.py",
+    "tools/patches/gate_guidance.json",
+    "hooks/rust/tdq-dispatch/src/storage.rs",
+    "hooks/rust/tdq-dispatch/src/events/",
+    "scripts/tdq_state_render.py",
+    "plugins/tdq-workflow-agy/scripts/tdq_state_render.py",
+    "hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd/",
+    "scripts/doc_lint.py",
+    "plugins/tdq-workflow-agy/scripts/doc_lint.py",
+    ".venv-tokens",
+    "docs/tdq/token-budget.json",
+    "scripts/defaults/token-budget.json",
+    "plugins/tdq-workflow-agy/scripts/defaults/token-budget.json",
+    "bin/",
+    "hooks/rust/tdq-dispatch/prebuilt/",
+    "plugins/tdq-workflow-agy/bin/",
+    "docs/tdq/models/registry/",
+    "docs/architecture/",
+    "tools/build_agy_plugin.py",
+    "scripts/sync_plugin_scripts.py",
+    "tests/"
+  ],
+  "meta": {
+    "title": "Triệt tiêu giọng văn điện tín & áp dụng Gói A cho TDQ-Workflow",
+    "request": "2026-12-19-0058-fix-tdq-friendly-concise-voice",
+    "schema_profile": "ba-preview",
+    "reusable_node_ids": [
+      "flow-overview",
+      "mod-rule-manifest-engine",
+      "mod-skills-templates-subagent-prompts",
+      "mod-guidance-hook-messaging",
+      "mod-prose-linter-parity-rust-python",
+      "mod-packaging-token-lock-verification"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Triệt tiêu giọng văn điện tín & áp dụng Gói A cho TDQ-Workflow",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3",
+        "JSON",
+        "Rust"
+      ],
+      "natural_explanation": {
+        "summary": "Trước đây trợ lý hay trả lời kiểu điện tín, trộn lẫn mã hệ thống và tự dịch chữ tiếng Anh gượng gạo vì sợ vượt giới hạn câu. Đợt nâng cấp này điều chỉnh đồng bộ từ bộ luật nền, mẫu phỏng vấn đến bộ lọc văn bản để câu trả lời ngắn gọn hơn. Người mới sẽ dễ hiểu ngay, chuyên gia vẫn nắm đủ dữ kiện và các chốt an toàn cũ giữ nguyên.",
+        "what_goes_where": "Coordinates L1-L2 planned module boundaries defined in Spec §1c/§2b/§3c.",
+        "why_it_exists": "Provides a compact BA preview whose node IDs carry into report-drilldown.json.",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Approved specification §1c, §2b, and §3c"
+        ],
+        "outputs": [
+          "L1-L2 architecture flow (5 module(s))"
+        ],
+        "side_effects": []
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "Rule & Manifest Engine",
+            "col": 0,
+            "lane": "main",
+            "summary": "Implements planned Rule & Manifest Engine responsibilities for 2026-12-19-0058-fix-tdq-friendly-concise-voice.",
+            "target_node_id": "mod-rule-manifest-engine"
+          },
+          {
+            "step_id": "st-2",
+            "label": "Skills, Templates & Subagent Prompts",
+            "col": 1,
+            "lane": "main",
+            "summary": "Implements planned Skills, Templates & Subagent Prompts responsibilities for 2026-12-19-0058-fix-tdq-friendly-concise-voice.",
+            "target_node_id": "mod-skills-templates-subagent-prompts"
+          },
+          {
+            "step_id": "st-3",
+            "label": "Guidance & Hook Messaging",
+            "col": 2,
+            "lane": "main",
+            "summary": "Implements planned Guidance & Hook Messaging responsibilities for 2026-12-19-0058-fix-tdq-friendly-concise-voice.",
+            "target_node_id": "mod-guidance-hook-messaging"
+          },
+          {
+            "step_id": "st-4",
+            "label": "Prose Linter Parity (Rust & Python)",
+            "col": 3,
+            "lane": "main",
+            "summary": "Implements planned Prose Linter Parity (Rust & Python) responsibilities for 2026-12-19-0058-fix-tdq-friendly-concise-voice.",
+            "target_node_id": "mod-prose-linter-parity-rust-python"
+          },
+          {
+            "step_id": "st-5",
+            "label": "Packaging, Token Lock & Verification",
+            "col": 4,
+            "lane": "main",
+            "summary": "Implements planned Packaging, Token Lock & Verification responsibilities for 2026-12-19-0058-fix-tdq-friendly-concise-voice.",
+            "target_node_id": "mod-packaging-token-lock-verification"
+          }
+        ],
+        "edges": [
+          {
+            "from": "st-1",
+            "to": "st-2"
+          },
+          {
+            "from": "st-2",
+            "to": "st-3"
+          },
+          {
+            "from": "st-3",
+            "to": "st-4"
+          },
+          {
+            "from": "st-4",
+            "to": "st-5"
+          }
+        ]
+      }
+    },
+    "mod-rule-manifest-engine": {
+      "node_id": "mod-rule-manifest-engine",
+      "title": "Rule & Manifest Engine",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Rule & Manifest Engine responsibilities for 2026-12-19-0058-fix-tdq-friendly-concise-voice.",
+        "what_goes_where": "Scoped to tools/patches/agy_manifests.py, plugins/tdq-workflow-agy/rules/.",
+        "why_it_exists": "Isolates Rule & Manifest Engine boundary (dependencies: Không (tầng gốc)).",
+        "edge_cases": [
+          "M1: Luật nền 2 đối tượng & Ngân sách K-4 [INCLUDED]"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: Không (tầng gốc)"
+        ],
+        "outputs": [
+          "Planned implementation for Rule & Manifest Engine"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "tools/patches/agy_manifests.py",
+          "line": 1,
+          "end_line": 289
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-skills-templates-subagent-prompts": {
+      "node_id": "mod-skills-templates-subagent-prompts",
+      "title": "Skills, Templates & Subagent Prompts",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Architecture"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Skills, Templates & Subagent Prompts responsibilities for 2026-12-19-0058-fix-tdq-friendly-concise-voice.",
+        "what_goes_where": "Scoped to skills/, agents/, plugins/tdq-workflow-agy/skills/.",
+        "why_it_exists": "Isolates Skills, Templates & Subagent Prompts boundary (dependencies: Rule & Manifest Engine).",
+        "edge_cases": [
+          "M2: Phỏng vấn, Chuẩn trình bày & Agent phụ [INCLUDED]"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: Rule & Manifest Engine"
+        ],
+        "outputs": [
+          "Planned implementation for Skills, Templates & Subagent Prompts"
+        ],
+        "side_effects": []
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-guidance-hook-messaging": {
+      "node_id": "mod-guidance-hook-messaging",
+      "title": "Guidance & Hook Messaging",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3",
+        "JSON",
+        "Rust"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Guidance & Hook Messaging responsibilities for 2026-12-19-0058-fix-tdq-friendly-concise-voice.",
+        "what_goes_where": "Scoped to tools/patches/gate_guidance.py, tools/patches/gate_guidance.json, hooks/rust/tdq-dispatch/src/storage.rs.",
+        "why_it_exists": "Isolates Guidance & Hook Messaging boundary (dependencies: Rule & Manifest Engine).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: Rule & Manifest Engine"
+        ],
+        "outputs": [
+          "Planned implementation for Guidance & Hook Messaging"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "tools/patches/gate_guidance.py",
+          "line": 1,
+          "end_line": 634
+        },
+        {
+          "path": "tools/patches/gate_guidance.json",
+          "line": 1,
+          "end_line": 238
+        },
+        {
+          "path": "hooks/rust/tdq-dispatch/src/storage.rs",
+          "line": 1,
+          "end_line": 4846
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-prose-linter-parity-rust-python": {
+      "node_id": "mod-prose-linter-parity-rust-python",
+      "title": "Prose Linter Parity (Rust & Python)",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Prose Linter Parity (Rust & Python) responsibilities for 2026-12-19-0058-fix-tdq-friendly-concise-voice.",
+        "what_goes_where": "Scoped to hooks/rust/tdq-dispatch/src/cli/doc_lint_cmd/, scripts/doc_lint.py, plugins/tdq-workflow-agy/scripts/doc_lint.py.",
+        "why_it_exists": "Isolates Prose Linter Parity (Rust & Python) boundary (dependencies: Không (độc lập)).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: Không (độc lập)"
+        ],
+        "outputs": [
+          "Planned implementation for Prose Linter Parity (Rust & Python)"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "scripts/doc_lint.py",
+          "line": 1,
+          "end_line": 3784
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/scripts/doc_lint.py",
+          "line": 1,
+          "end_line": 3784
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-packaging-token-lock-verification": {
+      "node_id": "mod-packaging-token-lock-verification",
+      "title": "Packaging, Token Lock & Verification",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "JSON",
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Packaging, Token Lock & Verification responsibilities for 2026-12-19-0058-fix-tdq-friendly-concise-voice.",
+        "what_goes_where": "Scoped to .venv-tokens, docs/tdq/token-budget.json, scripts/defaults/token-budget.json.",
+        "why_it_exists": "Isolates Packaging, Token Lock & Verification boundary (dependencies: Cả 4 module trên).",
+        "edge_cases": [
+          "M5: Biên dịch 4/4 Target, Dry-run, Timeout & Dự phòng đa máy [INCLUDED]",
+          "M6: Khóa Ngân sách Token (3 Bản) & Chi phí Ngữ cảnh [INCLUDED]"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: Cả 4 module trên"
+        ],
+        "outputs": [
+          "Planned implementation for Packaging, Token Lock & Verification"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "docs/tdq/token-budget.json",
+          "line": 1,
+          "end_line": 62
+        },
+        {
+          "path": "scripts/defaults/token-budget.json",
+          "line": 1,
+          "end_line": 62
+        },
+        {
+          "path": "plugins/tdq-workflow-agy/scripts/defaults/token-budget.json",
+          "line": 1,
+          "end_line": 62
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    }
+  }
+}

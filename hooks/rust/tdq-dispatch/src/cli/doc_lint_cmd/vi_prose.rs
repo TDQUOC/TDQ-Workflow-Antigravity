@@ -161,7 +161,7 @@ fn r16_check_callout(lines: &[String], start_idx: usize, body: &str, loi: &mut V
         }
     }
     let max_bt: usize = if is_sdd2 { 3 } else { 6 };
-    let bt_pairs = re_inline_code().find_iter(&clean_body).count();
+    let bt_pairs = count_non_exempt_backticks(&clean_body);
     if bt_pairs * 100 > max_bt * word_count {
         let rate = (bt_pairs as f64) * 100.0 / (word_count as f64);
         loi.push((line_no, format!("summary callout backtick density {}/{}w ({:.1}/100w > {}/100w)", bt_pairs, word_count, rate, max_bt)));
@@ -571,7 +571,7 @@ fn r18_check_zone1_items(
             first_idx = Some(*st);
             let c_san = re_slot(&RE_MD, r"!?\[([^\]]*)\]\([^)]*\)").replace_all(body, "$1").trim().to_string();
             total_words += vi_word_count(&c_san.replace('`', ""));
-            total_bt += re_inline_code().find_iter(&c_san).count();
+            total_bt += count_non_exempt_backticks(&c_san);
             r18_check_raw_tech(&c_san, *st + 1, loi, allow_stat);
         }
     }
@@ -579,7 +579,7 @@ fn r18_check_zone1_items(
         if first_idx.is_none() { first_idx = Some(st); }
         let words = vi_word_count(&block.replace('`', ""));
         total_words += words;
-        total_bt += re_inline_code().find_iter(&block).count();
+        total_bt += count_non_exempt_backticks(&block);
         if words > 60 {
             loi.push((st + 1, format!("Zone-1 item has {} words (> 60) — split wall-of-text into shorter points", words)));
         }
@@ -589,6 +589,77 @@ fn r18_check_zone1_items(
         let rate = (total_bt as f64) * 100.0 / (total_words as f64);
         loi.push((fi + 1, format!("Zone-1 backtick density {}/{}w ({:.1}/100w > 3/100w) — reduce inline code in Zone 1", total_bt, total_words, rate)));
     }
+}
+
+const COMMON_TECH_NOUNS: &[&str] = &[
+    "chrome", "chromium", "firefox", "safari", "git", "github", "gitlab", "rust", "cargo",
+    "python", "pytest", "node", "nodejs", "npm", "bun", "typescript", "javascript", "go",
+    "java", "kotlin", "swift", "sql", "sqlite", "postgres", "postgresql", "redis", "docker",
+    "kubernetes", "linux", "macos", "windows", "ubuntu", "debian", "ssh", "tls", "ssl",
+    "http", "https", "html", "css", "json", "jsonl", "yaml", "toml", "xml", "csv", "svg",
+    "pdf", "png", "api", "rest", "graphql", "grpc", "mcp", "lsp", "cli", "gui", "sdk",
+    "ide", "ui", "ux", "ci", "cd", "url", "uri", "dns", "lan", "wan", "vpn", "hook",
+    "hooks", "keychain", "mock keychain", "tailscale", "archify", "mermaid", "markdown",
+    "playwright", "devtools", "tavily", "graphify", "caveman", "rtk", "utf-8", "lf", "crlf",
+    "sha256", "sha-256", "oauth", "passkey", "jwt", "cors", "wcag", "ears", "tdd", "bluf",
+];
+
+const CALQUE_WARNINGS: &[(&str, &str)] = &[
+    ("cặp cờ kho khóa giả lập", "tùy chọn bỏ qua hỏi mật khẩu (mock keychain)"), // i18n-allow
+    ("kho khóa giả lập", "tùy chọn mock keychain"), // i18n-allow
+    ("bộ cô lập tiến trình", "môi trường chạy thử cô lập"), // i18n-allow
+    ("kênh truyền lệnh ngầm", "kênh kết nối chạy ngầm"), // i18n-allow
+    ("bản chạy gốc nhanh", "bản chạy Rust nhanh"), // i18n-allow
+    ("móc kiểm tra", "hook kiểm tra tự động"), // i18n-allow
+    ("lớp bọc tạm có quyền thực thi", "tệp chạy trung gian tạm"), // i18n-allow
+    ("chuỗi khóa mặc định", "kho mật khẩu mặc định (keychain)"), // i18n-allow
+];
+
+fn is_common_tech_noun(token: &str) -> bool {
+    let t = token.trim().trim_matches('`').trim();
+    if t.is_empty() || t.starts_with('-') { return false; }
+    if t.contains('/') || t.contains('\\') || t.contains('(') || t.contains(')')
+        || t.contains("--") || t.contains(':') || t.contains('=')
+    {
+        return false;
+    }
+    let low = t.to_ascii_lowercase();
+    COMMON_TECH_NOUNS.contains(&low.as_str())
+}
+
+fn count_non_exempt_backticks(text: &str) -> usize {
+    re_inline_code()
+        .find_iter(text)
+        .filter(|m| !is_common_tech_noun(m.as_str()))
+        .count()
+}
+
+pub(super) fn r18_calque_warnings(lines: &[String], file_path: &str) -> Vec<String> {
+    let Some(kind) = r18_doc_kind(file_path, lines) else { return Vec::new(); };
+    let (fenced, clean) = r18_fenced_and_clean(lines);
+    let (stop, mut indices) = r18_zone1_indices(&clean, &fenced, kind, false);
+    let callout = r18_extract_callout(&clean, &fenced, stop);
+    if kind == "spec" && slug_at_least_sdd2(file_path)
+        && callout.as_ref().is_some_and(|(_, b, _)| !b.replace('`', "").trim().is_empty())
+    {
+        indices = r18_zone1_indices(&clean, &fenced, kind, true).1;
+    }
+    let mut scan_idxs: Vec<usize> = callout.as_ref().map(|c| c.2.iter().copied().collect()).unwrap_or_default();
+    for i in indices {
+        if !scan_idxs.contains(&i) { scan_idxs.push(i); }
+    }
+    scan_idxs.sort_unstable();
+    let mut out = Vec::new();
+    for idx in scan_idxs {
+        if fenced.get(idx).copied().unwrap_or(false) || r18_line_allowed(lines, idx) { continue; }
+        let low = clean.get(idx).map(|s| s.to_lowercase()).unwrap_or_default();
+        for &(phrase, suggestion) in CALQUE_WARNINGS {
+            if low.contains(phrase) {
+                out.push(format!("{}:{}: [WARN] Zone-1 literal calque \"{}\" — prefer natural phrasing: {}", file_path, idx + 1, phrase, suggestion));
+            }
+        }
+    }
+    out
 }
 
 pub(super) fn r18_loi(lines: &[String], file_path: &str) -> Vec<(usize, String)> {
