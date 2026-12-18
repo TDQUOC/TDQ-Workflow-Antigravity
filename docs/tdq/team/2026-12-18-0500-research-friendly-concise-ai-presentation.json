@@ -1,0 +1,61 @@
+{
+  "plan_assignment_sha": "b829bb531e307fff3c3b3f8bcd266c99a3b37d462fffbe688f1cdaedbb5c8506",
+  "plan_file": "docs/tdq/plan/2026-12-18-0500-research-friendly-concise-ai-presentation.md",
+  "plan_sha": "9bd510c03c3c5a910ae3c80934228db70b57b4d8123fc732190afbf4bbb92911",
+  "projection_mode": "explicit",
+  "projection_version": "v1",
+  "slug": "2026-12-18-0500-research-friendly-concise-ai-presentation",
+  "tasks": {
+    "T1.1": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-18-0500-research-friendly-concise-ai-presentation/shards/shard-1-tdq-rca.md",
+        "docs/tdq/artifacts/2026-12-18-0500-research-friendly-concise-ai-presentation/shards/shard-1.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T1.2": {
+      "dot": 1,
+      "ly_do": "mcp",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-18-0500-research-friendly-concise-ai-presentation/sources.jsonl",
+        "docs/tdq/artifacts/2026-12-18-0500-research-friendly-concise-ai-presentation/shards/shard-2-sota-standards.md",
+        "docs/tdq/artifacts/2026-12-18-0500-research-friendly-concise-ai-presentation/shards/shard-2.ev.jsonl"
+      ],
+      "worktree_required": false
+    },
+    "T2.1": {
+      "dot": 2,
+      "ly_do": "mcp",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-18-0500-research-friendly-concise-ai-presentation/evidence.jsonl",
+        "docs/tdq/research/2026-12-18-0500-research-friendly-concise-ai-presentation.md",
+        "docs/tdq/artifacts/2026-12-18-0500-research-friendly-concise-ai-presentation/reference-templates-vi.md"
+      ],
+      "worktree_required": false
+    },
+    "T3.1": {
+      "dot": 3,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/qc/2026-12-18-0500-research-friendly-concise-ai-presentation.md"
+      ]
+    },
+    "T3.2": {
+      "dot": 4,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/tdq/artifacts/2026-12-18-0500-research-friendly-concise-ai-presentation/report-drilldown.json",
+        "docs/tdq/reports/2026-12-18-0500-research-friendly-concise-ai-presentation.md",
+        "docs/tdq/reports/2026-12-18-0500-research-friendly-concise-ai-presentation.html",
+        "docs/tdq/reports/2026-12-18-0500-research-friendly-concise-ai-presentation.manifest.json"
+      ]
+    }
+  }
+}

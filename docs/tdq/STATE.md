@@ -1,19 +1,19 @@
 # TDQ STATE (generated — do not hand-edit)
-Updated: 2026-12-16T13:31:04+07:00 · Project: /Users/tdq/Documents/TDQ-Workflow-Antigravity · schema 6
+Updated: 2026-12-19T00:45:53+07:00 · Project: /Users/tdq/Documents/TDQ-Workflow-Antigravity · schema 6
 
 | Field | Value |
 |---|---|
-| Request | 2026-12-16-0456-fix-macos-chrome-keychain-popup |
-| Work kind | build |
+| Request | 2026-12-18-0500-research-friendly-concise-ai-presentation |
+| Work kind | investigate |
 | Lane | full |
 | Phase | idle |
-| Spec | docs/tdq/spec/2026-12-16-0456-fix-macos-chrome-keychain-popup.md — ✔ approved |
-| Plan | docs/tdq/plan/2026-12-16-0456-fix-macos-chrome-keychain-popup.md — ✔ approved |
+| Spec | docs/tdq/spec/2026-12-18-0500-research-friendly-concise-ai-presentation.md — ✔ approved |
+| Plan | docs/tdq/plan/2026-12-18-0500-research-friendly-concise-ai-presentation.md — ✔ approved |
 | Quick approval | (not applicable) |
 | Doc language | vi |
 | Lean level | full |
-| QC level | full |
-| Run mode | main |
+| QC level | ultra |
+| Run mode | subagent |
 
 ## Where we are
 Finished, or no request opened yet. Forbidden: Overwriting an unfinished request without asking the user.

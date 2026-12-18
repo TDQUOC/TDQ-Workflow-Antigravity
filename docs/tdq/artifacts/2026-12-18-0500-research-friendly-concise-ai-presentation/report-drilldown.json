@@ -1,0 +1,257 @@
+{
+  "schema_version": 1,
+  "schema_profile": "report-drilldown",
+  "title": "Nghiên cứu Chuẩn Trình Bày Súc Tích, Thân Thiện cho Antigravity trong TDQ-Workflow",
+  "request": "2026-12-18-0500-research-friendly-concise-ai-presentation",
+  "evidence_kind": "working-tree",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "meta": {
+    "title": "Nghiên cứu Chuẩn Trình Bày Súc Tích, Thân Thiện cho Antigravity trong TDQ-Workflow",
+    "request": "2026-12-18-0500-research-friendly-concise-ai-presentation",
+    "schema_profile": "report-drilldown",
+    "reusable_node_ids": [
+      "flow-overview",
+      "node-tdq-rca",
+      "node-sota-standards",
+      "node-contradictions-dual-rules",
+      "node-vi-templates-5",
+      "node-impact-roadmap"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Toàn cảnh Nghiên cứu Trình bày Thân thiện — Súc tích (0 sửa mã nguồn)",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": [
+        "100% Chỉ đọc (0 sửa code)",
+        "24 Nguồn Tier 1/2 HTTP 200",
+        "22 Chứng cứ Đã kiểm chứng",
+        "5/5 Mẫu Tiếng Việt 1A",
+        "Đối tượng Kép Newbie + Master"
+      ],
+      "natural_explanation": {
+        "summary": "Kiểm toán mã nguồn chứng minh rtk và caveman vô can vì chỉ nén dòng lệnh shell và danh sách schema công cụ. Độ khô cứng bắt nguồn từ bốn nút thắt trong quy trình: luật nền kiểu điện tín gây lây nhiễm văn phong, hướng dẫn giao tiếp nằm ở tầng nạp muộn, mã máy từ Rust hooks và bẫy danh từ hóa từ cổng đếm từ/backtick. Nghiên cứu đối chiếu 24 nguồn chuẩn quốc tế thành sáu quy tắc đối tượng kép cùng năm cặp ví dụ tiếng Việt Trước và Sau.",
+        "what_goes_where": "Năm nhánh đào sâu gồm kiểm toán ranh giới công cụ và bốn thủ phạm nội bộ, bốn trục chuẩn quốc tế HTTP 200, bảng mâu thuẫn hai chiều và sáu quy tắc Newbie-Master, bộ năm mẫu Trước/Sau tiếng Việt và ma trận tác động sáu hạng mục ưu tiên.",
+        "why_it_exists": "Giúp Antigravity giải thích tự nhiên cho người mới hiểu trong năm giây mà vẫn giữ mật độ quét nhanh ba giây cho chuyên gia, làm cơ sở quyết định rõ trước khi mở đợt sửa mã riêng.",
+        "edge_cases": [
+          "rtk và caveman hoàn toàn không chạm câu chữ trả lời chat hay báo cáo",
+          "Thực nghiệm PMC12367772 chứng minh khung định hướng ngắn đầu bài giảm tải cho cả chuyên gia lẫn người mới",
+          "Không bọc backtick quanh số đếm thường ở Tầng 1 giúp giữ mật độ dưới ngưỡng cảnh báo và dễ đọc"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "17+ tệp luật, hook Rust, script nén và 4 báo cáo thực tế tháng 12/2026 kết hợp 24 nguồn chuẩn quốc tế"
+        ],
+        "outputs": [
+          "Hồ sơ RCA, 22 chứng cứ gắn thẻ, 5 cặp mẫu Trước/Sau tiếng Việt, Ma trận Tác động và biên bản QC mức cao nhất"
+        ],
+        "side_effects": [
+          "Chỉ phát sinh tài liệu nghiên cứu trong vùng tài liệu dự án; 0 tệp mã nguồn bị sửa và 0 tệp biên dịch Python thừa"
+        ]
+      },
+      "sources": [
+        { "path": "docs/tdq/research/2026-12-18-0500-research-friendly-concise-ai-presentation.md", "line": 1, "end_line": 20 },
+        { "path": "docs/tdq/artifacts/2026-12-18-0500-research-friendly-concise-ai-presentation/reference-templates-vi.md", "line": 1, "end_line": 30 }
+      ],
+      "reused_by": ["flow-overview"],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "1. Truy gốc nội bộ",
+            "col": 0,
+            "lane": "main",
+            "summary": "Minh oan rtk và caveman; định vị 4 cơ chế trong luật nền, hook, tiết lộ muộn và linter chữ.",
+            "target_node_id": "node-tdq-rca"
+          },
+          {
+            "step_id": "st-2",
+            "label": "2. Chuẩn SOTA HTTP 200",
+            "col": 1,
+            "lane": "main",
+            "summary": "24 nguồn Tier 1/2 sống trên 16 nguồn độc lập; ít nhất 2 nguồn cho từng luận điểm ngoài kho.",
+            "target_node_id": "node-sota-standards"
+          },
+          {
+            "step_id": "st-3",
+            "label": "3. Mâu thuẫn & 6 Luật kép",
+            "col": 2,
+            "lane": "main",
+            "summary": "Bảng mâu thuẫn 2 chiều và 6 quy tắc phục vụ đồng thời Newbie và Master không giảng bài thừa.",
+            "target_node_id": "node-contradictions-dual-rules"
+          },
+          {
+            "step_id": "st-4",
+            "label": "4. 5/5 Mẫu Tiếng Việt",
+            "col": 3,
+            "lane": "main",
+            "summary": "5 cặp Trước/Sau cho L0, Tiến độ/Lỗi, Phỏng vấn, Cổng duyệt và Báo cáo cuối gắn thẻ rõ ràng.",
+            "target_node_id": "node-vi-templates-5"
+          },
+          {
+            "step_id": "st-5",
+            "label": "5. Ma trận Tác động",
+            "col": 4,
+            "lane": "main",
+            "summary": "6 đề xuất ưu tiên gắn với lợi ích Newbie/Master và biên bản QC độc lập vòng 2 PASS.",
+            "target_node_id": "node-impact-roadmap"
+          }
+        ],
+        "edges": [
+          { "from": "st-1", "to": "st-2" },
+          { "from": "st-2", "to": "st-3" },
+          { "from": "st-3", "to": "st-4" },
+          { "from": "st-4", "to": "st-5" }
+        ]
+      }
+    },
+    "node-tdq-rca": {
+      "node_id": "node-tdq-rca",
+      "title": "Nhánh 1: Kiểm toán Nguyên nhân gốc (Minh oan rtk/caveman)",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["AGENTS.md (296w)", "session_start.rs", "vi_prose.rs", "interview.md", "rtk / caveman"],
+      "natural_explanation": {
+        "summary": "Tách bạch Point-of-Commitment vs Manifestation cho thấy rtk chỉ viết lại lệnh shell và caveman chỉ rút gọn schema danh sách công cụ MCP. Độ cứng văn phong phát sinh từ lây nhiễm chữ viết tắt trong AGENTS.md, tiêm thẻ máy [TDQ:*] từ hook Rust, tài liệu giao tiếp vắng ở bước nạp đầu pha analyze, khuôn phỏng vấn 4 cột chật chữ và bẫy danh từ hóa khi né cấm backtick.",
+        "what_goes_where": "Bằng chứng dòng lệnh và báo cáo nằm trong Shard 1 RCA và 11 bản ghi RCA-01..11.",
+        "why_it_exists": "Ngăn sửa nhầm add-on tối ưu hiệu năng khi gốc bệnh nằm ở tầng hướng dẫn, tiêm ngữ cảnh và linter chữ.",
+        "edge_cases": [
+          "R16/R18 chỉ kiểm tệp Markdown trên đĩa nhưng trình bày chat sao chép Tầng 1 từ báo cáo đó",
+          "Ví dụ báo cáo 2026-12-15-0330 liệt kê 20 dòng cảnh báo kỹ thuật ngay trước câu hỏi chốt commit"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Mã nguồn quy tắc, hook Rust, script Python và 4 báo cáo thực tế"],
+        "outputs": ["11 chứng cứ RCA-01..RCA-11 với dẫn chứng file và dòng thật"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-18-0500-research-friendly-concise-ai-presentation/shards/shard-1-tdq-rca.md", "line": 1, "end_line": 38 },
+        { "path": "docs/tdq/research/2026-12-18-0500-research-friendly-concise-ai-presentation.md", "line": 9, "end_line": 19 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "node-sota-standards": {
+      "node_id": "node-sota-standards",
+      "title": "Nhánh 2: 24 Nguồn Chuẩn Quốc tế & UX Writing SOTA",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["ISO 24495-1", "GOV.UK / ONS", "NNg + Diátaxis", "Google / MS / Mailchimp", "Anthropic / OpenAI"],
+      "natural_explanation": {
+        "summary": "Tổng hợp 4 trục chuẩn mực gồm Plain Language (ISO 24495-1, GOV.UK, Digital.gov và chứng cứ ACL RANLP 2021 bác bỏ công thức đếm chữ), Đọc lướt và Tiết lộ theo lớp (+124% khả năng dùng theo NNg, cộng ranh giới Kalyuga 2010 vs thực nghiệm PMC12367772 năm 2025), Giọng bạn đồng nghiệp am hiểu (Microsoft, Google, Mailchimp) và Điều khiển giọng LLM 2025-2026 giữ nguyên độ sâu cho lỗi và rủi ro.",
+        "what_goes_where": "24 URL sống kiểm chứng HTTP 200 trong sources.jsonl và 11 tổng hợp SOTA-01..11.",
+        "why_it_exists": "Bảo đảm mỗi đề xuất đều đứng trên ít nhất hai tổ chức uy tín độc lập kèm phản chứng rõ ràng.",
+        "edge_cases": [
+          "Đã thay thế trang chuyển hướng rỗng GOV.UK tone-of-voice và cập nhật bản docs Claude Code v2.1.251..269",
+          "Subagent chạy prompt hệ thống riêng nên không tự thừa hưởng output style từ phiên cha"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Truy vấn web trực tiếp và trích xuất toàn văn nguồn Tier 1/2"],
+        "outputs": ["24 bản ghi HTTP 200 hợp lệ trên 16 nguồn độc lập không trùng lặp"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-18-0500-research-friendly-concise-ai-presentation/shards/shard-2-sota-standards.md", "line": 1, "end_line": 45 },
+        { "path": "docs/tdq/research/2026-12-18-0500-research-friendly-concise-ai-presentation.md", "line": 21, "end_line": 30 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "node-contradictions-dual-rules": {
+      "node_id": "node-contradictions-dual-rules",
+      "title": "Nhánh 3: Bảng Mâu thuẫn 2 Chiều & Bộ 6 Luật Đối tượng Kép",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["Telescopic Layering", "Anti-Nominalization", "Context-Scaled Tone", "Few-Shot Anchors"],
+      "natural_explanation": {
+        "summary": "Hòa giải đồng thời ba mâu thuẫn chuẩn ngoài kho và bốn xung đột với luật nội bộ TDQ để ra đời sáu quy tắc thực hành: mở đầu 1-2 câu nêu kết quả thực tế cho Newbie, dùng tiếng Việt chủ động giữ tên công nghệ phổ biến, tuyệt đối không giảng bài xen ngang làm phiền Master, co giãn nghi thức theo 5 bối cảnh và dùng 2-3 mẫu Việt thật để chống lây nhiễm văn phong điện tín.",
+        "what_goes_where": "Mục 3 và Mục 4 trong tài liệu nghiên cứu tổng hợp.",
+        "why_it_exists": "Cân bằng giữa sự thân thiện dễ hiểu cho người mới và tốc độ quét ba giây của chuyên gia mà vẫn hợp chuẩn không emoji.",
+        "edge_cases": [
+          "Khung định hướng 1-2 câu ở đầu giảm tải nhận thức cho cả Newbie lẫn Master theo PMC12367772",
+          "Lỗi và rủi ro mất dữ liệu được miễn trần độ dài để giữ đủ thông tin khắc phục an toàn"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["11 chứng cứ RCA và 11 tổng hợp SOTA đối chiếu chéo"],
+        "outputs": ["Bảng mâu thuẫn 2 chiều (3+4 cặp) và Bộ 6 quy tắc đối tượng kép"]
+      },
+      "sources": [
+        { "path": "docs/tdq/research/2026-12-18-0500-research-friendly-concise-ai-presentation.md", "line": 31, "end_line": 64 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "node-vi-templates-5": {
+      "node_id": "node-vi-templates-5",
+      "title": "Nhánh 4: Bộ 5/5 Mẫu Tham chiếu & Ví dụ Trước/Sau Tiếng Việt",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["1A Coverage (5/5)", "L0 Quick Q&A", "Progress & Error", "Interview & Gates", "Final Report"],
+      "natural_explanation": {
+        "summary": "Cung cấp năm mẫu cấu trúc kèm năm cặp ví dụ Trước và Sau bằng tiếng Việt tự nhiên cho đủ năm bối cảnh chat: hỏi đáp nhanh L0, báo tiến độ và vướng lỗi kèm tên tệp thật, phỏng vấn khám phá đủ câu 1 và 2 bỏ thuật ngữ nội bộ, cổng duyệt kế hoạch giữ đủ tùy chọn kiểm soát và báo cáo tổng kết không bọc backtick quanh số đếm thường.",
+        "what_goes_where": "Toàn bộ lưu trong reference-templates-vi.md với mỗi mẫu đều có kiểm tra hai góc nhìn Newbie và Master.",
+        "why_it_exists": "Giúp đánh giá bằng mắt độ tự nhiên tiếng Việt trước khi quyết định có đưa vào quy tắc hệ thống hay không.",
+        "edge_cases": [
+          "Tách rạch ròi trích dẫn nguyên văn từ kho ([Verified]) khỏi ví dụ chat mô phỏng ([Inferred])",
+          "Mật độ backtick phần Sau của báo cáo đạt 1.26/100 từ, nằm an toàn dưới ngưỡng 3/100 từ"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Mẫu phỏng vấn, thẻ gate_guidance, báo cáo cũ và 6 quy tắc đối tượng kép"],
+        "outputs": ["5 khung mẫu và 5 cặp Trước -> Sau tiếng Việt đã qua kiểm định Red-Team"]
+      },
+      "sources": [
+        { "path": "docs/tdq/artifacts/2026-12-18-0500-research-friendly-concise-ai-presentation/reference-templates-vi.md", "line": 1, "end_line": 164 }
+      ],
+      "reused_by": ["flow-overview"]
+    },
+    "node-impact-roadmap": {
+      "node_id": "node-impact-roadmap",
+      "title": "Nhánh 5: Ma trận Tác động & Kiểm định Độc lập QC-RES Ultra",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "working-tree",
+      "view_group": "after",
+      "tech_stack": ["6 Hạng mục Ưu tiên", "0 Sửa Code", "tdq-qc-tester", "tdq-reviewer Red-Team", "Tailscale Serve"],
+      "natural_explanation": {
+        "summary": "Sắp xếp 6 hạng mục cải tiến theo 3 mức ưu tiên từ ít rủi ro nhất (thêm mẫu neo tiếng Việt ở tầng nạp đầu và cập nhật hướng dẫn trình bày) đến thay đổi sâu hơn ở biểu mẫu phỏng vấn, thẻ báo lỗi và nới bẫy danh từ hóa linter chữ. Đợt nghiên cứu giữ nguyên 100% mã nguồn sản phẩm và vượt qua kiểm định độc lập hai vòng ở mức cao nhất.",
+        "what_goes_where": "Mục 5 tài liệu nghiên cứu và biên bản QC tại docs/tdq/qc/.",
+        "why_it_exists": "Cho phép người dùng chọn từng hạng mục đáng làm nhất để mở đợt nâng cấp sau nếu đồng ý.",
+        "edge_cases": [
+          "Vòng 1 bắt được 3 MED (tester) và 2 CRIT/3 HIGH/1 MED (reviewer) và toàn bộ đã được vá triệt để ở Vòng 2",
+          "0 thay đổi ngoài vùng tài liệu nghiên cứu và 0 tệp biên dịch Python phát sinh"
+        ]
+      },
+      "io_contract": {
+        "inputs": ["Kết quả RCA + SOTA + phản hồi 2 vòng QC-RES độc lập"],
+        "outputs": ["Ma trận tác động 6 dòng, biên bản QC PASS và báo cáo HTML qua Tailscale"]
+      },
+      "sources": [
+        { "path": "docs/tdq/research/2026-12-18-0500-research-friendly-concise-ai-presentation.md", "line": 65, "end_line": 73 }
+      ],
+      "reused_by": ["flow-overview"]
+    }
+  }
+}
