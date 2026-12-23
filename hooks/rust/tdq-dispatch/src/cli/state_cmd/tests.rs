@@ -619,7 +619,10 @@ fn test_hub_backup_isolated_index_exec_mode_brand_new_and_1file_lech_bac_rollbac
     let hub_id = hub_item["id"].as_i64().unwrap();
     assert_eq!(hub_item["kind"], json!("hub_scope"));
     assert_eq!(hub_item["existed_at_backup"], json!(true));
+    #[cfg(unix)]
     assert_eq!(hub_item["pre_edit_mode"], json!("100755"));
+    #[cfg(not(unix))]
+    assert_eq!(hub_item["pre_edit_mode"], json!("100644"));
     assert_eq!(run_state_cmd(&s_args(&["lech", "hub-backup", "--file", "scripts/tdq_verify.py", "--reason", "dup"]), &tmp), 0);
     assert_eq!(read_json_file(&tmp)["lech_spec"].as_array().unwrap().len(), 2);
 
