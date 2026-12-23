@@ -439,7 +439,8 @@ class TestHubBackupAndLechParity(unittest.TestCase):
                 self.assertEqual(r_bkp.returncode, 0, f"{label}: {r_bkp.stderr}")
                 bkp_obj = json.loads(r_bkp.stdout)
                 self.assertIsInstance(bkp_obj["id"], int, label)
-                self.assertEqual(bkp_obj["pre_edit_mode"], "100755", label)
+                expected_mode = "100644" if os.name == "nt" else "100755"
+                self.assertEqual(bkp_obj["pre_edit_mode"], expected_mode, label)
                 self.assertTrue(bkp_obj["backup_ref"].startswith(f"refs/tdq-backups/{slug}/"), label)
 
                 st_qc_path = Path(tmp, "docs/tdq/state.json")
