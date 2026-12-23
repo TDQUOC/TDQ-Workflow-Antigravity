@@ -178,8 +178,10 @@ fn stamp_ready(workspace_root: &Path) -> bool {
 
 fn resolve_plugin_root(workspace_root: &Path) -> Option<PathBuf> {
     let mut cands = Vec::new();
-    if let Some(pr) = env::var_os("PLUGIN_ROOT").filter(|v| !v.is_empty()) {
-        cands.push(PathBuf::from(pr));
+    for env_key in ["PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT", "CODEX_PLUGIN_ROOT", "TDQ_PLUGIN_ROOT"] {
+        if let Some(pr) = env::var_os(env_key).filter(|v| !v.is_empty()) {
+            cands.push(PathBuf::from(pr));
+        }
     }
     if let Ok(exe) = env::current_exe() {
         if let Some(bundle) = exe.parent().and_then(|b| b.parent()) {
@@ -187,6 +189,8 @@ fn resolve_plugin_root(workspace_root: &Path) -> Option<PathBuf> {
         }
     }
     cands.push(workspace_root.join("plugins").join("tdq-workflow-agy"));
+    cands.push(workspace_root.join("claude-plugin"));
+    cands.push(workspace_root.join("codex-plugin"));
     cands.push(workspace_root.to_path_buf());
     cands
         .into_iter()
@@ -342,11 +346,11 @@ fn rewrite_project_script_paths(text: &str, workspace_root: &Path, plugin_root: 
 fn can_run_rust_session_start(
     payload: &HookPayload,
     workspace_root: &Path,
-    host: HostKind,
+    _host: HostKind,
     sid: &str,
     host_blocked: bool,
 ) -> bool {
-    if host != HostKind::Agy || env::var("TDQ_SESSION_FORCE_PYTHON").as_deref() == Ok("1") {
+    if env::var("TDQ_SESSION_FORCE_PYTHON").as_deref() == Ok("1") {
         return false;
     }
     if host_blocked || !is_real_git_project(workspace_root) {
@@ -632,6 +636,19 @@ mod tests {
                     assert!(s.contains("[TDQ:GON]"), "{}", s);
                 }
                 RouteOutcome::DelegatePython => panic!("expected fast-path inject"),
+            }
+            for host in [HostKind::Claude, HostKind::Codex] {
+                match handle_session_start_with_flag(&p, &tmp, host, false) {
+                    RouteOutcome::Decided(dec) => {
+                        let out = dec.to_json_for_host(host, "SessionStart");
+                        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+                        assert_eq!(v["hookSpecificOutput"]["hookEventName"], "SessionStart", "{out}");
+                        if host == HostKind::Codex {
+                            assert_eq!(v["continue"], true, "{out}");
+                        }
+                    }
+                    RouteOutcome::DelegatePython => panic!("{host:?} must run Rust SessionStart fast-path"),
+                }
             }
             // compact source always delegates to Python for [TDQ:ANCHOR]
             let mut pc = p;

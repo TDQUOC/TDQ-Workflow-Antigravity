@@ -37,6 +37,13 @@ KINDS = ("comment", "string", "body")
 SCAN_SUFFIXES = (".py", ".md", ".json", ".txt")
 SKIP_DIRS = {".git", "__pycache__", ".venv", "node_modules",
              "portable_claude", "portable_codex"}
+PLUGIN_SCRIPT_SUFFIXES = (
+    "/claude-plugin/scripts",
+    "/codex-plugin/scripts",
+    "/plugins/tdq-workflow-agy/scripts",
+)
+STRICT_SURFACE_SEGMENTS = ("/skills/", "/agents/", "/rules/")
+GENERATED_MARKER = "generated-by: build_multi_host_plugins"
 
 # Vietnamese-only letters. Plain ASCII words are shared with English, so only a
 # diacritic (or the letter đ) proves the line is Vietnamese.  # i18n-allow
@@ -57,18 +64,35 @@ def _log(message):
               file=sys.stderr)
 
 
+def _is_mirrored_plugin_scripts_dir(dir_path):
+    """Return True when dir_path is a generated plugin mirror of shared scripts/."""
+    norm = "/" + os.path.normpath(dir_path).replace("\\", "/").strip("/")
+    return any(norm.endswith(suf) for suf in PLUGIN_SCRIPT_SUFFIXES)
+
+
+def _collect_dir_files(path):
+    """Walk one directory path and yield matching scannable files, skipping mirrors."""
+    found = []
+    for root, dirs, names in os.walk(path):
+        if _is_mirrored_plugin_scripts_dir(root):
+            dirs[:] = []
+            continue
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in SKIP_DIRS and not _is_mirrored_plugin_scripts_dir(os.path.join(root, d))
+        )
+        found.extend(os.path.join(root, name) for name in sorted(names) if name.endswith(SCAN_SUFFIXES))
+    return found
+
+
 def collect(paths):
     """Expand files and directories into a sorted list of files to scan."""
     files = []
     for path in paths:
         if os.path.isfile(path):
             files.append(path)
-            continue
-        for root, dirs, names in os.walk(path):
-            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
-            for name in sorted(names):
-                if name.endswith(SCAN_SUFFIXES):
-                    files.append(os.path.join(root, name))
+        else:
+            files.extend(_collect_dir_files(path))
     return sorted(set(files))
 
 
@@ -135,14 +159,24 @@ def allowed_fence_lines(lines):
     return allowed
 
 
+def _is_exempt_generated_file(path, lines):
+    """Skip generated doc/README mirrors while keeping strict checks on skills/agents/rules."""
+    norm = "/" + os.path.normpath(path).replace("\\", "/").lstrip("./")
+    if any(seg in norm for seg in STRICT_SURFACE_SEGMENTS):
+        return False
+    return any(GENERATED_MARKER in ln for ln in lines[:5])
+
+
 def scan_file(path):
     """Return one finding dict per Vietnamese line of a single file."""
     with open(path, encoding="utf-8", errors="ignore") as fh:
         source = fh.read()
     if source.isascii():
         return []
-    kinds = python_line_kinds(source) if path.endswith(".py") else {}
     lines = source.splitlines()
+    if _is_exempt_generated_file(path, lines):
+        return []
+    kinds = python_line_kinds(source) if path.endswith(".py") else {}
     fenced = allowed_fence_lines(lines) if path.endswith(".md") else set()
     findings = []
     for number, text in enumerate(lines, start=1):

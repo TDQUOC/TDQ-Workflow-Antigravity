@@ -198,6 +198,8 @@ const EXTERNAL_BROWSER_FLAGS = new Set([
   "--auto-connect",
 ]);
 
+const MULTI_VALUE_FLAGS = new Set(["--chromeArg", "--chrome-arg"]);
+
 function logEnabled(env = process.env) {
   return process.env.TDQ_LOG !== "0" && env?.TDQ_LOG !== "0";
 }
@@ -442,19 +444,59 @@ export function resolvePythonSpec(
     : { command: "python3", prefix: [] };
 }
 
-function defaultPluginDataDir(env, homeDir) {
+function detectHostKind(env = process.env) {
+  const explicit = String(env?.TDQ_HOST || "").trim().toLowerCase();
+  if (explicit === "claude" || explicit === "codex" || explicit === "agy") return explicit;
+  if (String(env?.CLAUDE_PLUGIN_ROOT || env?.CLAUDE_PLUGIN_DATA || "").trim()) return "claude";
+  if (
+    String(
+      env?.CODEX_PLUGIN_ROOT ||
+        env?.CODEX_HOME ||
+        env?.CODEX_THREAD_ID ||
+        env?.CODEX_TOOL_CALL_ID ||
+        ""
+    ).trim()
+  ) {
+    return "codex";
+  }
+  return "agy";
+}
+
+export function resolvePluginRoot(env = process.env) {
+  for (const key of ["PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT", "CODEX_PLUGIN_ROOT"]) {
+    const val = String(env?.[key] || "").trim();
+    if (val) return val;
+  }
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  return path.resolve(here, "..");
+}
+
+function defaultHostPluginDataDir(env = process.env, homeDir = os.homedir()) {
   const home = homeDir || env?.HOME || env?.USERPROFILE || os.homedir();
-  return path.join(home, ".gemini", "antigravity", "plugin_data", "tdq-workflow-agy");
+  const pApi = selectPathApi(home, process.platform);
+  const host = detectHostKind(env);
+  if (host === "claude" || host === "codex") {
+    return pApi.join(home, ".tdq", "plugin-data", host);
+  }
+  return pApi.join(home, ".gemini", "antigravity", "plugin_data", "tdq-workflow-agy");
+}
+
+export function defaultPluginDataDir(env = process.env, homeDir = os.homedir()) {
+  for (const key of ["PLUGIN_DATA", "CLAUDE_PLUGIN_DATA", "CODEX_PLUGIN_DATA", "TDQ_SETUP_STATE_DIR"]) {
+    const val = String(env?.[key] || "").trim();
+    if (val) return val;
+  }
+  return defaultHostPluginDataDir(env, homeDir);
 }
 
 export function resolveSecretsEnvPath(env = process.env, homeDir = os.homedir()) {
   const stateDir = String(env?.TDQ_SETUP_STATE_DIR || "").trim();
   if (stateDir) return path.join(stateDir, "secrets.env");
   if (env?.TDQ_KHONG_CHAM_MAY !== "1") {
-    const pluginData = String(env?.PLUGIN_DATA || "").trim();
+    const pluginData = String(env?.PLUGIN_DATA || env?.CLAUDE_PLUGIN_DATA || env?.CODEX_PLUGIN_DATA || "").trim();
     if (pluginData) return path.join(pluginData, "secrets.env");
   }
-  return path.join(defaultPluginDataDir(env, homeDir), "secrets.env");
+  return path.join(defaultHostPluginDataDir(env, homeDir), "secrets.env");
 }
 
 function unescapeDoubleQuoted(raw) {
@@ -1041,21 +1083,25 @@ function normalizeStringList(items, excludeFn = null) {
   return out;
 }
 
-function normalizeChromeDevtoolsConfig(raw) {
+function normalizeChromeDevtoolsConfig(raw, env = process.env, homeDir = os.homedir()) {
   const base = defaultChromeDevtoolsConfig();
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
   if (SUPPORTED_WORKSPACE_MODES.has(raw.workspace_mode)) base.workspace_mode = raw.workspace_mode;
   if (SUPPORTED_PROFILE_MODES.has(raw.profile_mode)) base.profile_mode = raw.profile_mode;
-  if (Array.isArray(raw.workspaces)) base.workspaces = normalizeStringList(raw.workspaces);
+  if (Array.isArray(raw.workspaces)) {
+    base.workspaces = normalizeStringList(expandTemplateArgs(raw.workspaces, "", env, homeDir));
+  }
   if (Array.isArray(raw.extra_args)) {
-    base.extra_args = normalizeStringList(raw.extra_args, isBannedChromeFlag);
+    const expanded = expandTemplateArgs(raw.extra_args, "", env, homeDir);
+    base.extra_args = normalizeStringList(expanded, isBannedChromeFlag);
   }
   return base;
 }
 
 function resolveChromeConfigPath(env, homeDir) {
   const override = String(env?.TDQ_CHROME_DEVTOOLS_CONFIG ?? "").trim();
-  if (override) return override === "0" ? "" : override;
+  if (override === "0") return "";
+  if (override) return expandTemplateString(override, "", env, homeDir);
   const home = homeDir || env?.HOME || env?.USERPROFILE || os.homedir();
   return pathApiFor(home, process.platform).join(home, ".tdq", "chrome-devtools.json");
 }
@@ -1066,7 +1112,7 @@ export function loadChromeDevtoolsConfig(env = process.env, homeDir = os.homedir
   try {
     const parsed = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return normalizeChromeDevtoolsConfig(parsed);
+      return normalizeChromeDevtoolsConfig(parsed, env, homeDir);
     }
     logInfo(`invalid chrome-devtools config at ${cfgPath}, using defaults`, env);
   } catch (err) {
@@ -1198,7 +1244,8 @@ function appendExtraArgs(targetArgs, extraArgs) {
     if (!flag || isBannedChromeFlag(flag)) continue;
     const eqIdx = flag.indexOf("=");
     const name = eqIdx > 0 ? flag.slice(0, eqIdx) : flag;
-    if (existing.has(flag) || (eqIdx > 0 && existing.has(name))) continue;
+    const singleKeyMatch = eqIdx > 0 && !MULTI_VALUE_FLAGS.has(name) && existing.has(name);
+    if (existing.has(flag) || singleKeyMatch) continue;
     existing.add(flag);
     targetArgs.push(flag);
   }
@@ -1366,15 +1413,20 @@ export function injectChromeDevtoolsArgs(resolvedArgs = [], options = {}) {
   return [...prefix, ...finalTarget];
 }
 
-function expandTemplateArgs(args, pluginRoot, env) {
-  const pluginData =
-    String(env?.TDQ_SETUP_STATE_DIR || env?.PLUGIN_DATA || "").trim() ||
-    defaultPluginDataDir(env, os.homedir());
-  return args.map((arg) =>
-    String(arg)
-      .replaceAll("${PLUGIN_ROOT}", pluginRoot)
-      .replaceAll("${PLUGIN_DATA}", pluginData)
-  );
+function expandTemplateString(text, pluginRoot, env, homeDir) {
+  const root = String(pluginRoot || "").trim() || resolvePluginRoot(env);
+  const data = defaultPluginDataDir(env, homeDir);
+  return String(text ?? "")
+    .replaceAll("${PLUGIN_ROOT}", root)
+    .replaceAll("${CLAUDE_PLUGIN_ROOT}", root)
+    .replaceAll("${CODEX_PLUGIN_ROOT}", root)
+    .replaceAll("${PLUGIN_DATA}", data)
+    .replaceAll("${CLAUDE_PLUGIN_DATA}", data)
+    .replaceAll("${CODEX_PLUGIN_DATA}", data);
+}
+
+export function expandTemplateArgs(args, pluginRoot = "", env = process.env, homeDir = os.homedir()) {
+  return args.map((arg) => expandTemplateString(arg, pluginRoot, env, homeDir));
 }
 
 function ensureUserDataDir(args) {
@@ -1806,13 +1858,12 @@ function ensureNodeDirOnPath(childEnv, nodeExecPath, platform) {
 
 export function main(argv = process.argv.slice(2)) {
   const { mode, forwarded, upgradeMcp } = parseCliArgs(argv);
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const pluginRoot = path.resolve(here, "..");
   const targetHint = [mode, ...forwarded].join(" ");
   const childEnv = buildChildEnv(process.env, os.homedir(), process.platform, targetHint);
+  const pluginRoot = resolvePluginRoot(childEnv);
   ensureNodeDirOnPath(childEnv, process.execPath, process.platform);
   const spawnCwd = process.cwd();
-  const expandedArgs = expandTemplateArgs(forwarded, pluginRoot, childEnv);
+  const expandedArgs = expandTemplateArgs(forwarded, pluginRoot, childEnv, os.homedir());
   const resolvedArgs = injectChromeDevtoolsArgs(expandedArgs, {
     env: childEnv,
     homeDir: os.homedir(),

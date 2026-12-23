@@ -2,6 +2,16 @@
 
 Mới nhất trên cùng. Ngày theo múi giờ máy phát hành.
 
+## 2.11.0 — 2026-12-24
+
+Mở rộng trọn bộ TDQ-Workflow sang hai gói plugin gốc cho Claude Code và OpenAI Codex (`2026-12-19-2212-multi-host-claude-codex-plugins`), giữ nguyên gói Antigravity ổn định và sinh đồng bộ cả 3 plugin từ một nguồn chung duy nhất.
+
+- **Nhân Rust đa host (`hooks/rust/tdq-dispatch/`):** Hỗ trợ `HostKind::Codex`, đầu ra JSON đúng schema `codex 0.179.0` và `claude 2.1.353`, parser `apply_patch` đa tệp, mô phỏng `MultiEdit edits[]`, chuẩn hóa `mcp__plugin_*`, và fast-path `SessionStart`/`Stop` cho cả 3 host (`270/270` cargo tests PASS trên macOS và Linux).
+- **Gói `claude-plugin/`:** Sinh tự động `.claude-plugin/plugin.json`, `hooks/hooks.json`, `.mcp.json`, `5` skills, `4` agents (`tdq-reviewer.md` chỉ đọc với `permissionMode: plan`); đạt `claude plugin validate --strict --json` (`0` lỗi, `0` cảnh báo) trên macOS, Windows và Linux.
+- **Gói `codex-plugin/` & Marketplace cục bộ:** Sinh `RawPluginManifest`, `hooks.json`, `.mcp.json`, `AGENTS.md`, `config.toml.template`, `codex-agents/*.toml` (`tdq-reviewer.toml` khóa `sandbox_mode = "read-only"`) và `.agents/plugins/marketplace.json`; xác minh chạy sống với `codex 0.179.0` trên macOS, Windows và Linux.
+- **Bộ sinh một nguồn & Add-on đa host (`tools/build_multi_host_plugins.py`, `scripts/tdq_hook_exec.mjs`, `scripts/tdq_setup_hosts.py`):** Cập nhật `K-1` SSOT đồng bộ LF `0` drift sang 3 plugin, hỗ trợ `${PLUGIN_ROOT}` / `${CLAUDE_PLUGIN_ROOT}` / `${CODEX_PLUGIN_ROOT}`, adapter TOML/JSON cho add-on và trình cài đặt đa host `--host antigravity|claude|codex|all|auto` kèm `.truoc-tdq.bak` rollback.
+- **Đóng gói đa nền tảng (`4/4` binaries):** Build mới `darwin-arm64`, `darwin-x64`, `linux-x86_64` (`musl`) và `tdq-dispatch.exe` (`MSVC`) đồng bộ `SHA256SUMS` / `bin-versions.json` trên cả `5` thư mục `bin/`.
+
 ## 2.10.0 — 2026-12-19
 
 Áp dụng trọn gói Gói A (`2026-12-19-0058-fix-tdq-friendly-concise-voice`) triệt tiêu giọng văn điện tín, rò nhãn máy và cụm dịch gượng trên toàn bộ TDQ-Workflow, đồng thời biên dịch mới đủ `4/4` nhị phân đa nền tảng.

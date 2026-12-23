@@ -59,6 +59,7 @@ from datetime import datetime
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
+import caveman_config  # noqa: E402
 import utf8_io  # noqa: E402,F401 — imported for its side effect: stdout/stderr become UTF-8
 import tdq_ten_lenh  # noqa: E402
 import tdq_readiness  # noqa: E402
@@ -87,7 +88,14 @@ TOOL_TIM_KIEM = ("Grep", "Glob", "Bash")
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build",
              "graphify-out", ".pytest_cache", ".mypy_cache", "target", "vendor"}
 SKIP_PREFIX = ("portable_",)
-SKIP_REL_PREFIXES = ("plugins", "docs/architecture", "docs/tdq/artifacts", "docs/tdq/cache")
+SKIP_REL_PREFIXES = (
+    "plugins",
+    "claude-plugin",
+    "codex-plugin",
+    "docs/architecture",
+    "docs/tdq/artifacts",
+    "docs/tdq/cache",
+)
 STDIO_SERVERS = (
     "typescript-language-server",
     "pyright-langserver",
@@ -352,9 +360,78 @@ def _is_antigravity_host(caller_file: str = ""):
     host_env = os.environ.get("TDQ_HOST", "").strip().lower()
     if host_env in ("antigravity", "agy"):
         return True
-    if host_env == "claude":
+    if host_env in ("claude", "codex"):
+        return False
+    if os.environ.get("CODEX_HOME", "").strip() or os.environ.get("CODEX_PLUGIN_ROOT", "").strip():
         return False
     return _runtime_host_is_agy(caller_file) or _disk_layout_is_agy()
+
+
+def _is_codex_host() -> bool:
+    """Return True when TDQ_HOST or Codex runtime env targets Codex CLI."""
+    host_env = os.environ.get("TDQ_HOST", "").strip().lower()
+    if host_env == "codex":
+        return True
+    if host_env in ("claude", "antigravity", "agy"):
+        return False
+    return bool(os.environ.get("CODEX_HOME", "").strip() or os.environ.get("CODEX_PLUGIN_ROOT", "").strip())
+
+
+def _codex_lsp_server(home: str | None = None) -> tuple[str, dict | None, str]:
+    """Read `(server_name, entry_or_none, config_path)` from Codex config.toml."""
+    cfg_path = caveman_config.codex_config_toml_path(home=home)
+    if not cfg_path.is_file():
+        return "", None, str(cfg_path)
+    try:
+        raw = cfg_path.read_text(encoding="utf-8")
+        if not caveman_config.validate_toml_text(raw):
+            return "", None, str(cfg_path)
+        servers = caveman_config.parse_toml_mcp_servers(raw)
+    except OSError:
+        return "", None, str(cfg_path)
+    for name in ("lsp", "tdq-lsp"):
+        entry = servers.get(name)
+        if isinstance(entry, dict):
+            return name, entry, str(cfg_path)
+    return "", None, str(cfg_path)
+
+
+def _inspect_agy_lsp_registration() -> dict:
+    """Inspect LSP MCP registration in Antigravity mcp_config.json candidates."""
+    cands = _agy_mcp_configs()
+    for cand in cands:
+        entry = (_doc_json(cand).get("mcpServers") or {}).get(MCP_SERVER_NAME)
+        if isinstance(entry, dict):
+            return {
+                "host": "antigravity",
+                "registered": True,
+                "server_name": MCP_SERVER_NAME,
+                "config_path": cand,
+                "args": [str(a) for a in entry.get("args", [])],
+            }
+    return {
+        "host": "antigravity",
+        "registered": False,
+        "server_name": "",
+        "config_path": cands[0],
+        "args": [],
+    }
+
+
+def inspect_host_lsp_registration(host: str | None = None, home: str | None = None) -> dict:
+    """Inspect LSP MCP registration status across Antigravity, Claude, or Codex."""
+    norm = caveman_config.normalize_host(host, home=home)
+    if norm == "codex":
+        name, entry, cfg_path = _codex_lsp_server(home=home)
+        args = [str(a) for a in (entry or {}).get("args", [])] if isinstance(entry, dict) else []
+        return {"host": "codex", "registered": bool(entry), "server_name": name, "config_path": cfg_path, "args": args}
+    if norm == "antigravity":
+        return _inspect_agy_lsp_registration()
+    claude_cfg = str(caveman_config._resolve_user_home(home) / ".claude.json")
+    entry = (_doc_json(claude_cfg).get("mcpServers") or {}).get(MCP_SERVER_NAME)
+    is_reg = isinstance(entry, dict)
+    args = [str(a) for a in entry.get("args", [])] if is_reg else []
+    return {"host": "claude", "registered": is_reg, "server_name": MCP_SERVER_NAME if is_reg else "", "config_path": claude_cfg, "args": args}
 
 
 def _agy_mcp_configs():
@@ -429,6 +506,12 @@ def _filter_doctor_args(args):
 
 def mcp_args(duong="~/.claude.json"):
     """-> the `args` list of the `lsp` MCP server, or None when that server is not registered."""
+    if _is_codex_host() and duong == "~/.claude.json":
+        _, server, _ = _codex_lsp_server()
+        if isinstance(server, dict):
+            args = server.get("args")
+            return [str(a) for a in args] if isinstance(args, list) else []
+        return None
     server = None
     for cand in _all_mcp_configs(duong):
         s = (_doc_json(cand).get("mcpServers") or {}).get(MCP_SERVER_NAME)
@@ -452,6 +535,11 @@ def lang_mcp(args, lang):
 
 def bac2_mcp():
     """Rung 2 — the `lsp` MCP server registered for host."""
+    if _is_codex_host():
+        name, entry, cfg_path = _codex_lsp_server()
+        if isinstance(entry, dict):
+            return Bac(2, f"MCP `{name}`", True, f"Codex {cfg_path}")
+        return Bac(2, f"MCP `{MCP_SERVER_NAME}`", False, f"chua dang ky trong {cfg_path}", "tdq-setup --host codex")
     for cand in _all_mcp_configs():
         servers = _doc_json(cand).get("mcpServers") or {}
         if MCP_SERVER_NAME in servers:
@@ -775,15 +863,8 @@ def bac3_language_server(project, fresh=False):
     return Bac(3, "language server theo project", False, chi_tiet, lenh)
 
 
-def bac4_quyen_tool():
-    """Rung 4 — the mcp__lsp__* tools allowed without a prompt each time."""
-    for cand in _agy_mcp_configs():
-        if MCP_SERVER_NAME in (_doc_json(cand).get("mcpServers") or {}):
-            return Bac(4, f"quyền tool `{TOOL_PATTERN}*`", True, f"Antigravity mcp_config.json ({cand})")
-    if _is_antigravity_host():
-        return Bac(4, f"quyền tool `{TOOL_PATTERN}*`", False,
-                   "lsp not registered in Antigravity mcp_config.json",
-                   f"register `{MCP_SERVER_NAME}` in ~/.gemini/config/mcp_config.json ({TOOL_PATTERN}*)")
+def _bac4_claude_quyen_tool():
+    """Check Claude Code permissions.allow for mcp__lsp__* entries."""
     cau_hinh = _doc_json("~/.claude/settings.json")
     allow = (cau_hinh.get("permissions") or {}).get("allow") or []
     khop = [m for m in allow if isinstance(m, str) and (TOOL_PATTERN in m or "mcp__plugin_tdq-workflow_lsp__" in m)]
@@ -794,19 +875,28 @@ def bac4_quyen_tool():
                f'thêm "{TOOL_PATTERN}*" vào permissions.allow của ~/.claude/settings.json')
 
 
+def bac4_quyen_tool():
+    """Rung 4 — the mcp__lsp__* tools allowed without a prompt each time."""
+    if _is_codex_host():
+        name, entry, cfg_path = _codex_lsp_server()
+        if isinstance(entry, dict):
+            return Bac(4, f"quyền tool `{TOOL_PATTERN}*`", True, f"Codex {name} ({cfg_path})")
+        return Bac(4, f"quyền tool `{TOOL_PATTERN}*`", False, f"missing `{MCP_SERVER_NAME}` in {cfg_path}", "tdq-setup --host codex")
+    for cand in _agy_mcp_configs():
+        if MCP_SERVER_NAME in (_doc_json(cand).get("mcpServers") or {}):
+            return Bac(4, f"quyền tool `{TOOL_PATTERN}*`", True, f"Antigravity mcp_config.json ({cand})")
+    if _is_antigravity_host():
+        return Bac(4, f"quyền tool `{TOOL_PATTERN}*`", False,
+                   "lsp not registered in Antigravity mcp_config.json",
+                   f"register `{MCP_SERVER_NAME}` in ~/.gemini/config/mcp_config.json ({TOOL_PATTERN}*)")
+    return _bac4_claude_quyen_tool()
+
+
 @functools.lru_cache(maxsize=8)
 def _moc_code_moi_nhat(project):
-    """Mốc sửa gần nhất trong các file mã nguồn của project (epoch), hoặc None khi không có file nào.
-
-    So với MÃ NGUỒN chứ không so với commit mới nhất. Bản đầu so với commit, và nó sai theo một
-    cách khó thấy: `tdq_finish` dựng lại đồ thị TRONG lượt, còn commit xảy ra SAU đó — nên ngay
-    sau mỗi lần commit, đồ thị luôn "cũ hơn commit" và bậc 7 cảnh báo vĩnh viễn. Chiều ngược lại
-    còn tệ hơn: một đồ thị dựng trước các sửa đổi chưa commit của lượt này vẫn được cho là mới.
-    Câu hỏi thật là "đồ thị có cũ hơn code không", nên hãy hỏi đúng câu đó.
-    """
+    """Latest source file mtime in project (epoch), skipping plugin/artifact mirrors."""
     moi_nhat = None
-    for goc, thu_muc, tep in os.walk(project):
-        thu_muc[:] = [t for t in thu_muc if t not in SKIP_DIRS and t != "graphify-out"]
+    for goc, tep in _language_files(project):
         for ten in tep:
             if os.path.splitext(ten)[1] not in EXT_LANG:
                 continue
@@ -861,26 +951,45 @@ def _agy_plugins_installed():
     return duong_dan
 
 
-def _plugin_dang_bat():
-    """The install paths host actually loads (Antigravity plugins or Claude Code)."""
-    if _is_antigravity_host():
-        return _agy_plugins_installed()
+def _codex_plugins_installed():
+    """List Codex plugins under CODEX_HOME/plugins/* (or ~/.codex/plugins/*)."""
+    codex_root = caveman_config.codex_config_toml_path().parent / "plugins"
+    if not codex_root.is_dir():
+        return []
+    return [
+        (os.path.basename(e), e)
+        for e in sorted(glob.glob(os.path.join(str(codex_root), "*")))
+        if os.path.isdir(e)
+    ]
+
+
+def _claude_plugins_installed():
+    """List Claude Code plugins from installed_plugins.json and synced cache."""
     duong_dan = []
     data = _doc_json("~/.claude/plugins/installed_plugins.json")
     for ten, ban_ghi in (data.get("plugins") or {}).items():
-        for b in ban_ghi if isinstance(ban_ghi, list) else []:
-            p = b.get("installPath")
-            if p:
-                duong_dan.append((ten, p))
-
+        if not isinstance(ban_ghi, list):
+            continue
+        duong_dan.extend((ten, b["installPath"]) for b in ban_ghi if b.get("installPath"))
     da_co = {os.path.normpath(p) for _, p in duong_dan}
     goc_synced = os.path.expanduser("~/.claude/plugins/synced")
-    for uuid in sorted(glob.glob(os.path.join(goc_synced, "*"))):
-        for duong in sorted(glob.glob(os.path.join(uuid, "*"))):
-            if not os.path.isdir(duong) or os.path.normpath(duong) in da_co:
-                continue
-            duong_dan.append((os.path.basename(duong), duong))
+    synced_dirs = [
+        d
+        for uuid in sorted(glob.glob(os.path.join(goc_synced, "*")))
+        for d in sorted(glob.glob(os.path.join(uuid, "*")))
+        if os.path.isdir(d) and os.path.normpath(d) not in da_co
+    ]
+    duong_dan.extend((os.path.basename(d), d) for d in synced_dirs)
     return duong_dan
+
+
+def _plugin_dang_bat():
+    """The install paths host actually loads (Antigravity, Claude Code, or Codex)."""
+    if _is_antigravity_host():
+        return _agy_plugins_installed()
+    if _is_codex_host():
+        return _codex_plugins_installed()
+    return _claude_plugins_installed()
 
 
 def _extract_pretooluse_blocks(raw):
@@ -1226,6 +1335,7 @@ def parse_args(argv):
     ap = argparse.ArgumentParser(
         description="Chẩn đoán bộ agent-lsp cho máy và cho project này. Script không tự cài gì.")
     ap.add_argument("--khong-log", action="store_true", help="tắt log service")
+    ap.add_argument("--host", choices=("antigravity", "claude", "codex", "auto"), default=None)
     ap.add_argument("--fresh", dest="fresh_top", action="store_true",
                     help="Bypass the agent-lsp doctor TTL cache and probe live")
     sub = ap.add_subparsers(dest="lenh", required=True)
@@ -1252,6 +1362,8 @@ def main(argv):
         if chinh_thuc is not None:
             argv[0] = chinh_thuc
     args = parse_args(argv)
+    if getattr(args, "host", None) and args.host != "auto":
+        os.environ["TDQ_HOST"] = args.host
     _LOG_TAT = args.khong_log
     return {"check": cmd_kiem, "module": cmd_module, "kich-ban": cmd_kich_ban,
             "ghi-kiem": cmd_ghi_kiem}[args.lenh](args)

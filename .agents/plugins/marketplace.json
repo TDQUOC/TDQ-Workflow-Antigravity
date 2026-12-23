@@ -1,0 +1,20 @@
+{
+  "name": "tdq-workflow-local",
+  "interface": {
+    "displayName": "TDQ Workflow Local Marketplace (v2.11.0)"
+  },
+  "plugins": [
+    {
+      "name": "tdq-workflow",
+      "source": {
+        "source": "local",
+        "path": "./codex-plugin"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Development"
+    }
+  ]
+}

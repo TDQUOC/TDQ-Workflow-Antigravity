@@ -101,13 +101,17 @@ pub struct InjectStep {
 pub enum HostKind {
     Agy,
     Claude,
+    Codex,
 }
 
 impl HostKind {
     /// Parse `--host <value>` flag into `HostKind`, defaulting to `Agy`.
     pub fn from_arg(raw: &str) -> Self {
-        if raw.trim().eq_ignore_ascii_case("claude") {
+        let low = raw.trim();
+        if low.eq_ignore_ascii_case("claude") {
             Self::Claude
+        } else if low.eq_ignore_ascii_case("codex") {
+            Self::Codex
         } else {
             Self::Agy
         }
@@ -267,6 +271,24 @@ impl HookDecision {
         serde_json::to_string(self).unwrap_or_else(|_| "{\"decision\":\"allow\"}".to_string())
     }
 
+    fn joined_inject_context(&self) -> Option<String> {
+        self.inject_steps.as_ref().and_then(|steps| {
+            let joined = steps
+                .iter()
+                .map(|s| s.system_message.system_message.as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            (!joined.trim().is_empty()).then_some(joined)
+        })
+    }
+
+    fn sanitized_updated_input(&self, event_name: &str) -> Option<Value> {
+        (event_name == "PreToolUse")
+            .then_some(self.overwrite.as_ref())
+            .flatten()
+            .map(sanitize_updated_input)
+    }
+
     /// Serialize response using `--host claude` `hookSpecificOutput` schema.
     pub fn to_claude_json(&self, event_name: &str) -> String {
         if matches!(event_name, "Stop" | "SubagentStop" | "StopStreak") {
@@ -274,21 +296,14 @@ impl HookDecision {
                 let reason = self.reason.as_deref().unwrap_or("Stop blocked by TDQ.");
                 return serde_json::json!({ "decision": "block", "reason": reason }).to_string();
             }
-            if let Some(steps) = &self.inject_steps {
-                let ctx = steps
-                    .iter()
-                    .map(|s| s.system_message.system_message.as_str())
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                if !ctx.trim().is_empty() {
-                    return serde_json::json!({
-                        "hookSpecificOutput": {
-                            "hookEventName": event_name,
-                            "additionalContext": ctx,
-                        }
-                    })
-                    .to_string();
-                }
+            if let Some(ctx) = self.joined_inject_context() {
+                return serde_json::json!({
+                    "hookSpecificOutput": {
+                        "hookEventName": event_name,
+                        "additionalContext": ctx,
+                    }
+                })
+                .to_string();
             }
             return "{}".to_string();
         }
@@ -296,11 +311,7 @@ impl HookDecision {
             self.decision,
             DecisionKind::Deny | DecisionKind::Ask | DecisionKind::ForceAsk
         ) {
-            let perm = if self.decision == DecisionKind::Deny {
-                "deny"
-            } else {
-                "ask"
-            };
+            let perm = if self.decision == DecisionKind::Deny { "deny" } else { "ask" };
             let reason = self.reason.as_deref().unwrap_or("Confirmation required by TDQ.");
             return serde_json::json!({
                 "hookSpecificOutput": {
@@ -316,27 +327,8 @@ impl HookDecision {
     }
 
     fn build_claude_inject_and_overwrite(&self, event_name: &str) -> Option<String> {
-        let ctx_opt = self.inject_steps.as_ref().and_then(|steps| {
-            let joined = steps
-                .iter()
-                .map(|s| s.system_message.system_message.as_str())
-                .collect::<Vec<_>>()
-                .join("\n");
-            (!joined.trim().is_empty()).then_some(joined)
-        });
-        let updated_opt = (event_name == "PreToolUse")
-            .then_some(self.overwrite.as_ref())
-            .flatten()
-            .map(|ov| {
-                let mut updated = ov.clone();
-                if let Some(cmd_line) = ov.get("CommandLine").and_then(|v| v.as_str()) {
-                    if let Some(map) = updated.as_object_mut() {
-                        map.entry("command".to_string())
-                            .or_insert_with(|| Value::String(cmd_line.to_string()));
-                    }
-                }
-                updated
-            });
+        let ctx_opt = self.joined_inject_context();
+        let updated_opt = self.sanitized_updated_input(event_name);
         if ctx_opt.is_none() && updated_opt.is_none() {
             return None;
         }
@@ -365,13 +357,101 @@ impl HookDecision {
         )
     }
 
-    /// Serialize response according to selected host protocol (`Agy` or `Claude`).
+    /// Serialize response using `--host codex` strict Draft-07 schema (`additionalProperties: false`).
+    pub fn to_codex_json(&self, event_name: &str) -> String {
+        if matches!(event_name, "Stop" | "SubagentStop" | "StopStreak") {
+            if self.decision == DecisionKind::Continue {
+                let reason = self
+                    .reason
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Finish pending TDQ tasks before stopping.");
+                return serde_json::json!({ "decision": "block", "reason": reason }).to_string();
+            }
+            return "{}".to_string();
+        }
+        if event_name == "SessionStart" {
+            return self.build_codex_session_start_json();
+        }
+        if matches!(
+            self.decision,
+            DecisionKind::Deny | DecisionKind::Ask | DecisionKind::ForceAsk
+        ) {
+            let perm = if self.decision == DecisionKind::Deny { "deny" } else { "ask" };
+            let reason = self
+                .reason
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Confirmation required by TDQ.");
+            return serde_json::json!({
+                "hookSpecificOutput": {
+                    "hookEventName": event_name,
+                    "permissionDecision": perm,
+                    "permissionDecisionReason": reason,
+                }
+            })
+            .to_string();
+        }
+        self.build_codex_pre_tool_json(event_name)
+    }
+
+    fn build_codex_session_start_json(&self) -> String {
+        let Some(ctx) = self.joined_inject_context() else {
+            return "{}".to_string();
+        };
+        serde_json::json!({
+            "continue": true,
+            "hookSpecificOutput": {
+                "hookEventName": "SessionStart",
+                "additionalContext": ctx,
+            }
+        })
+        .to_string()
+    }
+
+    fn build_codex_pre_tool_json(&self, event_name: &str) -> String {
+        let ctx_opt = self.joined_inject_context();
+        let updated_opt = self.sanitized_updated_input(event_name);
+        if ctx_opt.is_none() && updated_opt.is_none() {
+            return "{}".to_string();
+        }
+        let mut hso = serde_json::Map::new();
+        hso.insert("hookEventName".to_string(), Value::String(event_name.to_string()));
+        // Codex 0.179.0 rejects `"permissionDecision": "allow"` unless paired with `"updatedInput"`.
+        if let Some(updated) = updated_opt {
+            hso.insert("permissionDecision".to_string(), Value::String("allow".to_string()));
+            hso.insert("updatedInput".to_string(), updated);
+        }
+        if let Some(ctx) = ctx_opt {
+            hso.insert("additionalContext".to_string(), Value::String(ctx));
+        }
+        Value::Object([("hookSpecificOutput".to_string(), Value::Object(hso))].into_iter().collect())
+            .to_string()
+    }
+
+    /// Serialize response according to selected host protocol (`Agy`, `Claude`, or `Codex`).
     pub fn to_json_for_host(&self, host: HostKind, event_name: &str) -> String {
         match host {
             HostKind::Agy => self.to_json_string(),
             HostKind::Claude => self.to_claude_json(event_name),
+            HostKind::Codex => self.to_codex_json(event_name),
         }
     }
+}
+
+fn sanitize_updated_input(ov: &Value) -> Value {
+    let mut updated = ov.clone();
+    if let Some(map) = updated.as_object_mut() {
+        if let Some(cmd_line) = map.remove("CommandLine") {
+            if let Some(cmd_str) = cmd_line.as_str() {
+                map.entry("command".to_string())
+                    .or_insert_with(|| Value::String(cmd_str.to_string()));
+            }
+        }
+    }
+    updated
 }
 
 /// Decode `file:///` workspace URIs into local filesystem paths cleanly.
@@ -1056,7 +1136,7 @@ mod tests {
             hso["additionalContext"],
             "[TDQ:CONSULT | lens=security:appsec]"
         );
-        assert_eq!(hso["updatedInput"]["CommandLine"], "rtk git diff");
+        assert_eq!(hso["updatedInput"].get("CommandLine"), None);
         assert_eq!(hso["updatedInput"]["command"], "rtk git diff");
 
         let with_reason = HookDecision::inject("[TDQ:NEXT] r", None)
@@ -1123,5 +1203,37 @@ mod tests {
         let dec = HookDecision::allow_inject("   ");
         assert_eq!(dec.to_claude_json("PreToolUse"), "{}");
         assert_eq!(dec.to_claude_json("Stop"), "{}");
+    }
+
+    #[test]
+    fn test_to_codex_json_enforces_strict_draft07_wire_contracts() {
+        assert_eq!(HostKind::from_arg("codex"), HostKind::Codex);
+
+        let ss = HookDecision::allow_inject("[TDQ:CONSULT|lens=code-build]");
+        let ss_json: Value = serde_json::from_str(&ss.to_json_for_host(HostKind::Codex, "SessionStart")).unwrap();
+        assert_eq!(ss_json["continue"], true);
+        assert_eq!(ss_json["hookSpecificOutput"]["hookEventName"], "SessionStart");
+        assert_eq!(ss_json["hookSpecificOutput"]["additionalContext"], "[TDQ:CONSULT|lens=code-build]");
+        assert_eq!(HookDecision::allow().to_codex_json("SessionStart"), "{}");
+
+        let inj = HookDecision::allow_inject("[TDQ:GON] note");
+        let inj_json: Value = serde_json::from_str(&inj.to_codex_json("PreToolUse")).unwrap();
+        assert_eq!(inj_json["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+        assert!(inj_json["hookSpecificOutput"].get("permissionDecision").is_none());
+        assert_eq!(inj_json["hookSpecificOutput"]["additionalContext"], "[TDQ:GON] note");
+
+        let rw = HookDecision::allow_inject("[TDQ:NEXT] ok")
+            .with_overwrite(serde_json::json!({ "CommandLine": "rtk git status" }));
+        let rw_json: Value = serde_json::from_str(&rw.to_codex_json("PreToolUse")).unwrap();
+        assert_eq!(rw_json["hookSpecificOutput"]["permissionDecision"], "allow");
+        assert_eq!(rw_json["hookSpecificOutput"]["updatedInput"]["command"], "rtk git status");
+        assert!(rw_json["hookSpecificOutput"]["updatedInput"].get("CommandLine").is_none());
+
+        let dn: Value = serde_json::from_str(&HookDecision::deny("Blocked").to_codex_json("PreToolUse")).unwrap();
+        assert_eq!(dn["hookSpecificOutput"]["permissionDecision"], "deny");
+        let sb: Value = serde_json::from_str(&HookDecision::continue_run("   ").to_codex_json("Stop")).unwrap();
+        assert_eq!(sb["decision"], "block");
+        assert!(!sb["reason"].as_str().unwrap().trim().is_empty());
+        assert_eq!(HookDecision::allow().to_codex_json("SubagentStop"), "{}");
     }
 }

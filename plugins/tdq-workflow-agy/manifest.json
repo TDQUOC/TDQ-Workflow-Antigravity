@@ -1,6 +1,6 @@
 {
   "name": "tdq-workflow-agy",
-  "version": "2.10.0",
+  "version": "2.11.0",
   "host": "antigravity",
   "upstream_commit": "9b3186d7",
   "scripts": [
@@ -30,6 +30,7 @@
     "tdq_eval_contract.py",
     "tdq_finish.py",
     "tdq_graphify.py",
+    "tdq_hook_exec.mjs",
     "tdq_lease.py",
     "tdq_lsp.py",
     "tdq_mcp_launcher.mjs",
@@ -41,6 +42,7 @@
     "tdq_rust_cli.py",
     "tdq_sandbox.py",
     "tdq_setup.py",
+    "tdq_setup_hosts.py",
     "tdq_setup_probe.mjs",
     "tdq_setup_state.py",
     "tdq_simulate_verify.py",
