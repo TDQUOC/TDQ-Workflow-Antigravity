@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import tempfile
 from collections.abc import Iterable
@@ -75,6 +76,369 @@ def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
     _atomic_write_text(path, payload)
 
 
+def _resolve_user_home(home: str | Path | None = None) -> Path:
+    """Resolve user home from explicit arg, HOME, USERPROFILE, or Path.home."""
+    if home is not None and str(home).strip():
+        return Path(str(home)).expanduser()
+    env_home = os.environ.get("HOME", "").strip() or os.environ.get("USERPROFILE", "").strip()
+    return Path(env_home).expanduser() if env_home else Path.home()
+
+
+def _detect_host_from_env(explicit: str) -> str | None:
+    """Resolve host from explicit arg or environment variables, else None."""
+    if explicit in ("antigravity", "agy", "claude", "codex"):
+        return "antigravity" if explicit == "agy" else explicit
+    env_host = os.environ.get("TDQ_HOST", "").strip().lower()
+    if env_host in ("antigravity", "agy", "claude", "codex"):
+        return "antigravity" if env_host == "agy" else env_host
+    if os.environ.get("CLAUDE_PLUGIN_ROOT", "").strip():
+        return "claude"
+    if os.environ.get("CODEX_PLUGIN_ROOT", "").strip() or os.environ.get("CODEX_HOME", "").strip():
+        return "codex"
+    return None
+
+
+def _detect_host_from_home(base: Path) -> str:
+    """Infer host from user home directory layout."""
+    if (base / ".gemini" / "config").is_dir() or (base / ".gemini" / "antigravity").is_dir():
+        return "antigravity"
+    if (base / ".codex" / "config.toml").is_file():
+        return "codex"
+    if (base / ".claude.json").is_file() or (base / ".claude").is_dir():
+        return "claude"
+    return "antigravity"
+
+
+def normalize_host(host: str | None = None, home: str | Path | None = None) -> str:
+    """Resolve host (`antigravity`, `claude`, or `codex`) from flag, env, or home."""
+    explicit = str(host or "").strip().lower()
+    from_env = _detect_host_from_env(explicit)
+    if from_env is not None:
+        return from_env
+    return _detect_host_from_home(_resolve_user_home(home))
+
+
+def codex_config_toml_path(home: str | Path | None = None) -> Path:
+    """Resolve Codex config.toml path respecting explicit home or CODEX_HOME."""
+    if home is None:
+        codex_home = os.environ.get("CODEX_HOME", "").strip()
+        if codex_home:
+            return Path(codex_home).expanduser() / "config.toml"
+    return _resolve_user_home(home) / ".codex" / "config.toml"
+
+
+def _advance_quote_state(ch: str, quote: str, escaped: bool) -> tuple[str, bool, bool]:
+    """Step single-char TOML quote state -> `(new_quote, new_escaped, inside_quote)`."""
+    if not quote:
+        return (ch, False, False) if ch in ('"', "'") else ("", False, False)
+    if quote == '"' and escaped:
+        return quote, False, True
+    if quote == '"' and ch == "\\":
+        return quote, True, True
+    if ch == quote:
+        return "", False, True
+    return quote, False, True
+
+
+def _strip_toml_comment(line: str) -> str:
+    """Strip inline `#` comment outside single or double TOML quotes."""
+    quote, escaped = "", False
+    for idx, ch in enumerate(line):
+        quote, escaped, inside = _advance_quote_state(ch, quote, escaped)
+        if not inside and not quote and ch == "#":
+            return line[:idx]
+    return line
+
+
+def _split_dotted_toml_keys(raw: str) -> list[str]:
+    """Split a TOML table path like `mcp_servers."tavily-primary".env` into key parts."""
+    parts: list[str] = []
+    buf: list[str] = []
+    quote, escaped = "", False
+    for ch in raw:
+        was_quoted = bool(quote)
+        quote, escaped, _ = _advance_quote_state(ch, quote, escaped)
+        opened_or_closed = was_quoted != bool(quote)
+        if not was_quoted and ch == ".":
+            parts.append("".join(buf).strip())
+            buf.clear()
+        elif not opened_or_closed:
+            buf.append(ch)
+    parts.append("".join(buf).strip())
+    return [p for p in parts if p]
+
+
+def _parse_toml_table_path(line: str) -> list[str] | None:
+    """Return dotted table path for `[section]` header lines, else None."""
+    cleaned = _strip_toml_comment(line).strip()
+    if not cleaned.startswith("[") or cleaned.startswith("[[") or not cleaned.endswith("]"):
+        return None
+    inner = cleaned[1:-1].strip()
+    return _split_dotted_toml_keys(inner) if inner else None
+
+
+def _bracket_delta(text: str) -> int:
+    """Count net `[` minus `]` depth change outside strings and comments."""
+    depth = 0
+    quote, escaped = "", False
+    for ch in _strip_toml_comment(text):
+        quote, escaped, inside = _advance_quote_state(ch, quote, escaped)
+        if not inside and not quote:
+            depth += (1 if ch == "[" else (-1 if ch == "]" else 0))
+    return depth
+
+
+def validate_toml_text(text: str) -> bool:
+    """Validate TOML syntax via stdlib tomllib (3.11+) or Python 3.9 structural check."""
+    if sys.version_info >= (3, 11):
+        import tomllib
+        try:
+            tomllib.loads(text)
+            return True
+        except ValueError:
+            return False
+    depth = 0
+    for line in text.splitlines():
+        stripped = _strip_toml_comment(line).strip()
+        if depth == 0 and stripped.startswith("[") and _parse_toml_table_path(line) is None and not stripped.startswith("[["):
+            return False
+        depth += _bracket_delta(line)
+        if depth < 0:
+            return False
+    return depth == 0
+
+
+def _split_toml_sections_raw(text: str) -> list[tuple[list[str], list[str]]]:
+    """Split TOML text into `(table_path_parts, lines)` preserving all lines/comments."""
+    sections: list[tuple[list[str], list[str]]] = [([], [])]
+    depth = 0
+    for line in text.splitlines():
+        if depth == 0:
+            header_parts = _parse_toml_table_path(line)
+            if header_parts is not None:
+                sections.append((header_parts, [line]))
+                continue
+        depth = max(0, depth + _bracket_delta(line))
+        sections[-1][1].append(line)
+    return sections
+
+
+def _unescape_toml_dq(raw: str) -> str:
+    """Unescape common double-quoted TOML escape sequences."""
+    escapes = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\"}
+    out: list[str] = []
+    idx = 0
+    while idx < len(raw):
+        if raw[idx] == "\\" and idx + 1 < len(raw) and raw[idx + 1] in escapes:
+            out.append(escapes[raw[idx + 1]])
+            idx += 2
+        else:
+            out.append(raw[idx])
+            idx += 1
+    return "".join(out)
+
+
+def _split_toml_array_items(inner: str) -> list[str]:
+    """Split top-level comma-separated TOML array items respecting strings."""
+    items: list[str] = []
+    buf: list[str] = []
+    quote, escaped = "", False
+    for ch in inner:
+        was_quoted = bool(quote)
+        quote, escaped, _ = _advance_quote_state(ch, quote, escaped)
+        if not was_quoted and ch == ",":
+            tok = "".join(buf).strip()
+            if tok:
+                items.append(tok)
+            buf.clear()
+        else:
+            buf.append(ch)
+    tail = "".join(buf).strip()
+    if tail:
+        items.append(tail)
+    return items
+
+
+def _parse_quoted_toml(val: str) -> str | None:
+    """Unwrap single- or double-quoted TOML string, else return None."""
+    if len(val) < 2:
+        return None
+    if val[0] == '"' and val[-1] == '"':
+        return _unescape_toml_dq(val[1:-1])
+    if val[0] == "'" and val[-1] == "'":
+        return val[1:-1]
+    return None
+
+
+def _parse_toml_value(raw_val: str) -> Any:
+    """Parse scalar or string array TOML value."""
+    val = _strip_toml_comment(raw_val).strip()
+    quoted = _parse_quoted_toml(val)
+    if quoted is not None:
+        return quoted
+    if val in ("true", "false"):
+        return val == "true"
+    if val.startswith("[") and val.endswith("]"):
+        return [_parse_toml_value(it) for it in _split_toml_array_items(val[1:-1])]
+    try:
+        return int(val)
+    except ValueError:
+        return val
+
+
+def _iter_toml_kv_spans(lines: list[str]) -> list[tuple[int, int, str, str]]:
+    """Return `[(start_idx, end_idx, key, raw_value_text)]` inside one TOML section."""
+    spans: list[tuple[int, int, str, str]] = []
+    idx = 0
+    while idx < len(lines):
+        cleaned = _strip_toml_comment(lines[idx]).strip()
+        if not cleaned or (idx == 0 and cleaned.startswith("[")):
+            idx += 1
+            continue
+        if "=" not in cleaned:
+            idx += 1
+            continue
+        raw_key, rhs = cleaned.split("=", 1)
+        key_parts = _split_dotted_toml_keys(raw_key.strip())
+        key = key_parts[0] if len(key_parts) == 1 else ".".join(key_parts)
+        end_idx = idx
+        depth = _bracket_delta(rhs)
+        chunks = [rhs.strip()]
+        while depth > 0 and end_idx + 1 < len(lines):
+            end_idx += 1
+            part = _strip_toml_comment(lines[end_idx]).strip()
+            chunks.append(part)
+            depth += _bracket_delta(part)
+        spans.append((idx, end_idx, key, " ".join(chunks)))
+        idx = end_idx + 1
+    return spans
+
+
+def parse_toml_mcp_servers(text: str) -> dict[str, dict[str, Any]]:
+    """Parse `[mcp_servers.<name>]` and `.env` tables from Codex config.toml."""
+    if sys.version_info >= (3, 11):
+        import tomllib
+        parsed = tomllib.loads(text)
+        raw = parsed.get("mcp_servers")
+        return {k: dict(v) for k, v in raw.items() if isinstance(v, dict)} if isinstance(raw, dict) else {}
+    servers: dict[str, dict[str, Any]] = {}
+    for parts, lines in _split_toml_sections_raw(text):
+        if len(parts) < 2 or parts[0] != "mcp_servers":
+            continue
+        entry = servers.setdefault(parts[1], {})
+        target = entry.setdefault("env", {}) if parts[2:3] == ["env"] else entry
+        for _, _, key, raw_val in _iter_toml_kv_spans(lines):
+            target[key] = _parse_toml_value(raw_val)
+    return servers
+
+
+def _format_toml_string(val: str) -> str:
+    """Serialize string as double-quoted TOML literal with proper backslash escaping."""
+    esc = (
+        str(val)
+        .replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+    )
+    return f'"{esc}"'
+
+
+def _format_toml_value(val: Any) -> str:
+    """Serialize string, bool, int, or list into inline TOML syntax."""
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    if isinstance(val, int):
+        return str(val)
+    if isinstance(val, list):
+        return "[" + ", ".join(_format_toml_string(str(x)) for x in val) + "]"
+    return _format_toml_string(str(val))
+
+
+def _format_toml_key(key: str) -> str:
+    """Format a TOML table/key component as bare key when safe, else quoted."""
+    return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else _format_toml_string(key)
+
+
+def _set_toml_section_kv(lines: list[str], key: str, value_toml: str) -> list[str]:
+    """Replace or insert `key = value_toml` inside one TOML section's line list."""
+    key_fmt = _format_toml_key(key)
+    for start, end, found_key, _ in _iter_toml_kv_spans(lines):
+        if found_key == key:
+            lines[start : end + 1] = [f"{key_fmt} = {value_toml}"]
+            return lines
+    insert_at = len(lines)
+    while insert_at > 1 and not lines[insert_at - 1].strip():
+        insert_at -= 1
+    lines.insert(insert_at, f"{key_fmt} = {value_toml}")
+    return lines
+
+
+def _delete_toml_section_kv(lines: list[str], key: str) -> list[str]:
+    """Delete `key` span from one TOML section's line list."""
+    for start, end, found_key, _ in reversed(_iter_toml_kv_spans(lines)):
+        if found_key == key:
+            del lines[start : end + 1]
+    return lines
+
+
+def _join_toml_sections(sections: list[tuple[list[str], list[str]]]) -> str:
+    """Reassemble TOML sections cleanly preserving comments and blank separation."""
+    chunks: list[str] = []
+    for parts, lines in sections:
+        body = "\n".join(lines).strip("\n")
+        if body or parts:
+            chunks.append(body)
+    return ("\n\n".join(chunks).rstrip() + "\n") if chunks else ""
+
+
+def upsert_toml_mcp_server(
+    raw_text: str,
+    server_name: str,
+    command: str,
+    args: list[str],
+    env_updates: dict[str, str] | None = None,
+    env_deletes: Iterable[str] = (),
+) -> str:
+    """Surgically update `[mcp_servers.<name>]` and optional `.env` in TOML text."""
+    sections = _split_toml_sections_raw(raw_text)
+    srv_path = ["mcp_servers", server_name]
+    srv_sec = next((lines for parts, lines in sections if parts == srv_path), None)
+    if srv_sec is None:
+        srv_sec = [f"[mcp_servers.{_format_toml_key(server_name)}]"]
+        sections.append((srv_path, srv_sec))
+    _set_toml_section_kv(srv_sec, "command", _format_toml_value(command))
+    _set_toml_section_kv(srv_sec, "args", _format_toml_value(list(args)))
+    _sync_toml_env_section(sections, server_name, env_updates, env_deletes)
+    return _join_toml_sections(sections)
+
+
+def _sync_toml_env_section(
+    sections: list[tuple[list[str], list[str]]],
+    server_name: str,
+    env_updates: dict[str, str] | None,
+    env_deletes: Iterable[str],
+) -> None:
+    """Update/remove keys in `[mcp_servers.<name>.env]`, pruning section when empty."""
+    env_path = ["mcp_servers", server_name, "env"]
+    idx = next((i for i, (parts, _) in enumerate(sections) if parts == env_path), None)
+    if idx is None:
+        if not env_updates:
+            return
+        env_lines = [f"[mcp_servers.{_format_toml_key(server_name)}.env]"]
+        sections.append((env_path, env_lines))
+        idx = len(sections) - 1
+    else:
+        env_lines = sections[idx][1]
+    for key in env_deletes:
+        _delete_toml_section_kv(env_lines, key)
+    for key, val in (env_updates or {}).items():
+        _set_toml_section_kv(env_lines, key, _format_toml_value(val))
+    if not _iter_toml_kv_spans(env_lines):
+        del sections[idx]
+
+
 def config_path(home: str | None = None) -> Path:
     """Resolve user-level Caveman config path (~/.tdq/caveman.json)."""
     if home is not None:
@@ -114,10 +478,19 @@ def migrate_legacy_backup(mcp_file: Path, home: str | None = None) -> Path | Non
 
 
 def restore_mcp_backup(mcp_file: Path, home: str | None = None) -> bool:
-    """Restore `mcp_config.json` from `~/.tdq/caveman-mcp-config.bak.json` or legacy `.bak`."""
+    """Restore JSON or TOML MCP config from `.tdq` backup or sibling `.bak`."""
     mcp_path = Path(mcp_file)
-    primary_bak = backup_path(home=home)
     legacy_bak = _legacy_backup_path(mcp_path)
+    if mcp_path.suffix.lower() == ".toml":
+        if not legacy_bak.is_file():
+            return False
+        raw = legacy_bak.read_text(encoding="utf-8")
+        if not validate_toml_text(raw):
+            raise TypeError(f"Expected valid TOML in backup {legacy_bak}")
+        _atomic_write_text(mcp_path, raw)
+        _log(f"restore_mcp_backup: {legacy_bak} -> {mcp_path}")
+        return True
+    primary_bak = backup_path(home=home)
     src_bak = primary_bak if primary_bak.is_file() else (legacy_bak if legacy_bak.is_file() else None)
     if src_bak is None:
         return False
@@ -397,15 +770,66 @@ def _apply_wrap_targets(
     return wrapped, unwrapped_legacy
 
 
-def wrap_mcp_config(
-    mcp_file: Path,
-    proxy_script: Path,
-    servers: Iterable[str] | None = None,
-    home: str | None = None,
+def _wrap_toml_mcp_config(
+    mcp_path: Path,
+    proxy_path: Path,
+    servers: Iterable[str] | None,
 ) -> list[str]:
-    """Idempotently wrap target MCP servers through Caveman proxy with user-dir backup."""
-    mcp_path = Path(mcp_file)
-    proxy_path = Path(proxy_script)
+    """Wrap Codex `[mcp_servers.*]` tables cleanly while creating sibling `.bak`."""
+    raw_text = mcp_path.read_text(encoding="utf-8")
+    if not validate_toml_text(raw_text):
+        raise ValueError(f"Invalid TOML in {mcp_path}")
+    servers_map = parse_toml_mcp_servers(raw_text)
+    if not servers_map:
+        return []
+    targets, legacy = _resolve_wrap_targets(servers)
+    wrapped, unwrapped_legacy = _apply_wrap_targets(
+        servers_map, targets, legacy, proxy_path, False, False
+    )
+    if not wrapped and not unwrapped_legacy:
+        _log(f"wrap_mcp_config: no changes needed for {mcp_path}")
+        return []
+    bak_file = _legacy_backup_path(mcp_path)
+    if not bak_file.exists():
+        _atomic_write_text(bak_file, raw_text)
+    updated = raw_text
+    for name in wrapped:
+        entry = servers_map[name]
+        updated = upsert_toml_mcp_server(
+            updated, name, str(entry["command"]), list(entry["args"]), env_updates=PROXY_ENV_VARS
+        )
+    for name in unwrapped_legacy:
+        entry = servers_map[name]
+        updated = upsert_toml_mcp_server(
+            updated, name, str(entry["command"]), list(entry["args"]), env_deletes=PROXY_ENV_VARS.keys()
+        )
+    _atomic_write_text(mcp_path, updated)
+    _log(f"wrap_mcp_config: wrapped={wrapped} in {mcp_path}")
+    return wrapped
+
+
+def _detect_json_wrap_mode(
+    mcp_path: Path,
+    proxy_path: Path,
+) -> tuple[bool, bool, Path | None]:
+    """Detect `(require_node, use_agy_launcher, user_gemini_launcher)` for a JSON MCP path."""
+    require_node = (
+        (mcp_path.parent / "plugin.json").is_file()
+        or (mcp_path.parent / ".claude-plugin" / "plugin.json").is_file()
+    )
+    use_agy = require_node and (mcp_path.parent / "scripts" / LAUNCHER_SCRIPT_NAME).is_file()
+    sib = proxy_path.with_name(LAUNCHER_SCRIPT_NAME)
+    user_gemini = sib if (not use_agy and _is_user_gemini_mcp(mcp_path) and sib.is_file()) else None
+    return require_node, use_agy, user_gemini
+
+
+def _wrap_json_mcp_config(
+    mcp_path: Path,
+    proxy_path: Path,
+    servers: Iterable[str] | None,
+    home: str | None,
+) -> list[str]:
+    """Wrap target MCP servers in JSON file with user-dir backup."""
     raw_text = mcp_path.read_text(encoding="utf-8")
     data = json.loads(raw_text)
     if not isinstance(data, dict):
@@ -414,24 +838,9 @@ def wrap_mcp_config(
     if not isinstance(servers_map, dict):
         return []
     targets, legacy = _resolve_wrap_targets(servers)
-    require_node = (mcp_path.parent / "plugin.json").is_file()
-    use_agy_launcher = (
-        require_node and (mcp_path.parent / "scripts" / LAUNCHER_SCRIPT_NAME).is_file()
-    )
-    sibling_launcher = proxy_path.with_name(LAUNCHER_SCRIPT_NAME)
-    user_gemini_launcher = (
-        sibling_launcher
-        if not use_agy_launcher and _is_user_gemini_mcp(mcp_path) and sibling_launcher.is_file()
-        else None
-    )
+    require_node, use_agy, user_gemini = _detect_json_wrap_mode(mcp_path, proxy_path)
     wrapped, unwrapped_legacy = _apply_wrap_targets(
-        servers_map,
-        targets,
-        legacy,
-        proxy_path,
-        require_node,
-        use_agy_launcher,
-        user_gemini_launcher=user_gemini_launcher,
+        servers_map, targets, legacy, proxy_path, require_node, use_agy, user_gemini_launcher=user_gemini
     )
     if not wrapped and not unwrapped_legacy:
         _log(f"wrap_mcp_config: no changes needed for {mcp_path}")
@@ -441,10 +850,22 @@ def wrap_mcp_config(
     if not bak_path.exists():
         _atomic_write_text(bak_path, raw_text)
     _atomic_write_json(mcp_path, data)
-    _log(
-        f"wrap_mcp_config: wrapped={wrapped} unwrapped_legacy={unwrapped_legacy} in {mcp_path}"
-    )
+    _log(f"wrap_mcp_config: wrapped={wrapped} unwrapped_legacy={unwrapped_legacy} in {mcp_path}")
     return wrapped
+
+
+def wrap_mcp_config(
+    mcp_file: Path,
+    proxy_script: Path,
+    servers: Iterable[str] | None = None,
+    home: str | None = None,
+) -> list[str]:
+    """Idempotently wrap target MCP servers in JSON or TOML with backup."""
+    mcp_path = Path(mcp_file)
+    proxy_path = Path(proxy_script)
+    if mcp_path.suffix.lower() == ".toml":
+        return _wrap_toml_mcp_config(mcp_path, proxy_path, servers)
+    return _wrap_json_mcp_config(mcp_path, proxy_path, servers, home)
 
 
 def _load_mcp_servers(mcp_path: Path) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -452,11 +873,41 @@ def _load_mcp_servers(mcp_path: Path) -> tuple[dict[str, Any] | None, dict[str, 
     if not mcp_path.is_file():
         return None, None
     try:
-        data = json.loads(mcp_path.read_text(encoding="utf-8"))
+        raw_text = mcp_path.read_text(encoding="utf-8")
+        if mcp_path.suffix.lower() == ".toml":
+            servers = parse_toml_mcp_servers(raw_text)
+            return {"mcpServers": servers}, servers
+        data = json.loads(raw_text)
     except (OSError, ValueError):
         return None, None
     servers = data.get("mcpServers") if isinstance(data, dict) else None
     return (data, servers) if isinstance(servers, dict) else (None, None)
+
+
+def _unwrap_toml_mcp_config(mcp_path: Path, servers: Iterable[str] | None) -> list[str]:
+    """Restore original command/args and remove proxy env keys in Codex config.toml."""
+    if not mcp_path.is_file():
+        return []
+    raw_text = mcp_path.read_text(encoding="utf-8")
+    if not validate_toml_text(raw_text):
+        return []
+    servers_map = parse_toml_mcp_servers(raw_text)
+    targets = list(servers_map.keys()) if servers is None else [str(s) for s in servers if str(s).strip()]
+    unwrapped = [
+        n for n in targets if isinstance(servers_map.get(n), dict) and _unwrap_server_entry(servers_map[n])
+    ]
+    if not unwrapped:
+        _log(f"unwrap_mcp_config: no wrapped servers in {mcp_path}")
+        return []
+    updated = raw_text
+    for name in unwrapped:
+        entry = servers_map[name]
+        updated = upsert_toml_mcp_server(
+            updated, name, str(entry["command"]), list(entry["args"]), env_deletes=PROXY_ENV_VARS.keys()
+        )
+    _atomic_write_text(mcp_path, updated)
+    _log(f"unwrap_mcp_config: unwrapped {unwrapped} in {mcp_path}")
+    return unwrapped
 
 
 def unwrap_mcp_config(
@@ -464,6 +915,8 @@ def unwrap_mcp_config(
 ) -> list[str]:
     """Restore original command/args on wrapped MCP servers."""
     mcp_path = Path(mcp_file)
+    if mcp_path.suffix.lower() == ".toml":
+        return _unwrap_toml_mcp_config(mcp_path, servers)
     data, servers_map = _load_mcp_servers(mcp_path)
     if data is None or servers_map is None:
         return []
@@ -515,23 +968,52 @@ def _inspect_mcp_file(mcp_file: Path) -> tuple[list[str], list[str]]:
     return present, wrapped
 
 
+def _host_mcp_targets(
+    root: Path,
+    host: str,
+    home: str | None = None,
+    project_dir: str | Path | None = None,
+    plugin_root_explicit: bool = False,
+) -> list[Path]:
+    """Resolve ordered MCP config files for probe/CLI mutations on one host."""
+    if plugin_root_explicit:
+        return [root / "mcp_config.json"]
+    base = _resolve_user_home(home)
+    if host == "claude":
+        targets = [base / ".claude.json"]
+        if project_dir is not None and (Path(project_dir) / ".mcp.json").is_file():
+            targets.append(Path(project_dir) / ".mcp.json")
+        return targets
+    if host == "codex":
+        return [codex_config_toml_path(home=home)]
+    cands = [
+        base / ".gemini" / "config" / "mcp_config.json",
+        base / ".gemini" / "config" / "plugins" / "tdq-workflow-agy" / "mcp_config.json",
+        root / "mcp_config.json",
+    ]
+    existing = [p for p in cands if p.is_file()]
+    return existing or [cands[-1]]
+
+
 def probe_caveman(
     plugin_root: Path | None = None,
     home: str | None = None,
+    host: str | None = None,
+    project_dir: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Inspect user Caveman config, proxy script, and plugin mcp_config.json."""
-    root = (
-        Path(plugin_root)
-        if plugin_root is not None
-        else Path(__file__).resolve().parent.parent
-    )
+    """Inspect user Caveman config, proxy script, and host MCP config(s)."""
+    root = Path(plugin_root) if plugin_root is not None else Path(__file__).resolve().parent.parent
+    resolved_host = normalize_host(host, home=home)
     cfg = load_config(home=home)
     cfg_file = config_path(home=home)
     proxy_path = root / "scripts" / PROXY_SCRIPT_NAME
     launcher_path = root / "scripts" / LAUNCHER_SCRIPT_NAME
-    mcp_file = root / "mcp_config.json"
-    present, mcp_wrapped, wrapper_mode = _inspect_mcp_file_details(mcp_file)
+    targets = _host_mcp_targets(root, resolved_host, home, project_dir, plugin_root is not None)
+    mcp_file = targets[0]
+    present, mcp_wrapped, modes = _collect_multi_mcp_details(targets)
+    mode = next(iter(modes)) if len(modes) == 1 else ("mixed" if modes else "none")
     return {
+        "host": resolved_host,
         "enabled": bool(cfg["enabled"]),
         "prompt_muted": bool(cfg["prompt_muted"]),
         "wrapped_servers": list(cfg["wrapped_servers"]),
@@ -546,28 +1028,65 @@ def probe_caveman(
         "mcp_config_exists": mcp_file.is_file(),
         "mcp_present_servers": present,
         "mcp_wrapped_servers": mcp_wrapped,
-        "mcp_wrapper_mode": wrapper_mode,
+        "mcp_wrapper_mode": mode,
         "active": bool(cfg["enabled"]) and bool(mcp_wrapped),
     }
 
 
+def _collect_multi_mcp_details(targets: list[Path]) -> tuple[list[str], list[str], set[str]]:
+    """Aggregate present servers, wrapped servers, and modes across MCP files."""
+    present: list[str] = []
+    wrapped: list[str] = []
+    modes: set[str] = set()
+    for target in targets:
+        p, w, mode = _inspect_mcp_file_details(target)
+        for item in p:
+            if item not in present:
+                present.append(item)
+        for item in w:
+            if item not in wrapped:
+                wrapped.append(item)
+        if mode != "none":
+            modes.add(mode)
+    return present, wrapped, modes
+
+
+def _run_cli_unwrap(args: argparse.Namespace, resolved_host: str, targets: list[Path]) -> dict[str, Any]:
+    """Handle `--unwrap` mutation across existing host targets."""
+    unwrapped: list[str] = []
+    for target in targets:
+        if target.is_file():
+            unwrapped.extend(unwrap_mcp_config(target, servers=args.servers))
+    if args.approve and not args.servers:
+        disable_caveman(home=args.home)
+    return {"host": resolved_host, "action": "unwrap", "mcp_config": str(targets[0]), "unwrapped": unwrapped}
+
+
 def _run_cli_mutation(args: argparse.Namespace, root: Path) -> dict[str, Any]:
-    """Execute `--wrap`, `--sync`, or `--unwrap` against target mcp_config.json."""
-    mcp_file = Path(args.mcp_config) if args.mcp_config else (root / "mcp_config.json")
-    proxy_script = root / "scripts" / PROXY_SCRIPT_NAME
+    """Execute `--wrap`, `--sync`, or `--unwrap` against host MCP configs."""
+    resolved_host = normalize_host(args.host, home=args.home)
+    targets = (
+        [Path(args.mcp_config)]
+        if args.mcp_config
+        else _host_mcp_targets(root, resolved_host, args.home, args.project_dir, args.plugin_root is not None)
+    )
     if args.unwrap:
-        unwrapped = unwrap_mcp_config(mcp_file, servers=args.servers)
-        if args.approve and not args.servers:
-            disable_caveman(home=args.home)
-        return {"action": "unwrap", "mcp_config": str(mcp_file), "unwrapped": unwrapped}
-    wrapped = wrap_mcp_config(mcp_file, proxy_script, servers=args.servers)
-    _, active_wrapped, mode = _inspect_mcp_file_details(mcp_file)
-    cfg = load_config(home=args.home)
-    if args.approve or cfg.get("enabled"):
+        return _run_cli_unwrap(args, resolved_host, targets)
+    proxy_script = root / "scripts" / PROXY_SCRIPT_NAME
+    wrapped = [
+        srv
+        for target in targets
+        if target.is_file()
+        for srv in wrap_mcp_config(target, proxy_script, servers=args.servers, home=args.home)
+    ]
+    _, active_wrapped, modes = _collect_multi_mcp_details(targets)
+    mode = next(iter(modes)) if len(modes) == 1 else ("mixed" if modes else "none")
+    if args.approve or load_config(home=args.home).get("enabled"):
         enable_caveman(approve=True, wrapped_servers=active_wrapped, home=args.home)
     return {
+        "host": resolved_host,
         "action": "sync" if args.sync else "wrap",
-        "mcp_config": str(mcp_file),
+        "mcp_config": str(targets[0]),
         "wrapped": wrapped,
         "mcp_wrapped_servers": active_wrapped,
         "mcp_wrapper_mode": mode,
@@ -579,8 +1098,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Inspect or update user-level Caveman configuration and MCP wrappers."
     )
+    parser.add_argument("--host", default="auto")
     parser.add_argument("--plugin-root", type=Path, default=None)
     parser.add_argument("--mcp-config", type=Path, default=None)
+    parser.add_argument("--project-dir", type=Path, default=None)
     parser.add_argument("--home", default=None)
     parser.add_argument("--wrap", action="store_true")
     parser.add_argument("--unwrap", action="store_true")
@@ -589,20 +1110,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--approve", action="store_true")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
-    root = (
-        Path(args.plugin_root)
-        if args.plugin_root is not None
-        else Path(__file__).resolve().parent.parent
-    )
+    root = Path(args.plugin_root) if args.plugin_root is not None else Path(__file__).resolve().parent.parent
     if args.wrap or args.unwrap or args.sync:
         payload = _run_cli_mutation(args, root)
         _log(f"{payload['action']}: mcp={payload['mcp_config']}")
     else:
-        payload = probe_caveman(plugin_root=args.plugin_root, home=args.home)
-        _log(
-            f"probe: enabled={payload['enabled']} "
-            f"wrapped={len(payload['mcp_wrapped_servers'])}"
+        payload = probe_caveman(
+            plugin_root=args.plugin_root, home=args.home, host=args.host, project_dir=args.project_dir
         )
+        _log(f"probe: enabled={payload['enabled']} wrapped={len(payload['mcp_wrapped_servers'])}")
     if not args.quiet:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
     return 0

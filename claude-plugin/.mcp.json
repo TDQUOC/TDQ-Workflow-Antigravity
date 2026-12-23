@@ -1,0 +1,30 @@
+{
+  "mcpServers": {
+    "lsp": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_mcp_launcher.mjs",
+        "lsp"
+      ]
+    },
+    "chrome-devtools": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_mcp_launcher.mjs",
+        "npx",
+        "-y",
+        "chrome-devtools-mcp@latest",
+        "--userDataDir=${CLAUDE_PLUGIN_DATA}/chrome-devtools-profile"
+      ]
+    },
+    "tavily-primary": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/tdq_mcp_launcher.mjs",
+        "npx",
+        "-y",
+        "tavily-mcp@latest"
+      ]
+    }
+  }
+}

@@ -277,6 +277,8 @@ fn is_graphify_excluded_rel(rel: &Path) -> bool {
                     | "target"
                     | ".tdq-worktrees"
                     | "plugins"
+                    | "claude-plugin"
+                    | "codex-plugin"
             )
         )
     })
@@ -699,6 +701,11 @@ mod tests {
             dispatch_cli(&["--expect-version".into(), minor_prefix, "graphify".into(), "status".into(), "--project".into(), tmp_str], &tmp),
             0
         );
+
+        assert!(is_graphify_excluded_rel(Path::new("plugins/tdq-workflow-agy/scripts/a.py")));
+        assert!(is_graphify_excluded_rel(Path::new("claude-plugin/scripts/a.py")));
+        assert!(is_graphify_excluded_rel(Path::new("codex-plugin/scripts/a.py")));
+        assert!(!is_graphify_excluded_rel(Path::new("scripts/a.py")));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

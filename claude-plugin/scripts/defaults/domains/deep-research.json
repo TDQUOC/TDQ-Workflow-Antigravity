@@ -1,0 +1,80 @@
+{
+  "schema_version": 2,
+  "domain_id": "deep-research",
+  "aliases": ["research-rca", "research", "rca"],
+  "title": "Deep Multi-Source Research and Root Cause Analysis",
+  "persona_title": "Principal Research & Root-Cause Lead",
+  "default_work_kind": "investigate",
+  "allow_downgrade": false,
+  "escalate_on_code_edit": true,
+  "preferred_lane": "full",
+  "default_muc_qc": "ultra",
+  "priority": 0,
+  "preferred_skills": ["tdq-deep", "tdq-spec", "tdq-qc-report"],
+  "keywords_en": [
+    "investigate",
+    "audit",
+    "rca",
+    "root cause",
+    "analyze",
+    "benchmark",
+    "deep research",
+    "triangulation",
+    "literature review",
+    "comparative study",
+    "citation",
+    "evidence"
+  ],
+  "keywords_vi_ascii": [
+    "phan tich",
+    "khao sat",
+    "tim nguyen nhan",
+    "phan tich nguyen nhan",
+    "phan tich nguyen nhan loi",
+    "danh gia",
+    "danh gia kien truc",
+    "lo trinh",
+    "nghien cuu",
+    "doi chieu",
+    "so sanh",
+    "kiem chung nguon"
+  ],
+  "mandate": "Protect epistemic accuracy and primary-source verification; challenge single-source folklore, recency or survivorship bias, and unsupported causal leaps.",
+  "methodology": [
+    "Hypothesis and Research Matrix Framing",
+    "Multi-Route Primary Collection (Code/Logs and External Docs)",
+    "Source Credibility Tiering (Primary >= Secondary)",
+    "Cross-Source Triangulation (>= 2 Independent Origins)",
+    "Contradiction Resolution and Evidence-Tagged Synthesis"
+  ],
+  "diagnostic_probes": [
+    "What concrete technical or business decision depends on this finding?",
+    "What time horizon or version cutoff separates current truth from legacy claims?",
+    "Which claims are falsifiable facts versus opinions or benchmarks?",
+    "What evidence would disprove the leading hypothesis?"
+  ],
+  "anti_shortcuts": [
+    "Never state an unverified fact without [Verified], [Inferred], or [Disputed] tagging and source provenance",
+    "Never suppress conflicting evidence; emit an explicit Contradiction Table",
+    "Never rely on a single secondary summary when primary sources exist",
+    "Never edit product source files without escalate-to-build"
+  ],
+  "deliverable_shape": {
+    "primary_artifacts": ["sources.jsonl", "research.md", "report.html"],
+    "hologram_surface": "archify-drilldown",
+    "required_sections": ["Research Matrix", "Source Triangulation", "Contradiction Register", "Verified Conclusions"]
+  },
+  "qc_profile": {
+    "code": "QC-RES",
+    "require_r20_crudl": false,
+    "checks": ["triangulation_ge_2_origins", "epistemic_tags_present", "contradiction_table_present", "zero_broken_links"]
+  },
+  "artifact_exec_policy": {
+    "writable_dirs": ["docs/tdq/artifacts/<slug>/", "docs/tdq/reports/", "docs/tdq/research/"],
+    "allowed_extensions": [".md", ".json", ".jsonl", ".txt", ".html", ".svg"],
+    "allow_inline_brain_html": true,
+    "allow_shell_exec_in_artifacts": false,
+    "allow_source_edits_without_escalate": false,
+    "blocked_shell_patterns": ["rm -rf", "curl|sh"]
+  }
+}

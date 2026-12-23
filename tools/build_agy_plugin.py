@@ -672,10 +672,13 @@ def _verify_staged_bundle(stage: Path) -> tuple[int, int, int, int, int]:
     return py_count, mjs_count, md_count, ref_count, dom_count
 
 
-def _apply_stage_transforms(upstream: Path, stage: Path) -> None:
-    """Apply CLI patches, manifests, legacy M01-M20 transforms, launchers, and token lock."""
-    cli_fixes_a.apply_all(stage / "scripts")
-    cli_fixes_b.apply_all(stage / "scripts")
+def _apply_stage_transforms(
+    upstream: Path, stage: Path, legacy_upstream: bool = False
+) -> None:
+    """Apply manifests, optional legacy CLI/M01-M20 transforms, launchers, and token lock."""
+    if legacy_upstream:
+        cli_fixes_a.apply_all(stage / "scripts")
+        cli_fixes_b.apply_all(stage / "scripts")
     agy_manifests.generate_plugin_json(stage)
     agy_manifests.generate_logo_svg(stage)
     agy_manifests.generate_hooks_json(stage)
@@ -700,6 +703,7 @@ def build(
     upstream: Path = DEFAULT_UPSTREAM,
     output: Path = PLUGIN_OUT,
     allow_host_only_skew: bool = False,
+    legacy_upstream: bool = False,
 ) -> dict:
     """Compile the full standalone Antigravity native plugin and return verification stats."""
     if not (upstream / "scripts").is_dir() or not (upstream / "skills").is_dir():
@@ -710,7 +714,7 @@ def build(
     with tempfile.TemporaryDirectory() as tmpdir:
         stage = Path(tmpdir)
         copied = _copy_upstream_assets(upstream, stage)
-        _apply_stage_transforms(upstream, stage)
+        _apply_stage_transforms(upstream, stage, legacy_upstream=legacy_upstream)
         _stage_rust_binaries(
             upstream, stage / "bin", output / "bin", allow_host_only_skew=allow_host_only_skew
         )
@@ -797,12 +801,22 @@ def main(argv=None) -> int:
         action="store_true",
         help="Warn and allow missing/unprobed cross-OS binaries in local dev builds while still verifying host binary --version.",
     )
+    ap.add_argument(
+        "--legacy-upstream",
+        action="store_true",
+        help="Run legacy cli_fixes_a/b upstream script transforms (disabled by default on modern SSOT builds).",
+    )
     args = ap.parse_args(argv)
     try:
         stats = (
             verify_release_bundle(upstream=args.upstream, output=args.output)
             if args.verify
-            else build(upstream=args.upstream, output=args.output, allow_host_only_skew=args.allow_host_only_skew)
+            else build(
+                upstream=args.upstream,
+                output=args.output,
+                allow_host_only_skew=args.allow_host_only_skew,
+                legacy_upstream=args.legacy_upstream,
+            )
         )
     except (OSError, RuntimeError, FileNotFoundError) as exc:
         _log(f"ERROR: {exc}")

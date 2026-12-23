@@ -127,6 +127,39 @@ pub(super) fn load_mcp_policy_merged(workspace_root: &Path) -> (Value, bool) {
     }
 }
 
+fn strip_claude_plugin_server_prefix<'a>(raw_srv: &'a str, policy: &Value) -> &'a str {
+    let Some(after_plugin) = raw_srv.strip_prefix("plugin_") else {
+        return raw_srv;
+    };
+    let mut trusted = json_lower_list(policy, "trusted_servers");
+    let raw_low = raw_srv.to_ascii_lowercase();
+    if trusted.iter().any(|s| s == &raw_low) {
+        return raw_srv;
+    }
+    for base in ["lsp", "chrome-devtools", "tavily-primary", "tdq-lsp", "context7", "playwright", "graphify"] {
+        if !trusted.iter().any(|t| t == base) {
+            trusted.push(base.to_string());
+        }
+    }
+    trusted.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    let after_low = after_plugin.to_ascii_lowercase();
+    for srv in &trusted {
+        let suffix = format!("_{}", srv);
+        if after_low.ends_with(&suffix) {
+            let cut = after_plugin.len() - srv.len();
+            if after_plugin.is_char_boundary(cut) {
+                return &after_plugin[cut..];
+            }
+        }
+    }
+    if let Some((_, server_part)) = after_plugin.split_once('_') {
+        if !server_part.is_empty() {
+            return server_part;
+        }
+    }
+    raw_srv
+}
+
 pub(super) fn extract_mcp_server_and_tool(norm: &NormalizedToolCall, policy: &Value) -> (String, String) {
     let srv_raw = norm
         .server_name
@@ -134,11 +167,11 @@ pub(super) fn extract_mcp_server_and_tool(norm: &NormalizedToolCall, policy: &Va
         .map(str::trim)
         .filter(|s| !s.is_empty() && *s != "_");
     if let Some(srv) = srv_raw {
-        return (srv.to_string(), norm.tool_name.clone());
+        return (strip_claude_plugin_server_prefix(srv, policy).to_string(), norm.tool_name.clone());
     }
     if let Some(rest) = norm.tool_name.strip_prefix("mcp__") {
         if let Some((srv, tool)) = rest.split_once("__") {
-            return (srv.to_string(), tool.to_string());
+            return (strip_claude_plugin_server_prefix(srv, policy).to_string(), tool.to_string());
         }
     }
     if let Some(rest) = norm.tool_name.strip_prefix("mcp_") {

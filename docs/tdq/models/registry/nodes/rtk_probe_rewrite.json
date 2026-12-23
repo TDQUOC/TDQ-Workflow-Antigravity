@@ -7,11 +7,11 @@
   "evidence_kind": "working-tree",
   "fingerprint": {
     "symbol_ref": "scripts/rtk_integration.py:probe_rtk",
-    "ast_symbol_sha256": "d230e39f97903f4b98480db143ab5321cc3d4758cfe8c284eaf73e3863b5da6e",
+    "ast_symbol_sha256": "f7be8ad4695759e212b5abaa6d081f33db6ff34d2c28f3dc51c8ae52a0a9a556",
     "span_binding": {
       "path": "scripts/rtk_integration.py",
-      "line": 267,
-      "end_line": 310
+      "line": 306,
+      "end_line": 323
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "scripts/rtk_integration.py",
-      "line": 267,
-      "end_line": 310
+      "line": 306,
+      "end_line": 323
     }
   ],
   "reused_by": [

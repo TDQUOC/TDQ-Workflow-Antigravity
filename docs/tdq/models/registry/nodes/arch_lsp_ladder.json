@@ -10,8 +10,8 @@
     "ast_symbol_sha256": "d0ffcb15c1ab4350246989e1022723452ac78cda62c24626df9b11b6500dfcea",
     "span_binding": {
       "path": "scripts/tdq_lsp.py",
-      "line": 302,
-      "end_line": 316
+      "line": 310,
+      "end_line": 324
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -40,8 +40,8 @@
   "sources": [
     {
       "path": "scripts/tdq_lsp.py",
-      "line": 302,
-      "end_line": 316
+      "line": 310,
+      "end_line": 324
     },
     {
       "path": "scripts/lsp_module.py",

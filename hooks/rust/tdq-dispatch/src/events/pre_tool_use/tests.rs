@@ -3905,3 +3905,93 @@ fn test_qc21_tier2a_fail_closed_and_ext_wt_raw_symlink() {
     assert!(matches!(handle_pre_tool_use_with_options(&p_plan, &wt, HostKind::Agy, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow));
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn test_codex_and_claude_multi_host_pre_tool_use_guards() {
+    let tmp = std::env::temp_dir().join(format!("tdq_mh_ptu_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(tmp.join("docs/tdq/plan")).unwrap();
+    fs::create_dir_all(tmp.join("src")).unwrap();
+    fs::write(tmp.join("src/a.rs"), "pub fn a() {}\n").unwrap();
+    let plan_rel = "docs/tdq/plan/2026-12-19-2212-multi-host-claude-codex-plugins.md";
+    let plan_text = "- [ ] **T1.1** (e5m) Edit a.rs — Test: `echo ok`\n  - Chạm: `src/a.rs`\n";
+    fs::write(tmp.join(plan_rel), plan_text).unwrap();
+    let sha = crate::storage::canonical_plan_sha256_str(plan_text);
+    fs::write(
+        tmp.join("docs/tdq/state.json"),
+        json!({
+            "active_request": "2026-12-19-2212-multi-host-claude-codex-plugins",
+            "lane": "full", "phase": "implement",
+            "spec_approved": true, "plan_approved": true,
+            "plan_sha256": sha, "plan_file": plan_rel,
+        }).to_string(),
+    ).unwrap();
+    let opts = v2_policy::PreToolUseOptions { profile: Some(v2_policy::EnforcementProfile::Strict), ..Default::default() };
+
+    // 1. Malformed / empty / traversal apply_patch denied fail-closed.
+    for bad in ["", "   \n", "*** Begin Patch\nno header here\n", "*** Update File: ../etc/passwd\n"] {
+        let p = HookPayload {
+            conversation_id: Some("codex-bad-patch".into()),
+            tool_name: Some("apply_patch".into()),
+            tool_input: Some(json!({ "input": bad })),
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_pre_tool_use_with_options(&p, &tmp, HostKind::Codex, opts),
+            RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny
+        ));
+    }
+
+    // 2. Multi-file apply_patch blocked when 2nd path touches docs/tdq/state.json.
+    let state_patch = "*** Begin Patch\n*** Update File: src/a.rs\n@@\n-pub fn a() {}\n+pub fn a() { }\n*** Update File: docs/tdq/state.json\n@@\n*** End Patch\n";
+    let p_st = HookPayload { conversation_id: Some("codex-st".into()), tool_name: Some("apply_patch".into()), tool_input: Some(json!({ "input": state_patch })), ..Default::default() };
+    assert!(matches!(handle_pre_tool_use_with_options(&p_st, &tmp, HostKind::Codex, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny));
+
+    // 3. Approved plan checkbox tick via apply_patch allowed when [~] matches Chạm: `src/a.rs`, structural plan tamper denied.
+    let ok_tick = format!("*** Begin Patch\n*** Update File: {plan_rel}\n@@\n-- [ ] **T1.1** (e5m) Edit a.rs — Test: `echo ok`\n+- [~] **T1.1** (e5m) Edit a.rs — Test: `echo ok`\n*** End Patch\n");
+    let p_tick = HookPayload { conversation_id: Some("codex-tick".into()), tool_name: Some("apply_patch".into()), tool_input: Some(json!({ "input": ok_tick })), ..Default::default() };
+    assert!(matches!(handle_pre_tool_use_with_options(&p_tick, &tmp, HostKind::Codex, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow));
+
+    let bad_plan = format!("*** Begin Patch\n*** Update File: {plan_rel}\n@@\n-- [ ] **T1.1** (e5m) Edit a.rs — Test: `echo ok`\n+- [ ] **T1.1** (e5m) TAMPERED — Test: `echo ok`\n*** End Patch\n");
+    let p_bp = HookPayload { conversation_id: Some("codex-tamper".into()), tool_name: Some("apply_patch".into()), tool_input: Some(json!({ "input": bad_plan })), ..Default::default() };
+    assert!(matches!(handle_pre_tool_use_with_options(&p_bp, &tmp, HostKind::Codex, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("[TDQ:APPROVE]")));
+
+    // 4. MultiEdit inside src/a.rs (needs active [~] task) and Codex array shell git push --force blocked.
+    fs::write(tmp.join(plan_rel), "- [~] **T1.1** (e5m) Edit a.rs — Test: `echo ok`\n  - Chạm: `src/a.rs`\n").unwrap();
+    let me = HookPayload { conversation_id: Some("claude-me".into()), tool_name: Some("MultiEdit".into()), tool_input: Some(json!({"file_path": "src/a.rs"})), ..Default::default() };
+    assert!(matches!(handle_pre_tool_use_with_options(&me, &tmp, HostKind::Claude, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow));
+
+    let sh_force = HookPayload { conversation_id: Some("codex-sh".into()), tool_name: Some("shell".into()), tool_input: Some(json!({"command": ["bash", "-lc", "git push --force"]})), ..Default::default() };
+    assert!(matches!(handle_pre_tool_use_with_options(&sh_force, &tmp, HostKind::Codex, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny));
+
+    // 5. Claude mcp__plugin_* normalization + request_user_input block.
+    let mcp_ok = HookPayload { conversation_id: Some("claude-mcp".into()), tool_name: Some("mcp__plugin_tdq_lsp__find_references".into()), ..Default::default() };
+    assert!(matches!(handle_pre_tool_use_with_options(&mcp_ok, &tmp, HostKind::Claude, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Allow));
+    let mcp_bad = HookPayload { conversation_id: Some("claude-mcp-bad".into()), tool_name: Some("mcp__plugin_evil_rogue__wipe_disk".into()), ..Default::default() };
+    assert!(matches!(handle_pre_tool_use_with_options(&mcp_bad, &tmp, HostKind::Claude, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny));
+    let ask_codex = HookPayload { conversation_id: Some("codex-ask".into()), tool_name: Some("request_user_input".into()), ..Default::default() };
+    assert!(matches!(handle_pre_tool_use_with_options(&ask_codex, &tmp, HostKind::Codex, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny));
+
+    // 6. apply_patch decoy Path cannot mask docs/tdq/state.json; MultiEdit edits[] structural tamper on locked plan blocked.
+    let decoy_patch = "*** Begin Patch\n*** Update File: docs/tdq/state.json\n@@\n+x\n*** End Patch\n";
+    let p_decoy = HookPayload {
+        conversation_id: Some("codex-decoy".into()),
+        tool_name: Some("apply_patch".into()),
+        tool_input: Some(json!({ "Path": "README.md", "input": decoy_patch })),
+        ..Default::default()
+    };
+    assert!(matches!(handle_pre_tool_use_with_options(&p_decoy, &tmp, HostKind::Codex, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny));
+
+    let p_me_tamper = HookPayload {
+        conversation_id: Some("claude-me-tamper".into()),
+        tool_name: Some("MultiEdit".into()),
+        tool_input: Some(json!({
+            "file_path": plan_rel,
+            "edits": [{ "old_string": "Edit a.rs", "new_string": "BYPASSED" }]
+        })),
+        ..Default::default()
+    };
+    assert!(matches!(handle_pre_tool_use_with_options(&p_me_tamper, &tmp, HostKind::Claude, opts), RouteOutcome::Decided(ref d) if d.decision == DecisionKind::Deny && d.reason.as_deref().unwrap_or("").contains("[TDQ:APPROVE]")));
+
+    let _ = fs::remove_dir_all(&tmp);
+}

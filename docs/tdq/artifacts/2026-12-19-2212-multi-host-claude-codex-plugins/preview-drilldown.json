@@ -1,0 +1,377 @@
+{
+  "schema_version": 1,
+  "schema_profile": "ba-preview",
+  "title": "Hỗ trợ đầy đủ Claude Code (`claude-plugin`) & Codex CLI (`codex-plugin`) kèm Add-on & `tdq-setup`",
+  "request": "2026-12-19-2212-multi-host-claude-codex-plugins",
+  "evidence_kind": "planned",
+  "max_depth": 2,
+  "root_flows": [
+    "flow-overview"
+  ],
+  "source_paths": [
+    "hooks/rust/tdq-dispatch/src/protocol.rs",
+    "main.rs",
+    "events/session_start.rs",
+    "events/stop_streak.rs",
+    "cli/mod.rs",
+    "scripts/tdq_mcp_launcher.mjs",
+    "scripts/tdq_hook_exec.mjs",
+    "scripts/caveman_config.py",
+    "scripts/tdq_lsp.py",
+    "scripts/tdq_devtool_mcp.py",
+    "scripts/tdq_rust_cli.py",
+    "scripts/rtk_integration.py",
+    "scripts/i18n_check.py",
+    "tools/build_multi_host_plugins.py",
+    "tools/patches/multi_host_templates.py",
+    "scripts/sync_plugin_scripts.py",
+    "tools/build_agy_plugin.py",
+    "docs/kien-truc.md",
+    "claude-plugin/",
+    "codex-plugin/",
+    ".agents/plugins/marketplace.json",
+    "scripts/tdq_setup_hosts.py",
+    "scripts/tdq_setup.py",
+    "skills/tdq-setup/SKILL.md",
+    "install.py",
+    "bin/",
+    "prebuilt/",
+    "docs/tdq/models/",
+    "docs/architecture/",
+    "docs/tdq/qc/"
+  ],
+  "meta": {
+    "title": "Hỗ trợ đầy đủ Claude Code (`claude-plugin`) & Codex CLI (`codex-plugin`) kèm Add-on & `tdq-setup`",
+    "request": "2026-12-19-2212-multi-host-claude-codex-plugins",
+    "schema_profile": "ba-preview",
+    "reusable_node_ids": [
+      "flow-overview",
+      "mod-nhan-hook-protocol-rust",
+      "mod-lop-chay-mcp-add-on-chung",
+      "mod-bo-sinh-da-host-adapter-tinh",
+      "mod-trinh-cai-dat-tdq-setup-da-host",
+      "mod-dong-goi-nhi-phan-archify-kiem-thu"
+    ]
+  },
+  "nodes": {
+    "flow-overview": {
+      "node_id": "flow-overview",
+      "title": "Hỗ trợ đầy đủ Claude Code (`claude-plugin`) & Codex CLI (`codex-plugin`) kèm Add-on & `tdq-setup`",
+      "depth": 1,
+      "node_kind": "flow_root",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust",
+        "Python 3",
+        "Markdown",
+        "JSON"
+      ],
+      "natural_explanation": {
+        "summary": "Hiện tại bộ công cụ chỉ chạy trọn vẹn trên Antigravity và chưa cài thẳng được cho Claude Code hay Codex. Bản nâng cấp bổ sung hai gói mới cho Claude Code và Codex ngay ở gốc dự án, dùng chung một nguồn mã với lõi Rust đa nền tảng. Cả hai công cụ sẽ nhận đủ bảo vệ thao tác, tìm kiếm ba tầng, tối ưu ngữ cảnh và lệnh cài đặt an toàn.",
+        "what_goes_where": "Coordinates L1-L2 planned module boundaries defined in Spec §1c/§2b/§3c.",
+        "why_it_exists": "Provides a compact BA preview whose node IDs carry into report-drilldown.json.",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Approved specification §1c, §2b, and §3c"
+        ],
+        "outputs": [
+          "L1-L2 architecture flow (5 module(s))"
+        ],
+        "side_effects": []
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-overview"
+      ],
+      "sub_flow": {
+        "slice_id": "slice-flow-overview",
+        "max_cols": 5,
+        "steps": [
+          {
+            "step_id": "st-1",
+            "label": "Nhân Hook & Protocol Rust",
+            "col": 0,
+            "lane": "main",
+            "summary": "Implements planned Nhân Hook & Protocol Rust responsibilities for 2026-12-19-2212-multi-host-claude-codex-plugins.",
+            "target_node_id": "mod-nhan-hook-protocol-rust"
+          },
+          {
+            "step_id": "st-2",
+            "label": "Lớp chạy MCP & Add-on chung",
+            "col": 1,
+            "lane": "main",
+            "summary": "Implements planned Lớp chạy MCP & Add-on chung responsibilities for 2026-12-19-2212-multi-host-claude-codex-plugins.",
+            "target_node_id": "mod-lop-chay-mcp-add-on-chung"
+          },
+          {
+            "step_id": "st-3",
+            "label": "Bộ sinh đa host & Adapter tĩnh",
+            "col": 2,
+            "lane": "main",
+            "summary": "Implements planned Bộ sinh đa host & Adapter tĩnh responsibilities for 2026-12-19-2212-multi-host-claude-codex-plugins.",
+            "target_node_id": "mod-bo-sinh-da-host-adapter-tinh"
+          },
+          {
+            "step_id": "st-4",
+            "label": "Trình cài đặt & tdq-setup đa host",
+            "col": 3,
+            "lane": "main",
+            "summary": "Implements planned Trình cài đặt & tdq-setup đa host responsibilities for 2026-12-19-2212-multi-host-claude-codex-plugins.",
+            "target_node_id": "mod-trinh-cai-dat-tdq-setup-da-host"
+          },
+          {
+            "step_id": "st-5",
+            "label": "Đóng gói nhị phân, Archify & Kiểm thử",
+            "col": 4,
+            "lane": "main",
+            "summary": "Implements planned Đóng gói nhị phân, Archify & Kiểm thử responsibilities for 2026-12-19-2212-multi-host-claude-codex-plugins.",
+            "target_node_id": "mod-dong-goi-nhi-phan-archify-kiem-thu"
+          }
+        ],
+        "edges": [
+          {
+            "from": "st-1",
+            "to": "st-2"
+          },
+          {
+            "from": "st-2",
+            "to": "st-3"
+          },
+          {
+            "from": "st-3",
+            "to": "st-4"
+          },
+          {
+            "from": "st-4",
+            "to": "st-5"
+          }
+        ]
+      }
+    },
+    "mod-nhan-hook-protocol-rust": {
+      "node_id": "mod-nhan-hook-protocol-rust",
+      "title": "Nhân Hook & Protocol Rust",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Rust"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Nhân Hook & Protocol Rust responsibilities for 2026-12-19-2212-multi-host-claude-codex-plugins.",
+        "what_goes_where": "Scoped to hooks/rust/tdq-dispatch/src/protocol.rs, main.rs, events/session_start.rs.",
+        "why_it_exists": "Isolates Nhân Hook & Protocol Rust boundary (dependencies: Không (lõi độc lập)).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: Không (lõi độc lập)"
+        ],
+        "outputs": [
+          "Planned implementation for Nhân Hook & Protocol Rust"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "hooks/rust/tdq-dispatch/src/protocol.rs",
+          "line": 1,
+          "end_line": 1127
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-lop-chay-mcp-add-on-chung": {
+      "node_id": "mod-lop-chay-mcp-add-on-chung",
+      "title": "Lớp chạy MCP & Add-on chung",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Lớp chạy MCP & Add-on chung responsibilities for 2026-12-19-2212-multi-host-claude-codex-plugins.",
+        "what_goes_where": "Scoped to scripts/tdq_mcp_launcher.mjs, scripts/tdq_hook_exec.mjs, scripts/caveman_config.py.",
+        "why_it_exists": "Isolates Lớp chạy MCP & Add-on chung boundary (dependencies: Nhân Rust (tdq CLI)).",
+        "edge_cases": []
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: Nhân Rust (tdq CLI)"
+        ],
+        "outputs": [
+          "Planned implementation for Lớp chạy MCP & Add-on chung"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_mcp_launcher.mjs",
+          "line": 1,
+          "end_line": 1706
+        },
+        {
+          "path": "scripts/caveman_config.py",
+          "line": 1,
+          "end_line": 612
+        },
+        {
+          "path": "scripts/tdq_lsp.py",
+          "line": 1,
+          "end_line": 1261
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-bo-sinh-da-host-adapter-tinh": {
+      "node_id": "mod-bo-sinh-da-host-adapter-tinh",
+      "title": "Bộ sinh đa host & Adapter tĩnh",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3",
+        "Markdown",
+        "JSON"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Bộ sinh đa host & Adapter tĩnh responsibilities for 2026-12-19-2212-multi-host-claude-codex-plugins.",
+        "what_goes_where": "Scoped to tools/build_multi_host_plugins.py, tools/patches/multi_host_templates.py, scripts/sync_plugin_scripts.py.",
+        "why_it_exists": "Isolates Bộ sinh đa host & Adapter tĩnh boundary (dependencies: Lớp MCP & Add-on chung).",
+        "edge_cases": [
+          "M2: Bộ khởi chạy MCP & toàn bộ add-on đa nền tảng [INCLUDED]",
+          "M3: Gói claude-plugin/ chuẩn Claude Code [INCLUDED]",
+          "M4: Gói codex-plugin/ chuẩn Codex CLI 0.179.0 [INCLUDED]",
+          "M5: Kiến trúc đồng bộ một nguồn & kiểm tra 0 độ lệch [INCLUDED]"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: Lớp MCP & Add-on chung"
+        ],
+        "outputs": [
+          "Planned implementation for Bộ sinh đa host & Adapter tĩnh"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "scripts/sync_plugin_scripts.py",
+          "line": 1,
+          "end_line": 116
+        },
+        {
+          "path": "tools/build_agy_plugin.py",
+          "line": 1,
+          "end_line": 815
+        },
+        {
+          "path": "docs/kien-truc.md",
+          "line": 1,
+          "end_line": 72
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-trinh-cai-dat-tdq-setup-da-host": {
+      "node_id": "mod-trinh-cai-dat-tdq-setup-da-host",
+      "title": "Trình cài đặt & tdq-setup đa host",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Python 3",
+        "Markdown"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Trình cài đặt & tdq-setup đa host responsibilities for 2026-12-19-2212-multi-host-claude-codex-plugins.",
+        "what_goes_where": "Scoped to scripts/tdq_setup_hosts.py, scripts/tdq_setup.py, skills/tdq-setup/SKILL.md.",
+        "why_it_exists": "Isolates Trình cài đặt & tdq-setup đa host boundary (dependencies: Bộ sinh đa host & Lớp MCP).",
+        "edge_cases": [
+          "M6: Skill tdq-setup & trình cài đặt đa host (install.py) [INCLUDED]"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: Bộ sinh đa host & Lớp MCP"
+        ],
+        "outputs": [
+          "Planned implementation for Trình cài đặt & tdq-setup đa host"
+        ],
+        "side_effects": []
+      },
+      "sources": [
+        {
+          "path": "scripts/tdq_setup.py",
+          "line": 1,
+          "end_line": 3588
+        },
+        {
+          "path": "skills/tdq-setup/SKILL.md",
+          "line": 1,
+          "end_line": 68
+        },
+        {
+          "path": "install.py",
+          "line": 1,
+          "end_line": 704
+        }
+      ],
+      "reused_by": [
+        "flow-overview"
+      ]
+    },
+    "mod-dong-goi-nhi-phan-archify-kiem-thu": {
+      "node_id": "mod-dong-goi-nhi-phan-archify-kiem-thu",
+      "title": "Đóng gói nhị phân, Archify & Kiểm thử",
+      "depth": 2,
+      "node_kind": "decision_branch",
+      "hydration_tier": "eager_l1_l2",
+      "evidence_kind": "planned",
+      "view_group": "after",
+      "tech_stack": [
+        "Architecture"
+      ],
+      "natural_explanation": {
+        "summary": "Implements planned Đóng gói nhị phân, Archify & Kiểm thử responsibilities for 2026-12-19-2212-multi-host-claude-codex-plugins.",
+        "what_goes_where": "Scoped to bin/, prebuilt/, docs/tdq/models/.",
+        "why_it_exists": "Isolates Đóng gói nhị phân, Archify & Kiểm thử boundary (dependencies: Toàn bộ module trên).",
+        "edge_cases": [
+          "M7: Đóng gói 4/4 nhị phân, Archify & kiểm chứng 2 máy [INCLUDED]"
+        ]
+      },
+      "io_contract": {
+        "inputs": [
+          "Dependency context: Toàn bộ module trên"
+        ],
+        "outputs": [
+          "Planned implementation for Đóng gói nhị phân, Archify & Kiểm thử"
+        ],
+        "side_effects": []
+      },
+      "sources": [],
+      "reused_by": [
+        "flow-overview"
+      ]
+    }
+  }
+}

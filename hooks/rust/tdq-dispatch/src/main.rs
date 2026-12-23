@@ -16,7 +16,7 @@ use tdq_dispatch::events::pre_tool_use::{
     v2_policy::{EnforcementProfile, PreToolUseOptions},
 };
 use tdq_dispatch::events::session_start::handle_session_start_v2;
-use tdq_dispatch::events::stop_streak::handle_stop_streak_v2;
+use tdq_dispatch::events::stop_streak::handle_stop_streak_for_host;
 use tdq_dispatch::events::user_prompt_submit::handle_user_prompt_submit;
 use tdq_dispatch::protocol::{HookDecision, HookPayload, HostKind};
 use tdq_dispatch::storage::now_iso_utc;
@@ -110,13 +110,35 @@ fn apply_flag_arg(vec: &[String], i: usize, flags: &mut CliFlags) -> Result<usiz
     }
 }
 
+fn default_host_with_env(
+    tdq_host: Option<&str>,
+    codex_tid: Option<&str>,
+    codex_cid: Option<&str>,
+) -> HostKind {
+    if let Some(raw) = tdq_host.map(str::trim).filter(|s| !s.is_empty()) {
+        return HostKind::from_arg(raw);
+    }
+    if codex_tid.is_some_and(|s| !s.trim().is_empty())
+        || codex_cid.is_some_and(|s| !s.trim().is_empty())
+    {
+        return HostKind::Codex;
+    }
+    HostKind::Agy
+}
+
+fn default_host_from_env() -> HostKind {
+    default_host_with_env(
+        env::var("TDQ_HOST").ok().as_deref(),
+        env::var("CODEX_THREAD_ID").ok().as_deref(),
+        env::var("CODEX_TOOL_CALL_ID").ok().as_deref(),
+    )
+}
+
 fn parse_cli_flags_checked<I: IntoIterator<Item = String>>(args: I) -> Result<CliFlags, String> {
     let vec: Vec<String> = args.into_iter().collect();
     let mut flags = CliFlags {
         event: None,
-        host: env::var("TDQ_HOST")
-            .map(|v| HostKind::from_arg(&v))
-            .unwrap_or(HostKind::Agy),
+        host: default_host_from_env(),
         pre_tool: PreToolUseOptions::default(),
         silent_on_idle: false,
         deep_only: false,
@@ -151,12 +173,14 @@ fn has_version_flag<I: IntoIterator<Item = String>>(args: I) -> bool {
 }
 
 fn is_plugin_install_root(dir: &Path) -> bool {
-    if let Ok(pr) = env::var("TDQ_PLUGIN_ROOT") {
-        let trimmed = pr.trim();
-        if !trimmed.is_empty() {
-            let p = Path::new(trimmed);
-            if dir == p || std::fs::canonicalize(dir).ok() == std::fs::canonicalize(p).ok() {
-                return true;
+    for env_key in ["TDQ_PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT", "CODEX_PLUGIN_ROOT", "PLUGIN_ROOT"] {
+        if let Ok(pr) = env::var(env_key) {
+            let trimmed = pr.trim();
+            if !trimmed.is_empty() {
+                let p = Path::new(trimmed);
+                if dir == p || std::fs::canonicalize(dir).ok() == std::fs::canonicalize(p).ok() {
+                    return true;
+                }
             }
         }
     }
@@ -167,12 +191,24 @@ fn is_plugin_install_root(dir: &Path) -> bool {
             _ => None,
         })
         .collect();
-    if tail_two.ends_with(&["plugins".to_string(), "tdq-workflow-agy".to_string()]) {
+    if tail_two.ends_with(&["plugins".to_string(), "tdq-workflow-agy".to_string()])
+        || matches!(tail_two.last().map(String::as_str), Some("claude-plugin" | "codex-plugin"))
+    {
+        return true;
+    }
+    if dir.join(".claude-plugin").join("plugin.json").is_file()
+        || dir.join(".codex-plugin").join("plugin.json").is_file()
+    {
         return true;
     }
     dir.join("plugin.json").is_file()
         && (dir.join("hooks.json").is_file()
-            || dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case("tdq-workflow-agy")))
+            || dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                matches!(
+                    n.to_ascii_lowercase().as_str(),
+                    "tdq-workflow-agy" | "claude-plugin" | "codex-plugin"
+                )
+            }))
 }
 
 fn is_inside_plugin_root(path: &Path) -> bool {
@@ -258,8 +294,19 @@ fn route_event_with_flags(
         "PostInvocation" => RouteOutcome::Decided(handle_post_invocation(payload, workspace_root)),
         "PreToolUse" => handle_pre_tool_use_with_options(payload, workspace_root, flags.host, flags.pre_tool),
         "PostToolUse" => route_post_tool_use(payload, workspace_root, flags.host),
-        "SubagentStop" => RouteOutcome::DelegatePython,
-        "StopStreak" | "Stop" => handle_stop_streak_v2(payload, workspace_root, flags.deep_only),
+        "SubagentStop" => {
+            if flags.host == HostKind::Agy {
+                RouteOutcome::DelegatePython
+            } else {
+                RouteOutcome::Decided(HookDecision::empty_json())
+            }
+        }
+        "StopStreak" | "Stop" => handle_stop_streak_for_host(
+            payload,
+            workspace_root,
+            flags.host,
+            flags.deep_only,
+        ),
         "UserPromptSubmit" => {
             RouteOutcome::Decided(handle_user_prompt_submit(payload, workspace_root))
         }
@@ -526,6 +573,18 @@ mod tests {
             route_event("SubagentStop", &payload, &ws, HostKind::Agy),
             RouteOutcome::DelegatePython
         );
+        assert!(matches!(
+            route_event("SubagentStop", &payload, &ws, HostKind::Claude),
+            RouteOutcome::Decided(ref d) if d.to_json_for_host(HostKind::Claude, "SubagentStop") == "{}"
+        ));
+        assert!(matches!(
+            route_event("SubagentStop", &payload, &ws, HostKind::Codex),
+            RouteOutcome::Decided(ref d) if d.to_json_for_host(HostKind::Codex, "SubagentStop") == "{}"
+        ));
+        assert!(matches!(
+            route_event("Stop", &payload, &ws, HostKind::Codex),
+            RouteOutcome::Decided(ref d) if d.to_json_for_host(HostKind::Codex, "Stop") == "{}"
+        ));
         let (_, claude_h) = parse_event_and_host_from([
             "tdq-dispatch".to_string(),
             "--host".to_string(),
@@ -573,6 +632,28 @@ mod tests {
         assert!(event_allows_fail_open_stdin(Some("Notification")));
         assert!(!event_allows_fail_open_stdin(Some("PreToolUse")));
         assert!(!event_allows_fail_open_stdin(None));
+
+        assert_eq!(default_host_with_env(Some("codex"), None, None), HostKind::Codex);
+        assert_eq!(default_host_with_env(None, Some("th_123"), None), HostKind::Codex);
+        assert_eq!(default_host_with_env(Some("claude"), Some("th_123"), None), HostKind::Claude);
+        let (_, codex_h) = parse_event_and_host_from([
+            "tdq-dispatch".to_string(),
+            "--host".to_string(),
+            "codex".to_string(),
+            "--event".to_string(),
+            "PreToolUse".to_string(),
+        ]);
+        assert_eq!(codex_h, HostKind::Codex);
+
+        let claude_root = tmp.join("ext").join("custom-claude");
+        let codex_root = tmp.join("ext").join("custom-codex");
+        fs::create_dir_all(claude_root.join(".claude-plugin")).unwrap();
+        fs::write(claude_root.join(".claude-plugin").join("plugin.json"), r#"{"name":"tdq"}"#).unwrap();
+        fs::create_dir_all(codex_root.join(".codex-plugin")).unwrap();
+        fs::write(codex_root.join(".codex-plugin").join("plugin.json"), r#"{"name":"tdq"}"#).unwrap();
+        assert!(is_plugin_install_root(&claude_root));
+        assert!(is_plugin_install_root(&codex_root));
+        assert!(is_inside_plugin_root(&claude_root.join("scripts")));
 
         let _ = fs::remove_dir_all(&tmp);
     }

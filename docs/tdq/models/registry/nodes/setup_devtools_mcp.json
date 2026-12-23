@@ -11,8 +11,8 @@
     "ast_symbol_sha256": "c46dd03febfd4fd26c73ded503d474e58b871c81a853f58b592324bb265eb3e3",
     "span_binding": {
       "path": "scripts/tdq_devtool_mcp.py",
-      "line": 1129,
-      "end_line": 1155
+      "line": 1301,
+      "end_line": 1327
     },
     "render_slice_sha256": null,
     "cache_status": "clean",
@@ -41,8 +41,8 @@
   "sources": [
     {
       "path": "scripts/tdq_devtool_mcp.py",
-      "line": 1129,
-      "end_line": 1155
+      "line": 1301,
+      "end_line": 1327
     }
   ],
   "reused_by": [

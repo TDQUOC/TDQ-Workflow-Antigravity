@@ -174,6 +174,21 @@ def _default_runner(argv, **kwargs):
     return subprocess.run(argv, **kwargs)
 
 
+def _resolve_rtk_host(host: str | None = None) -> str:
+    """Resolve normalized host label (antigravity|claude|codex)."""
+    raw = str(host or "").strip().lower()
+    if raw in ("claude", "codex", "antigravity", "agy"):
+        return "antigravity" if raw == "agy" else raw
+    env_host = os.environ.get("TDQ_HOST", "").strip().lower()
+    if env_host in ("claude", "codex", "antigravity", "agy"):
+        return "antigravity" if env_host == "agy" else env_host
+    if os.environ.get("CLAUDE_PLUGIN_ROOT", "").strip():
+        return "claude"
+    if os.environ.get("CODEX_PLUGIN_ROOT", "").strip() or os.environ.get("CODEX_HOME", "").strip():
+        return "codex"
+    return "antigravity"
+
+
 def _probe_result(
     valid: bool,
     version: str = "",
@@ -181,6 +196,7 @@ def _probe_result(
     reason: str = "",
     cached: bool = False,
     collision: bool = False,
+    host: str = "antigravity",
 ) -> dict:
     return {
         "valid": valid,
@@ -189,6 +205,7 @@ def _probe_result(
         "reason": reason,
         "cached": cached,
         "collision": collision,
+        "host": host,
     }
 
 
@@ -264,50 +281,46 @@ def _run_gain_check(exec_fn, resolved: str) -> int | None:
         return None
 
 
-def probe_rtk(cwd=None, runner=None, bin_path=None) -> dict:
+def _finalize_rtk_probe(cwd: str | None, resolved: str, st: os.stat_result, exec_fn, host: str) -> dict:
+    """Run live version + gain collision check and write cache stamp."""
+    ok_ver, ver_str, ver_reason = _run_version_check(exec_fn, resolved)
+    if not ok_ver:
+        return _probe_result(False, ver_str, resolved, ver_reason, host=host)
+    gain_rc = _run_gain_check(exec_fn, resolved)
+    if gain_rc is None:
+        _log(f"probe_rtk: gain check failed at {resolved} (ver={ver_str})")
+        return _probe_result(False, ver_str, resolved, "gain_probe_failed", host=host)
+    if gain_rc != 0:
+        _log(f"probe_rtk: collision at {resolved} (ver={ver_str}, gain={gain_rc})")
+        return _probe_result(False, ver_str, resolved, "collision_rust_type_kit", collision=True, host=host)
+    base_dir = cwd or os.getcwd()
+    stamp = os.path.join(base_dir, "docs", "tdq", ".tdq-runtime", "rtk-probe.json")
+    _write_json_best_effort(
+        stamp,
+        {"path": os.path.abspath(resolved), "size": st.st_size, "mtime_ns": st.st_mtime_ns, "valid": True, "version": ver_str},
+    )
+    _log(f"probe_rtk: verified rtk {ver_str} at {resolved}")
+    return _probe_result(True, ver_str, resolved, "ok", host=host)
+
+
+def probe_rtk(cwd=None, runner=None, bin_path=None, host: str | None = None) -> dict:
     """Verify rtk >= 0.25.0 with Collision Guard and stat-keyed stamp cache."""
+    resolved_host = _resolve_rtk_host(host)
     resolved = bin_path or locate_rtk_binary()
     if not resolved:
-        return _probe_result(False, reason="not_found")
+        return _probe_result(False, reason="not_found", host=resolved_host)
     try:
         st = os.stat(resolved)
     except OSError as exc:
-        return _probe_result(False, path=resolved, reason=f"stat_failed:{exc}")
+        return _probe_result(False, path=resolved, reason=f"stat_failed:{exc}", host=resolved_host)
     abs_path = os.path.abspath(resolved)
     base_dir = cwd or os.getcwd()
     stamp = os.path.join(base_dir, "docs", "tdq", ".tdq-runtime", "rtk-probe.json")
     legacy_stamp = os.path.join(base_dir, ".tdq-runtime", "rtk-probe.json")
-    cached = _read_probe_stamp(stamp, abs_path, st) or _read_probe_stamp(
-        legacy_stamp, abs_path, st
-    )
+    cached = _read_probe_stamp(stamp, abs_path, st) or _read_probe_stamp(legacy_stamp, abs_path, st)
     if cached is not None:
-        ver = str(cached.get("version", ""))
-        return _probe_result(True, ver, resolved, "cached", cached=True)
-    exec_fn = runner or _default_runner
-    ok_ver, ver_str, ver_reason = _run_version_check(exec_fn, resolved)
-    if not ok_ver:
-        return _probe_result(False, ver_str, resolved, ver_reason)
-    gain_rc = _run_gain_check(exec_fn, resolved)
-    if gain_rc is None:
-        _log(f"probe_rtk: gain check failed at {resolved} (ver={ver_str})")
-        return _probe_result(
-            False, ver_str, resolved, "gain_probe_failed", collision=False
-        )
-    if gain_rc != 0:
-        _log(f"probe_rtk: collision at {resolved} (ver={ver_str}, gain={gain_rc})")
-        return _probe_result(
-            False, ver_str, resolved, "collision_rust_type_kit", collision=True
-        )
-    stamp_obj = {
-        "path": abs_path,
-        "size": st.st_size,
-        "mtime_ns": st.st_mtime_ns,
-        "valid": True,
-        "version": ver_str,
-    }
-    _write_json_best_effort(stamp, stamp_obj)
-    _log(f"probe_rtk: verified rtk {ver_str} at {resolved}")
-    return _probe_result(True, ver_str, resolved, "ok")
+        return _probe_result(True, str(cached.get("version", "")), resolved, "cached", cached=True, host=resolved_host)
+    return _finalize_rtk_probe(cwd, resolved, st, runner or _default_runner, resolved_host)
 
 
 def _split_segments(cmd: str) -> list[tuple[str, str]]:
@@ -807,6 +820,52 @@ def try_direct_rtk_rewrite(cmd: str) -> str | None:
     return _direct_single_cmd_rewrite(trimmed, trimmed.split())
 
 
+def _run_rtk_subprocess_rewrite(
+    bin_path: str, cmd: str, cwd, timeout_s: float, exec_fn, sig: str, use_cache: bool
+) -> tuple[str, bool, str]:
+    """Run `rtk rewrite -- <cmd>`, update cache, and return rewritten result."""
+    try:
+        proc = exec_fn(
+            [bin_path, "rewrite", "--", cmd],
+            capture_output=True, text=True, timeout=timeout_s, cwd=cwd,
+        )
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        _log(f"rewrite_command: fail-open after {type(exc).__name__}")
+        return cmd, False, f"rewrite_error:{type(exc).__name__}"
+    rewritten = (proc.stdout or "").strip()
+    if proc.returncode not in (0, 3) or not rewritten or rewritten == cmd.strip():
+        if use_cache:
+            _write_rewrite_cache(sig, cmd, cmd.strip())
+        return cmd, False, f"unchanged_rc_{proc.returncode}"
+    if use_cache:
+        _write_rewrite_cache(sig, cmd, rewritten)
+    final_cmd = _qualify_rtk_for_powershell(rewritten, bin_path)
+    _log(f"rewrite_command: compressed ({len(cmd)} -> {len(final_cmd)} chars)")
+    return final_cmd, True, "ok"
+
+
+def _try_fast_or_cached_rewrite(
+    bin_path: str, cmd: str, runner, use_cache: bool
+) -> tuple[str, tuple[str, bool, str] | None]:
+    """Return `(cache_sig, early_result)` from direct rules or disk cache when available."""
+    if runner is None:
+        direct = try_direct_rtk_rewrite(cmd)
+        if direct is not None:
+            final_direct = _qualify_rtk_for_powershell(direct, bin_path)
+            _log(f"rewrite_command: direct ({len(cmd)} -> {len(final_direct)} chars)")
+            return "", (final_direct, True, "direct")
+    if not use_cache:
+        return "", None
+    sig = _rewrite_cache_sig(bin_path)
+    cached = _read_rewrite_cache(sig, cmd)
+    if cached is None:
+        return sig, None
+    changed, cached_rew = cached
+    if not changed:
+        return sig, (cmd, False, "cached_unchanged")
+    return sig, (_qualify_rtk_for_powershell(cached_rew, bin_path), True, "cached")
+
+
 def rewrite_command(
     cmd: str,
     cwd=None,
@@ -825,43 +884,11 @@ def rewrite_command(
     bin_path = probe.get("path") or locate_rtk_binary()
     if not bin_path:
         return cmd, False, "not_found"
-    if runner is None:
-        direct = try_direct_rtk_rewrite(cmd)
-        if direct is not None:
-            final_direct = _qualify_rtk_for_powershell(direct, bin_path)
-            _log(f"rewrite_command: direct ({len(cmd)} -> {len(final_direct)} chars)")
-            return final_direct, True, "direct"
     use_cache = runner is None and len(cmd) <= 512
-    sig = _rewrite_cache_sig(bin_path) if use_cache else ""
-    if use_cache:
-        cached = _read_rewrite_cache(sig, cmd)
-        if cached is not None:
-            changed, cached_rew = cached
-            if not changed:
-                return cmd, False, "cached_unchanged"
-            return _qualify_rtk_for_powershell(cached_rew, bin_path), True, "cached"
-    exec_fn = runner or _default_runner
-    try:
-        proc = exec_fn(
-            [bin_path, "rewrite", "--", cmd],
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-            cwd=cwd,
-        )
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        _log(f"rewrite_command: fail-open after {type(exc).__name__}")
-        return cmd, False, f"rewrite_error:{type(exc).__name__}"
-    rewritten = (proc.stdout or "").strip()
-    if proc.returncode not in (0, 3) or not rewritten or rewritten == cmd.strip():
-        if use_cache:
-            _write_rewrite_cache(sig, cmd, cmd.strip())
-        return cmd, False, f"unchanged_rc_{proc.returncode}"
-    if use_cache:
-        _write_rewrite_cache(sig, cmd, rewritten)
-    final_cmd = _qualify_rtk_for_powershell(rewritten, bin_path)
-    _log(f"rewrite_command: compressed ({len(cmd)} -> {len(final_cmd)} chars)")
-    return final_cmd, True, "ok"
+    sig, fast = _try_fast_or_cached_rewrite(bin_path, cmd, runner, use_cache)
+    if fast is not None:
+        return fast
+    return _run_rtk_subprocess_rewrite(bin_path, cmd, cwd, timeout_s, runner or _default_runner, sig, use_cache)
 
 
 def default_rtk_config_path() -> str:
@@ -886,11 +913,11 @@ def default_rtk_config_path() -> str:
 
 def _split_toml_sections(text: str) -> list[tuple[str, list[str]]]:
     sections: list[tuple[str, list[str]]] = [("", [])]
-    header_re = re.compile(r"^\s*\[([A-Za-z0-9_.-]+)\]\s*(?:#.*)?$")
+    header_re = re.compile(r"^\s*\[([^=\[\]\n]+)\]\s*(?:#.*)?$")
     for line in text.splitlines():
         match = header_re.match(line)
         if match:
-            sections.append((match.group(1), [line]))
+            sections.append((match.group(1).strip(), [line]))
         else:
             sections[-1][1].append(line)
     return sections
@@ -986,8 +1013,9 @@ def _atomic_write_bytes(dest_path: str, data: bytes, mode: int | None = None) ->
         raise
 
 
-def ensure_rtk_config(config_path=None) -> tuple[bool, str]:
+def ensure_rtk_config(config_path=None, host: str | None = None) -> tuple[bool, str]:
     """Ensure rtk config.toml matches TDQ rules, backing up any existing file."""
+    _ = _resolve_rtk_host(host)
     target = os.fspath(config_path) if config_path else default_rtk_config_path()
     try:
         if os.path.isfile(target):
@@ -1296,3 +1324,26 @@ def set_prompt_muted(muted: bool, prefs_path=None):
     _atomic_write_bytes(str(target), payload)
     _log(f"set_prompt_muted: {bool(muted)} -> {target}")
     return target
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for probing RTK readiness and ensuring RTK TOML config."""
+    import argparse
+    ap = argparse.ArgumentParser(description="Probe RTK status or update RTK TOML config.")
+    ap.add_argument("--host", default="auto")
+    ap.add_argument("--config-path", default=None)
+    ap.add_argument("--cwd", default=None)
+    ap.add_argument("--ensure-config", action="store_true")
+    args = ap.parse_args(argv)
+    resolved_host = _resolve_rtk_host(args.host)
+    payload = probe_rtk(cwd=args.cwd, host=resolved_host)
+    if args.ensure_config:
+        cfg_ok, cfg_msg = ensure_rtk_config(args.config_path, host=resolved_host)
+        payload["config_ok"] = cfg_ok
+        payload["config_message"] = cfg_msg
+    print(json.dumps(payload, indent=2, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

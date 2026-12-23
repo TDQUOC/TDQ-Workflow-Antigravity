@@ -1,0 +1,22 @@
+{
+  "name": "tdq-workflow",
+  "version": "2.10.0",
+  "description": "TDQ Workflow engineering harness for OpenAI Codex CLI: 2-axis router, SDD 2.0, O(1) Rust hooks (`apply_patch` & `shell`), LSP/Grep/Graphify, RTK, Caveman, and Archify.",
+  "author": {
+    "name": "TDQ"
+  },
+  "repository": "https://github.com/TDQUOC/TDQ-Workflow-Antigravity",
+  "license": "MIT",
+  "keywords": [
+    "tdq-workflow",
+    "codex",
+    "spec-driven",
+    "sdd",
+    "lsp",
+    "qc",
+    "hooks"
+  ],
+  "skills": "./skills/",
+  "hooks": "./hooks.json",
+  "mcpServers": "./.mcp.json"
+}

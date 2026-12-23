@@ -1,0 +1,21 @@
+# TDQ Workflow Reference Snippet for ~/.codex/config.toml (no secrets or machine paths)
+
+[features]
+hooks = true
+multi_agent_v2 = true
+
+[mcp_servers.lsp]
+command = "node"
+args = ["${CODEX_PLUGIN_ROOT}/scripts/tdq_mcp_launcher.mjs", "lsp"]
+
+[mcp_servers.chrome-devtools]
+command = "node"
+args = ["${CODEX_PLUGIN_ROOT}/scripts/tdq_mcp_launcher.mjs", "npx", "-y", "chrome-devtools-mcp@latest", "--userDataDir=${CODEX_PLUGIN_DATA}/chrome-devtools-profile"]
+
+[mcp_servers.tavily-primary]
+command = "node"
+args = ["${CODEX_PLUGIN_ROOT}/scripts/tdq_mcp_launcher.mjs", "npx", "-y", "tavily-mcp@latest"]
+
+[agents.tdq_reviewer]
+description = "Read-only adversarial TDQ reviewer"
+config_file = "codex-agents/tdq-reviewer.toml"

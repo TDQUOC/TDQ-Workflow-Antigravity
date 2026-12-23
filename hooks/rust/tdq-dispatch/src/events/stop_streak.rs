@@ -753,6 +753,20 @@ fn evaluate_deep_only_open_plan(
     RouteOutcome::Decided(HookDecision::continue_run(msg))
 }
 
+/// Handle `Stop` with host awareness (`Claude`/`Codex` return deterministic Rust outcomes).
+pub fn handle_stop_streak_for_host(
+    payload: &HookPayload,
+    workspace_root: &Path,
+    host: crate::protocol::HostKind,
+    deep_only: bool,
+) -> RouteOutcome {
+    let out = handle_stop_streak_v2(payload, workspace_root, deep_only);
+    if host != crate::protocol::HostKind::Agy && matches!(out, RouteOutcome::DelegatePython) {
+        return RouteOutcome::Decided(HookDecision::empty_json());
+    }
+    out
+}
+
 /// Handle `Stop` with AGY-Native v2 `--deep-only` O(1) mode (max 2 consecutive stops).
 pub fn handle_stop_streak_v2(
     payload: &HookPayload,
@@ -1399,6 +1413,45 @@ mod tests {
             );
         }
 
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_stop_streak_for_claude_and_codex_hosts_native_rust() {
+        let tmp = std::env::temp_dir().join(format!("tdq_stop_hosts_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("docs/tdq/plan")).unwrap();
+        fs::write(
+            tmp.join("docs/tdq/state.json"),
+            r#"{"active_request":"req-hc","lane":"full","phase":"implement","plan_file":"docs/tdq/plan/req-hc.md"}"#,
+        )
+        .unwrap();
+        fs::write(
+            tmp.join("docs/tdq/plan/req-hc.md"),
+            "- [ ] **T1.1** (e5m) Do work — Test: `echo ok`\n",
+        )
+        .unwrap();
+        let p = HookPayload { conversation_id: Some("hc-1".into()), ..Default::default() };
+        for host in [crate::protocol::HostKind::Claude, crate::protocol::HostKind::Codex] {
+            match handle_stop_streak_for_host(&p, &tmp, host, true) {
+                RouteOutcome::Decided(dec) => {
+                    let s = dec.to_json_for_host(host, "Stop");
+                    let v: serde_json::Value = serde_json::from_str(&s).unwrap();
+                    assert_eq!(v["decision"], "block", "{s}");
+                    assert!(!v["reason"].as_str().unwrap_or("").trim().is_empty(), "{s}");
+                }
+                RouteOutcome::DelegatePython => panic!("{host:?} Stop must stay in Rust"),
+            }
+        }
+        let sub_p = HookPayload {
+            conversation_id: Some("hc-sub".into()),
+            agent_type: Some("tdq-implementer".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            handle_stop_streak_for_host(&sub_p, &tmp, crate::protocol::HostKind::Codex, false),
+            RouteOutcome::Decided(HookDecision::empty_json())
+        );
         let _ = fs::remove_dir_all(&tmp);
     }
 }
