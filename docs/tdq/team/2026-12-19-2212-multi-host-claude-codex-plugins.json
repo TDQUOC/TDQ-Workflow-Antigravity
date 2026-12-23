@@ -1,0 +1,130 @@
+{
+  "plan_assignment_sha": "e11078507f28f47bf10663a3a8d5c2ebb30b3ec6b0aab5c5a6e22566ddaa8762",
+  "plan_file": "docs/tdq/plan/2026-12-19-2212-multi-host-claude-codex-plugins.md",
+  "plan_sha": "6fbdc91ad42eb04021a2279cb8bb68708ab09b959a7ca24e9de8cbb0b8690c2e",
+  "projection_mode": "explicit",
+  "projection_version": "v1",
+  "slug": "2026-12-19-2212-multi-host-claude-codex-plugins",
+  "tasks": {
+    "T1.1": {
+      "dot": 1,
+      "ly_do": "mcp",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/protocol.rs",
+        "hooks/rust/tdq-dispatch/src/main.rs",
+        "hooks/rust/tdq-dispatch/src/cli/mod.rs"
+      ]
+    },
+    "T1.2": {
+      "dot": 2,
+      "ly_do": "mcp",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mod.rs",
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use/guards.rs",
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use/mcp_policy.rs",
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use/v2_policy.rs",
+        "hooks/rust/tdq-dispatch/src/events/pre_tool_use/tests.rs",
+        "hooks/rust/tdq-dispatch/src/events/session_start.rs",
+        "hooks/rust/tdq-dispatch/src/events/stop_streak.rs"
+      ]
+    },
+    "T2.1": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "scripts/tdq_mcp_launcher.mjs"
+      ]
+    },
+    "T2.2": {
+      "dot": 1,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "scripts/caveman_config.py",
+        "scripts/tdq_lsp.py",
+        "scripts/tdq_devtool_mcp.py",
+        "scripts/tdq_rust_cli.py",
+        "scripts/rtk_integration.py",
+        "scripts/i18n_check.py"
+      ]
+    },
+    "T3.1": {
+      "dot": 2,
+      "ly_do": "",
+      "quyet_dinh": "giao",
+      "vung_file": [
+        "docs/kien-truc.md",
+        "scripts/sync_plugin_scripts.py",
+        "tools/build_agy_plugin.py"
+      ]
+    },
+    "T3.2": {
+      "dot": 3,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "plugins/tdq-workflow-agy/manifest.json",
+        "plugins/tdq-workflow-agy/skills/tdq-setup/SKILL.md",
+        "plugins/tdq-workflow-agy/scripts/tdq_mcp_launcher.mjs",
+        "plugins/tdq-workflow-agy/scripts/caveman_config.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_lsp.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_devtool_mcp.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_rust_cli.py",
+        "plugins/tdq-workflow-agy/scripts/rtk_integration.py",
+        "plugins/tdq-workflow-agy/scripts/tdq_setup.py"
+      ]
+    },
+    "T3.3": {
+      "dot": 3,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        ".agents/plugins/marketplace.json"
+      ]
+    },
+    "T4.1": {
+      "dot": 2,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "scripts/tdq_setup.py",
+        "skills/tdq-setup/SKILL.md"
+      ]
+    },
+    "T5.1": {
+      "dot": 4,
+      "ly_do": "file-luat",
+      "quyet_dinh": "tu_lam",
+      "vung_file": [
+        "bin/tdq-dispatch.exe",
+        "bin/bin-versions.json",
+        "hooks/rust/tdq-dispatch/prebuilt/tdq-dispatch.exe",
+        "hooks/rust/tdq-dispatch/prebuilt/bin-versions.json",
+        "plugins/tdq-workflow-agy/bin/tdq-dispatch.exe",
+        "plugins/tdq-workflow-agy/bin/bin-versions.json",
+        "docs/tdq/models/master.model.json",
+        "docs/tdq/models/registry/index.json",
+        "docs/tdq/models/registry/nodes/flow_setup_mcp_verify.json",
+        "docs/architecture/index.html",
+        "docs/architecture/overview.html",
+        "docs/architecture/manifest.json",
+        "docs/architecture/registry-bundle.js"
+      ]
+    },
+    "T6.1": {
+      "dot": 5,
+      "ly_do": "vung-khoa",
+      "quyet_dinh": "tu_lam",
+      "vung_file": []
+    },
+    "T6.2": {
+      "dot": 6,
+      "ly_do": "vung-khoa",
+      "quyet_dinh": "tu_lam",
+      "vung_file": []
+    }
+  }
+}

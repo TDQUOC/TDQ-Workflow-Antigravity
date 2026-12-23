@@ -101,11 +101,13 @@ fn read_profile_from_file(path: &Path) -> Option<EnforcementProfile> {
     extract_profile_from_val(&val)
 }
 
-/// Read plugin-level `tdq-config.json` from `PLUGIN_ROOT`, exe bundle, or workspace.
+/// Read plugin-level `tdq-config.json` from plugin root env vars, exe bundle, or workspace.
 pub fn read_plugin_config_json(workspace_root: &Path) -> Option<Value> {
     let mut cands: Vec<PathBuf> = Vec::new();
-    if let Some(pr) = std::env::var_os("PLUGIN_ROOT").filter(|v| !v.is_empty()) {
-        cands.push(PathBuf::from(pr).join("tdq-config.json"));
+    for env_key in ["PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT", "CODEX_PLUGIN_ROOT", "TDQ_PLUGIN_ROOT"] {
+        if let Some(pr) = std::env::var_os(env_key).filter(|v| !v.is_empty()) {
+            cands.push(PathBuf::from(pr).join("tdq-config.json"));
+        }
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(root) = exe.parent().and_then(|b| b.parent()) {
@@ -113,6 +115,8 @@ pub fn read_plugin_config_json(workspace_root: &Path) -> Option<Value> {
         }
     }
     cands.push(workspace_root.join("plugins").join("tdq-workflow-agy").join("tdq-config.json"));
+    cands.push(workspace_root.join("claude-plugin").join("tdq-config.json"));
+    cands.push(workspace_root.join("codex-plugin").join("tdq-config.json"));
     cands.push(workspace_root.join("tdq-config.json"));
     for path in cands {
         if let Ok(Some(val)) = read_json_object(&path) {
@@ -167,7 +171,10 @@ pub fn is_mcp_quarantine_enabled_v2(workspace_root: &Path) -> bool {
 }
 
 const V2_BASELINE_TRUSTED: &[&str] = &[
+    "lsp",
     "tdq-workflow-agy_lsp",
+    "tdq-workflow-claude_lsp",
+    "tdq-workflow-codex_lsp",
     "tdq-lsp",
     "context7",
     "gemini-api_gemini-api-docs",
@@ -175,8 +182,12 @@ const V2_BASELINE_TRUSTED: &[&str] = &[
     "playwright",
     "graphify",
     "tdq-workflow-agy_chrome-devtools",
+    "tdq-workflow-claude_chrome-devtools",
+    "tdq-workflow-codex_chrome-devtools",
     "tavily-primary",
     "tdq-workflow-agy_tavily-primary",
+    "tdq-workflow-claude_tavily-primary",
+    "tdq-workflow-codex_tavily-primary",
 ];
 
 /// Return true when `server` is in the hardcoded v2 baseline trusted server set.

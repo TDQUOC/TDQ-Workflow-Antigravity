@@ -8,11 +8,11 @@ Nguồn sinh: cây thư mục repo · `plugins/tdq-workflow-agy/` · `hooks/rust
 
 | Tầng | Thư mục | Trách nhiệm |
 |---|---|---|
-| Luật & Skills | `skills/`, `plugins/tdq-workflow-agy/{rules,skills}/` | Luật 2 tầng (`AGENTS.md <= 2,500 B` + `lang-*.md` + `domain-*.md`) và 5 progressive skills (`tdq-deep`, `tdq-spec`, `tdq-plan`, `tdq-qc-report`, `tdq-setup`); đồng bộ LF 6 bề mặt |
-| Subagents | `agents/`, `plugins/tdq-workflow-agy/agents/` | 4 agent thuần AGY (`tdq-explorer`, `tdq-implementer`, `tdq-qc-tester`, `tdq-reviewer` khóa đọc thuần cấp host) |
-| Hook & CLI Rust | `hooks/rust/tdq-dispatch/`, `plugins/tdq-workflow-agy/bin/` | Binary Rust `tdq-dispatch` chạy O(1) 5 hook entries trên 3 events (`SessionStart`, `PreToolUse`, `Stop`) và `tdq <group>` CLI |
-| Script & Build | `scripts/`, `plugins/tdq-workflow-agy/scripts/`, `tools/` | Script Python fallback/kiểm chứng và `tools/build_agy_plugin.py` (+ `tools/patches/`), giữ 0 drift LF giữa `scripts/` và plugin |
-| Test | `tests/` | Khóa parity Rust/Python, hooks, linter (`doc_lint`), Archify, ngân sách token và contract `tdq-workflow-agy` |
+| Luật & Skills | `skills/`, `plugins/tdq-workflow-agy/{rules,skills}/`, `claude-plugin/skills/`, `codex-plugin/skills/` | Luật 2 tầng cho AGY (`AGENTS.md <= 2,500 B` + `lang-*.md` + `domain-*.md`), `CLAUDE.md`/`AGENTS.md` cho Claude/Codex và 5 progressive skills đồng bộ từ `skills/` |
+| Subagents | `agents/`, `plugins/tdq-workflow-agy/agents/`, `claude-plugin/agents/`, `codex-plugin/codex-agents/` | 4 subagent đồng bộ theo host (AGY `.md`, Claude `.md` kèm `disallowedTools`/`permissionMode: plan`, Codex `.toml` `sandbox_mode = "read-only"` cho `tdq-reviewer`) |
+| Hook & CLI Rust | `hooks/rust/tdq-dispatch/`, `bin/`, `{plugins/tdq-workflow-agy,claude-plugin,codex-plugin}/bin/` | Binary Rust `tdq-dispatch` 4/4 nền tảng chạy O(1) hooks (`SessionStart`, `PreToolUse`, `Stop`) qua `--host antigravity|claude|codex` và `tdq <group>` CLI |
+| Script & Build | `scripts/`, `{plugins/tdq-workflow-agy,claude-plugin,codex-plugin}/scripts/`, `tools/` | `scripts/` là nguồn chân lý duy nhất lọc theo `manifest.json`; `tools/build_multi_host_plugins.py` và `scripts/sync_plugin_scripts.py` giữ 0 drift LF trên cả 3 plugin (`cli_fixes_a/b` sau `--legacy-upstream` ở `tools/build_agy_plugin.py`) |
+| Test | `tests/` | Khóa parity Rust/Python, hooks đa host, linter (`doc_lint`), Archify, ngân sách token và contract `tdq-workflow-agy`, `claude-plugin/`, `codex-plugin/` |
 | Dữ liệu request | `docs/tdq/` | `brief`, `spec`, `specs` (đặc tả sống), `plan`, `qc`, `reports`, `research`, `artifacts`, `models/registry`, `state.json`, `STATE.md` |
 
 ## Hiến chương (K-1..Kn)
@@ -21,7 +21,7 @@ Mọi Spec trích dẫn mã `K-x` tại `§5` thay cho chép lại nguyên văn:
 
 | Mã | Tên ngắn | Bất biến bắt buộc |
 |---|---|---|
-| `K-1` | Parity & 6 bề mặt | Rust (`hooks/rust/tdq-dispatch/`) ↔ Python (`scripts/`) giữ 100% parity CLI; `skills/`, `agents/`, `scripts/` ↔ `plugins/tdq-workflow-agy/` khớp byte LF; `skills/` chỉ nhắc `tdq <group>`. |
+| `K-1` | SSOT 3 Plugin | Rust (`hooks/rust/tdq-dispatch/`) ↔ Python (`scripts/`) giữ 100% parity CLI; `scripts/` lọc theo `manifest.json` đồng bộ LF 0-drift tới `plugins/tdq-workflow-agy/`, `claude-plugin/`, `codex-plugin/` qua `tools/build_multi_host_plugins.py` và `scripts/sync_plugin_scripts.py`; `skills/` chỉ nhắc `tdq <group>`. |
 | `K-2` | Single-writer & Hooks | Chỉ `tdq state` (`state_cmd.rs`/`tdq_state.py`) ghi `docs/tdq/state.json` & `STATE.md` (`schema_version = 6`); giữ nguyên `hooks.json` ở `3` events / `5` entries. |
 | `K-3` | Clean Code & TDD | Hàm `<= 50` dòng (`cyc <= 10`, `cog <= 15`); `TDQ_LOG=0` tắt log stderr (stdout JSON/text tinh khiết); fail-closed trên đường rẽ bảo mật; không stub; red→green TDD. |
 | `K-4` | Ngân sách & Ngôn ngữ | `AGENTS.md <= 2,500 B` (mục tiêu `<= 2,150 B`), `rules/*.md <= 2,200 B`, `references/*.md <= 3,500` token (`token_budget.py`); tầng 1–2 tiếng Anh (`i18n_check.py`), tài liệu user theo `doc_lang`. |
@@ -29,10 +29,10 @@ Mọi Spec trích dẫn mã `K-x` tại `§5` thay cho chép lại nguyên văn:
 
 ## Luật gọi
 
-- `hooks/rust/tdq-dispatch/` và `scripts/` giữ 100% parity hành vi CLI; `scripts/` **không** được import từ bên ngoài luồng CLI độc lập và `plugins/tdq-workflow-agy/scripts/` phải giữ 0 drift LF với `scripts/`.
-- 6 bề mặt đồng bộ (`skills/`, `plugins/tdq-workflow-agy/skills/`, `agents/`, `plugins/tdq-workflow-agy/agents/`, `scripts/`, `plugins/tdq-workflow-agy/scripts/`) luôn khớp từng byte LF; `skills/` chỉ nhắc tên lệnh `tdq <group>`, cấm chép code script vào skill.
+- `hooks/rust/tdq-dispatch/` và `scripts/` giữ 100% parity hành vi CLI; `scripts/` là nguồn chân lý duy nhất (lọc theo `plugins/tdq-workflow-agy/manifest.json`) được `tools/build_multi_host_plugins.py` và `scripts/sync_plugin_scripts.py` đồng bộ 0 drift LF tới `plugins/tdq-workflow-agy/scripts/`, `claude-plugin/scripts/` và `codex-plugin/scripts/`.
+- `skills/` và `agents/` gốc biên dịch có kiểm chứng sang `plugins/tdq-workflow-agy/`, `claude-plugin/` và `codex-plugin/` (bảo toàn 100% byte LF `references/*.md` cho `token_budget.py`, giữ `plugins/tdq-workflow-agy/` đạt chuẩn `K-4`); `skills/` chỉ nhắc `tdq <group>`, cấm chép code script vào skill; `cli_fixes_a/b` trong `tools/build_agy_plugin.py` chỉ chạy khi truyền `--legacy-upstream`.
 - Chỉ `tdq state` (`hooks/rust/tdq-dispatch/src/cli/state_cmd.rs` và `scripts/tdq_state.py`) được ghi `docs/tdq/state.json` và `docs/tdq/STATE.md` (schema 6); mọi nơi khác chỉ đọc qua CLI.
-- File code mới bắt buộc nằm trong `hooks/rust/tdq-dispatch/`, `scripts/` (kèm mirror `plugins/tdq-workflow-agy/scripts/`), hoặc `tools/`; đổi module kiến trúc lõi, CLI, hook, rule/skill phải cập nhật `docs/tdq/models/registry/` (`tdq archify sync-master`).
+- File code mới bắt buộc nằm trong `hooks/rust/tdq-dispatch/`, `scripts/` (kèm đồng bộ tới 3 gói plugin theo `manifest.json`), hoặc `tools/`; đổi module kiến trúc lõi, CLI, hook, rule/skill phải cập nhật `docs/tdq/models/registry/` (`tdq archify sync-master`).
 - `tests/` gọi được vào mọi tầng; không tầng runtime nào được import `tests/`.
 
 ## Hub
@@ -69,4 +69,4 @@ Các điểm nút liên kết nhiều nhất trong kiến trúc AGY-Native v2.10
 - 2026-12-14 (v2.7.0 → v2.8.0, **Anti-Hang 5 Tầng, Monolith Split, Rust RTK/Memory, OS Sandbox & 2-Tier Eval**): khóa chống treo 5 tầng (`anti_hang.rs`, `tdq_test_process.py`, `tdq_mcp_launcher.mjs` + `tdq_mcp_shrink.py` EOF+`5s`, `tdq_lease.py` live-PID, `hooks.json` `5/5` timeout). Chuyển RTK (`p95=3.64ms`) & `tdq memory show` (`p95=2.91ms`) sang Rust thuần, và tách 5 monolith (`pre_tool_use/`, `state_cmd/`, `doc_lint_cmd/`, `team_cmd/`, `tdq_state*.py`) về `<= 50` LOC/hàm production. Gia cố 7 pha (`worktree_diff_sha256` gate, `finish` sidecar rollback, `127.0.0.1:18470-18490`, tiếng Việt `R16`/`R18`) kèm hộp cát OS Seatbelt/bwrap hai phía Rust-Python (`RTK_DISABLED=1`). Đảm bảo tương thích Caveman/RTK/LSP/Graphify/Python 3.9.6 và kiểm chứng Eval 2 tầng (`2026-12-14-1611-tdq-v280-upgrade-eval`).
 - 2026-12-15 (v2.8.0 → v2.8.1, **Full Chrome DevTools MCP Access & Windows Tailscale Proxy**): tách cấu hình động `~/.tdq/chrome-devtools.json` mở full ổ đĩa qua cập nhật, hỗ trợ `&` ở `npx-cli.js` và chặn `!`/`&` ở `.cmd`. Khóa đa cửa sổ `isolated_when_locked` đồng bộ + SSOT `agy_launchers.py`. Giữ plugin `mcp_config.json` dưới 64 ký tự và sync riêng user `~/.gemini/config/mcp_config.json`, parity `tdq mcp approve --server a,b` + 4 bảng tool Chrome v1.16.0. Thêm HTTP proxy `--prefix` & chẩn đoán Windows Tailscale (`doc_cmd.rs` + `tdq_doc_server.py`, `2026-12-15-0014-full-mcp-access`).
 - 2026-12-16 (v2.8.1 → v2.9.0, **Perf Optimization, SDD 2.0 2-Lane `lech_spec` & macOS Chrome Keychain Guard**): tối ưu DAG `tdq verify` + `pytest -n auto` + cache TTL `tdq_lsp` (`2026-12-15-0330`); tách `lech_spec` 2 làn (`CORE_HUB_FILES` + `scope-warnings.jsonl` + sao lưu Hub `GIT_INDEX_FILE` kèm `lech bac` + tiền kiểm `plan --check-all` + `[TDQ:PROGRESS]`, `2026-12-15-2334`); và chặn hộp thoại macOS Keychain `-25307` bằng vỏ bọc `ARCHIFY_CHROME` giữ pipe `fd 3/4`, cờ `_chrome_launch_args` 3 HĐH và vá cục bộ `visual-check.mjs` (`2026-12-16-0456`).
-- 2026-12-19 (v2.9.0 → v2.10.0, **Friendly Concise Voice — Package A & 4/4 Cross-OS Rebuild**): bổ sung luật giọng văn 2 đối tượng `domain-chat-voice.md` (`AGENTS=2,121 B`, tổng `rules <= 9,200 B`), đổi bảng phỏng vấn sang 3 cột kèm `voice-and-examples-vi.md` (`2,311 tok`), làm mềm `gate_guidance.{py,json}` và gỡ lệnh ép in `[TDQ:*]` trong `session_start.rs`/`pre_tool_use/mod.rs`, đồng bộ 96 danh từ công nghệ miễn trừ cùng 8 cụm cảnh báo `calque` (`--warn`) giữa Rust/Python (`2026-12-19-0058`).
+- 2026-12-19 (v2.9.0 → v2.10.0, **Friendly Concise Voice — Package A & 4/4 Cross-OS Rebuild**): bổ sung luật giọng văn 2 đối tượng `domain-chat-voice.md` (`AGENTS=2,121 B`, tổng `rules <= 9,200 B`) và đổi bảng phỏng vấn sang 3 cột kèm `voice-and-examples-vi.md` (`2,311 tok`). Làm mềm `gate_guidance.{py,json}`, gỡ lệnh ép in `[TDQ:*]` ở `session_start.rs`/`pre_tool_use/mod.rs`, và đồng bộ 96 danh từ công nghệ miễn trừ cùng 8 cụm `calque` giữa Rust/Python (`2026-12-19-0058`).

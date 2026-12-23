@@ -1,0 +1,128 @@
+{
+  "version": "2.10.0",
+  "qc": {
+    "ultra_max_subagents": 5,
+    "full_light_qc": true,
+    "allow_unlimited_keywords": [
+      "0",
+      "unlimited",
+      "none",
+      "khong-gioi-han"
+    ]
+  },
+  "agents": {
+    "default_model": "inherit",
+    "auto_escalate_retries": 2,
+    "model_ladder": [
+      {
+        "tier": 1,
+        "family": "gemini-3.8-flash",
+        "invoke_model": "flash",
+        "swarm_models": [
+          "gemini-3.8-flash-low",
+          "gemini-3.8-flash-medium",
+          "gemini-3.8-flash-high"
+        ],
+        "use_for": "trinh-sat-don-gian"
+      },
+      {
+        "tier": 2,
+        "family": "gemini-4-hydrogen",
+        "invoke_model": "inherit",
+        "swarm_models": [
+          "gemini-4-hydrogen-low",
+          "gemini-4-hydrogen-medium",
+          "gemini-4-hydrogen-high",
+          "gemini-4-hydrogen-xhigh"
+        ],
+        "use_for": "code-chuan"
+      },
+      {
+        "tier": 3,
+        "family": "gemini-4-neon",
+        "invoke_model": "inherit",
+        "swarm_models": [
+          "gemini-4-neon-low",
+          "gemini-4-neon-medium",
+          "gemini-4-neon-high",
+          "gemini-4-neon-xhigh"
+        ],
+        "use_for": "suy-luan-sau-qc-rust"
+      },
+      {
+        "tier": 4,
+        "family": "gemini-4-carbon",
+        "invoke_model": "pro",
+        "swarm_models": [
+          "gemini-4-carbon-low",
+          "gemini-4-carbon-medium",
+          "gemini-4-carbon-high"
+        ],
+        "use_for": "bao-mat-va-leo-thang"
+      }
+    ]
+  },
+  "p0": {
+    "enforcement_profile": "guided",
+    "lease_enabled": true,
+    "lease_ttl_sec": 300,
+    "breaker_enabled": true,
+    "breaker_consecutive_failures": 3,
+    "mcp_quarantine_enabled": true,
+    "mcp_mode": "balanced",
+    "oldest_dispatch_share": 4,
+    "budget_caps": {
+      "soft_warn_ratio": 0.8,
+      "hard_stop_tokens": null,
+      "hard_stop_usd": null
+    }
+  },
+  "p1": {
+    "domain_router_enabled": true,
+    "zero_downgrade_enabled": true
+  },
+  "interview": {
+    "disable_ask_question_ui": true,
+    "channel": "plain_chat",
+    "question_ui_mode": "markdown_table",
+    "option_include_example": true,
+    "max_questions_per_round": 4,
+    "auto_derive_muc_qc": true
+  },
+  "swarm": {
+    "ask_on_open": false,
+    "ask_lanes": ["full"],
+    "strict_opt_in": true,
+    "role_models": {
+      "worker": "gemini-4-hydrogen-xhigh",
+      "worker_complex": "gemini-4-hydrogen-xhigh",
+      "explorer": "gemini-4-hydrogen-high",
+      "integrator": "gemini-4-hydrogen-xhigh",
+      "monitor": "gemini-4-hydrogen-high",
+      "planner": "inherit",
+      "plan_verifier": "inherit",
+      "qc_tester": "inherit",
+      "redteam_reviewer": "inherit"
+    },
+    "workspace_policy": {
+      "concurrent_writers": "branch",
+      "readers_verifiers_integrator": "inherit"
+    }
+  },
+  "team": {
+    "max_parallel_branches": 6,
+    "allow_doc_only_file_luat": true,
+    "tcas_mode": "symbol",
+    "reuse_check_cache": true,
+    "worktree_pool_default": false
+  },
+  "memory": {
+    "enabled": true,
+    "auto_harvest_on_finish": true,
+    "digest_max_chars": 400,
+    "project_max_bytes": 2600,
+    "project_max_entries": 40,
+    "user_max_entries": 24,
+    "ttl_days": 60
+  }
+}

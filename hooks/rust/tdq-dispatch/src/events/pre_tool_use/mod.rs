@@ -36,9 +36,9 @@ pub(crate) use plan_grants::{resolve_active_plan_grants, ActivePlanGrants};
 pub(crate) use swarm_scope::{detect_subagent_role, resolve_brain_root, resolve_state_root};
 
 use guards::{
-    handle_command_tool_with_state, handle_edit_guard_v2_with_state, handle_edit_tool_with_state,
-    handle_mcp_guard_v2, handle_mcp_tool, handle_read_tool, handle_search_tool_fast,
-    handle_shell_guard_v2_with_state,
+    handle_apply_patch_with_state, handle_command_tool_with_state, handle_edit_guard_v2_with_state,
+    handle_edit_tool_with_state, handle_mcp_guard_v2, handle_mcp_tool, handle_read_tool,
+    handle_search_tool_fast, handle_shell_guard_v2_with_state,
 };
 use swarm_scope::handle_subagent_dispatch;
 
@@ -59,7 +59,11 @@ fn has_active_pause(pause: Option<&Value>) -> bool {
 
 fn log_ask_gate(phase: &str, host: HostKind, action: &str) {
     if tdq_log_enabled() {
-        let host_lbl = if host == HostKind::Agy { "agy" } else { "claude" };
+        let host_lbl = match host {
+            HostKind::Agy => "agy",
+            HostKind::Claude => "claude",
+            HostKind::Codex => "codex",
+        };
         eprintln!("[{}] ask_gate: phase={} host={} action={}", now_iso_utc(), phase, host_lbl, action);
     }
 }
@@ -226,17 +230,30 @@ fn dispatch_v2_by_tool_name(
     norm: &NormalizedToolCall,
     sid: &str,
     role_opt: Option<&str>,
+    host: HostKind,
     ctx: &InvocationContext,
     opts: v2_policy::PreToolUseOptions,
 ) -> RouteOutcome {
     let tname = norm.tool_name.as_str();
+    if tname == "apply_patch" {
+        return handle_apply_patch_with_state(payload, workspace_root, state_root, norm, sid, role_opt, host, ctx, true);
+    }
     if matches!(
         tname,
-        "edit_file" | "write_to_file" | "write_file" | "replace_file_content" | "multi_replace_file_content" | "Edit" | "Write"
+        "edit_file"
+            | "write_to_file"
+            | "write_file"
+            | "replace_file_content"
+            | "multi_replace_file_content"
+            | "notebook_edit"
+            | "Edit"
+            | "Write"
+            | "MultiEdit"
+            | "NotebookEdit"
     ) {
         return handle_edit_guard_v2_with_state(workspace_root, state_root, norm, sid, role_opt, ctx);
     }
-    if matches!(tname, "run_command" | "Bash" | "PowerShell") {
+    if matches!(tname, "run_command" | "Bash" | "PowerShell" | "shell" | "exec_command") {
         return handle_shell_guard_v2_with_state(payload, workspace_root, state_root, sid, role_opt, ctx, opts);
     }
     if norm.is_mcp_wrapper || tname.starts_with("mcp_") || tname.starts_with("lsp.") {
@@ -330,10 +347,14 @@ fn dispatch_v2_guarded(
     norm: &NormalizedToolCall,
     sid: &str,
     role_opt: Option<&str>,
+    host: HostKind,
     ctx: &InvocationContext,
     opts: v2_policy::PreToolUseOptions,
 ) -> RouteOutcome {
     if opts.edit_guard {
+        if norm.tool_name == "apply_patch" {
+            return handle_apply_patch_with_state(payload, workspace_root, state_root, norm, sid, role_opt, host, ctx, true);
+        }
         return handle_edit_guard_v2_with_state(workspace_root, state_root, norm, sid, role_opt, ctx);
     }
     if opts.shell_guard {
@@ -342,7 +363,7 @@ fn dispatch_v2_guarded(
     if opts.mcp_guard {
         return handle_mcp_guard_v2(state_root, norm, sid, ctx, opts);
     }
-    dispatch_v2_by_tool_name(payload, workspace_root, state_root, norm, sid, role_opt, ctx, opts)
+    dispatch_v2_by_tool_name(payload, workspace_root, state_root, norm, sid, role_opt, host, ctx, opts)
 }
 
 /// Handle Antigravity PreToolUse event with v2 selective guard options.
@@ -363,12 +384,12 @@ pub fn handle_pre_tool_use_with_options(
     let role_opt = detect_subagent_role(payload, &state_root, &sid);
     flush_analyze_chat_wait(&state_root, &sid, role_opt.as_deref(), &ctx);
     if !norm.is_mcp_wrapper
-        && matches!(tname, "ask_question" | "ask_user_question" | "AskUserQuestion")
+        && matches!(tname, "ask_question" | "ask_user_question" | "AskUserQuestion" | "request_user_input")
     {
         return handle_ask_tool(payload, &norm, &ctx, host, &sid, role_opt.as_deref());
     }
     if !norm.is_mcp_wrapper
-        && matches!(tname, "invoke_subagent" | "swarm" | "define_subagent" | "Task" | "Agent")
+        && matches!(tname, "invoke_subagent" | "swarm" | "define_subagent" | "Task" | "Agent" | "spawn_agent")
     {
         return handle_subagent_dispatch(workspace_root, &state_root, &sid, &norm, &ctx, host);
     }
@@ -379,6 +400,7 @@ pub fn handle_pre_tool_use_with_options(
         &norm,
         &sid,
         role_opt.as_deref(),
+        host,
         &ctx,
         opts,
     );
@@ -397,6 +419,9 @@ fn route_host_regular_tool(
     ctx: &InvocationContext,
 ) -> RouteOutcome {
     let tname = norm.tool_name.as_str();
+    if tname == "apply_patch" {
+        return handle_apply_patch_with_state(payload, workspace_root, state_root, norm, sid, role_opt, host, ctx, false);
+    }
     if matches!(
         tname,
         "edit_file"
@@ -412,13 +437,13 @@ fn route_host_regular_tool(
     ) {
         return handle_edit_tool_with_state(payload, workspace_root, state_root, norm, sid, role_opt, host, ctx);
     }
-    if matches!(tname, "run_command" | "Bash" | "PowerShell") {
+    if matches!(tname, "run_command" | "Bash" | "PowerShell" | "shell" | "exec_command") {
         return handle_command_tool_with_state(payload, workspace_root, state_root, sid, role_opt, host, ctx);
     }
     if matches!(tname, "read_file" | "view_file" | "Read") {
         return handle_read_tool(norm, state_root, sid);
     }
-    if matches!(tname, "grep_search" | "search_directory" | "Grep" | "find_by_name") {
+    if matches!(tname, "grep_search" | "search_directory" | "Grep" | "Glob" | "find_by_name") {
         return handle_search_tool_fast(state_root, sid, norm, ctx);
     }
     if tname == "search_web" {
@@ -452,7 +477,7 @@ pub fn handle_pre_tool_use_for_host(
     if !norm.is_mcp_wrapper
         && matches!(
             tname,
-            "ask_question" | "ask_user_question" | "AskUserQuestion"
+            "ask_question" | "ask_user_question" | "AskUserQuestion" | "request_user_input"
         )
     {
         return handle_ask_tool(payload, &norm, &ctx, host, &sid, role_opt.as_deref());
@@ -460,7 +485,7 @@ pub fn handle_pre_tool_use_for_host(
     if !norm.is_mcp_wrapper
         && matches!(
             tname,
-            "invoke_subagent" | "swarm" | "define_subagent" | "Task" | "Agent"
+            "invoke_subagent" | "swarm" | "define_subagent" | "Task" | "Agent" | "spawn_agent"
         )
     {
         return handle_subagent_dispatch(workspace_root, &state_root, &sid, &norm, &ctx, host);

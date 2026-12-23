@@ -1,0 +1,19 @@
+{
+  "name": "tdq-workflow",
+  "version": "2.10.0",
+  "description": "TDQ Workflow engineering harness for Claude Code: 2-axis router, SDD 2.0, O(1) Rust safety hooks, 3-tier LSP/Grep/Graphify search, RTK, Caveman, CCR, and Archify.",
+  "author": {
+    "name": "TDQ"
+  },
+  "repository": "https://github.com/TDQUOC/TDQ-Workflow-Antigravity",
+  "license": "MIT",
+  "keywords": [
+    "tdq-workflow",
+    "claude-code",
+    "spec-driven",
+    "sdd",
+    "lsp",
+    "qc",
+    "hooks"
+  ]
+}

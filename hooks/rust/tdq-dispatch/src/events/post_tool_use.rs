@@ -433,6 +433,7 @@ fn is_ui_question_tool(host: HostKind, tool_name: &str) -> bool {
     match host {
         HostKind::Agy => matches!(tool_name, "ask_question" | "ask_user_question"),
         HostKind::Claude => tool_name == "AskUserQuestion",
+        HostKind::Codex => tool_name == "request_user_input",
     }
 }
 

@@ -82,32 +82,69 @@ def _platform_binary_names() -> tuple[tuple[str, ...], str]:
     return ("tdq-dispatch",), "tdq-dispatch"
 
 
+def _effective_roots(repo_root: Path | None) -> list[Path]:
+    """Return ordered plugin/repo roots from explicit arg, host env vars, or script parent."""
+    if repo_root is not None:
+        return [Path(repo_root)]
+    roots: list[Path] = []
+    seen: set[str] = set()
+    for env_key in ("PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT", "CODEX_PLUGIN_ROOT"):
+        raw = os.environ.get(env_key, "").strip()
+        if raw:
+            cand = Path(raw).expanduser()
+            key = os.path.normcase(os.path.abspath(cand))
+            if key not in seen:
+                seen.add(key)
+                roots.append(cand)
+    fallback_key = os.path.normcase(os.path.abspath(PLUGIN_ROOT))
+    if fallback_key not in seen:
+        roots.append(PLUGIN_ROOT)
+    return roots
+
+
+def _resolve_env_override_bin(env_bin: str, repo_root: Path | None) -> list[Path]:
+    """Resolve explicit `TDQ_RUST_BIN` path or relative path under repo/plugin roots."""
+    cand = Path(env_bin)
+    if cand.is_file():
+        return [cand.resolve()]
+    bases = (Path(repo_root) if repo_root is not None else None, PLUGIN_ROOT.parent.parent, PLUGIN_ROOT)
+    for base in bases:
+        if base is not None and (base / env_bin).is_file():
+            return [(base / env_bin).resolve()]
+    return []
+
+
+def _collect_root_binaries(
+    root: Path,
+    names: tuple[str, ...],
+    native_exe: str,
+    allow_release_if_empty: bool,
+) -> list[Path]:
+    """Collect packaged and optional target/release binaries under one root."""
+    bin_dirs = (
+        root / "plugins" / "tdq-workflow-agy" / "bin",
+        root / "claude-plugin" / "bin",
+        root / "codex-plugin" / "bin",
+        root / "bin",
+    )
+    found = [bdir / name for bdir in bin_dirs for name in names if (bdir / name).is_file()]
+    if (allow_release_if_empty and not found) or os.environ.get("TDQ_RUST_DEV") == "1":
+        release_bin = root / "hooks" / "rust" / "tdq-dispatch" / "target" / "release" / native_exe
+        if release_bin.is_file():
+            found.append(release_bin)
+    return found
+
+
 def _candidate_binaries(repo_root: Path | None = None) -> list[Path]:
     """Return existing `tdq-dispatch` candidates in priority order."""
     env_bin = os.environ.get("TDQ_RUST_BIN", "").strip()
     if env_bin:
-        cand = Path(env_bin)
-        if not cand.is_file():
-            for base in (Path(repo_root) if repo_root is not None else None, PLUGIN_ROOT.parent.parent, PLUGIN_ROOT):
-                if base is not None and (base / env_bin).is_file():
-                    cand = base / env_bin
-                    break
-        return [cand.resolve()] if cand.is_file() else []
+        return _resolve_env_override_bin(env_bin, repo_root)
 
-    root = Path(repo_root) if repo_root is not None else PLUGIN_ROOT
     names, native_exe = _platform_binary_names()
-    candidates = [
-        cand
-        for cand in (
-            *(root / "plugins" / "tdq-workflow-agy" / "bin" / name for name in names),
-            *(root / "bin" / name for name in names),
-        )
-        if cand.is_file()
-    ]
-    if not candidates or os.environ.get("TDQ_RUST_DEV") == "1":
-        release_bin = root / "hooks" / "rust" / "tdq-dispatch" / "target" / "release" / native_exe
-        if release_bin.is_file():
-            candidates.append(release_bin)
+    candidates: list[Path] = []
+    for root in _effective_roots(repo_root):
+        candidates.extend(_collect_root_binaries(root, names, native_exe, not candidates))
     return candidates
 
 
@@ -118,23 +155,27 @@ def resolve_rust_cli_binary(repo_root: Path | None = None) -> Path | None:
 
 
 def _read_expected_version(repo_root: Path | None) -> str:
-    """Read expected plugin version from repo or installed plugin manifests."""
-    root = Path(repo_root) if repo_root is not None else PLUGIN_ROOT
-    manifests = (
-        root / "plugins" / "tdq-workflow-agy" / "plugin.json",
-        root / "plugin.json",
-        root / ".claude-plugin" / "plugin.json",
-    )
-    for manifest in manifests:
-        if not manifest.is_file():
-            continue
-        try:
-            data = json.loads(manifest.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        version = data.get("version") if isinstance(data, dict) else None
-        if isinstance(version, str) and version.strip():
-            return version.strip()
+    """Read expected plugin version from repo or multi-host plugin manifests."""
+    for root in _effective_roots(repo_root):
+        manifests = (
+            root / "plugins" / "tdq-workflow-agy" / "plugin.json",
+            root / "claude-plugin" / ".claude-plugin" / "plugin.json",
+            root / "codex-plugin" / ".codex-plugin" / "plugin.json",
+            root / "codex-plugin" / "plugin.json",
+            root / "plugin.json",
+            root / ".claude-plugin" / "plugin.json",
+            root / ".codex-plugin" / "plugin.json",
+        )
+        for manifest in manifests:
+            if not manifest.is_file():
+                continue
+            try:
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            version = data.get("version") if isinstance(data, dict) else None
+            if isinstance(version, str) and version.strip():
+                return version.strip()
     return DEFAULT_PLUGIN_VERSION
 
 

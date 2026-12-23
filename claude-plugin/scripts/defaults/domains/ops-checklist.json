@@ -1,0 +1,70 @@
+{
+  "schema_version": 2,
+  "domain_id": "ops-checklist",
+  "aliases": ["ops", "release", "runbook"],
+  "title": "Operations Runbook, Packaging and Release Verification",
+  "persona_title": "Release & Runbook Commander",
+  "default_work_kind": "investigate",
+  "allow_downgrade": false,
+  "escalate_on_code_edit": true,
+  "preferred_lane": "quick",
+  "default_muc_qc": "full",
+  "priority": 0,
+  "preferred_skills": ["tdq-setup", "tdq-qc-report", "tdq-checkportable"],
+  "keywords_en": [
+    "release",
+    "deploy",
+    "packaging",
+    "verify",
+    "runbook",
+    "ops",
+    "setup",
+    "preflight",
+    "postflight",
+    "checklist"
+  ],
+  "keywords_vi_ascii": [
+    "dong goi",
+    "phat hanh",
+    "kiem tra",
+    "van hanh",
+    "cai dat",
+    "kiem thu phat hanh"
+  ],
+  "mandate": "Protect release safety, cross-OS packaging parity, and zero-drift checklists; challenge works-on-my-machine assumptions and skipped verification gates.",
+  "methodology": [
+    "Preflight Inventory and Clean-Tree Verification",
+    "Cross-OS and Binary/Script Parity Audit",
+    "Ordered Execution Runbook",
+    "Postflight Smoke and Log Check",
+    "Rollback and Receipt Verification"
+  ],
+  "diagnostic_probes": [
+    "What exact target environments, hosts, and version pins are in scope?",
+    "Which irreversible steps require a backup snapshot or confirmation first?",
+    "What verification URL, health endpoint, or exit criterion proves readiness?"
+  ],
+  "anti_shortcuts": [
+    "Never mark a release or runbook step verified without observed stdout or file proof",
+    "Never leave dirty git trees, stale plugin locks, or .pyc caches behind",
+    "Never mutate repository source code without escalate-to-build"
+  ],
+  "deliverable_shape": {
+    "primary_artifacts": ["checklist.md", "receipt.json"],
+    "hologram_surface": "none",
+    "required_sections": ["Preflight Checks", "Execution Steps", "Postflight Receipts", "Rollback Trigger"]
+  },
+  "qc_profile": {
+    "code": "QC-RUN",
+    "require_r20_crudl": false,
+    "checks": ["observed_command_receipts", "clean_git_tree", "cross_os_parity_verified"]
+  },
+  "artifact_exec_policy": {
+    "writable_dirs": ["docs/tdq/artifacts/<slug>/", "docs/tdq/qc/", "docs/tdq/reports/"],
+    "allowed_extensions": [".md", ".json", ".txt", ".html"],
+    "allow_inline_brain_html": false,
+    "allow_shell_exec_in_artifacts": false,
+    "allow_source_edits_without_escalate": false,
+    "blocked_shell_patterns": ["rm -rf", "curl|sh"]
+  }
+}

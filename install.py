@@ -10,6 +10,8 @@ Usage:
   python install.py --update
   python install.py --dry-run
 """
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -625,6 +627,15 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--with-full-mcp", action="store_true", help="Configure opt-in user-level full Chrome DevTools MCP")
     parser.add_argument("--skip-full-mcp", action="store_true", help="Skip user-level full Chrome DevTools MCP setup")
     parser.add_argument(
+        "--host",
+        choices=("antigravity", "claude", "codex", "all", "auto"),
+        default="auto",
+        help="Target AI host (antigravity|claude|codex|all|auto)",
+    )
+    parser.add_argument("--scan-json", action="store_true", help="Print read-only multi-host manifest JSON and exit")
+    parser.add_argument("--apply-manifest", action="store_true", help="Apply multi-host manifest configuration cleanly")
+    parser.add_argument("--backup", action="store_true", help="Create .truoc-tdq.bak before mutating host configs")
+    parser.add_argument(
         "--chrome-workspace-mode",
         choices=("all_drives", "safe_drives_plus_cwd", "scoped", "cwd"),
         default="all_drives",
@@ -657,9 +668,41 @@ def _validate_and_enable_plugin(target: Path, no_enable: bool) -> None:
             print(f"          You can enable it manually in Antigravity UI or with: agy plugin enable {PLUGIN_NAME}")
 
 
+def _run_multi_host_installer(args) -> int | None:
+    """Delegate Claude/Codex/All setup cleanly via scripts/tdq_setup_hosts.py."""
+    req_host = getattr(args, "host", "auto")
+    if req_host in ("auto", "antigravity") and not getattr(args, "scan_json", False):
+        return None
+    scripts_dir = str(ROOT_DIR / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import tdq_setup_hosts
+    if getattr(args, "scan_json", False):
+        print(json.dumps(tdq_setup_hosts.scan_multi_host(req_host, project=str(ROOT_DIR)), indent=2, ensure_ascii=False))
+        return 0
+    if req_host == "antigravity":
+        return None
+    res = tdq_setup_hosts.apply_multi_host_setup(
+        host=req_host,
+        project=str(ROOT_DIR),
+        repo_root=ROOT_DIR,
+        dry_run=bool(args.dry_run),
+        backup=True,
+        with_rtk=bool(args.with_rtk),
+        with_caveman=bool(args.with_caveman),
+        with_full_mcp=bool(args.with_full_mcp),
+        workspace_mode=getattr(args, "chrome_workspace_mode", "all_drives"),
+    )
+    print(json.dumps(res, indent=2, ensure_ascii=False))
+    return 0 if res.get("ok") else 1
+
+
 def main() -> int:
-    """Install tdq-workflow-agy plugin to Antigravity user-level plugins directory."""
+    """Install tdq-workflow plugins across Antigravity, Claude Code, or Codex."""
     args = _build_arg_parser().parse_args()
+    multi_rc = _run_multi_host_installer(args)
+    if multi_rc is not None:
+        return multi_rc
     if args.update and not args.dry_run and not _git_pull_ff_only(ROOT_DIR):
         return 1
     src, target = args.src.resolve(), args.target.resolve()

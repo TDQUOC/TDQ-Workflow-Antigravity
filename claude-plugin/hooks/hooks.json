@@ -1,0 +1,59 @@
+{
+  "description": "TDQ Workflow O(1) Rust dispatch hooks for Claude Code",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/tdq_hook_exec.mjs\" --host claude --event SessionStart --silent-on-idle",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|AskUserQuestion|EnterPlanMode|ExitPlanMode|Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/tdq_hook_exec.mjs\" --host claude --event PreToolUse --profile guided --edit-guard",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/tdq_hook_exec.mjs\" --host claude --event PreToolUse --profile guided --shell-guard",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/tdq_hook_exec.mjs\" --host claude --event PreToolUse --profile guided --mcp-guard",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/tdq_hook_exec.mjs\" --host claude --event Stop --deep-only",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

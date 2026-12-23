@@ -1182,6 +1182,21 @@ fn check_command_readonly_or_state(
     None
 }
 
+fn extract_command_text(payload: &HookPayload, norm: &NormalizedToolCall) -> Option<String> {
+    if let Some(cmd) = payload.get_command() {
+        return Some(cmd);
+    }
+    let arr = norm.args.get("command").and_then(Value::as_array)?;
+    let parts: Vec<&str> = arr.iter().filter_map(Value::as_str).collect();
+    if parts.is_empty() {
+        return None;
+    }
+    if parts.len() >= 3 && matches!(parts[1], "-c" | "-lc" | "/c" | "-Command") {
+        return Some(parts[2..].join(" "));
+    }
+    Some(parts.join(" "))
+}
+
 pub(super) fn handle_command_tool_with_state(
     payload: &HookPayload,
     workspace_root: &Path,
@@ -1191,7 +1206,7 @@ pub(super) fn handle_command_tool_with_state(
     host: HostKind,
     ctx: &InvocationContext,
 ) -> RouteOutcome {
-    let Some(cmd) = payload.get_command() else {
+    let Some(cmd) = extract_command_text(payload, &payload.normalize_tool_call()) else {
         return RouteOutcome::Decided(HookDecision::allow());
     };
     let parsed = ParsedCommand::parse(&cmd);
@@ -1470,7 +1485,154 @@ pub(super) fn apply_edit_pairs(disk_text: &str, items: &[Value], old_key: &str, 
     Some(updated)
 }
 
+pub(super) fn extract_apply_patch_paths(patch_text: &str) -> Result<Vec<String>, &'static str> {
+    if patch_text.trim().is_empty() {
+        return Err("Malformed apply_patch: empty patch payload (fail-closed).");
+    }
+    const PREFIXES: &[&str] = &[
+        "*** Update File:",
+        "*** Add File:",
+        "*** Delete File:",
+        "*** Move to:",
+    ];
+    let mut out = Vec::new();
+    for line in patch_text.lines() {
+        let trimmed = line.trim();
+        for pfx in PREFIXES {
+            if let Some(rest) = trimmed.strip_prefix(pfx) {
+                let target = rest.trim();
+                if target.is_empty() || target.contains('\0') {
+                    return Err("Malformed apply_patch target path (fail-closed).");
+                }
+                let norm = target.replace('\\', "/");
+                if norm == ".." || norm.starts_with("../") || norm.contains("/../") || norm.ends_with("/..") {
+                    return Err("apply_patch path traversal denied (fail-closed).");
+                }
+                if !out.contains(&norm) {
+                    out.push(norm);
+                }
+            }
+        }
+    }
+    if out.is_empty() {
+        return Err("apply_patch payload has no recognizable file operation headers (fail-closed).");
+    }
+    Ok(out)
+}
+
+fn extract_apply_patch_text(payload: &HookPayload, norm: &NormalizedToolCall) -> Option<String> {
+    for key in ["input", "patch", "patch_text", "patchText", "raw_patch", "content"] {
+        if let Some(s) = norm.args.get(key).and_then(Value::as_str) {
+            return Some(s.to_string());
+        }
+    }
+    payload.tool_input.as_ref().and_then(Value::as_str).map(str::to_string)
+}
+
+fn simulate_apply_patch_hunks(disk_text: &str, patch_text: &str, path: &Path) -> Option<String> {
+    let fname = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    let mut in_target = false;
+    let mut hunks: Vec<(Vec<String>, Vec<String>)> = Vec::new();
+    let (mut cur_old, mut cur_new, mut in_hunk) = (Vec::new(), Vec::new(), false);
+    for line in patch_text.lines() {
+        if let Some(rest) = line.trim().strip_prefix("*** Update File:") {
+            if in_target { break; }
+            let t = rest.trim().replace('\\', "/");
+            in_target = t == path.to_string_lossy().replace('\\', "/") || (!fname.is_empty() && t.ends_with(&format!("/{}", fname)) || t == fname);
+            continue;
+        }
+        if in_target && line.trim_start().starts_with("*** ") {
+            break;
+        }
+        if !in_target { continue; }
+        if line.starts_with("@@") {
+            if in_hunk && (!cur_old.is_empty() || !cur_new.is_empty()) {
+                hunks.push((std::mem::take(&mut cur_old), std::mem::take(&mut cur_new)));
+            }
+            in_hunk = true;
+            continue;
+        }
+        if !in_hunk { continue; }
+        if let Some(r) = line.strip_prefix('-') { cur_old.push(r.to_string()); }
+        else if let Some(r) = line.strip_prefix('+') { cur_new.push(r.to_string()); }
+        else if let Some(r) = line.strip_prefix(' ') { cur_old.push(r.to_string()); cur_new.push(r.to_string()); }
+    }
+    if in_hunk && (!cur_old.is_empty() || !cur_new.is_empty()) { hunks.push((cur_old, cur_new)); }
+    if hunks.is_empty() { return None; }
+    let mut updated = disk_text.to_string();
+    for (old_lns, new_lns) in hunks {
+        let old_blk = old_lns.join("\n");
+        let new_blk = new_lns.join("\n");
+        if old_blk.is_empty() || !updated.contains(&old_blk) { return None; }
+        updated = updated.replacen(&old_blk, &new_blk, 1);
+    }
+    Some(updated)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn handle_apply_patch_with_state(
+    payload: &HookPayload,
+    workspace_root: &Path,
+    state_root: &Path,
+    norm: &NormalizedToolCall,
+    sid: &str,
+    role_opt: Option<&str>,
+    host: HostKind,
+    ctx: &InvocationContext,
+    v2_mode: bool,
+) -> RouteOutcome {
+    let Some(raw_patch) = extract_apply_patch_text(payload, norm) else {
+        return deny_with_block(state_root, sid, "SCOPE", "Malformed apply_patch: missing patch payload (fail-closed).");
+    };
+    let paths = match extract_apply_patch_paths(&raw_patch) {
+        Ok(p) => p,
+        Err(msg) => return deny_with_block(state_root, sid, "SCOPE", msg),
+    };
+    let mut combined = HookDecision::allow();
+    for rel in paths {
+        let mut synthetic = norm.clone();
+        for stale_k in [
+            "Path",
+            "TargetFile",
+            "target_file",
+            "path",
+            "AbsolutePath",
+            "notebook_path",
+            "Edits",
+            "ReplacementChunks",
+            "edits",
+        ] {
+            synthetic.args.remove(stale_k);
+        }
+        synthetic.args.insert("file_path".to_string(), Value::String(rel));
+        synthetic.args.insert("input".to_string(), Value::String(raw_patch.clone()));
+        let step_out = if v2_mode {
+            handle_edit_guard_v2_with_state(workspace_root, state_root, &synthetic, sid, role_opt, ctx)
+        } else {
+            handle_edit_tool_with_state(payload, workspace_root, state_root, &synthetic, sid, role_opt, host, ctx)
+        };
+        match step_out {
+            RouteOutcome::Decided(d) if d.decision != crate::protocol::DecisionKind::Allow => {
+                return RouteOutcome::Decided(d);
+            }
+            RouteOutcome::Decided(d) => {
+                if d.inject_steps.is_some() {
+                    combined = d;
+                }
+            }
+            RouteOutcome::DelegatePython => return RouteOutcome::DelegatePython,
+        }
+    }
+    RouteOutcome::Decided(combined)
+}
+
 pub(super) fn simulate_proposed_doc_text(norm: &NormalizedToolCall, path: &Path) -> Option<Option<String>> {
+    if norm.tool_name == "apply_patch" {
+        if let Some(patch_str) = norm.args.get("input").and_then(Value::as_str) {
+            let disk_text = fs::read_to_string(path).ok()?;
+            return Some(simulate_apply_patch_hunks(&disk_text, patch_str, path));
+        }
+    }
     for key in ["Content", "CodeContent", "content", "code_content"] {
         if let Some(s) = norm.args.get(key).and_then(Value::as_str) {
             return Some(Some(s.to_string()));
@@ -1479,6 +1641,9 @@ pub(super) fn simulate_proposed_doc_text(norm: &NormalizedToolCall, path: &Path)
     let disk_text = fs::read_to_string(path).ok()?;
     if let Some(arr) = norm.args.get("Edits").and_then(Value::as_array) {
         return Some(apply_edit_pairs(&disk_text, arr, "Target", "Replacement"));
+    }
+    if let Some(arr) = norm.args.get("edits").and_then(Value::as_array) {
+        return Some(apply_edit_pairs(&disk_text, arr, "old_string", "new_string"));
     }
     if let Some(arr) = norm.args.get("ReplacementChunks").and_then(Value::as_array) {
         return Some(apply_edit_pairs(&disk_text, arr, "TargetContent", "ReplacementContent"));
@@ -2014,7 +2179,7 @@ pub(super) fn handle_shell_guard_v2_with_state(
     ctx: &InvocationContext,
     opts: v2_policy::PreToolUseOptions,
 ) -> RouteOutcome {
-    let Some(cmd) = payload.get_command() else {
+    let Some(cmd) = extract_command_text(payload, &payload.normalize_tool_call()) else {
         return RouteOutcome::Decided(HookDecision::allow());
     };
     let profile = v2_policy::EnforcementProfile::resolve_with_ctx(opts.profile, ctx);

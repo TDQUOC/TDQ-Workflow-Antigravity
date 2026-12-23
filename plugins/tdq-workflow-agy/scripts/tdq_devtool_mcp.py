@@ -40,6 +40,7 @@ except ImportError:  # pragma: no cover - POSIX
     msvcrt = None  # type: ignore[assignment]
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import caveman_config  # noqa: E402
 import tdq_ten_lenh  # noqa: E402
 import utf8_io  # noqa: E402, F401
 
@@ -325,7 +326,9 @@ def _is_antigravity_host(home: Path | str | None = None) -> bool:
     host_env = os.environ.get("TDQ_HOST", "").strip().lower()
     if host_env in ("antigravity", "agy"):
         return True
-    if host_env == "claude":
+    if host_env in ("claude", "codex"):
+        return False
+    if os.environ.get("CODEX_HOME", "").strip() or os.environ.get("CODEX_PLUGIN_ROOT", "").strip():
         return False
     if _has_agy_env_or_path():
         return True
@@ -333,6 +336,21 @@ def _is_antigravity_host(home: Path | str | None = None) -> bool:
     has_gemini = (base / ".gemini" / "config").is_dir() or (base / ".gemini" / "antigravity").is_dir()
     has_claude = (base / ".claude.json").exists() or (base / ".claude").is_dir()
     return bool(has_gemini and not has_claude)
+
+
+def _resolve_devtool_host(host: str | None = None, home: Path | str | None = None) -> str:
+    """Resolve normalized DevTools target host (`antigravity`, `claude`, or `codex`)."""
+    raw = str(host or "").strip().lower()
+    if raw in ("claude", "codex"):
+        return raw
+    if raw in ("antigravity", "agy"):
+        return "antigravity"
+    env_host = os.environ.get("TDQ_HOST", "").strip().lower()
+    if env_host in ("claude", "codex"):
+        return env_host
+    if _is_antigravity_host(home=home):
+        return "antigravity"
+    return "codex" if (os.environ.get("CODEX_HOME", "").strip() or (_resolve_home(home) / ".codex" / "config.toml").is_file()) else "claude"
 
 
 def _merge_extra_args(existing: Any) -> list[str]:
@@ -584,6 +602,105 @@ def _load_gemini_mcp_checked(mcp_path: Path) -> tuple[bool, dict[str, Any] | Non
     if not valid:
         return False, None, v_err
     return True, data, ""
+
+
+def _resolve_codex_toml_path(resolved_home: Path) -> Path:
+    """Resolve user Codex config.toml path respecting CODEX_HOME only when home unspecified."""
+    if resolved_home == _resolve_home(None):
+        codex_home = os.environ.get("CODEX_HOME", "").strip()
+        if codex_home:
+            return Path(codex_home).expanduser() / "config.toml"
+    return resolved_home / ".codex" / "config.toml"
+
+
+def _write_toml_with_backup(toml_path: Path, raw_text: str, updated_text: str) -> Path:
+    """Write sibling `.bak` of existing TOML then atomically write `updated_text`."""
+    bak_path = toml_path.with_name(f"{toml_path.name}.bak")
+    if toml_path.is_file():
+        _atomic_write_bytes(bak_path, raw_text.encode("utf-8"))
+    _atomic_write_bytes(toml_path, updated_text.encode("utf-8"))
+    return bak_path
+
+
+def _load_codex_toml_servers(toml_path: Path) -> tuple[bool, str, dict[str, Any]]:
+    """Read and validate Codex config.toml, returning `(ok, raw_text, parsed_servers)`."""
+    if not toml_path.is_file():
+        return True, "", {}
+    raw_text = toml_path.read_text(encoding="utf-8")
+    if not raw_text:
+        return True, "", {}
+    if not caveman_config.validate_toml_text(raw_text):
+        _log(f"corrupt codex TOML at {toml_path}; failing closed")
+        return False, raw_text, {}
+    return True, raw_text, caveman_config.parse_toml_mcp_servers(raw_text)
+
+
+def _sync_codex_devtool_toml(
+    resolved_home: Path,
+    workspace_mode: str,
+    extra_drives: list[str] | None,
+    enable_memory_debugging: bool,
+    effective_dry: bool,
+) -> dict[str, Any]:
+    """Sync `[mcp_servers.chrome-devtools]` inside Codex config.toml with .bak and fail-closed parse."""
+    toml_path = _resolve_codex_toml_path(resolved_home)
+    ok_read, raw_text, servers = _load_codex_toml_servers(toml_path)
+    if not ok_read:
+        return _config_sync_result(False, toml_path, False, False, effective_dry, workspace_mode, host="codex", reason="corrupt_toml")
+    existing = dict(servers.get(DEVTOOL_SERVER_NAME) or {})
+    cmd = str(existing.get("command") or "").strip() or "npx"
+    merged_args = _merge_devtool_args(existing.get("args"), resolved_home, workspace_mode, extra_drives, enable_memory_debugging)
+    updated_text = caveman_config.upsert_toml_mcp_server(raw_text, DEVTOOL_SERVER_NAME, cmd, merged_args)
+    changed = (not toml_path.is_file()) or updated_text != raw_text
+    if not changed or effective_dry:
+        return _config_sync_result(True, toml_path, False, changed, effective_dry, workspace_mode, host="codex")
+    bak_path = _write_toml_with_backup(toml_path, raw_text, updated_text)
+    _log(f"synced codex chrome-devtools at {toml_path}")
+    return _config_sync_result(True, toml_path, True, True, False, workspace_mode, backup_path=bak_path, host="codex")
+
+
+def _sync_claude_devtool_json(
+    resolved_home: Path,
+    workspace_mode: str,
+    extra_drives: list[str] | None,
+    enable_memory_debugging: bool,
+    effective_dry: bool,
+) -> dict[str, Any]:
+    """Sync `~/.claude.json` and `~/.claude/settings.json` for Chrome DevTools MCP."""
+    c_path = resolved_home / ".claude.json"
+    s_path = resolved_home / ".claude" / "settings.json"
+    ok_read, data, reason = _load_gemini_mcp_checked(c_path)
+    if not ok_read:
+        return _config_sync_result(False, c_path, False, False, effective_dry, workspace_mode, host="claude", reason=reason)
+    new_data, entry = _build_updated_gemini_mcp(data, resolved_home, workspace_mode, extra_drives, enable_memory_debugging)
+    changed = data is None or new_data != data
+    if effective_dry:
+        return _config_sync_result(True, c_path, False, changed, True, workspace_mode, host="claude", server=entry)
+    bak = _backup_and_write_json(c_path, new_data) if changed else None
+    if not _update_claude_settings_legacy(str(s_path)):
+        return _config_sync_result(False, s_path, False, False, False, workspace_mode, host="claude", reason="corrupt_settings")
+    return _config_sync_result(True, c_path, changed, changed, False, workspace_mode, backup_path=bak or "", host="claude", server=entry)
+
+
+def sync_host_devtool_mcp(
+    home: Path | str | None = None,
+    host: str = "auto",
+    workspace_mode: str = "all_drives",
+    extra_drives: list[str] | None = None,
+    profile_mode: str = "isolated_when_locked",
+    enable_memory_debugging: bool = True,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Sync Chrome DevTools MCP config cleanly for `antigravity`, `claude`, or `codex`."""
+    resolved_home = _resolve_home(home)
+    resolved_host = _resolve_devtool_host(host, resolved_home)
+    effective_dry = bool(dry_run) or _khong_cham_may()
+    if resolved_host == "codex":
+        return _sync_codex_devtool_toml(resolved_home, workspace_mode, extra_drives, enable_memory_debugging, effective_dry)
+    if resolved_host == "claude":
+        return _sync_claude_devtool_json(resolved_home, workspace_mode, extra_drives, enable_memory_debugging, effective_dry)
+    _ = sync_chrome_devtools_config(resolved_home, workspace_mode, extra_drives, profile_mode, effective_dry)
+    return sync_user_gemini_mcp(resolved_home, workspace_mode, extra_drives, enable_memory_debugging, effective_dry)
 
 
 def sync_user_gemini_mcp(
@@ -953,10 +1070,12 @@ def _check_devtool_claude(
     permission_allowed: bool,
     claude_json_path,
     settings_json_path,
+    home: Path | None = None,
 ) -> tuple[bool, bool]:
-    """Inspect legacy Claude Code ~/.claude.json and ~/.claude/settings.json."""
-    c_json = claude_json_path or os.path.expanduser("~/.claude.json")
-    s_json = settings_json_path or os.path.expanduser("~/.claude/settings.json")
+    """Inspect Claude Code `~/.claude.json` and `~/.claude/settings.json`."""
+    base = _resolve_home(home)
+    c_json = claude_json_path or str(base / ".claude.json")
+    s_json = settings_json_path or str(base / ".claude" / "settings.json")
     if _has_devtool_in_mcp(c_json):
         mcp_registered = True
     _, settings, _ = _read_json_dict(Path(s_json))
@@ -966,39 +1085,55 @@ def _check_devtool_claude(
     return mcp_registered, permission_allowed
 
 
+def _check_devtool_codex(home: Path | None = None) -> tuple[bool, bool, dict[str, Any]]:
+    """Inspect Codex `config.toml` for `[mcp_servers.chrome-devtools]`."""
+    toml_path = (
+        Path(os.environ["CODEX_HOME"]).expanduser() / "config.toml"
+        if home is None and os.environ.get("CODEX_HOME", "").strip()
+        else _resolve_home(home) / ".codex" / "config.toml"
+    )
+    if not toml_path.is_file():
+        return False, False, {"codex_config_path": str(toml_path)}
+    try:
+        raw = toml_path.read_text(encoding="utf-8")
+        registered = caveman_config.validate_toml_text(raw) and DEVTOOL_SERVER_NAME in caveman_config.parse_toml_mcp_servers(raw)
+    except OSError:
+        registered = False
+    return registered, registered, {"codex_config_path": str(toml_path)}
+
+
 def check_devtool_setup(
     claude_json_path=None,
     settings_json_path=None,
     agy_plugins_probe=None,
     home: Path | None = None,
+    host: str | None = None,
 ) -> dict[str, Any]:
-    """Check Chrome DevTools MCP readiness for Claude Code or Antigravity."""
+    """Check Chrome DevTools MCP readiness for Antigravity, Claude Code, or Codex."""
     plugin_mcp = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mcp_config.json")
-    use_agy = (claude_json_path is None and settings_json_path is None) and (
-        agy_plugins_probe is not None or _is_antigravity_host(home=home)
+    resolved_host = "claude" if (claude_json_path is not None or settings_json_path is not None) else (
+        "antigravity" if agy_plugins_probe is not None else _resolve_devtool_host(host, home)
     )
     extra: dict[str, Any] = {}
-    if use_agy:
-        mcp_registered = _has_devtool_in_mcp(plugin_mcp)
+    if resolved_host == "antigravity":
         mcp_registered, permission_allowed, extra = _check_devtool_agy(
-            mcp_registered, mcp_registered, agy_plugins_probe, home=home
+            _has_devtool_in_mcp(plugin_mcp), _has_devtool_in_mcp(plugin_mcp), agy_plugins_probe, home=home
         )
+    elif resolved_host == "codex":
+        mcp_registered, permission_allowed, extra = _check_devtool_codex(home=home)
     else:
-        mcp_registered, permission_allowed = _check_devtool_claude(
-            False, False, claude_json_path, settings_json_path
-        )
+        mcp_registered, permission_allowed = _check_devtool_claude(False, False, claude_json_path, settings_json_path, home=home)
     chrome_exe = get_chrome_executable()
     chrome_available = bool(chrome_exe and os.path.isfile(chrome_exe))
-    profile_exists = os.path.isdir(get_dev_profile_dir(home=home))
-    cdp_listening = is_port_open()
     all_ready = mcp_registered and permission_allowed and chrome_available
-    _log(f"check_devtool_setup agy={use_agy} ready={all_ready}")
+    _log(f"check_devtool_setup host={resolved_host} ready={all_ready}")
     return {
+        "host": resolved_host,
         "mcp_registered": mcp_registered,
         "permission_allowed": permission_allowed,
         "chrome_available": chrome_available,
-        "profile_exists": profile_exists,
-        "cdp_listening": cdp_listening,
+        "profile_exists": os.path.isdir(get_dev_profile_dir(home=home)),
+        "cdp_listening": is_port_open(),
         "all_ready": all_ready,
         **extra,
     }
@@ -1083,29 +1218,66 @@ def _setup_antigravity_user(home: Path | None = None, dry_run: bool = False) -> 
     return bool(r1.get("ok") and r2.get("ok") and r3.get("ok") and r4.get("ok"))
 
 
+def _setup_explicit_host_devtool(
+    host: str,
+    home: Path | None,
+    dry_run: bool,
+    workspace_mode: str,
+    extra_drives: list[str] | None,
+    profile_mode: str,
+    enable_memory_debugging: bool,
+) -> bool:
+    """Configure Chrome DevTools MCP for explicit host arg and ensure ChromeDevProfile."""
+    effective_dry = bool(dry_run) or _khong_cham_may()
+    res = sync_host_devtool_mcp(
+        home=home, host=host, workspace_mode=workspace_mode,
+        extra_drives=extra_drives, profile_mode=profile_mode,
+        enable_memory_debugging=enable_memory_debugging, dry_run=effective_dry,
+    )
+    if res.get("ok") and not effective_dry:
+        os.makedirs(get_dev_profile_dir(home=home), exist_ok=True)
+    return bool(res.get("ok"))
+
+
+def _resolve_legacy_claude_paths(
+    claude_json_path: Any,
+    settings_json_path: Any,
+    is_agy: bool,
+) -> tuple[Any, Any]:
+    """Resolve explicit or default `~/.claude*` paths while keeping AGY isolated."""
+    default_c = None if is_agy else os.path.expanduser("~/.claude.json")
+    default_s = None if is_agy else os.path.expanduser("~/.claude/settings.json")
+    c_path = default_c if claude_json_path is None else claude_json_path
+    s_path = default_s if settings_json_path is None else settings_json_path
+    return c_path, s_path
+
+
 def setup_devtool_mcp(
     claude_json_path=None,
     settings_json_path=None,
     home: Path | None = None,
     dry_run: bool = False,
+    host: str | None = None,
+    workspace_mode: str = "all_drives",
+    extra_drives: list[str] | None = None,
+    profile_mode: str = "isolated_when_locked",
+    enable_memory_debugging: bool = True,
 ) -> bool:
-    """Configure Chrome DevTools MCP for Antigravity or legacy explicit Claude paths."""
+    """Configure Chrome DevTools MCP for Antigravity, Claude Code, or Codex."""
+    if host is not None:
+        return _setup_explicit_host_devtool(
+            host, home, dry_run, workspace_mode, extra_drives, profile_mode, enable_memory_debugging
+        )
     is_agy = _is_antigravity_host(home=home)
     if claude_json_path is not None or settings_json_path is not None:
-        c_path = claude_json_path if claude_json_path is not None else (None if is_agy else os.path.expanduser("~/.claude.json"))
-        s_path = settings_json_path if settings_json_path is not None else (None if is_agy else os.path.expanduser("~/.claude/settings.json"))
+        c_path, s_path = _resolve_legacy_claude_paths(claude_json_path, settings_json_path, is_agy)
         return _setup_claude_legacy(c_path, s_path, home=home, dry_run=dry_run)
     if is_agy:
         return _setup_antigravity_user(home=home, dry_run=dry_run)
     if dry_run or _khong_cham_may():
         _log("setup_devtool_mcp skipped: dry_run or TDQ_KHONG_CHAM_MAY=1")
         return False
-    return _setup_claude_legacy(
-        os.path.expanduser("~/.claude.json"),
-        os.path.expanduser("~/.claude/settings.json"),
-        home=home,
-        dry_run=False,
-    )
+    return _setup_claude_legacy(os.path.expanduser("~/.claude.json"), os.path.expanduser("~/.claude/settings.json"), home=home, dry_run=False)
 
 
 def _chrome_launch_args(chrome_exe: str, port: int, profile_dir: str) -> list[str]:
@@ -1166,13 +1338,27 @@ def check_session_start(cwd=None) -> str:
     return "[TDQ:DEVTOOL] Chrome DevTools MCP enabled but incomplete. Run: python3 scripts/tdq_setup.py"
 
 
-if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "setup":
-        ok = setup_devtool_mcp()
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint supporting check, setup, launch, --host, and --home."""
+    import argparse
+    ap = argparse.ArgumentParser(description="Manage Chrome DevTools MCP across hosts.")
+    ap.add_argument("action", nargs="?", choices=("check", "setup", "launch"), default="check")
+    ap.add_argument("--host", default=None)
+    ap.add_argument("--home", default=None)
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args(argv)
+    if args.action == "setup":
+        ok = setup_devtool_mcp(home=args.home, dry_run=args.dry_run, host=args.host)
         print("Setup successful." if ok else "Setup failed.")
-    elif len(sys.argv) > 1 and sys.argv[1] == "launch":
+        return 0 if ok else 1
+    if args.action == "launch":
         ok = ensure_chrome_running()
         print("Chrome running." if ok else "Chrome failed to launch.")
-    else:
-        st = check_devtool_setup()
-        print(json.dumps(st, indent=2))
+        return 0 if ok else 1
+    st = check_devtool_setup(home=args.home, host=args.host)
+    print(json.dumps(st, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

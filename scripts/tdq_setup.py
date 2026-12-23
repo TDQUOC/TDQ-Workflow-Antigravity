@@ -2082,6 +2082,13 @@ def _add_antigravity_setup_args(ap: argparse.ArgumentParser) -> None:
                     help="Workspace access mode for Chrome DevTools MCP (default: all_drives)")
     ap.add_argument("--dry-run", action="store_true",
                     help="Simulate supported setup operations without writing files")
+    ap.add_argument(
+        "--host",
+        choices=("antigravity", "claude", "codex", "all", "auto"),
+        default="auto",
+        help="Target AI host (antigravity|claude|codex|all|auto)",
+    )
+    ap.add_argument("--backup", action="store_true", help="Create .truoc-tdq.bak before edits")
     ap.add_argument("--json", action="store_true", help="Emit JSON summary when supported")
 
 
@@ -2374,6 +2381,10 @@ def main(argv, khai_codex=None):
     with _scoped_state_dir(getattr(args, "state_dir", "")) as state_dir_override, _scoped_doctor_fresh(
         bool(getattr(args, "fresh", False))
     ):
+        import tdq_setup_hosts
+        multi_rc = tdq_setup_hosts.dispatch_cli(args, project)
+        if multi_rc is not None:
+            return multi_rc
         for handler in (
             lambda: _xu_ly_rtk_flags(args, project),
             lambda: _xu_ly_caveman_flags(args, project),
@@ -2435,8 +2446,9 @@ def _run_legacy_claude_setup(args, project, khai_codex=None):
         da_cai.append(f"hook dry-run: {chi_tiet_dryrun}")
     else:
         no.append(f"hook dry-run thất bại: {chi_tiet_dryrun}")
-    if ghim_huong_dan_tool(os.path.expanduser(DUONG_INSTRUCTION)):
-        da_cai.append(f"ghim hướng dẫn 3 tầng vào {DUONG_INSTRUCTION}")
+    if os.environ.get("TDQ_HOST", "").strip().lower() != "codex":
+        if ghim_huong_dan_tool(os.path.expanduser(DUONG_INSTRUCTION)):
+            da_cai.append(f"ghim hướng dẫn 3 tầng vào {DUONG_INSTRUCTION}")
     if dong_bo_mcp_plugin_cache():
         da_cai.append("đồng bộ .mcp.json vào cache plugin và mở permissions.allow")
     if tdq_devtool_mcp.is_enabled(cwd=project):
@@ -3570,6 +3582,9 @@ def _handle_antigravity_cli(
     args: argparse.Namespace, project: str, state_dir: Optional[Path]
 ) -> Optional[int]:
     """Dispatch Antigravity Setupfully / Manifest / Verify CLI flags or default AGY host flow."""
+    req_host = str(getattr(args, "host", "auto") or "auto").lower()
+    if req_host in ("claude", "codex", "all"):
+        return None
     if args.set_tavily_key and not (args.setupfully or args.apply_manifest):
         return _handle_set_tavily_key(args.set_tavily_key, state_dir, args.json)
     if args.scan_json:
@@ -3579,7 +3594,7 @@ def _handle_antigravity_cli(
         return _handle_post_restart_verify(args.confirm_restarted, state_dir, args.json)
     if args.confirm_restarted:
         return _print_confirm_restarted(state_dir)
-    if args.setupfully or args.apply_manifest or is_antigravity_host():
+    if args.setupfully or args.apply_manifest or (req_host == "antigravity" or is_antigravity_host()):
         return _run_antigravity_apply_cli(args, project)
     return None
 

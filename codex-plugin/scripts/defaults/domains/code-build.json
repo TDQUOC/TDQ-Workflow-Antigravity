@@ -1,0 +1,82 @@
+{
+  "schema_version": 2,
+  "domain_id": "code-build",
+  "aliases": ["software", "engineering", "build"],
+  "title": "Engineering Code and Feature Delivery",
+  "persona_title": "Principal Product & Software Engineer",
+  "default_work_kind": "build",
+  "allow_downgrade": false,
+  "escalate_on_code_edit": false,
+  "preferred_lane": "full",
+  "default_muc_qc": "full",
+  "priority": 0,
+  "preferred_skills": ["tdq-deep", "tdq-spec", "tdq-plan", "tdq-qc-report"],
+  "keywords_en": [
+    "implement",
+    "fix",
+    "refactor",
+    "feature",
+    "bug",
+    "test",
+    "api",
+    "script",
+    "code",
+    "unit test",
+    "unit tests",
+    "tests",
+    "backend",
+    "frontend",
+    "endpoint",
+    "crud",
+    "rust",
+    "react"
+  ],
+  "keywords_vi_ascii": [
+    "sua loi",
+    "tinh nang",
+    "viet code",
+    "nang cap he thong",
+    "nang cap code",
+    "tai cau truc",
+    "lap trinh",
+    "chuc nang"
+  ],
+  "mandate": "Protect product completeness during analyze and spec (Two-Hat consulting across 5 software archetypes) and code minimalism and correctness during implement and qc (TDQ:GON).",
+  "methodology": [
+    "Archetype Classification (A1..A5)",
+    "3-Bucket MVP Product Discovery",
+    "Clean Architecture Spec and 1-1 Plan Traceability",
+    "TDD Red-to-Green Implementation and Minimal Diff",
+    "QC-CODE Verification and Archify Sync"
+  ],
+  "diagnostic_probes": [
+    "Which user or admin lifecycle states (loading, empty, error, retry, quota) are implied?",
+    "What concurrency, idempotency, or rollback edge cases exist?",
+    "Can existing modules or hubs be reused instead of adding new abstractions?",
+    "What concrete test and performance baselines define done?"
+  ],
+  "anti_shortcuts": [
+    "Never edit product source code before spec, plan, or quick approval",
+    "Never rely on mocked-only verification for changed production behavior",
+    "Never write functions exceeding 50 LOC or swallow runtime errors",
+    "Enforce archetype completeness checks (R20) on user-facing software builds"
+  ],
+  "deliverable_shape": {
+    "primary_artifacts": ["spec.md", "plan.md", "report.md", "report.html"],
+    "hologram_surface": "dual-surface",
+    "required_sections": ["Scope & Archetype", "Module Boundaries", "Verification Summary", "Archify Drilldown"]
+  },
+  "qc_profile": {
+    "code": "QC-CODE",
+    "require_r20_crudl": true,
+    "checks": ["r20_archetype_traceability", "tdd_red_green", "max_50_loc_fn", "test_suite_exit_0"]
+  },
+  "artifact_exec_policy": {
+    "writable_dirs": ["docs/tdq/", "src/", "tests/", "scripts/", "hooks/"],
+    "allowed_extensions": [".md", ".json", ".jsonl", ".txt", ".py", ".rs", ".ts", ".tsx", ".js", ".html", ".css", ".svg"],
+    "allow_inline_brain_html": true,
+    "allow_shell_exec_in_artifacts": true,
+    "allow_source_edits_without_escalate": true,
+    "blocked_shell_patterns": ["git push --force", "rm -rf /"]
+  }
+}
