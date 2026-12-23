@@ -1,4 +1,4 @@
-# TDQ Workflow (`tdq-workflow`) — Claude Code Plugin (`v2.10.0`)
+# TDQ Workflow (`tdq-workflow`) — Claude Code Plugin (`v2.11.0`)
 
 Spec-driven multi-agent engineering workflow packaged for Claude Code.
 

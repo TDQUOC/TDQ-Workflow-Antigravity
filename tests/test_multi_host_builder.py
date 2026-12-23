@@ -31,7 +31,7 @@ def _seed_fake_repo(base: Path) -> Path:
 
     manifest = {
         "name": "tdq-workflow-agy",
-        "version": "2.10.0",
+        "version": "2.11.0",
         "host": "antigravity",
         "scripts": ["alpha.py", "tdq_hook_exec.mjs", "tdq_mcp_launcher.mjs", "tdq_setup_hosts.py"],
         "skills": ["tdq-deep"],
@@ -41,7 +41,7 @@ def _seed_fake_repo(base: Path) -> Path:
     (repo / "plugins" / "tdq-workflow-agy" / "manifest.json").write_text(
         json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
     )
-    (repo / "tdq-config.json").write_text('{"version": "2.10.0"}\n', encoding="utf-8")
+    (repo / "tdq-config.json").write_text('{"version": "2.11.0"}\n', encoding="utf-8")
 
     # Shared SSOT scripts/ + non-allowlisted repo-only script
     (repo / "scripts" / "alpha.py").write_bytes(b'"""Alpha."""\nVAL = 1\n')
@@ -189,10 +189,10 @@ def test_verify_bins_checks_all_five_bin_dirs_and_detects_skew(tmp_path: Path) -
             fp.write_bytes(data)
             if os.name != "nt":
                 fp.chmod(0o755)
-        with mock.patch.object(build_agy_plugin, "_probe_host_binary_version", return_value=(True, "2.10.0")):
-            build_agy_plugin.write_bin_metadata_files(bdir, "2.10.0")
+        with mock.patch.object(build_agy_plugin, "_probe_host_binary_version", return_value=(True, "2.11.0")):
+            build_agy_plugin.write_bin_metadata_files(bdir, "2.11.0")
 
-    with mock.patch.object(build_agy_plugin, "_probe_host_binary_version", return_value=(True, "2.10.0")):
+    with mock.patch.object(build_agy_plugin, "_probe_host_binary_version", return_value=(True, "2.11.0")):
         assert build_multi_host_plugins.main(["--repo-root", str(repo), "--verify-bins"]) == 0
         # Tamper 1 binary in codex-plugin/bin -> must fail!
         (repo / "codex-plugin" / "bin" / "tdq-dispatch-linux-x86_64").write_bytes(b"\x7fELFtamper")

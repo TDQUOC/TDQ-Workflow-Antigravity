@@ -1,6 +1,6 @@
-# Hồ sơ kiến trúc — TDQ Workflow (`AGY-Native v2.10.0`)
+# Hồ sơ kiến trúc — TDQ Workflow (`AGY-Native v2.11.0`)
 
-Trạng thái: **Đã chốt — kiến trúc AGY-Native v2.10.0** (cập nhật từ gốc 2026-08-15 lên thuần Antigravity v2.10.0 ngày 2026-12-19).
+Trạng thái: **Đã chốt — kiến trúc AGY-Native v2.11.0** (cập nhật từ gốc 2026-08-15 lên đa host AGY/Claude/Codex v2.11.0 ngày 2026-12-24).
 
 Nguồn sinh: cây thư mục repo · `plugins/tdq-workflow-agy/` · `hooks/rust/tdq-dispatch/` · `tdq-config.json`.
 
@@ -37,7 +37,7 @@ Mọi Spec trích dẫn mã `K-x` tại `§5` thay cho chép lại nguyên văn:
 
 ## Hub
 
-Các điểm nút liên kết nhiều nhất trong kiến trúc AGY-Native v2.10.0 — sửa các module này phải khai báo ở `Chạm:` và kiểm parity Rust/Python:
+Các điểm nút liên kết nhiều nhất trong kiến trúc AGY-Native v2.11.0 — sửa các module này phải khai báo ở `Chạm:` và kiểm parity Rust/Python:
 
 | # | Module / Ký hiệu | Vai trò trung tâm |
 |---|---|---|
@@ -70,3 +70,4 @@ Các điểm nút liên kết nhiều nhất trong kiến trúc AGY-Native v2.10
 - 2026-12-15 (v2.8.0 → v2.8.1, **Full Chrome DevTools MCP Access & Windows Tailscale Proxy**): tách cấu hình động `~/.tdq/chrome-devtools.json` mở full ổ đĩa qua cập nhật, hỗ trợ `&` ở `npx-cli.js` và chặn `!`/`&` ở `.cmd`. Khóa đa cửa sổ `isolated_when_locked` đồng bộ + SSOT `agy_launchers.py`. Giữ plugin `mcp_config.json` dưới 64 ký tự và sync riêng user `~/.gemini/config/mcp_config.json`, parity `tdq mcp approve --server a,b` + 4 bảng tool Chrome v1.16.0. Thêm HTTP proxy `--prefix` & chẩn đoán Windows Tailscale (`doc_cmd.rs` + `tdq_doc_server.py`, `2026-12-15-0014-full-mcp-access`).
 - 2026-12-16 (v2.8.1 → v2.9.0, **Perf Optimization, SDD 2.0 2-Lane `lech_spec` & macOS Chrome Keychain Guard**): tối ưu DAG `tdq verify` + `pytest -n auto` + cache TTL `tdq_lsp` (`2026-12-15-0330`); tách `lech_spec` 2 làn (`CORE_HUB_FILES` + `scope-warnings.jsonl` + sao lưu Hub `GIT_INDEX_FILE` kèm `lech bac` + tiền kiểm `plan --check-all` + `[TDQ:PROGRESS]`, `2026-12-15-2334`); và chặn hộp thoại macOS Keychain `-25307` bằng vỏ bọc `ARCHIFY_CHROME` giữ pipe `fd 3/4`, cờ `_chrome_launch_args` 3 HĐH và vá cục bộ `visual-check.mjs` (`2026-12-16-0456`).
 - 2026-12-19 (v2.9.0 → v2.10.0, **Friendly Concise Voice — Package A & 4/4 Cross-OS Rebuild**): bổ sung luật giọng văn 2 đối tượng `domain-chat-voice.md` (`AGENTS=2,121 B`, tổng `rules <= 9,200 B`) và đổi bảng phỏng vấn sang 3 cột kèm `voice-and-examples-vi.md` (`2,311 tok`). Làm mềm `gate_guidance.{py,json}`, gỡ lệnh ép in `[TDQ:*]` ở `session_start.rs`/`pre_tool_use/mod.rs`, và đồng bộ 96 danh từ công nghệ miễn trừ cùng 8 cụm `calque` giữa Rust/Python (`2026-12-19-0058`).
+- 2026-12-24 (v2.10.0 → v2.11.0, **Multi-Host Claude Code & Codex Plugins**): mở rộng `tdq-dispatch` hỗ trợ `HostKind::Codex`, bóc tách `apply_patch` đa tệp và `MultiEdit edits[]`, dựng hai gói `claude-plugin/` (đạt `claude plugin validate --strict`) và `codex-plugin/` (kèm `.agents/plugins/marketplace.json`, `codex-agents/*.toml`), tách trình cài đặt đa host `tdq_setup_hosts.py` kèm add-on TOML/JSON và bộ sinh SSOT `tools/build_multi_host_plugins.py` (`2026-12-19-2212`).

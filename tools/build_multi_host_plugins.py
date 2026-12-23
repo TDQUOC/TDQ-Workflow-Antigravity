@@ -67,7 +67,7 @@ def load_plugin_version(repo_root: Path) -> str:
             val = json.loads(cfg.read_text(encoding="utf-8")).get("version")
             if isinstance(val, str) and val.strip():
                 return val.strip()
-    return "2.10.0"
+    return "2.11.0"
 
 
 def _sync_one_skill_file(

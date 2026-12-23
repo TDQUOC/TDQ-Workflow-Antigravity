@@ -1,7 +1,7 @@
 {
   "name": "tdq-workflow-local",
   "interface": {
-    "displayName": "TDQ Workflow Local Marketplace (v2.10.0)"
+    "displayName": "TDQ Workflow Local Marketplace (v2.11.0)"
   },
   "plugins": [
     {

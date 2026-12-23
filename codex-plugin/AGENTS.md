@@ -1,4 +1,4 @@
-# TDQ-JARVIS — OpenAI Codex CLI v2.10.0
+# TDQ-JARVIS — OpenAI Codex CLI v2.11.0
 
 > Soul: **quality > runtime > context cost** · Ref: `skills/tdq-deep/references/soul.md`
 

@@ -1,4 +1,4 @@
-# TDQ Workflow (`tdq-workflow`) — OpenAI Codex CLI Plugin (`v2.10.0`)
+# TDQ Workflow (`tdq-workflow`) — OpenAI Codex CLI Plugin (`v2.11.0`)
 
 Spec-driven multi-agent engineering workflow packaged for OpenAI Codex CLI.
 
